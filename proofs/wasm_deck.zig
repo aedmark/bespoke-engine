@@ -84,7 +84,6 @@ pub const decks = [_]wasm.Deck{
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 38, .g = 48, .b = 40 },
-        .on_act = lamp_point_on_act,
         .catalyst = solver(&LAMP_POINT_SOLUTION),
     }),
     wasm.script_deck_with("THE WELL OF THREE TIDES", THREE_TIDES_SCRIPT, .{
@@ -705,15 +704,6 @@ fn spit_action(rt: *WasmRuntime, id: u8) anyerror!void {
     try spit_now(rt);
 }
 
-/// USE on the hatch or the anchor is a walk to its mark, as in the desktop window: the walk
-/// that brings Tamsin over (D-092) ends on the mark, and the script's arrival rule does the
-/// rest. Firing the script's `Uses` cue after that walk would walk her there a second time and
-/// fire the arrival rule twice (Cudgel shoved her twice on one click).
-fn lamp_point_on_act(rt: *WasmRuntime, verb: wasm.WasmVerb, target: bespoke.EntityId) anyerror!bool {
-    if (verb != .use_with) return false;
-    const name = rt.world.get_entity_name(target) orelse return false;
-    return std.mem.eql(u8, name, "CellarHatch") or std.mem.eql(u8, name, "OldAnchor");
-}
 
 /// The opening the desktop proof's host sets: Juno trapped and guarded, the port and the
 /// handbill with Nell, the red lead and the voltaic jar with Ossie, and 1912 on stage.

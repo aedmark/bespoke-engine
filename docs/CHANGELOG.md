@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- A click's walk over to a person or prop no longer counts as arriving at the mark (`D-220`); the action it fires decides. A `Uses` handler that walks to that mark arrives once, so The Donkey of Lamp Point needs no Zig hook to stop Cudgel shoving Tamsin twice, and its Studio example plays as the showcase does.
+
 - The Donkey of Lamp Point lays out both scenes, its cast, and Cudgel's tether in its script (`P50-09`), and moves Tamsin with `transition ... at <Mark>`. The showcase starts one tick later and walks Cudgel at the desktop's speed.
 
 - The Living Village lays out its settlement in its script (`P50-08`): a room block with its walkways, starting places, walking speeds, and LOOK text for each building. The Studio's example plays as the showcase does, and the showcase's villagers walk at the desktop's speeds.

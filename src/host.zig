@@ -1416,8 +1416,9 @@ pub const Session = struct {
     pub fn walk_player(self: *Session, wp: u16) !bool {
         const p = self.player orelse return false;
         // `walk_to` reports false for a walk to the mark the player already stands on, which
-        // is how a click on a doorway underfoot asks to leave.
-        const ok = try self.spatial.walk_to(p, wp);
+        // is how a click on a doorway underfoot asks to leave. A walk over to act on something
+        // ends without arriving (D-220).
+        const ok = if (self.window.approach != null) try self.spatial.walk_to_act(null, p, wp) else try self.spatial.walk_to(p, wp);
         if (self.compiled.turn_clock and self.spatial.is_moving(p)) self.is_paused = false;
         if (!self.spatial.is_moving(p) and try self.leave_through(p)) {
             try self.record_now();

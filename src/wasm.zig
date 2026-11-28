@@ -778,7 +778,7 @@ pub const WasmRuntime = struct {
             if (self.reach_mark(target)) |wp| {
                 const at = self.spatial.agents.get(self.player_entity);
                 const there = if (at) |a| a.current_wp == wp and !self.spatial.is_moving(self.player_entity) else true;
-                if (!there and try self.plan_walk(wp)) {
+                if (!there and try self.plan_walk_to_act(wp)) {
                     const world = self.active_world();
                     self.approach = .{ .verb = self.active_verb, .target = target, .examine = examine, .wp = wp, .asked_tick = self.clock(), .item = item };
                     var name_buf: [48]u8 = undefined;
@@ -797,6 +797,13 @@ pub const WasmRuntime = struct {
     /// a plain walk. Plans in the active world, the branch while one is live.
     fn plan_walk(self: *WasmRuntime, wp: u16) !bool {
         const ok = try self.spatial.walk_to_with_world(self.active_world(), self.player_entity, wp);
+        if (ok and self.turn_clock()) self.is_paused = false;
+        return ok;
+    }
+
+    /// `plan_walk` for the walk over to act on something, whose end is not an arrival (D-220).
+    fn plan_walk_to_act(self: *WasmRuntime, wp: u16) !bool {
+        const ok = try self.spatial.walk_to_act(self.active_world(), self.player_entity, wp);
         if (ok and self.turn_clock()) self.is_paused = false;
         return ok;
     }

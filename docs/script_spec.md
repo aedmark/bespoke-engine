@@ -110,6 +110,8 @@ when Hero arrives at Door:
 
 `when` is edge-triggered. It accepts one or more fact patterns joined by `and`, a rising state phrase (`when currently X is Y` is equivalent), a falling state phrase (`stops being`; `being` is optional), an expiry rule (`forgets`), or arrival at a declared mark. A bare `when Ready:` is the unary pattern `Ready(Ready)` and exists only for compatibility; prefer an explicit fact or state phrase.
 
+An actor arrives when a walk ends on the mark, including a walk to the mark it already stands on (D-036). The walk a host makes to bring the player over to a clicked person or prop (D-092) is not an arrival: the action it fires decides, so `on cue Uses(Hero, Hatch): walk Hero to HatchMark` arrives once, whether the player clicked from across the room or typed the command (D-220).
+
 A plain `when` rule fires once when its trigger starts to hold, however many rows match, so its body cannot read the trigger's variables (D-161, D-170). `when each` fires once for each matching row as that row starts to hold, and its body reads the row's variables as a cue handler reads its parameters (P48-16, D-170, D-186):
 
 ```bespoke

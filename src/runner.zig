@@ -823,7 +823,8 @@ fn run_bytes_with_presenter(
                     should_step_now = true;
                 },
                 .walk_player => |wp_id| {
-                    const planned = spatial.walk_to_with_world(&world, player_entity, wp_id) catch false;
+                    // A walk over to act on something ends without arriving (D-220).
+                    const planned = (if (window.approach != null) spatial.walk_to_act(&world, player_entity, wp_id) else spatial.walk_to_with_world(&world, player_entity, wp_id)) catch false;
                     // A click on the exit mark underfoot leaves at once, as on every host (D-094).
                     if (!planned and player_entity != .none and !spatial.is_moving(player_entity)) {
                         if (try bespoke.host.take_any_exit_here(&world, &spatial, &vm, &.{}, &compiled, player_entity)) |exit| {

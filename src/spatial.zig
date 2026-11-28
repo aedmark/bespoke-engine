@@ -323,6 +323,10 @@ pub const MotorAgent = struct {
     /// `arrived`, which stays true while the agent rests, this marks the arrival itself. A
     /// teleport (`transition_actor`) is not an arrival.
     arrival_pending: bool = false,
+    /// The walk in progress brings the player over to act on something (D-092): its end is not
+    /// an arrival, so the action's own handler decides what happens there (D-220). Any new
+    /// walk clears it.
+    to_act: bool = false,
 
     pub fn init(entity: EntityId, start_wp: WaypointId, pos: Point2D, speed: u32) MotorAgent {
         return MotorAgent{
@@ -348,6 +352,7 @@ pub const MotorAgent = struct {
     /// Sets a new path for this agent.
     pub fn set_path(self: *MotorAgent, allocator: std.mem.Allocator, path: []WaypointId) void {
         if (self.path) |p| allocator.free(p);
+        self.to_act = false;
         self.path = path;
         // If first waypoint is current position, start moving toward second waypoint
         if (path.len > 0 and path[0] == self.current_wp) {
@@ -371,7 +376,7 @@ pub const MotorAgent = struct {
         if (self.path_index >= path.len) {
             self.is_moving = false;
             self.arrived = true;
-            self.arrival_pending = true;
+            self.arrival_pending = !self.to_act;
             return;
         }
 
@@ -393,7 +398,7 @@ pub const MotorAgent = struct {
             if (self.path_index >= path.len) {
                 self.is_moving = false;
                 self.arrived = true;
-                self.arrival_pending = true;
+                self.arrival_pending = !self.to_act;
             }
         } else {
             // Step speed units toward next waypoint
@@ -692,6 +697,17 @@ pub const SpatialSystem = struct {
                 }
             }
         }
+    }
+
+    /// Walks the player over to act on something, as a click on a person or prop asks (D-092).
+    /// The walk ends on the mark without arriving (D-220): the action the host then fires
+    /// decides, so a `Uses` handler that walks to the same mark raises the one arrival.
+    pub fn walk_to_act(self: *SpatialSystem, world_opt: ?*const World, entity: EntityId, dest: WaypointId) !bool {
+        const ok = try self.walk_to_with_world(world_opt, entity, dest);
+        if (ok) if (self.agents.getPtr(entity)) |agent| {
+            agent.to_act = agent.is_moving;
+        };
+        return ok;
     }
 
     /// Issues a walk intent while honoring `WaypointBlocked` facts (P24-02). A waypoint is
@@ -1698,4 +1714,33 @@ test "D-218: a walk to another scene's mark sets the actor down there; a walkway
     try world.remember(door_mark, blocked, 0, 0);
     try testing.expect(!(try spatial.walk_to_with_world(&world, guard, stair)));
     try testing.expectEqual(rack, spatial.agents.get(guard).?.current_wp);
+}
+
+test "D-220: a walk over to act ends without arriving; the next walk, even in place, arrives" {
+    const testing = std.testing;
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const yard = EntityId.from_int(1);
+    const gate = try spatial.graph.add_waypoint(yard, 0, 0, "Gate");
+    const well = try spatial.graph.add_waypoint(yard, 10, 0, "Well");
+    try spatial.graph.connect(gate, well, 10);
+    const hero = EntityId.from_int(7);
+    try spatial.register_entity(hero, gate, 10);
+
+    try testing.expect(try spatial.walk_to_act(null, hero, well));
+    spatial.step_tick();
+    var agent = spatial.agents.get(hero).?;
+    try testing.expectEqual(well, agent.current_wp);
+    try testing.expect(agent.arrived and !agent.arrival_pending);
+
+    // The action's handler walks to the same mark: that is the one arrival (D-036).
+    try testing.expect(try spatial.walk_to(hero, well));
+    agent = spatial.agents.get(hero).?;
+    try testing.expect(agent.arrival_pending);
+
+    // An ordinary walk afterwards arrives as before.
+    spatial.clear_arrivals();
+    try testing.expect(try spatial.walk_to(hero, gate));
+    spatial.step_tick();
+    try testing.expect(spatial.agents.get(hero).?.arrival_pending);
 }

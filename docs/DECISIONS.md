@@ -2799,6 +2799,16 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** the stock runtimes step societies and `host.tick` does not, rejected because every custom host would repeat it; a line in the `society` block opting in, rejected as ceremony for the common case.
 
+## D-220 A Walk Over to Act Is Not an Arrival (2026-11-28, status: accepted; amends D-036)
+
+**Context.** A USE click on The Donkey of Lamp Point's hatch walked Tamsin to the hatch's mark (D-092), and that walk's end ran `when Tamsin arrives at HatchMark`. The click then fired `Uses(Tamsin, CellarHatch)`, whose handler walks her to the mark she stood on, which D-036 counts as a second arrival, so Cudgel shoved her twice. The showcase hid this with an `on_act` hook; the Studio could not (P50-09). The maintainer first chose that a walk to the mark an actor stands on should not arrive; that conflicts with D-036, which keeps it so a click on the ladder underfoot still climbs out, and the maintainer chose this instead on 2026-11-28.
+
+**Decision.** The walk a host makes to bring the player over before a clicked action ends without an arrival (`SpatialSystem.walk_to_act`, a motor flag any new walk clears). The action it then fires decides what happens: a handler that walks to the same mark raises the one arrival. The browser runtime, the stock runner, and `host.Session` use it for every approach. D-036's other rules stand, the zero-length walk included.
+
+**Consequences.** Lamp Point's deck drops its `on_act` hook, so its Studio example lists no Zig hooks. No golden changed. A script that relied on a click's approach alone to fire an arrival rule, with no walk in the action's handler, now needs that walk; no shipped script did. Proof hosts that drive their own window loops keep their own walks. Pinned by a spatial test and the Lamp Point deck's one-click, one-shove test, now without the hook.
+
+**Alternatives:** a walk to the mark an actor stands on never arrives, rejected because a click on the hatch while standing on it would do nothing (D-036); keeping the Zig hook, rejected because the Studio cannot run it.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
