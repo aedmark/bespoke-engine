@@ -101,6 +101,9 @@ pub const Section = enum(u8) {
     /// The script's `player` line (P50-14, D-214). Optional: a reader without it falls back to
     /// the first routine's actor, as for every script before 1.3.
     player,
+    /// The script's `speed` lines (P50-07, D-215). Optional: a reader without it walks everyone
+    /// at the standard speed.
+    speeds,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -110,7 +113,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player => 0,
+            .cycles, .player, .speeds => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -125,7 +128,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "NAME".*, "PLAC".*, "CODE".*, "RULE".*, "DRFT".*, "SOCI".*, "DUEL".*, "DGRD".*,
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
-    "EXIT".*, "PLYR".*,
+    "EXIT".*, "PLYR".*, "SPED".*,
 };
 
 comptime {
@@ -1898,6 +1901,15 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         .cycles => return used(compiled.art.cycles.len) and try done(write_art_cycles(w, compiled.art)),
         .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
+        .speeds => {
+            if (compiled.speeds.items.len == 0) return false;
+            try w.writeInt(u16, @intCast(compiled.speeds.items.len), .little);
+            for (compiled.speeds.items) |sd| {
+                try w.writeInt(u32, sd.actor.to_int(), .little);
+                try w.writeInt(u16, @intCast(sd.speed), .little);
+            }
+            return true;
+        },
     }
 }
 
@@ -2585,6 +2597,22 @@ pub fn load_package_linked(
         if (world.get_entity_name(player) == null) return error.InvalidPlayer;
         try finish(&stream);
     };
+    var speeds: std.ArrayListUnmanaged(codegen_mod.ActorSpeed) = .empty;
+    errdefer speeds.deinit(allocator);
+    if (comptime linked.contains(.speeds)) if (table.get(.speeds)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        const count = try stream.takeInt(u16, .little);
+        // Untrusted: one speed per named actor, each in the range a script may write.
+        if (count > world.entity_names.items.len) return error.InvalidSpeed;
+        try speeds.ensureTotalCapacity(allocator, count);
+        for (0..count) |_| {
+            const actor = EntityId.from_int(try stream.takeInt(u32, .little));
+            const speed = try stream.takeInt(u16, .little);
+            if (world.get_entity_name(actor) == null or speed < 1 or speed > parser_speed_cap) return error.InvalidSpeed;
+            speeds.appendAssumeCapacity(.{ .actor = actor, .speed = speed });
+        }
+        try finish(&stream);
+    };
 
     return CompiledProgram{
         .drafts = drafts,
@@ -2621,8 +2649,12 @@ pub fn load_package_linked(
         .art = art,
         .exits = exits,
         .player = player,
+        .speeds = speeds,
     };
 }
+
+/// The fastest speed a package may hold: the most a script may write (D-215).
+const parser_speed_cap = @import("compiler/parser.zig").MAX_SPEED;
 
 /// Untrusted input: `each` is only on a rising rule, and an owner slot must be the variable the
 /// first clause's subject is (D-186).
@@ -3245,6 +3277,52 @@ test "D-199: room exits round-trip in a required EXIT section that a reader with
         var stream: std.Io.Reader = .fixed(bytes.written());
         const without = comptime ALL_SECTIONS.differenceWith(SectionSet.initOne(.exits));
         try testing.expectError(error.UnlinkedSection, load_package_linked(without, testing.allocator, &stream, &w3, null));
+    }
+}
+
+test "D-215: speeds ride in an optional SPED section, and a bad one is refused" {
+    const testing = std.testing;
+    const script =
+        \\scene: Base
+        \\cast: Guard, Maren
+        \\marks: Doorway, Hall
+        \\speed Maren 3
+        \\speed Guard 40
+    ;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, script, &bytes);
+    const payload = bytes.items[@sizeOf(PackageHeader)..];
+    const table = try read_section_table(payload);
+    const sped = table.get(.speeds).?;
+    const header_at = @intFromPtr(sped.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("SPED", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(usize, 2), loaded.speeds.items.len);
+        try testing.expectEqual(world.lookup_entity("Maren").?, loaded.speeds.items[0].actor);
+        try testing.expectEqual(@as(u32, 3), loaded.speeds.items[0].speed);
+    }
+    {
+        // A speed past the most a script may write is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(sped.ptr) - @intFromPtr(bytes.items.ptr) + 2 + 4;
+        std.mem.writeInt(u16, bad[at..][0..2], 500, .little);
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidSpeed, load_package(testing.allocator, &stream, &world, &spatial));
     }
 }
 

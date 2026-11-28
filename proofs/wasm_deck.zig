@@ -67,9 +67,7 @@ pub const decks = [_]wasm.Deck{
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 32, .g = 52, .b = 34 },
-        .setup = beard_setup,
         .catalyst = solver(&BEARD_SOLUTION),
-        .exits = &borrowed_beard.EXITS,
     }),
     wasm.script_deck_with("THE LIVING VILLAGE (EMERGENCE)", VILLAGE_SCRIPT, .{
         .soundtrack = &art.soundtrack,
@@ -668,11 +666,6 @@ fn weathercock_after_tick(rt: *WasmRuntime) anyerror!void {
 }
 
 /// The desktop proof's tower layout, with Maren at the doorway of the base.
-fn beard_setup(rt: *WasmRuntime) anyerror!void {
-    // The desktop's mark layout, cast places, and office lane (D-100).
-    try borrowed_beard.stage(&rt.world, &rt.spatial, true);
-    try rt.vm.transition_to_scene(try entity(rt, "Inn Landing"));
-}
 
 
 // The Pip-Spitting Green: talking to Judge Marrow offers the spit, as the desktop window does.

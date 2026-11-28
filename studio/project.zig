@@ -369,6 +369,15 @@ pub const Project = struct {
                 try w.string(e.to_mark);
                 try w.raw("}");
             }
+            try w.raw("],\"starts\":[");
+            for (sc.starts, 0..) |st, j| {
+                if (j > 0) try w.raw(",");
+                try w.raw("{\"actor\":");
+                try w.string(st.actor);
+                try w.raw(",\"mark\":");
+                try w.string(st.mark);
+                try w.raw("}");
+            }
             try w.raw("],\"areas\":[");
             for (sc.areas, 0..) |ar, j| {
                 if (j > 0) try w.raw(",");
@@ -516,6 +525,9 @@ pub const Project = struct {
             } else if (is(kind, "exit") and n == 4) {
                 edit.room = true;
                 try edit.lines.append(a, try std.fmt.allocPrint(a, "  exit {s} to {s} at {s}", .{ try room_name(a, f[1]), try room_name(a, f[2]), try room_name(a, f[3]) }));
+            } else if (is(kind, "start") and n == 3) {
+                edit.room = true;
+                try edit.lines.append(a, try std.fmt.allocPrint(a, "  start {s} at {s}", .{ try room_name(a, f[1]), try room_name(a, f[2]) }));
             } else if (is(kind, "grid") and n == 2) {
                 if (edit.grid != null or !is_image_word(f[1])) return null;
                 edit.grid = .{ .name = f[1] };

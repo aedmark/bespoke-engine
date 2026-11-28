@@ -206,6 +206,12 @@ pub const RelationDecl = struct {
 pub const RoomPlace = struct { name: []const u8, x: u32, y: u32, prop: bool, at: Token };
 pub const RoomWalkway = struct { a: []const u8, b: []const u8, at: Token };
 pub const RoomExit = struct { mark: []const u8, to_scene: []const u8, to_mark: []const u8, at: Token };
+/// `start <Actor> at <Mark>` (P50-07, D-215): the mark a cast member starts on.
+pub const RoomStart = struct { actor: []const u8, mark: []const u8, at: Token };
+/// `speed <Actor> <N>` (P50-07, D-215): an actor's walking speed.
+pub const SpeedDecl = struct { actor: []const u8, speed: u32, line: u32 };
+/// The fastest walking speed a script may give (D-215); the standard cast speed is 10.
+pub const MAX_SPEED: u32 = 100;
 /// `room <Scene>:`: where the scene's marks and props stand, which marks walkways join, and
 /// where exits lead. Checked against the scene's lists before codegen sees it.
 pub const RoomDecl = struct {
@@ -216,6 +222,7 @@ pub const RoomDecl = struct {
     end_line: u32 = 0,
     places: []const RoomPlace,
     walkways: []const RoomWalkway,
+    starts: []const RoomStart = &.{},
     exits: []const RoomExit,
 };
 
@@ -709,6 +716,7 @@ pub const AST = struct {
     look_texts: std.ArrayListUnmanaged(NameDecl) = .empty,
     /// `player <Name>` (P50-14, D-214): the actor clicks and typed commands act for.
     player: ?NameDecl = null,
+    speeds: std.ArrayListUnmanaged(SpeedDecl) = .empty,
     /// `phrase <Key>: "<text>"` lines (P48-09, D-179), already checked against the phrase table.
     phrases: std.ArrayListUnmanaged(PhraseDecl) = .empty,
     entities: std.array_list.Managed([]const u8),
@@ -777,6 +785,7 @@ pub const AST = struct {
     pub fn deinit(self: *AST) void {
         self.display_names.deinit(self.allocator);
         self.look_texts.deinit(self.allocator);
+        self.speeds.deinit(self.allocator);
         self.phrases.deinit(self.allocator);
         self.entities.deinit();
         self.relations.deinit();
@@ -1516,6 +1525,19 @@ pub const Parser = struct {
                         ast.player = .{ .entity = who, .text = "", .line = @intCast(start.line) };
                         continue;
                     }
+                    // `speed <Actor> <N>` (P50-07, D-215).
+                    if (std.mem.eql(u8, start.slice, "speed") and self.current.line == start.line and
+                        (self.current.tag == .identifier or self.current.tag == .string_literal))
+                    {
+                        // One word or a quoted name: an unquoted name would run on into the number.
+                        const who = if (self.current.tag == .string_literal) (try self.expect(.string_literal)).slice else (try self.expect(.identifier)).slice;
+                        if (self.current.tag != .number or self.current.line != start.line) return self.error_at(start, "speed '{s}' expects a whole number, such as 'speed {s} 10'", .{ who, who });
+                        const n = try self.take_u32();
+                        if (n < 1 or n > MAX_SPEED) return self.error_at(start, "speed '{s}' is {d}; a walking speed is 1 to {d} (the standard is 10)", .{ who, n, MAX_SPEED });
+                        for (ast.speeds.items) |prior| if (std.mem.eql(u8, prior.actor, who)) return self.error_at(start, "'{s}' has two speeds", .{who});
+                        try ast.speeds.append(self.allocator, .{ .actor = who, .speed = n, .line = @intCast(start.line) });
+                        continue;
+                    }
                     if (std.mem.eql(u8, start.slice, "phrase") and self.current.line == start.line and self.current.tag == .identifier) {
                         const key_tok = self.current;
                         try self.advance();
@@ -1900,6 +1922,16 @@ pub const Parser = struct {
                 for (room.exits) |other| if (other.at.line < e.at.line and std.mem.eql(u8, other.mark, e.mark))
                     return self.error_at(e.at, "mark '{s}' has two exits; a mark leads one way", .{e.mark});
             }
+            for (room.starts) |st| {
+                if (!contains(scene.cast.items, st.actor))
+                    return self.error_at(st.at, "start places '{s}', which scene '{s}' does not list under 'cast:'", .{ st.actor, room.scene });
+                if (!contains(scene.marks.items, st.mark))
+                    return self.error_at(st.at, "start puts '{s}' on '{s}', which is not a mark of scene '{s}'", .{ st.actor, st.mark, room.scene });
+                for (self.room_srcs.items[0 .. i + 1]) |other| for (other.starts) |o| {
+                    if (o.at.line < st.at.line and std.mem.eql(u8, o.actor, st.actor))
+                        return self.error_at(st.at, "'{s}' has two start marks; an actor starts once", .{st.actor});
+                };
+            }
         }
         ast.rooms = self.room_srcs.items;
     }
@@ -1948,6 +1980,7 @@ pub const Parser = struct {
         var places: std.ArrayListUnmanaged(RoomPlace) = .empty;
         var walkways: std.ArrayListUnmanaged(RoomWalkway) = .empty;
         var exits: std.ArrayListUnmanaged(RoomExit) = .empty;
+        var starts: std.ArrayListUnmanaged(RoomStart) = .empty;
         var end_line: u32 = @intCast(start.line);
         while (self.current.tag != .dedent and self.current.tag != .eof) {
             const at = self.current;
@@ -1988,12 +2021,18 @@ pub const Parser = struct {
                 try self.advance();
                 const to_mark = try self.take_room_name("");
                 try exits.append(self.allocator, .{ .mark = mark, .to_scene = to_scene, .to_mark = to_mark, .at = at });
-            } else return self.error_at(at, "a room line is 'mark', 'prop', 'area', 'walkway', or 'exit'; found '{s}'", .{word});
+            } else if (at.tag == .identifier and std.mem.eql(u8, word, "start") and self.current.line == at.line) {
+                const actor = try self.take_room_name("at");
+                if (!std.mem.eql(u8, self.current.slice, "at") or self.current.line != at.line) return self.error_at(at, "start expects '<actor> at <mark>'", .{});
+                try self.advance();
+                const mark = try self.take_room_name("");
+                try starts.append(self.allocator, .{ .actor = actor, .mark = mark, .at = at });
+            } else return self.error_at(at, "a room line is 'mark', 'prop', 'area', 'walkway', 'exit', or 'start'; found '{s}'", .{word});
             if (self.current.line == at.line and self.current.tag != .dedent and self.current.tag != .eof)
                 return self.set_error("unexpected '{s}' at the end of a room line", .{self.current.slice});
         }
         _ = try self.expect(.dedent);
-        try self.room_srcs.append(self.allocator, .{ .scene = scene, .at = start, .end_line = end_line, .places = places.items, .walkways = walkways.items, .exits = exits.items });
+        try self.room_srcs.append(self.allocator, .{ .scene = scene, .at = start, .end_line = end_line, .places = places.items, .walkways = walkways.items, .exits = exits.items, .starts = starts.items });
     }
 
     fn mark_declared(ast: *const AST, name: []const u8) bool {
@@ -3427,6 +3466,9 @@ pub const Parser = struct {
         }
         for (ast.look_texts.items) |lt| {
             if (!listed_in(ast, lt.entity, .props)) return self.error_line(lt.line, "LOOK text names '{s}', which is no scene's prop", .{lt.entity});
+        }
+        for (ast.speeds.items) |sp| {
+            if (!listed_in(ast, sp.actor, .cast)) return self.error_line(sp.line, "speed names '{s}', who is in no scene's cast", .{sp.actor});
         }
     }
 

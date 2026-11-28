@@ -106,62 +106,13 @@ fn session_scripted_action(
 }
 
 /// Executes headless simulation of The Borrowed Beard vertical slice (P14-01, P14-03, D-016, P35-04).
-/// Where the Borrowed Beard's marks sit, calibrated for the 1280x720 frame (the script's
-/// default spacing is 20 units).
-const MARK_X = [_]struct { scene: []const u8, mark: []const u8, x: i32 }{
-    .{ .scene = "Inn Landing", .mark = "Room4", .x = 0 },
-    .{ .scene = "Inn Landing", .mark = "Room7", .x = 16 },
-    .{ .scene = "Inn Landing", .mark = "Stairs", .x = 32 },
-    .{ .scene = "Net Loft Yard", .mark = "YardPath", .x = 0 },
-    .{ .scene = "Net Loft Yard", .mark = "GateMark", .x = 18 },
-    .{ .scene = "Net Loft Yard", .mark = "DogBed", .x = 34 },
-    .{ .scene = "Harbour Office", .mark = "OfficeDoor", .x = 0 },
-    .{ .scene = "Harbour Office", .mark = "CounterMark", .x = 16 },
-    .{ .scene = "Harbour Office", .mark = "Quay", .x = 32 },
-};
-
-/// Where the cast starts: Tamsin at her room, Rook at his, Bramble on his bed, Wick at the
-/// counter.
-const STARTS = [_]struct { who: []const u8, scene: []const u8, mark: []const u8, speed: u32 }{
-    .{ .who = "Tamsin", .scene = "Inn Landing", .mark = "Room4", .speed = 10 },
-    .{ .who = "CaptainRook", .scene = "Inn Landing", .mark = "Room7", .speed = 11 },
-    .{ .who = "Bramble", .scene = "Net Loft Yard", .mark = "DogBed", .speed = 12 },
-    .{ .who = "PurserWick", .scene = "Harbour Office", .mark = "CounterMark", .speed = 13 },
-};
-
 /// The mark at the yard's far side that leads to the Harbour Office.
 pub const OFFICE_LANE = "ToHarbourOffice";
 
-/// The doorways between the three rooms (D-094, D-100), the desktop window and the browser
-/// alike: the stairs and the yard path join the landing and the yard, and a lane at the yard's
-/// far side leads to the office door.
-pub const EXITS = [_]bespoke.host.Exit{
-    .{ .scene = "Inn Landing", .mark = "Stairs", .to_scene = "Net Loft Yard", .to_mark = "YardPath" },
-    .{ .scene = "Net Loft Yard", .mark = "YardPath", .to_scene = "Inn Landing", .to_mark = "Stairs" },
-    .{ .scene = "Net Loft Yard", .mark = OFFICE_LANE, .to_scene = "Harbour Office", .to_mark = "OfficeDoor", .add_at = .{ .x = 46, .y = 0 } },
-    .{ .scene = "Harbour Office", .mark = "OfficeDoor", .to_scene = "Net Loft Yard", .to_mark = OFFICE_LANE },
-};
-
-/// Lays out the marks, chains each room's marks, adds the office lane, and puts the cast on
-/// their marks: registered before `start_script` on desktop (`registered` false), moved after
-/// it in the browser, where the script has already placed them.
-pub fn stage(world: *bespoke.World, spatial: *bespoke.SpatialSystem, registered: bool) !void {
-    for (MARK_X) |m| {
-        const scene = try world.intern_entity(m.scene);
-        const id = spatial.graph.find_waypoint_in_room(scene, m.mark) orelse try spatial.graph.add_waypoint(scene, m.x, 0, m.mark);
-        for (spatial.graph.waypoints.items) |*wp| {
-            if (wp.id == id) wp.pos = .{ .x = m.x, .y = 0 };
-        }
-    }
-    try bespoke.host.add_exit_marks(world, spatial, &EXITS);
-    for (STARTS) |start| {
-        const scene = try world.intern_entity(start.scene);
-        const wp = spatial.graph.find_waypoint_in_room(scene, start.mark) orelse return error.MissingMark;
-        const who = try world.intern_entity(start.who);
-        if (registered) {
-            _ = try spatial.transition_actor(who, scene, wp);
-        } else try spatial.register_entity(who, wp, start.speed);
-    }
+/// Puts the cast on their start marks at their speeds. The script lays out the rooms, the
+/// doorways, and where and how fast each person starts (P50-07, D-215).
+pub fn stage(spatial: *bespoke.SpatialSystem, compiled: *const bespoke.CompiledProgram) !void {
+    try bespoke.host.place_cast(spatial, compiled);
 }
 
 pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
@@ -191,7 +142,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     const bramble = world.lookup_entity("Bramble").?;
     const purser = world.lookup_entity("PurserWick").?;
 
-    try stage(&world, &spatial, false);
+    try stage(&spatial, &compiled);
     const yard_path_wp = spatial.graph.find_waypoint_in_room(yard_scene, "YardPath").?;
     const office_door_wp = spatial.graph.find_waypoint_in_room(office_scene, "OfficeDoor").?;
 
@@ -438,7 +389,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     const bramble = world.lookup_entity("Bramble").?;
     const purser = world.lookup_entity("PurserWick").?;
 
-    try stage(&world, &spatial, false);
+    try stage(&spatial, &compiled);
     const room4_wp = spatial.graph.find_waypoint_in_room(inn_scene, "Room4").?;
     const yard_path_wp = spatial.graph.find_waypoint_in_room(yard_scene, "YardPath").?;
     const office_door_wp = spatial.graph.find_waypoint_in_room(office_scene, "OfficeDoor").?;
@@ -517,7 +468,6 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
 
     display_bridge.attach_audio_bridge(window.audio_bridge);
     var session = try bespoke.host.Session.init(allocator, &world, &spatial, &vm, &compiled, &display_bridge, &window);
-    session.exits = &EXITS;
     session.player = tamsin;
     defer session.deinit();
 

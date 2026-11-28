@@ -639,6 +639,7 @@ phrase HintRoom: "Seek out the {room}."
 ```
 
 - `player <Name>` names the player actor (D-214): the one clicks and typed commands act for. It must be in some scene's `cast:` line; without the line the player is the first routine's actor. Stored in the optional `PLYR` package section, which a reader that does not know it skips.
+- `speed <Actor> <N>` sets a cast member's walking speed, 1 to 100 (D-215); without it an actor walks at the standard 10. The name is one word or quoted. Stored in the optional `SPED` package section, which a reader that does not know it skips.
 - `look <Prop>: "<text>"` sets what LOOK says of a prop no `LooksAt` handler answers, by click or typed (D-214). The prop must be in some scene's `props:` line. A string after the colon tells it apart from `look <Name>: <Image>`, an appearance.
 - `name <Thing>: "<text>"` sets what players read for an entity: on screen, in speech, in hints, and in replies. Without it the name is derived from the identifier (`HarbourClerk` reads "Harbour Clerk", D-093). A name for something the script never mentions, or a second name for the same thing, is an error. Typed commands still match the identifier's words and `alias` phrases; `name` changes only what is shown.
 - `phrase <Key>: "<text>"` replaces one sentence the engine writes. The text may use the key's placeholders, in any order, and no others; an unknown key is refused with a suggestion. A build has one language.
@@ -692,6 +693,7 @@ room Yard:
 - `mark <Mark> at <x> <y>` and `prop <Prop> at <x> <y>` place a mark or prop the scene lists, in art pixels on the 320x180 art (x 0 to 319, y 0 to 179). Once a scene has a room block, every mark and prop it lists needs a line there, except a mark a grid's `place` line positions (D-201), which must not have one; naming one the scene does not list is an error. The compiler snaps each position to the nearest world unit, which is 4.5 art pixels across and 3 down, so a mark sits within 2 art pixels of the spot given.
 - `walkway <Mark> to <Mark>` joins two of the scene's marks both ways. A scene with any walkway line has only its declared walkways; without one, each mark joins the next in its `marks:` order, as before.
 - `exit <Mark> to <Scene> at <Mark>`: a plain walk that ends on the first mark takes the player to the other scene, standing on the second mark; a walk asked for while standing on it leaves at once (D-094). A mark has at most one exit. Exits work on the command line, in the desktop window, and in the browser; a host's own exits are taken first.
+- `start <Actor> at <Mark>` starts a cast member the scene lists on one of its marks (D-215), rather than the first mark of the first scene that lists them; an actor starts once. It is carried in the existing `CAST` package section.
 - `area <Prop>: x y w h` is the line described under pixel art; it may sit in the room block or at top level.
 - A name in a room line is words up to `at` or `to`; quote one that holds either word or a character a word cannot (`exit "Way to Town" to Town at Gate`).
 

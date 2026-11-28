@@ -58,6 +58,12 @@ pub const CastPlace = struct {
     mark: spatial_mod.WaypointId,
 };
 
+/// `speed <Actor> <N>` (P50-07, D-215), carried in the optional `SPED` package section.
+pub const ActorSpeed = struct {
+    actor: EntityId,
+    speed: u32,
+};
+
 /// Most parameters a cue handler binds: the actor and two targets (D-013).
 pub const MAX_CUE_PARAMS = 3;
 
@@ -141,6 +147,8 @@ pub const CompiledProgram = struct {
     /// The script's `player` line (P50-14, D-214), or none: hosts then use the first routine's
     /// actor. Carried in the optional `PLYR` package section.
     player: EntityId = .none,
+    /// Walking speeds the script sets; an actor without one walks at the host's standard.
+    speeds: std.ArrayListUnmanaged(ActorSpeed) = .empty,
     /// The script's `save version N` (P48-08, D-162), 1 when it declares none.
     save_version: u32 = 1,
     /// `rewinds reroll`: a rewind restores everything but the dice (D-184).
@@ -167,6 +175,7 @@ pub const CompiledProgram = struct {
         self.cue_guards.deinit(self.chunk.allocator);
         self.cue_handler_chain.deinit(self.chunk.allocator);
         self.cast.deinit(self.chunk.allocator);
+        self.speeds.deinit(self.chunk.allocator);
         for (self.scores.items) |*score| score.deinit_owned(self.chunk.allocator);
         self.scores.deinit();
         for (self.societies.items) |*society| society.deinit_owned(self.chunk.allocator);
@@ -730,6 +739,8 @@ pub const Codegen = struct {
     cue_guards: std.ArrayListUnmanaged(CueGuard) = .empty,
     cue_handler_chain: std.AutoHashMapUnmanaged(usize, usize) = .empty,
     player: EntityId = .none,
+    /// Walking speeds the script sets; an actor without one walks at the host's standard.
+    speeds: std.ArrayListUnmanaged(ActorSpeed) = .empty,
     /// The scenes being compiled, so `transition to scene X at Mark` can tell a scene from a
     /// scene and its mark (D-214).
     scene_defs: []const parser_mod.SceneDef = &.{},
@@ -771,6 +782,7 @@ pub const Codegen = struct {
         self.cue_guards.deinit(self.chunk.allocator);
         self.cue_handler_chain.deinit(self.chunk.allocator);
         self.cast.deinit(self.chunk.allocator);
+        self.speeds.deinit(self.chunk.allocator);
         for (self.scores.items) |*score| score.deinit_owned(self.chunk.allocator);
         self.scores.deinit();
         for (self.societies.items) |*society| society.deinit_owned(self.chunk.allocator);
@@ -1018,6 +1030,18 @@ pub const Codegen = struct {
                         }
                     }
                 }
+                // A room block's `start` lines move an actor's start to their mark (D-215).
+                for (ast.rooms) |room| for (room.starts) |st| {
+                    const sent = mut_self.world.lookup_entity(room.scene) orelse continue;
+                    const actor = mut_self.world.lookup_entity(st.actor) orelse continue;
+                    const wp = sp.graph.find_waypoint_in_room(sent, st.mark) orelse continue;
+                    for (mut_self.cast.items) |*c| {
+                        if (c.actor == actor) {
+                            c.mark = wp;
+                            break;
+                        }
+                    } else try mut_self.cast.append(mut_self.allocator, .{ .actor = actor, .mark = wp });
+                };
             } else {
                 const sent = if (ast.scenes.items.len > 0)
                     mut_self.world.lookup_entity(ast.scenes.items[0]) orelse try mut_self.world.intern_entity(ast.scenes.items[0])
@@ -1503,9 +1527,14 @@ pub const Codegen = struct {
             if (mut_self.world.lookup_entity(lt.entity)) |ent| _ = try sp.set_examine_text(ent, lt.text);
         };
         const player: EntityId = if (ast.player) |p| mut_self.world.lookup_entity(p.entity) orelse .none else .none;
+        for (ast.speeds.items) |sd| {
+            const actor = mut_self.world.lookup_entity(sd.actor) orelse continue;
+            try mut_self.speeds.append(mut_self.allocator, .{ .actor = actor, .speed = sd.speed });
+        }
         const art = try mut_self.compile_art(&ast.art);
         return CompiledProgram{
             .player = player,
+            .speeds = mut_self.speeds,
             .chunk = mut_self.chunk,
             .routine_entries = mut_self.routine_entries,
             .routine_entities = mut_self.routine_entities,

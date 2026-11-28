@@ -1,0 +1,12 @@
+# A start line places someone the scene casts.
+# pins: D-215
+# expect error: UnexpectedToken 12:3
+
+scene Inn:
+  cast: Tamsin
+  marks: Room4, Room7
+
+room Inn:
+  mark Room4 at 69 94
+  mark Room7 at 141 94
+  start Rook at Room7

@@ -6,12 +6,49 @@ marks: Room4, Room7, Stairs
 scene: Net Loft Yard
 cast: Bramble
 props: GateGap, RainBarrel
-marks: YardPath, GateMark, DogBed
+marks: YardPath, GateMark, DogBed, ToHarbourOffice
 
 scene: Harbour Office
 cast: PurserWick
 props: BerthCounter, PacketBoat
 marks: OfficeDoor, CounterMark, Quay
+
+# The three rooms in art pixels (P50-07): the stairs and the yard path join the landing and
+# the yard, and a lane at the yard's far side leads to the office door.
+room Inn Landing:
+  mark Room4 at 69 94
+  mark Room7 at 141 94
+  mark Stairs at 213 94
+  prop RookDoor at 114 76
+  prop WashStand at 204 76
+  start CaptainRook at Room7
+  exit Stairs to Net Loft Yard at YardPath
+
+room Net Loft Yard:
+  mark YardPath at 69 94
+  mark GateMark at 150 94
+  mark DogBed at 222 94
+  mark ToHarbourOffice at 276 94
+  prop GateGap at 114 76
+  prop RainBarrel at 204 76
+  start Bramble at DogBed
+  exit YardPath to Inn Landing at Stairs
+  exit ToHarbourOffice to Harbour Office at OfficeDoor
+
+room Harbour Office:
+  mark OfficeDoor at 69 94
+  mark CounterMark at 141 94
+  mark Quay at 213 94
+  prop BerthCounter at 114 76
+  prop PacketBoat at 204 76
+  start PurserWick at CounterMark
+  exit OfficeDoor to Net Loft Yard at ToHarbourOffice
+
+player Tamsin
+speed CaptainRook 11
+speed Bramble 12
+speed PurserWick 13
+transition to scene Inn Landing
 
 Taped is a state, which can be taped or untaped. The gap is untaped in the scene.
 Startled is a state, which can be startled or calm. The dog is calm in the scene.

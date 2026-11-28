@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- Room blocks say where the cast starts and scripts say how fast they walk (`D-215`): `start CaptainRook at Room7` in a room block and a top-level `speed CaptainRook 11`. The Borrowed Beard plays the same in the Studio as in the showcase (`P50-07`).
+
 - The Bell Tower plays the same in the Studio as in the showcase (`P50-14`): its layout, stair, player, and LOOK texts are in its script.
 
 - Scripts name their player, their props' LOOK text, and where a transition lands (`D-214`): `player Maren`; `look Stairwell: "A spiral stair up to the belfry."`, which LOOK says when no handler answers, by click or now also typed; and `transition to scene Belfry at StairTop`. The player line rides in a new optional `PLYR` package section.

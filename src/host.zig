@@ -657,7 +657,7 @@ pub fn fact_digest(allocator: std.mem.Allocator, world: *const World) !u64 {
 pub fn place_cast(spatial: *SpatialSystem, compiled: *const CompiledProgram) !void {
     for (compiled.cast.items) |place| {
         if (spatial.agents.contains(place.actor)) continue;
-        try spatial.register_entity(place.actor, place.mark, CAST_SPEED);
+        try spatial.register_entity(place.actor, place.mark, speed_of(compiled, place.actor));
     }
 }
 
@@ -667,6 +667,12 @@ pub const STAGE_ACTOR = "Scene";
 /// Walking speed for cast members placed by `place_cast`; the same speed the stock runner
 /// gives routine actors.
 pub const CAST_SPEED: u32 = 10;
+
+/// An actor's walking speed: the script's `speed` line for it (D-215), else `CAST_SPEED`.
+pub fn speed_of(compiled: *const CompiledProgram, actor: EntityId) u32 {
+    for (compiled.speeds.items) |s| if (s.actor == actor) return s.speed;
+    return CAST_SPEED;
+}
 
 /// The actor a host's clicks and typed commands act for: the actor of the first top-level routine in source
 /// order (P29-02, D-064). Routines compile in source order, so the lowest entry wins; this holds
@@ -732,7 +738,7 @@ fn spawn_script_routines(world: *World, spatial: *SpatialSystem, vm: *VM, compil
         // `Scene` names the whole stage (`say ... to Scene`, scene-wide `animate`); a routine
         // on it, such as the weather, runs without a body on a mark, so no one is drawn there.
         if (first_mark) |mark| {
-            if (!std.mem.eql(u8, actor_name, STAGE_ACTOR) and !spatial.agents.contains(actor)) try spatial.register_entity(actor, mark, CAST_SPEED);
+            if (!std.mem.eql(u8, actor_name, STAGE_ACTOR) and !spatial.agents.contains(actor)) try spatial.register_entity(actor, mark, speed_of(compiled, actor));
         }
         _ = try vm.spawn_routine(actor, entry.value_ptr.*);
     }

@@ -2743,6 +2743,19 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** the player in a scene block, not chosen; reordering marks so the first is right, rejected because a scene entered from two sides has no single right first mark; `LooksAt` handlers for every prop, rejected as many lines for one sentence each.
 
+## D-215 Room Blocks Say Where the Cast Starts, and Scripts Say How Fast They Walk (2026-11-28, status: accepted; P50-07)
+
+**Context.** Porting The Borrowed Beard found two more things its deck did in Zig: putting each cast member on their own starting mark (Rook on Room7, Bramble on his bed, Wick at the counter) where the script's rule puts everyone on a scene's first mark, and giving each a walking speed (10 to 13; The Long Gallery's Corin walks at 2). The Living Village, The Copper Weathercock, and The Long Gallery need the same. The maintainer chose on 2026-11-28.
+
+**Decision.**
+1. `start <Actor> at <Mark>` is a room-block line: the actor must be in that scene's cast and the mark one of its marks, and an actor starts once. It replaces the actor's entry in the compiled cast list, so the existing `CAST` section carries it.
+2. `speed <Actor> <N>` is a top-level line, 1 to 100, for a cast member; the name is one word or quoted, since an unquoted name would run into the number. It rides in a new optional `SPED` section. `host.place_cast` and the routine start use it (`host.speed_of`), else the standard 10.
+3. The Studio's room editor carries `start` lines through its rewrite of a block, as written; it does not move them yet.
+
+**Consequences.** A script places its whole cast. A package with speeds plays in a reader without `SPED` at the standard speed. Pinned by compiler and package tests and two `d215-starts-and-speeds` conformance cases.
+
+**Alternatives:** a start mark on the `cast:` line, not chosen, as it crowds the cast list; a top-level start line naming scene and mark, not chosen, as the room block already holds where things are; no speeds, rejected because The Long Gallery's slow walk is the puzzle's timing.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

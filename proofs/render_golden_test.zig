@@ -633,9 +633,9 @@ const Recorder = struct {
 /// here, through the proof's own layout function, so this test never restates a coordinate
 /// (D-124). The Well of Three Tides declares every script mark and prop; its host adds only
 /// Fenn's sewing bench, through its own `place_fenn`, and the test stages that too.
-fn stage_host(name: []const u8, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !void {
+fn stage_host(name: []const u8, world: *bespoke.World, spatial: *bespoke.SpatialSystem, compiled: *const bespoke.CompiledProgram) !void {
     if (std.mem.eql(u8, name, "spitting_contest")) return spitting_contest.stage(world, spatial);
-    if (std.mem.eql(u8, name, "borrowed_beard")) return borrowed_beard.stage(world, spatial, false);
+    if (std.mem.eql(u8, name, "borrowed_beard")) return borrowed_beard.stage(spatial, compiled);
     if (std.mem.eql(u8, name, "sword_fighting")) return sword_fighting.place_cast(world, spatial, false);
     if (std.mem.eql(u8, name, "village")) {
         const scene = world.lookup_entity("Living Village") orelse return error.SceneNotCompiled;
@@ -705,7 +705,7 @@ fn record_program(rec: *Recorder, name: []const u8, script: []const u8, package:
     // Each proof's host stages what its script does not: marks placed in Zig, props, exit marks,
     // and cast starts. Without it the frames and the band check would show a scene no player
     // sees (D-124). The cast loop below leaves an actor the host already placed alone.
-    try stage_host(name, &world, &spatial);
+    try stage_host(name, &world, &spatial, &compiled);
 
     // Stage every scene's cast on that scene's marks, one mark apart.
     var lines = std.mem.splitScalar(u8, script, '\n');

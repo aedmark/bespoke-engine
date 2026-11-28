@@ -282,6 +282,8 @@ pub const RoomPlace = struct {
 pub const RoomArea = struct { prop: []const u8, x: u16, y: u16, w: u16, h: u16, in_block: bool };
 pub const RoomWalkway = struct { a: []const u8, b: []const u8 };
 pub const RoomExit = struct { mark: []const u8, to_scene: []const u8, to_mark: []const u8 };
+/// A room block's `start <Actor> at <Mark>` line (D-215).
+pub const RoomStart = struct { actor: []const u8, mark: []const u8 };
 pub const RoomGridRect = struct { attribute: []const u8, x: u32, y: u32, width: u32, height: u32 };
 pub const RoomGridPlace = struct { mark: []const u8, x: u32, y: u32 };
 pub const RoomGrid = struct {
@@ -315,6 +317,7 @@ pub const SceneRoom = struct {
     chained: bool,
     walkways: []const RoomWalkway,
     exits: []const RoomExit,
+    starts: []const RoomStart = &.{},
     areas: []const RoomArea,
     grids: []const RoomGrid,
     block: ?ScriptLines,
@@ -369,7 +372,9 @@ pub fn room_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSo
         }
         var walkways: std.ArrayList(RoomWalkway) = .empty;
         var exits: std.ArrayList(RoomExit) = .empty;
+        var starts: std.ArrayList(RoomStart) = .empty;
         if (room) |r| {
+            for (r.starts) |st| try starts.append(arena, .{ .actor = st.actor, .mark = st.mark });
             for (r.walkways) |w| try walkways.append(arena, .{ .a = w.a, .b = w.b });
             for (r.exits) |e| try exits.append(arena, .{ .mark = e.mark, .to_scene = e.to_scene, .to_mark = e.to_mark });
         }
@@ -413,6 +418,7 @@ pub fn room_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSo
             .chained = if (room) |r| r.walkways.len == 0 else true,
             .walkways = walkways.items,
             .exits = exits.items,
+            .starts = starts.items,
             .areas = areas.items,
             .grids = grids.items,
             .block = if (room) |r| blk: {
@@ -1830,6 +1836,68 @@ test "D-214: player, LOOK text, and transition at a mark compile, and their mist
         try testing.expect(!res.is_valid);
         try testing.expectEqual(case.line, res.diagnostic().?.line);
         try testing.expectEqualStrings(case.kind, res.kind_name);
+    }
+}
+
+test "D-215: a room block's start lines and speed lines place and pace the cast, and their mistakes are named" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compile_source(testing.allocator, &world, &spatial,
+        \\scene Inn:
+        \\  cast: Tamsin, Rook
+        \\  marks: Room4, Room7
+        \\scene Yard:
+        \\  cast: Bramble
+        \\  marks: Path, DogBed
+        \\room Inn:
+        \\  mark Room4 at 69 94
+        \\  mark Room7 at 141 94
+        \\  start Rook at Room7
+        \\room Yard:
+        \\  mark Path at 69 94
+        \\  mark DogBed at 222 94
+        \\  start Bramble at DogBed
+        \\speed Rook 11
+        \\speed Bramble 2
+    );
+    defer compiled.deinit();
+    const inn = world.lookup_entity("Inn").?;
+    const yard = world.lookup_entity("Yard").?;
+    const want = [_]struct { who: []const u8, room: @import("world.zig").EntityId, mark: []const u8 }{
+        .{ .who = "Tamsin", .room = inn, .mark = "Room4" },
+        .{ .who = "Rook", .room = inn, .mark = "Room7" },
+        .{ .who = "Bramble", .room = yard, .mark = "DogBed" },
+    };
+    for (want) |w| {
+        const actor = world.lookup_entity(w.who).?;
+        const place = for (compiled.cast.items) |c| {
+            if (c.actor == actor) break c;
+        } else return error.TestUnexpectedResult;
+        try testing.expectEqual(spatial.graph.find_waypoint_in_room(w.room, w.mark).?, place.mark);
+    }
+    try testing.expectEqual(@as(usize, 2), compiled.speeds.items.len);
+    try testing.expectEqual(@as(u32, 2), compiled.speeds.items[1].speed);
+
+    const room = "scene Inn:\n  cast: Tamsin, Rook\n  marks: Room4, Room7\nroom Inn:\n  mark Room4 at 69 94\n  mark Room7 at 141 94\n";
+    const cases = [_]struct { tail: []const u8, line: u32 }{
+        .{ .tail = "  start Bramble at Room7\n", .line = 7 },
+        .{ .tail = "  start Rook at Hall\n", .line = 7 },
+        .{ .tail = "  start Rook at Room7\n  start Rook at Room4\n", .line = 8 },
+        .{ .tail = "speed Rook 0\n", .line = 7 },
+        .{ .tail = "speed Rook 101\n", .line = 7 },
+        .{ .tail = "speed Ghost 5\n", .line = 7 },
+        .{ .tail = "speed Rook 5\nspeed Rook 6\n", .line = 8 },
+    };
+    for (cases) |case| {
+        const script = try std.mem.concat(testing.allocator, u8, &.{ room, case.tail });
+        defer testing.allocator.free(script);
+        const res = check_source(testing.allocator, script);
+        errdefer std.debug.print("case: {s}\n", .{case.tail});
+        try testing.expect(!res.is_valid);
+        try testing.expectEqual(case.line, res.diagnostic().?.line);
     }
 }
 

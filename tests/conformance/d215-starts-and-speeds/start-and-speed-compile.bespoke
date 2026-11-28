@@ -1,0 +1,19 @@
+# A room block may start a cast member on a mark, and a speed line sets how fast they walk.
+# pins: D-215
+# ticks: 30
+# expect line: Rook: "Down the hall."
+
+scene Inn:
+  cast: Tamsin, Rook
+  marks: Room4, Room7
+
+room Inn:
+  mark Room4 at 69 94
+  mark Room7 at 141 94
+  start Rook at Room7
+
+speed Rook 3
+
+routine Pace(Rook):
+  walk Rook to Room4
+  say Rook: "Down the hall."

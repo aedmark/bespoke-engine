@@ -154,6 +154,7 @@ function createRooms(desk, screen, hooks) {
       areas: sc.areas.map((a) => ({ ...a })),
       walkways: sc.walkways.map(([a, b]) => [a, b]),
       exits: sc.exits.map((e) => ({ ...e })),
+      starts: (sc.starts || []).map((st) => ({ ...st })),
       chained: sc.chained,
       grid: gridOf(sc.grids[0]),
     };
@@ -216,6 +217,8 @@ function createRooms(desk, screen, hooks) {
     for (const a of model.areas.filter((q) => q.in_block)) out.push(`area\t${a.prop}\t${a.x}\t${a.y}\t${a.w}\t${a.h}`);
     if (!model.chained) for (const [a, b] of model.walkways) out.push(`walkway\t${a}\t${b}`);
     for (const e of model.exits) out.push(`exit\t${e.mark}\t${e.to_scene}\t${e.to_mark}`);
+    // Start marks are kept as written (D-215); the editor does not move them yet.
+    for (const st of model.starts || []) out.push(`start\t${st.actor}\t${st.mark}`);
     return `${out.join('\n')}\n`;
   }
 
