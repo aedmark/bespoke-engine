@@ -1,0 +1,36 @@
+# The engine keeps Here(<Scene>) for the scene on stage, so a script need not track it.
+# pins: D-217
+# ticks: 8
+# input: 1 east
+# input: 3 east
+# input: 5 west
+# expect line: Hero: "The guardhouse."
+# expect line: Hero: "Only a wall that way."
+# expect line: Hero: "Back in the courtyard."
+# expect fact: Here(Courtyard)
+# expect no fact: Here(Guardhouse)
+
+scene Courtyard:
+  cast: Hero
+  marks: Gate
+
+scene Guardhouse:
+  marks: Rack
+
+command GoesEast: "east"
+command GoesWest: "west"
+
+player Hero
+transition to scene Courtyard
+
+on cue GoesEast(Hero):
+  if Here(Guardhouse):
+    say Hero: "Only a wall that way."
+  if Here(Courtyard):
+    transition to scene Guardhouse
+    say Hero: "The guardhouse."
+
+on cue GoesWest(Hero):
+  if Here(Guardhouse):
+    transition to scene Courtyard
+    say Hero: "Back in the courtyard."

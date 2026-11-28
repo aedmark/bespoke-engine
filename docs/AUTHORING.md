@@ -460,6 +460,7 @@ on leave Reliquary:
 
 - The engine remembers `Visited(Reliquary)` as the stage leaves the reliquary, so the first visit is the one before it holds. `on leave` is the place to put a puzzle back as the player found it.
 - `on enter room:` with a lowercase name answers every scene without a handler of its own.
+- `Here(Courtyard)` is true while the Courtyard is on stage, and the engine keeps it (D-217): a parser game's direction commands can ask `if Here(Courtyard):` instead of keeping their own record of where the player is.
 
 ### Rooms
 

@@ -147,6 +147,8 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
 
 /// The relation the engine keeps for scenes the player has left (D-216).
 pub const VISITED_RELATION = "Visited";
+/// The relation the engine keeps for the scene on stage: one fact at a time (D-217).
+pub const HERE_RELATION = "Here";
 
 /// After a scene change, fires `LeavesScene` for the scene left and `EntersScene` for the
 /// scene entered, whose handlers run on the next tick, leave first (D-216). The scene left is
@@ -161,6 +163,14 @@ fn fire_scene_events(vm: *VM, compiled: *const CompiledProgram) !void {
     vm.scene_left = null;
     vm.scene_entered = .none;
     if (left) |l| if (l == entered) return;
+    // `Here` moves with the stage (D-217), before any handler runs, so a leave or enter
+    // handler already reads the scene now on stage.
+    if (vm.world.lookup_relation(HERE_RELATION)) |here| {
+        if (reserved_mod.engine_may_use(vm.world, HERE_RELATION)) {
+            if (left) |l| _ = vm.world.forget(l, here, 0);
+            if (entered != .none) try vm.world.remember(entered, here, 0, 0);
+        }
+    }
     if (left) |l| {
         _ = try vm.fire_cue(compiled, parser_mod.SCENE_LEAVE_CUE, l, null, null);
         if (vm.world.lookup_relation(VISITED_RELATION)) |visited| {
@@ -2380,6 +2390,42 @@ test "D-216: scene changes fire leave then enter, and Visited marks scenes left"
     _ = try tick(&vm, &compiled);
     _ = try tick(&vm, &compiled);
     try testing.expect(!world.has_fact(hero, heard, altar.to_int()));
+}
+
+test "D-217: Here holds exactly the scene on stage, moved before enter handlers run" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene Courtyard:
+        \\  cast: Hero
+        \\  marks: Gate
+        \\scene Reliquary:
+        \\  marks: Altar
+        \\relation Saw(who, place)
+        \\player Hero
+        \\transition to scene Courtyard
+        \\on enter room:
+        \\  if Here(Reliquary):
+        \\    remember Saw(Hero, Reliquary)
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+    const here = world.lookup_relation(HERE_RELATION).?;
+    const courtyard = world.lookup_entity("Courtyard").?;
+    const reliquary = world.lookup_entity("Reliquary").?;
+    try testing.expect(world.has_fact(courtyard, here, null));
+    try vm.transition_to_scene(reliquary);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(reliquary, here, null));
+    try testing.expect(!world.has_fact(courtyard, here, null));
+    _ = try tick(&vm, &compiled);
+    // The enter handler read the new scene.
+    try testing.expect(world.has_fact(hero, world.lookup_relation("Saw").?, reliquary.to_int()));
 }
 
 test "D-216: a game that declared its own Visited keeps it; the engine writes none" {

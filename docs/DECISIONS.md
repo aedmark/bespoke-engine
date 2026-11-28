@@ -2769,6 +2769,16 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** a `name` line inside the scene block, not chosen, since the name is the scene's identity rather than one of its details; `Visited` set on arrival, rejected because a first-visit check in `on enter` would always see it set; running every matching enter handler, rejected to keep one rule for all cues.
 
+## D-217 The Engine Keeps Here(<Scene>) for the Scene on Stage (2026-11-28, status: accepted; extends D-216)
+
+**Context.** After D-216, the maintainer asked that the demos drop their own scene bookkeeping. The Sunken Vault's direction commands ask where the player is with `At(Scene, room)` facts that every movement handler forgets and remembers; The Harbour's `HarbourAt` is written by its Zig host. D-216's events could keep such a fact from one `on enter room:` handler, but a scene with its own enter handler would skip it, since a cue takes its most specific handler. The maintainer chose on 2026-11-28.
+
+**Decision.** The engine keeps `Here(<Scene>)`: true of the scene on stage and no other. `host.tick` moves it with every scene change, however made, before the leave and enter handlers are fired, so they read the new scene. As `Visited` is (D-216, D-180), it is new in 1.3, kept only for a script that reads it, and a script that declared its own `Here` keeps its own with a warning.
+
+**Consequences.** A game that reads neither has the same facts as before; no golden changed. `Here` changes at the end of the tick that changed the scene, so the statements after a `transition` in the same handler still read the old scene. Pinned by a host test and a `d217-here` conformance case.
+
+**Alternatives:** a `Here` the script writes from `on enter room:`, rejected for the reason above; a condition form such as `if in scene Courtyard`, not chosen, since a fact also works in `when` rules, goal needs, and the State drawer.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

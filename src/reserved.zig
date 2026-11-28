@@ -38,6 +38,8 @@ pub const AUTHOR_FACING = [_]AuthorRelation{
     .{ .name = "InLiquidCell" },    .{ .name = "ConvergenceReady" }, .{ .name = "LoopClosed" }, .{ .name = "Looks" },
     // The scenes the player has left (D-216); a game that declared its own keeps it (D-180).
     .{ .name = "Visited", .since = .{ .major = 1, .minor = 3 } },
+    // The scene on stage (D-217).
+    .{ .name = "Here", .since = .{ .major = 1, .minor = 3 } },
 };
 
 /// The entry for `name` when it is newer than the language a script is written against.
