@@ -29,10 +29,10 @@ fn append(comptime fmt: []const u8, args: anytype) void {
     output_len += line.len;
 }
 
+/// The opening line is the script's own `on enter BellLanding`, so the Studio says it too.
 fn setup(_: *Runtime) !void {
     interpreter = .{};
     output_len = 0;
-    append("You are at the bell landing. The rope hangs within reach.", .{});
 }
 
 fn afterTick(rt: *Runtime) !void {

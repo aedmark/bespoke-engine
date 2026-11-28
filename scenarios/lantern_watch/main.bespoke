@@ -127,8 +127,10 @@ on enter Gallery:
     say Scene: "A seam of gold shows under the iron. The handle is warm."
     say Scene: "There's only black water beyond the glass, and nowhere for a man to stand."
 
-# The watch begins here, and the page says so; only a return is narrated.
+# The watch begins here: the first entry is the opening, and a return is narrated.
 on enter BellLanding:
+  if not Visited(BellLanding):
+    say Scene: "You are at the bell landing. The rope hangs within reach."
   if Visited(BellLanding):
     say Scene: "You reach the bell landing. The rope hangs within reach."
 

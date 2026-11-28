@@ -3,7 +3,7 @@
   "examples": [
     {"id": "sunken_vault", "title": "The Sunken Vault", "root": "scenarios/sunken_vault", "main": "main.bespoke", "files": ["main.bespoke", "art/*.png"], "host": []},
     {"id": "harbour", "title": "Lantern Watch: The Harbour", "root": "scenarios/harbour", "main": "main.bespoke", "files": ["main.bespoke"], "host": []},
-    {"id": "lantern_watch", "title": "Lantern Watch", "root": "scenarios/lantern_watch", "main": "main.bespoke", "files": ["main.bespoke"], "host": ["host program"]},
+    {"id": "lantern_watch", "title": "Lantern Watch", "root": "scenarios/lantern_watch", "main": "main.bespoke", "files": ["main.bespoke"], "host": []},
     {"id": "tavern", "title": "The Tavern Heist", "root": "scenarios", "main": "tavern_heist.bespoke", "files": ["tavern_heist.bespoke"], "snapshots": "tavern_heist", "deck": "TAVERN HEIST (GUARD, BARD & CAT)", "host": []},
     {"id": "spitting_contest", "title": "The Pip-Spitting Green", "root": "proofs/scripts", "main": "spitting_contest.bespoke", "files": ["spitting_contest.bespoke"], "snapshots": "spitting_contest", "deck": "THE PIP-SPITTING GREEN", "host": ["on_act", "on_action", "on_choice"]},
     {"id": "borrowed_beard", "title": "The Borrowed Beard", "root": "proofs/scripts", "main": "borrowed_beard.bespoke", "files": ["borrowed_beard.bespoke"], "snapshots": "borrowed_beard", "deck": "THE BORROWED BEARD", "host": []},
