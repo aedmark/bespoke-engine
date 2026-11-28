@@ -740,7 +740,23 @@ pub const SpatialSystem = struct {
             agent.set_path(self.allocator, p);
             return true;
         }
-        return false;
+        // A walk to a mark in another scene that no walkway reaches, even through blocked marks
+        // (D-218): the actor is set down on the mark and arrives there, as a finished walk would,
+        // so arrival rules fire and the waiting routine carries on. A host that joined its rooms
+        // with walkways keeps walking them.
+        const to = self.graph.get_waypoint(dest) orelse return false;
+        const from = self.graph.get_waypoint(agent.current_wp) orelse return false;
+        if (to.room == from.room) return false;
+        if (try self.graph.find_path_avoiding(agent.current_wp, dest, self.allocator, &.{})) |any| {
+            self.allocator.free(any);
+            return false;
+        }
+        _ = try self.transition_actor(entity, to.room, dest);
+        if (self.agents.getPtr(entity)) |moved| {
+            moved.arrived = true;
+            moved.arrival_pending = true;
+        }
+        return true;
     }
 
     /// True when the waypoint's mark entity carries a `WaypointBlocked` fact (P24-02), or the
@@ -1641,4 +1657,45 @@ test "spatial: distance_to avoids i32 overflow, speed 1 diagonal steps without s
     spatial.step_tick();
     try testing.expectEqual(Point2D{ .x = 0, .y = 0 }, spatial.agents.get(sleeper).?.pos);
     try testing.expect(!spatial.agents.get(sleeper).?.arrived);
+}
+
+test "D-218: a walk to another scene's mark sets the actor down there; a walkway is still walked; a blocked one is not jumped" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const yard = EntityId.from_int(1);
+    const hall = EntityId.from_int(2);
+    const cellar = EntityId.from_int(3);
+    const gate = try spatial.graph.add_waypoint(yard, 0, 0, "Gate");
+    const rack = try spatial.graph.add_waypoint(hall, 0, 0, "Rack");
+    const door = try spatial.graph.add_waypoint(hall, 10, 0, "Door");
+    const stair = try spatial.graph.add_waypoint(cellar, 0, 0, "Stair");
+    try spatial.graph.connect(door, stair, 10);
+
+    const guard = try world.intern_entity("Guard");
+    try spatial.register_entity(guard, gate, 5);
+
+    // No walkway joins the yard to the hall: the guard is set down and has arrived.
+    try testing.expect(try spatial.walk_to_with_world(&world, guard, rack));
+    var agent = spatial.agents.get(guard).?;
+    try testing.expectEqual(rack, agent.current_wp);
+    try testing.expect(agent.arrived and agent.arrival_pending);
+    try testing.expect(!spatial.is_moving(guard));
+
+    // A walkway joins the hall to the cellar, so that walk is walked, not jumped.
+    try spatial.graph.connect(rack, door, 10);
+    try testing.expect(try spatial.walk_to_with_world(&world, guard, stair));
+    agent = spatial.agents.get(guard).?;
+    try testing.expectEqual(rack, agent.current_wp);
+    try testing.expect(spatial.is_moving(guard));
+
+    // A walkway that exists but is blocked refuses the walk rather than jumping past the block.
+    const door_mark = try world.intern_entity("Door");
+    const blocked = try world.intern_relation("WaypointBlocked", .set);
+    try world.remember(door_mark, blocked, 0, 0);
+    try testing.expect(!(try spatial.walk_to_with_world(&world, guard, stair)));
+    try testing.expectEqual(rack, spatial.agents.get(guard).?.current_wp);
 }

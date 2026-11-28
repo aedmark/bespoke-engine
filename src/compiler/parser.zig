@@ -75,6 +75,12 @@ pub const Stmt = union(enum) {
     walk: struct {
         entity: []const u8,
         target: []const u8,
+        /// `walk <Actor> to <Scene> at <Mark>` (D-218): the scene's mark the actor goes to. An
+        /// unquoted name keeps `at Mark` in `target`; codegen splits it as for `transition`.
+        mark: ?[]const u8 = null,
+        /// The statement's line, for an unknown mark.
+        line: u32 = 0,
+        col: u32 = 0,
     },
     face: struct {
         entity: []const u8,
@@ -4020,11 +4026,13 @@ pub const Parser = struct {
                     try list.append(.{ .choice_block = try choices.toOwnedSlice() });
                 },
                 .kw_walk => {
+                    const walk_line: u32 = @intCast(self.current.line);
+                    const walk_col: u32 = @intCast(self.current.col);
                     try self.advance();
                     const ent = try self.parse_name();
                     _ = try self.expect(.kw_to);
                     const target = try self.parse_name();
-                    try list.append(.{ .walk = .{ .entity = ent, .target = target } });
+                    try list.append(.{ .walk = .{ .entity = ent, .target = target, .mark = try self.transition_mark(), .line = walk_line, .col = walk_col } });
                 },
                 .kw_face => {
                     try self.advance();

@@ -2401,7 +2401,32 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             },
             .walk => |w| {
                 const ent = try self.entity_arg(w.entity);
-                const wp_id = try self.resolve_waypoint(w.target);
+                // `walk X to <Scene> at <Mark>` crosses to another scene (D-218); a target that is
+                // a mark's name is an ordinary walk, so a mark named with "at" still works.
+                var scene_name: ?[]const u8 = null;
+                var mark_name = w.target;
+                if (w.mark) |m| {
+                    scene_name = w.target;
+                    mark_name = m;
+                } else if (!self.is_waypoint(w.target)) {
+                    if (std.mem.lastIndexOf(u8, w.target, " at ")) |cut| {
+                        if (self.is_scene(w.target[0..cut])) {
+                            scene_name = w.target[0..cut];
+                            mark_name = w.target[cut + 4 ..];
+                        }
+                    }
+                }
+                const wp_id: u16 = if (scene_name) |sn| blk: {
+                    if (!self.scene_has_mark(sn, mark_name)) {
+                        self.error_context = mark_name;
+                        self.error_line = w.line;
+                        self.error_column = w.col;
+                        return error.UnknownMark;
+                    }
+                    const sp = self.spatial orelse break :blk 1;
+                    const scene_ent = try self.resolve_entity(sn);
+                    break :blk sp.graph.find_waypoint_in_room(scene_ent, mark_name) orelse 1;
+                } else try self.resolve_waypoint(w.target);
                 try self.emit_entity_arg(w.entity, ent);
                 try self.chunk.emit_push_const(wp_id);
                 _ = try self.chunk.emit_op(.walk_to);
@@ -2734,6 +2759,14 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 try self.chunk.emit_query_aggregate(.query_points, mask, c.threshold);
             },
         }
+    }
+
+    /// True when some scene declares a mark of this name, so `walk X to <name>` is an ordinary
+    /// walk even when the name holds " at " (D-218).
+    fn is_waypoint(self: *const Codegen, name: []const u8) bool {
+        const sp = self.spatial orelse return false;
+        for (sp.graph.waypoints.items) |wp| if (std.mem.eql(u8, wp.name, name)) return true;
+        return false;
     }
 
     /// A name of a thing used as a constant. A lowercase name is a variable (D-161): one this

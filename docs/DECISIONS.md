@@ -2779,6 +2779,16 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** a `Here` the script writes from `on enter room:`, rejected for the reason above; a condition form such as `if in scene Courtyard`, not chosen, since a fact also works in `when` rules, goal needs, and the State drawer.
 
+## D-218 A Walk to Another Scene Sets the Actor Down There (2026-11-28, status: accepted; extends D-214, D-217)
+
+**Context.** Making each of Lantern Watch's landings a scene (D-217) left the Keeper's routine with nowhere to walk: `walk Keeper to WatchRoom` named a mark, and the watch room is now a scene. Scenes are not joined by walkways, so a walk across them found no path and the walk did nothing. The maintainer chose the form on 2026-11-28.
+
+**Decision.** `walk <Actor> to <Scene> at <Mark>` names a mark in another scene, as `transition to scene <Scene> at <Mark>` does (D-214), and the compiler refuses a mark that scene does not declare. When no walkway reaches the mark, even through blocked marks, the actor is set down on it and has arrived, as at the end of a walk, so `when <Actor> arrives at <Mark>` runs and the routine carries on. A walk that a walkway reaches is walked as before, and one whose only walkway is blocked is refused, so a block is never jumped.
+
+**Consequences.** No package section changes: the walk already carries a mark, and only the compiler reads the scene. A walk within a scene, and a host's walkways between rooms (The Tavern Heist, The Copper Weathercock), behave as before; no golden changed. Pinned by a spatial test and a `d218-cross-scene-walk` conformance case.
+
+**Alternatives:** a `move <Actor> to <Scene> at <Mark>` statement, not chosen, since the author means a walk and the routine waits on it as on one; setting the actor down on every cross-room walk, rejected after it broke the Tavern, Weathercock, and save tests, whose hosts join rooms with walkways.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

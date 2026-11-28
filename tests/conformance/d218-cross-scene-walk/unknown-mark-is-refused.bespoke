@@ -1,0 +1,13 @@
+# A cross-scene walk names a mark of that scene; another scene's mark is refused.
+# pins: D-218
+# expect error: UnknownMark 13:3
+
+scene Courtyard:
+  cast: Hero, Guard
+  marks: Gate
+
+scene Guardhouse:
+  marks: Rack
+
+routine Patrol(Guard):
+  walk Guard to Guardhouse at Gate

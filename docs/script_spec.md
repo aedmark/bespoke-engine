@@ -70,7 +70,7 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | Syntax | Effect |
 | --- | --- |
 | `remember`, `forget`, `now X is Y`, `X is Y` | Mutate facts as described above. |
-| `walk Actor to Mark`, `face Actor toward Target` | Emit spatial actions for the host. `towards` is also accepted. |
+| `walk Actor to Mark`, `face Actor toward Target` | Emit spatial actions for the host. `towards` is also accepted. `walk Actor to <Scene> at <Mark>` names a mark in another scene (D-218): with no walkway to it, the actor is set down there and arrives, so `when Actor arrives at Mark` runs; marks joined by walkways are walked, and a walk whose only walkway is blocked is refused. The mark must be one of that scene's. |
 | `wait N ticks`, `wait until condition` | Suspend for time or until a condition holds. |
 | `loop:` | Repeat its indented body. |
 | `if condition:` | Run its indented body when true. There is no `else` form. |

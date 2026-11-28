@@ -1,0 +1,30 @@
+# `walk X to <Scene> at <Mark>` takes an actor to another scene's mark, and they arrive there.
+# pins: D-218
+# ticks: 6
+# expect line: Guard: "At the rack."
+# expect line: Guard: "Back at the gate."
+
+scene Courtyard:
+  cast: Hero, Guard
+  marks: Gate
+
+scene Guardhouse:
+  marks: Rack
+
+relation Posted(who)
+
+player Hero
+transition to scene Courtyard
+
+routine Patrol(Guard):
+  walk Guard to Guardhouse at Rack
+  wait until Posted(Guard)
+  walk Guard to Courtyard at Gate
+
+when Guard arrives at Rack:
+  say Guard: "At the rack."
+  remember Posted(Guard)
+
+when Guard arrives at Gate:
+  if Posted(Guard):
+    say Guard: "Back at the gate."

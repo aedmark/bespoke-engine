@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- A script sends someone to another scene with `walk Keeper to WatchRoom at Desk` (`D-218`): they are set down on the mark and arrive there, so arrival rules run. A walk to a mark in the same scene is unchanged.
+
 - The Harbour asks `Here(BeaconHouse)` instead of keeping `HarbourAt`, which its host wrote on every doorway (`D-217`). A scene change a host makes between ticks now reaches `Here` before the next tick's handlers run.
 
 - The Sunken Vault asks `Here(...)` for where the player is (`D-217`): its 22 lines that tracked `At(Scene, room)` by hand are gone, and it plays the same.
