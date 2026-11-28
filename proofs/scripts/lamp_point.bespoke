@@ -8,6 +8,44 @@ cast: Tamsin
 props: WreckersChart, SeaChest
 marks: CellarSteps, ChestMark
 
+# The headland: the path up the Point, where Tamsin falls, the anchor below the path, the
+# donkey's tether, and the hatch. Cudgel's rope reaches the hatch from the tether (P50-09).
+room Lamp Point:
+  mark PointPath at 87 94
+  mark FallMark at 105 94
+  mark AnchorMark at 114 118
+  mark TetherCenter at 141 94
+  mark HatchMark at 195 94
+  prop CellarHatch at 195 82
+  prop OldAnchor at 114 118
+  prop MooringPost at 141 82
+  walkway PointPath to FallMark
+  walkway FallMark to TetherCenter
+  walkway FallMark to AnchorMark
+  walkway AnchorMark to TetherCenter
+  walkway TetherCenter to HatchMark
+  start Tamsin at PointPath
+  start Cudgel at TetherCenter
+
+room Wreckers Cellar:
+  mark CellarSteps at 87 94
+  mark ChestMark at 159 94
+  prop WreckersChart at 204 76
+  prop SeaChest at 159 82
+
+name CellarHatch: "Cellar Hatch"
+name OldAnchor: "Old Anchor"
+name MooringPost: "Mooring Post"
+name WreckersChart: "Wreckers Chart"
+name SeaChest: "Sea Chest"
+
+player Tamsin
+speed Cudgel 8
+
+relation TetheredTo(who, post)
+remember TetheredTo(Cudgel, MooringPost)
+transition to scene: Lamp Point
+
 Tangled is a state, which can be tangled or untangled. The donkey is untangled in the scene.
 AnchorMoved is a state, which can be moved or unmoved. The anchor is unmoved in the scene.
 TamsinStatus is a state, which can be standing or knocked_down. Tamsin is standing in the scene.
@@ -38,7 +76,7 @@ on cue Uses(Tamsin, CellarHatch):
 when Tamsin arrives at HatchMark:
   if Cudgel is tangled:
     say Tamsin: "With his rope caught on the anchor, he can't reach the hatch. Down I go."
-    transition to scene: Wreckers Cellar
+    transition to scene: Wreckers Cellar at CellarSteps
   if Cudgel is not tangled:
     say Cudgel: "HEE-HAW!"
     say Tamsin: "Oof! He shoved me flat on my back, in front of the whole headland."
@@ -68,7 +106,7 @@ when Tamsin arrives at AnchorMark:
       say Tamsin: "Caught. His rope's wrapped round the anchor, and the hatch is out of reach."
 
 when Tamsin arrives at CellarSteps:
-  transition to scene: Lamp Point
+  transition to scene: Lamp Point at HatchMark
 
 on cue LooksAt(Tamsin, WreckersChart):
   say Tamsin: "A wreckers' chart scratched into the cellar wall, with every reef on the Point marked. Odell would give a year's pay for this."

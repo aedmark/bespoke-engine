@@ -84,8 +84,6 @@ pub const decks = [_]wasm.Deck{
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 38, .g = 48, .b = 40 },
-        .setup = lamp_point_setup,
-        .after_tick = lamp_point_after_tick,
         .on_act = lamp_point_on_act,
         .catalyst = solver(&LAMP_POINT_SOLUTION),
     }),
@@ -707,13 +705,6 @@ fn spit_action(rt: *WasmRuntime, id: u8) anyerror!void {
     try spit_now(rt);
 }
 
-/// The desktop's layout, hotspots, and cast places (D-100): Cudgel waits at his post, and
-/// Tamsin starts on the path up the Point.
-fn lamp_point_setup(rt: *WasmRuntime) anyerror!void {
-    const stage = try lamp_point.Stage.init(&rt.world, &rt.spatial, true);
-    try rt.vm.transition_to_scene(stage.point_scene);
-}
-
 /// USE on the hatch or the anchor is a walk to its mark, as in the desktop window: the walk
 /// that brings Tamsin over (D-092) ends on the mark, and the script's arrival rule does the
 /// rest. Firing the script's `Uses` cue after that walk would walk her there a second time and
@@ -722,13 +713,6 @@ fn lamp_point_on_act(rt: *WasmRuntime, verb: wasm.WasmVerb, target: bespoke.Enti
     if (verb != .use_with) return false;
     const name = rt.world.get_entity_name(target) orelse return false;
     return std.mem.eql(u8, name, "CellarHatch") or std.mem.eql(u8, name, "OldAnchor");
-}
-
-/// The script's room changes move Tamsin with them, as in the desktop window. The walk that
-/// took her there is over, so its held action goes too; otherwise the page would report that
-/// she never reached the hatch she just went down through.
-fn lamp_point_after_tick(rt: *WasmRuntime) anyerror!void {
-    if (try lamp_point.follow_into_scene(&rt.world, &rt.spatial, &rt.vm)) rt.approach = null;
 }
 
 /// The opening the desktop proof's host sets: Juno trapped and guarded, the port and the

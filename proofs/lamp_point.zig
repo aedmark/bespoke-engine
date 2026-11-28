@@ -60,63 +60,25 @@ pub const Stage = struct {
     steps_wp: bespoke.WaypointId,
     chest_wp: bespoke.WaypointId,
 
-    /// `registered` is true when a host has already placed the cast (the browser deck's
-    /// `start_script`), so they are moved to their marks rather than registered again.
-    pub fn init(world: *bespoke.World, spatial: *bespoke.SpatialSystem, registered: bool) !Stage {
+    /// Finds the two scenes' people, props, and marks. The script lays them out, starts the
+    /// cast, and tethers Cudgel (P50-09); hosts start it through `host.start_script`.
+    pub fn init(world: *bespoke.World, spatial: *bespoke.SpatialSystem) !Stage {
         const point_scene = world.lookup_entity("Lamp Point").?;
         const cellar_scene = world.lookup_entity("Wreckers Cellar").?;
         const tamsin = world.lookup_entity("Tamsin").?;
         const donkey = world.lookup_entity("Cudgel").?;
 
-        const path_wp = spatial.graph.find_waypoint_in_room(point_scene, "PointPath") orelse 1;
-        const fall_wp = spatial.graph.find_waypoint_in_room(point_scene, "FallMark") orelse 2;
-        const anchor_wp = spatial.graph.find_waypoint_in_room(point_scene, "AnchorMark") orelse 3;
-        const tether_wp = spatial.graph.find_waypoint_in_room(point_scene, "TetherCenter") orelse 4;
-        const hatch_wp = spatial.graph.find_waypoint_in_room(point_scene, "HatchMark") orelse 5;
-        const steps_wp = spatial.graph.find_waypoint_in_room(cellar_scene, "CellarSteps") orelse 6;
-        const chest_wp = spatial.graph.find_waypoint_in_room(cellar_scene, "ChestMark") orelse 7;
-
-        // Calibrate coordinates for 1280x720 standardized layout
-        bespoke.host.place_waypoint(spatial, path_wp, 4, 0);
-        bespoke.host.place_waypoint(spatial, fall_wp, 8, 0);
-        bespoke.host.place_waypoint(spatial, anchor_wp, 10, 8);
-        bespoke.host.place_waypoint(spatial, tether_wp, 16, 0);
-        bespoke.host.place_waypoint(spatial, hatch_wp, 28, 0);
-        bespoke.host.place_waypoint(spatial, steps_wp, 4, 0);
-        bespoke.host.place_waypoint(spatial, chest_wp, 20, 0);
-
-        spatial.graph.edges.clearRetainingCapacity();
-        try spatial.graph.connect(path_wp, fall_wp, null);
-        try spatial.graph.connect(fall_wp, tether_wp, null);
-        try spatial.graph.connect(fall_wp, anchor_wp, null);
-        try spatial.graph.connect(anchor_wp, tether_wp, null);
-        try spatial.graph.connect(tether_wp, hatch_wp, null);
-        try spatial.graph.connect(steps_wp, chest_wp, null);
+        const path_wp = spatial.graph.find_waypoint_in_room(point_scene, "PointPath") orelse return error.MissingMark;
+        const anchor_wp = spatial.graph.find_waypoint_in_room(point_scene, "AnchorMark") orelse return error.MissingMark;
+        const tether_wp = spatial.graph.find_waypoint_in_room(point_scene, "TetherCenter") orelse return error.MissingMark;
+        const hatch_wp = spatial.graph.find_waypoint_in_room(point_scene, "HatchMark") orelse return error.MissingMark;
+        const steps_wp = spatial.graph.find_waypoint_in_room(cellar_scene, "CellarSteps") orelse return error.MissingMark;
+        const chest_wp = spatial.graph.find_waypoint_in_room(cellar_scene, "ChestMark") orelse return error.MissingMark;
 
         const cellar_hatch = world.lookup_entity("CellarHatch").?;
         const old_anchor = world.lookup_entity("OldAnchor").?;
-        const mooring_post = world.lookup_entity("MooringPost").?;
         const wreckers_chart = world.lookup_entity("WreckersChart").?;
         const sea_chest = world.lookup_entity("SeaChest").?;
-
-        try spatial.add_hotspot(cellar_hatch, point_scene, .{ .x = 28, .y = -4 }, 8, "Cellar Hatch", "A trapdoor in the turf, propped open over the wreckers' cellar.");
-        try spatial.add_hotspot(old_anchor, point_scene, .{ .x = 10, .y = 8 }, 8, "Old Anchor", "A rusted ship's anchor sunk in the thrift.");
-        try spatial.add_hotspot(mooring_post, point_scene, .{ .x = 16, .y = -4 }, 6, "Mooring Post", "An old mooring post driven deep into the headland.");
-        try spatial.add_hotspot(sea_chest, cellar_scene, .{ .x = 20, .y = -4 }, 8, "Sea Chest", "A sea chest, its lid rotted through.");
-        try spatial.add_hotspot(wreckers_chart, cellar_scene, .{ .x = 30, .y = -6 }, 8, "Wreckers Chart", "A chart of the Point's reefs scratched into the cellar wall.");
-
-        // Register actors at starting waypoints
-        if (registered) {
-            _ = try spatial.transition_actor(tamsin, point_scene, path_wp);
-            _ = try spatial.transition_actor(donkey, point_scene, tether_wp);
-        } else {
-            try spatial.register_entity(tamsin, path_wp, 10);
-            try spatial.register_entity(donkey, tether_wp, 8);
-        }
-
-        // Initial fact assertions
-        const tether_rel = try world.intern_relation("TetheredTo", .set);
-        try world.remember(donkey, tether_rel, mooring_post.to_int(), 0);
 
         return .{
             .point_scene = point_scene,
@@ -136,32 +98,13 @@ pub const Stage = struct {
         };
     }
 
-    /// Puts Tamsin at the foot or head of the cellar steps when a tick changed the scene. The
-    /// script decides the transition (arrival rules, P32-18); where an actor stands in the new
-    /// scene is layout. Placing is not arriving, so this cannot re-trigger the rule that fired.
-    fn follow_scene(self: Stage, vm: *const bespoke.VM, spatial: *bespoke.SpatialSystem, before: ?bespoke.EntityId) !bool {
-        _ = self;
-        const now = vm.current_scene orelse return false;
-        if (before != null and before.? == now) return false;
-        return follow_into_scene(vm.world, spatial, vm);
+    /// Brings Tamsin into the scene the script's `transition ... at <Mark>` named: the foot of
+    /// the cellar steps going down, the hatch coming up (D-214). Placing is not arriving, so
+    /// this cannot re-trigger the rule that fired.
+    fn follow_scene(self: Stage, vm: *bespoke.VM, spatial: *bespoke.SpatialSystem) !bool {
+        return bespoke.host.follow_transition(vm, spatial, self.tamsin);
     }
 };
-
-/// Moves Tamsin into the scene the script changed to, if she is not already there: the foot of
-/// the cellar steps going down, the hatch coming up. The desktop window and the browser deck
-/// share it (D-100), so the script's `transition to scene` places her the same way in both.
-pub fn follow_into_scene(world: *const bespoke.World, spatial: *bespoke.SpatialSystem, vm: *const bespoke.VM) !bool {
-    const scene = vm.current_scene orelse return false;
-    const tamsin = world.lookup_entity("Tamsin") orelse return false;
-    const agent = spatial.agents.get(tamsin) orelse return false;
-    const here = spatial.graph.get_waypoint(agent.current_wp) orelse return false;
-    if (here.room == scene) return false;
-    const name = world.get_entity_name(scene) orelse return false;
-    const mark = if (std.mem.eql(u8, name, "Wreckers Cellar")) "CellarSteps" else if (std.mem.eql(u8, name, "Lamp Point")) "HatchMark" else return false;
-    const wp = spatial.graph.find_waypoint_in_room(scene, mark) orelse return false;
-    _ = try spatial.transition_actor(tamsin, scene, wp);
-    return true;
-}
 
 /// Upper bound on the ticks one scripted walk and its arrival rule may take in the headless run.
 const MAX_WALK_TICKS: usize = 40;
@@ -190,9 +133,8 @@ fn use_and_walk(
     _ = try vm.fire_cue(compiled, "Uses", stage.tamsin, target, null);
     var ticks: usize = 0;
     while (ticks < MAX_WALK_TICKS) : (ticks += 1) {
-        const scene_before = vm.current_scene;
         _ = try bespoke.host.tick(vm, compiled);
-        _ = try stage.follow_scene(vm, spatial, scene_before);
+        _ = try stage.follow_scene(vm, spatial);
         if (reached(outcome, world, vm, stage)) return true;
     }
     return false;
@@ -215,14 +157,11 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     var compiled = try bespoke.compile_source(allocator, &world, &spatial, LAMP_POINT_SCRIPT);
     defer compiled.deinit();
 
-    const stage = try Stage.init(&world, &spatial, false);
+    const stage = try Stage.init(&world, &spatial);
 
-    var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
+    var vm = try bespoke.host.init_vm(allocator, &world, &spatial, &compiled);
     defer vm.deinit();
-    vm.spatial = &spatial;
-    try vm.load_compiled_rules(&compiled);
-
-    try vm.transition_to_scene(stage.point_scene);
+    _ = try bespoke.host.start_script(&world, &spatial, &vm, &compiled);
 
     var display_bridge = bespoke.display.DisplayBridge.init();
     display_bridge.set_status_hook(art.capture_status);
@@ -308,7 +247,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     var compiled = try bespoke.compile_source(allocator, &world, &spatial, LAMP_POINT_SCRIPT);
     defer compiled.deinit();
 
-    const stage = try Stage.init(&world, &spatial, false);
+    const stage = try Stage.init(&world, &spatial);
     const point_scene = stage.point_scene;
     const cellar_scene = stage.cellar_scene;
     const tamsin = stage.tamsin;
@@ -322,11 +261,9 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     const steps_wp = stage.steps_wp;
     const chest_wp = stage.chest_wp;
 
-    var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
+    var vm = try bespoke.host.init_vm(allocator, &world, &spatial, &compiled);
     defer vm.deinit();
-    vm.spatial = &spatial;
-    try vm.load_compiled_rules(&compiled);
-    try vm.transition_to_scene(point_scene);
+    _ = try bespoke.host.start_script(&world, &spatial, &vm, &compiled);
 
     var display_bridge = bespoke.display.DisplayBridge.init();
     display_bridge.set_status_hook(art.capture_status);
@@ -522,7 +459,6 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
 
         // Stepping simulation clock
         if (session.tick_due()) {
-            const scene_before = vm.current_scene;
             const was_down = world.has_fact(tamsin, knocked_rel, null);
             const was_tangled = evaluate_donkey_tangled(&world);
 
@@ -530,7 +466,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
 
             // The script's arrival rules decided what happened this tick (P32-18); the host
             // only places Tamsin in a new scene and narrates the change.
-            if (try stage.follow_scene(&vm, &spatial, scene_before)) {
+            if (try stage.follow_scene(&vm, &spatial)) {
                 if (vm.current_scene == cellar_scene) {
                     window.set_cue_banner("★ Down the steps into the Wreckers Cellar! [L] Back to Lamp Point ★", 180);
                 } else {
@@ -563,14 +499,11 @@ test "P20-01: compile and execute the Lamp Point donkey script" {
     var compiled = try bespoke.compile_source(allocator, &world, &spatial, LAMP_POINT_SCRIPT);
     defer compiled.deinit();
 
-    const stage = try Stage.init(&world, &spatial, false);
+    const stage = try Stage.init(&world, &spatial);
 
-    var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
+    var vm = try bespoke.host.init_vm(allocator, &world, &spatial, &compiled);
     defer vm.deinit();
-    vm.spatial = &spatial;
-    try vm.load_compiled_rules(&compiled);
-
-    try vm.transition_to_scene(stage.point_scene);
+    _ = try bespoke.host.start_script(&world, &spatial, &vm, &compiled);
 
     // Initial state: not tangled
     try std.testing.expect(!evaluate_donkey_tangled(&world));
@@ -613,9 +546,8 @@ test "P20-01: compile and execute the Lamp Point donkey script" {
     _ = try spatial.walk_to(stage.tamsin, stage.steps_wp);
     ticks = 0;
     while (ticks < MAX_WALK_TICKS and vm.current_scene.? != stage.point_scene) : (ticks += 1) {
-        const scene_before = vm.current_scene;
         _ = try bespoke.host.tick(&vm, &compiled);
-        _ = try stage.follow_scene(&vm, &spatial, scene_before);
+        _ = try stage.follow_scene(&vm, &spatial);
     }
     try std.testing.expectEqual(stage.point_scene, vm.current_scene.?);
     try std.testing.expectEqual(stage.hatch_wp, spatial.get_current_waypoint(stage.tamsin).?);

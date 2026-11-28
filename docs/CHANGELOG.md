@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Donkey of Lamp Point lays out both scenes, its cast, and Cudgel's tether in its script (`P50-09`), and moves Tamsin with `transition ... at <Mark>`. The showcase starts one tick later and walks Cudgel at the desktop's speed.
+
 - The Living Village lays out its settlement in its script (`P50-08`): a room block with its walkways, starting places, walking speeds, and LOOK text for each building. The Studio's example plays as the showcase does, and the showcase's villagers walk at the desktop's speeds.
 
 - Lantern Watch's opening line, "You are at the bell landing", is its script's first `on enter BellLanding` (`P50-05`), so the Studio's example opens the same way as the page.

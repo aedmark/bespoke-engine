@@ -640,7 +640,8 @@ fn stage_host(name: []const u8, world: *bespoke.World, spatial: *bespoke.Spatial
     if (std.mem.eql(u8, name, "borrowed_beard")) return borrowed_beard.stage(spatial, compiled);
     if (std.mem.eql(u8, name, "sword_fighting")) return sword_fighting.place_cast(world, spatial, false);
     if (std.mem.eql(u8, name, "lamp_point")) {
-        _ = try lamp_point.Stage.init(world, spatial, false);
+        _ = try lamp_point.Stage.init(world, spatial);
+        try bespoke.host.place_cast(spatial, compiled);
         return;
     }
     if (std.mem.eql(u8, name, "weathercock")) {

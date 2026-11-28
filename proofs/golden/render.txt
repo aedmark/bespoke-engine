@@ -113,30 +113,30 @@ clearance/village/Living Village +countdown: 9
 village/Living Village +villagers: 12ff5dcf094d8edd
 clearance/village/Living Village +villagers: 9
 thumb/lamp_point/Lamp Point: 67b94138d11efe81
-lamp_point/Lamp Point: f0c5e5788129a341
+lamp_point/Lamp Point: 37a6a1146d76cd76
 clearance/lamp_point/Lamp Point: 11
-lamp_point/Lamp Point +donkey_tangled: 852131a7ff2e846b
+lamp_point/Lamp Point +donkey_tangled: b48fe6beb0e4ae2b
 clearance/lamp_point/Lamp Point +donkey_tangled: 11
-lamp_point/Lamp Point +donkey_charging: aaf9f9190492bd49
+lamp_point/Lamp Point +donkey_charging: 57b2d91aa503587c
 clearance/lamp_point/Lamp Point +donkey_charging: 11
-lamp_point/Lamp Point +donkey_retreating: 2bdb8678182ac0c7
+lamp_point/Lamp Point +donkey_retreating: b441d30caebb52b1
 clearance/lamp_point/Lamp Point +donkey_retreating: 11
-lamp_point/Lamp Point +tamsin_knocked_down: 982ae952a430ce52
+lamp_point/Lamp Point +tamsin_knocked_down: 0cd05fa4fa1a9a68
 clearance/lamp_point/Lamp Point +tamsin_knocked_down: 11
-lamp_point/Lamp Point +anchor_moved: 9ee05c5d9baebfe6
+lamp_point/Lamp Point +anchor_moved: 6e8b3b57f29b942c
 clearance/lamp_point/Lamp Point +anchor_moved: 11
-lamp_point/Lamp Point +branch_active: 17170235b18be97d
+lamp_point/Lamp Point +branch_active: caa87f67aba73e43
 clearance/lamp_point/Lamp Point +branch_active: 11
-lamp_point/Lamp Point +branch_collapsed: 05f1a682640464d6
+lamp_point/Lamp Point +branch_collapsed: ea04e08ca4762116
 clearance/lamp_point/Lamp Point +branch_collapsed: 11
-lamp_point/Lamp Point +countdown: 07a79b4b3d1b6217
+lamp_point/Lamp Point +countdown: e421923063dd7f14
 clearance/lamp_point/Lamp Point +countdown: 11
 thumb/lamp_point/Wreckers Cellar: 5ff415da3df9500f
-lamp_point/Wreckers Cellar: cefcb16737eeab45
+lamp_point/Wreckers Cellar: f39fdf30b91d069b
 clearance/lamp_point/Wreckers Cellar: 19
-lamp_point/Wreckers Cellar +branch_active: 237ae346b683a1c8
+lamp_point/Wreckers Cellar +branch_active: 085b68c29b6ac22a
 clearance/lamp_point/Wreckers Cellar +branch_active: 19
-lamp_point/Wreckers Cellar +branch_collapsed: 1cb9730d0d3d1fc8
+lamp_point/Wreckers Cellar +branch_collapsed: 82ca09d802eaa32d
 clearance/lamp_point/Wreckers Cellar +branch_collapsed: 19
 thumb/three_tides/Charter Yard: 6e661349be4de593
 three_tides/Charter Yard: 0b4af127d6ced302
