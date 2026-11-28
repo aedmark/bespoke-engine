@@ -95,6 +95,9 @@ pub fn initialize_subsystems(world: *World, compiled: *const CompiledProgram) !v
 /// never `step_tick` alone, or declared simulation rules and in-script weaves will not run.
 pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     try initialize_subsystems(vm.world, compiled);
+    // A host may change scene between ticks (a doorway taken after a walk): settle it first,
+    // so this tick's handlers already read `Here` for the new scene (D-217).
+    try fire_scene_events(vm, compiled);
     try vm.step_tick();
     for (compiled.degradations.items) |declaration| {
         const system = try container_mod.ContainerSystem.init(vm.world, declaration.config);
@@ -2426,6 +2429,13 @@ test "D-217: Here holds exactly the scene on stage, moved before enter handlers 
     _ = try tick(&vm, &compiled);
     // The enter handler read the new scene.
     try testing.expect(world.has_fact(hero, world.lookup_relation("Saw").?, reliquary.to_int()));
+
+    // A host's own change between ticks is settled before the next tick's handlers read Here.
+    try vm.transition_to_scene(courtyard);
+    _ = try vm.fire_cue(&compiled, "LooksAt", hero, hero, null);
+    try testing.expect(world.has_fact(reliquary, here, null));
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(courtyard, here, null));
 }
 
 test "D-216: a game that declared its own Visited keeps it; the engine writes none" {

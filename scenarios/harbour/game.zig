@@ -79,9 +79,9 @@ pub const Game = struct {
         return self.world.has_fact(subject, kind, null);
     }
 
+    /// The stop on stage: the scene the engine keeps as `Here` (D-217).
     pub fn room(self: *const Game) usize {
-        const id = bespoke.EntityId.from_int(self.property("Watcher", "HarbourAt").?);
-        const name = self.world.get_entity_name(id).?;
+        const name = self.world.get_entity_name(self.vm.current_scene.?).?;
         for (stops, 0..) |stop, i| if (std.mem.eql(u8, name, stop.id)) return i;
         unreachable;
     }
@@ -108,9 +108,7 @@ pub const Game = struct {
             if (std.mem.eql(u8, line.speaker, "Scene")) self.append("{s}", .{line.text}) else self.append("{s}: {s}", .{ line.speaker, line.text });
         }
         if (walking and !self.spatial.is_moving(self.player)) {
-            if (try bespoke.host.take_exit_here(&self.world, &self.spatial, &self.vm, &exits, self.player)) |exit| {
-                const at = self.world.lookup_relation("HarbourAt").?;
-                try self.world.remember(self.player, at, self.world.lookup_entity(exit.to_scene).?.to_int(), 0);
+            if (try bespoke.host.take_exit_here(&self.world, &self.spatial, &self.vm, &exits, self.player)) |_| {
                 self.describe();
             }
         }

@@ -39,7 +39,6 @@ scene BeaconHouse:
   props: SignalLamp
   marks: BeaconBench, BeaconHouseBack
 
-property HarbourAt(who, place)
 property HarbourGold(who, amount)
 relation PortOpen(place)
 relation Cleared(place)
@@ -74,7 +73,6 @@ alias BreakwaterBack: "back"
 alias BreakwaterForward: "forward"
 alias BeaconHouseBack: "back"
 
-remember HarbourAt(Watcher, Quay)
 transition to scene Quay
 
 routine Watch(Watcher):
@@ -152,9 +150,9 @@ on cue Secures(Watcher, Mooring):
   say Scene: "The loose mooring holds fast against the swell."
 
 on cue Signals(Watcher):
-  if not HarbourAt(Watcher, BeaconHouse):
+  if not Here(BeaconHouse):
     say Scene: "The shuttered signal lamp is in the beacon house."
-  if HarbourAt(Watcher, BeaconHouse):
+  if Here(BeaconHouse):
     if not PortOpen(Quay):
       say Scene: "Wait for the watch handover."
     if PortOpen(Quay):

@@ -2775,7 +2775,7 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Decision.** The engine keeps `Here(<Scene>)`: true of the scene on stage and no other. `host.tick` moves it with every scene change, however made, before the leave and enter handlers are fired, so they read the new scene. As `Visited` is (D-216, D-180), it is new in 1.3, kept only for a script that reads it, and a script that declared its own `Here` keeps its own with a warning.
 
-**Consequences.** A game that reads neither has the same facts as before; no golden changed. `Here` changes at the end of the tick that changed the scene, so the statements after a `transition` in the same handler still read the old scene. Pinned by a host test and a `d217-here` conformance case.
+**Consequences.** A game that reads neither has the same facts as before; no golden changed. A scene change made during a tick moves `Here` at that tick's end, so the statements after a `transition` in the same handler still read the old scene; one a host makes between ticks (a doorway taken after a walk) moves it at the start of the next tick, before that tick's handlers run. The Harbour found the second case. Pinned by host tests and a `d217-here` conformance case.
 
 **Alternatives:** a `Here` the script writes from `on enter room:`, rejected for the reason above; a condition form such as `if in scene Courtyard`, not chosen, since a fact also works in `when` rules, goal needs, and the State drawer.
 
