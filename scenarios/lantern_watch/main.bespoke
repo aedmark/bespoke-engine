@@ -1,11 +1,47 @@
 # Lantern Watch: one storm watch, playable through the command bar.
-scene Tower:
+# The tower's three landings are scenes. Each doorway mark is named for where it leads, and a
+# typed noun matches a mark's words, so "go to watch room" walks to the doorway (D-217, D-218).
+# Marks join in `marks:` order, so each list runs left to right along the floor.
+scene BellLanding: "Bell Landing"
   cast: Watcher, Keeper
-  props: Bell, Logbook, Shutter, HandLamp, Oilcan
-  marks: BellLanding, WatchRoom, Gallery
+  props: Bell
+  marks: UpToWatchRoom, Rope, UpToGallery
 
-entity Beacon, Ship
-property Standing(who, mark)
+scene WatchRoom: "Watch Room"
+  props: Logbook, Oilcan
+  marks: DownToBellLanding, Desk, LadderToGallery
+
+scene Gallery:
+  props: Shutter
+  marks: DownToWatchRoom, Glass, StairsToBellLanding
+
+room BellLanding:
+  start Watcher at Rope
+  mark Rope at 160 106
+  mark UpToWatchRoom at 120 106
+  mark UpToGallery at 200 106
+  prop Bell at 160 60
+  exit UpToWatchRoom to WatchRoom at Desk
+  exit UpToGallery to Gallery at Glass
+
+room WatchRoom:
+  mark Desk at 160 106
+  mark DownToBellLanding at 120 106
+  mark LadderToGallery at 200 106
+  prop Logbook at 150 76
+  prop Oilcan at 175 76
+  exit DownToBellLanding to BellLanding at Rope
+  exit LadderToGallery to Gallery at Glass
+
+room Gallery:
+  mark Glass at 160 106
+  mark DownToWatchRoom at 120 106
+  mark StairsToBellLanding at 200 106
+  prop Shutter at 160 70
+  exit DownToWatchRoom to WatchRoom at Desk
+  exit StairsToBellLanding to BellLanding at Rope
+
+entity Beacon, Ship, Tower, HandLamp
 relation Raining(place)
 relation Shining(lamp)
 relation Warned(ship)
@@ -16,7 +52,6 @@ relation Helping(who)
 relation Ready(who)
 relation Seized(thing)
 relation Carries(who, thing)
-relation Visited(mark)
 
 command Listens: "listen"
 command Surveys: "look"
@@ -35,9 +70,10 @@ command Oils: "use oil can on bell"
 command Opens: "open <thing>"
 command Closes: "close <thing>"
 command Lights: "light <thing>"
-command AsksHelp: "ask <thing> to open <thing>"
+# The shutter is in the gallery and the Keeper keeps to the watch room, so the frame names
+# the shutter in words rather than as a thing in scope.
+command AsksHelp: "ask <thing> to open shutter"
 command Advice: "ask <thing> about storm"
-alias BellLanding: "landing"
 alias HandLamp: "hand lamp", "lantern"
 alias Oilcan: "oil can", "can"
 
@@ -45,17 +81,18 @@ alias Oilcan: "oil can", "can"
 score Tide:
   bass "t88 o3 l4 v5 @7 L a2 e r a > c < b a f2 a r g b a g a2 e a d f a2 f a g f e2 b r c e g2 g b a g a > c2 < a f2 e r d2 f a a g e2 e b g+ e a2 e r"
   chords "o3 v3 @7 L e1 c1 c1 d1 e1 f1 c1 b1 e1 d1 e1 c1 f1 e1 b1 r1"
-  scene Tower
+  scene BellLanding
+  scene WatchRoom
+  scene Gallery
 
 score Inside:
   bass "t76 o3 l4 v5 @7 L d2 r2 a2 g r f2 d r e1 d2 a r f2 e d c2 g r a2 r2 d2 f r a2 g f e2 c r d1 f2 e r d2 g r a2 c r d2 r2"
   chords "o3 v3 @7 L a1 r1 a1 g1 f1 c1 e1 r1 a1 d1 g1 a1 c1 d1 e1 r1"
 
-remember Standing(Watcher, BellLanding)
-remember Visited(BellLanding)
 remember Seized(Bell)
 remember Raining(Tower)
-transition to scene Tower
+remember Carries(Watcher, HandLamp)
+transition to scene BellLanding
 
 routine Watch(Watcher):
   loop:
@@ -69,44 +106,41 @@ routine Watch(Watcher):
           say Scene: "Three knocks. This time, from inside the door."
 
 routine Keep(Keeper):
-  walk Keeper to WatchRoom
+  walk Keeper to WatchRoom at Desk
   wait until Helping(Keeper)
-  walk Keeper to BellLanding
+  walk Keeper to BellLanding at Rope
 
-when Keeper arrives at BellLanding:
+when Keeper arrives at Rope:
   if Helping(Keeper):
     remember Ready(Keeper)
     say Keeper: "Take the rope. I'll take the weight off the pivot."
 
-when Watcher arrives at WatchRoom:
-  remember Standing(Watcher, WatchRoom)
+on enter WatchRoom:
   say Scene: "You enter the watch room. The logbook lies open on the desk."
   if not Visited(WatchRoom):
     say Scene: "The room smells of damp wool. A stub of candle has burned down into its own wax."
     say Scene: "An oilcan sits on the shelf above a pair of dry gloves."
-    remember Visited(WatchRoom)
 
-when Watcher arrives at Gallery:
-  remember Standing(Watcher, Gallery)
+on enter Gallery:
   say Scene: "You reach the gallery. Rain rattles the glass beside the shutter."
   if not Visited(Gallery):
     say Scene: "A seam of gold shows under the iron. The handle is warm."
     say Scene: "There's only black water beyond the glass, and nowhere for a man to stand."
-    remember Visited(Gallery)
 
-when Watcher arrives at BellLanding:
-  remember Standing(Watcher, BellLanding)
-  say Scene: "You reach the bell landing. The rope hangs within reach."
+# The watch begins here, and the page says so; only a return is narrated.
+on enter BellLanding:
+  if Visited(BellLanding):
+    say Scene: "You reach the bell landing. The rope hangs within reach."
 
 on cue Surveys(Watcher):
-  if Standing(Watcher, BellLanding):
+  if Here(BellLanding):
     say Scene: "The bell rope hangs through a hole in the ceiling. Rainwater runs down the strands."
     say Scene: "The stair leads to the watch room and the gallery."
-  if Standing(Watcher, WatchRoom):
+  if Here(WatchRoom):
     say Scene: "The logbook lies open under the candle stub."
     if not Carries(Watcher, Oilcan):
       say Scene: "There's an oilcan on the shelf."
-  if Standing(Watcher, Gallery):
+  if Here(Gallery):
     say Scene: "A glass wall faces the sea. The shutter handle is warm enough to feel through your sleeve."
 
 on cue Listens(Watcher):
@@ -116,9 +150,9 @@ on cue Listens(Watcher):
     say Watcher: "The rain is outside. The knocking isn't."
 
 on cue BellLook(Watcher):
-  if not Standing(Watcher, BellLanding):
+  if not Here(BellLanding):
     say Scene: "You'll need to go to the bell landing to see what's holding it."
-  if Standing(Watcher, BellLanding):
+  if Here(BellLanding):
     if Seized(Bell):
       say Scene: "You lean over the rail. A crust of salt has seized the bell's pivot."
       say Scene: "The rope moves, but the iron won't turn. A little oil might free it."
@@ -132,16 +166,16 @@ on cue Takes(Watcher, Oilcan):
   if Carries(Watcher, Oilcan):
     say Scene: "The oilcan is already in your hand."
   if not Carries(Watcher, Oilcan):
-    if not Standing(Watcher, WatchRoom):
+    if not Here(WatchRoom):
       say Scene: "The Keeper keeps his tools in the watch room."
-    if Standing(Watcher, WatchRoom):
+    if Here(WatchRoom):
       remember Carries(Watcher, Oilcan)
       say Scene: "You take the oilcan. Something sloshes inside."
 
 on cue Oils(Watcher):
-  if not Standing(Watcher, BellLanding):
+  if not Here(BellLanding):
     say Scene: "The bell's pivot is only reachable from the landing."
-  if Standing(Watcher, BellLanding):
+  if Here(BellLanding):
     if not Seized(Bell):
       say Scene: "It doesn't need more oil. The pivot already moves."
     if Seized(Bell):
@@ -159,9 +193,9 @@ on cue LooksAt(Watcher, Logbook):
   say Watcher: "Two pages are marked. I should read the logbook."
 
 on cue Reads(Watcher, Logbook):
-  if not Standing(Watcher, WatchRoom):
+  if not Here(WatchRoom):
     say Watcher: "The logbook is in the watch room."
-  if Standing(Watcher, WatchRoom):
+  if Here(WatchRoom):
     remember Read(Watcher, Logbook)
     say Watcher: "Fair all day. Sea flat enough to see the gulls twice."
     say Watcher: "I hope tomorrow's as dull."
@@ -175,7 +209,7 @@ on cue TalksTo(Watcher, Keeper):
 on cue Advice(Watcher, Keeper):
   say Keeper: "I've stood this watch a long time. Use the bell."
 
-on cue AsksHelp(Watcher, Keeper, Shutter):
+on cue AsksHelp(Watcher, Keeper):
   say Keeper: "The ships know to listen for the bell. They can hear the bell. They don't need the light to see where the shore is; they know better than that. And soon you will too."
 
 on cue Shows(Watcher, Logbook, Keeper):
@@ -190,25 +224,25 @@ on cue Lights(Watcher, HandLamp):
   say Watcher: "The hand lamp lights my feet. Nothing outside changes."
 
 on cue Opens(Watcher, Shutter):
-  if not Standing(Watcher, Gallery):
+  if not Here(Gallery):
     say Watcher: "The shutter is up in the gallery."
-  if Standing(Watcher, Gallery):
+  if Here(Gallery):
     remember Shining(Beacon)
     say Watcher: "The beacon shines out over the water."
     if Raining(Tower):
       say Watcher: "A light answers from the water. It's coming closer."
 
 on cue Closes(Watcher, Shutter):
-  if not Standing(Watcher, Gallery):
+  if not Here(Gallery):
     say Watcher: "I need to be in the gallery to close it."
-  if Standing(Watcher, Gallery):
+  if Here(Gallery):
     forget Shining(Beacon)
     say Watcher: "I close the shutter. The beam cuts out."
 
 on cue Rings(Watcher):
-  if not Standing(Watcher, BellLanding):
+  if not Here(BellLanding):
     say Watcher: "The bell rope hangs at the bell landing."
-  if Standing(Watcher, BellLanding):
+  if Here(BellLanding):
     if not Entered(Tower):
       if Seized(Bell):
         if Ready(Keeper):

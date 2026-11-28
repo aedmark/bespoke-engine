@@ -65,14 +65,18 @@ for (let i = 0; i < 18; i++) {
   ticks(1);
   afterBell.add(w.wasm_get_fact_count());
 }
-assert.deepEqual(afterBell, new Set([start + 2, start + 3]), 'knocks come and go, without entry');
+// Above the start: Visited for both landings left, Warned, the oilcan carried, the bell no longer
+// seized; and Knocking while it lasts.
+assert.deepEqual(afterBell, new Set([start + 3, start + 4]), 'knocks come and go, without entry');
 quietScore('Tide');
 
 w.wasm_init(0);
-line('go to gallery', 0);
+line('go to watch room', 0);
 ticks(6);
 line('ask keeper to open shutter', 1);
 assert.match(transcript(), /And soon you will too/);
+line('go to gallery', 0);
+ticks(6);
 line('open shutter', 1);
 assert.match(transcript(), /The beacon shines out over the water/);
 ticks(16);

@@ -51,8 +51,20 @@ const Watch = struct {
         try self.tick();
     }
 
+    /// A line the parser answers without acting: the thing named is in another landing.
+    fn refused(self: *Watch, line: []const u8) !void {
+        var buffer: [256]u8 = undefined;
+        const reply = try bespoke.host.run_command(&self.vm, &self.program, &self.interpreter, self.actor, line, &buffer);
+        try testing.expect(!reply.fired and !reply.walking);
+    }
+
     fn tick(self: *Watch) !void {
         _ = try bespoke.host.tick(&self.vm, &self.program);
+        // The landings are scenes joined by room-block exits, which a host takes after the
+        // tick, as the browser runtime does; the next tick moves Here and runs `on enter`.
+        // A walk passes over other doorways on its way, so only a walk that has stopped exits.
+        if (self.spatial.is_moving(self.actor)) return;
+        _ = try bespoke.host.take_any_exit_here(&self.world, &self.spatial, &self.vm, &.{}, &self.program, self.actor);
     }
 
     fn has(self: *const Watch, rel_name: []const u8, subject: []const u8, object: ?[]const u8) bool {
@@ -95,10 +107,10 @@ const Watch = struct {
     fn go(self: *Watch, command: []const u8, mark: []const u8) !void {
         try self.typeLine(command);
         for (0..16) |_| {
-            if (self.has("Standing", "Watcher", mark)) return;
+            if (self.has("Here", mark, null)) return;
             try self.tick();
         }
-        try testing.expect(self.has("Standing", "Watcher", mark));
+        try testing.expect(self.has("Here", mark, null));
     }
 };
 
@@ -114,7 +126,7 @@ test "the stuck bell cannot warn the ship before the player repairs it" {
     try testing.expect(watch.heard("salt has seized"));
     try watch.typeLine("oil bell");
     try testing.expect(watch.has("Seized", "Bell", null));
-    try watch.typeLine("take oilcan");
+    try watch.refused("take oilcan");
     try testing.expect(!watch.has("Carries", "Watcher", "Oilcan"));
     try watch.go("go watch room", "WatchRoom");
     try watch.typeLine("take oilcan");
@@ -143,16 +155,17 @@ test "the logbook earns help with the bell but the Keeper never opens the shutte
     var watch: Watch = undefined;
     try watch.init(false);
     defer watch.deinit();
+    try watch.refused("show logbook to keeper");
+    try watch.go("go to watch room", "WatchRoom");
     try watch.typeLine("show logbook to keeper");
     try testing.expect(!watch.has("Helping", "Keeper", null));
-    try watch.go("go to watch room", "WatchRoom");
     try watch.typeLine("read logbook");
     try testing.expect(watch.heard("A light answered from below."));
+    try watch.typeLine("ask keeper to open shutter");
+    try testing.expect(watch.heard("And soon you will too."));
     try watch.typeLine("show logbook to keeper");
     try testing.expect(watch.has("Helping", "Keeper", null));
     try watch.go("go to gallery", "Gallery");
-    try watch.typeLine("ask keeper to open shutter");
-    try testing.expect(watch.heard("And soon you will too."));
     try watch.nextQuietKnock();
     try testing.expect(!watch.has("Shining", "Beacon", null));
     try testing.expect(!watch.has("Entered", "Tower", null));

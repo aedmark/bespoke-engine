@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- Lantern Watch's bell landing, watch room, and gallery are scenes joined by doorways (`D-217`, `D-218`): its first-visit text uses the engine's `Visited`, `Here` replaces its `Standing` and `Visited` facts, and the Keeper walks between scenes. A thing is named only where it is, so `take oilcan` at the bell landing now says you don't see it, and the Keeper is asked about the shutter in the watch room.
+
 - A script sends someone to another scene with `walk Keeper to WatchRoom at Desk` (`D-218`): they are set down on the mark and arrive there, so arrival rules run. A walk to a mark in the same scene is unchanged.
 
 - The Harbour asks `Here(BeaconHouse)` instead of keeping `HarbourAt`, which its host wrote on every doorway (`D-217`). A scene change a host makes between ticks now reaches `Here` before the next tick's handlers run.
