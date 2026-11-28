@@ -145,10 +145,11 @@ pub const VillageSimulation = struct {
     tavern_wp: bespoke.WaypointId,
     sheriffs_post_wp: bespoke.WaypointId,
 
-    society: society.Society,
+    /// The VM's own instance of the script's society, which `host.tick` steps (D-219).
+    society: *society.Society,
 
-    /// Builds the settlement map and hands the roster to the engine's society module.
-    pub fn init(world: *bespoke.World, spatial: *bespoke.SpatialSystem, compiled: *const bespoke.CompiledProgram) !VillageSimulation {
+    /// Builds the settlement map and seeds the roster through the VM's society.
+    pub fn init(world: *bespoke.World, spatial: *bespoke.SpatialSystem, compiled: *const bespoke.CompiledProgram, vm: *bespoke.VM) !VillageSimulation {
         const village_scene = try world.intern_entity("Living Village");
         const sheriff = try world.intern_entity("Sheriff");
         const baker = try world.intern_entity("Baker");
@@ -177,7 +178,10 @@ pub const VillageSimulation = struct {
         try spatial.register_entity(drifter, cottages_wp, 11);
 
         if (compiled.societies.items.len != 1) return error.MissingVillageSociety;
-        var soc = try society.Society.init(world, compiled.societies.items[0].config);
+        // Seeded here, after the villagers stand on the map, as before D-219, so the facts
+        // keep their order; `host.tick` then finds them seeded.
+        const soc = try bespoke.host.society(vm, compiled, 0);
+        try soc.seed(world, compiled.societies.items[0].config);
 
         soc.chronicle.log(0, .social, "Living Village initialized: 6 autonomous villagers active.");
 
@@ -235,8 +239,11 @@ pub const VillageSimulation = struct {
         vm: *bespoke.VM,
         compiled: *const bespoke.compiler.CompiledProgram,
     ) !void {
+        _ = world;
+        _ = spatial;
+        _ = self;
+        // `host.tick` steps the society after the VM (D-219).
         _ = try bespoke.host.tick(vm, compiled);
-        try self.society.step(world, spatial, vm);
     }
 
     /// Catalyst [S]: drives the Drifter into desperation at the Bakery so the theft, witness,
@@ -284,11 +291,11 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     var compiled = try bespoke.compile_source(allocator, &world, &spatial, VILLAGE_SCRIPT);
     defer compiled.deinit();
 
-    var sim = try VillageSimulation.init(&world, &spatial, &compiled);
-
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
     defer vm.deinit();
     vm.spatial = &spatial;
+    var sim = try VillageSimulation.init(&world, &spatial, &compiled, &vm);
+
     try vm.transition_to_scene(sim.village_scene);
 
     // Save baseline snapshot at Tick 0 for time-travel verification
@@ -399,11 +406,11 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     var compiled = try bespoke.compile_source(allocator, &world, &spatial, VILLAGE_SCRIPT);
     defer compiled.deinit();
 
-    var sim = try VillageSimulation.init(&world, &spatial, &compiled);
-
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
     defer vm.deinit();
     vm.spatial = &spatial;
+    var sim = try VillageSimulation.init(&world, &spatial, &compiled, &vm);
+
     try vm.transition_to_scene(sim.village_scene);
 
     var window = try bespoke.display.DisplayWindow.init(io, "BeSpoke Engine - The Living Village (Emergent Simulation Sandbox)", 1280, 720);
@@ -541,7 +548,10 @@ test "P18-01: Village relational schema and autonomous NPC drive metabolism" {
     var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, VILLAGE_SCRIPT);
     defer compiled.deinit();
 
-    var sim = try VillageSimulation.init(&world, &spatial, &compiled);
+    var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    vm.spatial = &spatial;
+    var sim = try VillageSimulation.init(&world, &spatial, &compiled, &vm);
 
     // Verify all 6 villagers and initial property relations exist
     try testing.expectEqual(@as(u32, 20), sim.get_hunger(&world, sim.sheriff));
@@ -554,9 +564,6 @@ test "P18-01: Village relational schema and autonomous NPC drive metabolism" {
     try testing.expect(world.has_fact(sim.gossip, sim.rel().friend, sim.sheriff.to_int()));
 
     // Step 1 metabolic tick and verify Hunger increases and Energy decreases
-    var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
-    defer vm.deinit();
-    vm.spatial = &spatial;
 
     try sim.step_simulation(&world, &spatial, &vm, &compiled);
     try testing.expect(sim.get_hunger(&world, sim.sheriff) > 20);
@@ -574,10 +581,10 @@ test "P18-01: Tired villager walks to Cottages and sleeps to restore Energy" {
     var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, VILLAGE_SCRIPT);
     defer compiled.deinit();
 
-    var sim = try VillageSimulation.init(&world, &spatial, &compiled);
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
     defer vm.deinit();
     vm.spatial = &spatial;
+    var sim = try VillageSimulation.init(&world, &spatial, &compiled, &vm);
 
     // Set Farmer Energy below the script-declared work threshold.
     try world.remember(sim.farmer, sim.society.need_relation(1), 15, 0);
@@ -605,10 +612,10 @@ test "P18-01: Hungry villager with Gold purchases meal from Baker and strengthen
     var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, VILLAGE_SCRIPT);
     defer compiled.deinit();
 
-    var sim = try VillageSimulation.init(&world, &spatial, &compiled);
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
     defer vm.deinit();
     vm.spatial = &spatial;
+    var sim = try VillageSimulation.init(&world, &spatial, &compiled, &vm);
 
     // Place Farmer at Bakery with Hunger = 65 and Gold = 15
     try world.remember(sim.farmer, sim.society.need_relation(0), 65, 0);
@@ -638,10 +645,10 @@ test "P18-02: Emergent cascade — desperation theft, witness detection, rumor p
     var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, VILLAGE_SCRIPT);
     defer compiled.deinit();
 
-    var sim = try VillageSimulation.init(&world, &spatial, &compiled);
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
     defer vm.deinit();
     vm.spatial = &spatial;
+    var sim = try VillageSimulation.init(&world, &spatial, &compiled, &vm);
 
     var saw_theft = false;
     var saw_witness = false;

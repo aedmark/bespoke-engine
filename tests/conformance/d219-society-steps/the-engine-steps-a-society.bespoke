@@ -1,0 +1,20 @@
+# A script's society runs without host code: host.tick steps it every tick.
+# pins: D-219
+# ticks: 12
+# expect fact: Gold(Worker, 14)
+# expect no fact: Gold(Worker, 10)
+
+scene Yard:
+  cast: Worker
+  marks: Desk, Bench
+
+society Shop:
+  need Fatigue high 100 1 0 65 stay Bench 8 20 sleeping false "worn down" "rest"
+  member Worker 10 working:
+    need Fatigue 0 none none
+    routine working 3 Desk
+    work Desk 3 1 false
+  gathering Desk
+  flight Bench Desk 3
+  relations Gold Activity Tending Friend Rival Grudge Owns Carries StolenFrom CrimeScene Witnessed KnowsRumor WarrantFor Arrested
+

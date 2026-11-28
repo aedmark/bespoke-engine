@@ -395,6 +395,15 @@ pub const Society = struct {
     /// Validates the config, interns the society's relations, and seeds each member's needs,
     /// currency, activity, and holdings as facts.
     pub fn init(world: *World, config: Config) !Society {
+        const self = try configure(world, config);
+        try self.seed(world, config);
+        return self;
+    }
+
+    /// Validates the config and interns the society's relations, writing no fact. Everything a
+    /// step changes is a fact, so a society configured again over a restored world carries on
+    /// from the saved state (D-219).
+    pub fn configure(world: *World, config: Config) !Society {
         try validate(config);
 
         var self = Society{
@@ -460,7 +469,14 @@ pub const Society = struct {
             }
             @memcpy(st.stops[0..m.routine.stops.len], m.routine.stops);
             self.members[mi] = st;
+        }
+        return self;
+    }
 
+    /// Writes each member's starting needs, currency, activity, and holdings, and the
+    /// friendships, as facts. `config` is the one this society was configured from.
+    pub fn seed(self: *const Society, world: *World, config: Config) !void {
+        for (config.members) |m| {
             for (m.needs, 0..) |mn, ni| try world.remember(m.entity, self.needs[ni].relation, mn.value, 0);
             try world.remember(m.entity, self.rel.currency, m.gold, 0);
             try world.remember(m.entity, self.rel.activity, @intFromEnum(m.idle), 0);
@@ -468,7 +484,14 @@ pub const Society = struct {
             for (m.carries) |e| try world.remember(m.entity, self.rel.carries, e.to_int(), 0);
         }
         for (config.friends) |link| try self.befriend(world, link.a, link.b);
-        return self;
+    }
+
+    /// True once `seed` has run on this world: the first member holds a currency fact, which
+    /// a step only ever sets, never forgets. A society with no members counts as seeded.
+    pub fn is_seeded(world: *const World, config: Config) bool {
+        if (config.members.len == 0) return true;
+        const currency = world.lookup_relation(config.relations.currency) orelse return false;
+        return world.get_property(config.members[0].entity, currency) != null;
     }
 
     fn compile_need(world: *World, need: Need) !NeedRule {

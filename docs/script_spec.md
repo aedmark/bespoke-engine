@@ -281,6 +281,8 @@ A duel may list several `fallback` lines. A fighter who knows no comeback is off
 
 Society `need` and `member` order is significant. It establishes need and roster indexes, including society tick evaluation order. Duel pairs and tier variants preserve source order. A degradation profile's stage order is its progression order; every nonterminal stage has a positive duration and the final stage has duration zero. Each vessel declares capacity, initial volume, and initial stage. `spill N` removes up to N volume per tick while the vessel or its `Carries` holder is moving. The optional `relations` line supplies five distinct names for contents, volume, stage, exposure, and failure location. Compilation rejects invalid capacities, stages, members, providers, activities, and waypoints.
 
+The engine runs a declared society by itself (D-219): its starting facts are written on the first tick, and every tick moves its members after the script's rules. A host writes no code for it.
+
 The complete society directive set is:
 
 | Scope | Directive |

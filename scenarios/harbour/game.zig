@@ -26,7 +26,6 @@ pub const Game = struct {
     spatial: bespoke.SpatialSystem,
     program: bespoke.CompiledProgram,
     vm: bespoke.VM,
-    society: bespoke.host.ScriptSociety,
     player: bespoke.EntityId,
     interpreter: bespoke.command.Interpreter = .{},
     text: [4096]u8 = undefined,
@@ -44,7 +43,6 @@ pub const Game = struct {
         self.vm = try bespoke.host.init_vm(alloc, &self.world, &self.spatial, &self.program);
         errdefer self.vm.deinit();
         self.player = try bespoke.host.start_script(&self.world, &self.spatial, &self.vm, &self.program);
-        self.society = try bespoke.host.ScriptSociety.init(&self.world, &self.program, 0);
     }
 
     pub fn deinit(self: *Game) void {
@@ -93,7 +91,6 @@ pub const Game = struct {
     pub fn tick(self: *Game) !void {
         const walking = self.spatial.is_moving(self.player);
         _ = try bespoke.host.tick(&self.vm, &self.program);
-        try self.society.step(&self.vm);
         var speech: [16]bespoke.host.SpeechLine = undefined;
         const count = bespoke.host.speech_lines(&self.world, &self.vm, &speech);
         for (speech[0..count]) |line| {

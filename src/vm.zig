@@ -5,6 +5,7 @@ const bytecode_mod = @import("bytecode.zig");
 const spatial_mod = @import("spatial.zig");
 const parser_mod = @import("compiler/parser.zig");
 const draft_mod = @import("draft.zig");
+const society_mod = @import("society.zig");
 pub const PendingWeave = draft_mod.PendingWeave;
 const dialogue_mod = @import("dialogue.zig");
 
@@ -251,6 +252,10 @@ pub const VM = struct {
     next_fiber_id: FiberId,
     emitted_cues: std.array_list.Managed(EmittedCue),
     reactive_rules: std.array_list.Managed(ReactiveRule),
+    /// The script's societies, one per declaration in source order, which `host.tick` steps
+    /// (D-219). Built on first use; they hold only configuration and a display chronicle, and
+    /// every state a step changes is a World fact, so save and rewind need nothing here.
+    societies: std.ArrayListUnmanaged(society_mod.Society) = .empty,
     current_scene: ?EntityId = null,
     /// The scene a script's own `transition to scene` statement named this tick, for the host
     /// to bring its player along (`host.follow_transition`, P49-07, D-208). A host calling
@@ -319,6 +324,7 @@ pub const VM = struct {
             r.rows.deinit(self.allocator);
         }
         self.reactive_rules.deinit();
+        self.societies.deinit(self.allocator);
     }
 
     /// Selects one stageplay path (P24-01). The path entity carries `PathActive` in World facts,

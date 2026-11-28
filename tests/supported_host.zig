@@ -85,6 +85,7 @@ comptime {
     require(bespoke.compiler, &.{ "compile_source", "compile_source_with", "check_source", "check_source_with", "FileSource", "script_palette", "ScriptPalette", "art_sources", "ArtSources", "ArtImage", "ArtAnimation", "room_sources", "SceneRoom", "RoomPlace", "ScriptLines", "cast_sources", "CastSources", "dilemma_sources", "DilemmaSources", "dialogue_sources", "Conversation", "DialogueNode", "writer_sources", "WriterSources", "WriterLine", "WriterDecl", "DilemmaInfo", "DecisionInfo", "RedLineInfo", "CastScene", "CastName", "CastAxis", "CastValue", "CastCode", "CheckResult", "Diagnostic", "CompiledProgram" }, "compiler");
     require(bespoke.host, &.{ "present", "appeal", "AppealOutcome", "cast", "combine", "hint", "decision", "dilemma", "known_value", "restart_routines" }, "host");
     require(bespoke.host, &.{ "Exit", "add_exit_marks", "take_exit_here", "take_any_exit_here" }, "host");
+    require(bespoke.host, &.{ "society", "ScriptSociety" }, "host");
     require(bespoke.spatial, &.{ "Exit", "art_to_world", "world_to_art" }, "spatial");
     require(bespoke.world, &.{"ObjectKind"}, "world");
     require(bespoke.world.World, &.{ "intern_relation_kind", "declare_object_kind", "object_kind", "set_display_name", "display_text", "set_phrase", "phrase_override" }, "world.World");

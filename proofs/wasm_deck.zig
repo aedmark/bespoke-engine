@@ -76,7 +76,6 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 22, .g = 44, .b = 28 },
         .setup = village_setup,
         .catalyst = village_desperation,
-        .after_tick = village_after_tick,
     }),
     wasm.script_deck_with("THE DONKEY OF LAMP POINT", LAMP_POINT_SCRIPT, .{
         .player = "Tamsin",
@@ -792,7 +791,7 @@ fn tides_after_tick(rt: *WasmRuntime) anyerror!void {
 /// The village's society. The browser runs one runtime at a time, and the deck's setup
 /// re-initialises this on every load. Held `undefined` with a flag, not as an initialised
 /// optional, so the module carries no zero data for it (D-067).
-var village_society: society.Society = undefined;
+var village_society: *society.Society = undefined;
 var village_ready = false;
 const VILLAGE_HUNGER: usize = 0;
 
@@ -800,7 +799,9 @@ fn village_setup(rt: *WasmRuntime) anyerror!void {
     village_ready = false;
     const program = if (rt.program) |*p| p else return error.NoProgram;
     if (program.societies.items.len != 1) return error.MissingVillageSociety;
-    village_society = try society.Society.init(&rt.world, program.societies.items[0].config);
+    // The VM's instance, which `host.tick` steps (D-219), seeded here as before.
+    village_society = try bespoke.host.society(&rt.vm, program, 0);
+    try village_society.seed(&rt.world, program.societies.items[0].config);
     // The desktop's settlement layout and starting places (D-100).
     const village_scene = try entity(rt, "Living Village");
     _ = try village.lay_out_settlement(&rt.world, &rt.spatial, village_scene);
@@ -812,10 +813,6 @@ fn village_setup(rt: *WasmRuntime) anyerror!void {
     rt.set_banner("Living Village: six villagers run their own day. [S] starves the Drifter.");
 }
 
-fn village_after_tick(rt: *WasmRuntime) anyerror!void {
-    if (!village_ready) return;
-    try village_society.step(&rt.world, &rt.spatial, &rt.vm);
-}
 
 /// The desktop proof's desperation catalyst: the Drifter is starving and penniless, and heads
 /// for the bakery. What follows (theft, witnesses, rumour, arrest) is the society's own doing.
@@ -1171,13 +1168,13 @@ fn perform_settle(rt: *WasmRuntime) !void {
 // =============================================================================
 
 var larkspur_ids: ?observatory.Ids = null;
-var larkspur_staff: bespoke.society.Society = undefined;
 var larkspur_interp: bespoke.command.Interpreter = .{};
 
 fn larkspur_setup(rt: *WasmRuntime) anyerror!void {
     const program = if (rt.program) |*p| p else return error.NoProgram;
     larkspur_ids = try observatory.configure(&rt.world, &rt.spatial);
-    larkspur_staff = try observatory.staff(&rt.world, program);
+    // The staff society is the VM's, which `host.tick` steps (D-219); this seeds it.
+    _ = try observatory.staff(&rt.world, program, &rt.vm);
     larkspur_interp = .{};
     try rt.vm.transition_to_scene(larkspur_ids.?.scene);
     rt.bind();
@@ -1186,7 +1183,6 @@ fn larkspur_setup(rt: *WasmRuntime) anyerror!void {
 
 fn larkspur_after_tick(rt: *WasmRuntime) anyerror!void {
     if (larkspur_ids == null) return;
-    try larkspur_staff.step(&rt.world, &rt.spatial, &rt.vm);
     larkspur_words(rt);
 }
 

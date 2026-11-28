@@ -59,9 +59,9 @@ pub fn init_vm(
 /// Cue id the compiler emits for `say` statements (D-009).
 pub const SAY_CUE_ID: u16 = 2;
 
-/// A host-owned instance of one script-declared society. Configure once before
-/// play or save restore; initializing again reseeds the members' starting facts.
-/// The program and the same world's entity and relation registries must outlive it.
+/// A script-declared society, as 1.2 hosts held one. `host.tick` now steps every declared
+/// society itself (D-219), so `step` does nothing and the type stays for hosts written
+/// against 1.2. Initializing reseeds the members' starting facts, as it always did.
 pub const ScriptSociety = struct {
     core: society_mod.Society,
     world: *World,
@@ -72,12 +72,35 @@ pub const ScriptSociety = struct {
         return .{ .core = try society_mod.Society.init(world, compiled.societies.items[index].config), .world = world };
     }
 
-    /// Runs once after each host tick, using the VM's current world and spatial system.
+    /// Does nothing: `host.tick` has already stepped the society (D-219). Stepping it here too
+    /// would run its needs, trades, and justice twice a tick.
     pub fn step(self: *ScriptSociety, vm: *VM) !void {
         if (vm.world != self.world) return error.SocietyWorldMismatch;
-        try self.core.step(vm.world, vm.spatial orelse return error.SocietyNeedsSpatialSystem, vm);
     }
 };
+
+/// The script's society declared `index`-th in source order, as `host.tick` steps it (D-219).
+/// A host reads its chronicle or drives a catalyst through it. Its facts are seeded by
+/// `initialize_subsystems` (which `start_script` and `host.tick` call), not here.
+pub fn society(vm: *VM, compiled: *const CompiledProgram, index: usize) !*society_mod.Society {
+    if (index >= compiled.societies.items.len) return error.SocietyNotDeclared;
+    if (vm.societies.items.len < compiled.societies.items.len) {
+        vm.societies.clearRetainingCapacity();
+        for (compiled.societies.items) |declaration| {
+            try vm.societies.append(vm.allocator, try society_mod.Society.configure(vm.world, declaration.config));
+        }
+    }
+    return &vm.societies.items[index];
+}
+
+/// Steps every declared society once, after the tick's rules and weaves, where hosts stepped
+/// them before D-219, so a society reacts to the same facts it always saw.
+fn step_societies(vm: *VM, compiled: *const CompiledProgram) !void {
+    if (compiled.societies.items.len == 0) return;
+    const sp = vm.spatial orelse return error.SocietyNeedsSpatialSystem;
+    _ = try society(vm, compiled, 0);
+    for (vm.societies.items) |*s| try s.step(vm.world, sp, vm);
+}
 
 /// Seeds script-declared subsystems into a world. Repeated calls preserve restored fact state.
 pub fn initialize_subsystems(world: *World, compiled: *const CompiledProgram) !void {
@@ -88,6 +111,12 @@ pub fn initialize_subsystems(world: *World, compiled: *const CompiledProgram) !v
     try agency_mod.seed(world, compiled.agendas.items);
     try decision_mod.seed(world, compiled.decisions.items);
     try dilemma_mod.seed(world, compiled.dilemmas.items);
+    // A society's starting facts go in once: a restored save already holds them (D-219).
+    for (compiled.societies.items) |declaration| {
+        if (society_mod.Society.is_seeded(world, declaration.config)) continue;
+        const fresh = try society_mod.Society.configure(world, declaration.config);
+        try fresh.seed(world, declaration.config);
+    }
 }
 
 /// One engine lifecycle tick: initialize declared subsystems, step the VM, advance subsystem
@@ -145,7 +174,9 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
         }
     }
     try fire_scene_events(vm, compiled);
-    return try vm.dispatch_pending_weaves(compiled);
+    const woven = try vm.dispatch_pending_weaves(compiled);
+    try step_societies(vm, compiled);
+    return woven;
 }
 
 /// The relation the engine keeps for scenes the player has left (D-216).
@@ -2436,6 +2467,54 @@ test "D-217: Here holds exactly the scene on stage, moved before enter handlers 
     try testing.expect(world.has_fact(reliquary, here, null));
     _ = try tick(&vm, &compiled);
     try testing.expect(world.has_fact(courtyard, here, null));
+}
+
+test "D-219: host.tick steps a script's society, seeded once, and ScriptSociety no longer steps it again" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene Yard:
+        \\  cast: Worker
+        \\  marks: Desk, Bench
+        \\society Shop:
+        \\  need Fatigue high 100 1 0 65 stay Bench 8 20 sleeping false "worn down" "rest"
+        \\  member Worker 10 working:
+        \\    need Fatigue 0 none none
+        \\    routine working 3 Desk
+        \\    work Desk 3 1 false
+        \\  gathering Desk
+        \\  flight Bench Desk 3
+        \\  relations Gold Activity Tending Friend Rival Grudge Owns Carries StolenFrom CrimeScene Witnessed KnowsRumor WarrantFor Arrested
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const worker = world.lookup_entity("Worker").?;
+    // The first tick seeds the member's starting gold, then steps the society.
+    _ = try tick(&vm, &compiled);
+    const gold = world.lookup_relation("Gold").?;
+    try testing.expect(world.get_property(worker, gold).? >= 10);
+
+    // A host that set gold (or restored a save) keeps it: no tick seeds again.
+    try world.remember(worker, gold, 50, 0);
+    for (0..12) |_| _ = try tick(&vm, &compiled);
+    const earned = world.get_property(worker, gold).?;
+    try testing.expect(earned > 50);
+
+    // A 1.2 host's ScriptSociety steps nothing, so the society runs once a tick.
+    var legacy = try ScriptSociety.init(&world, &compiled, 0);
+    try world.remember(worker, gold, earned, 0);
+    for (0..12) |_| {
+        _ = try tick(&vm, &compiled);
+        try legacy.step(&vm);
+    }
+    const with_legacy = world.get_property(worker, gold).?;
+    try testing.expect(with_legacy > earned);
+    try testing.expect(with_legacy - earned <= earned - 50 + 1);
 }
 
 test "D-216: a game that declared its own Visited keeps it; the engine writes none" {

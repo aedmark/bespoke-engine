@@ -344,7 +344,7 @@ Each of these is a declaration a script carries; [`script_spec.md`](script_spec.
 | Goals and hints | `goal` | The next need, phrased from what the character knows |
 | Paths | `path` | Mutually exclusive approaches to a scene, chosen by the host |
 | Grids | `grid` | Room cells that burn, smoke, flood, or block |
-| Society | `society` | Needs, work, trade, and routines for a population |
+| Society | `society` | Needs, work, trade, and routines for a population; the engine runs it each tick (D-219) |
 | Duels | `duel` | Insult or riddle contests with tiers and fatigue |
 | Degradation | `degradation` | Containers whose contents age, spill, and fail |
 | Scores | `score` | Four-part music in Music Macro Language |

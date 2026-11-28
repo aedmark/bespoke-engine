@@ -45,7 +45,7 @@ Supported `SpatialSystem` methods are `init`, `deinit`, `add_grid`, `grid_in_roo
 | --- | --- |
 | `vm` | `VM`, `FiberId`, tick interval constants and `step_tick_interval_slower` / `step_tick_interval_faster` |
 | `dice` | `Dice` with `init`, `roll`, `write`, and `read`, `DEFAULT_SEED`, `ENCODED_LEN`, `branch_seed` (P48-14, D-184) |
-| `host` | `Session`, `Exit`, `AppealOutcome`, `CommandReply`, `Interpreted`, `SpeechLine`, `SpeechLog`, `ScriptSoundtrack`, `ScriptSociety`, and the functions listed below |
+| `host` | `Session`, `Exit`, `AppealOutcome`, `CommandReply`, `Interpreted`, `SpeechLine`, `SpeechLog`, `ScriptSoundtrack`, `ScriptSociety`, and the functions listed below (among them `society`) |
 | `dialogue` | `View`, `Selection`, `view` |
 | `command` | `Interpreter`, `WordList`, `Command` |
 | `spell` | `Book`, `Spell`, `Word`, `Kind`, `Refusal`, `Outcome`, `MAX_BOOKS`, `DEFAULT_WORDS_PER_KIND`, `MAX_WORDS_PER_KIND`, `DEFAULT_SPELLS`, `MAX_SPELLS` (the `MAX_` names are the safety caps a `limit` may reach and the default ceilings are `DEFAULT_`, P48-13, D-183), `resolve`, `named`, `named_text`, `knows`, `check`, `cast`, `combine` |
@@ -72,7 +72,7 @@ A turn clock (P48-22, D-188): `CompiledProgram.turn_clock` is true for `clock: t
 
 All public methods on `Session`, `SpeechLog`, and `ScriptSoundtrack` are supported. `Session` is the preferred owner of ticking, pause, rewind, save/load actions, dialogue selection, frame refresh, and temporal active-world routing. Their storage fields are internal.
 
-`ScriptSociety.init(world, compiled, index)` selects a script declaration by zero-based source order and seeds its initial facts. Construct it once before play or before restoring a matching save. `ScriptSociety.step(vm)` runs society rules once after `host.tick`; the VM must have a spatial system and still use the original world's registries. The compiled program and registries must outlive the society. Do not reinitialize after restore, since that would reseed the saved facts. The wrapper's fields and its diagnostic chronicle are internal (P41-02).
+`host.tick` steps every society a script declares, once a tick after its rules and weaves, and `initialize_subsystems` seeds each society's starting facts the first time it runs on a world, never over facts a save restored (D-219). `host.society(vm, compiled, index)` returns the VM's instance of the society declared `index`-th in source order, for a host that reads its chronicle or drives a catalyst through it; the VM owns it. `ScriptSociety` remains for hosts written against 1.2: `init` seeds the starting facts as before, and `step` does nothing, since `host.tick` has already stepped the society. The wrapper's fields and the society's chronicle are internal (P41-02).
 
 `host.hint(world, compiled, actor, tier, buf)` returns the active hint (`?hint.Hint`) for `actor` at `tier`, falling back to the highest authored tier below `tier`, or null when every need of every declared goal holds (P48-19, D-176). `host.decision(world, entity)` reports a decision's stage and chosen option (`decision.Status`), `host.dilemma(world, entity)` reports a dilemma's stage and chosen outcome (`dilemma.Status`), and `host.known_value(world, observer, character, axis)` reports `character`'s value on `axis` and whether `observer` knows it (`value.KnownValue`). None takes an internal `CompiledProgram` table; all other `hint`, `value`, and `dilemma` declarations stay internal.
 

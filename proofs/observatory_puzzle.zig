@@ -95,9 +95,14 @@ pub fn configure(world: *bespoke.World, spatial: *bespoke.SpatialSystem) !Ids {
     return ids;
 }
 
-pub fn staff(world: *bespoke.World, compiled: *const bespoke.CompiledProgram) !society.Society {
+/// The VM's instance of the staff society, which `host.tick` steps (D-219). Seeded here when
+/// `initialize_subsystems` has not yet run, so the browser deck's facts keep their order.
+pub fn staff(world: *bespoke.World, compiled: *const bespoke.CompiledProgram, vm: *bespoke.VM) !*society.Society {
     if (compiled.societies.items.len != 1) return error.MissingStaffSociety;
-    return society.Society.init(world, compiled.societies.items[0].config);
+    const config = compiled.societies.items[0].config;
+    const soc = try host.society(vm, compiled, 0);
+    if (!society.Society.is_seeded(world, config)) try soc.seed(world, config);
+    return soc;
 }
 
 /// Where Ines must stand for a typed action, as a refusal, or null when it may run. Typed
@@ -169,7 +174,6 @@ const Stage = struct {
     /// One host tick, the society tick, and any lines spoken.
     fn tick(self: Stage, writer: anytype) !void {
         _ = try host.tick(self.vm, self.compiled);
-        try self.staff.step(self.world, self.spatial, self.vm);
         var buf: [512]u8 = undefined;
         if (host.speech_this_tick(self.world, self.vm, &buf)) |line| try writer.print("  [{d:>3}] {s}\n", .{ self.world.current_tick, line });
     }
@@ -288,10 +292,10 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     try vm.load_compiled_rules(&compiled);
     try host.run_initial_statements(&world, &vm, &compiled);
     try host.initialize_subsystems(&world, &compiled);
-    var soc = try staff(&world, &compiled);
+    const soc = try staff(&world, &compiled, &vm);
     var interp = bespoke.command.Interpreter{};
     var reply: [160]u8 = undefined;
-    const stage = Stage{ .world = &world, .spatial = &spatial, .vm = &vm, .compiled = &compiled, .staff = &soc, .ids = ids, .interp = &interp, .reply = &reply };
+    const stage = Stage{ .world = &world, .spatial = &spatial, .vm = &vm, .compiled = &compiled, .staff = soc, .ids = ids, .interp = &interp, .reply = &reply };
 
     var opening = std.array_list.Managed(u8).init(allocator);
     defer opening.deinit();
@@ -428,7 +432,6 @@ const Play = struct {
     /// no script speech by itself, so every tick goes through here.
     fn advance(self: Play) !void {
         _ = try self.session.advance();
-        try self.staff.step(self.world, self.spatial, self.vm);
         var buf: [512]u8 = undefined;
         if (host.speech_this_tick(self.world, self.vm, &buf)) |line| self.window.set_cue_banner(line, 300);
         self.refresh_words();
@@ -519,7 +522,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     try vm.load_compiled_rules(&compiled);
     try host.run_initial_statements(&world, &vm, &compiled);
     try host.initialize_subsystems(&world, &compiled);
-    var soc = try staff(&world, &compiled);
+    const soc = try staff(&world, &compiled, &vm);
 
     var window = try bespoke.display.DisplayWindow.init(io, "BeSpoke Engine - The Larkspur Observatory", 1280, 720);
     defer window.deinit();
@@ -537,7 +540,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     window.set_cue_banner("Plate 41 is missing. Find it before the staff decide what you believe.", 240);
     window.enable_command_bar(true);
     var interp = bespoke.command.Interpreter{};
-    const play = Play{ .world = &world, .spatial = &spatial, .vm = &vm, .compiled = &compiled, .staff = &soc, .session = &session, .interp = &interp, .window = &window, .ids = ids };
+    const play = Play{ .world = &world, .spatial = &spatial, .vm = &vm, .compiled = &compiled, .staff = soc, .session = &session, .interp = &interp, .window = &window, .ids = ids };
     play.refresh_words();
 
     while (true) {
@@ -585,7 +588,7 @@ test "P33-03: window actions give feedback and Pell can be confronted within rea
     try vm.load_compiled_rules(&compiled);
     try host.run_initial_statements(&world, &vm, &compiled);
     try host.initialize_subsystems(&world, &compiled);
-    var soc = try staff(&world, &compiled);
+    const soc = try staff(&world, &compiled, &vm);
     var window = try bespoke.display.DisplayWindow.init_offscreen(std.testing.io, 1280, 720);
     defer window.deinit();
     window.set_theme(&theme);
@@ -595,7 +598,7 @@ test "P33-03: window actions give feedback and Pell can be confronted within rea
     var session = try host.Session.init(allocator, &world, &spatial, &vm, &compiled, &bridge, &window);
     defer session.deinit();
     var interp = bespoke.command.Interpreter{};
-    const play = Play{ .world = &world, .spatial = &spatial, .vm = &vm, .compiled = &compiled, .staff = &soc, .session = &session, .interp = &interp, .window = &window, .ids = ids };
+    const play = Play{ .world = &world, .spatial = &spatial, .vm = &vm, .compiled = &compiled, .staff = soc, .session = &session, .interp = &interp, .window = &window, .ids = ids };
     const has = struct {
         fn text(p: Play, needle: []const u8) bool {
             return std.mem.indexOf(u8, p.banner(), needle) != null;
@@ -669,7 +672,7 @@ test "P26-03: typed commands in the window reply on the banner and respect where
     try vm.load_compiled_rules(&compiled);
     try host.run_initial_statements(&world, &vm, &compiled);
     try host.initialize_subsystems(&world, &compiled);
-    var soc = try staff(&world, &compiled);
+    const soc = try staff(&world, &compiled, &vm);
     var window = try bespoke.display.DisplayWindow.init_offscreen(std.testing.io, 1280, 720);
     defer window.deinit();
     window.set_theme(&theme);
@@ -679,7 +682,7 @@ test "P26-03: typed commands in the window reply on the banner and respect where
     var session = try host.Session.init(allocator, &world, &spatial, &vm, &compiled, &bridge, &window);
     defer session.deinit();
     var interp = bespoke.command.Interpreter{};
-    const play = Play{ .world = &world, .spatial = &spatial, .vm = &vm, .compiled = &compiled, .staff = &soc, .session = &session, .interp = &interp, .window = &window, .ids = ids };
+    const play = Play{ .world = &world, .spatial = &spatial, .vm = &vm, .compiled = &compiled, .staff = soc, .session = &session, .interp = &interp, .window = &window, .ids = ids };
     play.refresh_words();
 
     const typed = struct {
