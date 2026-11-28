@@ -2,27 +2,20 @@
 const std = @import("std");
 const bespoke = @import("bespoke");
 
-pub const Stop = struct { id: []const u8, mark: []const u8, title: []const u8, task: []const u8 };
+/// The stops in quay order, with the task the route performs at each. The script owns the
+/// doorways between them and what each says on arrival (P50-04); this list drives the route.
+pub const Stop = struct { id: []const u8, task: []const u8 };
 pub const stops = [_]Stop{
-    .{ .id = "Quay", .mark = "QuayDesk", .title = "Quay", .task = "read tide board" },
-    .{ .id = "WatchOffice", .mark = "OfficeDesk", .title = "Watch office", .task = "read duty book" },
-    .{ .id = "Market", .mark = "MarketStall", .title = "Market", .task = "read market slate" },
-    .{ .id = "Chandlery", .mark = "ChandleryBench", .title = "Chandlery", .task = "take wick" },
-    .{ .id = "NetLoft", .mark = "LoftTable", .title = "Net loft", .task = "take flag" },
-    .{ .id = "Customs", .mark = "CustomsDesk", .title = "Customs", .task = "read manifest" },
-    .{ .id = "PumpHouse", .mark = "PumpBench", .title = "Pump house", .task = "turn lever" },
-    .{ .id = "SignalSteps", .mark = "SignalRail", .title = "Signal steps", .task = "read bell code" },
-    .{ .id = "Breakwater", .mark = "BreakwaterPost", .title = "Breakwater", .task = "secure mooring" },
-    .{ .id = "BeaconHouse", .mark = "BeaconBench", .title = "Beacon house", .task = "signal packet" },
-};
-
-const exits = blk: {
-    var list: [2 * (stops.len - 1)]bespoke.host.Exit = undefined;
-    for (0..stops.len - 1) |i| {
-        list[2 * i] = .{ .scene = stops[i].id, .mark = stops[i].id ++ "Forward", .to_scene = stops[i + 1].id, .to_mark = stops[i + 1].mark };
-        list[2 * i + 1] = .{ .scene = stops[i + 1].id, .mark = stops[i + 1].id ++ "Back", .to_scene = stops[i].id, .to_mark = stops[i].mark };
-    }
-    break :blk list;
+    .{ .id = "Quay", .task = "read tide board" },
+    .{ .id = "WatchOffice", .task = "read duty book" },
+    .{ .id = "Market", .task = "read market slate" },
+    .{ .id = "Chandlery", .task = "take wick" },
+    .{ .id = "NetLoft", .task = "take flag" },
+    .{ .id = "Customs", .task = "read manifest" },
+    .{ .id = "PumpHouse", .task = "turn lever" },
+    .{ .id = "SignalSteps", .task = "read bell code" },
+    .{ .id = "Breakwater", .task = "secure mooring" },
+    .{ .id = "BeaconHouse", .task = "signal packet" },
 };
 
 pub const sample_ticks = 8192;
@@ -52,7 +45,6 @@ pub const Game = struct {
         errdefer self.vm.deinit();
         self.player = try bespoke.host.start_script(&self.world, &self.spatial, &self.vm, &self.program);
         self.society = try bespoke.host.ScriptSociety.init(&self.world, &self.program, 0);
-        self.describe();
     }
 
     pub fn deinit(self: *Game) void {
@@ -79,16 +71,16 @@ pub const Game = struct {
         return self.world.has_fact(subject, kind, null);
     }
 
-    /// The stop on stage: the scene the engine keeps as `Here` (D-217).
+    /// The stop the engine keeps as `Here` (D-217). It moves in the tick after a doorway, the
+    /// tick whose `on enter` names the stop, so a route that waits for it has read the arrival.
+    /// Before the first tick no stop holds it, and the route is at the quay.
     pub fn room(self: *const Game) usize {
-        const name = self.world.get_entity_name(self.vm.current_scene.?).?;
-        for (stops, 0..) |stop, i| if (std.mem.eql(u8, name, stop.id)) return i;
-        unreachable;
-    }
-
-    pub fn describe(self: *Game) void {
-        const stop = stops[self.room()];
-        self.append("{s}. Try: {s}.", .{ stop.title, stop.task });
+        const here = self.world.lookup_relation("Here") orelse return 0;
+        for (stops, 0..) |stop, i| {
+            const scene = self.world.lookup_entity(stop.id) orelse continue;
+            if (self.world.has_fact(scene, here, null)) return i;
+        }
+        return 0;
     }
 
     pub fn command(self: *Game, line: []const u8) !void {
@@ -107,10 +99,9 @@ pub const Game = struct {
         for (speech[0..count]) |line| {
             if (std.mem.eql(u8, line.speaker, "Scene")) self.append("{s}", .{line.text}) else self.append("{s}: {s}", .{ line.speaker, line.text });
         }
+        // A walk that ended on a doorway takes it; the script's room blocks list them.
         if (walking and !self.spatial.is_moving(self.player)) {
-            if (try bespoke.host.take_exit_here(&self.world, &self.spatial, &self.vm, &exits, self.player)) |_| {
-                self.describe();
-            }
+            _ = try bespoke.host.take_any_exit_here(&self.world, &self.spatial, &self.vm, &.{}, &self.program, self.player);
         }
     }
 

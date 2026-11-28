@@ -39,6 +39,86 @@ scene BeaconHouse:
   props: SignalLamp
   marks: BeaconBench, BeaconHouseBack
 
+# Each stop's room block keeps the row the engine gave its marks and prop, and its doorways lead
+# along the quay chain (D-199).
+
+room Quay:
+  mark QuayDesk at 69 94
+  mark RestBench at 159 94
+  mark QuayForward at 249 94
+  prop TideBoard at 114 76
+  exit QuayForward to WatchOffice at OfficeDesk
+
+room WatchOffice:
+  mark OfficeDesk at 69 94
+  mark WatchOfficeBack at 159 94
+  mark WatchOfficeForward at 249 94
+  prop DutyBook at 114 76
+  exit WatchOfficeForward to Market at MarketStall
+  exit WatchOfficeBack to Quay at QuayDesk
+
+room Market:
+  mark MarketStall at 69 94
+  mark MarketBack at 159 94
+  mark MarketForward at 249 94
+  prop MarketSlate at 114 76
+  exit MarketForward to Chandlery at ChandleryBench
+  exit MarketBack to WatchOffice at OfficeDesk
+
+room Chandlery:
+  mark ChandleryBench at 69 94
+  mark ChandleryBack at 159 94
+  mark ChandleryForward at 249 94
+  prop Wick at 114 76
+  exit ChandleryForward to NetLoft at LoftTable
+  exit ChandleryBack to Market at MarketStall
+
+room NetLoft:
+  mark LoftTable at 69 94
+  mark NetLoftBack at 159 94
+  mark NetLoftForward at 249 94
+  prop Flag at 114 76
+  exit NetLoftForward to Customs at CustomsDesk
+  exit NetLoftBack to Chandlery at ChandleryBench
+
+room Customs:
+  mark CustomsDesk at 69 94
+  mark CustomsBack at 159 94
+  mark CustomsForward at 249 94
+  prop Manifest at 114 76
+  exit CustomsForward to PumpHouse at PumpBench
+  exit CustomsBack to NetLoft at LoftTable
+
+room PumpHouse:
+  mark PumpBench at 69 94
+  mark PumpHouseBack at 159 94
+  mark PumpHouseForward at 249 94
+  prop Lever at 114 76
+  exit PumpHouseForward to SignalSteps at SignalRail
+  exit PumpHouseBack to Customs at CustomsDesk
+
+room SignalSteps:
+  mark SignalRail at 69 94
+  mark SignalStepsBack at 159 94
+  mark SignalStepsForward at 249 94
+  prop BellCode at 114 76
+  exit SignalStepsForward to Breakwater at BreakwaterPost
+  exit SignalStepsBack to PumpHouse at PumpBench
+
+room Breakwater:
+  mark BreakwaterPost at 69 94
+  mark BreakwaterBack at 159 94
+  mark BreakwaterForward at 249 94
+  prop Mooring at 114 76
+  exit BreakwaterForward to BeaconHouse at BeaconBench
+  exit BreakwaterBack to SignalSteps at SignalRail
+
+room BeaconHouse:
+  mark BeaconBench at 69 94
+  mark BeaconHouseBack at 159 94
+  prop SignalLamp at 114 76
+  exit BeaconHouseBack to Breakwater at BreakwaterPost
+
 property HarbourGold(who, amount)
 relation PortOpen(place)
 relation Cleared(place)
@@ -107,6 +187,38 @@ society Harbour:
 when HarbourGold(Dispatcher, 11):
   remember PortOpen(Quay)
   say Dispatcher: "The watch has changed. The packet can clear at the outer signal."
+
+# Each stop names itself and its task as the player arrives.
+
+on enter Quay:
+  say Scene: "Quay. Try: read tide board."
+
+on enter WatchOffice:
+  say Scene: "Watch office. Try: read duty book."
+
+on enter Market:
+  say Scene: "Market. Try: read market slate."
+
+on enter Chandlery:
+  say Scene: "Chandlery. Try: take wick."
+
+on enter NetLoft:
+  say Scene: "Net loft. Try: take flag."
+
+on enter Customs:
+  say Scene: "Customs. Try: read manifest."
+
+on enter PumpHouse:
+  say Scene: "Pump house. Try: turn lever."
+
+on enter SignalSteps:
+  say Scene: "Signal steps. Try: read bell code."
+
+on enter Breakwater:
+  say Scene: "Breakwater. Try: secure mooring."
+
+on enter BeaconHouse:
+  say Scene: "Beacon house. Try: signal packet."
 
 on cue Surveys(Watcher):
   say Scene: "Follow the quay chain with 'go forward' and 'go back'. Look for the local objects."
