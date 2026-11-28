@@ -92,7 +92,6 @@ alias StoneAltar: "altar", "pedestal"
 alias CisternPool: "cistern", "water", "pool"
 alias RainStair: "stair", "stairs", "steps"
 
-relation At(who, place)
 relation Burning(item)
 relation SluiceDrained(wheel)
 relation GateUnlocked(gate)
@@ -165,28 +164,27 @@ score VaultScore:
 transition to scene Courtyard
 
 routine Watch(Scene):
-  remember At(Scene, Courtyard)
   wait 1 ticks
 
 on cue Surveys(Scene):
   if VaultFlooded(Vault):
     say Scene: "Green seawater fills the drowned halls; the expedition is lost."
   if not VaultFlooded(Vault):
-    if At(Scene, Courtyard):
+    if Here(Courtyard):
       if Victory(Scene):
         say Scene: "Rain washes over the courtyard stones. With the Crown of Tides secured, the vault quest is won!"
       if not Victory(Scene):
         say Scene: "Rain sweeps across the keep courtyard. East stands the guardhouse; wet stone steps lead down into the cistern."
-    if At(Scene, Guardhouse):
+    if Here(Guardhouse):
       say Scene: "A flickering sconce lights the stone guardhouse. An oak table holds a ledger; flint, a torch, and an iron key rest nearby. West returns to the courtyard."
-    if At(Scene, CisternHall):
+    if Here(CisternHall):
       say Scene: "A subterranean waterfall feeds a dark cistern channel. Steps climb up to the courtyard, an arch leads north into the crypt, and a passage runs east."
-    if At(Scene, SluiceRoom):
+    if Here(SluiceRoom):
       if SluiceDrained(SluiceWheel):
         say Scene: "The bronze sluice wheel stands open; floodwater pours harmlessly down the culvert. West returns to the cistern hall."
       if not SluiceDrained(SluiceWheel):
         say Scene: "A heavy bronze sluice wheel guards a roaring culvert. West returns to the cistern hall."
-    if At(Scene, FloodedCrypt):
+    if Here(FloodedCrypt):
       if not Burning(Torch):
         say Scene: "Pitch darkness presses in from the flooded crypt. South leads back toward the cistern's glow."
       if Burning(Torch):
@@ -194,7 +192,7 @@ on cue Surveys(Scene):
           say Scene: "Torchlight glints on wet sea-moss and an unlocked iron gate leading north. South returns to the cistern hall."
         if not GateUnlocked(IronGate):
           say Scene: "Torchlight glints on glowing sea-moss and a locked iron gate barring the passage north. South returns to the cistern hall."
-    if At(Scene, Reliquary):
+    if Here(Reliquary):
       if not Burning(Torch):
         say Scene: "Complete darkness fills the chamber. South returns toward the crypt."
       if Burning(Torch):
@@ -231,22 +229,18 @@ on cue GoesEast(Scene):
   if VaultFlooded(Vault):
     say Scene: "Seawater fills the lower vault; the descent is over."
   if not VaultFlooded(Vault):
-    if At(Scene, Guardhouse):
+    if Here(Guardhouse):
       say Scene: "The eastern wall of the guardhouse is solid masonry."
-    if At(Scene, SluiceRoom):
+    if Here(SluiceRoom):
       say Scene: "Only the culvert wall lies east."
-    if At(Scene, FloodedCrypt):
+    if Here(FloodedCrypt):
       say Scene: "Damp stone walls block the way east."
-    if At(Scene, Reliquary):
+    if Here(Reliquary):
       say Scene: "Carved reliefs line the eastern wall."
-    if At(Scene, Courtyard):
-      forget At(Scene, Courtyard)
-      remember At(Scene, Guardhouse)
+    if Here(Courtyard):
       transition to scene Guardhouse
       say Scene: "You step east into the guardhouse."
-    if At(Scene, CisternHall):
-      forget At(Scene, CisternHall)
-      remember At(Scene, SluiceRoom)
+    if Here(CisternHall):
       transition to scene SluiceRoom
       say Scene: "You follow the passage east into the sluice chamber."
 
@@ -254,22 +248,18 @@ on cue GoesWest(Scene):
   if VaultFlooded(Vault):
     say Scene: "Seawater fills the lower vault; the descent is over."
   if not VaultFlooded(Vault):
-    if At(Scene, Courtyard):
+    if Here(Courtyard):
       say Scene: "A sheer drop into the surf blocks the west side."
-    if At(Scene, CisternHall):
+    if Here(CisternHall):
       say Scene: "The underground waterfall blocks the western wall."
-    if At(Scene, FloodedCrypt):
+    if Here(FloodedCrypt):
       say Scene: "Cold crypt stonework closes off the west."
-    if At(Scene, Reliquary):
+    if Here(Reliquary):
       say Scene: "The western alcove holds no passage."
-    if At(Scene, Guardhouse):
-      forget At(Scene, Guardhouse)
-      remember At(Scene, Courtyard)
+    if Here(Guardhouse):
       transition to scene Courtyard
       say Scene: "You step west back into the rain-swept courtyard."
-    if At(Scene, SluiceRoom):
-      forget At(Scene, SluiceRoom)
-      remember At(Scene, CisternHall)
+    if Here(SluiceRoom):
       transition to scene CisternHall
       say Scene: "You return west to the cistern hall."
 
@@ -277,19 +267,17 @@ on cue GoesDown(Scene):
   if VaultFlooded(Vault):
     say Scene: "Seawater fills the lower vault; the descent is over."
   if not VaultFlooded(Vault):
-    if At(Scene, Guardhouse):
+    if Here(Guardhouse):
       say Scene: "There is no stair down from the guardhouse."
-    if At(Scene, CisternHall):
+    if Here(CisternHall):
       say Scene: "Only the flooded cistern channel lies below."
-    if At(Scene, SluiceRoom):
+    if Here(SluiceRoom):
       say Scene: "The culvert drops straight into dark water."
-    if At(Scene, FloodedCrypt):
+    if Here(FloodedCrypt):
       say Scene: "You are already on the crypt floor."
-    if At(Scene, Reliquary):
+    if Here(Reliquary):
       say Scene: "There is no lower level beneath the reliquary."
-    if At(Scene, Courtyard):
-      forget At(Scene, Courtyard)
-      remember At(Scene, CisternHall)
+    if Here(Courtyard):
       transition to scene CisternHall
       say Scene: "You descend the slick stone steps into the cistern hall."
 
@@ -297,19 +285,17 @@ on cue GoesUp(Scene):
   if VaultFlooded(Vault):
     say Scene: "Seawater fills the lower vault; the descent is over."
   if not VaultFlooded(Vault):
-    if At(Scene, Courtyard):
+    if Here(Courtyard):
       say Scene: "Only the stormy sky lies above."
-    if At(Scene, Guardhouse):
+    if Here(Guardhouse):
       say Scene: "Timber rafters overhead offer no climb."
-    if At(Scene, SluiceRoom):
+    if Here(SluiceRoom):
       say Scene: "There is no stair up from the sluice chamber."
-    if At(Scene, FloodedCrypt):
+    if Here(FloodedCrypt):
       say Scene: "The vaulted ceiling is low; return south to the cistern first."
-    if At(Scene, Reliquary):
+    if Here(Reliquary):
       say Scene: "The reliquary dome has no upper exit."
-    if At(Scene, CisternHall):
-      forget At(Scene, CisternHall)
-      remember At(Scene, Courtyard)
+    if Here(CisternHall):
       transition to scene Courtyard
       if Carries(Scene, TideCrown):
         remember Victory(Scene)
@@ -321,28 +307,24 @@ on cue GoesNorth(Scene):
   if VaultFlooded(Vault):
     say Scene: "Seawater fills the lower vault; the descent is over."
   if not VaultFlooded(Vault):
-    if At(Scene, Courtyard):
+    if Here(Courtyard):
       say Scene: "The keep parapet blocks the way north."
-    if At(Scene, Guardhouse):
+    if Here(Guardhouse):
       say Scene: "The north wall is lined with empty weapon racks."
-    if At(Scene, SluiceRoom):
+    if Here(SluiceRoom):
       say Scene: "There is no passage north from the sluice chamber."
-    if At(Scene, Reliquary):
+    if Here(Reliquary):
       say Scene: "The moonlit ward arch marks the end of the vault."
-    if At(Scene, FloodedCrypt):
+    if Here(FloodedCrypt):
       if not Burning(Torch):
         say Scene: "You dare not step deeper into pitch darkness without a light."
       if Burning(Torch):
         if not GateUnlocked(IronGate):
           say Scene: "The locked iron gate bars your way north."
         if GateUnlocked(IronGate):
-          forget At(Scene, FloodedCrypt)
-          remember At(Scene, Reliquary)
           transition to scene Reliquary
           say Scene: "You pass through the iron gate into the sunken reliquary."
-    if At(Scene, CisternHall):
-      forget At(Scene, CisternHall)
-      remember At(Scene, FloodedCrypt)
+    if Here(CisternHall):
       transition to scene FloodedCrypt
       if Burning(Torch):
         say Scene: "You wade north into the flooded crypt, torch held high."
@@ -353,22 +335,18 @@ on cue GoesSouth(Scene):
   if VaultFlooded(Vault):
     say Scene: "Seawater fills the lower vault; the descent is over."
   if not VaultFlooded(Vault):
-    if At(Scene, Courtyard):
+    if Here(Courtyard):
       say Scene: "The keep's outer wall drops to the sea."
-    if At(Scene, Guardhouse):
+    if Here(Guardhouse):
       say Scene: "Only narrow arrow slits face south."
-    if At(Scene, CisternHall):
+    if Here(CisternHall):
       say Scene: "The cistern pool blocks the way south."
-    if At(Scene, SluiceRoom):
+    if Here(SluiceRoom):
       say Scene: "Damp masonry blocks the southern wall."
-    if At(Scene, FloodedCrypt):
-      forget At(Scene, FloodedCrypt)
-      remember At(Scene, CisternHall)
+    if Here(FloodedCrypt):
       transition to scene CisternHall
       say Scene: "You wade south back into the cistern hall."
-    if At(Scene, Reliquary):
-      forget At(Scene, Reliquary)
-      remember At(Scene, FloodedCrypt)
+    if Here(Reliquary):
       transition to scene FloodedCrypt
       say Scene: "You step south back through the gate into the crypt."
 

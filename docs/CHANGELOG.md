@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Sunken Vault asks `Here(...)` for where the player is (`D-217`): its 22 lines that tracked `At(Scene, room)` by hand are gone, and it plays the same.
+
 - The engine keeps `Here(<Scene>)` for the scene on stage (`D-217`), so a script asks `if Here(Courtyard):` instead of tracking where the player is.
 
 - The Lamplighter's Round plays the same in the Studio as in the showcase (`P50-18`): its layout, doorways, starts, player, and LOOK texts are in its script.
