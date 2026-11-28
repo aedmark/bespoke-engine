@@ -2756,6 +2756,19 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** a start mark on the `cast:` line, not chosen, as it crowds the cast list; a top-level start line naming scene and mark, not chosen, as the room block already holds where things are; no speeds, rejected because The Long Gallery's slow walk is the puzzle's timing.
 
+## D-216 Scenes Carry Their Names, and Scripts Answer Arriving and Leaving (2026-11-28, status: accepted)
+
+**Context.** Writing The Sunken Vault showed two gaps the maintainer and a playtester raised. A scene's display name was a separate `name` line after the scene, though it is part of the scene itself. And a script could not react to the stage arriving in or leaving a scene: the engine tracked the change only for music, `when X arrives at <Mark>` fires only for walks (D-036), and the Vault kept its own `At(Scene, room)` facts in every movement handler. Puzzles that reset when the player leaves need a hook that fires however the player left. The maintainer chose on 2026-11-28.
+
+**Decision.**
+1. `scene <Name>: "<Display name>"` gives the scene's name in its header, in either header form; it is stored as a `name` line is, and a second name for the scene is refused. The Studio's Cast window rewrites it inside the header.
+2. `on enter <Scene>:` and `on leave <Scene>:` are cue handlers for the engine's `EntersScene` and `LeavesScene` cues, the scene their one argument. The VM notes every scene change, by script or host; `host.tick` fires leave then enter, and their handlers run on the next tick. A lowercase name handles any scene without its own handler, since a cue takes its most specific handler (D-072).
+3. The engine remembers `Visited(<Scene>)` when the stage leaves a scene, so in an `on enter` handler `not Visited` means a first visit. `Visited` is an engine relation new in 1.3 (D-180): it is kept only for a script that reads it, and a game that declared its own, as Lantern Watch does, keeps its own with a warning.
+
+**Consequences.** No package format changes: handlers are cue handlers and `Visited` is a fact. A game that uses neither has the same facts and goldens as before; no golden changed. The Vault's names moved into its headers with a byte-identical package. The scene change is not saved, so a change made by a host between ticks and followed by a load before the next tick fires no event. Pinned by compiler, host, and Studio tests and a `d216-scene-events` conformance case.
+
+**Alternatives:** a `name` line inside the scene block, not chosen, since the name is the scene's identity rather than one of its details; `Visited` set on arrival, rejected because a first-visit check in `on enter` would always see it set; running every matching enter handler, rejected to keep one rule for all cues.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

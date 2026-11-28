@@ -879,8 +879,20 @@ pub const Project = struct {
             const line = try std.fmt.allocPrint(a, "name {s}: \"{s}\"", .{ try room_name(a, thing), text });
             if (existing) |x| {
                 const path = try path_of(a, &buf, main_path, dir, x.at.script);
-                const lines: []const []const u8 = if (text.len == 0) &.{} else try a.dupe([]const u8, &.{line});
-                try edits.append(a, .{ .path = path, .from = x.at.line, .to = x.at.line, .insert = false, .lines = lines });
+                if (x.in_header) {
+                    // A scene's own name lives in its header (D-216): rewrite the quoted text in
+                    // that line, or drop it, and keep the rest of the header.
+                    const file = self.find(path) orelse return self.refuse_room("the scene's script is not open");
+                    const header = text_of_line(file, x.at.line);
+                    const close = std.mem.lastIndexOfScalar(u8, header, '"') orelse return self.refuse_room("the scene's header has no name to change");
+                    const open = std.mem.lastIndexOfScalar(u8, header[0..close], '"') orelse return self.refuse_room("the scene's header has no name to change");
+                    const kept = std.mem.trimEnd(u8, header[0..open], " ");
+                    const rewritten = if (text.len == 0) try a.dupe(u8, kept) else try std.fmt.allocPrint(a, "{s} \"{s}\"", .{ kept, text });
+                    try edits.append(a, .{ .path = path, .from = x.at.line, .to = x.at.line, .insert = false, .lines = try a.dupe([]const u8, &.{rewritten}) });
+                } else {
+                    const lines: []const []const u8 = if (text.len == 0) &.{} else try a.dupe([]const u8, &.{line});
+                    try edits.append(a, .{ .path = path, .from = x.at.line, .to = x.at.line, .insert = false, .lines = lines });
+                }
             } else {
                 if (text.len == 0) return self.refuse_room("the thing has no display name to remove");
                 // After the block of the first scene that lists it, else at the main script's end.
@@ -2189,6 +2201,16 @@ test "the cast editor adds a name, sets a display name, an axis, and a starting 
     try std.testing.expect(!try p.write_cast("main.bespoke", "value\tPride\tValerius\t1"));
     try std.testing.expect(!try p.write_cast("main.bespoke", "add\tCourt\tmarks\tBench"));
     try std.testing.expectEqualStrings(now, p.find("main.bespoke").?);
+}
+
+test "a scene's name in its header is rewritten inside the header, never replaced (D-216)" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+    try p.add("main.bespoke", "scene Reliquary: \"Sunken Reliquary\"\n  cast: Hero\n  marks: Altar\n");
+    try std.testing.expect(try p.write_cast("main.bespoke", "name\tReliquary\tThe Drowned Reliquary"));
+    try std.testing.expectEqualStrings("scene Reliquary: \"The Drowned Reliquary\"\n  cast: Hero\n  marks: Altar\n", p.find("main.bespoke").?);
+    try std.testing.expect(try p.write_cast("main.bespoke", "name\tReliquary\t"));
+    try std.testing.expectEqualStrings("scene Reliquary:\n  cast: Hero\n  marks: Altar\n", p.find("main.bespoke").?);
 }
 
 test "the dilemma editor writes a block and red lines, and previews tiers with the engine's arithmetic" {

@@ -1,0 +1,40 @@
+# Entering and leaving a scene run its handlers, and Visited marks a scene left.
+# pins: D-216
+# ticks: 8
+# input: 1 in
+# input: 3 out
+# input: 5 in
+# expect line: Hero: "Cold air. I've never been down here."
+# expect line: Hero: "The altar resets behind me."
+# expect line: Hero: "Back in the reliquary."
+# expect fact: Visited(Reliquary)
+
+scene Courtyard: "Keep Courtyard"
+  cast: Hero
+  marks: Gate
+
+scene Reliquary: "Sunken Reliquary"
+  marks: Altar
+
+command GoesIn: "in"
+command GoesOut: "out"
+
+player Hero
+
+on cue GoesIn(Hero):
+  transition to scene Reliquary
+
+on cue GoesOut(Hero):
+  transition to scene Courtyard
+
+on enter Reliquary:
+  if not Visited(Reliquary):
+    say Hero: "Cold air. I've never been down here."
+  if Visited(Reliquary):
+    say Hero: "Back in the reliquary."
+
+on leave Reliquary:
+  say Hero: "The altar resets behind me."
+
+on enter Courtyard:
+  say Hero: "Daylight."

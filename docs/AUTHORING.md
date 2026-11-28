@@ -434,6 +434,33 @@ on cue TalksTo(Hero, Guide):
 - A dialogue holds `speaker`, `say`, `choice`, `remember`, `forget`, and `talk` lines; anything else belongs in a handler or routine.
 - `talk Other` inside a dialogue hands on to another one; a dialogue that talks round to itself is refused.
 
+### Arriving and leaving
+
+A scene's name for players goes in its header, and `on enter` and `on leave` run when the stage arrives or leaves, however it happens (D-216):
+
+```bespoke
+scene Courtyard: "Keep Courtyard"
+  cast: Hero
+  marks: Gate
+
+scene Reliquary: "Sunken Reliquary"
+  marks: Altar
+
+relation AltarSet(altar)
+
+transition to scene Courtyard
+
+on enter Reliquary:
+  if not Visited(Reliquary):
+    say Hero: "Cold air. I've never been down here."
+
+on leave Reliquary:
+  forget AltarSet(Altar)
+```
+
+- The engine remembers `Visited(Reliquary)` as the stage leaves the reliquary, so the first visit is the one before it holds. `on leave` is the place to put a puzzle back as the player found it.
+- `on enter room:` with a lowercase name answers every scene without a handler of its own.
+
 ### Rooms
 
 A `room` block says where a scene's marks and props stand on its 320x180 art, which marks walkways join, and where exits lead (P47-11, D-199). Without one, a scene's marks stand in a row, each joined to the next.

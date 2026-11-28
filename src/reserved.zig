@@ -36,6 +36,8 @@ pub const AUTHOR_FACING = [_]AuthorRelation{
     .{ .name = "CellLiquid" },      .{ .name = "CellBlocking" },  .{ .name = "CellBurning" },
     .{ .name = "CellSmoke" },       .{ .name = "InBurningCell" }, .{ .name = "InSmokeCell" },
     .{ .name = "InLiquidCell" },    .{ .name = "ConvergenceReady" }, .{ .name = "LoopClosed" }, .{ .name = "Looks" },
+    // The scenes the player has left (D-216); a game that declared its own keeps it (D-180).
+    .{ .name = "Visited", .since = .{ .major = 1, .minor = 3 } },
 };
 
 /// The entry for `name` when it is newer than the language a script is written against.

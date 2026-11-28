@@ -30,6 +30,8 @@ const hint_mod = @import("hint.zig");
 const audio_mod = @import("audio.zig");
 const mml_mod = @import("mml.zig");
 const society_mod = @import("society.zig");
+const parser_mod = @import("compiler/parser.zig");
+const reserved_mod = @import("reserved.zig");
 
 const World = world_mod.World;
 const EntityId = world_mod.EntityId;
@@ -139,7 +141,33 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
             _ = try vm.fire_cue(compiled, cue_name, outcome.actor, outcome.action, null);
         }
     }
+    try fire_scene_events(vm, compiled);
     return try vm.dispatch_pending_weaves(compiled);
+}
+
+/// The relation the engine keeps for scenes the player has left (D-216).
+pub const VISITED_RELATION = "Visited";
+
+/// After a scene change, fires `LeavesScene` for the scene left and `EntersScene` for the
+/// scene entered, whose handlers run on the next tick, leave first (D-216). The scene left is
+/// remembered as `Visited`, so an `on enter` handler's `if not Visited(<Scene>)` means a first
+/// visit. Only for a script that reads `Visited` and has not declared its own (D-180), so every
+/// other game's facts are unchanged.
+fn fire_scene_events(vm: *VM, compiled: *const CompiledProgram) !void {
+    if (!vm.scene_changed) return;
+    const left = vm.scene_left;
+    const entered = vm.scene_entered;
+    vm.scene_changed = false;
+    vm.scene_left = null;
+    vm.scene_entered = .none;
+    if (left) |l| if (l == entered) return;
+    if (left) |l| {
+        _ = try vm.fire_cue(compiled, parser_mod.SCENE_LEAVE_CUE, l, null, null);
+        if (vm.world.lookup_relation(VISITED_RELATION)) |visited| {
+            if (reserved_mod.engine_may_use(vm.world, VISITED_RELATION)) try vm.world.remember(l, visited, 0, 0);
+        }
+    }
+    if (entered != .none) _ = try vm.fire_cue(compiled, parser_mod.SCENE_ENTER_CUE, entered, null, null);
 }
 
 /// What a typed line did (P26-02, D-057). `text` is a reply to show now; when `fired` is set,
@@ -2292,6 +2320,93 @@ test "D-100: a doorway mark is added on stage, and a walk ending on it, or asked
     try testing.expect(try session.walk_player(hatch));
     try testing.expectEqual(quay, vm.current_scene.?);
     try testing.expectEqual(gangway, spatial.agents.get(hero).?.current_wp);
+}
+
+test "D-216: scene changes fire leave then enter, and Visited marks scenes left" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene Courtyard: "Keep Courtyard"
+        \\  cast: Hero
+        \\  marks: Gate
+        \\scene Reliquary:
+        \\  marks: Altar
+        \\player Hero
+        \\transition to scene Courtyard
+        \\relation Heard(who, what)
+        \\on enter Courtyard:
+        \\  remember Heard(Hero, Courtyard)
+        \\on enter room:
+        \\  if not Visited(Reliquary):
+        \\    remember Heard(Hero, Altar)
+        \\on leave Reliquary:
+        \\  forget Heard(Hero, Altar)
+    );
+    defer compiled.deinit();
+    try testing.expectEqualStrings("Keep Courtyard", world.display_text(world.lookup_entity("Courtyard").?).?);
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    const heard = world.lookup_relation("Heard").?;
+    const visited = world.lookup_relation(VISITED_RELATION).?;
+    const courtyard = world.lookup_entity("Courtyard").?;
+    const reliquary = world.lookup_entity("Reliquary").?;
+    const altar = world.lookup_entity("Altar").?;
+    // The opening transition is an entry. The Courtyard's own handler is chosen over the
+    // general `on enter room:`, as every cue takes its most specific handler (D-072).
+    try testing.expect(world.has_fact(hero, heard, courtyard.to_int()));
+    try testing.expect(!world.has_fact(hero, heard, altar.to_int()));
+    try testing.expect(!world.has_fact(courtyard, visited, null));
+
+    // The reliquary has no handler of its own, so the general one runs: a first visit.
+    try vm.transition_to_scene(reliquary);
+    _ = try tick(&vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(courtyard, visited, null));
+    try testing.expect(world.has_fact(hero, heard, altar.to_int()));
+
+    // Leaving runs the leave handler and marks the reliquary visited; coming back is no
+    // first visit.
+    try vm.transition_to_scene(courtyard);
+    _ = try tick(&vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(reliquary, visited, null));
+    try testing.expect(!world.has_fact(hero, heard, altar.to_int()));
+    try vm.transition_to_scene(reliquary);
+    _ = try tick(&vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(!world.has_fact(hero, heard, altar.to_int()));
+}
+
+test "D-216: a game that declared its own Visited keeps it; the engine writes none" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene Courtyard:
+        \\  cast: Hero
+        \\  marks: Gate
+        \\scene Reliquary:
+        \\  marks: Altar
+        \\relation Visited(mark)
+        \\player Hero
+        \\transition to scene Courtyard
+        \\on enter Reliquary:
+        \\  say Hero: "Here."
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    try vm.transition_to_scene(world.lookup_entity("Reliquary").?);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(!world.has_fact(world.lookup_entity("Courtyard").?, world.lookup_relation("Visited").?, null));
 }
 
 test "P49-07: a script's transition brings the player along, and typed commands follow it" {

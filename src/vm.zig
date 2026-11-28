@@ -259,6 +259,12 @@ pub const VM = struct {
     script_transition: ?EntityId = null,
     /// The mark a `transition to scene X at Mark` named, beside `script_transition` (D-214).
     script_transition_mark: ?EntityId = null,
+    /// A scene change since the host last fired scene events (D-216): the scene left (none at
+    /// the opening) and the scene entered, however the change was made. `host.tick` fires
+    /// `LeavesScene` and `EntersScene` and clears it; nothing here is saved.
+    scene_changed: bool = false,
+    scene_left: ?EntityId = null,
+    scene_entered: EntityId = .none,
     /// The run's dice (D-168, D-184). `branch_dice`, when the host binds the VM to a live
     /// branch world, points at the branch's own generator in the hypervisor, so a branch's
     /// rolls never move the present's.
@@ -915,6 +921,11 @@ pub const VM = struct {
         }
 
         self.current_scene = target_scene;
+        if (!self.scene_changed) {
+            self.scene_changed = true;
+            self.scene_left = old_scene;
+        }
+        self.scene_entered = target_scene;
 
         // Fibers keep running: an owner is an actor or the stage, not a room (D-139). Emit a
         // SceneTransition cue for peripheral / rule tracking (P12-01, D-014).

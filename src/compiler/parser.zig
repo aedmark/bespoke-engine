@@ -210,6 +210,11 @@ pub const RoomExit = struct { mark: []const u8, to_scene: []const u8, to_mark: [
 pub const RoomStart = struct { actor: []const u8, mark: []const u8, at: Token };
 /// `speed <Actor> <N>` (P50-07, D-215): an actor's walking speed.
 pub const SpeedDecl = struct { actor: []const u8, speed: u32, line: u32 };
+/// The cues the host fires when the stage changes scene (D-216): `on enter <Scene>:` and
+/// `on leave <Scene>:` handle them, and `on cue EntersScene(<Scene>):` is the same handler.
+pub const SCENE_ENTER_CUE = "EntersScene";
+pub const SCENE_LEAVE_CUE = "LeavesScene";
+
 /// The fastest walking speed a script may give (D-215); the standard cast speed is 10.
 pub const MAX_SPEED: u32 = 100;
 /// `room <Scene>:`: where the scene's marks and props stand, which marks walkways join, and
@@ -690,6 +695,8 @@ pub const NameDecl = struct {
     text: []const u8,
     /// The `name` line, in the expanded text (P47-05, D-202).
     line: u32 = 0,
+    /// Given in a `scene` header (D-216), not on a `name` line of its own.
+    header: bool = false,
 };
 
 /// A top-level `remember` statement's relation, arguments, and line, for a tool that edits a
@@ -1219,6 +1226,29 @@ pub const Parser = struct {
                 .kw_on => {
                     const handler_line: u32 = @intCast(self.current.line);
                     try self.advance(); // consume 'on'
+                    // `on enter <Scene>:` and `on leave <Scene>:` (D-216): cue handlers for the
+                    // engine's `EntersScene` and `LeavesScene` cues, the scene their one argument.
+                    if (self.current.tag == .identifier and self.current.line == handler_line and
+                        (std.mem.eql(u8, self.current.slice, "enter") or std.mem.eql(u8, self.current.slice, "leave")))
+                    {
+                        const cue_name: []const u8 = if (std.mem.eql(u8, self.current.slice, "enter")) SCENE_ENTER_CUE else SCENE_LEAVE_CUE;
+                        try self.advance();
+                        const scene = try self.parse_name();
+                        _ = try self.expect(.colon);
+                        _ = try self.expect(.indent);
+                        const body = try self.parse_stmt_list();
+                        _ = try self.expect(.dedent);
+                        const params = try self.allocator.alloc([]const u8, 1);
+                        params[0] = scene;
+                        try ast.cue_handlers.append(.{
+                            .cue_name = cue_name,
+                            .params = params,
+                            .where_patterns = &.{},
+                            .body = body,
+                            .line = handler_line,
+                        });
+                        continue;
+                    }
                     _ = try self.expect(.kw_cue);
                     const cue_name = (try self.expect(.identifier)).slice;
                     _ = try self.expect(.lparen);
@@ -1412,6 +1442,17 @@ pub const Parser = struct {
                     if (self.current.tag == .colon) try self.advance();
                     const name = try self.parse_name();
                     if (self.current.tag == .colon) try self.advance();
+                    // `scene Reliquary: "Sunken Reliquary"`: the name players read is part of
+                    // the scene's header (D-216), stored as a `name` line would store it.
+                    if (self.current.tag == .string_literal and self.current.line == scene_line) {
+                        const shown = self.current;
+                        const text = (try self.expect(.string_literal)).slice;
+                        if (text.len == 0) return self.error_at(shown, "scene '{s}' needs a name to show, or no quotes at all", .{name});
+                        for (ast.display_names.items) |prior| {
+                            if (std.mem.eql(u8, prior.entity, name)) return self.error_at(shown, "'{s}' is named twice", .{name});
+                        }
+                        try ast.display_names.append(self.allocator, .{ .entity = name, .text = text, .line = scene_line, .header = true });
+                    }
                     try ast.scenes.append(name);
                     try ast.entities.append(name);
                     var def = SceneDef.init(self.allocator, name);

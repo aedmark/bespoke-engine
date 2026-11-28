@@ -7,42 +7,35 @@ save version 1
 
 entity Scene, Vault
 
-scene Courtyard:
+scene Courtyard: "Keep Courtyard"
   props: RainStair
   marks: CourtyardMark
   backdrop: CourtyardArt
 
-scene Guardhouse:
+scene Guardhouse: "Guardhouse"
   props: Flint, Torch, IronKey, Ledger
   marks: GuardhouseMark
   backdrop: GuardhouseArt
 
-scene CisternHall:
+scene CisternHall: "Cistern Hall"
   props: CisternPool
   marks: CisternMark
   backdrop: CisternArt
 
-scene SluiceRoom:
+scene SluiceRoom: "Sluice Chamber"
   props: SluiceWheel
   marks: SluiceMark
   backdrop: SluiceArt
 
-scene FloodedCrypt:
+scene FloodedCrypt: "Flooded Crypt"
   props: IronGate
   marks: CryptMark
   backdrop: CryptArt
 
-scene Reliquary:
+scene Reliquary: "Sunken Reliquary"
   props: StoneAltar, TideCrown
   marks: ReliquaryMark
   backdrop: ReliquaryArt
-
-name Courtyard: "Keep Courtyard"
-name Guardhouse: "Guardhouse"
-name CisternHall: "Cistern Hall"
-name SluiceRoom: "Sluice Chamber"
-name FloodedCrypt: "Flooded Crypt"
-name Reliquary: "Sunken Reliquary"
 
 palette:
   ".." transparent

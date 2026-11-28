@@ -441,7 +441,9 @@ pub const CastScene = struct {
     marks: []const []const u8,
     room_block: ?ScriptLines,
 };
-pub const CastName = struct { entity: []const u8, text: []const u8, at: ScriptLines };
+/// `in_header` marks a scene's name given in its `scene` header (D-216), which an editor
+/// rewrites inside that line rather than replacing it.
+pub const CastName = struct { entity: []const u8, text: []const u8, at: ScriptLines, in_header: bool = false };
 pub const CastAxis = struct { name: []const u8, low: []const u8, high: []const u8, at: ScriptLines };
 /// A top-level `remember <Axis>(<Character>, N)`: a starting value.
 pub const CastValue = struct { axis: []const u8, character: []const u8, value: i32, at: ScriptLines };
@@ -488,7 +490,7 @@ pub fn cast_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSo
         };
     }
     const names = try arena.alloc(CastName, ast.display_names.items.len);
-    for (ast.display_names.items, names) |n, *out| out.* = .{ .entity = n.entity, .text = n.text, .at = lines(expanded, n.line, n.line) };
+    for (ast.display_names.items, names) |n, *out| out.* = .{ .entity = n.entity, .text = n.text, .at = lines(expanded, n.line, n.line), .in_header = n.header };
     const axes = try arena.alloc(CastAxis, ast.axes.items.len);
     for (ast.axes.items, axes) |a, *out| out.* = .{ .name = a.name, .low = a.poles[0], .high = a.poles[1], .at = lines(expanded, a.line, a.end_line) };
     var values: std.ArrayList(CastValue) = .empty;
@@ -1837,6 +1839,28 @@ test "D-214: player, LOOK text, and transition at a mark compile, and their mist
         try testing.expectEqual(case.line, res.diagnostic().?.line);
         try testing.expectEqualStrings(case.kind, res.kind_name);
     }
+}
+
+test "D-216: a scene's header name, and on enter and on leave, compile; a second name is refused" {
+    const testing = std.testing;
+    const ok = check_source(testing.allocator,
+        \\scene: Lodge "The Keeper's Lodge"
+        \\cast: Hero
+        \\marks: Door
+        \\scene "Hall at Dawn": "The Hall"
+        \\  marks: Dais
+        \\on enter Hall at Dawn:
+        \\  say Hero: "Up early."
+        \\on leave "Hall at Dawn":
+        \\  say Hero: "Off again."
+        \\on enter place:
+        \\  if not Visited(place):
+        \\    say Hero: "New to me."
+    );
+    try testing.expect(ok.is_valid);
+    const twice = check_source(testing.allocator, "scene Lodge: \"One\"\n  marks: Door\nname Lodge: \"Two\"\n");
+    try testing.expect(!twice.is_valid);
+    try testing.expectEqual(@as(u32, 3), twice.diagnostic().?.line);
 }
 
 test "D-215: a room block's start lines and speed lines place and pace the cast, and their mistakes are named" {
