@@ -204,9 +204,7 @@ pub const decks = [_]wasm.Deck{
         .theme = &lamplighter.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 24, .g = 26, .b = 52 },
-        .setup = lamplighter_setup,
         .catalyst = solver(&LAMPLIGHTER_SOLUTION),
-        .exits = &lamplighter.EXITS,
     }),
     wasm.script_deck_with("THE LONG GALLERY (WATCH ANOTHER ROOM)", long_gallery.LONG_GALLERY_SCRIPT, .{
         .player = "Audra",
@@ -2239,11 +2237,6 @@ test "P45-06: an appeal Hesper has not earned is refused in the browser too" {
 
 // The Lamplighter's Round (P46-05): the desktop's layout. The lamps draw from the package's
 // looks (D-181).
-fn lamplighter_setup(rt: *WasmRuntime) anyerror!void {
-    try lamplighter.configure(&rt.world, &rt.spatial, true);
-    try rt.vm.transition_to_scene(try entity(rt, lamplighter.LANE));
-    rt.bind();
-}
 
 const LAMPLIGHTER_SOLUTION = [_]Beat{
     .{ .note = "Nell asks Hobb for a taper before touching his oil.", .actions = &.{

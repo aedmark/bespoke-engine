@@ -21,6 +21,43 @@ props: StepsLamp, Fountain, MarketHall
 marks: StepsFoot, FountainSide, StepsPost
 backdrop: MarketSteps
 
+# The two streets in art pixels on one cobbled row (P50-18): Hobb's stoop under the shop window,
+# the doorstep under the painted door, the lane's end under the archway, and Pike's place beside
+# the fountain. The props' areas (in art.bespoke) are what a click reaches.
+room Tallow Lane:
+  mark Stoop at 83 106
+  mark Doorstep at 105 106
+  mark LanePost at 177 106
+  mark LaneEnd at 285 106
+  prop OilCask at 132 106
+  prop LaneLamp at 200 106
+  prop ShopWindow at 69 106
+  prop ShopDoor at 105 106
+  prop Archway at 285 106
+  start Nell at LanePost
+  exit LaneEnd to Market Steps at StepsFoot
+
+room Market Steps:
+  mark StepsFoot at 78 106
+  mark FountainSide at 110 106
+  mark StepsPost at 222 106
+  prop StepsLamp at 245 106
+  prop Fountain at 146 106
+  prop MarketHall at 249 106
+  start Pike at FountainSide
+  exit StepsFoot to Tallow Lane at LaneEnd
+
+player Nell
+look OilCask: "Hobb's lamp oil, by the shop door."
+look LaneLamp: "The Tallow Lane lamp."
+look ShopWindow: "Hobb's candles in the window."
+look ShopDoor: "The chandlery door."
+look Archway: "The arch through to Market Steps."
+look StepsLamp: "The lamp at the foot of the market steps."
+look Fountain: "The market fountain."
+look MarketHall: "The market hall at the top of the steps."
+transition to scene Tallow Lane
+
 include "art.bespoke"
 
 relation Carries(holder, item)

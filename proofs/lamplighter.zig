@@ -28,75 +28,9 @@ pub const LANE = "Tallow Lane";
 pub const STEPS = "Market Steps";
 
 /// The archway at the lane's end and the foot of the market steps join the two streets.
-pub const EXITS = [_]host.Exit{
-    .{ .scene = LANE, .mark = "LaneEnd", .to_scene = STEPS, .to_mark = "StepsFoot" },
-    .{ .scene = STEPS, .mark = "StepsFoot", .to_scene = LANE, .to_mark = "LaneEnd" },
-};
 
-/// Mark positions on one row at world y 4, which stands sprites on the backdrops' cobbles
-/// (art row 107) and leaves the message band clear (D-124). Hobb's stoop is under the shop
-/// window, the doorstep under the painted door, the lane's end under the archway, and Pike's
-/// place beside the fountain. Marks are not props: the window, door, archway, fountain, and
-/// hall are props with areas on the art (D-158), so a click on one never means a mark.
-const MARKS = [_]struct { scene: []const u8, mark: []const u8, x: i32 }{
-    .{ .scene = LANE, .mark = "Stoop", .x = 3 },
-    .{ .scene = LANE, .mark = "Doorstep", .x = 8 },
-    .{ .scene = LANE, .mark = "LanePost", .x = 24 },
-    .{ .scene = LANE, .mark = "LaneEnd", .x = 48 },
-    .{ .scene = STEPS, .mark = "StepsFoot", .x = 2 },
-    .{ .scene = STEPS, .mark = "FountainSide", .x = 9 },
-    .{ .scene = STEPS, .mark = "StepsPost", .x = 34 },
-};
-const ROW: i32 = 4;
-
-/// Each prop's spot is near its area's foot; the area itself (in the script) is what a click
-/// reaches and what a walk to the prop aims for.
-const PROPS = [_]struct { scene: []const u8, entity: []const u8, name: []const u8, x: i32, text: []const u8 }{
-    .{ .scene = LANE, .entity = "OilCask", .name = "Oil Cask", .x = 14, .text = "Hobb's lamp oil, by the shop door." },
-    .{ .scene = LANE, .entity = "LaneLamp", .name = "Lane Lamp", .x = 29, .text = "The Tallow Lane lamp." },
-    .{ .scene = LANE, .entity = "ShopWindow", .name = "Shop Window", .x = 0, .text = "Hobb's candles in the window." },
-    .{ .scene = LANE, .entity = "ShopDoor", .name = "Shop Door", .x = 8, .text = "The chandlery door." },
-    .{ .scene = LANE, .entity = "Archway", .name = "Archway", .x = 48, .text = "The arch through to Market Steps." },
-    .{ .scene = STEPS, .entity = "StepsLamp", .name = "Steps Lamp", .x = 39, .text = "The lamp at the foot of the market steps." },
-    .{ .scene = STEPS, .entity = "Fountain", .name = "Fountain", .x = 17, .text = "The market fountain." },
-    .{ .scene = STEPS, .entity = "MarketHall", .name = "Market Hall", .x = 40, .text = "The market hall at the top of the steps." },
-};
-
-const STARTS = [_]struct { who: []const u8, scene: []const u8, mark: []const u8 }{
-    .{ .who = "Nell", .scene = LANE, .mark = "LanePost" },
-    .{ .who = "Hobb", .scene = LANE, .mark = "Stoop" },
-    .{ .who = "Pike", .scene = STEPS, .mark = "FountainSide" },
-};
-
-/// Lays out both streets, their props, and the cast. The cast is registered on desktop
-/// (`registered` false) and moved in the browser, where the script has already placed them.
-pub fn configure(world: *bespoke.World, spatial: *bespoke.SpatialSystem, registered: bool) !void {
-    var prev: ?bespoke.WaypointId = null;
-    var prev_scene: []const u8 = "";
-    spatial.graph.edges.clearRetainingCapacity();
-    for (MARKS) |m| {
-        const scene = world.lookup_entity(m.scene) orelse return error.SceneMissing;
-        const wp = spatial.graph.find_waypoint_in_room(scene, m.mark) orelse return error.MarkMissing;
-        host.place_waypoint(spatial, wp, m.x, ROW);
-        if (prev != null and std.mem.eql(u8, prev_scene, m.scene)) try spatial.graph.connect(prev.?, wp, null);
-        prev = wp;
-        prev_scene = m.scene;
-    }
-    spatial.clear_hotspots();
-    for (PROPS) |p| {
-        const scene = world.lookup_entity(p.scene) orelse return error.SceneMissing;
-        const id = world.lookup_entity(p.entity) orelse return error.PropMissing;
-        try spatial.add_hotspot(id, scene, .{ .x = p.x, .y = ROW }, 6, p.name, p.text);
-    }
-    for (STARTS) |s| {
-        const scene = world.lookup_entity(s.scene) orelse return error.SceneMissing;
-        const who = world.lookup_entity(s.who) orelse return error.CastMissing;
-        const wp = spatial.graph.find_waypoint_in_room(scene, s.mark) orelse return error.MarkMissing;
-        if (registered) {
-            _ = try spatial.transition_actor(who, scene, wp);
-        } else try spatial.register_entity(who, wp, 6);
-    }
-}
+/// The streets' layout, doorways, starts, and LOOK texts are the script's room blocks
+/// (P50-18, D-214, D-215); the proof starts it as every host does.
 
 // --- Presentation -------------------------------------------------------------------------
 
@@ -170,16 +104,10 @@ const Round = struct {
         var stream: std.Io.Reader = .fixed(PACKAGE);
         self.compiled = try bespoke.load_package(allocator, &stream, &self.world, &self.spatial);
         errdefer self.compiled.deinit();
-        try configure(&self.world, &self.spatial, false);
-        self.vm = bespoke.VM.init(allocator, &self.world, &self.compiled.chunk);
+        self.vm = try host.init_vm(allocator, &self.world, &self.spatial, &self.compiled);
         errdefer self.vm.deinit();
-        self.vm.spatial = &self.spatial;
-        self.nell = self.world.lookup_entity("Nell").?;
-        try self.vm.transition_to_scene(self.world.lookup_entity(LANE).?);
-        try self.vm.load_compiled_rules(&self.compiled);
         try host.initialize_subsystems(&self.world, &self.compiled);
-        try host.run_initial_statements(&self.world, &self.vm, &self.compiled);
-        _ = try host.start_routine(&self.world, &self.spatial, &self.vm, &self.compiled, "Dusk", "Hobb", 6);
+        self.nell = try host.start_script(&self.world, &self.spatial, &self.vm, &self.compiled);
     }
 
     fn deinit(self: *Round) void {
@@ -207,7 +135,7 @@ const Round = struct {
             if (guard > 60) return error.WalkStalled;
             try self.tick(writer);
         }
-        if (try host.take_exit_here(&self.world, &self.spatial, &self.vm, &EXITS, self.nell)) |exit| {
+        if (try host.take_any_exit_here(&self.world, &self.spatial, &self.vm, &.{}, &self.compiled, self.nell)) |exit| {
             try writer.print("  (Nell goes through to {s}.)\n", .{exit.to_scene});
         }
     }
@@ -334,16 +262,10 @@ const Stage = struct {
         var stream: std.Io.Reader = .fixed(PACKAGE);
         self.compiled = try bespoke.load_package(allocator, &stream, &self.world, &self.spatial);
         errdefer self.compiled.deinit();
-        try configure(&self.world, &self.spatial, false);
-        self.vm = bespoke.VM.init(allocator, &self.world, &self.compiled.chunk);
+        self.vm = try host.init_vm(allocator, &self.world, &self.spatial, &self.compiled);
         errdefer self.vm.deinit();
-        self.vm.spatial = &self.spatial;
-        try self.vm.transition_to_scene(self.world.lookup_entity(LANE).?);
-        try self.vm.load_compiled_rules(&self.compiled);
         try host.initialize_subsystems(&self.world, &self.compiled);
-        try host.run_initial_statements(&self.world, &self.vm, &self.compiled);
-        // The beginning: Hobb notices the clock (the deck starts it through `start_script`).
-        _ = try host.start_routine(&self.world, &self.spatial, &self.vm, &self.compiled, "Dusk", "Hobb", 6);
+        _ = try host.start_script(&self.world, &self.spatial, &self.vm, &self.compiled);
     }
 
     fn deinit(self: *Stage) void {
@@ -374,7 +296,6 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     bridge.set_active_character(nell);
     var session = try host.Session.init(allocator, &stage.world, &stage.spatial, &stage.vm, &stage.compiled, &bridge, &window);
     defer session.deinit();
-    session.exits = &EXITS;
     session.player = nell;
     window.set_cue_banner(INTRO, 300);
     const p = Play{ .world = &stage.world, .vm = &stage.vm, .compiled = &stage.compiled, .session = &session, .window = &window, .nell = nell };
@@ -404,7 +325,6 @@ test "P46-05: clicks in the window act and their replies reach the banner" {
     bridge.set_active_character(nell);
     var session = try host.Session.init(allocator, &stage.world, &stage.spatial, &stage.vm, &stage.compiled, &bridge, &window);
     defer session.deinit();
-    session.exits = &EXITS;
     session.player = nell;
     const p = Play{ .world = &stage.world, .vm = &stage.vm, .compiled = &stage.compiled, .session = &session, .window = &window, .nell = nell };
 
@@ -414,9 +334,15 @@ test "P46-05: clicks in the window act and their replies reach the banner" {
             for (f.entities[0..f.entity_count], 0..) |e, i| if (std.mem.eql(u8, e.get_name(), name)) return i;
             unreachable;
         }
+        /// A prop by the name players read ("Oil Cask"): the room block names its hotspot by the
+        /// identifier, whose display name is that text (P50-18).
         fn prop(pl: Play, name: []const u8) usize {
             const f = pl.session.frame();
-            for (f.hotspots[0..f.hotspot_count], 0..) |h, i| if (std.mem.eql(u8, h.get_name(), name)) return i;
+            for (f.hotspots[0..f.hotspot_count], 0..) |h, i| {
+                var buf: [64]u8 = undefined;
+                const shown = bespoke.display.dialogue_panel.entity_name(pl.world, h.entity, &buf) orelse h.get_name();
+                if (std.mem.eql(u8, shown, name) or std.mem.eql(u8, h.get_name(), name)) return i;
+            }
             unreachable;
         }
     };
@@ -479,5 +405,4 @@ test "P46-05: the package carries the round's imported art" {
     try std.testing.expectEqual(@as(usize, 3), a.looks.len);
     try std.testing.expectEqual(@as(u32, 3), a.find("LampSheet").?.frame_count());
     try std.testing.expect(a.backdrop_for(world.lookup_entity(LANE).?) != null);
-    try configure(&world, &spatial, false);
 }

@@ -119,16 +119,18 @@ const STATUS_VARIANTS = [_][]const u8{
 /// the look the script picks in that state, keeping the variant names and pixels unchanged.
 const Looks = struct {
     fn apply(frame: *bespoke.RenderFrame, variant: []const u8) void {
-        const Pick = struct { variant: []const u8, prop: []const u8, look: []const u8 };
+        // `id` is the prop's identifier: a room block names its hotspot by it (P50-18), where
+        // the Zig layout gave the shown name.
+        const Pick = struct { variant: []const u8, prop: []const u8, id: []const u8, look: []const u8 };
         const picks = [_]Pick{
-            .{ .variant = "lane_lamp_lit", .prop = "Lane Lamp", .look = "LampLit" },
-            .{ .variant = "steps_lamp_lit", .prop = "Steps Lamp", .look = "LampLit" },
-            .{ .variant = "jackdaw_nesting", .prop = "Steps Lamp", .look = "LampNest" },
+            .{ .variant = "lane_lamp_lit", .prop = "Lane Lamp", .id = "LaneLamp", .look = "LampLit" },
+            .{ .variant = "steps_lamp_lit", .prop = "Steps Lamp", .id = "StepsLamp", .look = "LampLit" },
+            .{ .variant = "jackdaw_nesting", .prop = "Steps Lamp", .id = "StepsLamp", .look = "LampNest" },
         };
         for (picks) |pick| {
             if (!std.mem.eql(u8, pick.variant, variant)) continue;
             const entity = for (frame.hotspots[0..frame.hotspot_count]) |hs| {
-                if (std.mem.eql(u8, hs.get_name(), pick.prop)) break hs.entity;
+                if (std.mem.eql(u8, hs.get_name(), pick.prop) or std.mem.eql(u8, hs.get_name(), pick.id)) break hs.entity;
             } else return;
             const slot = for (frame.looks[0..frame.look_count]) |*look| {
                 if (look.entity == entity) break look;
@@ -671,7 +673,7 @@ fn stage_host(name: []const u8, world: *bespoke.World, spatial: *bespoke.Spatial
         return;
     }
     if (std.mem.eql(u8, name, "three_tides")) return three_tides.place_fenn(world, spatial);
-    if (std.mem.eql(u8, name, "lamplighter")) return lamplighter.configure(world, spatial, false);
+    if (std.mem.eql(u8, name, "lamplighter")) return bespoke.host.place_cast(spatial, compiled);
 }
 
 fn record_script(rec: *Recorder, name: []const u8, script: []const u8) !void {

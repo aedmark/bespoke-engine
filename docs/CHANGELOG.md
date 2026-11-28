@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Lamplighter's Round plays the same in the Studio as in the showcase (`P50-18`): its layout, doorways, starts, player, and LOOK texts are in its script.
+
 - Scenes carry their names, and scripts answer arriving and leaving (`D-216`): `scene Reliquary: "Sunken Reliquary"`; `on enter Reliquary:` and `on leave Reliquary:` run however the stage arrives or leaves; and the engine remembers `Visited(Reliquary)` once the player has left it, so a first visit is easy to tell. The Sunken Vault's names now sit in its scene headers.
 
 - Room blocks say where the cast starts and scripts say how fast they walk (`D-215`): `start CaptainRook at Room7` in a room block and a top-level `speed CaptainRook 11`. The Borrowed Beard plays the same in the Studio as in the showcase (`P50-07`).
