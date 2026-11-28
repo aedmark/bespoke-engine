@@ -74,7 +74,7 @@ pub const decks = [_]wasm.Deck{
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 22, .g = 44, .b = 28 },
-        .setup = village_setup,
+        .intro = "Living Village: six villagers run their own day. [S] starves the Drifter.",
         .catalyst = village_desperation,
     }),
     wasm.script_deck_with("THE DONKEY OF LAMP POINT", LAMP_POINT_SCRIPT, .{
@@ -788,36 +788,15 @@ fn tides_after_tick(rt: *WasmRuntime) anyerror!void {
 // The Living Village: the engine's society, configured by the script
 // =============================================================================
 
-/// The village's society. The browser runs one runtime at a time, and the deck's setup
-/// re-initialises this on every load. Held `undefined` with a flag, not as an initialised
-/// optional, so the module carries no zero data for it (D-067).
-var village_society: *society.Society = undefined;
-var village_ready = false;
 const VILLAGE_HUNGER: usize = 0;
-
-fn village_setup(rt: *WasmRuntime) anyerror!void {
-    village_ready = false;
-    const program = if (rt.program) |*p| p else return error.NoProgram;
-    if (program.societies.items.len != 1) return error.MissingVillageSociety;
-    // The VM's instance, which `host.tick` steps (D-219), seeded here as before.
-    village_society = try bespoke.host.society(&rt.vm, program, 0);
-    try village_society.seed(&rt.world, program.societies.items[0].config);
-    // The desktop's settlement layout and starting places (D-100).
-    const village_scene = try entity(rt, "Living Village");
-    _ = try village.lay_out_settlement(&rt.world, &rt.spatial, village_scene);
-    for (village.STARTS) |start| {
-        const wp = rt.spatial.graph.find_waypoint_in_room(village_scene, start.mark) orelse return error.MissingVillageMark;
-        _ = try rt.spatial.transition_actor(try entity(rt, start.who), village_scene, wp);
-    }
-    village_ready = true;
-    rt.set_banner("Living Village: six villagers run their own day. [S] starves the Drifter.");
-}
-
 
 /// The desktop proof's desperation catalyst: the Drifter is starving and penniless, and heads
 /// for the bakery. What follows (theft, witnesses, rumour, arrest) is the society's own doing.
 fn village_desperation(rt: *WasmRuntime) anyerror!void {
-    if (!village_ready) return;
+    const program = if (rt.program) |*p| p else return error.NoProgram;
+    // Seeded first, so a press before the first tick is not overwritten by the seed (D-219).
+    try bespoke.host.initialize_subsystems(&rt.world, program);
+    const village_society = try bespoke.host.society(&rt.vm, program, 0);
     const r = village_society.rel;
     const drifter = try entity(rt, "Drifter");
     _ = rt.world.forget(drifter, r.arrested, null);

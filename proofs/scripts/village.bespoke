@@ -1,7 +1,50 @@
 scene: Living Village
 cast: Sheriff, Baker, Farmer, Innkeeper, Gossip, Drifter
-props: BakeryOven, TownFountain, SheriffJail, FarmGranary, TavernHearth, VillageCottages
+props: BakeryOven, FarmGranary, TownFountain, VillageCottages, TavernHearth, SheriffJail
 marks: Bakery, Farm, TownSquare, Cottages, Tavern, SheriffsPost
+
+# The settlement: the bakery and farm on the left, the square and cottages in the middle, the
+# tavern and the sheriff's post on the right. The cottages sit low, one unit above their row,
+# so a disc there and the Innkeeper's token clear the message band (Q-013, D-124).
+room Living Village:
+  mark Bakery at 78 64
+  mark Farm at 78 112
+  mark TownSquare at 137 88
+  mark Cottages at 137 118
+  mark Tavern at 195 64
+  mark SheriffsPost at 195 112
+  prop BakeryOven at 78 55
+  prop TownFountain at 137 79
+  prop SheriffJail at 204 118
+  prop FarmGranary at 78 118
+  prop TavernHearth at 195 55
+  prop VillageCottages at 137 118
+  walkway Bakery to TownSquare
+  walkway Farm to TownSquare
+  walkway Bakery to Farm
+  walkway TownSquare to Cottages
+  walkway TownSquare to Tavern
+  walkway TownSquare to SheriffsPost
+  walkway Tavern to SheriffsPost
+  walkway Cottages to Farm
+  walkway Cottages to SheriffsPost
+  start Sheriff at SheriffsPost
+  start Baker at Bakery
+  start Farmer at Farm
+  start Innkeeper at Tavern
+  start Gossip at TownSquare
+  start Drifter at Cottages
+
+speed Sheriff 12
+speed Gossip 13
+speed Drifter 11
+
+look BakeryOven: "Warm brick bakery oven stacked with golden sourdough loaves."
+look FarmGranary: "Timber granary storing harvested bundles of village wheat."
+look TownFountain: "The cobblestone town square fountain where villagers exchange gossip."
+look VillageCottages: "Cozy thatched cottages where tired villagers rest to restore Energy."
+look TavernHearth: "Crackling stone hearth inside the village tavern."
+look SheriffJail: "Iron-barred holding cell inside the Sheriff's Post."
 
 society VillageSociety:
   need Hunger high 100 3 1 55 trade Baker 5 50 5 80 60 10 "a warm meal"

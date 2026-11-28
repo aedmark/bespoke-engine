@@ -639,11 +639,6 @@ fn stage_host(name: []const u8, world: *bespoke.World, spatial: *bespoke.Spatial
     if (std.mem.eql(u8, name, "spitting_contest")) return spitting_contest.stage(world, spatial);
     if (std.mem.eql(u8, name, "borrowed_beard")) return borrowed_beard.stage(spatial, compiled);
     if (std.mem.eql(u8, name, "sword_fighting")) return sword_fighting.place_cast(world, spatial, false);
-    if (std.mem.eql(u8, name, "village")) {
-        const scene = world.lookup_entity("Living Village") orelse return error.SceneNotCompiled;
-        _ = try village.lay_out_settlement(world, spatial, scene);
-        return;
-    }
     if (std.mem.eql(u8, name, "lamp_point")) {
         _ = try lamp_point.Stage.init(world, spatial, false);
         return;

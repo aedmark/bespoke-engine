@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Living Village lays out its settlement in its script (`P50-08`): a room block with its walkways, starting places, walking speeds, and LOOK text for each building. The Studio's example plays as the showcase does, and the showcase's villagers walk at the desktop's speeds.
+
 - Lantern Watch's opening line, "You are at the bell landing", is its script's first `on enter BellLanding` (`P50-05`), so the Studio's example opens the same way as the page.
 
 - A script's `society` runs by itself (`D-219`): `host.tick` steps it, so The Harbour plays to its end in the Studio, and The Living Village's deck needs no hook after each tick. `host.society(vm, compiled, index)` gives a host the instance; `ScriptSociety.step` now does nothing, so a 1.2 host still runs its society once a tick.

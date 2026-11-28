@@ -42,7 +42,7 @@ const DRIFTER = 5;
 const HUNGER = 0;
 const ENERGY = 1;
 
-/// The settlement's marks, as `lay_out_settlement` placed them.
+/// The settlement's marks, which the script's room block places (P50-08).
 pub const SettlementMarks = struct {
     bakery: bespoke.WaypointId,
     farm: bespoke.WaypointId,
@@ -52,74 +52,23 @@ pub const SettlementMarks = struct {
     sheriffs_post: bespoke.WaypointId,
 };
 
-/// Places the six buildings' marks, their paths, and their props, the desktop window and the
-/// browser deck alike (D-100).
-pub fn lay_out_settlement(world: *bespoke.World, spatial: *bespoke.SpatialSystem, village_scene: bespoke.EntityId) !SettlementMarks {
-    // Six-building settlement laid out beside the left and right HUD panels at 1280x720:
-    // left column (x=2) Bakery and Farm, centre (x=15) TownSquare and Cottages,
-    // right (x=28) Tavern and SheriffsPost.
-    const bakery_wp = spatial.graph.find_waypoint("Bakery") orelse return error.MissingVillageMark;
-    const farm_wp = spatial.graph.find_waypoint("Farm") orelse return error.MissingVillageMark;
-    const town_square_wp = spatial.graph.find_waypoint("TownSquare") orelse return error.MissingVillageMark;
-    const cottages_wp = spatial.graph.find_waypoint("Cottages") orelse return error.MissingVillageMark;
-    const tavern_wp = spatial.graph.find_waypoint("Tavern") orelse return error.MissingVillageMark;
-    const sheriffs_post_wp = spatial.graph.find_waypoint("SheriffsPost") orelse return error.MissingVillageMark;
-
-    spatial.graph.waypoints.items[bakery_wp - 1].pos = .{ .x = 2, .y = -10 };
-    spatial.graph.waypoints.items[farm_wp - 1].pos = .{ .x = 2, .y = 6 };
-    spatial.graph.waypoints.items[town_square_wp - 1].pos = .{ .x = 15, .y = -2 };
-    // The cottages mark sits one unit above its row so its disc and the Innkeeper's token clear
-    // the message band's top at 504 (Q-013).
-    spatial.graph.waypoints.items[cottages_wp - 1].pos = .{ .x = 15, .y = 8 };
-    spatial.graph.waypoints.items[tavern_wp - 1].pos = .{ .x = 28, .y = -10 };
-    spatial.graph.waypoints.items[sheriffs_post_wp - 1].pos = .{ .x = 28, .y = 6 };
-    spatial.graph.edges.clearRetainingCapacity();
-
-    try spatial.graph.connect(bakery_wp, town_square_wp, null);
-    try spatial.graph.connect(farm_wp, town_square_wp, null);
-    try spatial.graph.connect(bakery_wp, farm_wp, null);
-    try spatial.graph.connect(town_square_wp, cottages_wp, null);
-    try spatial.graph.connect(town_square_wp, tavern_wp, null);
-    try spatial.graph.connect(town_square_wp, sheriffs_post_wp, null);
-    try spatial.graph.connect(tavern_wp, sheriffs_post_wp, null);
-    try spatial.graph.connect(cottages_wp, farm_wp, null);
-    try spatial.graph.connect(cottages_wp, sheriffs_post_wp, null);
-
-    spatial.clear_hotspots();
-    const oven_ent = try world.intern_entity("BakeryOven");
-    const fountain_ent = try world.intern_entity("TownFountain");
-    const jail_ent = try world.intern_entity("SheriffJail");
-    const granary_ent = try world.intern_entity("FarmGranary");
-    const hearth_ent = try world.intern_entity("TavernHearth");
-    const beds_ent = try world.intern_entity("VillageCottages");
-
-    try spatial.add_hotspot(oven_ent, village_scene, .{ .x = 2, .y = -13 }, 6, "BakeryOven", "Warm brick bakery oven stacked with golden sourdough loaves.");
-    try spatial.add_hotspot(granary_ent, village_scene, .{ .x = 2, .y = 8 }, 6, "FarmGranary", "Timber granary storing harvested bundles of village wheat.");
-    try spatial.add_hotspot(fountain_ent, village_scene, .{ .x = 15, .y = -5 }, 6, "TownFountain", "The cobblestone town square fountain where villagers exchange gossip.");
-    // The cottages sit at y 8 so their 32-pixel marker clears the message band by 12 pixels (D-124).
-    try spatial.add_hotspot(beds_ent, village_scene, .{ .x = 15, .y = 8 }, 6, "VillageCottages", "Cozy thatched cottages where tired villagers rest to restore Energy.");
-    try spatial.add_hotspot(hearth_ent, village_scene, .{ .x = 28, .y = -13 }, 6, "TavernHearth", "Crackling stone hearth inside the village tavern.");
-    try spatial.add_hotspot(jail_ent, village_scene, .{ .x = 30, .y = 8 }, 6, "SheriffJail", "Iron-barred holding cell inside the Sheriff's Post.");
+/// Finds the six buildings' marks; the script lays out the settlement, its paths, and its props
+/// for the desktop window, the browser deck, and the Studio alike (P50-08).
+pub fn settlement_marks(spatial: *const bespoke.SpatialSystem) !SettlementMarks {
+    const find = struct {
+        fn mark(sp: *const bespoke.SpatialSystem, name: []const u8) !bespoke.WaypointId {
+            return sp.graph.find_waypoint(name) orelse error.MissingVillageMark;
+        }
+    };
     return .{
-        .bakery = bakery_wp,
-        .farm = farm_wp,
-        .town_square = town_square_wp,
-        .cottages = cottages_wp,
-        .tavern = tavern_wp,
-        .sheriffs_post = sheriffs_post_wp,
+        .bakery = try find.mark(spatial, "Bakery"),
+        .farm = try find.mark(spatial, "Farm"),
+        .town_square = try find.mark(spatial, "TownSquare"),
+        .cottages = try find.mark(spatial, "Cottages"),
+        .tavern = try find.mark(spatial, "Tavern"),
+        .sheriffs_post = try find.mark(spatial, "SheriffsPost"),
     };
 }
-
-/// Where each villager starts, by mark, for the browser deck, which `start_script` has already
-/// placed (the desktop registers them in `VillageSimulation.init`).
-pub const STARTS = [_]struct { who: []const u8, mark: []const u8 }{
-    .{ .who = "Sheriff", .mark = "SheriffsPost" },
-    .{ .who = "Baker", .mark = "Bakery" },
-    .{ .who = "Farmer", .mark = "Farm" },
-    .{ .who = "Innkeeper", .mark = "Tavern" },
-    .{ .who = "Gossip", .mark = "TownSquare" },
-    .{ .who = "Drifter", .mark = "Cottages" },
-};
 
 /// "The Living Village": six villagers, six buildings, and their goods, run by the engine's
 /// emergent society module. This struct holds the proof's content (names, map, roster
@@ -162,7 +111,7 @@ pub const VillageSimulation = struct {
         const wheat_bundle = try world.intern_entity("WheatBundle");
         const ale_mug = try world.intern_entity("AleMug");
 
-        const marks = try lay_out_settlement(world, spatial, village_scene);
+        const marks = try settlement_marks(spatial);
         const bakery_wp = marks.bakery;
         const farm_wp = marks.farm;
         const town_square_wp = marks.town_square;
@@ -170,12 +119,8 @@ pub const VillageSimulation = struct {
         const tavern_wp = marks.tavern;
         const sheriffs_post_wp = marks.sheriffs_post;
 
-        try spatial.register_entity(sheriff, sheriffs_post_wp, 12);
-        try spatial.register_entity(baker, bakery_wp, 10);
-        try spatial.register_entity(farmer, farm_wp, 10);
-        try spatial.register_entity(innkeeper, tavern_wp, 10);
-        try spatial.register_entity(gossip, town_square_wp, 13);
-        try spatial.register_entity(drifter, cottages_wp, 11);
+        // Each villager starts on the script's `start` mark at its `speed` (D-215).
+        try bespoke.host.place_cast(spatial, compiled);
 
         if (compiled.societies.items.len != 1) return error.MissingVillageSociety;
         // Seeded here, after the villagers stand on the map, as before D-219, so the facts
