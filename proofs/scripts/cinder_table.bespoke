@@ -1,7 +1,35 @@
 scene: TheCinderTable
 cast: Maren, Ossic, Ines
 props: TallyBoard, Tokens
-marks: Bench, Stove
+marks: Bench, Stove, TableSeat
+
+# The table (P50-21): Maren's bench at the near end, Ossic's seat at the table, Ines by the
+# stove; the tally board and the hand tokens on the wall behind.
+room TheCinderTable:
+  mark Bench at 114 94
+  mark Stove at 204 94
+  mark TableSeat at 159 94
+  prop TallyBoard at 87 76
+  prop Tokens at 231 76
+  walkway Bench to Stove
+  walkway Bench to TableSeat
+  start Maren at Bench
+  start Ossic at TableSeat
+  start Ines at Stove
+
+player Maren
+name SaltOne: "Salt 1"
+name SaltTwo: "Salt 2"
+name SaltThree: "Salt 3"
+name SaltFour: "Salt 4"
+name ReedOne: "Reed 1"
+name ReedTwo: "Reed 2"
+name ReedThree: "Reed 3"
+name ReedFour: "Reed 4"
+name CinderOne: "Cinder 1"
+name CinderTwo: "Cinder 2"
+name CinderThree: "Cinder 3"
+name CinderFour: "Cinder 4"
 
 entity Salt, Reed, Cinder
 entity SaltOne, SaltTwo, SaltThree, SaltFour
@@ -167,3 +195,26 @@ on cue CardPlayed(Ines, ReedFour):
   forget Knows(Ines, ReedFour)
   forget Turn(Ines)
   remember Turn(Maren)
+
+transition to scene: TheCinderTable
+
+# Each play is announced (D-227); the tally board counts them.
+when each Played(who, card):
+  say Scene: "{who} plays {card}."
+
+on cue LooksAt(Maren, TallyBoard):
+  say Scene: "Tally: {count Played(_, _)} of 12 cards played."
+  if Void(Ossic, Cinder):
+    say Scene: "Ossic is void in Cinder."
+
+on cue LooksAt(Maren, Tokens):
+  say Scene: "Private cards remaining: Maren {count Knows(Maren, _)}, Ossic {count Knows(Ossic, _)}, Ines {count Knows(Ines, _)}."
+
+on cue LooksAt(Maren, Maren):
+  say Scene: "Maren holds {count Knows(Maren, _)} cards."
+
+on cue LooksAt(Maren, Ossic):
+  say Scene: "Ossic holds {count Knows(Ossic, _)} cards."
+
+on cue LooksAt(Maren, Ines):
+  say Scene: "Ines holds {count Knows(Ines, _)} cards."

@@ -599,12 +599,25 @@ pub fn is_variable_name(name: []const u8) bool {
 /// True when any text in `value`, a parsed statement or anything inside one, is exactly
 /// `name`. Conservative: dialogue text that happens to equal the name also counts, which only
 /// costs a handler an unneeded `bind_cue_args`.
+/// True when a `say` text's placeholders name `name` (D-227): `{who}`, or a word of a
+/// `{count Rel(who, _)}` pattern, so a `when each` body that only says its row still binds it.
+fn placeholder_mentions(text: []const u8, name: []const u8) bool {
+    var rest = text;
+    while (std.mem.indexOfScalar(u8, rest, '{')) |open| {
+        const close = std.mem.indexOfScalarPos(u8, rest, open, '}') orelse return false;
+        var words = std.mem.tokenizeAny(u8, rest[open + 1 .. close], " (),");
+        while (words.next()) |word| if (std.mem.eql(u8, word, name)) return true;
+        rest = rest[close + 1 ..];
+    }
+    return false;
+}
+
 fn mentions(value: anytype, name: []const u8) bool {
     const T = @TypeOf(value);
     switch (@typeInfo(T)) {
         .pointer => |ptr| {
             if (ptr.size == .slice) {
-                if (ptr.child == u8) return std.mem.eql(u8, value, name);
+                if (ptr.child == u8) return std.mem.eql(u8, value, name) or placeholder_mentions(value, name);
                 for (value) |item| {
                     if (mentions(item, name)) return true;
                 }
@@ -2574,9 +2587,13 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             },
             .say => |s| {
                 const speaker = try self.entity_arg(s.speaker);
-                const text_id = try self.world.intern_entity(s.text);
                 try self.emit_entity_arg(s.speaker, speaker);
-                try self.chunk.emit_push_entity(text_id);
+                // A line with `{count ...}` or `{param}` is rendered as it is said (D-227).
+                if (std.mem.indexOfScalar(u8, s.text, '{') != null) {
+                    try self.emit_text_template(s.text);
+                } else {
+                    try self.chunk.emit_push_entity(try self.world.intern_entity(s.text));
+                }
                 _ = try self.chunk.emit_op(.emit_cue);
                 try self.chunk.emit_u16(2); // cue 2 = say
                 try self.chunk.emit_u8(2); // 2 args (speaker, text_entity)
@@ -2829,6 +2846,78 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 try self.chunk.emit_query_aggregate(.query_points, mask, c.threshold);
             },
         }
+    }
+
+    /// Pushes the values a `say` text names and emits `format_text` (D-227). `{count Rel(a, b)}`
+    /// counts the facts a pattern matches (`_` matches anything; a handler's parameter stands
+    /// for its value); `{name}` is a parameter, said by its display name. The template keeps the
+    /// text with each placeholder written `{}`.
+    fn emit_text_template(self: *Codegen, text: []const u8) !void {
+        var template = std.array_list.Managed(u8).init(self.allocator);
+        defer template.deinit();
+        var count: u8 = 0;
+        var kinds: u8 = 0;
+        var i: usize = 0;
+        while (i < text.len) : (i += 1) {
+            if (text[i] != '{') {
+                try template.append(text[i]);
+                continue;
+            }
+            const close = std.mem.indexOfScalarPos(u8, text, i, '}') orelse {
+                self.error_context = text;
+                return error.UnknownPlaceholder;
+            };
+            const inner = std.mem.trim(u8, text[i + 1 .. close], " ");
+            if (count == bytecode_mod.MAX_TEXT_VALUES) {
+                self.error_context = text;
+                return error.TooManyPlaceholders;
+            }
+            if (std.mem.startsWith(u8, inner, "count ")) {
+                const pat = try self.text_pattern(std.mem.trim(u8, inner["count ".len..], " "));
+                defer self.allocator.free(pat.args);
+                const mask = try self.emit_pattern_args(pat, true);
+                _ = try self.chunk.emit_op(.count_facts);
+                try self.chunk.emit_u8(mask);
+            } else if (self.local_index(inner)) |index| {
+                try self.chunk.emit_push_local(index);
+                kinds |= @as(u8, 1) << @intCast(count);
+            } else {
+                self.error_context = inner;
+                return error.UnknownPlaceholder;
+            }
+            try template.appendSlice("{}");
+            count += 1;
+            i = close;
+        }
+        try self.chunk.emit_format_text(try self.world.intern_entity(template.items), count, kinds);
+    }
+
+    /// `Rel(a, b)` inside a `{count ...}`, as a fact pattern of one or two arguments.
+    fn text_pattern(self: *Codegen, source: []const u8) !FactPattern {
+        const open = std.mem.indexOfScalar(u8, source, '(') orelse {
+            self.error_context = source;
+            return error.UnknownPlaceholder;
+        };
+        if (source.len == 0 or source[source.len - 1] != ')') {
+            self.error_context = source;
+            return error.UnknownPlaceholder;
+        }
+        const relation = std.mem.trim(u8, source[0..open], " ");
+        var args = std.array_list.Managed([]const u8).init(self.allocator);
+        defer args.deinit();
+        var it = std.mem.splitScalar(u8, source[open + 1 .. source.len - 1], ',');
+        while (it.next()) |arg| try args.append(std.mem.trim(u8, arg, " "));
+        if (relation.len == 0 or args.items.len == 0 or args.items.len > 2) {
+            self.error_context = source;
+            return error.UnknownPlaceholder;
+        }
+        if (self.world.lookup_relation(relation) == null) {
+            self.error_context = relation;
+            return error.UnknownPlaceholder;
+        }
+        // The pattern's strings must outlive this call: the program keeps no copy, but
+        // `emit_pattern_args` reads them now and keeps only ids.
+        return .{ .relation = relation, .args = try self.allocator.dupe([]const u8, args.items) };
     }
 
     /// True when some scene declares a mark of this name, so `walk X to <name>` is an ordinary

@@ -1,0 +1,20 @@
+# A say text names a handler's parameter and counts facts, read as the line is said.
+# pins: D-227
+# ticks: 4
+# input: 0 ring
+# expect line: Keeper: "Hero rang. Bells rung: 1. Doors: 2."
+
+scene: Hall
+cast: Hero, Keeper
+marks: Door, Gate
+
+relation Rang(who)
+relation Door(place)
+command Rings: "ring"
+player Hero
+remember Door(Door)
+remember Door(Gate)
+
+on cue Rings(who):
+  remember Rang(who)
+  say Keeper: "{who} rang. Bells rung: {count Rang(_)}. Doors: {count Door(_)}."

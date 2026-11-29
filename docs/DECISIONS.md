@@ -2879,6 +2879,16 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** `remember` lines for the fencers' knowledge (D-078's first form), not chosen, since D-082 made the deal random by design; a statement naming the duel declaration, not needed while a script has one duel; answering rounds in `host.Session`, not done, since the desktop proofs drive their own windows.
 
+## D-227 A Line Names Values: `{param}` and `{count ...}` (2026-11-28, status: accepted)
+
+**Context.** The Cinder Table's deck wrote its tally, its hand counters, and each play's announcement in Zig, because a script's line could not say a number or a name it was given (P50-21). The maintainer chose two forms on 2026-11-28 and left lists out.
+
+**Decision.** A `say` text may hold `{name}`, a handler's or a `when each` row's parameter, said by its display name, and `{count Rel(a, b)}`, how many facts match, `_` matching anything and a parameter standing for its value. Values are read as the line is said. The compiler turns the text into a template, each placeholder written `{}`, and code that pushes each value (`push_local`, or the new `count_facts` opcode 0x5C); `format_text` (0x5B) renders the line and interns it, as every line is, so the speech log, saves, and rewinds carry it. Any other `{...}` is refused (`UnknownPlaceholder`), as are more than eight values in a line.
+
+**Consequences.** The Cinder Table's script lays out its table as the deck did, names its twelve cards, announces each play from a `when each Played(who, card)` rule, and answers LOOK on the tally, the tokens, and each seat with counts; the deck keeps its intro, solve key, and Next round page button, which steps ticks and has no script form. A seat says how many cards it holds where the deck listed them. The desktop transcript gains the twelve announcements, each a tick after its play, since a `when each` body runs on the next tick; the browser golden changes 12 lines for the same reason and the new texts. Every distinct rendered line is a new interned entity, which a long game with many counts grows by one name per distinct line. Pinned by two `d227-text-values` conformance cases and the deck's Cinder test.
+
+**Alternatives:** `{list Rel(...)}`, listing the matches, not chosen for now; reading values when the rule fired rather than when the line is said, not chosen, since a line says what is true as it is heard.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -926,6 +926,8 @@ fn failure_message(err: anyerror) []const u8 {
         error.UnreachableCueHandler => "this handler can never run: an earlier handler has the same signature and no guard",
         error.UnknownArrivalMark => "this arrival rule needs a declared mark",
         error.UnknownMark => "this transition's 'at' names no mark of that scene",
+        error.UnknownPlaceholder => "a say text names something it cannot fill: use {count Relation(a, b)} or a handler's parameter, such as {who}",
+        error.TooManyPlaceholders => "a say text names more than eight values",
         error.InvalidProgramText => "could not store this declaration's text",
         error.UnknownSocietyMember => "no society member has this name",
         error.SocietyNeedsSpatialSystem => "this society needs a spatial system",

@@ -225,10 +225,7 @@ pub const decks = [_]wasm.Deck{
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 24, .g = 18, .b = 18 },
-        .setup = cinder_setup,
         .catalyst = cinder_solve,
-        .after_tick = cinder_after_tick,
-        .on_act = cinder_act,
         .on_action = cinder_action,
     }),
     // P49-01 (D-190): four simultaneous palette colour cycles on one static PNG backdrop.
@@ -2543,63 +2540,12 @@ fn foundry_solve(rt: *WasmRuntime) anyerror!void {
 
 pub const CINDER_DECK: u8 = 17;
 pub const CINDER_NEXT_ROUND: u8 = 1;
-var cinder_ids: ?cinder_table.Ids = null;
-var cinder_last_count: usize = 0;
-
-fn cinder_setup(rt: *WasmRuntime) anyerror!void {
-    const ids = try cinder_table.configure(&rt.world, &rt.spatial);
-    cinder_ids = ids;
-    cinder_last_count = 0;
-    bespoke.host.place_waypoint(&rt.spatial, ids.bench_wp, 10, 0);
-    if (rt.spatial.graph.find_waypoint_in_room(ids.scene, "Stove")) |stove| {
-        bespoke.host.place_waypoint(&rt.spatial, stove, 30, 0);
-        _ = try rt.spatial.transition_actor(ids.ines, ids.scene, stove);
-    }
-    const center_wp = try rt.spatial.graph.add_waypoint(ids.scene, 20, 0, "TableSeat");
-    _ = rt.spatial.graph.connect(ids.bench_wp, center_wp, null) catch {};
-    _ = try rt.spatial.transition_actor(ids.maren, ids.scene, ids.bench_wp);
-    _ = try rt.spatial.transition_actor(ids.ossic, ids.scene, center_wp);
-    const tally = rt.world.lookup_entity("TallyBoard") orelse .none;
-    const tokens = rt.world.lookup_entity("Tokens") orelse .none;
-    if (tally != .none) try rt.spatial.add_hotspot(tally, ids.scene, .{ .x = 4, .y = -6 }, 10, "TallyBoard", "Scored trick tally and public void declarations.");
-    if (tokens != .none) try rt.spatial.add_hotspot(tokens, ids.scene, .{ .x = 36, .y = -6 }, 10, "Tokens", "Private hand counters for Maren, Ossic, and Ines.");
-    try rt.vm.transition_to_scene(ids.scene);
-    rt.bind();
-}
 
 const PlayedSummary = struct {
     count: usize = 0,
     last_actor: EntityId = .none,
     last_card: EntityId = .none,
 };
-
-fn cinder_card_label(raw: []const u8) []const u8 {
-    const table = [_]struct { raw: []const u8, label: []const u8 }{
-        .{ .raw = "SaltOne", .label = "Salt 1" },
-        .{ .raw = "SaltTwo", .label = "Salt 2" },
-        .{ .raw = "SaltThree", .label = "Salt 3" },
-        .{ .raw = "SaltFour", .label = "Salt 4" },
-        .{ .raw = "ReedOne", .label = "Reed 1" },
-        .{ .raw = "ReedTwo", .label = "Reed 2" },
-        .{ .raw = "ReedThree", .label = "Reed 3" },
-        .{ .raw = "ReedFour", .label = "Reed 4" },
-        .{ .raw = "CinderOne", .label = "Cinder 1" },
-        .{ .raw = "CinderTwo", .label = "Cinder 2" },
-        .{ .raw = "CinderThree", .label = "Cinder 3" },
-        .{ .raw = "CinderFour", .label = "Cinder 4" },
-    };
-    for (table) |entry| {
-        if (std.mem.eql(u8, entry.raw, raw)) return entry.label;
-    }
-    return raw;
-}
-
-fn cinder_play_note(raw: []const u8) []const u8 {
-    if (std.mem.eql(u8, raw, "SaltOne")) return " (opening lead, score 6)";
-    if (std.mem.eql(u8, raw, "ReedOne")) return " (no Cinder left; Void in Cinder declared)";
-    if (std.mem.eql(u8, raw, "CinderTwo")) return " (score raised 4 -> 6 by Ossic's void)";
-    return "";
-}
 
 fn cinder_played_summary(world: *const bespoke.World) PlayedSummary {
     const played_rel = world.lookup_relation("Played") orelse return .{};
@@ -2617,29 +2563,6 @@ fn cinder_played_summary(world: *const bespoke.World) PlayedSummary {
     return out;
 }
 
-fn cinder_after_tick(rt: *WasmRuntime) anyerror!void {
-    const ids = cinder_ids orelse return;
-    _ = ids;
-    const summary = cinder_played_summary(rt.active_world());
-    if (summary.count <= cinder_last_count) {
-        cinder_last_count = summary.count;
-        return;
-    }
-    cinder_last_count = summary.count;
-    if (summary.last_actor == .none or summary.last_card == .none) return;
-    const world = rt.active_world();
-    const actor = world.get_entity_name(summary.last_actor) orelse "?";
-    const card_raw = world.get_entity_name(summary.last_card) orelse "?";
-    const card = cinder_card_label(card_raw);
-    const round = (summary.count + 2) / 3;
-    var buf: [200]u8 = undefined;
-    const msg = if (summary.count >= cinder_table.TOTAL_PLAYS)
-        std.fmt.bufPrint(&buf, "Round {d}: {s} plays {s}. Table finished (12/12 cards played).", .{ round, actor, card }) catch "Table finished."
-    else
-        std.fmt.bufPrint(&buf, "Round {d}: {s} plays {s}{s}.", .{ round, actor, card, cinder_play_note(card_raw) }) catch "Card played.";
-    rt.set_banner(msg);
-}
-
 fn cinder_action(rt: *WasmRuntime, id: u8) anyerror!void {
     if (id != CINDER_NEXT_ROUND) return;
     const before = cinder_played_summary(rt.active_world()).count;
@@ -2648,93 +2571,12 @@ fn cinder_action(rt: *WasmRuntime, id: u8) anyerror!void {
         return;
     }
     const turn_rel = rt.active_world().lookup_relation("Turn");
-    const maren = if (cinder_ids) |ids| ids.maren else EntityId.none;
+    const maren = rt.active_world().lookup_entity("Maren") orelse EntityId.none;
     for (0..3) |step_i| {
         if (cinder_played_summary(rt.active_world()).count >= cinder_table.TOTAL_PLAYS) break;
         if (step_i > 0 and turn_rel != null and maren != .none and rt.active_world().has_fact(maren, turn_rel.?, null)) break;
         try rt.step_tick();
     }
-}
-
-fn cinder_seat_hand_banner(rt: *WasmRuntime, seat: EntityId, seat_name: []const u8) void {
-    const world = rt.active_world();
-    const knows_rel = world.lookup_relation("Knows") orelse return;
-    const sl = world.facts.slice();
-    const subj = sl.items(.subject);
-    const rel = sl.items(.relation);
-    const obj = sl.items(.object_or_value);
-    var list_buf: [96]u8 = undefined;
-    var list_len: usize = 0;
-    var count: usize = 0;
-    for (0..world.facts.len) |i| {
-        if (rel[i] != knows_rel or subj[i] != seat) continue;
-        const card = cinder_card_label(world.get_entity_name(EntityId.from_int(obj[i])) orelse "?");
-        if (count > 0 and list_len + 2 <= list_buf.len) {
-            @memcpy(list_buf[list_len .. list_len + 2], ", ");
-            list_len += 2;
-        }
-        if (list_len + card.len <= list_buf.len) {
-            @memcpy(list_buf[list_len .. list_len + card.len], card);
-            list_len += card.len;
-        }
-        count += 1;
-    }
-    var buf: [192]u8 = undefined;
-    const msg = if (count == 0)
-        std.fmt.bufPrint(&buf, "{s}'s private hand is empty.", .{seat_name}) catch "Hand empty."
-    else
-        std.fmt.bufPrint(&buf, "{s}'s private hand ({d}): {s}.", .{ seat_name, count, list_buf[0..list_len] }) catch "Hand shown.";
-    rt.set_banner(msg);
-}
-
-fn cinder_act(rt: *WasmRuntime, verb: wasm.WasmVerb, target: EntityId) anyerror!bool {
-    _ = verb;
-    const world = rt.active_world();
-    const tally = world.lookup_entity("TallyBoard") orelse .none;
-    const tokens = world.lookup_entity("Tokens") orelse .none;
-    const ids = cinder_ids orelse return false;
-    var buf: [192]u8 = undefined;
-    if (target == ids.maren or target == ids.ossic or target == ids.ines) {
-        const sname = world.get_entity_name(target) orelse "?";
-        cinder_seat_hand_banner(rt, target, sname);
-        return true;
-    }
-    if (target == tally) {
-        const played = cinder_played_summary(world).count;
-        const void_rel = world.lookup_relation("Void");
-        const cinder = world.lookup_entity("Cinder");
-        const ossic_void = if (void_rel != null and cinder != null) world.has_fact(ids.ossic, void_rel.?, cinder.?.to_int()) else false;
-        const msg = std.fmt.bufPrint(&buf, "Tally: {d}/{d} cards played. {s}", .{
-            played,
-            cinder_table.TOTAL_PLAYS,
-            if (ossic_void) "Ossic is void in Cinder." else "No public voids yet.",
-        }) catch "Tally read.";
-        rt.set_banner(msg);
-        return true;
-    }
-    if (target == tokens) {
-        const knows_rel = world.lookup_relation("Knows") orelse return false;
-        const count_hand = struct {
-            fn of(w: *const bespoke.World, r: bespoke.RelationKind, who: EntityId) usize {
-                var n: usize = 0;
-                const sl = w.facts.slice();
-                const subj = sl.items(.subject);
-                const rel = sl.items(.relation);
-                for (0..w.facts.len) |i| {
-                    if (rel[i] == r and subj[i] == who) n += 1;
-                }
-                return n;
-            }
-        }.of;
-        const msg = std.fmt.bufPrint(&buf, "Private cards remaining: Maren {d}, Ossic {d}, Ines {d}.", .{
-            count_hand(world, knows_rel, ids.maren),
-            count_hand(world, knows_rel, ids.ossic),
-            count_hand(world, knows_rel, ids.ines),
-        }) catch "Private hands counted.";
-        rt.set_banner(msg);
-        return true;
-    }
-    return false;
 }
 
 fn cinder_solve(rt: *WasmRuntime) anyerror!void {
@@ -2796,8 +2638,12 @@ test "P44-04: Word Foundry discovers words, refuses an unknown triple, and casts
 test "P44-05: Cinder Table plays all 12 cards across 4 rounds in the browser" {
     const rt = try load(CINDER_DECK);
     defer unload(rt);
-    try rt.trigger_catalyst();
-    try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "Salt 1") != null);
+    // The script announces each play the tick after it is made (D-227).
+    for (0..3) |_| {
+        try rt.trigger_catalyst();
+        if (std.mem.indexOf(u8, rt.get_banner(), "Salt 1") != null) break;
+    }
+    try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "Maren plays Salt 1") != null);
     var step: usize = 0;
     while (cinder_played_summary(rt.active_world()).count < cinder_table.TOTAL_PLAYS and step < 20) : (step += 1) {
         try rt.trigger_catalyst();

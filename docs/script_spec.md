@@ -75,7 +75,7 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | `loop:` | Repeat its indented body. |
 | `if condition:` | Run its indented body when true. There is no `else` form. |
 | `interrupt Actor with:` | Push its indented body over the actor's current routine. |
-| `say Speaker: "text"`, `say Speaker to Listener: "text"` | Emit speech; the listener phrase is narrative and does not change dispatch. Parenthesized or unquoted text is also accepted. |
+| `say Speaker: "text"`, `say Speaker to Listener: "text"` | Emit speech; the listener phrase is narrative and does not change dispatch. Parenthesized or unquoted text is also accepted. The text may name values, read as the line is said (D-227): `{who}`, a handler's or a `when each` row's parameter, said by its display name; and `{count Rel(a, b)}`, how many facts match, `_` matching anything and a parameter its value. At most eight per line; any other `{...}` is refused. |
 | `animate Clip`, `animate(Target, Clip)`, `stop animate Clip` | Emit animation cues. The one-name forms target `Scene`. |
 | `transition to scene Name` | Change the active scene. A colon after `scene` is optional. After the tick, the host places a player who stands in another room on the scene's first mark (D-208); a top-level `transition` only picks the opening room. `transition to scene Name at Mark` places the player on that mark instead, even within the room (D-214); a name holding " at " is split there only when the whole is not a scene. |
 | `choice ...` | Open the consecutive choice set described below. |

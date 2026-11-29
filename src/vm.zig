@@ -8,6 +8,7 @@ const draft_mod = @import("draft.zig");
 const society_mod = @import("society.zig");
 const duel_mod = @import("duel.zig");
 const bout_mod = @import("bout.zig");
+const dialogue_panel = @import("display/dialogue_panel.zig");
 
 /// One declared duel and the bout that plays it (P50-11, D-226), built on first use.
 pub const DuelSlot = struct {
@@ -913,6 +914,34 @@ pub const VM = struct {
         return queued.len;
     }
 
+    /// The line a `say` with placeholders speaks (D-227): each `{}` in the template takes the
+    /// next value, an entity by its display name or a number in decimal. The line is interned,
+    /// as every line a script says is, so the speech log and saves carry it like any other.
+    fn render_text(self: *VM, template: EntityId, values: []const u32, kinds: u8) !EntityId {
+        const text = self.world.get_entity_name(template) orelse return template;
+        var out: [512]u8 = undefined;
+        var len: usize = 0;
+        var next: usize = 0;
+        var i: usize = 0;
+        while (i < text.len) : (i += 1) {
+            var piece: []const u8 = text[i .. i + 1];
+            var name_buf: [64]u8 = undefined;
+            var number_buf: [16]u8 = undefined;
+            if (text[i] == '{' and i + 1 < text.len and text[i + 1] == '}' and next < values.len) {
+                piece = if ((kinds >> @intCast(next)) & 1 == 1)
+                    dialogue_panel.entity_name(self.world, EntityId.from_int(values[next]), &name_buf) orelse "?"
+                else
+                    std.fmt.bufPrint(&number_buf, "{d}", .{values[next]}) catch "?";
+                next += 1;
+                i += 1;
+            }
+            const n = @min(piece.len, out.len - len);
+            @memcpy(out[len..][0..n], piece[0..n]);
+            len += n;
+        }
+        return self.world.intern_entity(out[0..len]);
+    }
+
     /// The bout for the script's `index`-th duel, its slots built on first use and pointed at
     /// the world in use now (D-226): a runtime may move, and a branch world may be live.
     pub fn duel_bout(self: *VM, compiled: anytype, index: usize) !*bout_mod.Bout {
@@ -1636,6 +1665,28 @@ pub const VM = struct {
                 },
 
                 // --- Peripheral Bridge Signals (D-001) ---
+                .count_facts => {
+                    const mask = try read_u8(code, &f.pc);
+                    const obj: ?u32 = if ((mask & 0x04) != 0) try f.pop() else null;
+                    const rel_val: ?u16 = if ((mask & 0x02) != 0) try to_u16_operand(try f.pop()) else null;
+                    const subj_val: ?u32 = if ((mask & 0x01) != 0) try f.pop() else null;
+                    const total = self.aggregate_total(subj_val, rel_val, obj, false);
+                    try f.push(@intCast(@min(total, std.math.maxInt(u32))));
+                },
+                .format_text => {
+                    const template = try read_u32(code, &f.pc);
+                    const count = try read_u8(code, &f.pc);
+                    const kinds = try read_u8(code, &f.pc);
+                    if (count > bytecode_mod.MAX_TEXT_VALUES) return error.InvalidOperand;
+                    var values: [bytecode_mod.MAX_TEXT_VALUES]u32 = undefined;
+                    var i: usize = count;
+                    while (i > 0) {
+                        i -= 1;
+                        values[i] = try f.pop();
+                    }
+                    const line = try self.render_text(EntityId.from_int(template), values[0..count], kinds);
+                    try f.push(line.to_int());
+                },
                 .choose_path, .start_routine => {
                     const name = try read_u32(code, &f.pc);
                     try self.pending_runs.append(self.allocator, .{ .kind = if (op == .choose_path) .path else .routine, .name = EntityId.from_int(name) });

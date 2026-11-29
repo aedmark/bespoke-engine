@@ -1,0 +1,10 @@
+# A placeholder names a handler parameter or a count; anything else is refused.
+# pins: D-227
+# expect error: UnknownPlaceholder 10:17
+
+scene: Hall
+cast: Hero, Keeper
+marks: Door
+
+on cue Rings(who):
+  say Keeper: "{nobody} rang."

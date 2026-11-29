@@ -343,6 +343,7 @@ Each of these is a declaration a script carries; [`script_spec.md`](script_spec.
 | Party | `party Ossie, Nell, Juno` | Characters the player switches between by portrait or number key; the stage follows each to their scene (D-222) |
 | Duels | `deal among BosunPike, OldGannet`, `stumped BosunPike: "..."` in the duel block; `duel Tamsin with BosunPike` in a handler | The engine deals the fighters' knowledge, takes the turns, and fires `WinsDuel` at the end (D-226) |
 | Choosing a path, starting a routine | `choose path Cunning`, `start SolveCunning` | A choice picks the way in, and a handler runs that way's solution (D-225) |
+| Values in text | `say Scene: "{who} plays {card}."`, `"{count Played(_, _)} of 12 played"` | A line names a handler's parameter or counts facts, read as it is said (D-227) |
 | Firing a cue | `fire Spits(Tamsin)` in a handler or a choice body | Runs another handler on the next tick, so a menu's choice can do what a button or a typed command does (D-223) |
 | Buttons | `button Spits: "Spit" key P` | A button beside the stage, on the page, in the Studio, and as a desktop key, that fires the cue for the player (D-221) |
 | Agendas | `agenda` | An actor who pursues and intercepts another |

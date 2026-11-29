@@ -123,7 +123,18 @@ pub const Opcode = enum(u8) {
     /// Queues a duel for the host to start after the tick (P50-11, D-226).
     /// Pops: foe: u32, player: u32 (EntityIds). No operand.
     start_duel = 0x5A,
+    /// Renders a `say` text with placeholders and pushes the line as an interned entity
+    /// (P50-21, D-227). Operands: template: u32 (EntityId, each placeholder written `{}`),
+    /// count: u8 (at most `MAX_TEXT_VALUES`), kinds: u8 (bit i set: value i is an entity, said
+    /// by its display name; clear: a number). Pops `count` values, the first pushed first.
+    format_text = 0x5B,
+    /// Pushes how many facts match a pattern, for `{count ...}` (D-227). Operand: mask: u8,
+    /// as `query_count`'s.
+    count_facts = 0x5C,
 };
+
+/// The most values one `say` text may name (D-227).
+pub const MAX_TEXT_VALUES: u8 = 8;
 
 /// Bytecode format limits for `BSP1` format 1: jumps and PC operands are 16-bit (P48-25 / D-189).
 pub const MAX_BYTECODE_LEN: usize = std.math.maxInt(u16);
@@ -208,6 +219,13 @@ pub fn validate(code: []const u8) ValidationError!void {
                 if (arg_count < 1 or arg_count > 3) return error.InvalidOperand;
             },
             .query_count, .query_points => try skip_bytes(code, &pc, 5),
+            .count_facts => try skip_bytes(code, &pc, 1),
+            .format_text => {
+                try skip_bytes(code, &pc, 4);
+                if (code.len - pc < 2) return error.TruncatedBytecode;
+                if (code[pc] > MAX_TEXT_VALUES) return error.InvalidOperand;
+                pc += 2;
+            },
             .roll_dice => {
                 if (code.len - pc < 2) return error.TruncatedBytecode;
                 const count = code[pc];
@@ -355,6 +373,14 @@ pub const BytecodeChunk = struct {
         _ = try self.emit_op(.roll_dice);
         try self.emit_u8(count_val);
         try self.emit_u8(sides);
+    }
+
+    /// `format_text` for a `say` line with placeholders (D-227).
+    pub fn emit_format_text(self: *BytecodeChunk, template: EntityId, value_count: u8, kinds: u8) !void {
+        _ = try self.emit_op(.format_text);
+        try self.emit_u32(template.to_int());
+        try self.emit_u8(value_count);
+        try self.emit_u8(kinds);
     }
 
     /// `choose path <Name>` or `start <Routine>` (D-225): the name as an interned entity.
