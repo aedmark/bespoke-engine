@@ -21,6 +21,14 @@ const point_theme = art.with_keys(&.{
 });
 
 pub const LAMP_POINT_SCRIPT = @embedFile("scripts/lamp_point.bespoke");
+/// The script compiled with its art by the build (D-232).
+pub const PACKAGE = @embedFile("lamp_point_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 /// Evaluates whether Cudgel has been tangled around the anchor (P20-01, D-023, P35-05).
 pub fn evaluate_donkey_tangled(world: *const bespoke.World) bool {
@@ -154,7 +162,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     defer spatial.deinit();
 
     try writer.print("[Compiler] Compiling Lamp Point narrative script to bytecode...\n", .{});
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, LAMP_POINT_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     const stage = try Stage.init(&world, &spatial);
@@ -244,7 +252,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, LAMP_POINT_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     const stage = try Stage.init(&world, &spatial);
@@ -496,7 +504,7 @@ test "P20-01: compile and execute the Lamp Point donkey script" {
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, LAMP_POINT_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     const stage = try Stage.init(&world, &spatial);

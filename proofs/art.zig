@@ -136,6 +136,8 @@ const Scene = struct {
     is_locked_studio_scene: bool = false,
     is_word_foundry_scene: bool = false,
     is_cinder_table_scene: bool = false,
+    is_saltmarket_scene: bool = false,
+    is_grog_scene: bool = false,
     is_observatory_scene: bool = false,
     is_greyhold_store_scene: bool = false,
     is_greyhold_gate_scene: bool = false,
@@ -242,6 +244,10 @@ fn detect(frame: *const RenderFrame) Scene {
             sc.is_word_foundry_scene = true;
         } else if (std.mem.eql(u8, cur_scene, "TheCinderTable")) {
             sc.is_cinder_table_scene = true;
+        } else if (std.mem.eql(u8, cur_scene, "Saltmarket")) {
+            sc.is_saltmarket_scene = true;
+        } else if (std.mem.eql(u8, cur_scene, "Saltglass Stockade")) {
+            sc.is_grog_scene = true;
         } else if (std.mem.eql(u8, cur_scene, "Greyhold Store")) {
             sc.is_greyhold_store_scene = true;
         } else if (std.mem.eql(u8, cur_scene, "Greyhold Gate")) {
@@ -1867,9 +1873,15 @@ fn prop(w: *Canvas, frame: *const RenderFrame, view: r.PropView) bool {
     const hs = view.hotspot;
     const pt = view.pos;
     const name = hs.get_name();
-    // The gallery backdrop draws its trough, torch, tapestry, and door from grid state; its
-    // hotspots stay clickable but get no separate art.
-    if (sc.is_gallery_scene) return true;
+    // Redrawn scenes carry their static props inside the pixel-art backdrop and dynamic props
+    // in script sprites (D-232); skip fallback shapes here while keeping hotspots clickable.
+    if (sc.is_gallery_scene or sc.is_word_foundry_scene or sc.is_cinder_table_scene or
+        sc.is_saltmarket_scene or sc.is_grog_scene or sc.is_tavern_scene or
+        sc.is_village_scene or sc.is_observatory_scene or sc.is_spitting_scene or
+        sc.is_lamp_point_scene or sc.is_wreckers_cellar_scene)
+    {
+        return true;
+    }
     if (sc.is_tides_past_scene or sc.is_tides_present_scene or sc.is_tides_future_scene) {
         if (tides_prop(w, frame, name, pt)) return true;
     }

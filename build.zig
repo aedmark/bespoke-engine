@@ -232,6 +232,11 @@ pub fn build(b: *std.Build) void {
         .{ .name = "observatory_puzzle", .script = "proofs/scripts/observatory_puzzle.bespoke", .inputs = &.{
             "proofs/scripts/art/observatory_puzzle/larkspur-observatory.png",
         } },
+        .{ .name = "lamp_point", .script = "proofs/scripts/lamp_point.bespoke", .inputs = &.{
+            "proofs/scripts/art/lamp_point/lamp-point.png",
+            "proofs/scripts/art/lamp_point/wreckers-cellar.png",
+            "proofs/scripts/art/lamp_point/old-anchor.png",
+        } },
     };
     var script_bspk: [script_packages.len]std.Build.LazyPath = undefined;
     for (script_packages, 0..) |sp, i| {
@@ -686,8 +691,6 @@ const STUDIO_SNAPSHOTS = [_][]const u8{
     "proofs/scripts/art/borrowed_beard/harbour-office.png",
     "proofs/scripts/art/borrowed_beard/inn-landing.png",
     "proofs/scripts/art/borrowed_beard/net-loft-yard.png",
-    "proofs/scripts/art/lamp_point/lamp-point.png",
-    "proofs/scripts/art/lamp_point/wreckers-cellar.png",
     "proofs/scripts/art/long_gallery/locked-studio.png",
     "proofs/scripts/art/long_gallery/long-gallery.png",
     "proofs/scripts/art/sword_fighting/drowned-lantern.png",

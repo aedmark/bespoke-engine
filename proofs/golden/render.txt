@@ -1,14 +1,14 @@
 thumb/tavern_heist/Tavern: ff21bac37e51254a
 thumb/tavern_heist/: ff21bac37e51254a
-tavern_heist/Tavern: 4121943f1961e738
+tavern_heist/Tavern: 230611d0fd35171b
 clearance/tavern_heist/Tavern: 99
-tavern_heist/Tavern +branch_active: 9999b477c1c67148
+tavern_heist/Tavern +branch_active: 28cc08be75c7653f
 clearance/tavern_heist/Tavern +branch_active: 99
-tavern_heist/Tavern +branch_collapsed: 01ca2d099bcb00a8
+tavern_heist/Tavern +branch_collapsed: 8c61afaf81ff1c1c
 clearance/tavern_heist/Tavern +branch_collapsed: 99
-tavern_heist/Tavern +cheese_holder: b6b26b1a513f9dc9
+tavern_heist/Tavern +cheese_holder: b24e69fc68a42d84
 clearance/tavern_heist/Tavern +cheese_holder: 99
-tavern_heist/Tavern +countdown: 96864494f04d9f5d
+tavern_heist/Tavern +countdown: 0be13720bc3010a7
 clearance/tavern_heist/Tavern +countdown: 99
 tavern_heist/CellarRoom: dff6cfe60149aca3
 clearance/tavern_heist/CellarRoom: 95
@@ -92,46 +92,41 @@ clearance/sword_fighting/Drowned Lantern +branch_collapsed: 26
 sword_fighting/Drowned Lantern +countdown: 0d3f447a1e87f7a4
 clearance/sword_fighting/Drowned Lantern +countdown: 26
 thumb/village/Living Village: 566b6184d69fa2d0
-village/Living Village: 8515026beb1573bd
+village/Living Village: bf898bb9930b7ac4
 clearance/village/Living Village: 9
-village/Living Village +branch_active: bf4f6bfdfbde9067
+village/Living Village +branch_active: 0fa2cd5d50f34405
 clearance/village/Living Village +branch_active: 9
-village/Living Village +branch_collapsed: 714112d51c87af8b
+village/Living Village +branch_collapsed: 37a284d198cff41c
 clearance/village/Living Village +branch_collapsed: 9
-village/Living Village +village_crime_active: dbecb287efcc1da1
+village/Living Village +village_crime_active: bb5b5604f3df1f41
 clearance/village/Living Village +village_crime_active: 9
-village/Living Village +village_warrant_active: 566e0dd88c4f2335
+village/Living Village +village_warrant_active: d201b0b0c91e8235
 clearance/village/Living Village +village_warrant_active: 9
-village/Living Village +village_arrest_made: 57c467aadce8f850
+village/Living Village +village_arrest_made: 65217b0c27fa5c82
 clearance/village/Living Village +village_arrest_made: 9
-village/Living Village +countdown: 145203f1d8c06865
+village/Living Village +countdown: 979e4be6f9a8932d
 clearance/village/Living Village +countdown: 9
 thumb/lamp_point/Lamp Point: 67b94138d11efe81
-lamp_point/Lamp Point: 37a6a1146d76cd76
-clearance/lamp_point/Lamp Point: 11
-lamp_point/Lamp Point +donkey_tangled: b48fe6beb0e4ae2b
-clearance/lamp_point/Lamp Point +donkey_tangled: 11
-lamp_point/Lamp Point +donkey_charging: 57b2d91aa503587c
-clearance/lamp_point/Lamp Point +donkey_charging: 11
-lamp_point/Lamp Point +donkey_retreating: b441d30caebb52b1
-clearance/lamp_point/Lamp Point +donkey_retreating: 11
-lamp_point/Lamp Point +tamsin_knocked_down: 0cd05fa4fa1a9a68
-clearance/lamp_point/Lamp Point +tamsin_knocked_down: 11
-lamp_point/Lamp Point +anchor_moved: 6e8b3b57f29b942c
-clearance/lamp_point/Lamp Point +anchor_moved: 11
-lamp_point/Lamp Point +branch_active: caa87f67aba73e43
-clearance/lamp_point/Lamp Point +branch_active: 11
-lamp_point/Lamp Point +branch_collapsed: ea04e08ca4762116
-clearance/lamp_point/Lamp Point +branch_collapsed: 11
-lamp_point/Lamp Point +countdown: e421923063dd7f14
-clearance/lamp_point/Lamp Point +countdown: 11
+lamp_point/Lamp Point: 347a4a57e61ae68e
+clearance/lamp_point/Lamp Point: 28
+lamp_point/Lamp Point +donkey_tangled: cf94f6e9101403b2
+clearance/lamp_point/Lamp Point +donkey_tangled: 28
+lamp_point/Lamp Point +donkey_charging: 84bef436e424e539
+clearance/lamp_point/Lamp Point +donkey_charging: 28
+lamp_point/Lamp Point +donkey_retreating: 8668d544d8cd600b
+clearance/lamp_point/Lamp Point +donkey_retreating: 28
+lamp_point/Lamp Point +tamsin_knocked_down: a07eed765c7609c6
+clearance/lamp_point/Lamp Point +tamsin_knocked_down: 28
+lamp_point/Lamp Point +branch_active: c6f9380a0e2f9dd6
+clearance/lamp_point/Lamp Point +branch_active: 28
+lamp_point/Lamp Point +branch_collapsed: 01362451483705cc
+clearance/lamp_point/Lamp Point +branch_collapsed: 28
+lamp_point/Lamp Point +countdown: 2c2f2234bbe878de
+clearance/lamp_point/Lamp Point +countdown: 28
 thumb/lamp_point/Wreckers Cellar: 5ff415da3df9500f
-lamp_point/Wreckers Cellar: f39fdf30b91d069b
-clearance/lamp_point/Wreckers Cellar: 19
-lamp_point/Wreckers Cellar +branch_active: 085b68c29b6ac22a
-clearance/lamp_point/Wreckers Cellar +branch_active: 19
-lamp_point/Wreckers Cellar +branch_collapsed: 82ca09d802eaa32d
-clearance/lamp_point/Wreckers Cellar +branch_collapsed: 19
+lamp_point/Wreckers Cellar: 834c7e0c7d3f795f
+lamp_point/Wreckers Cellar +branch_active: f3357cdc21c626d6
+lamp_point/Wreckers Cellar +branch_collapsed: 3e36bcb0d06ad6ca
 thumb/three_tides/Charter Yard: 6e661349be4de593
 three_tides/Charter Yard: 0b4af127d6ced302
 clearance/three_tides/Charter Yard: 23
@@ -223,13 +218,13 @@ clearance/bell_tower/Bell Tower Belfry +bell_ringing: 23
 bell_tower/Bell Tower Belfry +bell_beacon_lit: 09838cbaacb52cc5
 clearance/bell_tower/Bell Tower Belfry +bell_beacon_lit: 23
 thumb/grog_puzzle/Saltglass Stockade: 2a8b11838ffb45f9
-grog_puzzle/Saltglass Stockade: 9adeff330f89b74b
+grog_puzzle/Saltglass Stockade: 280a2033c5aaf388
 clearance/grog_puzzle/Saltglass Stockade: 57
-grog_puzzle/Saltglass Stockade +branch_active: 169f7934077fbace
+grog_puzzle/Saltglass Stockade +branch_active: 20bc528103f1fdad
 clearance/grog_puzzle/Saltglass Stockade +branch_active: 57
-grog_puzzle/Saltglass Stockade +branch_collapsed: 0a0a1750d0a59052
+grog_puzzle/Saltglass Stockade +branch_collapsed: 3ab6ea2419ff6931
 clearance/grog_puzzle/Saltglass Stockade +branch_collapsed: 57
-grog_puzzle/Saltglass Stockade +countdown: 4e6bd250832100ea
+grog_puzzle/Saltglass Stockade +countdown: c18f6b394626f39b
 clearance/grog_puzzle/Saltglass Stockade +countdown: 57
 thumb/grid_puzzle/Hollin Keep Gallery: 85b839fa0992cedc
 grid_puzzle/Hollin Keep Gallery: 9f532a161d461400
@@ -292,13 +287,13 @@ clearance/valerius/Greyhold Gate +branch_active: 47
 valerius/Greyhold Gate +branch_collapsed: a9ad59865868fddb
 clearance/valerius/Greyhold Gate +branch_collapsed: 47
 thumb/word_foundry/TheWordFoundry: b5b73df0b351eead
-word_foundry/TheWordFoundry: 1f38480303fcc819
+word_foundry/TheWordFoundry: 999b4661746b8503
 clearance/word_foundry/TheWordFoundry: 105
-word_foundry/TheWordFoundry +branch_active: 093331225a2fd19a
+word_foundry/TheWordFoundry +branch_active: 9350dce15de9f490
 clearance/word_foundry/TheWordFoundry +branch_active: 105
-word_foundry/TheWordFoundry +branch_collapsed: 29b118dbb38e0e59
+word_foundry/TheWordFoundry +branch_collapsed: d3190ab86490c86c
 clearance/word_foundry/TheWordFoundry +branch_collapsed: 105
-word_foundry/TheWordFoundry +countdown: f2201acaf0927bfb
+word_foundry/TheWordFoundry +countdown: b143683ea332cf6c
 clearance/word_foundry/TheWordFoundry +countdown: 105
 thumb/saltmarket/Saltmarket: 6ca22582e7915865
 saltmarket/Saltmarket: 640d1c57a67ca216
@@ -310,13 +305,13 @@ clearance/saltmarket/Saltmarket +branch_collapsed: 9
 saltmarket/Saltmarket +countdown: 73ffbb7d465fecee
 clearance/saltmarket/Saltmarket +countdown: 9
 thumb/cinder_table/TheCinderTable: c6985c117d220968
-cinder_table/TheCinderTable: 32617c6278fc64a3
+cinder_table/TheCinderTable: 9b95867470e79bfc
 clearance/cinder_table/TheCinderTable: 105
-cinder_table/TheCinderTable +branch_active: c3b4e7103daaa43d
+cinder_table/TheCinderTable +branch_active: 5124669263f22ed3
 clearance/cinder_table/TheCinderTable +branch_active: 105
 cinder_table/TheCinderTable +branch_collapsed: aefa93a08e5b983c
 clearance/cinder_table/TheCinderTable +branch_collapsed: 105
-cinder_table/TheCinderTable +countdown: 8d41b815d219f48d
+cinder_table/TheCinderTable +countdown: f3fb515d539201fc
 clearance/cinder_table/TheCinderTable +countdown: 105
 inspector/Larkspur Observatory: efc2f9497bc06e19
 inspector-filtered/Larkspur Observatory: 916257bfd3e162db

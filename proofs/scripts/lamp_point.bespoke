@@ -2,11 +2,28 @@ scene: Lamp Point
 cast: Tamsin, Cudgel
 props: CellarHatch, OldAnchor, MooringPost
 marks: PointPath, FallMark, AnchorMark, TetherCenter, HatchMark
+backdrop: LampPointBackdrop
 
 scene: Wreckers Cellar
 cast: Tamsin
 props: WreckersChart, SeaChest
 marks: CellarSteps, ChestMark
+backdrop: WreckersCellarBackdrop
+
+# The headland's art (D-232), painted by tools/draw_art.py.
+image LampPointBackdrop from "art/lamp_point/lamp-point.png"
+image WreckersCellarBackdrop from "art/lamp_point/wreckers-cellar.png"
+image OldAnchorSheet from "art/lamp_point/old-anchor.png" frames 24x16
+area MooringPost: 135 66 12 24
+area CellarHatch: 180 70 30 20
+area OldAnchor: 102 106 24 16
+area SeaChest: 144 68 30 22
+area WreckersChart: 186 40 44 36
+look AnchorSunk: OldAnchorSheet
+  idle: 0
+look AnchorHeaved: OldAnchorSheet
+  idle: 1
+sprite OldAnchor: AnchorSunk
 
 # The headland: the path up the Point, where Tamsin falls, the anchor below the path, the
 # donkey's tether, and the hatch. Cudgel's rope reaches the hatch from the tether (P50-09).
@@ -30,7 +47,7 @@ room Lamp Point:
 room Wreckers Cellar:
   mark CellarSteps at 87 94
   mark ChestMark at 159 94
-  prop WreckersChart at 204 76
+  prop WreckersChart at 208 58
   prop SeaChest at 159 82
 
 name CellarHatch: "Cellar Hatch"
@@ -99,6 +116,7 @@ when Tamsin arrives at AnchorMark:
       say Tamsin: "He's ambling back to his post. Now, while his back's turned! I heave the anchor into the line of his rope."
       now Cudgel is tangled
       now OldAnchor is moved
+      remember Looks(OldAnchor, AnchorHeaved)
       remember TangledWith(Cudgel, OldAnchor)
       remember AnchorMoved(OldAnchor, true)
       forget DonkeyRetreating(Cudgel)

@@ -18,7 +18,7 @@ const BORROWED_BEARD_SCRIPT = borrowed_beard.BORROWED_BEARD_SCRIPT;
 const village = @import("village.zig");
 const VILLAGE_PACKAGE = village.PACKAGE;
 const lamp_point = @import("lamp_point.zig");
-const LAMP_POINT_SCRIPT = lamp_point.LAMP_POINT_SCRIPT;
+const LAMP_POINT_PACKAGE = lamp_point.PACKAGE;
 const three_tides = @import("three_tides.zig");
 const THREE_TIDES_SCRIPT = three_tides.THREE_TIDES_SCRIPT;
 const GROG_PUZZLE_PACKAGE = @import("grog_puzzle.zig").PACKAGE;
@@ -113,7 +113,7 @@ pub const decks = [_]wasm.Deck{
         .intro = "Living Village: six villagers run their own day. [S] starves the Drifter.",
         .catalyst = village_desperation,
     }),
-    wasm.script_deck_with("THE DONKEY OF LAMP POINT", LAMP_POINT_SCRIPT, .{
+    package_deck_with("THE DONKEY OF LAMP POINT", LAMP_POINT_PACKAGE, .{
         .player = "Tamsin",
         .intro = "Lamp Point: get past Cudgel the donkey to the wreckers' cellar. [S] plays the next step.",
         .soundtrack = &art.soundtrack,

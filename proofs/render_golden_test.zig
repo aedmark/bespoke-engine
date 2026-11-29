@@ -70,7 +70,7 @@ const scripted = [_]struct { name: []const u8, script: []const u8, package: ?[]c
     .{ .name = "borrowed_beard", .script = borrowed_beard.BORROWED_BEARD_SCRIPT },
     .{ .name = "sword_fighting", .script = sword_fighting.SWORD_FIGHTING_SCRIPT },
     .{ .name = "village", .script = village.VILLAGE_SCRIPT, .package = village.PACKAGE },
-    .{ .name = "lamp_point", .script = lamp_point.LAMP_POINT_SCRIPT },
+    .{ .name = "lamp_point", .script = lamp_point.LAMP_POINT_SCRIPT, .package = lamp_point.PACKAGE },
     .{ .name = "three_tides", .script = three_tides.THREE_TIDES_SCRIPT },
     .{ .name = "weathercock", .script = weathercock.WEATHERCOCK_SCRIPT },
     .{ .name = "bell_tower", .script = bell_tower.BELL_TOWER_SCRIPT },
@@ -613,16 +613,26 @@ const Recorder = struct {
         try lw2.writer.print("{s}: {x:0>16}\n", .{ label, hash });
 
         // P43-08: the smallest gap this scene leaves above the band, so a crowded room shows up
-        // in the diff before it reaches the band. The State drawer's frames have no stage.
+        // in the diff before it reaches the band. The State drawer's frames have no stage, and a
+        // backdrop room with empty cast and area-only props draws only its backdrop at opening
+        // (its hover pass still checks the prompts above the band).
         if (!self.window.show_save_drawer) {
             const check = self.last_check orelse return error.NoStagedDraw;
-            const clearance = check.clearance orelse return error.NoStagedDraw;
-            if (clearance < CLEARANCE_FLOOR) {
-                check.report_clearance(label, CLEARANCE_FLOOR);
-                self.crowded += 1;
+            if (check.clearance) |clearance| {
+                if (clearance < CLEARANCE_FLOOR) {
+                    check.report_clearance(label, CLEARANCE_FLOOR);
+                    self.crowded += 1;
+                }
+                var lw3 = ListWriter.init(&self.out);
+                try lw3.writer.print("clearance/{s}: {d}\n", .{ label, clearance });
+            } else {
+                const art_opt = self.window.art orelse return error.NoStagedDraw;
+                if (art_opt.backdrop_for(frame.scene_entity) == null) return error.NoStagedDraw;
+                if (frame.entity_count != 0) return error.NoStagedDraw;
+                for (frame.hotspots[0..frame.hotspot_count]) |hs| {
+                    if (art_opt.area_for(hs.entity) == null) return error.NoStagedDraw;
+                }
             }
-            var lw3 = ListWriter.init(&self.out);
-            try lw3.writer.print("clearance/{s}: {d}\n", .{ label, clearance });
         }
 
         const expected = self.dump_against orelse return;
@@ -1136,7 +1146,7 @@ test "P50-02: each code-drawn backdrop matches the PNG committed for the Studio,
     // Every committed snapshot is a scene the harness draws; none may drift from its theme. A
     // scene whose script now draws its own backdrop needs no capture (D-232), so this count
     // falls by one as each demo is redrawn; lower it then, never to pass a missing capture.
-    try std.testing.expectEqual(@as(usize, 20), compared);
+    try std.testing.expectEqual(@as(usize, 18), compared);
     if (stale.items.len > 0) {
         std.debug.print("\nthese Studio backdrops no longer match their proof's theme; run `python3 tools/build_examples.py --snapshots`:\n{s}", .{stale.items});
         return error.SnapshotStale;

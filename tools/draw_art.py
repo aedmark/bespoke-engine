@@ -1548,6 +1548,184 @@ def observatory_backdrop() -> Canvas:
     return cv
 
 
+# =============================================================================
+# The Donkey of Lamp Point (P50-09): two scenes.
+# 1) Lamp Point: windswept headland with lighthouse, sea cliffs, mooring post (141, 82),
+#    propped cellar hatch (195, 82), and a rusted anchor sprite (102..126, 106..122).
+# 2) Wreckers Cellar: vaulted smugglers' stone cellar lit from the steps, with a rotted sea
+#    chest (159, 82) and the wreckers' reef chart scratched into the stone wall (204, 76).
+# =============================================================================
+
+LP_SKY_TOP, LP_SKY_LOW = (78, 126, 178), (158, 194, 218)
+LP_CLOUD, LP_SEA, LP_SEA_LIGHT = (234, 238, 242), (44, 96, 144), (118, 176, 208)
+LP_CLIFF, LP_CLIFF_DARK = (114, 106, 98), (78, 72, 68)
+LP_TURF, LP_TURF_ALT, LP_TURF_DARK = (86, 138, 64), (74, 124, 56), (48, 86, 40)
+LP_THRIFT = (218, 124, 152)
+LP_PATH, LP_PATH_DARK = (156, 132, 92), (116, 96, 66)
+LP_LIGHTHOUSE, LP_LH_SHADE, LP_LH_RED = (232, 228, 216), (186, 182, 170), (188, 52, 44)
+LP_WOOD, LP_WOOD_DARK, LP_WOOD_LIGHT = (118, 82, 48), (76, 50, 30), (156, 114, 72)
+LP_RUST, LP_RUST_LIGHT, LP_ROPE = (118, 64, 42), (162, 92, 58), (206, 180, 124)
+LP_STONE, LP_STONE_DARK, LP_STONE_LIGHT = (82, 80, 78), (54, 54, 56), (118, 116, 112)
+LP_SAND, LP_CHALK, LP_DARK = (210, 186, 130), (222, 224, 216), (20, 22, 24)
+ANCHOR_W, ANCHOR_H = 24, 16
+
+
+def lamp_point_backdrop() -> Canvas:
+    rng = random.Random(2909)
+    cv = Canvas(W, H, LP_TURF_DARK)
+    # Windswept coastal sky and gulls.
+    cv.dither_band(0, 54, LP_SKY_TOP, LP_SKY_LOW)
+    for cx, cy, r in ((110, 14, 12), (220, 10, 10), (288, 18, 8)):
+        cv.ellipse(cx, cy, r, 3, LP_CLOUD)
+        cv.ellipse(cx + r // 2, cy + 1, r - 3, 2, LP_CLOUD)
+    for gx, gy in ((152, 24), (168, 19), (242, 28)):
+        cv.put(gx - 2, gy, LP_CLIFF_DARK)
+        cv.put(gx - 1, gy - 1, LP_CLIFF_DARK)
+        cv.put(gx, gy, LP_CLIFF_DARK)
+        cv.put(gx + 1, gy - 1, LP_CLIFF_DARK)
+        cv.put(gx + 2, gy, LP_CLIFF_DARK)
+    # Open sea horizon on the right and east headland cliffs.
+    cv.rect(0, 50, W, 24, LP_SEA)
+    cv.hline(0, W - 1, 50, LP_SEA_LIGHT)
+    for _ in range(36):
+        x, y = rng.randrange(160, W - 4), rng.randrange(52, 72)
+        cv.hline(x, x + rng.randrange(2, 5), y, LP_SEA_LIGHT)
+    # Cliff face falling east into the sea.
+    for y in range(62, 92):
+        edge = 244 + (y - 62) // 2
+        cv.hline(edge, W - 1, y, LP_CLIFF if y % 4 else LP_CLIFF_DARK)
+    # Coastal turf across the headland (y=66..125).
+    for y in range(66, 126):
+        right = 244 + max(0, (y - 66) // 2) if y < 92 else W
+        c = LP_TURF if ((y - 66) // 8) % 2 == 0 else LP_TURF_ALT
+        if y >= 114:
+            c = LP_TURF_DARK
+        cv.hline(0, min(right, W - 1), y, c)
+    # Pink sea-thrift blossoms and dark grass tufts.
+    for _ in range(200):
+        x, y = rng.randrange(0, 260), rng.randrange(68, 123)
+        if cv.get(x, y) in (LP_TURF, LP_TURF_ALT, LP_TURF_DARK):
+            cv.put(x, y, LP_THRIFT if rng.random() < 0.25 else LP_TURF_DARK)
+    # Lighthouse tower on the west ridge (x=18..48, y=10..74).
+    for y in range(28, 74):
+        half = 6 + (y - 28) // 8
+        cv.hline(32 - half, 32 + half, y, LP_LIGHTHOUSE)
+        cv.hline(32 + half - 3, 32 + half, y, LP_LH_SHADE)
+        if y in (40, 56):
+            cv.hline(32 - half, 32 + half, y, LP_LH_RED)
+            cv.hline(32 - half, 32 + half, y + 1, LP_LH_RED)
+    cv.rect(25, 22, 15, 6, LP_LH_RED)
+    cv.rect(27, 23, 11, 4, LP_CLOUD)
+    for i in range(6):
+        cv.hline(26 + i, 38 - i, 21 - i, LP_LH_RED)
+    # Dirt footpath along PointPath -> FallMark -> TetherCenter -> HatchMark.
+    for y in range(88, 100):
+        cv.hline(52, 212, y, LP_PATH if (y % 3) else LP_PATH_DARK)
+    # Mooring post at (141, 82) (area MooringPost: 135 66 12 24).
+    cv.rect(138, 69, 6, 18, LP_WOOD)
+    cv.vline(138, 69, 86, LP_WOOD_LIGHT)
+    cv.vline(143, 69, 86, LP_WOOD_DARK)
+    cv.hline(137, 144, 68, LP_WOOD_LIGHT)
+    for ry in (74, 76, 78):
+        cv.hline(137, 144, ry, LP_ROPE)
+    # Propped wooden cellar hatch at (195, 82) (area CellarHatch: 180 70 30 20).
+    cv.rect(182, 78, 26, 10, LP_DARK)
+    cv.rect(180, 77, 30, 2, LP_WOOD_DARK)
+    cv.rect(180, 87, 30, 2, LP_WOOD_DARK)
+    # Propped-open hatch lid angled up behind the dark opening.
+    for i in range(8):
+        cv.hline(182 + i // 2, 207 - i // 2, 77 - i, LP_WOOD if i % 2 == 0 else LP_WOOD_LIGHT)
+    cv.vline(205, 71, 80, LP_WOOD_LIGHT)
+    cv.rect(0, 124, W, 2, LP_TURF_DARK)
+    return cv
+
+
+def old_anchor_sheet() -> Canvas:
+    """Two 24x16 frames over `area OldAnchor: 102 106 24 16`: sunk in thrift, then heaved with rope."""
+    cv = Canvas(ANCHOR_W * 2, ANCHOR_H, CLEAR)
+    for f in range(2):
+        ox = f * ANCHOR_W
+        dy = 0 if f == 0 else -2
+        # Anchor shank, stock bar, and curved flukes.
+        cv.rect(ox + 11, 3 + dy, 2, 10, LP_RUST)
+        cv.vline(ox + 11, 3 + dy, 12 + dy, LP_RUST_LIGHT)
+        cv.hline(ox + 7, ox + 16, 5 + dy, LP_RUST_LIGHT)
+        cv.hline(ox + 6, ox + 17, 12 + dy, LP_RUST)
+        cv.line(ox + 6, 12 + dy, ox + 3, 9 + dy, LP_RUST_LIGHT)
+        cv.line(ox + 17, 12 + dy, ox + 20, 9 + dy, LP_RUST_LIGHT)
+        cv.rect(ox + 10, 1 + dy, 4, 2, LP_RUST_LIGHT)
+        if f == 1:
+            # Rope tangled around the heaved anchor.
+            cv.hline(ox + 6, ox + 19, 8 + dy, LP_ROPE)
+            cv.hline(ox + 8, ox + 22, 6 + dy, LP_ROPE)
+            cv.line(ox + 14, 7 + dy, ox + 23, 2, LP_ROPE)
+    return cv
+
+
+def wreckers_cellar_backdrop() -> Canvas:
+    rng = random.Random(2910)
+    cv = Canvas(W, H, LP_DARK)
+    # Vaulted subterranean smugglers' stone wall (y=0..88).
+    for y in range(0, 88):
+        course = y // 7
+        for x in range(W):
+            joint = y % 7 == 6 or (x + (course % 2) * 8) % 16 == 0
+            c = LP_DARK if joint else (LP_STONE_DARK if (x // 16 + course) % 3 == 0 else LP_STONE)
+            cv.put(x, y, c)
+    # Heavy shoring timber beams overhead and upright posts.
+    cv.rect(0, 0, W, 7, LP_WOOD_DARK)
+    cv.hline(0, W - 1, 6, LP_WOOD)
+    for px in (20, 118, 258):
+        cv.rect(px, 7, 7, 81, LP_WOOD_DARK)
+        cv.vline(px + 1, 7, 87, LP_WOOD)
+    # Daylight shaft pouring down stone cellar steps on the left (behind CellarSteps 87, 94).
+    cv.rect(42, 0, 44, 14, LP_SKY_LOW)
+    for y in range(14, 88):
+        left = max(36, 42 - (y - 14) // 4)
+        right = min(104, 86 + (y - 14) // 4)
+        for x in range(left, right):
+            if (x + y) % 2 == 0 and cv.get(x, y) in (LP_STONE, LP_STONE_DARK):
+                cv.put(x, y, LP_STONE_LIGHT)
+    for step in range(6):
+        sy = 26 + step * 10
+        sx = 44 + step * 6
+        cv.rect(sx, sy, 36 - step * 3, 6, LP_STONE_LIGHT)
+        cv.rect(sx, sy + 6, 36 - step * 3, 4, LP_STONE_DARK)
+    # Rotted oak sea chest in the centre (area SeaChest: 144 68 30 22, behind ChestMark 159, 94).
+    cv.rect(146, 74, 26, 14, LP_WOOD)
+    cv.rect(144, 70, 30, 5, LP_WOOD_LIGHT)
+    cv.rect(152, 70, 10, 4, LP_DARK)  # rotted hole in lid
+    for hx in (149, 167):
+        cv.vline(hx, 70, 87, LP_RUST)
+    cv.ellipse(159, 89, 14, 3, LP_SAND)
+    # Wreckers' reef chart scratched in chalk on the east cellar wall (area WreckersChart: 186 40 44 36).
+    cv.rect(186, 40, 44, 36, LP_STONE_DARK)
+    cv.rect(188, 42, 40, 32, LP_DARK)
+    # Scratched headland coastline, reef dots, compass cross, and wreck X marks.
+    cv.line(192, 66, 204, 54, LP_CHALK)
+    cv.line(204, 54, 218, 52, LP_CHALK)
+    cv.line(218, 52, 224, 64, LP_CHALK)
+    for rx, ry in ((198, 48), (206, 46), (214, 48), (221, 56), (195, 58)):
+        cv.put(rx, ry, LP_CHALK)
+    # Two X wreck markers and compass rose.
+    for wx, wy in ((204, 58), (216, 62)):
+        cv.line(wx - 2, wy - 2, wx + 2, wy + 2, LP_RUST_LIGHT)
+        cv.line(wx - 2, wy + 2, wx + 2, wy - 2, LP_RUST_LIGHT)
+    cv.vline(221, 45, 51, LP_CHALK)
+    cv.hline(218, 224, 48, LP_CHALK)
+    # Sandy stone cellar floor (y=88..125).
+    for y in range(88, 126):
+        row = (y - 88) // 6
+        for x in range(W):
+            joint = (y - 88) % 6 == 5 or (x + (row % 2) * 8) % 16 == 0
+            c = LP_DARK if joint else (LP_STONE if (x // 16 + row) % 2 == 0 else LP_STONE_DARK)
+            cv.put(x, y, c)
+    for _ in range(90):
+        cv.put(rng.randrange(40, 260), rng.randrange(89, 122), LP_SAND)
+    cv.rect(0, 124, W, 2, LP_DARK)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -1567,6 +1745,9 @@ ART = {
     "proofs/scripts/art/grog_puzzle/cell-lock.png": cell_lock_sheet,
     "proofs/scripts/art/grid_puzzle/hollin-keep-gallery.png": fire_escape_backdrop,
     "proofs/scripts/art/observatory_puzzle/larkspur-observatory.png": observatory_backdrop,
+    "proofs/scripts/art/lamp_point/lamp-point.png": lamp_point_backdrop,
+    "proofs/scripts/art/lamp_point/wreckers-cellar.png": wreckers_cellar_backdrop,
+    "proofs/scripts/art/lamp_point/old-anchor.png": old_anchor_sheet,
 }
 
 
