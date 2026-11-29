@@ -2697,6 +2697,8 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             .resume_stmt => {
                 _ = try self.chunk.emit_op(.resume_routine);
             },
+            .choose_path => |cp| try self.chunk.emit_named(.choose_path, try self.world.intern_entity(cp.name)),
+            .start_routine => |sr| try self.chunk.emit_named(.start_routine, try self.world.intern_entity(sr.name)),
             .fire => |fr| {
                 // The cue's name travels as an interned entity, as choice text does (D-223).
                 var ents: [3]?EntityId = .{ null, null, null };

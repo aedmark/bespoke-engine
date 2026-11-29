@@ -114,6 +114,12 @@ pub const Opcode = enum(u8) {
     /// Queues a cue for the host to fire after the tick (P50-26, D-223).
     /// Operands: cue name: u32 (EntityId), arg_count: u8 (1 to 3). Pops arg_count entities.
     fire_cue = 0x57,
+    /// Queues a path for the host to select after the tick (P50-27, D-225).
+    /// Operand: path name: u32 (EntityId).
+    choose_path = 0x58,
+    /// Queues a routine for the host to start after the tick, unless it is running (D-225).
+    /// Operand: routine name: u32 (EntityId).
+    start_routine = 0x59,
 };
 
 /// Bytecode format limits for `BSP1` format 1: jumps and PC operands are 16-bit (P48-25 / D-189).
@@ -188,7 +194,7 @@ pub fn validate(code: []const u8) ValidationError!void {
             => {},
             .push_local, .forget, .query_has => try skip_bytes(code, &pc, 1),
             .push_relation => try skip_bytes(code, &pc, 2),
-            .push_const, .push_entity, .remember, .transition_scene => try skip_bytes(code, &pc, 4),
+            .push_const, .push_entity, .remember, .transition_scene, .choose_path, .start_routine => try skip_bytes(code, &pc, 4),
             .transition_scene_at => try skip_bytes(code, &pc, 8),
             .fire_cue => {
                 try skip_bytes(code, &pc, 4);
@@ -345,6 +351,12 @@ pub const BytecodeChunk = struct {
         _ = try self.emit_op(.roll_dice);
         try self.emit_u8(count_val);
         try self.emit_u8(sides);
+    }
+
+    /// `choose path <Name>` or `start <Routine>` (D-225): the name as an interned entity.
+    pub fn emit_named(self: *BytecodeChunk, op: Opcode, name: EntityId) !void {
+        _ = try self.emit_op(op);
+        try self.emit_u32(name.to_int());
     }
 
     /// `fire <Cue>(...)` (D-223): the arguments are already pushed, actor first.

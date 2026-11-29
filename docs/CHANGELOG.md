@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- Scripts choose a path and start a routine (`D-225`): `choose path Cunning` and `start SolveCunning`. The Saltmarket's opening offer and its logbook are now script, so it plays in the Studio as in the showcase; the showcase's offer opens a tick after the page loads.
+
 - The Studio page is less than half its old size (`D-224`): it carries its two engine modules compressed, about 940 KB in all, and unpacks them when it starts. Exported game pages are unchanged.
 
 - Scripts fire cues (`D-223`): `fire Spits(Tamsin)` in a handler or a choice body runs that cue's handler on the next tick. The Pip-Spitting Green's judge now offers the spit from its script, so the Green plays in the Studio as in the showcase with no Zig hooks.

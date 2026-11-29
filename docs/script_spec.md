@@ -81,6 +81,7 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | `choice ...` | Open the consecutive choice set described below. |
 | `resume ...`, `done` | End an interruption body and resume the interrupted routine; words after `resume` are descriptive. |
 | `weave Draft on Target` | Cast a declared musical draft. |
+| `choose path Name`, `start Routine` | Select a stageplay path, as a host's `select_path` does, or run a declared routine for the actor its declaration names (D-225). Both take effect as the tick ends: the path's facts run on the next tick, and a routine already running is left to run. A second path is refused, as `select_path` refuses it. |
 | `fire Cue(Actor)`, `fire Cue(Actor, Target)`, `fire Cue(Actor, Target, Target)` | Fire a cue, as a typed command or a click does (D-223). Its handler runs on the next tick; a cue no handler answers does nothing. Arguments may be the handler's own parameters. `fire` is a word, so a parameter named `fire` still reads `fire is lit`. |
 | `play score Name`, `stop score` | Override or clear script music. |
 
@@ -222,7 +223,7 @@ path Wits:
     say Hero: "I have a plan."
 ```
 
-The host selects a path with `VM.select_path(compiled, "Wits")`. The path entity receives `PathActive(Wits)` immediately, and the block's fact statements run on the next tick. Scripts can test the active route with `if PathActive(Wits):`. Routines declared inside the block carry a generated guard: when another route is active they halt before their first body instruction. Selecting a different path returns `PathAlreadyChosen`; selecting the same path again is a no-op. Path routine names share the top-level routine namespace, and a name already declared anywhere else is a compile error at the second declaration. Path facts are ordinary World facts, so saves and rewind restore them.
+The host selects a path with `VM.select_path(compiled, "Wits")`, or a script with `choose path Wits` (D-225). The path entity receives `PathActive(Wits)` immediately, and the block's fact statements run on the next tick. Scripts can test the active route with `if PathActive(Wits):`. Routines declared inside the block carry a generated guard: when another route is active they halt before their first body instruction. Selecting a different path returns `PathAlreadyChosen`; selecting the same path again is a no-op. Path routine names share the top-level routine namespace, and a name already declared anywhere else is a compile error at the second declaration. Path facts are ordinary World facts, so saves and rewind restore them.
 
 Path facts can change the route's topology and NPC repertoire. `WaypointBlocked` is a normal unary relation whose subject is the mark entity with the same name as a waypoint. Scripted walks plan around blocked waypoints. Existing obstacle predicates such as `Trapped` and `PortalBlocked` keep their usual meaning, and `PathActive`-guarded choices prune dialogue. Locks apply when a walk is planned; an in-flight walk keeps its path.
 

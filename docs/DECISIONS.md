@@ -2855,6 +2855,16 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** raising the page budget to 2.5 MiB, not chosen, since the page would keep growing toward it.
 
+## D-225 A Script Chooses a Path and Starts a Routine (2026-11-28, status: accepted; extends D-052, D-223)
+
+**Context.** The Saltmarket's deck opened its three ways in with a Zig menu that called `select_path`, and ran the chosen way's solution routine when Tamsin took the logbook (`on_act`), because a script could neither choose a path nor start a routine (P50-12). The maintainer chose the forms on 2026-11-28.
+
+**Decision.** `choose path <Name>` selects a declared path, as a host's `select_path` does, and `start <Routine>` runs a declared routine for the actor its declaration names. Both are checked against the declarations when the script is read. Like `fire` (D-223), each queues (`choose_path` 0x58, `start_routine` 0x59, the name as an interned entity) and `host.tick` acts on it as the tick ends, after fired cues: a second path is refused quietly, as `select_path` refuses it, and a routine whose fiber is still running is left alone (`Fiber.routine_entry` records which routine a fiber runs). `choose` and `start` are words, so a parameter of either name still reads `start is set`.
+
+**Consequences.** The Saltmarket's script lays out the market, opens with a `Welcome(BrokerQuince)` routine offering the three ways in, and answers `Takes`/`Uses(Tamsin, Logbook)` with `start SolveCunning` and the like; its deck keeps only its intro and solve key. The desktop proof stages itself as before, so its transcript and render goldens are unchanged. The browser golden runs a tick later; the opening frame holds no facts, since the offer opens on the second tick, and a scrubbed frame holds 20 facts where it held 12, since a script's choice set records the inspector's branch facts. A path's own facts run the tick after it is chosen, so the deck tests tick once more before checking the locked gates. Pinned by a host test and two `d225-choose-and-start` conformance cases.
+
+**Alternatives:** `take path` and `run`, not chosen; `start <Routine>(<Actor>)`, not chosen, since a routine's declaration already names its actor.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -159,6 +159,9 @@ pub const Fiber = struct {
     /// `push_local` never reads the routine's own values (D-186).
     local_base: usize = 0,
     is_hyper_temporal: bool = false,
+    /// The routine's entry point for a fiber `spawn_routine` started, so a script's `start` can
+    /// tell that routine is already running (D-225); null for handlers and rule bodies.
+    routine_entry: ?usize = null,
     interrupt_stack: std.array_list.Managed(InterruptFrame),
 
     pub fn init(allocator: std.mem.Allocator, id: FiberId, owner: EntityId, entry_pc: usize) Fiber {
@@ -289,6 +292,9 @@ pub const VM = struct {
     pending_weaves: std.array_list.Managed(PendingWeave),
     /// Cues queued by the `fire` opcode, awaiting `dispatch_pending_fires` (D-223).
     pending_fires: std.ArrayListUnmanaged(PendingFire) = .empty,
+    /// Paths and routines queued by `choose path` and `start`, in the order they ran, awaiting
+    /// `dispatch_pending_runs` (D-225).
+    pending_runs: std.ArrayListUnmanaged(struct { path: bool, name: EntityId }) = .empty,
 
     pub fn init(allocator: std.mem.Allocator, world: *World, chunk: *const BytecodeChunk) VM {
         return VM{
@@ -330,6 +336,7 @@ pub const VM = struct {
         self.emitted_cues.deinit();
         self.pending_weaves.deinit();
         self.pending_fires.deinit(self.allocator);
+        self.pending_runs.deinit(self.allocator);
         for (self.reactive_rules.items) |*r| {
             self.allocator.free(r.clauses);
             r.rows.deinit(self.allocator);
@@ -358,7 +365,9 @@ pub const VM = struct {
     /// Spawns a new routine fiber owned by an entity.
     pub fn spawn_routine(self: *VM, owner: EntityId, entry_pc: usize) !FiberId {
         try self.reserve_fiber();
-        return self.append_fiber(owner, entry_pc, false);
+        const id = self.append_fiber(owner, entry_pc, false);
+        self.fibers.items[self.fibers.items.len - 1].routine_entry = entry_pc;
+        return id;
     }
 
     /// Spawns a hyper-temporal routine fiber owned by a future or meta-temporal entity (e.g. a guide acting from outside the timeline) (P31-01, D-027).
@@ -879,6 +888,32 @@ pub const VM = struct {
             const a: ?EntityId = if (p.count > 1) p.args[1] else null;
             const b: ?EntityId = if (p.count > 2) p.args[2] else null;
             _ = try self.fire_cue(compiled, name, p.args[0], a, b);
+        }
+        return queued.len;
+    }
+
+    /// Selects the paths and starts the routines `choose path` and `start` queued this tick
+    /// (D-225). A second path is refused as `select_path` refuses it, and a routine already
+    /// running is left to run; neither is an error in a script.
+    pub fn dispatch_pending_runs(self: *VM, compiled: anytype) !usize {
+        const queued = try self.pending_runs.toOwnedSlice(self.allocator);
+        defer self.allocator.free(queued);
+        for (queued) |run| {
+            const name = self.world.get_entity_name(run.name) orelse continue;
+            if (run.path) {
+                _ = self.select_path(compiled, name) catch |err| switch (err) {
+                    error.PathAlreadyChosen, error.UnknownPath => continue,
+                    else => return err,
+                };
+                continue;
+            }
+            const entry = compiled.routine_entries.get(name) orelse continue;
+            const actor_name = compiled.routine_entities.get(name) orelse continue;
+            const actor = self.world.lookup_entity(actor_name) orelse continue;
+            const running = for (self.fibers.items) |f| {
+                if (f.routine_entry == entry and f.state != .halted) break true;
+            } else false;
+            if (!running) _ = try self.spawn_routine(actor, entry);
         }
         return queued.len;
     }
@@ -1528,6 +1563,10 @@ pub const VM = struct {
                 },
 
                 // --- Peripheral Bridge Signals (D-001) ---
+                .choose_path, .start_routine => {
+                    const name = try read_u32(code, &f.pc);
+                    try self.pending_runs.append(self.allocator, .{ .path = op == .choose_path, .name = EntityId.from_int(name) });
+                },
                 .fire_cue => {
                     const cue = try read_u32(code, &f.pc);
                     const arg_count = try read_u8(code, &f.pc);

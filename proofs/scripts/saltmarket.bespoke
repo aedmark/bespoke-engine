@@ -3,6 +3,32 @@ cast: Tamsin, BrokerQuince
 props: Logbook
 marks: Entrance, StallMark, CunningGate, MuscleGate, CrewGate, LogbookMark
 
+# The market (P50-12): the entrance and Quince's stall on the near side, three gates, one per
+# way in, and the logbook beyond them. The stall sits low, clear of the message band (D-124).
+room Saltmarket:
+  mark Entrance at 69 94
+  mark StallMark at 69 118
+  mark CunningGate at 159 64
+  mark MuscleGate at 159 94
+  mark CrewGate at 159 118
+  mark LogbookMark at 249 94
+  prop Logbook at 249 82
+  walkway Entrance to StallMark
+  walkway Entrance to CunningGate
+  walkway Entrance to MuscleGate
+  walkway Entrance to CrewGate
+  walkway CunningGate to LogbookMark
+  walkway MuscleGate to LogbookMark
+  walkway CrewGate to LogbookMark
+  start Tamsin at Entrance
+  start BrokerQuince at StallMark
+
+name Logbook: "Lost Logbook"
+look Logbook: "Pilot Ashe's logbook, hidden behind the broker's bills of lading."
+player Tamsin
+speed BrokerQuince 1
+transition to scene: Saltmarket
+
 relation Chosen(actor, approach)
 relation Solved(actor, approach)
 relation Acquired(actor, item)
@@ -44,3 +70,44 @@ on cue Talk(Tamsin, BrokerQuince):
     say BrokerQuince: "A share for every hand. That is how the Saltmarket survives."
   choice "Leave Quince's stall":
     say BrokerQuince: "Come back when you know what you want."
+
+# Quince puts the three ways in to Tamsin as the market opens (D-225).
+routine Welcome(BrokerQuince):
+  say BrokerQuince: "Choose your approach, Tamsin."
+  choice "Cunning: read the tally book":
+    choose path Cunning
+  choice "Muscle: force the stall":
+    choose path Muscle
+  choice "Crew: recruit the net-menders":
+    choose path Crew
+
+# Taking the logbook runs the chosen way's own solution.
+on cue Takes(Tamsin, Logbook):
+  if Acquired(Tamsin, Logbook):
+    say Narrator: "The logbook is Tamsin's. Press R to rewind and try another way."
+  if not Acquired(Tamsin, Logbook):
+    if PathActive(Cunning):
+      start SolveCunning
+    if PathActive(Muscle):
+      start SolveMuscle
+    if PathActive(Crew):
+      start SolveCrew
+    if not PathActive(Cunning):
+      if not PathActive(Muscle):
+        if not PathActive(Crew):
+          say Narrator: "Choose a way in first."
+
+on cue Uses(Tamsin, Logbook):
+  if Acquired(Tamsin, Logbook):
+    say Narrator: "The logbook is Tamsin's. Press R to rewind and try another way."
+  if not Acquired(Tamsin, Logbook):
+    if PathActive(Cunning):
+      start SolveCunning
+    if PathActive(Muscle):
+      start SolveMuscle
+    if PathActive(Crew):
+      start SolveCrew
+    if not PathActive(Cunning):
+      if not PathActive(Muscle):
+        if not PathActive(Crew):
+          say Narrator: "Choose a way in first."

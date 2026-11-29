@@ -72,6 +72,12 @@ pub const Stmt = union(enum) {
         relation: []const u8,
         args: []const []const u8,
     },
+    /// `choose path <Name>` (P50-27, D-225): selects a stageplay path, as a host's
+    /// `select_path` does.
+    choose_path: struct { name: []const u8, line: u32, col: u32 },
+    /// `start <Routine>` (P50-27, D-225): runs a declared routine for the actor its declaration
+    /// names, unless it is already running.
+    start_routine: struct { name: []const u8, line: u32, col: u32 },
     /// `fire <Cue>(<Actor>[, <Target>[, <Target>]])` (P50-26, D-223): fires a cue, whose
     /// handler runs on the next tick, as a typed command's or a click's does.
     fire: struct {
@@ -158,6 +164,15 @@ pub const DraftDecl = struct {
 };
 
 /// Source position of a `weave` statement, kept so undeclared drafts report where they were used.
+/// A `choose path` or `start` statement, checked against the declarations once the whole
+/// script is read (D-225).
+const RunRef = struct {
+    kind: enum { path, routine },
+    name: []const u8,
+    line: u32,
+    column: u32,
+};
+
 const WeaveRef = struct {
     draft: []const u8,
     line: u32,
@@ -884,6 +899,7 @@ pub const Parser = struct {
     counted: std.ArrayListUnmanaged(struct { kind: limits_mod.Kind, value: usize, at: Token }) = .empty,
     diag_buf: [256]u8 = undefined,
     weave_refs: std.array_list.Managed(WeaveRef),
+    run_refs: std.ArrayListUnmanaged(RunRef) = .empty,
     arrival_refs: std.array_list.Managed(ArrivalRef),
     score_refs: std.array_list.Managed(ScoreRef),
     /// Art declarations as written, resolved at the end of `parse_program` (P46-03).
@@ -1763,6 +1779,22 @@ pub const Parser = struct {
         }
 
         // Every woven draft must be declared somewhere in the program (P22-01, D-029).
+        // `choose path` names a declared path and `start` a declared routine (D-225).
+        for (self.run_refs.items) |ref| {
+            const known = switch (ref.kind) {
+                .path => for (ast.paths.items) |p| {
+                    if (std.mem.eql(u8, p.name, ref.name)) break true;
+                } else false,
+                .routine => routine_declared(&ast, ref.name),
+            };
+            if (!known) {
+                const what = if (ref.kind == .path) "choose path names undeclared path" else "start names undeclared routine";
+                const msg = std.fmt.bufPrint(&self.diag_buf, "{s} '{s}'", .{ what, ref.name }) catch what;
+                self.diagnostic = .{ .line = ref.line, .column = ref.column, .message = msg };
+                return error.UnexpectedToken;
+            }
+        }
+
         for (self.weave_refs.items) |ref| {
             if (!draft_declared(ast.drafts.items, ref.draft)) {
                 var hints = Suggestions{};
@@ -3589,6 +3621,13 @@ pub const Parser = struct {
         }
     }
 
+    /// True when `name` is a top-level routine or one inside a path (D-225).
+    fn routine_declared(ast: *const AST, name: []const u8) bool {
+        for (ast.routines.items) |r| if (std.mem.eql(u8, r.name, name)) return true;
+        for (ast.paths.items) |p| for (p.routines) |r| if (std.mem.eql(u8, r.name, name)) return true;
+        return false;
+    }
+
     fn listed_in(ast: *const AST, name: []const u8, comptime which: enum { cast, props }) bool {
         for (ast.scene_defs.items) |sc| {
             const list = if (which == .cast) sc.cast.items else sc.props.items;
@@ -4229,6 +4268,33 @@ pub const Parser = struct {
                     const start = self.current;
                     if (try self.take_talk(start)) |talk| {
                         try list.append(talk);
+                        continue;
+                    }
+                    // `choose path <Name>` and `start <Routine>` (D-225), words like `fire`.
+                    if (std.mem.eql(u8, start.slice, "choose") or std.mem.eql(u8, start.slice, "start")) {
+                        const choosing = start.slice[0] == 'c';
+                        try self.advance();
+                        if (self.current.tag == .kw_is or self.current.tag == .kw_are) {
+                            try self.advance();
+                            try list.append(try self.finish_state_stmt(start.slice));
+                            continue;
+                        }
+                        if (choosing) {
+                            if (self.current.tag != .kw_path or self.current.line != start.line)
+                                return self.error_at(start, "choose expects a path, such as 'choose path Stealth'", .{});
+                            try self.advance();
+                        }
+                        if ((self.current.tag != .identifier and self.current.tag != .string_literal) or self.current.line != start.line)
+                            return self.error_at(start, "start expects a routine, such as 'start Patrol'", .{});
+                        const name = try self.parse_name();
+                        const line: u32 = @intCast(start.line);
+                        const col: u32 = @intCast(start.col);
+                        try self.run_refs.append(self.allocator, .{ .kind = if (choosing) .path else .routine, .name = name, .line = line, .column = col });
+                        if (choosing) {
+                            try list.append(.{ .choose_path = .{ .name = name, .line = line, .col = col } });
+                        } else {
+                            try list.append(.{ .start_routine = .{ .name = name, .line = line, .col = col } });
+                        }
                         continue;
                     }
                     // `fire <Cue>(...)` (D-223): `fire` is a word, so `fire is lit` still reads

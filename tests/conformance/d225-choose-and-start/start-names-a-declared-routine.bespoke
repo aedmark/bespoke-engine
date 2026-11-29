@@ -1,0 +1,10 @@
+# `start` names a routine the script declares.
+# pins: D-225
+# expect error: UnexpectedToken 10:3
+
+scene: Hall
+cast: Hero
+marks: Door
+
+on cue Sneaks(Hero):
+  start Nowhere

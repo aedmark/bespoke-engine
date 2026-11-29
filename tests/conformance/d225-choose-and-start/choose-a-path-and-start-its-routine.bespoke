@@ -1,0 +1,29 @@
+# `choose path` selects a path, its facts run, and `start` runs a routine once.
+# pins: D-225
+# ticks: 8
+# input: 0 sneak
+# input: 3 sneak
+# expect fact: PathActive(Quiet)
+# expect fact: Hushed(Hall)
+# expect fact: Counted(Hero, 1)
+# expect line: Hero: "In through the back."
+
+scene: Hall
+cast: Hero
+marks: Door
+
+relation Hushed(place)
+property Counted(who, n)
+command Sneaks: "sneak"
+player Hero
+
+path Quiet:
+  remember Hushed(Hall)
+  routine SlipIn(Hero):
+    say Hero: "In through the back."
+    remember Counted(Hero, 1)
+    wait 20 ticks
+
+on cue Sneaks(Hero):
+  choose path Quiet
+  start SlipIn

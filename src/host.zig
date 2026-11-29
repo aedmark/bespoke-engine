@@ -177,6 +177,8 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     const woven = try vm.dispatch_pending_weaves(compiled);
     // Cues a script's `fire` queued this tick; their handlers run on the next (D-223).
     _ = try vm.dispatch_pending_fires(compiled);
+    // Paths and routines a script's `choose path` and `start` asked for this tick (D-225).
+    _ = try vm.dispatch_pending_runs(compiled);
     try step_societies(vm, compiled);
     return woven;
 }
@@ -2543,6 +2545,55 @@ test "D-219: host.tick steps a script's society, seeded once, and ScriptSociety 
     const with_legacy = world.get_property(worker, gold).?;
     try testing.expect(with_legacy > earned);
     try testing.expect(with_legacy - earned <= earned - 50 + 1);
+}
+
+test "D-225: choose path selects once, and start runs a routine that is not already running" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Hall
+        \\cast: Hero
+        \\marks: Door
+        \\path Quiet:
+        \\  routine SlipIn(Hero):
+        \\    wait 20 ticks
+        \\path Loud:
+        \\  routine Barge(Hero):
+        \\    wait 20 ticks
+        \\on cue Sneaks(Hero):
+        \\  choose path Quiet
+        \\  start SlipIn
+        \\on cue Shouts(Hero):
+        \\  choose path Loud
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    const entry = compiled.routine_entries.get("SlipIn").?;
+    const Count = struct {
+        fn running(v: *const VM, e: usize) usize {
+            var n: usize = 0;
+            for (v.fibers.items) |f| {
+                if (f.routine_entry == e and f.state != .halted) n += 1;
+            }
+            return n;
+        }
+    };
+    _ = (try vm.fire_cue(&compiled, "Sneaks", hero, null, null)).?;
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(world.lookup_entity("Quiet").?, world.lookup_relation("PathActive").?, null));
+    try testing.expectEqual(@as(usize, 1), Count.running(&vm, entry));
+    // Again while it runs: still one. A second path is refused quietly, as `select_path` does.
+    _ = (try vm.fire_cue(&compiled, "Sneaks", hero, null, null)).?;
+    _ = (try vm.fire_cue(&compiled, "Shouts", hero, null, null)).?;
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(usize, 1), Count.running(&vm, entry));
+    try testing.expect(!world.has_fact(world.lookup_entity("Loud").?, world.lookup_relation("PathActive").?, null));
 }
 
 test "D-223: fire queues a cue in the tick it runs, and host.tick fires it for the next" {

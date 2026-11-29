@@ -119,10 +119,8 @@ pub const decks = [_]wasm.Deck{
         .soundtrack = &art.soundtrack,
         .theme = &saltmarket.theme,
         .background = .{ .r = 52, .g = 38, .b = 22 },
-        .setup = saltmarket_setup,
+        .intro = "Saltmarket: choose [1] Cunning, [2] Muscle, or [3] Crew. [S] plays the next step.",
         .catalyst = saltmarket_solve,
-        .on_choice = saltmarket_choice,
-        .on_act = saltmarket_act,
         .cues = .{ .talk = "Talk" },
     }),
     wasm.script_deck_with("THE COPPER WEATHERCOCK (BRANCH WORLDS)", weathercock.WEATHERCOCK_SCRIPT, .{
@@ -806,20 +804,6 @@ fn sword_choice(rt: *WasmRuntime, action: u32) anyerror!void {
 // The Saltmarket: three stageplay paths, chosen from a generated selector
 // =============================================================================
 
-const SALTMARKET_SELECTOR = [_]bespoke.dialogue.Choice{
-    .{ .text = "Cunning: read the tally book", .action = 1 },
-    .{ .text = "Muscle: force the stall", .action = 2 },
-    .{ .text = "Crew: recruit the net-menders", .action = 3 },
-};
-
-/// The desktop proof's own market layout and gates, then the path selector.
-fn saltmarket_setup(rt: *WasmRuntime) anyerror!void {
-    const ids = try saltmarket.configure(&rt.world, &rt.spatial);
-    try rt.vm.transition_to_scene(ids.scene);
-    _ = try rt.vm.open_generated_dialogue(ids.quince, "Choose your approach, Tamsin.", &SALTMARKET_SELECTOR);
-    rt.set_banner("Saltmarket: choose [1] Cunning, [2] Muscle, or [3] Crew. [S] plays the next step.");
-}
-
 fn saltmarket_active(rt: *WasmRuntime) ?saltmarket.PathSpec {
     const active = rt.world.lookup_relation("PathActive") orelse return null;
     for (saltmarket.paths) |spec| {
@@ -827,35 +811,6 @@ fn saltmarket_active(rt: *WasmRuntime) ?saltmarket.PathSpec {
         if (rt.world.has_fact(route, active, null)) return spec;
     }
     return null;
-}
-
-fn saltmarket_choice(rt: *WasmRuntime, action: u32) anyerror!void {
-    if (action == 0 or action > saltmarket.paths.len) return;
-    const spec = saltmarket.paths[action - 1];
-    const program = if (rt.program) |*p| p else return;
-    _ = (try rt.vm.select_path(program, spec.name)) orelse return;
-    try rt.step_tick();
-    rt.set_banner(spec.banner);
-}
-
-/// TAKE or USE on the logbook, once Tamsin has walked over to it (D-092), runs the chosen
-/// path's solution routine, as `[S]` does at the end of its run; the script owns the routine.
-fn saltmarket_act(rt: *WasmRuntime, verb: wasm.WasmVerb, target: EntityId) anyerror!bool {
-    if (verb != .pick_up and verb != .use_with) return false;
-    if (target != try entity(rt, "Logbook")) return false;
-    const spec = saltmarket_active(rt) orelse {
-        rt.set_banner("Choose a way in first.");
-        return true;
-    };
-    if (holds(rt, "Tamsin", "Acquired", "Logbook")) {
-        rt.set_banner("The logbook is Tamsin's. Press [R] to rewind and try another way.");
-        return true;
-    }
-    const program = if (rt.program) |*p| p else return false;
-    const entry = program.routine_entries.get(spec.routine) orelse return false;
-    _ = try rt.vm.spawn_routine(try entity(rt, "Tamsin"), entry);
-    try rt.step_tick();
-    return true;
 }
 
 /// `[S]`: the desktop proof's path run: choose Cunning if no path is chosen, walk through the
@@ -1331,9 +1286,15 @@ test "P30-01: a rewind restores the branch the timeline recorded" {
 test "P30-01: the Saltmarket deck picks a way in from the selector and takes the logbook" {
     const rt = try load(8);
     defer unload(rt);
-    // Number key 2 answers the generated selector: Muscle.
+    // Quince's opening routine offers the three ways in (D-225); number key 2 picks Muscle.
+    for (0..4) |_| {
+        if (bespoke.dialogue.view(&rt.world) != null) break;
+        try rt.step_tick();
+    }
     try testing.expectEqual(wasm.BrowserActionTag.dialogue_answered, try rt.dispatch_event(.{ .kind = .key_down, .key_code = '2' }));
     try testing.expect(holds(rt, "Muscle", "PathActive", null));
+    // The path's own facts, the locked gates, run on the next tick (D-225).
+    try rt.step_tick();
     try testing.expect(holds(rt, "CunningGate", "WaypointBlocked", null));
     try solve(rt);
     try testing.expect(holds(rt, "Tamsin", "Acquired", "Logbook"));
@@ -1794,9 +1755,15 @@ test "D-094: The Saltmarket plays by clicks, walking only through the chosen gat
     const rt = try load(8);
     defer unload(rt);
     try testing.expectEqualStrings("Tamsin", rt.world.get_entity_name(rt.player_entity).?);
-    // Number key 3 answers the selector: Crew locks the Cunning and Muscle gates.
+    // Number key 3 answers Quince's opening offer: Crew locks the Cunning and Muscle gates.
+    for (0..4) |_| {
+        if (bespoke.dialogue.view(&rt.world) != null) break;
+        try rt.step_tick();
+    }
     _ = try rt.dispatch_event(.{ .kind = .key_down, .key_code = '3' });
     try testing.expect(holds(rt, "Crew", "PathActive", null));
+    // The path's own facts, the locked gates, run on the next tick (D-225).
+    try rt.step_tick();
     try testing.expect(holds(rt, "MuscleGate", "WaypointBlocked", null));
 
     // Taking the logbook walks there through the Crew gate, the one left open.
