@@ -1,6 +1,6 @@
 scene: Tidewalk
 cast: Tamsin, BosunPike, OldGannet, DoryQuill
-marks: TidewalkWest, TidewalkMid, TidewalkEast
+marks: TidewalkWest, TidewalkMid, TidewalkEast, ToFencingYard, ToDrownedLantern
 
 scene: Fencing Yard
 cast: Vell
@@ -9,6 +9,48 @@ marks: YardGate, YardCircle, YardDoor
 scene: Drowned Lantern
 cast: Barkeep, Citizen
 marks: LanternDoor, CounterMark, FireplaceMark
+
+# The Tidewalk runs west to east, with a lane at each end: the Drowned Lantern's door to the
+# west, Vell's Fencing Yard to the east (D-100, P50-11). Marks stand where the engine's row put
+# them, the lanes at either end.
+room Tidewalk:
+  mark TidewalkWest at 69 94
+  mark TidewalkMid at 159 94
+  mark TidewalkEast at 249 94
+  mark ToFencingYard at 294 94
+  mark ToDrownedLantern at 24 94
+  walkway TidewalkWest to TidewalkMid
+  walkway TidewalkMid to TidewalkEast
+  walkway TidewalkEast to ToFencingYard
+  walkway TidewalkWest to ToDrownedLantern
+  exit ToFencingYard to Fencing Yard at YardGate
+  exit ToDrownedLantern to Drowned Lantern at LanternDoor
+  start Tamsin at TidewalkMid
+  start BosunPike at TidewalkEast
+  start OldGannet at TidewalkEast
+  start DoryQuill at TidewalkWest
+
+room Fencing Yard:
+  mark YardGate at 69 94
+  mark YardCircle at 159 94
+  mark YardDoor at 249 94
+  exit YardGate to Tidewalk at ToFencingYard
+  start Vell at YardCircle
+
+room Drowned Lantern:
+  mark LanternDoor at 69 94
+  mark CounterMark at 159 94
+  mark FireplaceMark at 249 94
+  exit LanternDoor to Tidewalk at ToDrownedLantern
+  start Barkeep at CounterMark
+
+player Tamsin
+speed BosunPike 11
+speed OldGannet 11
+speed DoryQuill 11
+speed Vell 12
+speed Barkeep 13
+transition to scene: Tidewalk
 
 duel BrackwaterBarbs:
   pair Barb1:
@@ -80,6 +122,12 @@ duel BrackwaterBarbs:
   fallback "I think I hear my mom calling me for dinner."
   fallback "I wish I'd thought of that one..."
   win 3
+  # The engine deals the Tidewalk fencers' barbs and comebacks from the game's dice (D-082, D-226).
+  deal among BosunPike, OldGannet, DoryQuill
+  # Each fencer's own lines when it has no comeback, in rotation (D-085).
+  stumped BosunPike: "Belay that! I'll answer when I'm good and ready!", "The wind took my words. Clean overboard.", "Don't rush me, I'm counting the knots in my reply."
+  stumped OldGannet: "Hmm? Speak up, my ears went out with the tide.", "I had a good one for that. Forty years ago.", "Back in my day, nobody said things like that."
+  stumped DoryQuill: "That one slipped right through my nets.", "Give me a moment, I'm still untangling that.", "I'd throw that one back. Too small to answer."
   relations HeardBarb MasteredComeback Counters VellVariant FencingTier Advantage DuelsWon
   tier Vell 1
   fatigue Inquiries "welcoming":
@@ -158,6 +206,19 @@ routine BarkeepTending(Barkeep):
     wait 40 ticks
     say Barkeep: "Finest cider in Brackwater!"
     wait 40 ticks
+
+# TALK on a fencer starts a duel (D-086, D-226).
+on cue TalksTo(Tamsin, BosunPike):
+  duel Tamsin with BosunPike
+
+on cue TalksTo(Tamsin, OldGannet):
+  duel Tamsin with OldGannet
+
+on cue TalksTo(Tamsin, DoryQuill):
+  duel Tamsin with DoryQuill
+
+on cue TalksTo(Tamsin, Vell):
+  duel Tamsin with Vell
 
 on cue TalksTo(Tamsin, Barkeep):
   choice "Tell me about Harbourmaster Odell." if not Inquired(Tamsin, Odell, _):

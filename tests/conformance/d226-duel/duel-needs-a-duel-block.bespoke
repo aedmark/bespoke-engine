@@ -1,0 +1,10 @@
+# `duel <Player> with <Foe>` starts the script's duel, so the script declares one.
+# pins: D-226
+# expect error: UnexpectedToken 10:3
+
+scene: Dock
+cast: Hero, Rival
+marks: Pier
+
+on cue TalksTo(Hero, Rival):
+  duel Hero with Rival

@@ -13,6 +13,7 @@ const value_mod = @import("../value.zig");
 const limits_mod = @import("../limits.zig");
 const spell_mod = @import("../spell.zig");
 const command_mod = @import("../command.zig");
+const duel_mod = @import("../duel.zig");
 const phrase_mod = @import("../phrase.zig");
 const mml = @import("../mml.zig");
 const image_mod = @import("../image.zig");
@@ -72,6 +73,8 @@ pub const Stmt = union(enum) {
         relation: []const u8,
         args: []const []const u8,
     },
+    /// `duel <Player> with <Foe>` (P50-11, D-226): starts the script's duel.
+    start_duel: struct { player: []const u8, foe: []const u8, line: u32, col: u32 },
     /// `choose path <Name>` (P50-27, D-225): selects a stageplay path, as a host's
     /// `select_path` does.
     choose_path: struct { name: []const u8, line: u32, col: u32 },
@@ -167,7 +170,7 @@ pub const DraftDecl = struct {
 /// A `choose path` or `start` statement, checked against the declarations once the whole
 /// script is read (D-225).
 const RunRef = struct {
-    kind: enum { path, routine },
+    kind: enum { path, routine, duel },
     name: []const u8,
     line: u32,
     column: u32,
@@ -398,6 +401,15 @@ pub const DuelDecl = struct {
     fatigue_count_relation: []const u8,
     fatigue_calm_label: []const u8,
     fatigue_stages: []const FatigueStageDecl,
+    /// `deal among <Name>, ...` (P50-11, D-226): the fighters the engine deals knowledge to.
+    deal: []const []const u8 = &.{},
+    /// `stumped <Name>: "line", ...` (D-226): a fighter's own lines when it has no comeback.
+    stumped: []const DuelStumpedDecl = &.{},
+};
+
+pub const DuelStumpedDecl = struct {
+    fighter: []const u8,
+    lines: []const []const u8,
 };
 
 pub const DegradationStageDecl = struct {
@@ -1786,9 +1798,14 @@ pub const Parser = struct {
                     if (std.mem.eql(u8, p.name, ref.name)) break true;
                 } else false,
                 .routine => routine_declared(&ast, ref.name),
+                .duel => ast.duels.items.len > 0,
             };
             if (!known) {
-                const what = if (ref.kind == .path) "choose path names undeclared path" else "start names undeclared routine";
+                const what = switch (ref.kind) {
+                    .path => "choose path names undeclared path",
+                    .routine => "start names undeclared routine",
+                    .duel => "duel needs a duel block; none starts",
+                };
                 const msg = std.fmt.bufPrint(&self.diag_buf, "{s} '{s}'", .{ what, ref.name }) catch what;
                 self.diagnostic = .{ .line = ref.line, .column = ref.column, .message = msg };
                 return error.UnexpectedToken;
@@ -2407,9 +2424,12 @@ pub const Parser = struct {
         var relations = (DuelDecl{ .name = "", .pairs = &.{}, .fallbacks = &.{}, .win_at = null, .tiers = &.{}, .fatigue_count_relation = "Inquiries", .fatigue_calm_label = "calm", .fatigue_stages = &.{} }).relations;
         var count_relation: []const u8 = "Inquiries";
         var calm_label: []const u8 = "calm";
+        var deal = std.array_list.Managed([]const u8).init(self.allocator);
+        var stumped = std.array_list.Managed(DuelStumpedDecl).init(self.allocator);
 
         while (self.current.tag != .dedent and self.current.tag != .eof) {
             const directive = self.current.slice;
+            const directive_line = self.current.line;
             try self.advance();
             if (std.mem.eql(u8, directive, "pair")) {
                 const pair_name = try self.take_atom();
@@ -2438,6 +2458,32 @@ pub const Parser = struct {
                 win_at = if (value) |v| std.fmt.parseInt(u32, v, 10) catch return self.set_error("invalid duel win value '{s}'", .{v}) else null;
             } else if (std.mem.eql(u8, directive, "relations")) {
                 for (&relations) |*relation| relation.* = try self.take_atom();
+            } else if (std.mem.eql(u8, directive, "deal")) {
+                // `deal among <Name>, <Name>...` (D-226).
+                if (deal.items.len > 0) return self.set_error("duel '{s}' deals twice", .{name});
+                try self.take_word("among");
+                while (true) {
+                    const who = try self.take_atom();
+                    for (deal.items) |prior| if (std.mem.eql(u8, prior, who)) return self.set_error("duel '{s}' deals to '{s}' twice", .{ name, who });
+                    if (deal.items.len == duel_mod.MAX_DEAL) return self.set_error("duel '{s}' deals among at most {d} fighters", .{ name, duel_mod.MAX_DEAL });
+                    try deal.append(who);
+                    if (self.current.tag != .comma or self.current.line != directive_line) break;
+                    try self.advance();
+                }
+            } else if (std.mem.eql(u8, directive, "stumped")) {
+                // `stumped <Name>: "line", "line"...` (D-226).
+                const who = try self.take_atom();
+                for (stumped.items) |prior| if (std.mem.eql(u8, prior.fighter, who)) return self.set_error("duel '{s}' gives '{s}' stumped lines twice", .{ name, who });
+                _ = try self.expect(.colon);
+                var lines = std.array_list.Managed([]const u8).init(self.allocator);
+                while (true) {
+                    if (self.current.tag != .string_literal) return self.set_error("stumped '{s}' needs lines in quotes", .{who});
+                    if (lines.items.len == duel_mod.MAX_STUMPED_LINES) return self.set_error("stumped '{s}' has more than {d} lines", .{ who, duel_mod.MAX_STUMPED_LINES });
+                    try lines.append((try self.expect(.string_literal)).slice);
+                    if (self.current.tag != .comma) break;
+                    try self.advance();
+                }
+                try stumped.append(.{ .fighter = who, .lines = try lines.toOwnedSlice() });
             } else if (std.mem.eql(u8, directive, "tier")) {
                 try tiers.append(.{ .opponent = try self.take_atom(), .tier = try self.take_u32() });
             } else if (std.mem.eql(u8, directive, "fatigue")) {
@@ -2454,7 +2500,7 @@ pub const Parser = struct {
         }
         _ = try self.expect(.dedent);
         if (pairs.items.len == 0 or stages.items.len == 0) return self.set_error("duel '{s}' needs at least one pair and fatigue stage", .{name});
-        return .{ .name = name, .pairs = try pairs.toOwnedSlice(), .fallbacks = try fallbacks.toOwnedSlice(), .win_at = win_at, .relations = relations, .tiers = try tiers.toOwnedSlice(), .fatigue_count_relation = count_relation, .fatigue_calm_label = calm_label, .fatigue_stages = try stages.toOwnedSlice() };
+        return .{ .name = name, .pairs = try pairs.toOwnedSlice(), .fallbacks = try fallbacks.toOwnedSlice(), .win_at = win_at, .relations = relations, .tiers = try tiers.toOwnedSlice(), .fatigue_count_relation = count_relation, .fatigue_calm_label = calm_label, .fatigue_stages = try stages.toOwnedSlice(), .deal = try deal.toOwnedSlice(), .stumped = try stumped.toOwnedSlice() };
     }
 
     /// P23-01 declaration grammar. The ordered stage list defines progression; each vessel
@@ -4254,6 +4300,18 @@ pub const Parser = struct {
                 .kw_done => {
                     try self.advance();
                     try list.append(.{ .resume_stmt = {} });
+                },
+                .kw_duel => {
+                    // `duel <Player> with <Foe>` (D-226).
+                    const start = self.current;
+                    try self.advance();
+                    const player = try self.parse_name();
+                    try self.take_word("with");
+                    const foe = try self.parse_name();
+                    const line: u32 = @intCast(start.line);
+                    const col: u32 = @intCast(start.col);
+                    try self.run_refs.append(self.allocator, .{ .kind = .duel, .name = foe, .line = line, .column = col });
+                    try list.append(.{ .start_duel = .{ .player = player, .foe = foe, .line = line, .col = col } });
                 },
                 .kw_weave => {
                     try self.advance(); // consume 'weave'

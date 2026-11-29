@@ -2865,6 +2865,20 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** `take path` and `run`, not chosen; `start <Routine>(<Actor>)`, not chosen, since a routine's declaration already names its actor.
 
+## D-226 The Engine Takes a Duel's Turns, and a Script Starts One (2026-11-28, status: accepted; extends D-035, D-078, D-082, D-083, D-085)
+
+**Context.** The duel module (D-035) scored rounds, but who attacks, how a round is offered, what the foe says when stumped, and when the duel ends lived in the Brackwater Barbs proof (`Bout`, D-078, D-083), with its knowledge dealt in Zig (D-082) and its fencers' own stumped lines in a Zig table (D-085). The deck started duels with an `on_act` hook and answered rounds with `on_choice`, which the Studio cannot run (P50-11). The maintainer chose the move and the forms on 2026-11-28.
+
+**Decision.**
+1. `Bout` moves into the engine (`src/bout.zig`) unchanged in its rules; it reads stumped lines from the declaration. The VM owns one duel and bout per declaration, built on first use, re-pointed at the live world on every use.
+2. A duel block may write `deal among <Name>, ...`, which `host.tick` deals once from the game's dice (D-184) with D-082's percentages, applying `tier` lines with it, and `stumped <Name>: "line", ...`. A bookkeeping fact, `#DuelDealt`, records the deal, so a restored save is never dealt again; a host that deals by its own rules calls `bout.mark_dealt` before its first tick.
+3. `duel <Player> with <Foe>` (opcode 0x5A) queues a duel that `host.tick` starts as the tick ends, seeding the bout's picks from the dice once and opening its first round. A player already in a duel starts none.
+4. `host.answer_duel` plays a chosen answer and opens the next round, or ends the duel and fires `WinsDuel(<Winner>, <Loser>)`. The browser runtime calls it for any generated choice no deck hook takes, and shows the round's lines as click-through messages (D-080).
+
+**Consequences.** Brackwater Barbs' script lays out its three scenes with their doorways, starts, and speeds, starts a duel from each fencer's `TalksTo`, and deals and stumps in its duel block; the deck keeps its intro and [S] key. The desktop proof plays the engine's `Bout` and keeps its fixed and clock-seeded deals, marking them; its transcript gains the `#DuelDealt` fact. The browser golden changes the deck's 13 lines: the deal comes from the game's dice (93 facts where 102 were), and the harness's walk clicks the doorway marks in their new place in the waypoint order. The packages carry a `DBTS` section and a new opcode that 1.2 readers refuse. Pinned by host tests, a package test, the deck's duel and rotation tests, and a `d226-duel` conformance case.
+
+**Alternatives:** `remember` lines for the fencers' knowledge (D-078's first form), not chosen, since D-082 made the deal random by design; a statement naming the duel declaration, not needed while a script has one duel; answering rounds in `host.Session`, not done, since the desktop proofs drive their own windows.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

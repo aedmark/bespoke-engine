@@ -30,6 +30,7 @@ const hint_mod = @import("hint.zig");
 const audio_mod = @import("audio.zig");
 const mml_mod = @import("mml.zig");
 const society_mod = @import("society.zig");
+const bout_mod = @import("bout.zig");
 const parser_mod = @import("compiler/parser.zig");
 const reserved_mod = @import("reserved.zig");
 
@@ -124,6 +125,8 @@ pub fn initialize_subsystems(world: *World, compiled: *const CompiledProgram) !v
 /// never `step_tick` alone, or declared simulation rules and in-script weaves will not run.
 pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     try initialize_subsystems(vm.world, compiled);
+    // A duel's deal and tiers go in once, from the game's dice (D-226).
+    try vm.deal_duels(compiled);
     // A host may change scene between ticks (a doorway taken after a walk): settle it first,
     // so this tick's handlers already read `Here` for the new scene (D-217).
     try fire_scene_events(vm, compiled);
@@ -177,7 +180,8 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     const woven = try vm.dispatch_pending_weaves(compiled);
     // Cues a script's `fire` queued this tick; their handlers run on the next (D-223).
     _ = try vm.dispatch_pending_fires(compiled);
-    // Paths and routines a script's `choose path` and `start` asked for this tick (D-225).
+    // Paths, routines, and duels a script's `choose path`, `start`, and `duel` asked for this
+    // tick (D-225, D-226).
     _ = try vm.dispatch_pending_runs(compiled);
     try step_societies(vm, compiled);
     return woven;
@@ -670,6 +674,26 @@ pub fn speech_this_tick(world: *const World, vm: *const VM, buf: []u8) ?[]const 
     var log = SpeechLog.init(buf);
     log.collect(world, vm);
     return log.message();
+}
+
+/// The cue the engine fires when a duel ends: `WinsDuel(<Winner>, <Loser>)` (D-078, D-226).
+pub const DUEL_WON_CUE = "WinsDuel";
+
+/// Plays the player's answer `action` in the duel under way (P50-11, D-226): the bout resolves
+/// the round and opens the next, or ends the duel and fires `WinsDuel(winner, loser)`, whose
+/// handler runs on the next tick. Returns the round's lines for the host to show, or null when
+/// no duel is under way. `buf` holds the points line.
+pub fn answer_duel(vm: *VM, compiled: *const CompiledProgram, action: u32, buf: []u8) !?bout_mod.Bout.Result {
+    for (0..compiled.duels.items.len) |i| {
+        const b = try vm.duel_bout(compiled, i);
+        if (b.player == .none or b.opponent() == null) continue;
+        const result = try b.choose(vm, action, buf);
+        if (result.winner) |winner| {
+            _ = try vm.fire_cue(compiled, DUEL_WON_CUE, winner, result.loser, null);
+        } else try b.open(vm);
+        return result;
+    }
+    return null;
 }
 
 /// The cue fired when the player switches to a party member (P50-25, D-222):
@@ -2545,6 +2569,85 @@ test "D-219: host.tick steps a script's society, seeded once, and ScriptSociety 
     const with_legacy = world.get_property(worker, gold).?;
     try testing.expect(with_legacy > earned);
     try testing.expect(with_legacy - earned <= earned - 50 + 1);
+}
+
+test "D-226: a script starts a duel, the host answers its rounds, and WinsDuel ends it" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Dock
+        \\cast: Hero, Rival
+        \\marks: Pier
+        \\relation Lost(who, to)
+        \\player Hero
+        \\duel Spar:
+        \\  pair One:
+        \\    challenge "Slow as a barge!"
+        \\    reply "Steady wins the tide."
+        \\  fallback "Is that a gull?"
+        \\  win 1
+        \\  deal among Rival
+        \\  stumped Rival: "Uh."
+        \\  fatigue Inquiries calm:
+        \\    stage Annoyed 3 10 "annoyed"
+        \\on cue TalksTo(Hero, Rival):
+        \\  duel Hero with Rival
+        \\on cue WinsDuel(Rival, Hero):
+        \\  remember Lost(Hero, Rival)
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    vm.set_seed(7);
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    const rival = world.lookup_entity("Rival").?;
+    // The deal went in once: the rival throws the one barb, and a second tick deals nothing.
+    const b = try vm.duel_bout(&compiled, 0);
+    try testing.expect(world.has_fact(rival, b.duel.heard_rel, b.duel.challenge(0, 0).to_int()));
+    try testing.expect(bout_mod.is_dealt(&world, &compiled.duels.items[0]));
+    const facts = world.fact_count();
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(facts, world.fact_count());
+
+    _ = (try vm.fire_cue(&compiled, "TalksTo", hero, rival, null)).?;
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(rival, b.opponent().?);
+    // The hero knows no comeback, so she is offered the joke; it loses the one round needed.
+    const selection = (try vm.choose(0)).?;
+    var buf: [320]u8 = undefined;
+    const result = (try answer_duel(&vm, &compiled, selection.action, &buf)).?;
+    try testing.expectEqual(rival, result.winner.?);
+    try testing.expect(b.opponent() == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(hero, world.lookup_relation("Lost").?, rival.to_int()));
+    // With no duel under way, an answer is not the duel's.
+    try testing.expect((try answer_duel(&vm, &compiled, 1, &buf)) == null);
+}
+
+test "D-226: duel statements and lines are checked as they are read" {
+    const compiler = @import("compiler.zig");
+    const head = "scene: Dock\ncast: Hero, Rival\nmarks: Pier\n";
+    const duel_block = "duel Spar:\n  pair One:\n    challenge \"A\"\n    reply \"B\"\n  fatigue Inquiries calm:\n    stage Annoyed 3 10 \"annoyed\"\n";
+    const cases = [_]struct { tail: []const u8, words: []const u8 }{
+        .{ .tail = "on cue TalksTo(Hero, Rival):\n  duel Hero with Rival\n", .words = "needs a duel block" },
+        .{ .tail = duel_block[0 .. duel_block.len - 0] ++ "  deal among Rival, Rival\n", .words = "twice" },
+        .{ .tail = "duel Spar:\n  pair One:\n    challenge \"A\"\n    reply \"B\"\n  stumped Rival: \"x\"\n  stumped Rival: \"y\"\n  fatigue Inquiries calm:\n    stage Annoyed 3 10 \"annoyed\"\n", .words = "stumped lines twice" },
+    };
+    for (cases) |case| {
+        const source = try std.mem.concat(testing.allocator, u8, &.{ head, case.tail });
+        defer testing.allocator.free(source);
+        const result = compiler.check_source(testing.allocator, source);
+        try testing.expect(!result.is_valid);
+        if (std.mem.indexOf(u8, result.message_buf[0..result.message_len], case.words) == null) {
+            std.debug.print("{s}\n=> {s}\n", .{ case.tail, result.message_buf[0..result.message_len] });
+            return error.TestUnexpectedResult;
+        }
+    }
 }
 
 test "D-225: choose path selects once, and start runs a routine that is not already running" {

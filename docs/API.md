@@ -45,6 +45,7 @@ Supported `SpatialSystem` methods are `init`, `deinit`, `add_grid`, `grid_in_roo
 | --- | --- |
 | `vm` | `VM`, `FiberId`, tick interval constants and `step_tick_interval_slower` / `step_tick_interval_faster` |
 | `dice` | `Dice` with `init`, `roll`, `write`, and `read`, `DEFAULT_SEED`, `ENCODED_LEN`, `branch_seed` (P48-14, D-184) |
+| `bout` | `Bout`, `deal_knowledge`, `mark_dealt`, `is_dealt` (D-226); a host that deals by its own rules calls `mark_dealt` before the first tick |
 | `host` | `Session`, `Exit`, `AppealOutcome`, `CommandReply`, `Interpreted`, `SpeechLine`, `SpeechLog`, `ScriptSoundtrack`, `ScriptSociety`, and the functions listed below (among them `society`) |
 | `dialogue` | `View`, `Selection`, `view` |
 | `command` | `Interpreter`, `WordList`, `Command` |
@@ -56,7 +57,7 @@ Supported `SpatialSystem` methods are `init`, `deinit`, `add_grid`, `grid_in_roo
 
 Supported direct VM methods are `fire_cue`, `select_path`, `weave_draft`, `weave_notes`, `set_dialogue_speaker`, `open_generated_dialogue`, `dialogue_view`, `choose`, `sync_dialogue`, `transition_to_scene`, `evaluates_belief`, `assert_belief`, and `reject_belief`. Construct a VM with `host.init_vm`; advance it with `host.tick` or `Session.advance`, never bare `VM.step_tick`.
 
-Supported host functions are `init_vm`, `initialize_subsystems`, `start_script`, `start_routine`, `run_initial_statements`, `place_cast`, `player_actor`, `tick`, `run_command`, `interpret_command`, `dispatch_command`, `command_words`, `speech_lines`, `speech_this_tick`, `act`, `present`, `appeal`, `cast`, `restart_routines`, `combine`, `hint`, `decision`, `dilemma`, `known_value`, `has_state`, `place_waypoint`, `add_exit_marks`, `take_exit_here`, `take_any_exit_here` (a host's exits, then the script's room-block exits; P47-11, D-199), `press_button` (P50-24, D-221), `switch_player` (makes a `party` member the player and moves the stage to their scene; P50-25, D-222), and `follow_transition` (after each tick, places the player in the room a script's `transition` named; P49-07, D-208).
+Supported host functions are `init_vm`, `initialize_subsystems`, `start_script`, `start_routine`, `run_initial_statements`, `place_cast`, `player_actor`, `tick`, `run_command`, `interpret_command`, `dispatch_command`, `command_words`, `speech_lines`, `speech_this_tick`, `act`, `present`, `appeal`, `cast`, `restart_routines`, `combine`, `hint`, `decision`, `dilemma`, `known_value`, `has_state`, `place_waypoint`, `add_exit_marks`, `take_exit_here`, `take_any_exit_here` (a host's exits, then the script's room-block exits; P47-11, D-199), `press_button` (P50-24, D-221), `switch_player` (makes a `party` member the player and moves the stage to their scene; P50-25, D-222), `answer_duel` (plays the player's answer in the duel under way, opens the next round or fires `WinsDuel`, and returns the round's lines; P50-11, D-226), and `follow_transition` (after each tick, places the player in the room a script's `transition` named; P49-07, D-208).
 
 `host.present(vm, compiled, actor, evidence, person)` records `Presented(person, evidence)` as a set fact and fires `Presents(actor, person, evidence)`; it returns whether a handler answered (P44-03). The record holds one row per distinct piece of evidence. The default typed frames `present <thing> to <thing>` and `show <thing> to <thing>` use the same action.
 

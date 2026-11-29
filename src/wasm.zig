@@ -1301,8 +1301,21 @@ pub const WasmRuntime = struct {
         self.audio.enqueue_sfx(.dialogue_blip);
         if (selection.is_scripted()) {
             try self.step_tick();
-        } else if (self.decks.len > 0) {
-            if (self.decks[self.deck_index].on_choice) |resolve| try resolve(self, selection.action);
+        } else if (self.decks.len > 0 and self.decks[self.deck_index].on_choice != null) {
+            try self.decks[self.deck_index].on_choice.?(self, selection.action);
+            self.record_snapshot();
+        } else if (self.program) |*program| {
+            // A duel's round (D-226): each line of the exchange waits for a click (D-080), and
+            // the winner's handler speaks on the tick after the duel ends.
+            var buf: [320]u8 = undefined;
+            const result = (try host_mod.answer_duel(&self.vm, program, selection.action, &buf)) orelse return;
+            for (result.slice()) |line| self.queue_message(line.speaker, line.text);
+            if (result.winner != null) {
+                try self.step_tick();
+                var spoken: [4]host_mod.SpeechLine = undefined;
+                const n = host_mod.speech_lines(self.active_world(), &self.vm, &spoken);
+                for (spoken[0..n]) |line| self.queue_message(line.speaker, line.text);
+            }
             self.record_snapshot();
         }
     }

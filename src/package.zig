@@ -109,6 +109,9 @@ pub const Section = enum(u8) {
     /// The script's `party` line (P50-25, D-222). Optional: a reader without it plays the
     /// player alone.
     party,
+    /// Each duel's `deal among` and `stumped` lines (P50-11, D-226), in the duels' order.
+    /// Optional: a reader without it deals nothing and uses the shared fallback lines.
+    duel_bouts,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -118,7 +121,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -133,7 +136,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "NAME".*, "PLAC".*, "CODE".*, "RULE".*, "DRFT".*, "SOCI".*, "DUEL".*, "DGRD".*,
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
-    "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*,
+    "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*,
 };
 
 comptime {
@@ -1915,6 +1918,23 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .duel_bouts => {
+            var any = false;
+            for (compiled.duels.items) |decl| any = any or decl.deal.len + decl.stumped.len > 0;
+            if (!any) return false;
+            try w.writeByte(@intCast(compiled.duels.items.len));
+            for (compiled.duels.items) |decl| {
+                try w.writeByte(@intCast(decl.deal.len));
+                for (decl.deal) |who| try w.writeInt(u32, who.to_int(), .little);
+                try w.writeByte(@intCast(decl.stumped.len));
+                for (decl.stumped) |st| {
+                    try w.writeInt(u32, st.fighter.to_int(), .little);
+                    try w.writeByte(@intCast(st.lines.len));
+                    for (st.lines) |line| try write_text_ref(world, w, line);
+                }
+            }
+            return true;
+        },
         .party => {
             if (compiled.party.items.len == 0) return false;
             try w.writeByte(@intCast(compiled.party.items.len));
@@ -2318,6 +2338,38 @@ pub fn load_package_linked(
                 decl.deinit_owned(allocator);
                 return err;
             };
+        }
+        try finish(&stream);
+    };
+    // Each duel's deal and stumped lines (D-226), written only when a script has some.
+    if (comptime linked.contains(.duel_bouts)) if (table.get(.duel_bouts)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        const count = try stream.takeByte();
+        // Untrusted: one entry per duel the package holds, each within a script's limits.
+        if (count != duels.items.len) return error.InvalidDuelConfig;
+        for (duels.items) |*decl| {
+            const deal_n = try stream.takeByte();
+            if (deal_n > duel_mod.MAX_DEAL) return error.InvalidDuelConfig;
+            const deal = try allocator.alloc(EntityId, deal_n);
+            decl.deal = deal;
+            for (deal) |*who| {
+                who.* = EntityId.from_int(try stream.takeInt(u32, .little));
+                if (world.get_entity_name(who.*) == null) return error.InvalidDuelConfig;
+            }
+            const stumped_n = try stream.takeByte();
+            if (stumped_n > duel_mod.MAX_DEAL) return error.InvalidDuelConfig;
+            const stumped = try allocator.alloc(duel_mod.Stumped, stumped_n);
+            for (stumped) |*st| st.* = .{ .fighter = .none, .lines = &.{} };
+            decl.stumped = stumped;
+            for (stumped) |*st| {
+                st.fighter = EntityId.from_int(try stream.takeInt(u32, .little));
+                if (world.get_entity_name(st.fighter) == null) return error.InvalidDuelConfig;
+                const line_n = try stream.takeByte();
+                if (line_n == 0 or line_n > duel_mod.MAX_STUMPED_LINES) return error.InvalidDuelConfig;
+                const lines = try allocator.alloc([]const u8, line_n);
+                st.lines = lines;
+                for (lines) |*line| line.* = try read_text_ref(world, &stream);
+            }
         }
         try finish(&stream);
     };
@@ -3350,6 +3402,44 @@ test "D-199: room exits round-trip in a required EXIT section that a reader with
         const without = comptime ALL_SECTIONS.differenceWith(SectionSet.initOne(.exits));
         try testing.expectError(error.UnlinkedSection, load_package_linked(without, testing.allocator, &stream, &w3, null));
     }
+}
+
+test "D-226: a duel's deal and stumped lines ride in an optional DBTS section" {
+    const testing = std.testing;
+    const script =
+        \\scene: Dock
+        \\cast: Hero, Rival, Mate
+        \\marks: Pier
+        \\duel Spar:
+        \\  pair One:
+        \\    challenge "Slow as a barge!"
+        \\    reply "Steady wins the tide."
+        \\  deal among Rival, Mate
+        \\  stumped Rival: "Uh.", "Er."
+        \\  fatigue Inquiries calm:
+        \\    stage Annoyed 3 10 "annoyed"
+    ;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, script, &bytes);
+    const payload = bytes.items[@sizeOf(PackageHeader)..];
+    const table = try read_section_table(payload);
+    const dbts = table.get(.duel_bouts).?;
+    const header_at = @intFromPtr(dbts.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("DBTS", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(bytes.items);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const decl = loaded.duels.items[0];
+    try testing.expectEqual(@as(usize, 2), decl.deal.len);
+    try testing.expectEqual(world.lookup_entity("Mate").?, decl.deal[1]);
+    try testing.expectEqual(world.lookup_entity("Rival").?, decl.stumped[0].fighter);
+    try testing.expectEqualStrings("Er.", decl.stumped[0].lines[1]);
 }
 
 test "D-222: a party rides in an optional PRTY section, and a repeated member is refused" {

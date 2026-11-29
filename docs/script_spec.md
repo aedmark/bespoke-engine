@@ -81,6 +81,7 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | `choice ...` | Open the consecutive choice set described below. |
 | `resume ...`, `done` | End an interruption body and resume the interrupted routine; words after `resume` are descriptive. |
 | `weave Draft on Target` | Cast a declared musical draft. |
+| `duel Player with Foe` | Start the script's duel between them as the tick ends (D-226); its rounds are choice sets the host answers. |
 | `choose path Name`, `start Routine` | Select a stageplay path, as a host's `select_path` does, or run a declared routine for the actor its declaration names (D-225). Both take effect as the tick ends: the path's facts run on the next tick, and a routine already running is left to run. A second path is refused, as `select_path` refuses it. |
 | `fire Cue(Actor)`, `fire Cue(Actor, Target)`, `fire Cue(Actor, Target, Target)` | Fire a cue, as a typed command or a click does (D-223). Its handler runs on the next tick; a cue no handler answers does nothing. Arguments may be the handler's own parameters. `fire` is a word, so a parameter named `fire` still reads `fire is lit`. |
 | `play score Name`, `stop score` | Override or clear script music. |
@@ -299,7 +300,9 @@ The complete society directive set is:
 
 `true` and `false` are the boolean values in society declarations. A positional optional value uses `none`.
 
-The complete duel directive set is `pair Name:` with required `challenge` and `reply` strings plus contiguous `variant 1`, `variant 2`, and so on; repeatable `fallback` strings; `win N|none`; `tier Opponent N`; `fatigue CountRelation "calm label":` with one or more `stage Relation At TTL "label"` lines; and `relations HeardChallenge MasteredReply Counters VariantOf DuelTier Advantage DuelsWon`.
+The complete duel directive set is `pair Name:` with required `challenge` and `reply` strings plus contiguous `variant 1`, `variant 2`, and so on; repeatable `fallback` strings; `win N|none`; `tier Opponent N`; `fatigue CountRelation "calm label":` with one or more `stage Relation At TTL "label"` lines; `relations HeardChallenge MasteredReply Counters VariantOf DuelTier Advantage DuelsWon`; and, since D-226, `deal among Name, Name...`, which deals the challenges and replies among those fighters once, from the game's dice, and `stumped Name: "line", "line"...`, a fighter's own lines, in rotation, when it has no reply. The deal and the stumped lines ride in the optional `DBTS` package section.
+
+A script starts its duel with `duel <Player> with <Foe>`, usually in a `TalksTo` handler (D-226). As the tick ends the engine starts the bout: the player leads if she has a challenge to throw and the foe is no master; each round is offered as a choice set of her challenges or replies with joke answers, the foe answers or is stumped, and whoever reaches `win` ends it, firing `WinsDuel(<Winner>, <Loser>)`. A player already in a duel starts no second one. Hosts answer a round with `host.answer_duel`.
 
 The complete degradation directive set is one `substance Name`, two or more ordered `stage Name Duration` lines, one or more `vessel Name Capacity InitialVolume InitialStage` lines, optional `spill N`, and optional `relations Contains Volume Stage Exposure FailedAt`.
 

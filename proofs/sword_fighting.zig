@@ -67,6 +67,9 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     vm.spatial = &spatial;
     // The script's top-level lines teach Vell every comeback; the console run walks a known
     // path, so it uses the fixed deal rather than a random one (D-082).
+    // The proof deals by its own rules, so the engine's tick never deals (D-226); marked
+    // before the opening lines run, since they run in ticks.
+    try bespoke.bout.mark_dealt(&world, duel_decl);
     try bespoke.host.run_initial_statements(&world, &vm, &compiled);
     try fixed_knowledge(&duel, bosun_pike, old_gannet);
 
@@ -372,56 +375,8 @@ pub fn place_cast(world: *bespoke.World, spatial: *bespoke.SpatialSystem, regist
     }
 }
 
-/// What each Tidewalk fencer says when it has no comeback for Tamsin's barb, three lines each
-/// in its own voice, in rotation (D-085; the maintainer approved them 2026-11-13). Mistress
-/// Vell knows every comeback and needs none; Tamsin keeps the duel's shared joke pool.
-pub const STUMPED_LINES = [FENCERS.len][3][]const u8{
-    .{
-        "Belay that! I'll answer when I'm good and ready!",
-        "The wind took my words. Clean overboard.",
-        "Don't rush me, I'm counting the knots in my reply.",
-    },
-    .{
-        "Hmm? Speak up, my ears went out with the tide.",
-        "I had a good one for that. Forty years ago.",
-        "Back in my day, nobody said things like that.",
-    },
-    .{
-        "That one slipped right through my nets.",
-        "Give me a moment, I'm still untangling that.",
-        "I'd throw that one back. Too small to answer.",
-    },
-};
-
-/// Chance, in percent, that a fencer other than a barb's dealt owner also throws it.
-const SHARED_BARB_PERCENT: u8 = 35;
-/// Chance, in percent, that a fencer knows any one comeback.
-const COMEBACK_PERCENT: u8 = 45;
-
-/// Deals the Tidewalk fencers' knowledge at random (D-082). Each barb goes to one fencer,
-/// and each other fencer also throws it at `SHARED_BARB_PERCENT`, so some barbs belong to
-/// one fencer alone. Each fencer knows each comeback at `COMEBACK_PERCENT`, and a comeback
-/// no one drew goes to a random fencer. Every barb is thrown and every comeback is known
-/// by someone, so all of them stay learnable. Knowledge is facts: call this before the first
-/// snapshot, and rewind and saves keep the deal.
-pub fn deal_knowledge(duel: *duel_mod.Duel, fencers: []const bespoke.EntityId, seed: u64) !void {
-    var prng = std.Random.DefaultPrng.init(seed);
-    const rnd = prng.random();
-    for (0..duel.config.pairs.len) |p| {
-        const owner = rnd.uintLessThan(usize, fencers.len);
-        for (fencers, 0..) |fencer, i| {
-            if (i == owner or rnd.uintLessThan(u8, 100) < SHARED_BARB_PERCENT) try duel.hear(fencer, duel.challenge(p, 0));
-        }
-        var known = false;
-        for (fencers) |fencer| {
-            if (rnd.uintLessThan(u8, 100) < COMEBACK_PERCENT) {
-                try duel.master(fencer, duel.reply(p));
-                known = true;
-            }
-        }
-        if (!known) try duel.master(fencers[rnd.uintLessThan(usize, fencers.len)], duel.reply(p));
-    }
-}
+/// Deals the Tidewalk fencers' knowledge at random (D-082), now the engine's deal (D-226).
+pub const deal_knowledge = bespoke.bout.deal_knowledge;
 
 /// A fixed deal for the console run and the tests that walk a known path: Bosun Pike throws
 /// and answers barbs 1 to 8, Old Gannet barb 1 and 9 to 15 (the split D-078 fixed in the
@@ -436,349 +391,8 @@ pub fn fixed_knowledge(duel: *duel_mod.Duel, pike: bespoke.EntityId, gannet: bes
     try duel.master(gannet, duel.reply(0));
 }
 
-pub const Bout = struct {
-    world: *bespoke.World,
-    duel: *duel_mod.Duel,
-    player: bespoke.EntityId,
-    opponent_rel: bespoke.RelationKind,
-    challenge_rel: bespoke.RelationKind,
-    /// 1 while the player attacks; absent while the opponent does.
-    attacking_rel: bespoke.RelationKind,
-    /// Barbs the player has thrown in this duel. Each barb is thrown once per duel, so one
-    /// barb the opponent cannot answer does not win three rounds by itself.
-    thrown_rel: bespoke.RelationKind,
-    /// Barbs the opponent has thrown in this duel; it draws the next from the rest (D-083).
-    foe_thrown_rel: bespoke.RelationKind,
-    /// The seed and the count of draws made from it (D-083). Every random pick hashes the
-    /// seed with the count, and both are facts, so a rewind replays the same picks.
-    seed_rel: bespoke.RelationKind,
-    draws_rel: bespoke.RelationKind,
-
-    /// One message for the host to show on its own (D-080): who said it, if anyone, and what.
-    pub const Line = struct {
-        /// An entity name, or empty for narration such as the round's outcome.
-        speaker: []const u8 = "",
-        text: []const u8,
-    };
-
-    pub const Result = struct {
-        /// What happened, in order, as an adventure game shows an exchange: the player's chosen
-        /// line in her own voice, the opponent's reply, the round's outcome, the points.
-        lines: [4]Line = undefined,
-        line_count: usize = 0,
-        /// Set when the duel ended this round.
-        winner: ?bespoke.EntityId = null,
-        loser: ?bespoke.EntityId = null,
-
-        pub fn slice(self: *const Result) []const Line {
-            return self.lines[0..self.line_count];
-        }
-
-        /// True when any line contains `needle`.
-        pub fn says(self: *const Result, needle: []const u8) bool {
-            for (self.slice()) |line| if (std.mem.indexOf(u8, line.text, needle) != null) return true;
-            return false;
-        }
-
-        fn add(self: *Result, speaker: []const u8, text: []const u8) void {
-            if (text.len == 0 or self.line_count == self.lines.len) return;
-            self.lines[self.line_count] = .{ .speaker = speaker, .text = text };
-            self.line_count += 1;
-        }
-    };
-
-    pub fn init(world: *bespoke.World, duel: *duel_mod.Duel, player: bespoke.EntityId) !Bout {
-        return .{
-            .world = world,
-            .duel = duel,
-            .player = player,
-            .opponent_rel = try world.intern_relation("ActiveDuelOpponent", .property),
-            .challenge_rel = try world.intern_relation("ActiveDuelChallenge", .property),
-            .attacking_rel = try world.intern_relation("PlayerAttacks", .property),
-            .thrown_rel = try world.intern_relation("ThrownThisDuel", .set),
-            .foe_thrown_rel = try world.intern_relation("OpponentThrewThisDuel", .set),
-            .seed_rel = try world.intern_relation("DuelSeed", .property),
-            .draws_rel = try world.intern_relation("DuelDraws", .property),
-        };
-    }
-
-    /// Sets the seed for every random pick (D-083). Call before the first snapshot; without it
-    /// the seed is 0, which is still deterministic.
-    pub fn set_seed(self: *Bout, seed: u32) !void {
-        try self.world.remember(self.player, self.seed_rel, seed, 0);
-    }
-
-    /// A pick below `n`, from the seed and the draw count, which it advances.
-    fn draw(self: *Bout, n: usize) !usize {
-        if (n <= 1) return 0;
-        const seed = self.world.get_property(self.player, self.seed_rel) orelse 0;
-        const k = self.world.get_property(self.player, self.draws_rel) orelse 0;
-        try self.world.remember(self.player, self.draws_rel, k +% 1, 0);
-        const word = [2]u32{ seed, k };
-        return @intCast(std.hash.Wyhash.hash(0x5EA5, std.mem.asBytes(&word)) % n);
-    }
-
-    /// Shuffles `items` in place with `draw` (Fisher-Yates).
-    fn shuffle(self: *Bout, comptime T: type, items: []T) !void {
-        var i = items.len;
-        while (i > 1) {
-            i -= 1;
-            const j = try self.draw(i + 1);
-            std.mem.swap(T, &items[i], &items[j]);
-        }
-    }
-
-    pub fn opponent(self: *const Bout) ?bespoke.EntityId {
-        const raw = self.world.get_property(self.player, self.opponent_rel) orelse return null;
-        return bespoke.EntityId.from_int(raw);
-    }
-
-    pub fn player_attacks(self: *const Bout) bool {
-        return self.world.get_property(self.player, self.attacking_rel) != null;
-    }
-
-    fn is_master(self: *const Bout, who: bespoke.EntityId) bool {
-        return (self.world.get_property(who, self.duel.tier_rel) orelse 0) > 0;
-    }
-
-    /// The barbs the player may still throw at the current opponent: heard, usable at its
-    /// tier, and not yet thrown in this duel, in table order. `open` offers a random handful.
-    pub fn usable_barbs(self: *const Bout, vm: *bespoke.VM, out: []duel_mod.Candidate) usize {
-        const foe = self.opponent() orelse return 0;
-        var all: [64]duel_mod.Candidate = undefined;
-        const n = self.duel.challenges(vm, self.player, foe, &all);
-        var count: usize = 0;
-        for (all[0..n]) |cand| {
-            if (count == out.len) break;
-            if (self.world.has_fact(self.player, self.thrown_rel, cand.entity.to_int())) continue;
-            out[count] = cand;
-            count += 1;
-        }
-        return count;
-    }
-
-    /// The barb `foe` throws next (D-082, D-083): a random draw from the barbs it may throw that
-    /// it has not thrown this duel, or from all of them once it has thrown every one. A
-    /// Tidewalk fencer throws only barbs it knows (has heard), so each fencer has its own
-    /// repertoire and learns Tamsin's barbs by hearing them; a master throws every barb at its
-    /// tier. A fencer that knows none throws from the whole table.
-    pub fn next_barb(self: *Bout, foe: bespoke.EntityId) !bespoke.EntityId {
-        const tier = self.world.get_property(foe, self.duel.tier_rel) orelse 0;
-        var pool: [64]bespoke.EntityId = undefined;
-        var fresh: [64]bespoke.EntityId = undefined;
-        var pool_n: usize = 0;
-        var fresh_n: usize = 0;
-        for (0..@min(self.duel.config.pairs.len, pool.len)) |p| {
-            var barb = self.duel.challenge(p, 0);
-            if (self.is_master(foe)) {
-                const variant = self.duel.challenge(p, tier);
-                if (variant != .none) barb = variant;
-            } else if (!self.world.has_fact(foe, self.duel.heard_rel, barb.to_int())) continue;
-            pool[pool_n] = barb;
-            pool_n += 1;
-            if (!self.world.has_fact(self.player, self.foe_thrown_rel, barb.to_int())) {
-                fresh[fresh_n] = barb;
-                fresh_n += 1;
-            }
-        }
-        if (fresh_n > 0) return fresh[try self.draw(fresh_n)];
-        if (pool_n > 0) return pool[try self.draw(pool_n)];
-        return self.duel.challenge(try self.draw(self.duel.config.pairs.len), 0);
-    }
-
-    /// Sets the barb the opponent throws next and marks it thrown this duel.
-    fn attack_with(self: *Bout, barb: bespoke.EntityId) !void {
-        try self.world.remember(self.player, self.challenge_rel, barb.to_int(), 0);
-        try self.world.remember(self.player, self.foe_thrown_rel, barb.to_int(), 0);
-    }
-
-    /// Starts a duel. The player leads if she has a barb to throw at this opponent and the
-    /// opponent is not a master; otherwise the opponent opens with `opening`, or with its next
-    /// barb (`next_barb`) when `opening` is `.none`.
-    pub fn start(self: *Bout, vm: *bespoke.VM, foe: bespoke.EntityId, opening: bespoke.EntityId) !void {
-        self.clear();
-        try self.world.remember(self.player, self.opponent_rel, foe.to_int(), 0);
-        try self.world.remember(self.player, self.duel.advantage_rel, 0, 0);
-        try self.world.remember(foe, self.duel.advantage_rel, 0, 0);
-        var barbs: [64]duel_mod.Candidate = undefined;
-        if (!self.is_master(foe) and self.usable_barbs(vm, &barbs) > 0) {
-            try self.world.remember(self.player, self.attacking_rel, 1, 0);
-        } else {
-            try self.attack_with(if (opening == .none) try self.next_barb(foe) else opening);
-        }
-    }
-
-    /// Ends the duel and closes its choice set.
-    pub fn clear(self: *Bout) void {
-        if (self.opponent()) |foe| bespoke.dialogue.clear_open(self.world, foe) catch {};
-        _ = self.world.forget(self.player, self.opponent_rel, null);
-        _ = self.world.forget(self.player, self.challenge_rel, null);
-        _ = self.world.forget(self.player, self.attacking_rel, null);
-        _ = self.world.forget(self.player, self.thrown_rel, null);
-        _ = self.world.forget(self.player, self.foe_thrown_rel, null);
-    }
-
-    /// Action ids at and above this are joke answers: `JOKE_ACTION + i` is fallback line `i`.
-    /// Entity ids stay far below it.
-    pub const JOKE_ACTION: u32 = 0x8000_0000;
-    /// Joke answers offered in every defence, after the player's known comebacks.
-    pub const JOKES_OFFERED: usize = 2;
-    /// Jokes offered while the player attacks, after her barbs: picking one concedes the round.
-    pub const FLUBS_OFFERED: usize = 1;
-
-    /// Opens the round's choices as a generated dialogue set: the barbs the player may throw
-    /// while she attacks, else her comebacks to the opponent's barb followed by two joke
-    /// answers. Jokes show in every defence, not only when she lacks the counter, so their
-    /// presence never gives away what she knows; a joke always loses the round. Each action id
-    /// is the chosen barb or comeback entity, or `JOKE_ACTION` plus the joke's line index.
-    pub fn open(self: *Bout, vm: *bespoke.VM) !void {
-        const foe = self.opponent() orelse return;
-        // The panel holds nine choices, so a player who knows more lines than fit is offered
-        // a fresh random handful each turn (D-083): every line she knows turns up in time, and
-        // the order never hints at which one is right.
-        var all: [64]duel_mod.Candidate = undefined;
-        var candidates: [9]duel_mod.Candidate = undefined;
-        var prompt: []const u8 = "";
-        var count: usize = 0;
-        if (self.player_attacks()) {
-            const n = self.usable_barbs(vm, &all);
-            try self.shuffle(duel_mod.Candidate, all[0..n]);
-            // Leave a slot for the flub (D-082).
-            count = @min(n, candidates.len - FLUBS_OFFERED);
-            @memcpy(candidates[0..count], all[0..count]);
-            prompt = "Your turn: throw a barb.";
-        } else {
-            const raw = self.world.get_property(self.player, self.challenge_rel) orelse return;
-            const barb = bespoke.EntityId.from_int(raw);
-            // The engine's lone fallback is dropped; the jokes replace it.
-            var n: usize = 0;
-            const listed = self.duel.replies(vm, self.player, barb, &all);
-            for (all[0..listed]) |cand| {
-                if (cand.entity == .none) continue;
-                all[n] = cand;
-                n += 1;
-            }
-            try self.shuffle(duel_mod.Candidate, all[0..n]);
-            count = @min(n, candidates.len - JOKES_OFFERED);
-            // A countering comeback she knows is always among those offered, at a random place.
-            for (all[count..n]) |cand| if (cand.counters) {
-                all[try self.draw(count)] = cand;
-            };
-            @memcpy(candidates[0..count], all[0..count]);
-            prompt = self.duel.challenge_text(barb) orelse "";
-        }
-        var choices: [9]bespoke.dialogue.Choice = undefined;
-        for (0..count) |i| choices[i] = .{ .text = candidates[i].text, .action = candidates[i].entity.to_int() };
-        const lines = self.duel.config.fallbacks;
-        if (lines.len > 0) {
-            // The fumble count rotates the jokes, so successive rounds offer new ones and the
-            // rotation rewinds with the world (D-076). An attacker gets one: a flub that hands
-            // the opponent the round and the next attack, so the player can hear a new barb.
-            const offered: usize = if (self.player_attacks()) FLUBS_OFFERED else JOKES_OFFERED;
-            const first = self.duel.fumbles(self.player) * JOKES_OFFERED;
-            for (0..@min(offered, lines.len)) |k| {
-                const index = (first + k) % lines.len;
-                choices[count] = .{ .text = lines[index], .action = JOKE_ACTION + @as(u32, @intCast(index)) };
-                count += 1;
-            }
-        }
-        if (count == 0) return;
-        _ = try vm.open_generated_dialogue(foe, prompt, choices[0..count]);
-    }
-
-    /// The text of a comeback, by its entity.
-    fn reply_line(self: *const Bout, reply_ent: bespoke.EntityId) []const u8 {
-        for (self.duel.config.pairs, 0..) |pair, p| {
-            if (self.duel.reply(p) == reply_ent) return pair.reply;
-        }
-        return "";
-    }
-
-    /// The fallback line `foe` just spoke: its fumble count was raised by the round.
-    /// What `foe` just said with no comeback: its own line from `STUMPED_LINES`, picked by its
-    /// fumble count (raised by the round, so it rewinds with the world), or a line from the
-    /// shared pool for anyone without lines of its own.
-    fn stumped_line(self: *const Bout, foe: bespoke.EntityId) []const u8 {
-        const name = self.world.get_entity_name(foe) orelse return self.spoken_fallback(foe);
-        for (FENCERS, 0..) |fencer, i| {
-            if (!std.mem.eql(u8, fencer, name)) continue;
-            const lines = STUMPED_LINES[i];
-            return lines[(self.duel.fumbles(foe) + lines.len - 1) % lines.len];
-        }
-        return self.spoken_fallback(foe);
-    }
-
-    fn spoken_fallback(self: *const Bout, foe: bespoke.EntityId) []const u8 {
-        const lines = self.duel.config.fallbacks;
-        if (lines.len == 0) return "...";
-        return lines[(self.duel.fumbles(foe) + lines.len - 1) % lines.len];
-    }
-
-    /// Resolves the player's choice and sets up the next round. `buf` holds the points line.
-    pub fn choose(self: *Bout, vm: *bespoke.VM, action: u32, buf: []u8) !Result {
-        const foe = self.opponent() orelse return .{};
-        const foe_name = self.world.get_entity_name(foe) orelse "";
-        var name_buf: [48]u8 = undefined;
-        const name = bespoke.display.dialogue_panel.entity_name(self.world, foe, &name_buf) orelse "The opponent";
-        const joke: ?[]const u8 = if (action >= JOKE_ACTION and action - JOKE_ACTION < self.duel.config.fallbacks.len)
-            self.duel.config.fallbacks[action - JOKE_ACTION]
-        else
-            null;
-        const picked = if (action == 0 or joke != null) bespoke.EntityId.none else bespoke.EntityId.from_int(action);
-        const player_led = self.player_attacks();
-
-        var said: []const u8 = "";
-        var player_said: []const u8 = "";
-        var barb: bespoke.EntityId = undefined;
-        var round: duel_mod.Round = undefined;
-        if (player_led and joke != null) {
-            // A flub concedes the round (D-082): the opponent scores and attacks next.
-            barb = .none;
-            player_said = joke.?;
-            round = try self.duel.concede(self.player, foe);
-        } else if (player_led) {
-            // The opponent answers the player's barb with what it knows; a real answer teaches
-            // the player that comeback (D-078).
-            barb = picked;
-            player_said = self.duel.challenge_text(barb) orelse "";
-            try self.world.remember(self.player, self.thrown_rel, barb.to_int(), 0);
-            const reply = self.duel.answer(foe, barb);
-            round = try self.duel.resolve_round(self.player, foe, barb, reply);
-            said = if (reply != .none) (self.duel.reply_text(barb) orelse "") else self.stumped_line(foe);
-        } else {
-            const raw = self.world.get_property(self.player, self.challenge_rel) orelse return .{};
-            barb = bespoke.EntityId.from_int(raw);
-            round = try self.duel.resolve_round(foe, self.player, barb, picked);
-            player_said = if (joke) |line| line else if (picked == .none) self.spoken_fallback(self.player) else self.reply_line(picked);
-        }
-        const player_won_round = if (player_led) joke == null and !round.parried else round.parried;
-
-        var result = Result{};
-        result.add(self.world.get_entity_name(self.player) orelse "", player_said);
-        result.add(foe_name, said);
-        if (round.winner) |winner| {
-            self.clear();
-            result.winner = winner;
-            result.loser = if (winner == self.player) foe else self.player;
-            return result;
-        }
-
-        // The round's winner attacks next, except that a master always attacks and a player
-        // with no barb left to throw must defend. An opponent who attacks presses on with its
-        // next barb, never the answer to the last one.
-        var left: [64]duel_mod.Candidate = undefined;
-        if (player_won_round and !self.is_master(foe) and self.usable_barbs(vm, &left) > 0) {
-            try self.world.remember(self.player, self.attacking_rel, 1, 0);
-        } else {
-            _ = self.world.forget(self.player, self.attacking_rel, null);
-            try self.attack_with(try self.next_barb(foe));
-        }
-
-        result.add("", if (player_won_round) "Your point." else "Their point.");
-        result.add("", std.fmt.bufPrint(buf, "Points: you {d}, {s} {d}.", .{ self.duel.advantage(self.player), name, self.duel.advantage(foe) }) catch "");
-        return result;
-    }
-};
+/// The duel's turns are engine code since D-226 (`bespoke.bout`); the proof plays them.
+pub const Bout = bespoke.bout.Bout;
 
 fn start_bout(session: *bespoke.host.Session, vm: *bespoke.VM, bout: *Bout, foe: bespoke.EntityId, opening: bespoke.EntityId) !void {
     try bout.start(vm, foe, opening);
@@ -842,7 +456,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     const barkeep = try world.intern_entity("Barkeep");
 
     try duel_decl.apply_tiers(&duel);
-    var bout = try Bout.init(&world, &duel, tamsin);
+    var bout = try Bout.init(&world, &duel, &compiled.duels.items[0], tamsin);
 
     // The script's `marks:` lines already created and chained each scene's waypoints; a host
     // that adds its own copies gets duplicate marks with no path between the two sets.
@@ -858,6 +472,8 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     // The script's top-level lines declare what each opponent knows (D-078); its routines walk
     // Pike and Gannet along the Tidewalk and the barkeep behind the counter. Actors placed above
     // keep their marks.
+    // The proof deals at launch by its own clock seed, so the engine's tick never deals (D-226).
+    try bespoke.bout.mark_dealt(&world, duel_decl);
     _ = try bespoke.host.start_script(&world, &spatial, &vm, &compiled);
     // A fresh deal of the fencers' barbs and comebacks each launch (D-082), before the first
     // snapshot, so rewinding keeps it.
@@ -1102,13 +718,15 @@ test "P32-23/D-078: turns follow the round, opponents press on, and hearing teac
     try testing.expectEqual(@as(?u32, 3), duel.config.win_at);
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
     defer vm.deinit();
+    try bespoke.bout.mark_dealt(&world, &compiled.duels.items[0]);
     try bespoke.host.run_initial_statements(&world, &vm, &compiled);
     try fixed_knowledge(&duel, try world.intern_entity("BosunPike"), try world.intern_entity("OldGannet"));
+    try bespoke.bout.mark_dealt(&world, &compiled.duels.items[0]);
 
     const tamsin = try world.intern_entity("Tamsin");
     const pike = try world.intern_entity("BosunPike");
     const vell = try world.intern_entity("Vell");
-    var bout = try Bout.init(&world, &duel, tamsin);
+    var bout = try Bout.init(&world, &duel, &compiled.duels.items[0], tamsin);
     var buf: [320]u8 = undefined;
 
     // Duel 1: Tamsin knows nothing, so Pike leads. Each fumble loses a point, teaches no
@@ -1178,12 +796,14 @@ test "D-079: each barb is thrown once per duel, points add up, and distinct barb
     try compiled.duels.items[0].apply_tiers(&duel);
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
     defer vm.deinit();
+    try bespoke.bout.mark_dealt(&world, &compiled.duels.items[0]);
     try bespoke.host.run_initial_statements(&world, &vm, &compiled);
     try fixed_knowledge(&duel, try world.intern_entity("BosunPike"), try world.intern_entity("OldGannet"));
+    try bespoke.bout.mark_dealt(&world, &compiled.duels.items[0]);
 
     const tamsin = try world.intern_entity("Tamsin");
     const gannet = try world.intern_entity("OldGannet");
-    var bout = try Bout.init(&world, &duel, tamsin);
+    var bout = try Bout.init(&world, &duel, &compiled.duels.items[0], tamsin);
     var buf: [320]u8 = undefined;
     var barbs: [9]duel_mod.Candidate = undefined;
 
@@ -1200,7 +820,7 @@ test "D-079: each barb is thrown once per duel, points add up, and distinct barb
     try testing.expectEqualStrings("Tamsin", result.lines[0].speaker);
     try testing.expectEqualStrings(duel.config.pairs[1].challenge, result.lines[0].text);
     try testing.expectEqualStrings("OldGannet", result.lines[1].speaker);
-    try testing.expectEqualStrings(STUMPED_LINES[1][0], result.lines[1].text);
+    try testing.expectEqualStrings(compiled.duels.items[0].stumped[1].lines[0], result.lines[1].text);
     try testing.expectEqualStrings("Your point.", result.lines[2].text);
     try testing.expectEqualStrings("Points: you 1, Old Gannet 0.", result.lines[3].text);
     try testing.expectEqual(@as(usize, 0), bout.usable_barbs(&vm, &barbs));
@@ -1284,6 +904,7 @@ test "D-082: a flub hands the fencer the round and a new barb from its own reper
     try compiled.duels.items[0].apply_tiers(&duel);
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
     defer vm.deinit();
+    try bespoke.bout.mark_dealt(&world, &compiled.duels.items[0]);
     try bespoke.host.run_initial_statements(&world, &vm, &compiled);
 
     const tamsin = try world.intern_entity("Tamsin");
@@ -1292,7 +913,7 @@ test "D-082: a flub hands the fencer the round and a new barb from its own reper
     try duel.hear(dory, duel.challenge(3, 0));
     try duel.hear(dory, duel.challenge(10, 0));
     try duel.hear(tamsin, duel.challenge(0, 0));
-    var bout = try Bout.init(&world, &duel, tamsin);
+    var bout = try Bout.init(&world, &duel, &compiled.duels.items[0], tamsin);
     var buf: [320]u8 = undefined;
 
     try bout.start(&vm, dory, .none);
@@ -1333,11 +954,12 @@ test "D-083: offers rotate past nine, a known counter is always offered, and pic
     try compiled.duels.items[0].apply_tiers(&duel);
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
     defer vm.deinit();
+    try bespoke.bout.mark_dealt(&world, &compiled.duels.items[0]);
     try bespoke.host.run_initial_statements(&world, &vm, &compiled);
 
     const tamsin = try world.intern_entity("Tamsin");
     const gannet = try world.intern_entity("OldGannet");
-    var bout = try Bout.init(&world, &duel, tamsin);
+    var bout = try Bout.init(&world, &duel, &compiled.duels.items[0], tamsin);
     try bout.set_seed(42);
     // Tamsin knows every barb and every comeback: more lines than the panel's nine.
     for (0..duel.config.pairs.len) |p| {
@@ -1396,10 +1018,11 @@ test "D-085: each fencer rotates through its own three stumped lines" {
     try compiled.duels.items[0].apply_tiers(&duel);
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
     defer vm.deinit();
+    try bespoke.bout.mark_dealt(&world, &compiled.duels.items[0]);
     try bespoke.host.run_initial_statements(&world, &vm, &compiled);
 
     const tamsin = try world.intern_entity("Tamsin");
-    var bout = try Bout.init(&world, &duel, tamsin);
+    var bout = try Bout.init(&world, &duel, &compiled.duels.items[0], tamsin);
     var buf: [320]u8 = undefined;
     // Tamsin knows four barbs; no fencer knows a comeback.
     for (0..4) |p| try duel.hear(tamsin, duel.challenge(p, 0));
@@ -1411,13 +1034,13 @@ test "D-085: each fencer rotates through its own three stumped lines" {
         for (0..3) |p| {
             const result = try bout.choose(&vm, duel.challenge(p, 0).to_int(), &buf);
             try testing.expectEqualStrings(name, result.lines[1].speaker);
-            try testing.expectEqualStrings(STUMPED_LINES[f][p], result.lines[1].text);
+            try testing.expectEqualStrings(compiled.duels.items[0].stumped[f].lines[p], result.lines[1].text);
         }
         try testing.expect(bout.opponent() == null);
         // The next duel starts the rotation over.
         try bout.start(&vm, fencer, .none);
         const again = try bout.choose(&vm, duel.challenge(3, 0).to_int(), &buf);
-        try testing.expectEqualStrings(STUMPED_LINES[f][0], again.lines[1].text);
+        try testing.expectEqualStrings(compiled.duels.items[0].stumped[f].lines[0], again.lines[1].text);
         bout.clear();
     }
 }

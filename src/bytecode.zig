@@ -120,6 +120,9 @@ pub const Opcode = enum(u8) {
     /// Queues a routine for the host to start after the tick, unless it is running (D-225).
     /// Operand: routine name: u32 (EntityId).
     start_routine = 0x59,
+    /// Queues a duel for the host to start after the tick (P50-11, D-226).
+    /// Pops: foe: u32, player: u32 (EntityIds). No operand.
+    start_duel = 0x5A,
 };
 
 /// Bytecode format limits for `BSP1` format 1: jumps and PC operands are 16-bit (P48-25 / D-189).
@@ -190,6 +193,7 @@ pub fn validate(code: []const u8) ValidationError!void {
             .walk_to,
             .resume_routine,
             .weave,
+            .start_duel,
             .choices_begin,
             => {},
             .push_local, .forget, .query_has => try skip_bytes(code, &pc, 1),

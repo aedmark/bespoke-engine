@@ -22,6 +22,7 @@ pub const draft = @import("draft.zig");
 pub const host = @import("host.zig");
 pub const society = @import("society.zig");
 pub const duel = @import("duel.zig");
+pub const bout = @import("bout.zig");
 pub const container = @import("container.zig");
 pub const grid = @import("grid.zig");
 pub const agency = @import("agency.zig");
@@ -118,6 +119,7 @@ test "root test imports all modules" {
     _ = @import("draft.zig");
     _ = @import("host.zig");
     _ = @import("society.zig");
+    _ = @import("bout.zig");
     _ = @import("duel.zig");
     _ = @import("container.zig");
     _ = @import("grid.zig");

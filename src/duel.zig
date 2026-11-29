@@ -454,10 +454,25 @@ pub const TierAssignment = struct {
 
 /// Complete immutable program data for one declared duel, including its fatigue ladder.
 /// The compiler owns the arrays; strings point into the World's intern table.
+/// A fighter's own lines for a round it has no comeback to (P50-11, D-226): `stumped <Name>:`.
+pub const Stumped = struct {
+    fighter: EntityId,
+    lines: []const []const u8,
+};
+
+/// The most fighters one `deal among` line names, and the most stumped lines one fighter has.
+pub const MAX_DEAL: usize = 8;
+pub const MAX_STUMPED_LINES: usize = 8;
+
 pub const Declaration = struct {
     config: Config,
     fatigue: FatigueConfig,
     tiers: []const TierAssignment = &.{},
+    /// `deal among <Name>, ...` (D-226): the fighters the engine deals barbs and comebacks to,
+    /// once, from the game's dice. Empty when the script writes the knowledge itself.
+    deal: []const EntityId = &.{},
+    /// `stumped <Name>: "line", ...` lines (D-226).
+    stumped: []const Stumped = &.{},
 
     pub fn apply_tiers(self: *const Declaration, duel: *Duel) !void {
         for (self.tiers) |assignment| try duel.set_tier(assignment.opponent, assignment.tier);
@@ -469,6 +484,9 @@ pub const Declaration = struct {
         allocator.free(self.config.fallbacks);
         allocator.free(self.fatigue.stages);
         allocator.free(self.tiers);
+        allocator.free(self.deal);
+        for (self.stumped) |st| allocator.free(st.lines);
+        allocator.free(self.stumped);
         self.* = undefined;
     }
 };

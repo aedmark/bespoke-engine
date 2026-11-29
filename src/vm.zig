@@ -6,10 +6,27 @@ const spatial_mod = @import("spatial.zig");
 const parser_mod = @import("compiler/parser.zig");
 const draft_mod = @import("draft.zig");
 const society_mod = @import("society.zig");
+const duel_mod = @import("duel.zig");
+const bout_mod = @import("bout.zig");
+
+/// One declared duel and the bout that plays it (P50-11, D-226), built on first use.
+pub const DuelSlot = struct {
+    duel: duel_mod.Duel,
+    bout: bout_mod.Bout,
+};
 pub const PendingWeave = draft_mod.PendingWeave;
 
 /// A cue a script's `fire` statement queued for the host to fire after the tick (D-223). The
 /// name is an interned entity, as choice text is; `count` is how many of `args` are set.
+/// A `choose path`, `start`, or `duel` statement awaiting the host (D-225, D-226).
+pub const PendingRun = struct {
+    kind: enum { path, routine, duel },
+    /// The path or routine name as an interned entity, or the duel's player.
+    name: EntityId,
+    /// The duel's opponent.
+    foe: EntityId = .none,
+};
+
 pub const PendingFire = struct {
     cue: EntityId,
     args: [3]EntityId = @splat(.none),
@@ -294,7 +311,10 @@ pub const VM = struct {
     pending_fires: std.ArrayListUnmanaged(PendingFire) = .empty,
     /// Paths and routines queued by `choose path` and `start`, in the order they ran, awaiting
     /// `dispatch_pending_runs` (D-225).
-    pending_runs: std.ArrayListUnmanaged(struct { path: bool, name: EntityId }) = .empty,
+    pending_runs: std.ArrayListUnmanaged(PendingRun) = .empty,
+    /// The script's duels and their bouts, one per declaration in source order (D-226). Every
+    /// state a bout changes is a World fact; the slots hold configuration and pointers only.
+    duels: std.ArrayListUnmanaged(DuelSlot) = .empty,
 
     pub fn init(allocator: std.mem.Allocator, world: *World, chunk: *const BytecodeChunk) VM {
         return VM{
@@ -337,6 +357,7 @@ pub const VM = struct {
         self.pending_weaves.deinit();
         self.pending_fires.deinit(self.allocator);
         self.pending_runs.deinit(self.allocator);
+        self.duels.deinit(self.allocator);
         for (self.reactive_rules.items) |*r| {
             self.allocator.free(r.clauses);
             r.rows.deinit(self.allocator);
@@ -892,6 +913,54 @@ pub const VM = struct {
         return queued.len;
     }
 
+    /// The bout for the script's `index`-th duel, its slots built on first use and pointed at
+    /// the world in use now (D-226): a runtime may move, and a branch world may be live.
+    pub fn duel_bout(self: *VM, compiled: anytype, index: usize) !*bout_mod.Bout {
+        if (index >= compiled.duels.items.len) return error.DuelNotDeclared;
+        if (self.duels.items.len < compiled.duels.items.len) {
+            self.duels.clearRetainingCapacity();
+            // Every slot at once, so no append moves a slot a bout points into.
+            try self.duels.ensureTotalCapacity(self.allocator, compiled.duels.items.len);
+            for (compiled.duels.items) |*decl| {
+                self.duels.appendAssumeCapacity(.{ .duel = try duel_mod.Duel.init(self.world, decl.config), .bout = undefined });
+                const slot = &self.duels.items[self.duels.items.len - 1];
+                slot.bout = try bout_mod.Bout.init(self.world, &slot.duel, decl, .none);
+            }
+        }
+        const slot = &self.duels.items[index];
+        slot.duel.world = self.world;
+        slot.bout.world = self.world;
+        slot.bout.duel = &slot.duel;
+        slot.bout.decl = &compiled.duels.items[index];
+        return &slot.bout;
+    }
+
+    /// Deals each declared duel's knowledge and sets its tiers, once per world (D-226): from the
+    /// game's dice, so a seed replays the deal, and never over a restored save.
+    pub fn deal_duels(self: *VM, compiled: anytype) !void {
+        for (compiled.duels.items, 0..) |*decl, i| {
+            if (bout_mod.is_dealt(self.world, decl)) continue;
+            const b = try self.duel_bout(compiled, i);
+            try decl.apply_tiers(b.duel);
+            const dice = self.active_dice();
+            const seed = (@as(u64, dice.roll(std.math.maxInt(u32))) << 32) | dice.roll(std.math.maxInt(u32));
+            try bout_mod.deal_knowledge(b.duel, decl.deal, seed);
+            try bout_mod.mark_dealt(self.world, decl);
+        }
+    }
+
+    /// Starts the script's duel between `player` and `foe` and opens its first round (D-226),
+    /// unless `player` is already in one. The bout's picks are seeded from the dice once.
+    pub fn start_duel(self: *VM, compiled: anytype, player: EntityId, foe: EntityId) !void {
+        if (compiled.duels.items.len == 0) return;
+        const b = try self.duel_bout(compiled, 0);
+        b.player = player;
+        if (b.opponent() != null) return;
+        if (self.world.get_property(player, b.seed_rel) == null) try b.set_seed(self.active_dice().roll(std.math.maxInt(u32)));
+        try b.start(self, foe, .none);
+        try b.open(self);
+    }
+
     /// Selects the paths and starts the routines `choose path` and `start` queued this tick
     /// (D-225). A second path is refused as `select_path` refuses it, and a routine already
     /// running is left to run; neither is an error in a script.
@@ -899,8 +968,12 @@ pub const VM = struct {
         const queued = try self.pending_runs.toOwnedSlice(self.allocator);
         defer self.allocator.free(queued);
         for (queued) |run| {
+            if (run.kind == .duel) {
+                try self.start_duel(compiled, run.name, run.foe);
+                continue;
+            }
             const name = self.world.get_entity_name(run.name) orelse continue;
-            if (run.path) {
+            if (run.kind == .path) {
                 _ = self.select_path(compiled, name) catch |err| switch (err) {
                     error.PathAlreadyChosen, error.UnknownPath => continue,
                     else => return err,
@@ -1565,7 +1638,12 @@ pub const VM = struct {
                 // --- Peripheral Bridge Signals (D-001) ---
                 .choose_path, .start_routine => {
                     const name = try read_u32(code, &f.pc);
-                    try self.pending_runs.append(self.allocator, .{ .path = op == .choose_path, .name = EntityId.from_int(name) });
+                    try self.pending_runs.append(self.allocator, .{ .kind = if (op == .choose_path) .path else .routine, .name = EntityId.from_int(name) });
+                },
+                .start_duel => {
+                    const foe = try f.pop();
+                    const player = try f.pop();
+                    try self.pending_runs.append(self.allocator, .{ .kind = .duel, .name = EntityId.from_int(player), .foe = EntityId.from_int(foe) });
                 },
                 .fire_cue => {
                     const cue = try read_u32(code, &f.pc);

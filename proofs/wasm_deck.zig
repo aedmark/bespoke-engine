@@ -108,11 +108,7 @@ pub const decks = [_]wasm.Deck{
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 30, .g = 36, .b = 52 },
-        .setup = sword_setup,
-        .exits = &sword_fighting.EXITS,
         .catalyst = sword_solve,
-        .on_choice = sword_choice,
-        .on_act = sword_act,
     }),
     wasm.script_deck_with("THE SALTMARKET: THREE WAYS IN", saltmarket.SALTMARKET_SCRIPT, .{
         .player = "Tamsin",
@@ -690,61 +686,13 @@ fn village_desperation(rt: *WasmRuntime) anyerror!void {
 // Brackwater Barbs: the engine duel, configured by the script
 // =============================================================================
 
-/// The duel and the bout in progress. The round is World facts, as on desktop, so a rewind
-/// restores it with the generated choice set (D-046); the desktop proof's `Bout` runs the turns
-/// (D-078), so both play the same duel.
-var sword_duel: duel_mod.Duel = undefined;
-var sword_bout: sword_fighting.Bout = undefined;
-var sword_ready = false;
-
-/// The bout, pointed at the live World. `Duel` and `Bout` keep the World they were initialised
-/// with, and the runtime is moved after setup (`WasmRuntime.bind`), so every use re-points them.
-fn sword(rt: *WasmRuntime) ?*sword_fighting.Bout {
-    if (!sword_ready) return null;
-    sword_duel.world = &rt.world;
-    sword_bout.world = &rt.world;
-    sword_bout.duel = &sword_duel;
-    return &sword_bout;
-}
-
-const DECK_SWORD_SEED: u64 = 0x5EA5_1DE;
-
-fn sword_setup(rt: *WasmRuntime) anyerror!void {
-    sword_ready = false;
-    const program = if (rt.program) |*p| p else return error.NoProgram;
-    if (program.duels.items.len != 1) return error.MissingSwordDuel;
-    const decl = &program.duels.items[0];
-    sword_duel = try duel_mod.Duel.init(&rt.world, decl.config);
-    try decl.apply_tiers(&sword_duel);
-    sword_bout = try sword_fighting.Bout.init(&rt.world, &sword_duel, try entity(rt, "Tamsin"));
-    // The desktop deals the fencers' knowledge afresh each launch; the deck uses one fixed
-    // seed so its golden frames stay stable (D-082).
-    var fencers: [sword_fighting.FENCERS.len]EntityId = undefined;
-    for (sword_fighting.FENCERS, 0..) |name, i| fencers[i] = try entity(rt, name);
-    try sword_fighting.deal_knowledge(&sword_duel, &fencers, DECK_SWORD_SEED);
-    try sword_bout.set_seed(@truncate(DECK_SWORD_SEED));
-    sword_ready = true;
-    try sword_fighting.place_cast(&rt.world, &rt.spatial, true);
-    try rt.vm.transition_to_scene(try entity(rt, "Tidewalk"));
-}
-
-fn sword_start(rt: *WasmRuntime, opponent_name: []const u8, opening: EntityId) !void {
-    const bout = sword(rt) orelse return;
-    try bout.start(&rt.vm, try entity(rt, opponent_name), opening);
-    try bout.open(&rt.vm);
-    rt.render_frame();
-    var name_buf: [48]u8 = undefined;
-    const shown = bespoke.display.dialogue_panel.named(rt.active_world(), opponent_name, &name_buf);
-    var buf: [96]u8 = undefined;
-    rt.set_banner(std.fmt.bufPrint(&buf, "{s} draws. Answer with the number keys, or [S].", .{shown}) catch opponent_name);
-}
-
 /// Every fencer in the order `[S]` duels them: the three on the Tidewalk, then Mistress Vell.
 const SWORD_ROTATION = sword_fighting.FENCERS ++ [_][]const u8{"Vell"};
 
-/// Starts a duel with `name`, walking Tamsin into the fencer's scene first: Vell's yard, or
-/// the Tidewalk for the others.
+/// Starts a duel with `name`, setting Tamsin down in the fencer's scene first: Vell's yard, or
+/// the Tidewalk for the others. The duel is the engine's (D-226), as the script's TALK starts it.
 fn sword_duel_with(rt: *WasmRuntime, name: []const u8) !void {
+    const program = if (rt.program) |*p| p else return;
     const tamsin = try entity(rt, "Tamsin");
     const vell = std.mem.eql(u8, name, "Vell");
     const scene = try entity(rt, if (vell) "Fencing Yard" else "Tidewalk");
@@ -753,51 +701,23 @@ fn sword_duel_with(rt: *WasmRuntime, name: []const u8) !void {
         const mark = rt.spatial.graph.find_waypoint_in_room(scene, if (vell) "YardCircle" else "TidewalkMid");
         _ = try rt.spatial.transition_actor(tamsin, scene, mark);
     }
-    return sword_start(rt, name, .none);
+    try rt.vm.start_duel(program, tamsin, try entity(rt, name));
+    rt.render_frame();
+    var name_buf: [48]u8 = undefined;
+    const shown = bespoke.display.dialogue_panel.named(rt.active_world(), name, &name_buf);
+    var buf: [96]u8 = undefined;
+    rt.set_banner(std.fmt.bufPrint(&buf, "{s} draws. Answer with the number keys, or [S].", .{shown}) catch name);
 }
 
 /// `[S]`: with a round open, plays the first choice; otherwise duels the next fencer in
 /// `SWORD_ROTATION`, counted by the duels already decided.
 fn sword_solve(rt: *WasmRuntime) anyerror!void {
-    _ = sword(rt) orelse return;
+    const program = if (rt.program) |*p| p else return;
     if (bespoke.dialogue.view(&rt.world) != null) return rt.answer(0);
-    var decided: u32 = sword_duel.wins(try entity(rt, "Tamsin"));
-    for (SWORD_ROTATION) |name| decided += sword_duel.wins(try entity(rt, name));
+    const bout = try rt.vm.duel_bout(program, 0);
+    var decided: u32 = bout.duel.wins(try entity(rt, "Tamsin"));
+    for (SWORD_ROTATION) |name| decided += bout.duel.wins(try entity(rt, name));
     return sword_duel_with(rt, SWORD_ROTATION[decided % SWORD_ROTATION.len]);
-}
-
-/// TALK on a fencer starts a duel with it (D-086); anything else falls through to the script.
-fn sword_act(rt: *WasmRuntime, verb: wasm.WasmVerb, target: EntityId) anyerror!bool {
-    _ = sword(rt) orelse return false;
-    if (verb != .talk_to or bespoke.dialogue.view(&rt.world) != null) return false;
-    const name = rt.world.get_entity_name(target) orelse return false;
-    for (SWORD_ROTATION) |fencer| {
-        if (std.mem.eql(u8, fencer, name)) {
-            try sword_duel_with(rt, fencer);
-            return true;
-        }
-    }
-    return false;
-}
-
-/// Plays the chosen barb or comeback through the desktop's `Bout`. When the duel ends, the
-/// script's `WinsDuel` handler speaks, and the next tick puts the line in the banner.
-fn sword_choice(rt: *WasmRuntime, action: u32) anyerror!void {
-    const bout = sword(rt) orelse return;
-    var buf: [320]u8 = undefined;
-    const result = try bout.choose(&rt.vm, action, &buf);
-    // Each line waits for a click (D-080); the next round's choices show once all are read.
-    for (result.slice()) |line| rt.queue_message(line.speaker, line.text);
-    if (result.winner) |winner| {
-        const program = if (rt.program) |*p| p else return;
-        _ = try rt.vm.fire_cue(program, "WinsDuel", winner, result.loser, null);
-        try rt.step_tick();
-        var spoken: [4]bespoke.host.SpeechLine = undefined;
-        const n = bespoke.host.speech_lines(rt.active_world(), &rt.vm, &spoken);
-        for (spoken[0..n]) |line| rt.queue_message(line.speaker, line.text);
-        return;
-    }
-    try bout.open(&rt.vm);
 }
 
 // =============================================================================
@@ -1185,6 +1105,7 @@ test "P30-01: the sword deck duels with generated replies until someone wins" {
     // presses on with a different one; repeating one barb let a single learned comeback win
     // every round.
     try rt.trigger_catalyst();
+    const sword_duel = (try rt.vm.duel_bout(&rt.program.?, 0)).duel;
     var previous: u32 = 0;
     for (0..3) |round| {
         const open = bespoke.dialogue.view(&rt.world).?;
@@ -1209,25 +1130,28 @@ test "P30-01: the sword deck duels with generated replies until someone wins" {
 test "D-086: talking to a fencer duels it, and [S] rotates through all four" {
     const rt = try load(7);
     defer unload(rt);
-    // The hooks are called directly here, so point the VM at this runtime's world first, as
-    // the runtime does before it calls them.
     rt.bind();
+    const program = &rt.program.?;
     const dory = rt.world.lookup_entity("DoryQuill").?;
-    try testing.expect(try sword_act(rt, .talk_to, dory));
-    try testing.expectEqual(dory, sword_bout.opponent().?);
-    // Other verbs, and talking mid-duel, fall through.
-    try testing.expect(!(try sword_act(rt, .look_at, dory)));
-    try testing.expect(!(try sword_act(rt, .talk_to, rt.world.lookup_entity("BosunPike").?)));
-    sword_bout.clear();
+    // TALK on a fencer: the script's handler starts the engine's duel (D-226).
+    _ = (try rt.vm.fire_cue(program, "TalksTo", rt.player_entity, dory, null)).?;
+    try rt.step_tick();
+    try rt.step_tick();
+    const bout = try rt.vm.duel_bout(program, 0);
+    try testing.expectEqual(dory, bout.opponent().?);
+    // Talking to another fencer mid-duel starts nothing.
+    _ = try rt.vm.fire_cue(program, "TalksTo", rt.player_entity, rt.world.lookup_entity("BosunPike").?, null);
+    try rt.step_tick();
+    try testing.expectEqual(dory, bout.opponent().?);
+    bout.clear();
 
     // With no duel decided, [S] duels Pike; each decided duel moves the rotation on, ending in
     // Vell's yard.
-    for (SWORD_ROTATION, 0..) |name, i| {
+    for (SWORD_ROTATION) |name| {
         try sword_solve(rt);
-        try testing.expectEqual(rt.world.lookup_entity(name).?, sword_bout.opponent().?);
-        sword_bout.clear();
-        try rt.world.remember(rt.world.lookup_entity(name).?, sword_duel.wins_rel, @intCast(1), 0);
-        _ = i;
+        try testing.expectEqual(rt.world.lookup_entity(name).?, bout.opponent().?);
+        bout.clear();
+        try rt.world.remember(rt.world.lookup_entity(name).?, bout.duel.wins_rel, @intCast(1), 0);
     }
     try testing.expectEqualStrings("Fencing Yard", rt.world.get_entity_name(rt.vm.current_scene.?).?);
 }

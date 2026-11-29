@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- Duels start from scripts (`D-226`): `duel Tamsin with BosunPike` in a `TalksTo` handler, with the turn-taking now engine code. A duel block deals its fighters' knowledge from the game's dice (`deal among ...`) and gives each fighter its own stumped lines (`stumped ...`). Brackwater Barbs plays from its script alone, so its Studio example duels as the showcase does; its showcase deal now comes from the game's dice.
+
 - Scripts choose a path and start a routine (`D-225`): `choose path Cunning` and `start SolveCunning`. The Saltmarket's opening offer and its logbook are now script, so it plays in the Studio as in the showcase; the showcase's offer opens a tick after the page loads.
 
 - The Studio page is less than half its old size (`D-224`): it carries its two engine modules compressed, about 940 KB in all, and unpacks them when it starts. Exported game pages are unchanged.

@@ -1911,6 +1911,23 @@ pub const Codegen = struct {
         const tiers = try self.allocator.alloc(duel_mod.TierAssignment, decl.tiers.len);
         errdefer self.allocator.free(tiers);
         for (decl.tiers, 0..) |source, i| tiers[i] = .{ .opponent = try self.intern_entity_checked(source.opponent), .tier = source.tier };
+        // The deal and the stumped lines (D-226).
+        const deal = try self.allocator.alloc(world_mod.EntityId, decl.deal.len);
+        errdefer self.allocator.free(deal);
+        for (decl.deal, 0..) |who, i| deal[i] = try self.intern_entity_checked(who);
+        const stumped = try self.allocator.alloc(duel_mod.Stumped, decl.stumped.len);
+        var built_stumped: usize = 0;
+        errdefer {
+            for (stumped[0..built_stumped]) |st| self.allocator.free(st.lines);
+            self.allocator.free(stumped);
+        }
+        for (decl.stumped, 0..) |source, i| {
+            const lines = try self.allocator.alloc([]const u8, source.lines.len);
+            errdefer self.allocator.free(lines);
+            for (source.lines, 0..) |line, li| lines[li] = try self.intern_program_text(line);
+            stumped[i] = .{ .fighter = try self.intern_entity_checked(source.fighter), .lines = lines };
+            built_stumped += 1;
+        }
         const r = decl.relations;
         return .{
             .config = .{
@@ -1933,6 +1950,8 @@ pub const Codegen = struct {
                 .calm_label = try self.intern_program_text(decl.fatigue_calm_label),
             },
             .tiers = tiers,
+            .deal = deal,
+            .stumped = stumped,
         };
     }
 
@@ -2696,6 +2715,13 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             },
             .resume_stmt => {
                 _ = try self.chunk.emit_op(.resume_routine);
+            },
+            .start_duel => |sd| {
+                const player = try self.entity_arg(sd.player);
+                const foe = try self.entity_arg(sd.foe);
+                try self.emit_entity_arg(sd.player, player);
+                try self.emit_entity_arg(sd.foe, foe);
+                _ = try self.chunk.emit_op(.start_duel);
             },
             .choose_path => |cp| try self.chunk.emit_named(.choose_path, try self.world.intern_entity(cp.name)),
             .start_routine => |sr| try self.chunk.emit_named(.start_routine, try self.world.intern_entity(sr.name)),
