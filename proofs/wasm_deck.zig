@@ -38,6 +38,45 @@ const cinder_table = @import("cinder_table.zig");
 const tide_beacon = @import("tide_beacon.zig");
 const duel_mod = bespoke.duel;
 
+/// Like `wasm.script_deck_with`, but loads a compiled package through the single shared
+/// `load_package_bytes` reader instead of instantiating `load_package_linked` per section mask
+/// (D-187 saves space in single-game modules; this multi-deck module carries every section
+/// across its 19 decks anyway, so sharing one reader avoids duplicating ~45 KB per demo).
+fn package_deck_with(comptime title: []const u8, comptime program: []const u8, comptime options: wasm.ScriptDeckOptions) wasm.Deck {
+    const Loader = struct {
+        fn load(rt: *WasmRuntime) anyerror!void {
+            try rt.load_package_bytes(program);
+            if (options.player) |name| rt.player_entity = try rt.world.intern_entity(name);
+            if (options.soundtrack) |music| {
+                const scored = if (rt.script_music) |m| m.has_scores() else false;
+                if (!scored) rt.audio.set_soundtrack(music);
+            }
+            if (options.intro) |text| {
+                if (rt.banner_len == 0) rt.set_banner(text);
+            }
+            if (options.setup) |setup| try setup(rt);
+            try bespoke.host.add_exit_marks(&rt.world, &rt.spatial, options.exits);
+            rt.sync_audio();
+        }
+    };
+    return .{
+        .title = title,
+        .background = options.background,
+        .load = Loader.load,
+        .catalyst = options.catalyst,
+        .after_tick = options.after_tick,
+        .on_choice = options.on_choice,
+        .on_act = options.on_act,
+        .cues = options.cues,
+        .exits = options.exits,
+        .on_action = options.on_action,
+        .theme = options.theme,
+        .status_hook = options.status_hook,
+        .command_bar = options.command_bar,
+        .on_typed = options.on_typed,
+    };
+}
+
 pub const decks = [_]wasm.Deck{
     wasm.script_deck_with("TAVERN HEIST (GUARD, BARD & CAT)", TAVERN_SCRIPT, .{
         .player = "Cat",
@@ -48,7 +87,7 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 28, .g = 21, .b = 18 },
         .catalyst = solver(&TAVERN_SOLUTION),
     }),
-    wasm.script_deck_with("THE PIP-SPITTING GREEN", SPITTING_CONTEST_PACKAGE, .{
+    package_deck_with("THE PIP-SPITTING GREEN", SPITTING_CONTEST_PACKAGE, .{
         .player = "Tamsin",
         .intro = "Pip-Spitting Green: TALK, LOOK, or USE on people and props; [S] plays the solution.",
         .soundtrack = &art.soundtrack,
@@ -110,7 +149,7 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 30, .g = 36, .b = 52 },
         .catalyst = sword_solve,
     }),
-    wasm.script_deck_with("THE SALTMARKET: THREE WAYS IN", saltmarket.PACKAGE, .{
+    package_deck_with("THE SALTMARKET: THREE WAYS IN", saltmarket.PACKAGE, .{
         .player = "Tamsin",
         .soundtrack = &art.soundtrack,
         .theme = &saltmarket.theme,
@@ -171,7 +210,7 @@ pub const decks = [_]wasm.Deck{
         .command_bar = true,
     }),
     // P46-05: drawn entirely from PNG art the build imported; the deck loads that package.
-    wasm.script_deck_with("THE LAMPLIGHTER'S ROUND (PIXEL ART)", lamplighter.PACKAGE, .{
+    package_deck_with("THE LAMPLIGHTER'S ROUND (PIXEL ART)", lamplighter.PACKAGE, .{
         .player = "Nell",
         .intro = lamplighter.INTRO ++ " [S] plays the next step.",
         .soundtrack = &art.soundtrack,
@@ -189,7 +228,7 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 22, .g = 24, .b = 32 },
         .catalyst = gallery_solve,
     }),
-    wasm.script_deck_with("THE WORD FOUNDRY (SPELLBOOK VOCABULARIES)", word_foundry.PACKAGE, .{
+    package_deck_with("THE WORD FOUNDRY (SPELLBOOK VOCABULARIES)", word_foundry.PACKAGE, .{
         .player = "Maren",
         .intro = "Word Foundry: Look at Bellows, ColdHearth, and PatternBook to learn words, then Use the Crucible, or type combine and three words.",
         .soundtrack = &art.soundtrack,
@@ -199,7 +238,7 @@ pub const decks = [_]wasm.Deck{
         .catalyst = foundry_solve,
         .command_bar = true,
     }),
-    wasm.script_deck_with("THE CINDER TABLE (PRIVATE HANDS & DECISIONS)", cinder_table.PACKAGE, .{
+    package_deck_with("THE CINDER TABLE (PRIVATE HANDS & DECISIONS)", cinder_table.PACKAGE, .{
         .player = "Maren",
         .intro = "Cinder Table: three seats play four rounds from private hands. Watch each trick play, or press [S] to step.",
         .soundtrack = &art.soundtrack,
@@ -210,7 +249,7 @@ pub const decks = [_]wasm.Deck{
         .on_action = cinder_action,
     }),
     // P49-01 (D-190): four simultaneous palette colour cycles on one static PNG backdrop.
-    wasm.script_deck_with("THE TIDE BEACON (COLOUR CYCLING)", tide_beacon.PACKAGE, .{
+    package_deck_with("THE TIDE BEACON (COLOUR CYCLING)", tide_beacon.PACKAGE, .{
         .player = "CoveKeeper",
         .intro = tide_beacon.INTRO ++ " [S] plays the next step.",
         .theme = &tide_beacon.theme,

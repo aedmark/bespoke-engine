@@ -24,7 +24,7 @@ GAMEPLAY = ("setup", "after_tick", "on_act", "on_action", "on_typed", "on_choice
 def deck_hooks() -> dict[str, list[str]]:
     deck = (ROOT / "proofs" / "wasm_deck.zig").read_text(encoding="utf-8")
     out = {}
-    for m in re.finditer(r'wasm\.script_deck_with\("([^"]+)", [\w.]+, \.\{(.*?)\n    \}\)', deck, re.S):
+    for m in re.finditer(r'(?:wasm\.script_deck_with|package_deck_with)\("([^"]+)", [\w.]+, \.\{(.*?)\n    \}\)', deck, re.S):
         out[m.group(1)] = [h for h in GAMEPLAY if re.search(r"\." + h + r"\s*=", m.group(2))]
     return out
 

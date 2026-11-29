@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import gzip
 import html as html_lib
 import json
 import sys
@@ -88,7 +89,10 @@ def render_page(html: str, wrapper: str, payload: bytes, wrapper_path: Path = PR
     end = html.index(END_MARKER, start) + len(END_MARKER)
     if PLACEHOLDER not in wrapper:
         raise SystemExit(f"{wrapper_path} is missing {PLACEHOLDER}")
-    encoded = base64.b64encode(payload).decode("ascii")
+    # D-233 (following D-224): gzip-compress the shared proof Wasm module (level 9, mtime=0 for
+    # byte-stable builds) so every standalone proof page stays well under its 2 MiB budget as
+    # demos embed their own pixel art (P50-28).
+    encoded = base64.b64encode(gzip.compress(payload, compresslevel=9, mtime=0)).decode("ascii")
     script = textwrap.indent(wrapper.replace(PLACEHOLDER, encoded, 1), "    ")
     # The shared AudioWorklet player (P34-05) goes first; the page script uses it.
     audio = textwrap.indent(ENGINE_AUDIO_JS_PATH.read_text(encoding="utf-8"), "    ")

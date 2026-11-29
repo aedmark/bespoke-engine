@@ -1,4 +1,5 @@
 import base64
+import gzip
 import importlib.util
 import json
 import re
@@ -62,7 +63,7 @@ class SiteBuildTests(unittest.TestCase):
         rendered = build_site.render_page(html, WRAPPER, PAYLOAD)
         self.assertTrue(rendered.startswith("before\n"))
         self.assertTrue(rendered.endswith("\nafter\n"))
-        self.assertIn(base64.b64encode(PAYLOAD).decode("ascii"), rendered)
+        self.assertIn(base64.b64encode(gzip.compress(PAYLOAD, compresslevel=9, mtime=0)).decode("ascii"), rendered)
         self.assertIn("WebAssembly.instantiate", rendered)
         self.assertIn("wasm_init(0)", rendered)
         self.assertNotIn(build_site.PLACEHOLDER, rendered)

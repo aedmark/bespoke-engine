@@ -2950,6 +2950,18 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** keep captures but average the pixels and drop their text, not chosen, as it stays a stand-in; drawn art in the Studio only, not chosen, since the two would look different; 1280x720 backdrops, not chosen, as it breaks the 320x180 art model (D-152).
 
+## D-233 Proof Pages Carry Their Module Gzip-Compressed and Share One Package Loader (2026-11-29, status: accepted; extends D-224, D-232)
+
+**Context.** Redrawing every demo as script pixel art (P50-28, D-232) embeds each demo's compiled package in `bespoke-proofs.wasm`. After six packaged decks, `bespoke-proofs.wasm` reached 1,399,846 bytes and each standalone proof page reached 1,891,147 bytes (under 206 KB below its 2 MiB budget) because `tools/build_site.py` inlined raw base64 Wasm and `wasm.script_deck_with` instantiated `load_package_linked` per distinct section bitmask.
+
+**Decision.**
+1. `tools/build_site.py` embeds `bespoke-proofs.wasm` gzip-compressed (level 9, `mtime=0` for byte-stable builds) in base64, and `tools/proof_page.js` inflates it once on boot via `DecompressionStream('gzip')`, matching the Studio page (D-224).
+2. `proofs/wasm_deck.zig` loads packaged proof decks through a shared `package_deck_with` helper backed by `WasmRuntime.load_package_bytes` (D-195), so the multi-deck module links one full package loader instead of instantiating `load_package_linked` per section mask. Single-game builds keep `wasm.script_deck_with` and the D-187 per-section savings unchanged.
+
+**Consequences.** Standalone proof pages shrink from ~1.93 MiB to ~600 KB, well under the 2 MiB budget. Proof pages now require `DecompressionStream`, as `site/studio.html` already does. `bespoke-proofs.wasm` keeps its uncompressed budget check in `tools/check_web_budgets.py`. Pinned by `tests/test_site.py`, `tools/check_web_budgets.py`, and `tools/browser_smoke.js` (Chrome opening `site/pips.html` from `file://`).
+
+**Alternatives:** raising the proof page budget beyond 2 MiB, not chosen while gzip shrinks the pages by more than two-thirds.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

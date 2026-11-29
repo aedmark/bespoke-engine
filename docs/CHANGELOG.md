@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The nineteen standalone proof pages now carry `bespoke-proofs.wasm` gzip-compressed (`D-233`, following `D-224`), shrinking each page from ~1.9 MiB to ~600 KB, and the proof module shares one package loader across packaged decks.
+
 - The Cinder Table has pixel art of its own (`D-232`): a stove-lit foundry parlour with the card table, hand-token rack, and a slate tally board that chalks Ossic's cinder void when he discards, drawn the same in the showcase, the desktop, and the Studio.
 
 - The Saltmarket has pixel art of its own (`D-232`): a sandstone-and-timber harbour market with Broker Quince's stall, three arched ways across the arcade, and Pilot Ashe's logbook on the counting desk that clears once taken, drawn the same in the showcase, the desktop, and the Studio.

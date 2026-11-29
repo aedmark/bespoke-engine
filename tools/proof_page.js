@@ -277,10 +277,19 @@
     requestAnimationFrame(loop);
   }
 
+  async function inflateWasm(b64) {
+    const bytes = decodeBase64(b64);
+    if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+    return bytes;
+  }
+
   async function boot() {
     try {
       if (typeof WebAssembly === 'undefined') throw new Error('WebAssembly is unavailable');
-      const result = await WebAssembly.instantiate(decodeBase64(WASM_BASE64), {});
+      const result = await WebAssembly.instantiate(await inflateWasm(WASM_BASE64), {});
       exp = result.instance.exports;
       restart();
       buildScriptButtons();
