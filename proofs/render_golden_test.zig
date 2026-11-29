@@ -43,6 +43,7 @@ const valerius = @import("valerius.zig");
 const image_stage = @import("image_stage.zig");
 const lamplighter = @import("lamplighter.zig");
 const tide_beacon = @import("tide_beacon.zig");
+const word_foundry = @import("word_foundry.zig");
 
 const WIDTH: i32 = 1280;
 const HEIGHT: i32 = 720;
@@ -75,6 +76,7 @@ const scripted = [_]struct { name: []const u8, script: []const u8, package: ?[]c
     .{ .name = "observatory_puzzle", .script = observatory_puzzle.OBSERVATORY_SCRIPT },
     .{ .name = "long_gallery", .script = long_gallery.LONG_GALLERY_SCRIPT },
     .{ .name = "valerius", .script = valerius.VALERIUS_SCRIPT },
+    .{ .name = "word_foundry", .script = word_foundry.WORD_FOUNDRY_SCRIPT, .package = word_foundry.PACKAGE },
 };
 
 /// A `scene:` block's name and `cast:` line, read from script text. The compiler does not

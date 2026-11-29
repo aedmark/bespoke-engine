@@ -189,7 +189,7 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 22, .g = 24, .b = 32 },
         .catalyst = gallery_solve,
     }),
-    wasm.script_deck_with("THE WORD FOUNDRY (SPELLBOOK VOCABULARIES)", word_foundry.WORD_FOUNDRY_SCRIPT, .{
+    wasm.script_deck_with("THE WORD FOUNDRY (SPELLBOOK VOCABULARIES)", word_foundry.PACKAGE, .{
         .player = "Maren",
         .intro = "Word Foundry: Look at Bellows, ColdHearth, and PatternBook to learn words, then Use the Crucible, or type combine and three words.",
         .soundtrack = &art.soundtrack,

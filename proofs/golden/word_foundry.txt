@@ -17,7 +17,7 @@
 
 [Fizzle] Three known words that the book does not join.
   -> Forge Water Bolt: refused, no such spell.
-     6 facts before, 6 after.
+     9 facts before, 9 after.
 
 [Kindle] Forge, ember, bolt.
   -> Forge Ember Bolt: Kindle.
@@ -31,4 +31,4 @@
   VERIFICATION COMPLETE: two spells found by their words alone.  
 ===================================================================
 
-final facts: 8, digest e01e71470810b3ee
+final facts: 12, digest 2c45b90e844b6ff5

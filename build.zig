@@ -201,6 +201,13 @@ pub fn build(b: *std.Build) void {
             "proofs/scripts/art/spitting_contest/windsock.png",
             "proofs/scripts/art/spitting_contest/pegs.png",
         } },
+        .{ .name = "word_foundry", .script = "proofs/scripts/word_foundry.bespoke", .inputs = &.{
+            "proofs/scripts/art/word_foundry/word-foundry.png",
+            "proofs/scripts/art/word_foundry/chalk-power.png",
+            "proofs/scripts/art/word_foundry/chalk-element.png",
+            "proofs/scripts/art/word_foundry/chalk-form.png",
+            "proofs/scripts/art/word_foundry/crucible.png",
+        } },
     };
     var script_bspk: [script_packages.len]std.Build.LazyPath = undefined;
     for (script_packages, 0..) |sp, i| {

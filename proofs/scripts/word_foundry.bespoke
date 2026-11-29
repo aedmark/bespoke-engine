@@ -1,7 +1,8 @@
 scene: TheWordFoundry
 cast: Maren
-props: Bellows, ColdHearth, PatternBook, Crucible
+props: Bellows, ColdHearth, PatternBook, Crucible, LexiconBoard
 marks: Bench, Anvil
+backdrop: FoundryBackdrop
 
 relation Knows(who, what)
 
@@ -14,7 +15,52 @@ room TheWordFoundry:
   prop ColdHearth at 137 76
   prop PatternBook at 177 76
   prop Crucible at 218 76
+  prop LexiconBoard at 165 46
   start Maren at Bench
+
+# The foundry's art (D-232), painted by tools/draw_art.py: the props are painted on the
+# backdrop and clicked by their areas; the crucible and the board's chalk words are sprites
+# whose looks the handlers below pick.
+image FoundryBackdrop from "art/word_foundry/word-foundry.png"
+area Bellows: 82 62 28 20
+area ColdHearth: 122 48 30 40
+area PatternBook: 166 58 22 30
+area Crucible: 208 64 20 18
+area LexiconBoard: 98 6 134 40
+name LexiconBoard: "Foundry Lexicon"
+look LexiconBoard: "A slate board in chalk: POWER, ELEMENT, FORM, and the words Maren has learned."
+
+image CrucibleSheet from "art/word_foundry/crucible.png" frames 20x18
+look CrucibleCold: CrucibleSheet
+  idle: 0
+look CrucibleGlowing: CrucibleSheet
+  idle: 1
+look CrucibleTempered: CrucibleSheet
+  idle: 2
+sprite Crucible: CrucibleCold
+
+# Each row of the board is blank until Maren learns its two words.
+image PowerChalkSheet from "art/word_foundry/chalk-power.png" frames 66x7
+image ElementChalkSheet from "art/word_foundry/chalk-element.png" frames 66x7
+image FormChalkSheet from "art/word_foundry/chalk-form.png" frames 66x7
+look PowerBlank: PowerChalkSheet
+  idle: 0
+look PowerWritten: PowerChalkSheet
+  idle: 1
+look ElementBlank: ElementChalkSheet
+  idle: 0
+look ElementWritten: ElementChalkSheet
+  idle: 1
+look FormBlank: FormChalkSheet
+  idle: 0
+look FormWritten: FormChalkSheet
+  idle: 1
+sprite PowerChalk: PowerBlank
+sprite ElementChalk: ElementBlank
+sprite FormChalk: FormBlank
+part PowerChalk of LexiconBoard at 24 -27
+part ElementChalk of LexiconBoard at 24 -15
+part FormChalk of LexiconBoard at 24 -3
 
 look Bellows: "Cracked leather bellows beside the forge mouth."
 look ColdHearth: "Cold grate with grey ash and an iron kettle."
@@ -36,16 +82,19 @@ on cue LooksAt(Maren, Bellows):
   say Maren: "Bellows: a spark to start the fire, and the forge for the long heat."
   remember Knows(Maren, Spark)
   remember Knows(Maren, Forge)
+  remember Looks(PowerChalk, PowerWritten)
 
 on cue LooksAt(Maren, ColdHearth):
   say Maren: "Embers still red in the grate, and a kettle of water on the hook."
   remember Knows(Maren, Ember)
   remember Knows(Maren, Water)
+  remember Looks(ElementChalk, ElementWritten)
 
 on cue LooksAt(Maren, PatternBook):
   say Maren: "Two plates: one a bolt of light, the other a standing ward."
   remember Knows(Maren, Bolt)
   remember Knows(Maren, Ward)
+  remember Looks(FormChalk, FormWritten)
 
 # Using or talking to a clue reads it, as looking does.
 on cue Uses(Maren, thing):
@@ -57,10 +106,12 @@ on cue TalksTo(Maren, thing):
 on cue Kindle(Maren, Crucible):
   say Maren: "Forge, ember, bolt. The crucible holds the light."
   Crucible is glowing
+  remember Looks(Crucible, CrucibleGlowing)
 
 on cue Quench(Maren, Crucible):
   say Maren: "Spark, water, ward. The metal goes still and hard."
   Crucible is tempered
+  remember Looks(Crucible, CrucibleTempered)
 
 # The crucible's state and how many words Maren has, on a look, the W button, or `words`. The
 # look and the button each answer in their own tick, so the two handlers say the same lines.
