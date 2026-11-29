@@ -131,6 +131,9 @@ pub const Opcode = enum(u8) {
     /// Pushes how many facts match a pattern, for `{count ...}` (D-227). Operand: mask: u8,
     /// as `query_count`'s.
     count_facts = 0x5C,
+    /// Queues the room the player watches, or none, for the host to set as the tick ends
+    /// (P50-19, D-228). Operand: scene: u32 (EntityId; 0 stops watching).
+    watch = 0x5D,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -209,7 +212,7 @@ pub fn validate(code: []const u8) ValidationError!void {
             => {},
             .push_local, .forget, .query_has => try skip_bytes(code, &pc, 1),
             .push_relation => try skip_bytes(code, &pc, 2),
-            .push_const, .push_entity, .remember, .transition_scene, .choose_path, .start_routine => try skip_bytes(code, &pc, 4),
+            .push_const, .push_entity, .remember, .transition_scene, .choose_path, .start_routine, .watch => try skip_bytes(code, &pc, 4),
             .transition_scene_at => try skip_bytes(code, &pc, 8),
             .fire_cue => {
                 try skip_bytes(code, &pc, 4);

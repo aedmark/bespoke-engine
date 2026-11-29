@@ -8,6 +8,29 @@ cast: Corin, Pell
 props: EaselBoard
 marks: Easel, Corner
 
+# The gallery and the studio behind it (P50-19): Audra at the window, the velvet rope across the
+# far end; Corin at the easel, slow and careful, and Pell in the corner.
+room Long Gallery:
+  mark Window at 105 94
+  mark Bench at 168 94
+  prop VelvetRope at 213 79
+  start Audra at Window
+
+room Locked Studio:
+  mark Easel at 87 94
+  mark Corner at 231 94
+  prop EaselBoard at 105 79
+  start Corin at Easel
+  start Pell at Corner
+
+look VelvetRope: "A rope across the gallery's far end."
+look EaselBoard: "A board turned to the wall."
+player Audra
+speed Audra 4
+speed Corin 2
+speed Pell 4
+transition to scene: Long Gallery
+
 relation Hides(who)
 relation Found(who)
 
@@ -23,3 +46,27 @@ on cue Intercepts(Corin, Pell, FindPell):
   say Corin: "Caught you at the easel."
   remember Found(Pell)
   forget Hides(Pell)
+
+# Audra watches the studio through the transom, and V takes her back (D-221, D-228). Both
+# lines read the watch as it was, since `watch` takes effect as the tick ends.
+button Watches: "Watch the studio" key V
+
+on cue Watches(Audra):
+  if Watching("Locked Studio"):
+    stop watching
+    say Scene: "Back in the Long Gallery."
+  if not Watching("Locked Studio"):
+    watch Locked Studio
+    say Scene: "Watching the Locked Studio (read-only)."
+
+on cue Uses(Audra, VelvetRope):
+  say Scene: "The velvet rope blocks the studio arch. Press V to watch through the transom."
+
+on cue Takes(Audra, VelvetRope):
+  say Scene: "The velvet rope blocks the studio arch. Press V to watch through the transom."
+
+on cue LooksAt(Audra, Audra):
+  if Found(Pell):
+    say Scene: "Audra listens at the arch: quiet next door now that Corin caught Pell."
+  if not Found(Pell):
+    say Scene: "Audra hears footsteps crossing the Locked Studio. Press V to look."

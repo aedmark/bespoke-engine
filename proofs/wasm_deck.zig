@@ -197,10 +197,7 @@ pub const decks = [_]wasm.Deck{
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 22, .g = 24, .b = 32 },
-        .setup = gallery_setup,
         .catalyst = gallery_solve,
-        .on_act = gallery_act,
-        .on_action = gallery_action,
     }),
     wasm.script_deck_with("THE WORD FOUNDRY (SPELLBOOK VOCABULARIES)", word_foundry.WORD_FOUNDRY_SCRIPT, .{
         .player = "Maren",
@@ -2052,78 +2049,26 @@ const LAMPLIGHTER_SOLUTION = [_]Beat{
 // =============================================================================
 
 pub const GALLERY_DECK: u8 = 15;
-pub const GALLERY_WATCH: u8 = 1;
-var gallery_ids: ?long_gallery.Ids = null;
 
-fn gallery_setup(rt: *WasmRuntime) anyerror!void {
-    const ids = try long_gallery.configure(&rt.world, &rt.spatial);
-    gallery_ids = ids;
-    bespoke.host.place_waypoint(&rt.spatial, ids.window_wp, 8, 0);
-    if (rt.spatial.graph.find_waypoint_in_room(ids.gallery, "Bench")) |bench| {
-        bespoke.host.place_waypoint(&rt.spatial, bench, 22, 0);
-    }
-    bespoke.host.place_waypoint(&rt.spatial, ids.easel_wp, 4, 0);
-    bespoke.host.place_waypoint(&rt.spatial, ids.corner_wp, 36, 0);
-    _ = try rt.spatial.transition_actor(ids.audra, ids.gallery, ids.window_wp);
-    _ = try rt.spatial.transition_actor(ids.corin, ids.studio, ids.easel_wp);
-    _ = try rt.spatial.transition_actor(ids.pell, ids.studio, ids.corner_wp);
-    if (rt.spatial.agents.getPtr(ids.corin)) |corin| corin.speed = 2;
-    const rope = rt.world.lookup_entity("VelvetRope") orelse .none;
-    const easel = rt.world.lookup_entity("EaselBoard") orelse .none;
-    for (rt.spatial.hotspots.items) |*hs| {
-        if (hs.entity == rope) hs.pos = .{ .x = 32, .y = -5 };
-        if (hs.entity == easel) hs.pos = .{ .x = 8, .y = -5 };
-    }
-    try rt.vm.transition_to_scene(ids.gallery);
-    rt.bind();
-}
-
-fn gallery_action(rt: *WasmRuntime, id: u8) anyerror!void {
-    if (id != GALLERY_WATCH) return;
-    const ids = gallery_ids orelse return;
-    if (rt.watch_scene != null and rt.watch_scene.? == ids.studio) {
-        rt.watch_scene = null;
-        rt.set_banner("Back in the Long Gallery.");
-    } else {
-        rt.watch_scene = ids.studio;
-        rt.set_banner("Watching the Locked Studio (read-only).");
-    }
-}
-
-fn gallery_act(rt: *WasmRuntime, verb: wasm.WasmVerb, target: EntityId) anyerror!bool {
-    const ids = gallery_ids orelse return false;
-    const rope = rt.world.lookup_entity("VelvetRope") orelse .none;
-    if (target == rope and verb != .look_at) {
-        rt.set_banner("The velvet rope blocks the studio arch. Press [V] to watch through the transom.");
-        return true;
-    }
-    if (target == ids.audra) {
-        const found = rt.world.lookup_relation("Found");
-        const caught = if (found) |f| rt.world.has_fact(ids.pell, f, null) else false;
-        rt.set_banner(if (caught) "Audra listens at the arch: quiet next door now that Corin caught Pell." else "Audra hears footsteps crossing the Locked Studio. Press [V] to look.");
-        return true;
-    }
-    return false;
-}
-
+/// `[S]`: watches the studio through the script's button, lets Corin find Pell, and comes back.
 fn gallery_solve(rt: *WasmRuntime) anyerror!void {
-    const ids = gallery_ids orelse return;
+    const pell = try entity(rt, "Pell");
     const found = rt.world.lookup_relation("Found") orelse try rt.world.intern_relation("Found", .set);
-    if (!rt.world.has_fact(ids.pell, found, null)) {
-        if (rt.watch_scene == null) {
-            rt.watch_scene = ids.studio;
+    if (!rt.world.has_fact(pell, found, null)) {
+        if (rt.watched() == null) {
+            try rt.press_button(0);
             rt.set_banner("Audra looks through the transom into the Locked Studio.");
             return;
         }
         var ticks: usize = 0;
-        while (!rt.world.has_fact(ids.pell, found, null) and ticks < 25) : (ticks += 1) {
+        while (!rt.world.has_fact(pell, found, null) and ticks < 25) : (ticks += 1) {
             try rt.step_tick();
         }
         rt.set_banner("Corin catches Pell at the easel while Audra stays next door.");
         return;
     }
-    if (rt.watch_scene != null) {
-        rt.watch_scene = null;
+    if (rt.watched() != null) {
+        try rt.press_button(0);
         rt.set_banner("Back in the Long Gallery. Press [V] to watch again, or [R] to rewind.");
         return;
     }
@@ -2591,11 +2536,13 @@ test "P44-06: Long Gallery toggles Locked Studio read-only in the browser" {
     const rt = try load(GALLERY_DECK);
     defer unload(rt);
     try testing.expectEqualStrings("Long Gallery", rt.capture().current_scene[0..rt.capture().current_scene_len]);
-    try rt.deck_action(GALLERY_WATCH);
+    // The script's Watch button (D-221, D-228): the watch takes effect as its tick ends.
+    try rt.press_button(0);
+    try testing.expect(holds(rt, "Locked Studio", "Watching", null));
     try testing.expectEqualStrings("Locked Studio", rt.capture().current_scene[0..rt.capture().current_scene_len]);
     try rt.trigger_catalyst();
     try testing.expect(holds(rt, "Pell", "Found", null));
-    try rt.deck_action(GALLERY_WATCH);
+    try rt.press_button(0);
     try testing.expectEqualStrings("Long Gallery", rt.capture().current_scene[0..rt.capture().current_scene_len]);
 }
 

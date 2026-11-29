@@ -19,9 +19,12 @@ pub const PendingWeave = draft_mod.PendingWeave;
 
 /// A cue a script's `fire` statement queued for the host to fire after the tick (D-223). The
 /// name is an interned entity, as choice text is; `count` is how many of `args` are set.
-/// A `choose path`, `start`, or `duel` statement awaiting the host (D-225, D-226).
+/// The fact a script's `watch` writes: the scene the player watches (D-228).
+pub const WATCHING_RELATION = "Watching";
+
+/// A `choose path`, `start`, `duel`, or `watch` statement awaiting the host (D-225, D-226, D-228).
 pub const PendingRun = struct {
-    kind: enum { path, routine, duel },
+    kind: enum { path, routine, duel, watch },
     /// The path or routine name as an interned entity, or the duel's player.
     name: EntityId,
     /// The duel's opponent.
@@ -997,6 +1000,17 @@ pub const VM = struct {
         const queued = try self.pending_runs.toOwnedSlice(self.allocator);
         defer self.allocator.free(queued);
         for (queued) |run| {
+            if (run.kind == .watch) {
+                // One `Watching` fact at most: the scene watched, or none (D-228).
+                const watching = try self.world.intern_relation(WATCHING_RELATION, .set);
+                while (true) {
+                    var q = self.world.query(null, watching, null);
+                    const old = q.next() orelse break;
+                    _ = self.world.forget(old.subject, watching, null);
+                }
+                if (run.name != .none) try self.world.remember(run.name, watching, 0, 0);
+                continue;
+            }
             if (run.kind == .duel) {
                 try self.start_duel(compiled, run.name, run.foe);
                 continue;
@@ -1690,6 +1704,10 @@ pub const VM = struct {
                 .choose_path, .start_routine => {
                     const name = try read_u32(code, &f.pc);
                     try self.pending_runs.append(self.allocator, .{ .kind = if (op == .choose_path) .path else .routine, .name = EntityId.from_int(name) });
+                },
+                .watch => {
+                    const scene = try read_u32(code, &f.pc);
+                    try self.pending_runs.append(self.allocator, .{ .kind = .watch, .name = EntityId.from_int(scene) });
                 },
                 .start_duel => {
                     const foe = try f.pop();

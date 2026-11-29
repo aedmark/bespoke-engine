@@ -73,6 +73,9 @@ pub const Stmt = union(enum) {
         relation: []const u8,
         args: []const []const u8,
     },
+    /// `watch <Scene>`, or `stop watching` when null (P50-19, D-228): the room the player
+    /// watches from where they stand.
+    watch_scene: ?[]const u8,
     /// `duel <Player> with <Foe>` (P50-11, D-226): starts the script's duel.
     start_duel: struct { player: []const u8, foe: []const u8, line: u32, col: u32 },
     /// `choose path <Name>` (P50-27, D-225): selects a stageplay path, as a host's
@@ -170,7 +173,7 @@ pub const DraftDecl = struct {
 /// A `choose path` or `start` statement, checked against the declarations once the whole
 /// script is read (D-225).
 const RunRef = struct {
-    kind: enum { path, routine, duel },
+    kind: enum { path, routine, duel, scene },
     name: []const u8,
     line: u32,
     column: u32,
@@ -1799,12 +1802,16 @@ pub const Parser = struct {
                 } else false,
                 .routine => routine_declared(&ast, ref.name),
                 .duel => ast.duels.items.len > 0,
+                .scene => for (ast.scene_defs.items) |sc| {
+                    if (std.mem.eql(u8, sc.name, ref.name)) break true;
+                } else false,
             };
             if (!known) {
                 const what = switch (ref.kind) {
                     .path => "choose path names undeclared path",
                     .routine => "start names undeclared routine",
                     .duel => "duel needs a duel block; none starts",
+                    .scene => "watch names no scene",
                 };
                 const msg = std.fmt.bufPrint(&self.diag_buf, "{s} '{s}'", .{ what, ref.name }) catch what;
                 self.diagnostic = .{ .line = ref.line, .column = ref.column, .message = msg };
@@ -4281,6 +4288,12 @@ pub const Parser = struct {
                 .kw_play => try list.append(try self.parse_music_stmt()),
                 .kw_stop => {
                     try self.advance();
+                    // `stop watching` (D-228).
+                    if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "watching")) {
+                        try self.advance();
+                        try list.append(.{ .watch_scene = null });
+                        continue;
+                    }
                     if (self.current.tag == .kw_score) {
                         try self.advance();
                         try list.append(.{ .play_score = null });
@@ -4326,6 +4339,21 @@ pub const Parser = struct {
                     const start = self.current;
                     if (try self.take_talk(start)) |talk| {
                         try list.append(talk);
+                        continue;
+                    }
+                    // `watch <Scene>` (D-228), a word like `fire`.
+                    if (std.mem.eql(u8, start.slice, "watch") and self.current.line == start.line) {
+                        try self.advance();
+                        if (self.current.tag == .kw_is or self.current.tag == .kw_are) {
+                            try self.advance();
+                            try list.append(try self.finish_state_stmt(start.slice));
+                            continue;
+                        }
+                        if ((self.current.tag != .identifier and self.current.tag != .string_literal) or self.current.line != start.line)
+                            return self.error_at(start, "watch expects a scene, such as 'watch Kitchen'", .{});
+                        const scene = try self.parse_name();
+                        try self.run_refs.append(self.allocator, .{ .kind = .scene, .name = scene, .line = @intCast(start.line), .column = @intCast(start.col) });
+                        try list.append(.{ .watch_scene = scene });
                         continue;
                     }
                     // `choose path <Name>` and `start <Routine>` (D-225), words like `fire`.

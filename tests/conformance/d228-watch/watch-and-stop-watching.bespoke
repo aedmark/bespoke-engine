@@ -1,0 +1,29 @@
+# `watch` names the room the player watches, kept as one Watching fact, as the tick ends; a
+# handler that tests it still reads the watch as it was.
+# pins: D-228
+# ticks: 6
+# input: 0 peek
+# input: 2 peek
+# input: 4 peek
+# expect fact: Watching(Studio)
+# expect line: Hero: "I look in."
+# expect line: Hero: "I look away."
+
+scene: Hall
+cast: Hero
+marks: Door
+
+scene: Studio
+marks: Easel
+
+command Peeks: "peek"
+player Hero
+transition to scene: Hall
+
+on cue Peeks(Hero):
+  if Watching(Studio):
+    stop watching
+    say Hero: "I look away."
+  if not Watching(Studio):
+    watch Studio
+    say Hero: "I look in."

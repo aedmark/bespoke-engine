@@ -725,11 +725,22 @@ pub const WasmRuntime = struct {
     /// The room on stage (D-069): the watched room if one is open, or the VM's current scene,
     /// as the desktop frame captures it. Without a scene every room shows, as on the desktop.
     pub fn projection(self: *const WasmRuntime) Projection {
-        return .{ .room = self.watch_scene orelse self.vm.current_scene };
+        return .{ .room = self.watched() orelse self.vm.current_scene };
+    }
+
+    /// The room the player watches (D-138): the host's own `watch_scene`, else the scene a
+    /// script's `watch` named, kept as the `Watching` fact (D-228).
+    pub fn watched(self: *const WasmRuntime) ?EntityId {
+        if (self.watch_scene) |scene| return scene;
+        const world = &self.world;
+        const rel = world.lookup_relation(vm_mod.WATCHING_RELATION) orelse return null;
+        var q = world.query(null, rel, null);
+        const fact = q.next() orelse return null;
+        return fact.subject;
     }
 
     pub fn watching_other_scene(self: *const WasmRuntime) bool {
-        const w = self.watch_scene orelse return false;
+        const w = self.watched() orelse return false;
         const c = self.vm.current_scene orelse return true;
         return w != c;
     }
@@ -1836,7 +1847,7 @@ pub const WasmRuntime = struct {
         if (self.player_entity != .none) b.set_active_character(self.player_entity);
         b.distaff = if (self.has_drafts()) &self.distaff else null;
         self.bind();
-        if (self.watch_scene) |scene| {
+        if (self.watched()) |scene| {
             b.capture_scene(self.active_world(), &self.spatial, &self.vm, scene);
         } else {
             b.capture_frame(self.active_world(), &self.spatial, &self.vm);

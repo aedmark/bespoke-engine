@@ -50,9 +50,7 @@ pub fn configure(world: *bespoke.World, spatial: *bespoke.SpatialSystem) !Ids {
         .easel_wp = try find.wp(spatial, studio, "Easel"),
         .corner_wp = try find.wp(spatial, studio, "Corner"),
     };
-    try spatial.graph.connect(ids.easel_wp, ids.corner_wp, null);
-    try spatial.add_hotspot(world.lookup_entity("VelvetRope").?, gallery, .{ .x = 4, .y = -5 }, 3, "Velvet Rope", "A rope across the gallery's far end.");
-    try spatial.add_hotspot(world.lookup_entity("EaselBoard").?, studio, .{ .x = 12, .y = -5 }, 3, "Easel Board", "A board turned to the wall.");
+    // The script's room blocks place the marks, the rope, and the easel board (P50-19).
     try spatial.register_entity(ids.audra, ids.window_wp, 4);
     try spatial.register_entity(ids.corin, ids.easel_wp, 4);
     try spatial.register_entity(ids.pell, ids.corner_wp, 4);

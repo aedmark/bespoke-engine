@@ -2889,6 +2889,16 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** `{list Rel(...)}`, listing the matches, not chosen for now; reading values when the rule fired rather than when the line is said, not chosen, since a line says what is true as it is heard.
 
+## D-228 A Script Watches Another Room (2026-11-29, status: accepted; extends D-138)
+
+**Context.** The browser runtime can show another room read-only while the player stays put (`watch_scene`, D-138), but only a deck's Zig set it: The Long Gallery's V button did, so the Studio could not (P50-19). The maintainer chose the form on 2026-11-28.
+
+**Decision.** `watch <Scene>` and `stop watching` queue (opcode 0x5D, the scene or none) and take effect as the tick ends, like `start` (D-225): the engine keeps `Watching(<Scene>)`, one fact at most, so saves and rewinds keep the watch and a handler that tests it reads it as it was, which lets one button toggle it with two `if` lines. The browser runtime shows the room a host's own `watch_scene` names, else the one `Watching` names. `Watching` is reserved from 1.3; `watch` is a word, so a parameter named `watch` still reads `watch is on`.
+
+**Consequences.** The Long Gallery's script lays out both rooms as the deck did, with its LOOK texts, speeds, and starts, adds `button Watches: "Watch the studio" key V`, and answers the rope and Audra; its deck keeps its intro and solve key, which presses the button. The desktop proof drops its own rope and easel hotspots and takes the room blocks' layout, so the window draws the rope by the studio arch as the page does, and Corin, walking farther, catches Pell at tick 10 where it was tick 7. The browser golden's later frames change: the watch is a fact, so pressing the button takes a tick and a rewind undoes the watch. Pinned by two `d228-watch` conformance cases and the deck's gallery test.
+
+**Alternatives:** one `toggle watch <Scene>` statement, not chosen; a watch held outside the world, as `watch_scene` is, not chosen, since saves and rewinds should keep what the player sees.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

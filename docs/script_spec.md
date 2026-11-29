@@ -81,6 +81,7 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | `choice ...` | Open the consecutive choice set described below. |
 | `resume ...`, `done` | End an interruption body and resume the interrupted routine; words after `resume` are descriptive. |
 | `weave Draft on Target` | Cast a declared musical draft. |
+| `watch Scene`, `stop watching` | Show the player another room, read-only, from where they stand, or stop (D-228). As the tick ends the engine keeps `Watching(<Scene>)`, one fact at most, so a handler that tests it reads the watch as it was, and saves and rewinds keep it. `Watching` is new in 1.3. |
 | `duel Player with Foe` | Start the script's duel between them as the tick ends (D-226); its rounds are choice sets the host answers. |
 | `choose path Name`, `start Routine` | Select a stageplay path, as a host's `select_path` does, or run a declared routine for the actor its declaration names (D-225). Both take effect as the tick ends: the path's facts run on the next tick, and a routine already running is left to run. A second path is refused, as `select_path` refuses it. |
 | `fire Cue(Actor)`, `fire Cue(Actor, Target)`, `fire Cue(Actor, Target, Target)` | Fire a cue, as a typed command or a click does (D-223). Its handler runs on the next tick; a cue no handler answers does nothing. Arguments may be the handler's own parameters. `fire` is a word, so a parameter named `fire` still reads `fire is lit`. |
@@ -640,7 +641,7 @@ limit hints 6
 
 The engine keeps its own bookkeeping in the World under names that start with `#` (`#DialogueOpen`, `#SceneScore`, `#Mercy drift`), which no script can type, so a script's relations never collide with it. The State drawer and the debug console leave them out until the State tab's `E` key shows them after the story's facts.
 
-These engine relations are reserved words with fixed meanings, which scripts may test and, where this document says, write: `AgendaState`, `DecisionState`, `DilemmaState`, `Knows`, `Believes`, `Rejects`, `Presented`, `Chose`, `Appealed`, `PathActive`, `Pursuing`, `CellFlammable`, `CellLiquid`, `CellBlocking`, `CellBurning`, `CellSmoke`, `InBurningCell`, `InSmokeCell`, `InLiquidCell`, `ConvergenceReady`, `LoopClosed`, and `Looks`, which date from 1.0, and `Visited` and `Here`, new in 1.3 (D-216, D-217). If a later release adds one that a script already declares with `relation`, the script keeps its own, the engine feature of that name is off for the game, and `bespoke check` prints a warning.
+These engine relations are reserved words with fixed meanings, which scripts may test and, where this document says, write: `AgendaState`, `DecisionState`, `DilemmaState`, `Knows`, `Believes`, `Rejects`, `Presented`, `Chose`, `Appealed`, `PathActive`, `Pursuing`, `CellFlammable`, `CellLiquid`, `CellBlocking`, `CellBurning`, `CellSmoke`, `InBurningCell`, `InSmokeCell`, `InLiquidCell`, `ConvergenceReady`, `LoopClosed`, and `Looks`, which date from 1.0, and `Visited`, `Here`, and `Watching`, new in 1.3 (D-216, D-217, D-228). If a later release adds one that a script already declares with `relation`, the script keeps its own, the engine feature of that name is off for the game, and `bespoke check` prints a warning.
 
 ### What players read (P48-09, D-163, D-179)
 

@@ -6,13 +6,13 @@
 [Watching] Locked Studio at tick 2
   Pell at Corner
   Corin at Easel, moving
-[Speech 7] Corin: "Caught you at the easel."
+[Speech 10] Corin: "Caught you at the easel."
 
-[Caught] Pell at tick 7: Corin: "Caught you at the easel."
+[Caught] Pell at tick 10: Corin: "Caught you at the easel."
 [Rewind] The same opening replays to the same line and the same tick.
 
 ===================================================================
   VERIFICATION COMPLETE: one room watched, another lived in.
 ===================================================================
 
-final facts: 2, digest 2ef00ccb7213da56
+final facts: 2, digest 7526d99d7a478948

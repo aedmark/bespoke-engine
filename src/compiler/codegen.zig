@@ -2733,6 +2733,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             .resume_stmt => {
                 _ = try self.chunk.emit_op(.resume_routine);
             },
+            .watch_scene => |scene| try self.chunk.emit_named(.watch, if (scene) |name| try self.resolve_entity(name) else .none),
             .start_duel => |sd| {
                 const player = try self.entity_arg(sd.player);
                 const foe = try self.entity_arg(sd.foe);

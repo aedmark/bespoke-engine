@@ -1,0 +1,10 @@
+# `watch` names a scene the script declares.
+# pins: D-228
+# expect error: UnexpectedToken 10:3
+
+scene: Hall
+cast: Hero
+marks: Door
+
+on cue Peeks(Hero):
+  watch Nowhere
