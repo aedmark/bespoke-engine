@@ -5,6 +5,12 @@ scene Tavern:
   cast: Guard, Bard, Cat
   props: Fireplace, BarCounter, WineCask
   marks: Hearth, Bar, Cellar
+  backdrop: TavernBackdrop
+
+image TavernBackdrop from "art/tavern_heist/tavern.png"
+area Fireplace: 42 40 52 48
+area BarCounter: 122 56 76 32
+area WineCask: 228 54 44 34
 
 relation Carries(holder, item)
 relation CharmedBy(listener, musician)

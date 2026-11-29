@@ -908,6 +908,127 @@ def tally_board_sheet() -> Canvas:
     return cv
 
 
+# =============================================================================
+# The Tavern Heist (P50-28): a candle-lit common room. Fieldstone fireplace on the left behind
+# Hearth (69, 94), oak bar counter and shelves in the middle behind Bar (159, 94), and a
+# stone cellar arch with an iron-banded wine cask on the right behind Cellar (249, 94).
+# =============================================================================
+
+TV_DARK = (24, 18, 14)
+TV_PLASTER, TV_PLASTER_SHADE = (116, 86, 58), (94, 68, 46)
+TV_BEAM, TV_BEAM_LIGHT = (64, 40, 24), (92, 58, 34)
+TV_WOOD, TV_WOOD_LIGHT = (106, 68, 38), (138, 94, 54)
+TV_FLOOR, TV_FLOOR_DARK, TV_JOINT = (86, 56, 36), (70, 44, 28), (46, 30, 20)
+TV_STONE, TV_STONE_DARK, TV_STONE_LIGHT = (108, 102, 96), (78, 74, 70), (136, 130, 122)
+TV_FIRE, TV_FIRE_MID, TV_FIRE_HOT = (198, 62, 24), (236, 126, 36), (252, 212, 96)
+TV_IRON, TV_BRASS = (54, 56, 62), (218, 174, 72)
+TV_BOTTLE_G, TV_BOTTLE_R = (54, 114, 70), (146, 48, 42)
+TV_NIGHT, TV_MOON = (26, 34, 58), (236, 232, 204)
+TV_CASK, TV_CASK_DARK = (118, 74, 38), (84, 50, 26)
+
+
+def tavern_backdrop() -> Canvas:
+    rng = random.Random(1001)
+    cv = Canvas(W, H, TV_DARK)
+    # Warm candle-lit plaster wall (y=0..62) and timber wainscot (y=62..88).
+    for y in range(0, 62):
+        c = TV_PLASTER if y < 48 else TV_PLASTER_SHADE
+        cv.hline(0, W - 1, y, c)
+    for _ in range(110):
+        cv.put(rng.randrange(0, W), rng.randrange(8, 60), TV_PLASTER_SHADE)
+    cv.rect(0, 62, W, 26, TV_BEAM)
+    cv.hline(0, W - 1, 62, TV_WOOD_LIGHT)
+    for x in range(6, W, 14):
+        cv.vline(x, 64, 87, TV_WOOD)
+    # Heavy ceiling beams and upright timber posts.
+    cv.rect(0, 0, W, 7, TV_BEAM)
+    cv.hline(0, W - 1, 6, TV_BEAM_LIGHT)
+    for x in (14, 112, 206, 304):
+        cv.rect(x, 7, 6, 81, TV_BEAM)
+        cv.vline(x + 1, 7, 87, TV_BEAM_LIGHT)
+    # Hanging brass lantern over the bar.
+    cv.vline(159, 7, 17, TV_IRON)
+    cv.rect(154, 17, 11, 3, TV_BRASS)
+    cv.rect(156, 20, 7, 6, TV_FIRE_HOT)
+    cv.hline(155, 163, 26, TV_IRON)
+    # Mullioned night window between fireplace and bar (x=96..110, y=18..48) and far right.
+    for wx in (278,):
+        cv.rect(wx, 18, 22, 28, TV_BEAM)
+        cv.rect(wx + 2, 20, 18, 24, TV_NIGHT)
+        cv.ellipse(wx + 14, 26, 3, 3, TV_MOON)
+        for sx, sy in ((wx + 5, 24), (wx + 8, 32), (wx + 16, 38)):
+            cv.put(sx, sy, TV_MOON)
+        cv.vline(wx + 11, 20, 43, TV_BEAM)
+        cv.hline(wx + 2, wx + 19, 32, TV_BEAM)
+    # Stone fireplace on the left (area Fireplace: 42 40 52 48, behind Hearth 69, 94).
+    cv.rect(44, 10, 48, 78, TV_STONE)
+    for y in range(10, 88, 6):
+        cv.hline(44, 91, y, TV_STONE_DARK)
+        off = 0 if ((y - 10) // 6) % 2 == 0 else 6
+        for x in range(44 + off, 92, 12):
+            cv.vline(x, y, min(y + 5, 87), TV_STONE_DARK)
+    cv.rect(40, 48, 56, 5, TV_BEAM)
+    cv.hline(40, 95, 48, TV_WOOD_LIGHT)
+    # Tankards and candle on mantelpiece.
+    cv.rect(48, 43, 4, 5, TV_BRASS)
+    cv.rect(82, 42, 3, 6, TV_MOON)
+    cv.put(83, 40, TV_FIRE_HOT)
+    cv.put(83, 41, TV_FIRE_MID)
+    # Firebox opening with glowing logs and leaping flames.
+    cv.rect(52, 58, 32, 30, TV_DARK)
+    cv.hline(52, 83, 57, TV_STONE_LIGHT)
+    cv.rect(56, 80, 24, 5, TV_BEAM)
+    cv.hline(58, 78, 82, TV_FIRE)
+    for fx, fy, fh in ((58, 70, 11), (63, 66, 15), (68, 64, 17), (73, 68, 13), (77, 72, 9)):
+        cv.rect(fx, fy, 4, fh, TV_FIRE)
+        cv.rect(fx + 1, fy + 2, 2, max(fh - 3, 2), TV_FIRE_MID)
+    for fx, fy in ((64, 74), (69, 71), (70, 75), (74, 76)):
+        cv.rect(fx, fy, 2, 4, TV_FIRE_HOT)
+    # Oak bar counter and bottle shelves in the centre (area BarCounter: 122 56 76 32).
+    for sy in (34, 48):
+        cv.rect(124, sy, 72, 3, TV_WOOD)
+        for bx in range(127, 192, 8):
+            c = TV_BOTTLE_G if (bx // 8) % 3 == 0 else (TV_BOTTLE_R if (bx // 8) % 3 == 1 else TV_BRASS)
+            cv.rect(bx, sy - 7, 4, 7, c)
+            cv.rect(bx + 1, sy - 9, 2, 2, c)
+    cv.rect(122, 62, 76, 26, TV_WOOD)
+    cv.rect(120, 58, 80, 5, TV_WOOD_LIGHT)
+    cv.hline(120, 199, 58, TV_BRASS)
+    for px in range(128, 196, 14):
+        cv.rect(px, 66, 10, 18, TV_BEAM_LIGHT)
+        cv.rect(px + 1, 67, 8, 16, TV_BEAM)
+    # Pewter tankards on the bar top.
+    for tx in (134, 152, 176):
+        cv.rect(tx, 53, 5, 5, TV_BRASS)
+        cv.vline(tx + 5, 54, 56, TV_BRASS)
+    # Stone cellar arch and vintage oak wine cask on the right (area WineCask: 228 54 44 34).
+    cv.rect(222, 24, 54, 64, TV_STONE_DARK)
+    cv.rect(226, 28, 46, 60, TV_DARK)
+    cv.hline(222, 275, 24, TV_STONE_LIGHT)
+    cv.rect(232, 58, 34, 24, TV_CASK)
+    for y in range(60, 82, 4):
+        cv.hline(232, 265, y, TV_CASK_DARK)
+    for hx in (237, 259):
+        cv.rect(hx, 58, 3, 24, TV_IRON)
+    cv.rect(246, 70, 6, 3, TV_BRASS)
+    cv.rect(234, 82, 6, 6, TV_BEAM)
+    cv.rect(258, 82, 6, 6, TV_BEAM)
+    # Warm timber planked tavern floor (y=88..125).
+    for y in range(88, 126):
+        row = (y - 88) // 5
+        for x in range(W):
+            joint = (y - 88) % 5 == 4 or (x + row * 17) % 42 == 0
+            c = TV_JOINT if joint else (TV_FLOOR if (x // 42 + row) % 2 == 0 else TV_FLOOR_DARK)
+            cv.put(x, y, c)
+    # Warm hearth glow cast onto the floorboards in front of the fire.
+    for y in range(90, 114):
+        for x in range(44, 96):
+            if (x + y) % 2 == 0 and cv.get(x, y) != TV_JOINT:
+                cv.put(x, y, TV_WOOD_LIGHT if y < 100 else TV_WOOD)
+    cv.rect(0, 124, W, 2, TV_JOINT)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -921,6 +1042,7 @@ ART = {
     "proofs/scripts/art/saltmarket/logbook.png": logbook_sheet,
     "proofs/scripts/art/cinder_table/the-cinder-table.png": cinder_table_backdrop,
     "proofs/scripts/art/cinder_table/tally-board.png": tally_board_sheet,
+    "scenarios/art/tavern_heist/tavern.png": tavern_backdrop,
 }
 
 

@@ -3,6 +3,15 @@ const bespoke = @import("bespoke");
 const golden = @import("golden_digest.zig");
 const art = @import("art.zig");
 
+/// The Tavern Heist scenario compiled with its art by the build (D-232).
+pub const PACKAGE = @embedFile("tavern_heist_bspk");
+
+/// Loads the packaged script's art into `world` without altering `spatial`.
+pub fn load_art(allocator: std.mem.Allocator, world: *bespoke.World) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, null);
+}
+
 /// The Tavern Heist: the original Engine-as-Spine vertical slice (P5, P6, P9), moved out of
 /// the engine CLI so `src/main.zig` carries no scenario content (D-031).
 pub fn run(allocator: std.mem.Allocator, io: std.Io, stdout: anytype, is_headless_arg: bool) !void {
@@ -14,6 +23,9 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, stdout: anytype, is_headles
     // 1. Initialize Relational World
     var world = try bespoke.World.init(allocator, bespoke.world.DEFAULT_ARENA_SIZE);
     defer world.deinit();
+
+    var art_program: ?bespoke.CompiledProgram = if (!is_headless_arg) try load_art(allocator, &world) else null;
+    defer if (art_program) |*p| p.deinit();
 
     // 2. Initialize Spatial Waypoint Graph (Phase 3, D-005)
     var spatial = bespoke.SpatialSystem.init(allocator);
@@ -107,7 +119,10 @@ pub fn run(allocator: std.mem.Allocator, io: std.Io, stdout: anytype, is_headles
     else
         try bespoke.display.DisplayWindow.init(io, "BeSpoke Engine - The Tavern Heist", 1280, 720);
     defer if (window_storage) |*w| w.deinit();
-    if (window_storage) |*w| w.set_theme(&art.theme);
+    if (window_storage) |*w| {
+        w.set_theme(&art.theme);
+        if (art_program) |*p| w.set_art(&p.art);
+    }
 
     vm.current_scene = tavern;
     if (window_storage) |*w| {

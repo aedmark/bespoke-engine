@@ -11,7 +11,7 @@ const wasm = bespoke.wasm;
 const WasmRuntime = wasm.WasmRuntime;
 const EntityId = bespoke.EntityId;
 
-const TAVERN_SCRIPT = @embedFile("tavern_script");
+const TAVERN_PACKAGE = @import("tavern_heist.zig").PACKAGE;
 const SPITTING_CONTEST_PACKAGE = @import("spitting_contest.zig").PACKAGE;
 const borrowed_beard = @import("borrowed_beard.zig");
 const BORROWED_BEARD_SCRIPT = borrowed_beard.BORROWED_BEARD_SCRIPT;
@@ -78,7 +78,7 @@ fn package_deck_with(comptime title: []const u8, comptime program: []const u8, c
 }
 
 pub const decks = [_]wasm.Deck{
-    wasm.script_deck_with("TAVERN HEIST (GUARD, BARD & CAT)", TAVERN_SCRIPT, .{
+    package_deck_with("TAVERN HEIST (GUARD, BARD & CAT)", TAVERN_PACKAGE, .{
         .player = "Cat",
         .intro = "Tavern Heist: you are the Cat. Click a mark to walk; [S] plays the solution.",
         .soundtrack = &art.soundtrack,

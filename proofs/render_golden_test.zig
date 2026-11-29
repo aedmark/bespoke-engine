@@ -28,6 +28,7 @@ const options = @import("golden_options");
 const art = @import("art.zig");
 
 const spitting_contest = @import("spitting_contest.zig");
+const tavern_heist = @import("tavern_heist.zig");
 const borrowed_beard = @import("borrowed_beard.zig");
 const sword_fighting = @import("sword_fighting.zig");
 const village = @import("village.zig");
@@ -764,6 +765,10 @@ fn record_tavern(rec: *Recorder) !void {
     const allocator = rec.allocator;
     var world = try bespoke.World.init(allocator, bespoke.world.DEFAULT_ARENA_SIZE);
     defer world.deinit();
+    var art_program = try tavern_heist.load_art(allocator, &world);
+    defer art_program.deinit();
+    rec.set_art(&art_program.art);
+    defer rec.set_art(null);
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
 
@@ -1131,7 +1136,7 @@ test "P50-02: each code-drawn backdrop matches the PNG committed for the Studio,
     // Every committed snapshot is a scene the harness draws; none may drift from its theme. A
     // scene whose script now draws its own backdrop needs no capture (D-232), so this count
     // falls by one as each demo is redrawn; lower it then, never to pass a missing capture.
-    try std.testing.expectEqual(@as(usize, 25), compared);
+    try std.testing.expectEqual(@as(usize, 24), compared);
     if (stale.items.len > 0) {
         std.debug.print("\nthese Studio backdrops no longer match their proof's theme; run `python3 tools/build_examples.py --snapshots`:\n{s}", .{stale.items});
         return error.SnapshotStale;
