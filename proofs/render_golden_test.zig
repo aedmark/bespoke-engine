@@ -76,7 +76,7 @@ const scripted = [_]struct { name: []const u8, script: []const u8, package: ?[]c
     .{ .name = "bell_tower", .script = bell_tower.BELL_TOWER_SCRIPT },
     .{ .name = "grog_puzzle", .script = grog_puzzle.GROG_PUZZLE_SCRIPT, .package = grog_puzzle.PACKAGE },
     .{ .name = "grid_puzzle", .script = grid_puzzle.GRID_PUZZLE_SCRIPT, .package = grid_puzzle.PACKAGE },
-    .{ .name = "observatory_puzzle", .script = observatory_puzzle.OBSERVATORY_SCRIPT },
+    .{ .name = "observatory_puzzle", .script = observatory_puzzle.OBSERVATORY_SCRIPT, .package = observatory_puzzle.PACKAGE },
     .{ .name = "long_gallery", .script = long_gallery.LONG_GALLERY_SCRIPT },
     .{ .name = "valerius", .script = valerius.VALERIUS_SCRIPT },
     .{ .name = "word_foundry", .script = word_foundry.WORD_FOUNDRY_SCRIPT, .package = word_foundry.PACKAGE },
@@ -809,7 +809,7 @@ fn record_inspector(rec: *Recorder) !void {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, observatory_puzzle.OBSERVATORY_SCRIPT);
+    var compiled = try observatory_puzzle.load(allocator, &world, &spatial);
     defer compiled.deinit();
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
     defer vm.deinit();
@@ -1136,7 +1136,7 @@ test "P50-02: each code-drawn backdrop matches the PNG committed for the Studio,
     // Every committed snapshot is a scene the harness draws; none may drift from its theme. A
     // scene whose script now draws its own backdrop needs no capture (D-232), so this count
     // falls by one as each demo is redrawn; lower it then, never to pass a missing capture.
-    try std.testing.expectEqual(@as(usize, 21), compared);
+    try std.testing.expectEqual(@as(usize, 20), compared);
     if (stale.items.len > 0) {
         std.debug.print("\nthese Studio backdrops no longer match their proof's theme; run `python3 tools/build_examples.py --snapshots`:\n{s}", .{stale.items});
         return error.SnapshotStale;

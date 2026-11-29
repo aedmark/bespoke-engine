@@ -1394,6 +1394,160 @@ def fire_escape_backdrop() -> Canvas:
     return cv
 
 
+# =============================================================================
+# The Larkspur Observatory (P50-16): a nocturnal alpine observatory cutaway under a starry
+# indigo sky. Upper level: CablePlatform (84, 104) through GeneratorShed (219, 104); lower
+# working floor: Library (84, 119) through Archive, TelescopeFloor, Dome, and ruby-lit Darkroom.
+# =============================================================================
+
+OB_NIGHT_TOP, OB_NIGHT_LOW = (14, 18, 40), (28, 38, 72)
+OB_STAR, OB_MOON = (232, 236, 248), (242, 236, 200)
+OB_PEAK_FAR, OB_PEAK_NEAR, OB_SNOW = (34, 46, 74), (24, 32, 54), (186, 198, 218)
+OB_STONE, OB_STONE_DARK, OB_STONE_LIGHT = (90, 96, 108), (62, 68, 78), (132, 138, 150)
+OB_DOME, OB_DOME_SHADE, OB_DOME_SLIT = (204, 210, 218), (144, 152, 166), (22, 28, 48)
+OB_BRASS, OB_BRASS_DARK = (212, 174, 78), (148, 114, 46)
+OB_WARM, OB_WARM_DIM = (232, 196, 118), (138, 104, 62)
+OB_RUBY, OB_RUBY_DARK = (176, 36, 44), (92, 20, 28)
+OB_TIMBER, OB_FLOOR, OB_FLOOR_DARK = (74, 52, 38), (58, 56, 62), (42, 42, 48)
+OB_PAPER, OB_BLUEPRINT = (234, 228, 212), (82, 132, 178)
+OB_DARK = (16, 18, 24)
+
+
+def observatory_backdrop() -> Canvas:
+    rng = random.Random(3303)
+    cv = Canvas(W, H, OB_DARK)
+    # Starry alpine night sky (y=0..64).
+    cv.dither_band(0, 64, OB_NIGHT_TOP, OB_NIGHT_LOW)
+    for _ in range(85):
+        sx, sy = rng.randrange(0, W), rng.randrange(2, 56)
+        cv.put(sx, sy, OB_STAR if rng.random() < 0.7 else OB_MOON)
+    # Crescent moon in upper left.
+    cv.ellipse(38, 18, 7, 7, OB_MOON)
+    cv.ellipse(41, 16, 6, 6, OB_NIGHT_TOP)
+    # Jagged alpine ridge silhouette with snow caps.
+    for x in range(W):
+        far = 36 + int(14 * abs(((x / 46.0) % 2) - 1))
+        near = 48 + int(10 * abs(((x / 31.0) % 2) - 1))
+        for y in range(far, 68):
+            cv.put(x, y, OB_SNOW if y < far + 3 and far < 42 else OB_PEAK_FAR)
+        for y in range(near, 68):
+            cv.put(x, y, OB_PEAK_NEAR)
+    # Cable-car pylon and diagonal cables leading to CablePlatform on the far left.
+    cv.vline(24, 42, 92, OB_STONE_LIGHT)
+    cv.vline(30, 42, 92, OB_STONE_DARK)
+    cv.hline(20, 34, 44, OB_STONE_LIGHT)
+    cv.line(0, 56, 72, 74, OB_STONE_LIGHT)
+    cv.line(0, 62, 72, 80, OB_STONE_DARK)
+    # Hanging cable car cabin.
+    cv.rect(42, 66, 16, 11, OB_STONE_LIGHT)
+    cv.rect(44, 68, 12, 5, OB_WARM)
+    cv.vline(50, 60, 66, OB_STONE_LIGHT)
+    # Iconic white-and-brass Observatory Dome rising over TelescopeFloor/Dome (x=152..214).
+    for dy in range(-28, 1):
+        half = int((28 * 28 - dy * dy) ** 0.5 * 1.05)
+        y = 58 + dy
+        cv.hline(182 - half, 182 + half, y, OB_DOME)
+        cv.hline(182 + half - max(half // 3, 2), 182 + half, y, OB_DOME_SHADE)
+    # Open dome slit and brass refractor telescope tube pointing into the stars.
+    cv.rect(176, 31, 10, 27, OB_DOME_SLIT)
+    for i in range(18):
+        cv.rect(180 + i // 2, 48 - i, 4, 2, OB_BRASS if i % 3 else OB_BRASS_DARK)
+    cv.rect(152, 56, 62, 4, OB_BRASS_DARK)
+    cv.hline(152, 213, 56, OB_BRASS)
+    # Main alpine station cutaway: 6 bays wide (x=66..238), upper floor (y=60..92) and working floor (y=92..124).
+    cv.rect(64, 60, 178, 66, OB_STONE_DARK)
+    cv.hline(64, 241, 60, OB_STONE_LIGHT)
+    cv.hline(64, 241, 91, OB_STONE_LIGHT)
+    cv.hline(64, 241, 92, OB_STONE)
+    # Six room bays along the upper walkway (CablePlatform, Stair, Terrace, MessHall, Dormitory, GeneratorShed).
+    bays = [70, 97, 124, 151, 178, 205]
+    for idx, bx in enumerate(bays):
+        bw = 25
+        # Upper room backdrop (y=62..90).
+        if idx == 2:
+            # Open stargazing Terrace with iron rail.
+            cv.rect(bx, 62, bw, 28, OB_NIGHT_LOW)
+            cv.hline(bx, bx + bw - 1, 82, OB_STONE_LIGHT)
+            for rx in range(bx + 2, bx + bw, 4):
+                cv.vline(rx, 82, 89, OB_STONE_LIGHT)
+        elif idx == 3:
+            # Warm-lit Mess Hall with table and hanging lamp.
+            cv.rect(bx, 62, bw, 28, OB_WARM_DIM)
+            cv.rect(bx + 8, 64, 9, 4, OB_WARM)
+            cv.rect(bx + 4, 82, 17, 4, OB_TIMBER)
+        elif idx == 4:
+            # Dormitory bunk beds.
+            cv.rect(bx, 62, bw, 28, OB_STONE)
+            cv.rect(bx + 4, 72, 16, 4, OB_TIMBER)
+            cv.rect(bx + 4, 82, 16, 4, OB_TIMBER)
+            cv.rect(bx + 5, 70, 5, 2, OB_PAPER)
+            cv.rect(bx + 5, 80, 5, 2, OB_PAPER)
+        elif idx == 5:
+            # Generator Shed with humming brass dynamo coils.
+            cv.rect(bx, 62, bw, 28, OB_STONE_DARK)
+            cv.rect(bx + 4, 72, 16, 14, OB_BRASS_DARK)
+            for gx in range(bx + 6, bx + 19, 3):
+                cv.vline(gx, 74, 84, OB_BRASS)
+        elif idx == 1:
+            # Stone Staircase.
+            cv.rect(bx, 62, bw, 28, OB_STONE)
+            for s in range(5):
+                cv.rect(bx + 3 + s * 4, 86 - s * 4, 6, 4, OB_STONE_LIGHT)
+        else:
+            # Cable Platform landing.
+            cv.rect(bx, 62, bw, 28, OB_STONE)
+            cv.rect(bx + 4, 68, 16, 14, OB_NIGHT_LOW)
+        # Lower working floor bay (y=94..123): Library, Office, Archive, TelescopeFloor, Dome, Darkroom.
+        if idx == 0:
+            # Library bookshelves.
+            cv.rect(bx, 94, bw, 29, OB_TIMBER)
+            for sy in (98, 106, 114):
+                cv.hline(bx + 2, bx + bw - 3, sy, OB_BRASS_DARK)
+                for kx in range(bx + 3, bx + bw - 4, 3):
+                    cv.rect(kx, sy - 4, 2, 4, OB_BLUEPRINT if kx % 2 else OB_WARM)
+        elif idx == 1:
+            # Director Halloran's Office.
+            cv.rect(bx, 94, bw, 29, OB_STONE)
+            cv.rect(bx + 4, 108, 16, 6, OB_TIMBER)
+            cv.rect(bx + 8, 97, 8, 7, OB_WARM)
+        elif idx == 2:
+            # Plate Archive cabinets (ExposureSlip sits at 137, 118).
+            cv.rect(bx, 94, bw, 29, OB_STONE)
+            for sy in (98, 104):
+                cv.rect(bx + 3, sy, 18, 4, OB_BLUEPRINT)
+            cv.rect(bx + 7, 112, 10, 6, OB_PAPER)
+            cv.hline(bx + 9, bx + 15, 115, OB_STONE_DARK)
+        elif idx == 3:
+            # Telescope Floor & observing logbook desk (TelescopeLog sits at 164, 118).
+            cv.rect(bx, 94, bw, 29, OB_STONE_DARK)
+            cv.rect(bx + 9, 94, 7, 16, OB_BRASS_DARK)
+            cv.rect(bx + 6, 112, 12, 6, OB_PAPER)
+            cv.vline(bx + 12, 112, 117, OB_BRASS_DARK)
+        elif idx == 4:
+            # Dome base pier.
+            cv.rect(bx, 94, bw, 29, OB_STONE_DARK)
+            cv.rect(bx + 6, 94, 13, 18, OB_STONE_LIGHT)
+            cv.hline(bx + 4, bx + 20, 104, OB_BRASS)
+        else:
+            # Ruby-lit Photographic Darkroom (StainedGlove sits at 218, 118).
+            cv.rect(bx, 94, bw, 29, OB_RUBY_DARK)
+            cv.rect(bx + 9, 96, 6, 4, OB_RUBY)
+            cv.rect(bx + 3, 106, 18, 4, OB_STONE_LIGHT)
+            cv.rect(bx + 7, 112, 10, 6, OB_PAPER)
+            cv.rect(bx + 10, 114, 4, 3, OB_TIMBER)
+    # Exterior snow slopes flanking the station (x=0..63 and x=242..319).
+    for y in range(68, 126):
+        c = OB_FLOOR if y < 104 else OB_FLOOR_DARK
+        cv.hline(0, 63, y, c)
+        cv.hline(242, W - 1, y, c)
+    for y in range(68, 86):
+        span = (86 - y) * 3
+        cv.hline(0, min(63, span), y, OB_SNOW)
+        cv.hline(max(242, W - 1 - span), W - 1, y, OB_SNOW)
+    cv.rect(0, 124, W, 2, OB_DARK)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -1412,6 +1566,7 @@ ART = {
     "proofs/scripts/art/grog_puzzle/saltglass-stockade.png": grog_backdrop,
     "proofs/scripts/art/grog_puzzle/cell-lock.png": cell_lock_sheet,
     "proofs/scripts/art/grid_puzzle/hollin-keep-gallery.png": fire_escape_backdrop,
+    "proofs/scripts/art/observatory_puzzle/larkspur-observatory.png": observatory_backdrop,
 }
 
 

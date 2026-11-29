@@ -241,13 +241,13 @@ clearance/grid_puzzle/Hollin Keep Gallery +branch_collapsed: 57
 grid_puzzle/Hollin Keep Gallery +countdown: f27246f23970e8bc
 clearance/grid_puzzle/Hollin Keep Gallery +countdown: 57
 thumb/observatory_puzzle/Larkspur Observatory: 1bf9f1ead65002c9
-observatory_puzzle/Larkspur Observatory: 4443ba4001db7fdc
+observatory_puzzle/Larkspur Observatory: 80da6113f71f743e
 clearance/observatory_puzzle/Larkspur Observatory: 9
-observatory_puzzle/Larkspur Observatory +branch_active: 02b32adbb5e1e538
+observatory_puzzle/Larkspur Observatory +branch_active: f5b5fcf688f4beb6
 clearance/observatory_puzzle/Larkspur Observatory +branch_active: 9
-observatory_puzzle/Larkspur Observatory +branch_collapsed: 550368f9c3205c4b
+observatory_puzzle/Larkspur Observatory +branch_collapsed: 6613b601023b9bcd
 clearance/observatory_puzzle/Larkspur Observatory +branch_collapsed: 9
-observatory_puzzle/Larkspur Observatory +countdown: 8c171d95e57481d9
+observatory_puzzle/Larkspur Observatory +countdown: b65ab79f0431977e
 clearance/observatory_puzzle/Larkspur Observatory +countdown: 9
 thumb/long_gallery/Long Gallery: dd900ce78f90c144
 long_gallery/Long Gallery: b5bf45d5370e099e

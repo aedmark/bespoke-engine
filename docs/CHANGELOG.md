@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Larkspur Observatory has pixel art of its own (`D-232`): a nocturnal alpine observatory cutaway with the brass refractor dome, cable car, plate archive, and ruby-lit darkroom, drawn the same in the showcase, the desktop, and the Studio.
+
 - The Castle Fire Escape has pixel art of its own (`D-232`): Hollin Keep Gallery with its stone rainwater trough, pitch torch, hunting tapestry over dry rushes, and hidden doorway masonry, drawn the same in the showcase, the desktop, and the Studio.
 
 - Caustic Grog has pixel art of its own (`D-232`): Saltglass Stockade with the fuming grog barrel, barred sea-windows, and Ivo's iron cell lock that dissolves once the grog bites through, drawn the same in the showcase, the desktop, and the Studio.

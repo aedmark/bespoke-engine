@@ -189,7 +189,7 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 20, .g = 16, .b = 14 },
         .catalyst = keep_solve,
     }),
-    wasm.script_deck_with("THE LARKSPUR OBSERVATORY (AGENDAS, TYPED COMMANDS)", observatory.OBSERVATORY_SCRIPT, .{
+    package_deck_with("THE LARKSPUR OBSERVATORY (AGENDAS, TYPED COMMANDS)", observatory.PACKAGE, .{
         .player = "Ines",
         .intro = "Larkspur: press Enter and type, such as \"go to the archive\" or \"take the slip\". [S] types the next step.",
         .soundtrack = &art.soundtrack,

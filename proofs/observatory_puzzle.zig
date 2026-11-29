@@ -16,6 +16,14 @@ const agency = bespoke.agency;
 const society = bespoke.society;
 
 pub const OBSERVATORY_SCRIPT = @embedFile("scripts/observatory_puzzle.bespoke");
+/// The script compiled with its art by the build (D-232).
+pub const PACKAGE = @embedFile("observatory_puzzle_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 pub const Ids = struct {
     scene: bespoke.EntityId,
@@ -293,7 +301,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, OBSERVATORY_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
@@ -524,7 +532,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, OBSERVATORY_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
@@ -577,7 +585,7 @@ test "P33-03: script declares three agendas with distinct priorities" {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(std.testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(std.testing.allocator, &world, &spatial, OBSERVATORY_SCRIPT);
+    var compiled = try load(std.testing.allocator, &world, &spatial);
     defer compiled.deinit();
     try std.testing.expectEqual(@as(usize, 3), compiled.agendas.items.len);
     try std.testing.expect(compiled.agendas.items[0].agenda.priority > compiled.agendas.items[1].agenda.priority);
@@ -590,7 +598,7 @@ test "P33-03: window actions give feedback and Pell can be confronted within rea
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, OBSERVATORY_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
@@ -653,7 +661,7 @@ test "P33-03: reach is the same mark or one edge away" {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(std.testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(std.testing.allocator, &world, &spatial, OBSERVATORY_SCRIPT);
+    var compiled = try load(std.testing.allocator, &world, &spatial);
     defer compiled.deinit();
     _ = try configure(&world, &spatial);
     const scene = world.lookup_entity("Larkspur Observatory").?;
@@ -674,7 +682,7 @@ test "P26-03: typed commands in the window reply on the banner and respect where
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, OBSERVATORY_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);

@@ -2,6 +2,13 @@ scene: Larkspur Observatory
 cast: Ines, Halloran, Pell, Moss
 props: StainedGlove, ExposureSlip, TelescopeLog
 marks: CablePlatform, Stair, Terrace, MessHall, Dormitory, GeneratorShed, Darkroom, Dome, TelescopeFloor, Archive, Office, Library
+backdrop: ObservatoryBackdrop
+
+# The observatory's art (D-232), painted by tools/draw_art.py.
+image ObservatoryBackdrop from "art/observatory_puzzle/larkspur-observatory.png"
+area ExposureSlip: 131 112 12 8
+area TelescopeLog: 158 112 12 8
+area StainedGlove: 212 112 12 8
 
 grid LarkspurPlan in "Larkspur Observatory":
   size 6 2
