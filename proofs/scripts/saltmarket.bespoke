@@ -2,6 +2,7 @@ scene: Saltmarket
 cast: Tamsin, BrokerQuince
 props: Logbook
 marks: Entrance, StallMark, CunningGate, MuscleGate, CrewGate, LogbookMark
+backdrop: SaltmarketBackdrop
 
 # The market (P50-12): the entrance and Quince's stall on the near side, three gates, one per
 # way in, and the logbook beyond them. The stall sits low, clear of the message band (D-124).
@@ -23,6 +24,17 @@ room Saltmarket:
   start Tamsin at Entrance
   start BrokerQuince at StallMark
 
+# The market's art (D-232), painted by tools/draw_art.py: the arcade, stall, and counting desk
+# are painted on the backdrop; the logbook is a sprite that disappears once Tamsin acquires it.
+image SaltmarketBackdrop from "art/saltmarket/saltmarket.png"
+image LogbookSheet from "art/saltmarket/logbook.png" frames 22x14
+area Logbook: 238 72 22 14
+look LogbookOnDesk: LogbookSheet
+  idle: 0
+look LogbookTaken: LogbookSheet
+  idle: 1
+sprite Logbook: LogbookOnDesk
+
 name Logbook: "Lost Logbook"
 look Logbook: "Pilot Ashe's logbook, hidden behind the broker's bills of lading."
 player Tamsin
@@ -42,6 +54,7 @@ path Cunning:
     say Tamsin: "The tally book's margin points to a false bill of lading. The logbook is tucked behind it."
     remember Solved(Tamsin, Cunning)
     remember Acquired(Tamsin, Logbook)
+    remember Looks(Logbook, LogbookTaken)
 
 path Muscle:
   remember Chosen(Tamsin, Muscle)
@@ -51,6 +64,7 @@ path Muscle:
     say Tamsin: "Quince's porter folds under one good shove. The back room gives up the logbook."
     remember Solved(Tamsin, Muscle)
     remember Acquired(Tamsin, Logbook)
+    remember Looks(Logbook, LogbookTaken)
 
 path Crew:
   remember Chosen(Tamsin, Crew)
@@ -60,6 +74,7 @@ path Crew:
     say Tamsin: "The net-menders know the back way in. We split the reward and walk out together."
     remember Solved(Tamsin, Crew)
     remember Acquired(Tamsin, Logbook)
+    remember Looks(Logbook, LogbookTaken)
 
 on cue Talk(Tamsin, BrokerQuince):
   choice "Read the tally book" if PathActive(Cunning):

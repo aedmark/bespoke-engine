@@ -110,7 +110,7 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 30, .g = 36, .b = 52 },
         .catalyst = sword_solve,
     }),
-    wasm.script_deck_with("THE SALTMARKET: THREE WAYS IN", saltmarket.SALTMARKET_SCRIPT, .{
+    wasm.script_deck_with("THE SALTMARKET: THREE WAYS IN", saltmarket.PACKAGE, .{
         .player = "Tamsin",
         .soundtrack = &art.soundtrack,
         .theme = &saltmarket.theme,

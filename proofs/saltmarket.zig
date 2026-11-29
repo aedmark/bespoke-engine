@@ -11,6 +11,16 @@ const host = bespoke.host;
 const r = bespoke.display.renderer;
 
 pub const SALTMARKET_SCRIPT = @embedFile("scripts/saltmarket.bespoke");
+/// The script compiled with its art by the build (D-232): the one form the proof, the browser
+/// deck, and the render goldens load, since a script that names PNG files compiles only where
+/// it can read them.
+pub const PACKAGE = @embedFile("saltmarket_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 pub const PathSpec = struct {
     name: []const u8,
@@ -108,7 +118,7 @@ fn run_path(allocator: std.mem.Allocator, writer: anytype, spec: PathSpec) !void
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, SALTMARKET_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
 
@@ -269,7 +279,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, SALTMARKET_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
 
@@ -386,7 +396,7 @@ test "P24-03: the generated selector chooses the Cunning route" {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(std.testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(std.testing.allocator, &world, &spatial, SALTMARKET_SCRIPT);
+    var compiled = try load(std.testing.allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
 

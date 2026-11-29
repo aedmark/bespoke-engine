@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Saltmarket has pixel art of its own (`D-232`): a sandstone-and-timber harbour market with Broker Quince's stall, three arched ways across the arcade, and Pilot Ashe's logbook on the counting desk that clears once taken, drawn the same in the showcase, the desktop, and the Studio.
+
 - The Word Foundry has pixel art of its own (`D-232`): a cold foundry where the Foundry Lexicon board fills in chalk as Maren learns words, and the crucible glows when kindled and turns steel-blue when quenched, drawn the same in the showcase, the desktop, and the Studio.
 
 - The Pip-Spitting Green has pixel art of its own (`D-232`): a harvest fair on a harbour lawn, drawn the same on the showcase, the desktop, and in the Studio, where its backdrop was an unreadable shrunken copy. A windsock on the quay streams while the sea breeze blows, and the pegs move nearer the chalk when Tamsin moves them. The other demos follow (`P50-28`).

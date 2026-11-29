@@ -98,24 +98,45 @@ class Canvas:
 # A 5x7 capital font, enough for signs. Each glyph is seven rows of five bits.
 FONT = {
     "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+    "B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
+    "C": ["01111", "10000", "10000", "10000", "10000", "10000", "01111"],
+    "D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
     "E": ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
     "F": ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+    "G": ["01111", "10000", "10000", "10011", "10001", "10001", "01111"],
     "H": ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
     "I": ["11111", "00100", "00100", "00100", "00100", "00100", "11111"],
-    "R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
-    "S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
-    "T": ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
-    "V": ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
-    "B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
-    "D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
-    "G": ["01111", "10000", "10000", "10011", "10001", "10001", "01111"],
+    "J": ["00111", "00010", "00010", "00010", "10010", "10010", "01100"],
     "K": ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
     "L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
     "M": ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
     "N": ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
     "O": ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
     "P": ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+    "Q": ["01110", "10001", "10001", "10001", "10101", "10010", "01101"],
+    "R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+    "S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+    "T": ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+    "U": ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
+    "V": ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
     "W": ["10001", "10001", "10001", "10101", "10101", "11011", "10001"],
+    "X": ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+    "Y": ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
+    "Z": ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
+    "0": ["01110", "10011", "10101", "10101", "11001", "10001", "01110"],
+    "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+    "2": ["01110", "10001", "00001", "00110", "01000", "10000", "11111"],
+    "3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+    "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+    "5": ["11111", "10000", "11110", "00001", "00001", "10001", "01110"],
+    "6": ["01110", "10000", "11110", "10001", "10001", "10001", "01110"],
+    "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+    "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+    "9": ["01110", "10001", "10001", "01111", "00001", "00001", "01110"],
+    "-": ["00000", "00000", "00000", "11111", "00000", "00000", "00000"],
+    ":": ["00000", "00100", "00100", "00000", "00100", "00100", "00000"],
+    ".": ["00000", "00000", "00000", "00000", "00000", "00100", "00100"],
+    "'": ["00100", "00100", "00000", "00000", "00000", "00000", "00000"],
     " ": ["00000"] * 7,
 }
 
@@ -583,6 +604,180 @@ def crucible_sheet() -> Canvas:
     return cv
 
 
+# =============================================================================
+# The Saltmarket (P50-12): a warm timber-and-sandstone harbour market split by three arched
+# ways between Broker Quince's stall on the west and the inner counting desk on the east.
+# The lost logbook sits on the desk as a sprite whose look empties once Tamsin takes it.
+# =============================================================================
+
+SM_DARK = (38, 26, 18)
+SM_WALL, SM_WALL_DARK, SM_MORTAR = (164, 134, 94), (138, 108, 72), (96, 72, 48)
+SM_STONE_LIGHT = (192, 166, 122)
+SM_TIMBER, SM_TIMBER_LIGHT = (82, 52, 30), (118, 78, 44)
+SM_TEAL, SM_TEAL_DARK = (38, 114, 118), (24, 78, 84)
+SM_GOLD, SM_GOLD_DARK = (214, 174, 82), (168, 126, 48)
+SM_COBBLE, SM_COBBLE_ALT, SM_JOINT = (146, 120, 84), (130, 104, 70), (88, 68, 44)
+SM_SALT, SM_SALT_SHADE = (234, 228, 212), (192, 182, 162)
+SM_SACK, SM_SACK_DARK = (176, 144, 98), (132, 102, 64)
+SM_NET = (172, 152, 114)
+SM_CORK = (196, 118, 62)
+SM_BOOK, SM_BOOK_DARK = (128, 46, 36), (86, 28, 22)
+SM_PAPER, SM_PAPER_LINE = (236, 226, 198), (156, 140, 112)
+SM_SKY, SM_SEA = (148, 186, 206), (68, 124, 154)
+SM_LANTERN = (248, 214, 104)
+LOGBOOK_W, LOGBOOK_H = 22, 14
+
+
+def saltmarket_backdrop() -> Canvas:
+    rng = random.Random(1212)
+    cv = Canvas(W, H, SM_DARK)
+    # Warm sandstone market walls (y=0..60) with dressed stone courses.
+    for y in range(0, 62):
+        for x in range(W):
+            course = y // 6
+            joint = y % 6 == 5 or (x + (course % 2) * 8) % 16 == 0
+            c = SM_MORTAR if joint else (SM_WALL_DARK if (x // 16 + course) % 3 == 0 else SM_WALL)
+            cv.put(x, y, c)
+    # West harbour opening behind Entrance (69, 94): a glimpse of coastal sky and sea masts.
+    cv.rect(6, 16, 48, 40, SM_SKY)
+    cv.rect(6, 42, 48, 14, SM_SEA)
+    cv.hline(6, 53, 42, SM_SALT)
+    cv.vline(22, 20, 44, SM_TIMBER)
+    cv.vline(38, 24, 44, SM_TIMBER)
+    for i in range(10):
+        cv.hline(23, 23 + i // 2, 24 + i, SM_SALT)
+    # Stone arch frame around the west harbour view.
+    cv.rect(4, 14, 52, 3, SM_STONE_LIGHT)
+    cv.rect(4, 14, 3, 44, SM_STONE_LIGHT)
+    cv.rect(53, 14, 3, 44, SM_STONE_LIGHT)
+    # Overhead striped market awning and SALTMARKET timber signboard.
+    cv.rect(0, 0, W, 6, SM_TIMBER)
+    cv.hline(0, W - 1, 5, SM_TIMBER_LIGHT)
+    for x in range(62, 258):
+        stripe = ((x - 62) // 8) % 2
+        c = SM_TEAL if stripe == 0 else SM_GOLD
+        c_d = SM_TEAL_DARK if stripe == 0 else SM_GOLD_DARK
+        cv.vline(x, 6, 17, c)
+        cv.vline(x, 18, 20, c_d)
+        if (x - 62) % 4 < 2:
+            cv.put(x, 21, c_d)
+    # Timber signboard centred over the awning.
+    cv.rect(120, 24, 80, 13, SM_TIMBER)
+    cv.hline(120, 199, 24, SM_GOLD)
+    cv.hline(120, 199, 36, SM_GOLD)
+    text(cv, 131, 27, "SALTMARKET", SM_GOLD, SM_DARK)
+    # Cobblestone market floor (y=60..125).
+    for y in range(60, 126):
+        for x in range(W):
+            row = (y - 60) // 5
+            joint = (y - 60) % 5 == 4 or (x + (row % 2) * 5) % 10 == 0
+            c = SM_JOINT if joint else (SM_COBBLE if (x // 10 + row) % 2 == 0 else SM_COBBLE_ALT)
+            cv.put(x, y, c)
+    for _ in range(90):
+        x, y = rng.randrange(0, W), rng.randrange(62, 124)
+        if cv.get(x, y) != SM_JOINT:
+            cv.put(x, y, SM_JOINT)
+    # Broker Quince's stall on the near-left (beside StallMark at 69, 118).
+    cv.rect(6, 76, 46, 36, SM_TIMBER)
+    cv.rect(8, 86, 42, 24, SM_TIMBER_LIGHT)
+    for y in range(90, 110, 5):
+        cv.hline(8, 49, y, SM_TIMBER)
+    for x in range(4, 54):
+        stripe = ((x - 4) // 5) % 2
+        cv.vline(x, 70, 77, SM_TEAL if stripe == 0 else SM_GOLD)
+        cv.put(x, 78, SM_TEAL_DARK if stripe == 0 else SM_GOLD_DARK)
+    # Open sacks of pale salt and copper scales on the stall counter.
+    for sx in (12, 24):
+        cv.rect(sx, 80, 9, 8, SM_SACK)
+        cv.hline(sx, sx + 8, 87, SM_SACK_DARK)
+        cv.ellipse(sx + 4, 80, 4, 2, SM_SALT)
+        cv.hline(sx + 2, sx + 6, 81, SM_SALT_SHADE)
+    cv.vline(40, 79, 86, SM_GOLD)
+    cv.hline(36, 44, 80, SM_GOLD)
+    cv.hline(35, 37, 83, SM_GOLD_DARK)
+    cv.hline(43, 45, 83, SM_GOLD_DARK)
+    # Central stone arcade dividing the market (x=136..182) with three arched ways:
+    # CunningGate (159, 64), MuscleGate (159, 94), CrewGate (159, 118).
+    for px in (138, 178):
+        cv.rect(px, 40, 5, 84, SM_WALL)
+        cv.vline(px, 40, 123, SM_STONE_LIGHT)
+        cv.vline(px + 4, 40, 123, SM_MORTAR)
+    # Upper Cunning lintel + glowing brass clerk's lantern above (159, 64).
+    cv.rect(138, 44, 45, 7, SM_WALL_DARK)
+    cv.hline(138, 182, 44, SM_STONE_LIGHT)
+    cv.hline(138, 182, 50, SM_MORTAR)
+    cv.vline(159, 51, 53, SM_TIMBER)
+    cv.rect(157, 53, 5, 5, SM_LANTERN)
+    cv.hline(156, 162, 53, SM_TIMBER)
+    # Middle Muscle timber crossbeam + banded cargo crates beside (159, 94).
+    cv.rect(138, 76, 45, 5, SM_TIMBER)
+    cv.hline(138, 182, 76, SM_TIMBER_LIGHT)
+    for cx, cy in ((124, 84), (185, 84)):
+        cv.rect(cx, cy, 12, 12, SM_SACK)
+        cv.rect(cx + 1, cy + 1, 10, 10, SM_TIMBER_LIGHT)
+        cv.line(cx + 1, cy + 1, cx + 10, cy + 10, SM_TIMBER)
+        cv.hline(cx, cx + 11, cy, SM_TIMBER)
+        cv.hline(cx, cx + 11, cy + 11, SM_TIMBER)
+    # Lower Crew arch: draped fishing net and cork floats beside (159, 118).
+    cv.rect(138, 104, 45, 4, SM_TIMBER)
+    for x in range(143, 177, 4):
+        cv.vline(x, 108, 112, SM_NET)
+    for y in (109, 111):
+        cv.hline(143, 176, y, SM_NET)
+    for fx in (145, 155, 165, 174):
+        cv.rect(fx, 107, 2, 2, SM_CORK)
+    # East inner counting alcove behind LogbookMark (249, 94) and Logbook (249, 82).
+    cv.rect(206, 22, 110, 44, SM_TIMBER)
+    cv.rect(208, 24, 106, 40, SM_WALL_DARK)
+    # Tall mullioned counting-house window and ledger shelves.
+    cv.rect(274, 28, 30, 26, SM_TIMBER)
+    cv.rect(276, 30, 26, 22, SM_SKY)
+    cv.vline(289, 30, 51, SM_TIMBER)
+    cv.hline(276, 301, 41, SM_TIMBER)
+    for sy in (34, 46):
+        cv.rect(214, sy, 52, 3, SM_TIMBER)
+        for bx in range(216, 262, 6):
+            c = SM_BOOK if (bx // 6) % 3 == 0 else (SM_TEAL_DARK if (bx // 6) % 3 == 1 else SM_SACK_DARK)
+            cv.rect(bx, sy - 7, 4, 7, c)
+    # Heavy oak counting desk at x=224..274, y=72..92 (Logbook sprite sits on top at 238, 72).
+    cv.rect(224, 78, 50, 14, SM_TIMBER)
+    cv.rect(222, 74, 54, 5, SM_TIMBER_LIGHT)
+    cv.hline(222, 275, 74, SM_GOLD_DARK)
+    # Inkwell and rolled bills on the corners of the desk.
+    cv.rect(228, 71, 4, 3, SM_DARK)
+    cv.line(230, 71, 233, 66, SM_PAPER)
+    cv.rect(263, 72, 9, 3, SM_PAPER)
+    cv.hline(264, 270, 73, SM_PAPER_LINE)
+    # Brine barrels in the far-right corner.
+    for bx in (284, 301):
+        cv.rect(bx, 74, 14, 20, SM_SACK_DARK)
+        cv.hline(bx, bx + 13, 78, SM_TIMBER)
+        cv.hline(bx, bx + 13, 88, SM_TIMBER)
+        cv.vline(bx + 2, 74, 93, SM_SACK)
+    cv.rect(0, 124, W, 2, SM_JOINT)
+    return cv
+
+
+def logbook_sheet() -> Canvas:
+    """Two 22x14 frames over `area Logbook: 238 72 22 14`: logbook tucked under bills, then gone."""
+    cv = Canvas(LOGBOOK_W * 2, LOGBOOK_H, CLEAR)
+    for f in range(2):
+        ox = f * LOGBOOK_W
+        # Scattered bills of lading on the desk surface.
+        cv.rect(ox + 2, 6, 18, 6, SM_PAPER)
+        cv.hline(ox + 4, ox + 17, 8, SM_PAPER_LINE)
+        cv.hline(ox + 4, ox + 15, 10, SM_PAPER_LINE)
+        if f == 0:
+            # Pilot Ashe's leather logbook protruding with brass clasp and gold spine.
+            cv.rect(ox + 5, 2, 13, 9, SM_BOOK)
+            cv.vline(ox + 5, 2, 10, SM_BOOK_DARK)
+            cv.hline(ox + 6, ox + 17, 2, SM_GOLD)
+            cv.hline(ox + 6, ox + 17, 10, SM_BOOK_DARK)
+            cv.rect(ox + 16, 5, 2, 3, SM_GOLD)
+            cv.vline(ox + 10, 11, 13, SM_GOLD)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -592,6 +787,8 @@ ART = {
     "proofs/scripts/art/word_foundry/chalk-element.png": lambda: chalk_words("EMBER WATER"),
     "proofs/scripts/art/word_foundry/chalk-form.png": lambda: chalk_words("BOLT WARD"),
     "proofs/scripts/art/word_foundry/crucible.png": crucible_sheet,
+    "proofs/scripts/art/saltmarket/saltmarket.png": saltmarket_backdrop,
+    "proofs/scripts/art/saltmarket/logbook.png": logbook_sheet,
 }
 
 

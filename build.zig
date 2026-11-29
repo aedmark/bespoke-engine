@@ -208,6 +208,10 @@ pub fn build(b: *std.Build) void {
             "proofs/scripts/art/word_foundry/chalk-form.png",
             "proofs/scripts/art/word_foundry/crucible.png",
         } },
+        .{ .name = "saltmarket", .script = "proofs/scripts/saltmarket.bespoke", .inputs = &.{
+            "proofs/scripts/art/saltmarket/saltmarket.png",
+            "proofs/scripts/art/saltmarket/logbook.png",
+        } },
     };
     var script_bspk: [script_packages.len]std.Build.LazyPath = undefined;
     for (script_packages, 0..) |sp, i| {
