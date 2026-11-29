@@ -2,6 +2,36 @@ scene: Saltglass Stockade
 cast: Mara, Ivo
 props: GrogBarrel, CupA, CupB, CupC, CellLock
 marks: BarrelMark, GalleryOne, GalleryTwo, LockMark
+backdrop: StockadeBackdrop
+
+# The stockade gallery (D-232): the grog barrel on the left, the cell and lock on the right.
+room Saltglass Stockade:
+  mark BarrelMark at 69 106
+  mark GalleryOne at 137 106
+  mark GalleryTwo at 204 106
+  mark LockMark at 258 106
+  prop GrogBarrel at 61 74
+  prop CupA at 84 82
+  prop CupB at 96 82
+  prop CupC at 108 82
+  prop CellLock at 258 73
+  walkway BarrelMark to GalleryOne
+  walkway GalleryOne to GalleryTwo
+  walkway GalleryTwo to LockMark
+  start Mara at BarrelMark
+  start Ivo at LockMark
+
+# The stockade's art (D-232), painted by tools/draw_art.py: the grog barrel on the left and
+# Ivo's iron cell lock sprite on the right, which dissolves when the grog bites through.
+image StockadeBackdrop from "art/grog_puzzle/saltglass-stockade.png"
+image CellLockSheet from "art/grog_puzzle/cell-lock.png" frames 20x22
+area GrogBarrel: 44 58 34 32
+area CellLock: 248 62 20 22
+look LockIntact: CellLockSheet
+  idle: 0
+look LockDissolved: CellLockSheet
+  idle: 1
+sprite CellLock: LockIntact
 
 relation Carries(holder, item)
 
@@ -39,4 +69,5 @@ on cue Pours(Mara, CupB, CupC):
 on cue Dissolves(Mara, CellLock):
   CellLock is dissolved
   Ivo is not imprisoned
+  remember Looks(CellLock, LockDissolved)
   say Ivo: "The grog bites through the lock. Salt air at last!"

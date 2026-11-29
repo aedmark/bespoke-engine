@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- Caustic Grog has pixel art of its own (`D-232`): Saltglass Stockade with the fuming grog barrel, barred sea-windows, and Ivo's iron cell lock that dissolves once the grog bites through, drawn the same in the showcase, the desktop, and the Studio.
+
 - The Living Village has pixel art of its own (`D-232`): a sunlit hilltop settlement with bakery, granary, fountain, cottages, tavern, and jail joined by cobble lanes, drawn the same in the showcase, the desktop, and the Studio.
 
 - The Tavern Heist has pixel art of its own (`D-232`): a candle-lit common room with a fieldstone fireplace, oak bar counter, and cellar wine cask, drawn the same in the showcase, the desktop, the stock CLI runner, and the Studio.

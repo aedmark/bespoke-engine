@@ -13,6 +13,14 @@ const host = bespoke.host;
 const container = bespoke.container;
 
 pub const GROG_PUZZLE_SCRIPT = @embedFile("scripts/grog_puzzle.bespoke");
+/// The script compiled with its art by the build (D-232).
+pub const PACKAGE = @embedFile("grog_puzzle_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 const Ids = struct {
     scene: bespoke.EntityId,
@@ -101,7 +109,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, GROG_PUZZLE_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
@@ -199,7 +207,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, GROG_PUZZLE_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
@@ -295,7 +303,7 @@ test "P23-03: script owns one complete degradation profile" {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(std.testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(std.testing.allocator, &world, &spatial, GROG_PUZZLE_SCRIPT);
+    var compiled = try load(std.testing.allocator, &world, &spatial);
     defer compiled.deinit();
     try std.testing.expectEqual(@as(usize, 1), compiled.degradations.items.len);
     try std.testing.expectEqual(@as(usize, 3), compiled.degradations.items[0].config.vessels.len);

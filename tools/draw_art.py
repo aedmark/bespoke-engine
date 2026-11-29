@@ -1176,6 +1176,115 @@ def village_backdrop() -> Canvas:
     return cv
 
 
+# =============================================================================
+# Caustic Grog (P50-28): Saltglass Stockade, a damp seaside stone prison gallery. The tarred
+# grog barrel steams green fumes on the left; arched barred sea-windows span the gallery; on
+# the right, Ivo's iron cell door holds a heavy lock sprite that dissolves under the grog.
+# =============================================================================
+
+CG_DARK = (16, 24, 24)
+CG_STONE, CG_STONE_DARK, CG_STONE_LIGHT = (76, 90, 88), (52, 64, 64), (108, 122, 118)
+CG_MOSS = (58, 92, 66)
+CG_FLOOR, CG_FLOOR_DARK, CG_JOINT = (64, 74, 74), (48, 56, 58), (32, 40, 42)
+CG_SEA, CG_SEA_NIGHT = (28, 56, 68), (18, 34, 46)
+CG_BARREL, CG_BARREL_DARK = (74, 54, 40), (48, 34, 26)
+CG_IRON, CG_IRON_LIGHT = (40, 46, 50), (96, 108, 114)
+CG_ACID, CG_ACID_BRIGHT = (86, 206, 82), (168, 244, 124)
+CG_LAMP, CG_LAMP_HOT = (218, 152, 54), (252, 224, 128)
+LOCK_W, LOCK_H = 20, 22
+
+
+def grog_backdrop() -> Canvas:
+    rng = random.Random(2303)
+    cv = Canvas(W, H, CG_DARK)
+    # Damp salt-crusted limestone wall (y=0..88).
+    for y in range(0, 88):
+        course = y // 7
+        for x in range(W):
+            joint = y % 7 == 6 or (x + (course % 2) * 9) % 18 == 0
+            c = CG_JOINT if joint else (CG_STONE_DARK if (x // 18 + course) % 3 == 0 else CG_STONE)
+            cv.put(x, y, c)
+    # Salt crust and moss streaks near damp seams.
+    for _ in range(130):
+        x, y = rng.randrange(0, W), rng.randrange(6, 86)
+        cv.put(x, y, CG_MOSS if rng.random() < 0.55 else CG_STONE_LIGHT)
+    # Vaulted ceiling arch ribs.
+    cv.rect(0, 0, W, 6, CG_STONE_DARK)
+    cv.hline(0, W - 1, 6, CG_STONE_LIGHT)
+    for rx in (16, 94, 174, 236):
+        cv.rect(rx, 6, 6, 82, CG_STONE_DARK)
+        cv.vline(rx, 6, 87, CG_STONE_LIGHT)
+    # Two barred sea-windows looking over dark harbour waters.
+    for wx in (112, 188):
+        cv.rect(wx, 18, 36, 30, CG_STONE_DARK)
+        cv.rect(wx + 2, 20, 32, 26, CG_SEA_NIGHT)
+        cv.rect(wx + 2, 36, 32, 10, CG_SEA)
+        cv.hline(wx + 2, wx + 33, 36, CG_STONE_LIGHT)
+        for bx in range(wx + 8, wx + 32, 7):
+            cv.vline(bx, 20, 45, CG_IRON)
+        cv.hline(wx + 2, wx + 33, 32, CG_IRON)
+    # Flickering oil wall sconces.
+    for lx in (88, 168, 228):
+        cv.rect(lx, 34, 4, 8, CG_IRON)
+        cv.rect(lx, 29, 4, 5, CG_LAMP)
+        cv.rect(lx + 1, 27, 2, 4, CG_LAMP_HOT)
+    # Tarred dockmaster's grog barrel on the left (area GrogBarrel: 44 58 34 32).
+    cv.rect(48, 64, 26, 24, CG_BARREL)
+    for x in range(52, 74, 5):
+        cv.vline(x, 64, 87, CG_BARREL_DARK)
+    for hy in (68, 82):
+        cv.rect(47, hy, 28, 3, CG_IRON)
+        cv.hline(47, 74, hy, CG_IRON_LIGHT)
+    # Acid green grog froth and rising fumes from the bung.
+    cv.ellipse(61, 63, 10, 2, CG_ACID)
+    for fx, fy in ((56, 59), (60, 56), (64, 58), (61, 52), (58, 54), (66, 55)):
+        cv.rect(fx, fy, 2, 2, CG_ACID_BRIGHT if (fx + fy) % 2 else CG_ACID)
+    cv.rect(50, 88, 5, 3, CG_BARREL_DARK)
+    cv.rect(67, 88, 5, 3, CG_BARREL_DARK)
+    # Ivo's iron-barred cell on the right (x=244..312, y=18..88).
+    cv.rect(244, 18, 68, 70, CG_DARK)
+    cv.rect(242, 16, 72, 4, CG_STONE_LIGHT)
+    for bx in range(250, 310, 8):
+        cv.rect(bx, 20, 3, 68, CG_IRON)
+        cv.vline(bx, 20, 87, CG_IRON_LIGHT)
+    for hy in (36, 62):
+        cv.rect(244, hy, 68, 3, CG_IRON)
+        cv.hline(244, 311, hy, CG_IRON_LIGHT)
+    # Flagstone gallery floor (y=88..125) with acid-pitted puddles near the barrel.
+    for y in range(88, 126):
+        row = (y - 88) // 6
+        for x in range(W):
+            joint = (y - 88) % 6 == 5 or (x + (row % 2) * 8) % 16 == 0
+            c = CG_JOINT if joint else (CG_FLOOR if (x // 16 + row) % 2 == 0 else CG_FLOOR_DARK)
+            cv.put(x, y, c)
+    cv.ellipse(62, 92, 12, 3, CG_ACID)
+    cv.ellipse(60, 92, 6, 1, CG_ACID_BRIGHT)
+    cv.rect(0, 124, W, 2, CG_JOINT)
+    return cv
+
+
+def cell_lock_sheet() -> Canvas:
+    """Two 20x22 frames over `area CellLock: 248 62 20 22`: intact iron lock, then dissolved."""
+    cv = Canvas(LOCK_W * 2, LOCK_H, CLEAR)
+    # Frame 0: heavy iron shackle and padlock plate with keyhole.
+    cv.rect(4, 2, 12, 7, CG_IRON_LIGHT)
+    cv.rect(7, 4, 6, 5, CLEAR)
+    cv.rect(2, 9, 16, 12, CG_IRON)
+    cv.hline(2, 17, 9, CG_IRON_LIGHT)
+    cv.vline(2, 9, 20, CG_IRON_LIGHT)
+    cv.rect(9, 13, 2, 4, CG_DARK)
+    cv.put(9, 12, CG_DARK)
+    # Frame 1: corroded broken hasp and sizzling green grog fumes.
+    ox = LOCK_W
+    cv.rect(ox + 4, 3, 4, 6, CG_IRON_LIGHT)
+    cv.rect(ox + 12, 3, 4, 5, CG_IRON)
+    for x, y in ((ox + 6, 11), (ox + 10, 13), (ox + 13, 10), (ox + 8, 16), (ox + 12, 18)):
+        cv.rect(x, y, 2, 2, CG_ACID)
+    for x, y in ((ox + 8, 9), (ox + 11, 14), (ox + 9, 19)):
+        cv.put(x, y, CG_ACID_BRIGHT)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -1191,6 +1300,8 @@ ART = {
     "proofs/scripts/art/cinder_table/tally-board.png": tally_board_sheet,
     "scenarios/art/tavern_heist/tavern.png": tavern_backdrop,
     "proofs/scripts/art/village/living-village.png": village_backdrop,
+    "proofs/scripts/art/grog_puzzle/saltglass-stockade.png": grog_backdrop,
+    "proofs/scripts/art/grog_puzzle/cell-lock.png": cell_lock_sheet,
 }
 
 

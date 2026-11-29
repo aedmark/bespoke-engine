@@ -223,14 +223,14 @@ clearance/bell_tower/Bell Tower Belfry +bell_ringing: 23
 bell_tower/Bell Tower Belfry +bell_beacon_lit: 09838cbaacb52cc5
 clearance/bell_tower/Bell Tower Belfry +bell_beacon_lit: 23
 thumb/grog_puzzle/Saltglass Stockade: 2a8b11838ffb45f9
-grog_puzzle/Saltglass Stockade: a7d51246b1bf6d28
-clearance/grog_puzzle/Saltglass Stockade: 47
-grog_puzzle/Saltglass Stockade +branch_active: 31d0de3734b79071
-clearance/grog_puzzle/Saltglass Stockade +branch_active: 47
-grog_puzzle/Saltglass Stockade +branch_collapsed: c2da7140db3d53b9
-clearance/grog_puzzle/Saltglass Stockade +branch_collapsed: 47
-grog_puzzle/Saltglass Stockade +countdown: 9c305513feef7b6e
-clearance/grog_puzzle/Saltglass Stockade +countdown: 47
+grog_puzzle/Saltglass Stockade: 9adeff330f89b74b
+clearance/grog_puzzle/Saltglass Stockade: 57
+grog_puzzle/Saltglass Stockade +branch_active: 169f7934077fbace
+clearance/grog_puzzle/Saltglass Stockade +branch_active: 57
+grog_puzzle/Saltglass Stockade +branch_collapsed: 0a0a1750d0a59052
+clearance/grog_puzzle/Saltglass Stockade +branch_collapsed: 57
+grog_puzzle/Saltglass Stockade +countdown: 4e6bd250832100ea
+clearance/grog_puzzle/Saltglass Stockade +countdown: 57
 thumb/grid_puzzle/Hollin Keep Gallery: 85b839fa0992cedc
 grid_puzzle/Hollin Keep Gallery: d2614c41e5fdceda
 clearance/grid_puzzle/Hollin Keep Gallery: 47

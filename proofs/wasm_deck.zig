@@ -21,7 +21,7 @@ const lamp_point = @import("lamp_point.zig");
 const LAMP_POINT_SCRIPT = lamp_point.LAMP_POINT_SCRIPT;
 const three_tides = @import("three_tides.zig");
 const THREE_TIDES_SCRIPT = three_tides.THREE_TIDES_SCRIPT;
-const GROG_PUZZLE_SCRIPT = @import("grog_puzzle.zig").GROG_PUZZLE_SCRIPT;
+const GROG_PUZZLE_PACKAGE = @import("grog_puzzle.zig").PACKAGE;
 const sword_fighting = @import("sword_fighting.zig");
 const SWORD_FIGHTING_SCRIPT = sword_fighting.SWORD_FIGHTING_SCRIPT;
 const saltmarket = @import("saltmarket.zig");
@@ -131,7 +131,7 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 42, .g = 24, .b = 48 },
         .catalyst = solver(&TIDES_SOLUTION),
     }),
-    wasm.script_deck_with("CAUSTIC GROG (CONTAINER DEGRADATION)", GROG_PUZZLE_SCRIPT, .{
+    package_deck_with("CAUSTIC GROG (CONTAINER DEGRADATION)", GROG_PUZZLE_PACKAGE, .{
         .player = "Mara",
         .intro = "Caustic Grog: press [S] now to run for the lock before the cups fail.",
         .soundtrack = &art.soundtrack,
