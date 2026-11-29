@@ -67,7 +67,7 @@ const CLEARANCE_FLOOR: i32 = 8;
 /// A proof whose script draws its own art loads its package (D-232); the rest compile their text.
 const scripted = [_]struct { name: []const u8, script: []const u8, package: ?[]const u8 = null }{
     .{ .name = "spitting_contest", .script = spitting_contest.SPITTING_CONTEST_SCRIPT, .package = spitting_contest.PACKAGE },
-    .{ .name = "borrowed_beard", .script = borrowed_beard.BORROWED_BEARD_SCRIPT },
+    .{ .name = "borrowed_beard", .script = borrowed_beard.BORROWED_BEARD_SCRIPT, .package = borrowed_beard.PACKAGE },
     .{ .name = "sword_fighting", .script = sword_fighting.SWORD_FIGHTING_SCRIPT },
     .{ .name = "village", .script = village.VILLAGE_SCRIPT, .package = village.PACKAGE },
     .{ .name = "lamp_point", .script = lamp_point.LAMP_POINT_SCRIPT, .package = lamp_point.PACKAGE },
@@ -160,6 +160,9 @@ const Looks = struct {
             .{ .variant = "bell_fork_taken", .prop = "Tuning Fork", .id = "TuningFork", .look = "ForkGone" },
             .{ .variant = "bell_ringing", .prop = "Great Bell", .id = "GreatBell", .look = "BellRinging" },
             .{ .variant = "bell_beacon_lit", .prop = "Beacon", .id = "Beacon", .look = "BeaconLit" },
+            .{ .variant = "gap_taped", .prop = "Gate Gap", .id = "GateGap", .look = "GapTaped" },
+            .{ .variant = "gap_has_fur", .prop = "Gate Gap", .id = "GateGap", .look = "GapFur" },
+            .{ .variant = "berth_taken", .prop = "Berth Counter", .id = "BerthCounter", .look = "BerthTamsin" },
         };
         for (picks) |pick| {
             if (!std.mem.eql(u8, pick.variant, variant)) continue;
@@ -1164,7 +1167,7 @@ test "P50-02: each code-drawn backdrop matches the PNG committed for the Studio,
     // Every committed snapshot is a scene the harness draws; none may drift from its theme. A
     // scene whose script now draws its own backdrop needs no capture (D-232), so this count
     // falls by one as each demo is redrawn; lower it then, never to pass a missing capture.
-    try std.testing.expectEqual(@as(usize, 12), compared);
+    try std.testing.expectEqual(@as(usize, 9), compared);
     if (stale.items.len > 0) {
         std.debug.print("\nthese Studio backdrops no longer match their proof's theme; run `python3 tools/build_examples.py --snapshots`:\n{s}", .{stale.items});
         return error.SnapshotStale;

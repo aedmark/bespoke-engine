@@ -2399,6 +2399,258 @@ def locked_studio_backdrop() -> Canvas:
     return cv
 
 
+BB_CEIL = (24, 14, 18)
+BB_DAMASK = (90, 24, 32)
+BB_DAMASK_DARK = (72, 18, 25)
+BB_MAHOG = (52, 26, 16)
+BB_MAHOG_LIGHT = (82, 44, 26)
+BB_BRASS = (196, 152, 58)
+BB_BRASS_LIGHT = (238, 198, 92)
+BB_OAK = (118, 78, 42)
+BB_OAK_DARK = (78, 50, 28)
+BB_CARPET = (122, 34, 42)
+BB_SKY_TOP = (116, 178, 228)
+BB_SKY_LOW = (168, 212, 242)
+BB_LAWN = (58, 118, 52)
+BB_LAWN_DARK = (42, 92, 38)
+BB_HEDGE = (36, 88, 38)
+BB_WALL_CREAM = (212, 194, 160)
+BB_WALL_SEAM = (176, 158, 126)
+BB_TERRA = (176, 88, 60)
+BB_TERRA_GROUT = (134, 64, 42)
+BB_FENCE = (146, 94, 48)
+BB_FENCE_DARK = (96, 58, 28)
+BB_TAPE = (248, 236, 192)
+BB_TAPE_EDGE = (206, 140, 48)
+BB_FUR = (168, 170, 178)
+BB_FUR_DARK = (118, 120, 128)
+BB_OFFICE_WALL = (78, 68, 58)
+BB_OFFICE_TRIM = (108, 94, 78)
+BB_QUAY_SEA = (42, 128, 182)
+BB_BOAT_RED = (204, 42, 42)
+BB_BOAT_SHADE = (132, 28, 28)
+
+
+def beard_inn_backdrop() -> Canvas:
+    cv = Canvas(W, H, BB_CEIL)
+    # Crimson damask inn wallpaper with woven vertical stripes (y=15..72) and mahogany wainscot.
+    cv.rect(0, 0, W, 15, BB_CEIL)
+    cv.hline(0, W - 1, 15, BB_BRASS)
+    for y in range(16, 72):
+        for x in range(W):
+            cv.put(x, y, BB_DAMASK_DARK if x % 8 < 2 else BB_DAMASK)
+    cv.rect(0, 72, W, 3, BB_BRASS)
+    cv.rect(0, 75, W, 27, BB_MAHOG)
+    for px in range(8, W, 26):
+        cv.rect(px, 78, 18, 20, (40, 20, 12))
+    # Oak landing boards and crimson runner rug (`y=102..125`).
+    cv.rect(0, 102, W, 24, BB_OAK_DARK)
+    for y in range(106, 121):
+        c = (152, 118, 54) if y in (106, 120) else BB_CARPET
+        cv.hline(34, 272, y, c)
+    # Wall sconces flanking the landing.
+    for sx in (30, 172, 276):
+        cv.rect(sx, 36, 4, 8, BB_BRASS)
+        cv.rect(sx + 1, 32, 2, 4, (248, 212, 86))
+    # Door 4 (`Room4 at 69 94`), Room 7 door (`Room7 at 141 94`), and coat peg (`RookDoor at 114 76`).
+    for dx, label_col in ((55, BB_BRASS_LIGHT), (127, BB_BRASS_LIGHT)):
+        cv.rect(dx, 42, 28, 60, BB_MAHOG)
+        cv.rect(dx + 2, 44, 24, 58, (66, 36, 22))
+        cv.rect(dx + 6, 49, 16, 20, BB_MAHOG)
+        cv.rect(dx + 6, 74, 16, 22, BB_MAHOG)
+        cv.rect(dx + 21, 71, 3, 3, label_col)
+    cv.rect(67, 55, 4, 5, BB_BRASS_LIGHT)
+    cv.rect(139, 55, 4, 5, BB_BRASS_LIGHT)
+    # Rook's navy coat and white sailing papers on the peg beside Room 7 (`114 76`).
+    cv.rect(108, 62, 12, 2, BB_BRASS)
+    cv.rect(109, 64, 10, 24, (36, 48, 84))
+    cv.rect(112, 68, 4, 10, (24, 34, 62))
+    cv.rect(115, 65, 4, 5, (240, 234, 212))
+    # Tamsin's walnut washstand (`WashStand at 204 76`) just west of the stair arch.
+    cv.rect(192, 74, 22, 4, BB_MAHOG_LIGHT)
+    cv.rect(193, 78, 20, 24, (58, 30, 18))
+    cv.rect(194, 78, 3, 24, BB_OAK_DARK)
+    cv.rect(209, 78, 3, 24, BB_OAK_DARK)
+    cv.rect(195, 68, 8, 6, (226, 232, 240))
+    cv.rect(204, 70, 3, 4, (32, 32, 38))
+    cv.rect(208, 69, 4, 5, (236, 178, 52))
+    # Arched staircase down to Net Loft Yard (`Stairs at 213 94`, opening just east x=224..252).
+    cv.rect(224, 42, 28, 60, (32, 20, 14))
+    cv.ellipse(238, 42, 14, 7, (32, 20, 14))
+    cv.rect(227, 45, 22, 55, (124, 176, 214))
+    for step in range(4):
+        cv.rect(227, 82 + step * 5, 22, 4, BB_OAK)
+    cv.hline(0, W - 1, 125, BB_MAHOG)
+    return cv
+
+
+def beard_yard_backdrop() -> Canvas:
+    rng = random.Random(1402)
+    cv = Canvas(W, H, BB_LAWN_DARK)
+    # Summer harbour sky and sunlit hills (`y=0..70`).
+    cv.dither_band(0, 56, BB_SKY_TOP, BB_SKY_LOW)
+    cv.ellipse(264, 24, 9, 9, (254, 238, 128))
+    for cx, cy, r in ((146, 20, 12), (210, 26, 10)):
+        cv.ellipse(cx, cy, r, 4, (242, 248, 252))
+        cv.ellipse(cx + 6, cy + 1, r - 3, 3, (242, 248, 252))
+    for x in range(84, W):
+        hy = 48 + int(4 * (1.0 - abs((x % 60) - 30) / 30.0))
+        cv.vline(x, hy, 68, (104, 142, 118))
+    # Trimmed boxwood hedge & courtyard grass (`y=66..125`).
+    cv.rect(84, 62, W - 84, 10, BB_HEDGE)
+    for hx in range(88, W, 12):
+        cv.ellipse(hx, 63, 6, 4, (44, 104, 46))
+    for y in range(72, 126):
+        cv.hline(84, W - 1, y, BB_LAWN if y < 112 else BB_LAWN_DARK)
+    # Inn limestone side wing, ivy, geranium window, and terracotta patio (`YardPath at 69 94`).
+    for y in range(15, 96):
+        course = y // 8
+        for x in range(86):
+            joint = y % 8 == 7 or (x + (course % 2) * 10) % 20 == 0
+            cv.put(x, y, BB_WALL_SEAM if joint else BB_WALL_CREAM)
+    cv.rect(24, 26, 28, 22, (24, 34, 48))
+    cv.rect(17, 26, 7, 22, (42, 78, 52))
+    cv.rect(52, 26, 7, 22, (42, 78, 52))
+    cv.rect(22, 48, 32, 4, (152, 72, 44))
+    for fx in (26, 36, 46):
+        cv.ellipse(fx, 46, 2, 2, (232, 66, 66))
+    for ix, iy in ((10, 38), (14, 54), (8, 70), (76, 40), (78, 58)):
+        cv.ellipse(ix, iy, 5, 4, BB_HEDGE)
+    # Arched Inn Door at `YardPath` (69, 94).
+    cv.rect(57, 58, 24, 38, BB_MAHOG)
+    cv.ellipse(69, 58, 12, 6, BB_MAHOG)
+    cv.rect(61, 61, 7, 12, (248, 224, 124))
+    cv.rect(70, 61, 7, 12, (248, 224, 124))
+    # Terracotta patio (`x=0..86, y=94..125`).
+    for y in range(94, 126):
+        for x in range(86):
+            grout = (y - 94) % 8 == 0 or x % 14 == 0
+            cv.put(x, y, BB_TERRA_GROUT if grout else BB_TERRA)
+    # Stone water trough (`x=140..158, y=96..110`) and picket fence (`GateGap at 114 76`).
+    cv.rect(86, 70, 12, 3, BB_FENCE_DARK)
+    cv.rect(86, 82, 12, 3, BB_FENCE_DARK)
+    cv.rect(130, 70, 128, 3, BB_FENCE_DARK)
+    cv.rect(130, 82, 128, 3, BB_FENCE_DARK)
+    for px in list(range(88, 98, 7)) + list(range(132, 256, 7)):
+        cv.rect(px, 60, 4, 31, BB_FENCE)
+        cv.put(px + 1, 59, BB_FENCE)
+        cv.put(px + 2, 59, BB_FENCE)
+    # Rain barrel & watering can (`RainBarrel at 204 76`, bench clear of `DogBed at 222 94`).
+    cv.rect(195, 64, 18, 22, BB_OAK)
+    cv.hline(195, 212, 69, (70, 72, 78))
+    cv.hline(195, 212, 79, (70, 72, 78))
+    cv.rect(197, 63, 14, 3, BB_QUAY_SEA)
+    cv.rect(182, 78, 13, 8, BB_FENCE_DARK)
+    cv.rect(185, 72, 6, 6, (72, 184, 236))
+    # Coiled fishing nets & orange cork floats (`x=222..250`).
+    cv.ellipse(234, 86, 12, 6, (112, 106, 94))
+    cv.ellipse(240, 90, 10, 5, (94, 88, 78))
+    for fx, fy in ((228, 84), (238, 82), (244, 89)):
+        cv.ellipse(fx, fy, 2, 2, (232, 136, 48))
+    # Harbour Office arched iron courtyard gate (`ToHarbourOffice at 276 94`).
+    cv.rect(262, 56, 28, 44, (132, 124, 112))
+    cv.ellipse(276, 56, 14, 7, (132, 124, 112))
+    cv.rect(266, 58, 20, 42, (20, 24, 32))
+    for bx in (270, 276, 282):
+        cv.vline(bx, 58, 99, (92, 102, 114))
+    for _ in range(50):
+        gx, gy = rng.randrange(88, W), rng.randrange(96, 124)
+        cv.put(gx, gy, BB_LAWN_DARK)
+    cv.hline(0, W - 1, 125, BB_LAWN_DARK)
+    return cv
+
+
+def beard_gap_sheet() -> Canvas:
+    """Three 32x34 frames for `area GateGap: 98 58 32 34`: open, taped, and grey fur on tape."""
+    gw, gh = 32, 34
+    cv = Canvas(gw * 3, gh, CLEAR)
+    for f in range(3):
+        ox = f * gw
+        # Short broken fence pickets above the crawlspace gap (`y=2..16`).
+        for px in (ox + 3, ox + 11, ox + 19, ox + 26):
+            cv.rect(px, 4, 4, 12, BB_FENCE)
+            cv.hline(px, px + 3, 4, BB_FENCE_DARK)
+        cv.rect(ox + 1, 9, gw - 2, 3, BB_FENCE_DARK)
+        # Dark crawlspace opening (`y=16..31`).
+        cv.rect(ox + 3, 16, gw - 6, 15, (20, 26, 18))
+        cv.hline(ox + 2, ox + gw - 3, 16, BB_FENCE_DARK)
+        if f >= 1:
+            # Cream sail tape stretched taut across the lower gap (`y=20..25`).
+            cv.rect(ox + 1, 20, gw - 2, 5, BB_TAPE)
+            cv.hline(ox + 1, ox + gw - 2, 20, BB_TAPE_EDGE)
+            cv.hline(ox + 1, ox + gw - 2, 24, BB_TAPE_EDGE)
+        if f == 2:
+            # Thick tuft of Bramble's grey fur stuck fast to the tape.
+            cv.ellipse(ox + 16, 22, 6, 4, BB_FUR)
+            cv.ellipse(ox + 14, 21, 3, 2, BB_FUR_DARK)
+            cv.ellipse(ox + 19, 23, 3, 2, (206, 208, 216))
+    return cv
+
+
+def beard_office_backdrop() -> Canvas:
+    cv = Canvas(W, H, (24, 20, 20))
+    # Dark rafters (`y=0..15`), limewashed plaster office walls (`y=15..102`), slate floor (`102..125`).
+    cv.rect(0, 0, W, 15, (30, 24, 22))
+    cv.hline(0, W - 1, 15, BB_OFFICE_TRIM)
+    cv.rect(0, 16, W, 86, BB_OFFICE_WALL)
+    for y in range(102, 126):
+        c = (38, 34, 34) if (y - 102) % 8 == 7 else (48, 44, 42)
+        for x in range(W):
+            seam = (x + ((y - 102) // 8) * 20) % 40 == 0
+            cv.put(x, y, (34, 30, 30) if seam else c)
+    # Framed "TIDE TABLE" poster on left wall (`x=18..46, y=28..52`).
+    cv.rect(18, 28, 28, 24, (248, 236, 198))
+    cv.hline(18, 45, 28, BB_FENCE_DARK)
+    cv.hline(18, 45, 51, BB_FENCE_DARK)
+    cv.rect(21, 33, 18, 2, (148, 72, 24))
+    cv.rect(21, 38, 22, 2, (124, 62, 24))
+    cv.rect(21, 43, 16, 2, (124, 62, 24))
+    # Entrance door (`OfficeDoor at 69 94`).
+    cv.rect(55, 44, 28, 58, BB_OAK_DARK)
+    cv.rect(58, 47, 22, 55, BB_OAK)
+    cv.rect(62, 52, 14, 18, BB_OAK_DARK)
+    cv.rect(75, 74, 3, 3, BB_BRASS_LIGHT)
+    # Purser Wick's pine shipping counter (`BerthCounter at 114 76`, CounterMark at `141 94`).
+    cv.rect(96, 70, 38, 32, (152, 94, 44))
+    cv.rect(94, 68, 42, 4, (194, 124, 58))
+    cv.rect(98, 76, 34, 22, (128, 76, 34))
+    # Quay window & red-hulled Greyhaven Packet Boat (`PacketBoat at 204 76`, `area PacketBoat: 184 54 44 36`).
+    cv.rect(176, 32, 76, 56, (108, 78, 48))
+    cv.rect(179, 35, 70, 38, BB_SKY_LOW)
+    cv.rect(179, 72, 70, 13, BB_QUAY_SEA)
+    cv.rect(188, 68, 34, 8, BB_BOAT_RED)
+    cv.rect(192, 76, 26, 3, BB_BOAT_SHADE)
+    cv.vline(205, 44, 68, BB_OAK_DARK)
+    cv.rect(207, 46, 14, 18, (240, 234, 218))
+    cv.hline(179, 248, 72, (168, 220, 246))
+    cv.hline(0, W - 1, 125, BB_OAK_DARK)
+    return cv
+
+
+def beard_counter_sheet() -> Canvas:
+    """Two 36x28 frames over `area BerthCounter: 96 56 36 28`: Rook seal, then Tamsin green stamp."""
+    bw, bh = 36, 28
+    cv = Canvas(bw * 2, bh, CLEAR)
+    for f in range(2):
+        ox = f * bw
+        # Ledger book and berth pass perched on the counter (`y=4..12`), plus ticket banner (`y=15..25`).
+        cv.rect(ox + 3, 6, 12, 6, (72, 56, 42))
+        cv.rect(ox + 4, 7, 10, 4, (238, 228, 198))
+        cv.rect(ox + 19, 3, 13, 9, (244, 236, 212))
+        cv.rect(ox + 6, 16, 24, 9, (92, 54, 24))
+        if f == 0:
+            cv.ellipse(ox + 25, 7, 3, 3, BB_BOAT_RED)
+            cv.hline(ox + 20, ox + 30, 4, (132, 54, 42))
+            cv.rect(ox + 10, 18, 16, 5, BB_BOAT_RED)
+            cv.hline(ox + 12, ox + 23, 20, (244, 236, 212))
+        else:
+            cv.ellipse(ox + 25, 7, 3, 3, (34, 164, 92))
+            cv.hline(ox + 20, ox + 30, 4, (34, 164, 92))
+            cv.rect(ox + 10, 18, 16, 5, (34, 164, 92))
+            cv.hline(ox + 12, ox + 23, 20, (236, 250, 240))
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -2437,6 +2689,11 @@ ART = {
     "proofs/scripts/art/valerius/greyhold-gate.png": valerius_gate_backdrop,
     "proofs/scripts/art/long_gallery/long-gallery.png": long_gallery_backdrop,
     "proofs/scripts/art/long_gallery/locked-studio.png": locked_studio_backdrop,
+    "proofs/scripts/art/borrowed_beard/inn-landing.png": beard_inn_backdrop,
+    "proofs/scripts/art/borrowed_beard/net-loft-yard.png": beard_yard_backdrop,
+    "proofs/scripts/art/borrowed_beard/gate-gap.png": beard_gap_sheet,
+    "proofs/scripts/art/borrowed_beard/harbour-office.png": beard_office_backdrop,
+    "proofs/scripts/art/borrowed_beard/berth-counter.png": beard_counter_sheet,
 }
 
 

@@ -2,16 +2,38 @@ scene: Inn Landing
 cast: Tamsin, CaptainRook
 props: RookDoor, WashStand
 marks: Room4, Room7, Stairs
+backdrop: InnBackdrop
 
 scene: Net Loft Yard
 cast: Bramble
 props: GateGap, RainBarrel
 marks: YardPath, GateMark, DogBed, ToHarbourOffice
+backdrop: YardBackdrop
 
 scene: Harbour Office
 cast: PurserWick
 props: BerthCounter, PacketBoat
 marks: OfficeDoor, CounterMark, Quay
+backdrop: OfficeBackdrop
+
+# The Borrowed Beard's art (D-232), painted by tools/draw_art.py.
+image InnBackdrop from "art/borrowed_beard/inn-landing.png"
+image YardBackdrop from "art/borrowed_beard/net-loft-yard.png"
+image GapSheet from "art/borrowed_beard/gate-gap.png" frames 32x34
+image OfficeBackdrop from "art/borrowed_beard/harbour-office.png"
+image BerthSheet from "art/borrowed_beard/berth-counter.png" frames 36x28
+look GapOpen: GapSheet
+  idle: 0
+look GapTaped: GapSheet
+  idle: 1
+look GapFur: GapSheet
+  idle: 2
+look BerthRook: BerthSheet
+  idle: 0
+look BerthTamsin: BerthSheet
+  idle: 1
+sprite GateGap: GapOpen
+sprite BerthCounter: BerthRook
 
 # The three rooms in art pixels (P50-07): the stairs and the yard path join the landing and
 # the yard, and a lane at the yard's far side leads to the office door.
@@ -20,7 +42,9 @@ room Inn Landing:
   mark Room7 at 141 94
   mark Stairs at 213 94
   prop RookDoor at 114 76
+  area RookDoor: 100 56 28 36
   prop WashStand at 204 76
+  area WashStand: 188 64 28 36
   start CaptainRook at Room7
   exit Stairs to Net Loft Yard at YardPath
 
@@ -30,7 +54,9 @@ room Net Loft Yard:
   mark DogBed at 222 94
   mark ToHarbourOffice at 276 94
   prop GateGap at 114 76
+  area GateGap: 98 58 32 34
   prop RainBarrel at 204 76
+  area RainBarrel: 190 60 28 30
   start Bramble at DogBed
   exit YardPath to Inn Landing at Stairs
   exit ToHarbourOffice to Harbour Office at OfficeDoor
@@ -40,7 +66,9 @@ room Harbour Office:
   mark CounterMark at 141 94
   mark Quay at 213 94
   prop BerthCounter at 114 76
+  area BerthCounter: 96 56 36 28
   prop PacketBoat at 204 76
+  area PacketBoat: 184 54 44 36
   start PurserWick at CounterMark
   exit OfficeDoor to Net Loft Yard at ToHarbourOffice
 
@@ -95,6 +123,7 @@ on cue Uses(Tamsin, Charcoal, RookPapers):
 
 on cue Uses(Tamsin, SailTape, GateGap):
   now GateGap is taped
+  remember Looks(GateGap, GapTaped)
   say Tamsin: "I've stretched sail tape across the bottom of the gap under the gate."
 
 on cue Uses(Tamsin, WateringCan, Bramble):
@@ -106,6 +135,7 @@ on cue Uses(Tamsin, WateringCan, Bramble):
     walk Bramble to GateMark
     say Tamsin: "The soaked dog bolts under the gate, leaving a thick tuft of grey fur on the tape!"
     remember GapHasFur(GateGap, true)
+    remember Looks(GateGap, GapFur)
 
 on cue Uses(Tamsin, GateGap):
   if GapHasFur(GateGap):
@@ -113,6 +143,7 @@ on cue Uses(Tamsin, GateGap):
     remember Carries(Tamsin, DogFur)
     forget GapHasFur(GateGap)
     now GateGap is not taped
+    remember Looks(GateGap, GapOpen)
 
 on cue Uses(Tamsin, DogFur, HoneyPot):
   say Tamsin: "I dab honey on my chin and press the fur firmly in place."
@@ -134,6 +165,7 @@ on cue TalksTo(Tamsin, PurserWick):
   choice "I am Captain Ansel Rook. I've come for my berth." if Disguised(Tamsin):
     say PurserWick: "Captain Rook! That's a fine beard you're growing. Here's your berth ticket."
     remember HasBerthTicket(Tamsin, true)
+    remember Looks(BerthCounter, BerthTamsin)
   choice "Whose dog is that in the yard?":
     say PurserWick: "That's Bramble, the net-mender's dog. Don't you go upsetting him."
   choice "Good day.":

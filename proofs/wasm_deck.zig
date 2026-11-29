@@ -14,7 +14,6 @@ const EntityId = bespoke.EntityId;
 const TAVERN_PACKAGE = @import("tavern_heist.zig").PACKAGE;
 const SPITTING_CONTEST_PACKAGE = @import("spitting_contest.zig").PACKAGE;
 const borrowed_beard = @import("borrowed_beard.zig");
-const BORROWED_BEARD_SCRIPT = borrowed_beard.BORROWED_BEARD_SCRIPT;
 const village = @import("village.zig");
 const VILLAGE_PACKAGE = village.PACKAGE;
 const lamp_point = @import("lamp_point.zig");
@@ -96,7 +95,7 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 16, .g = 42, .b = 58 },
         .catalyst = solver(&SPIT_SOLUTION),
     }),
-    wasm.script_deck_with("THE BORROWED BEARD", BORROWED_BEARD_SCRIPT, .{
+    package_deck_with("THE BORROWED BEARD", borrowed_beard.PACKAGE, .{
         .player = "Tamsin",
         .intro = "The Borrowed Beard: Tamsin needs a disguise. Use the verbs, or [S] for the next step.",
         .soundtrack = &art.soundtrack,

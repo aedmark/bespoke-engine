@@ -259,6 +259,13 @@ pub fn build(b: *std.Build) void {
             "proofs/scripts/art/long_gallery/long-gallery.png",
             "proofs/scripts/art/long_gallery/locked-studio.png",
         } },
+        .{ .name = "borrowed_beard", .script = "proofs/scripts/borrowed_beard.bespoke", .inputs = &.{
+            "proofs/scripts/art/borrowed_beard/inn-landing.png",
+            "proofs/scripts/art/borrowed_beard/net-loft-yard.png",
+            "proofs/scripts/art/borrowed_beard/gate-gap.png",
+            "proofs/scripts/art/borrowed_beard/harbour-office.png",
+            "proofs/scripts/art/borrowed_beard/berth-counter.png",
+        } },
     };
     var script_bspk: [script_packages.len]std.Build.LazyPath = undefined;
     for (script_packages, 0..) |sp, i| {
@@ -708,9 +715,6 @@ pub fn build(b: *std.Build) void {
 /// The code-drawn backdrops committed for the Studio's examples (P50-02), written by
 /// `tools/build_examples.py --snapshots`.
 const STUDIO_SNAPSHOTS = [_][]const u8{
-    "proofs/scripts/art/borrowed_beard/harbour-office.png",
-    "proofs/scripts/art/borrowed_beard/inn-landing.png",
-    "proofs/scripts/art/borrowed_beard/net-loft-yard.png",
     "proofs/scripts/art/sword_fighting/drowned-lantern.png",
     "proofs/scripts/art/sword_fighting/fencing-yard.png",
     "proofs/scripts/art/sword_fighting/tidewalk.png",

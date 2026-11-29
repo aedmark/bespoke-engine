@@ -24,6 +24,14 @@ const beard_theme = art.with_keys(&.{
 });
 
 pub const BORROWED_BEARD_SCRIPT = @embedFile("scripts/borrowed_beard.bespoke");
+/// The script compiled with its art by the build (D-232).
+pub const PACKAGE = @embedFile("borrowed_beard_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 pub const BeardStage = enum {
     inn_landing,
@@ -128,7 +136,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     defer spatial.deinit();
 
     try writer.print("[Compiler] Lowering The Borrowed Beard narrative script to bytecode...\n", .{});
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, BORROWED_BEARD_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     // Scene Room Entities
@@ -153,20 +161,14 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     const charcoal = try world.intern_entity("Charcoal");
     const honey = try world.intern_entity("HoneyPot");
 
-    // Register Hotspots
+    // The script's room block stages all props and art hotspots; keep entity IDs for handlers.
     const rook_door = world.lookup_entity("RookDoor") orelse try world.intern_entity("RookDoor");
     const wash_stand = world.lookup_entity("WashStand") orelse try world.intern_entity("WashStand");
     const gate_gap = world.lookup_entity("GateGap") orelse try world.intern_entity("GateGap");
     const rain_barrel = world.lookup_entity("RainBarrel") orelse try world.intern_entity("RainBarrel");
     const berth_counter = world.lookup_entity("BerthCounter") orelse try world.intern_entity("BerthCounter");
     const packet_boat = world.lookup_entity("PacketBoat") orelse try world.intern_entity("PacketBoat");
-
-    try spatial.add_hotspot(rook_door, inn_scene, .{ .x = 16, .y = -6 }, 8, "Rook's Door", "Room 7. Rook's coat is hanging on the door peg.");
-    try spatial.add_hotspot(wash_stand, inn_scene, .{ .x = 0, .y = -6 }, 8, "Washstand", "A washstand holding a charcoal stick, a roll of sail tape, and a pot of honey.");
-    try spatial.add_hotspot(gate_gap, yard_scene, .{ .x = 18, .y = -4 }, 8, "Gate Gap", "A low gap under the net-loft gate, just big enough for a dog.");
-    try spatial.add_hotspot(rain_barrel, yard_scene, .{ .x = 34, .y = -4 }, 8, "Rain Barrel", "A rain barrel by the net pile, where Bramble likes to nap.");
-    try spatial.add_hotspot(berth_counter, office_scene, .{ .x = 16, .y = -6 }, 8, "Berth Counter", "Purser Wick's counter, piled with tide tables and berth tickets.");
-    try spatial.add_hotspot(packet_boat, office_scene, .{ .x = 32, .y = -6 }, 10, "Packet Boat", "The packet boat to Greyhaven. Its last berth is held for Captain Rook.");
+    _ = .{ inn_scene, yard_scene, berth_counter, packet_boat };
 
     // VM
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
@@ -377,7 +379,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, BORROWED_BEARD_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     const inn_scene = world.lookup_entity("Inn Landing").?;
@@ -407,13 +409,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     const rain_barrel = world.lookup_entity("RainBarrel") orelse try world.intern_entity("RainBarrel");
     const berth_counter = world.lookup_entity("BerthCounter") orelse try world.intern_entity("BerthCounter");
     const packet_boat = world.lookup_entity("PacketBoat") orelse try world.intern_entity("PacketBoat");
-
-    try spatial.add_hotspot(rook_door, inn_scene, .{ .x = 16, .y = -6 }, 8, "Rook's Door", "Room 7. Rook's coat is hanging on the door peg.");
-    try spatial.add_hotspot(wash_stand, inn_scene, .{ .x = 0, .y = -6 }, 8, "Washstand", "A washstand holding a charcoal stick, a roll of sail tape, and a pot of honey.");
-    try spatial.add_hotspot(gate_gap, yard_scene, .{ .x = 18, .y = -4 }, 8, "Gate Gap", "A low gap under the net-loft gate, just big enough for a dog.");
-    try spatial.add_hotspot(rain_barrel, yard_scene, .{ .x = 34, .y = -4 }, 8, "Rain Barrel", "A rain barrel by the net pile, where Bramble likes to nap.");
-    try spatial.add_hotspot(berth_counter, office_scene, .{ .x = 16, .y = -6 }, 8, "Berth Counter", "Purser Wick's counter, piled with tide tables and berth tickets.");
-    try spatial.add_hotspot(packet_boat, office_scene, .{ .x = 32, .y = -6 }, 10, "Packet Boat", "The packet boat to Greyhaven. Its last berth is held for Captain Rook.");
+    _ = .{ berth_counter, packet_boat };
 
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
     defer vm.deinit();
@@ -561,7 +557,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
                 if (hs_idx < frame.hotspot_count) {
                     const hs = frame.hotspots[hs_idx];
                     const hname = hs.get_name();
-                    if (std.mem.indexOf(u8, hname, "Washstand") != null) {
+                    if (std.mem.indexOf(u8, hname, "Wash") != null) {
                         if (!world.has_fact(tamsin, carries_rel, charcoal.to_int())) {
                             window.set_cue_banner("Washstand: A charcoal stick, a roll of sail tape, and a pot of honey.", 150);
                         } else {
@@ -647,7 +643,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
 
                     if (hs_act.verb == .look_at) {
                         // Look verb: Show examine description without looting
-                        if (std.mem.indexOf(u8, hname, "Washstand") != null) {
+                        if (std.mem.indexOf(u8, hname, "Wash") != null) {
                             if (!world.has_fact(tamsin, carries_rel, charcoal.to_int())) {
                                 window.set_cue_banner("Washstand: A charcoal stick, a roll of sail tape, and a pot of honey.", 150);
                             } else {
@@ -684,7 +680,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
                         }
                     } else if (hs_act.verb == .pick_up) {
                         // Take verb: gather items or collect the dog fur
-                        if (std.mem.indexOf(u8, hname, "Washstand") != null) {
+                        if (std.mem.indexOf(u8, hname, "Wash") != null) {
                             if (!world.has_fact(tamsin, carries_rel, charcoal.to_int())) {
                                 try session_scripted_action(&session, &vm, &compiled, "Uses", tamsin, wash_stand, null, 1);
                                 window.set_cue_banner("★ Washstand: took the charcoal, sail tape, and honey! ★", 180);
@@ -730,7 +726,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
                     } else if (hs_act.verb == .talk_to) {
                         window.set_cue_banner("You can't talk to that.", 90);
                     } else if (hs_act.verb == .use_with) {
-                        if (std.mem.indexOf(u8, hname, "Washstand") != null) {
+                        if (std.mem.indexOf(u8, hname, "Wash") != null) {
                             window.set_cue_banner("Use TAKE to gather items from the washstand.", 120);
                         } else if (std.mem.indexOf(u8, hname, "Barrel") != null) {
                             window.set_cue_banner("Use TAKE to collect the watering can by the barrel.", 120);
@@ -907,7 +903,7 @@ test "P14-01: The Borrowed Beard script compiles and lowers to bytecode" {
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, BORROWED_BEARD_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
 
     try testing.expect(world.lookup_entity("Tamsin") != null);
@@ -940,7 +936,7 @@ test "P14-02: verify scene transition capture to the net loft yard" {
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, BORROWED_BEARD_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
 
     const inn_scene = world.lookup_entity("Inn Landing").?;
@@ -975,7 +971,7 @@ test "P35-04: Rook guards his coat while he stands at his door, and the papers w
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, BORROWED_BEARD_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     const inn = world.lookup_entity("Inn Landing").?;
     const tamsin = world.lookup_entity("Tamsin").?;
