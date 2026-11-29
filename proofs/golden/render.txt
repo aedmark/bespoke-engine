@@ -67,32 +67,32 @@ clearance/borrowed_beard/Harbour Office +branch_collapsed: 95
 borrowed_beard/Harbour Office +countdown: c0ae39d156178322
 clearance/borrowed_beard/Harbour Office +countdown: 95
 thumb/sword_fighting/Tidewalk: e0185a13b7445c31
-sword_fighting/Tidewalk: 16077ccb2937f3e9
+sword_fighting/Tidewalk: e3b1aad66bd5f318
 clearance/sword_fighting/Tidewalk: 89
-sword_fighting/Tidewalk +branch_active: 0d7357324eff7706
+sword_fighting/Tidewalk +branch_active: 206f9b33243786c1
 clearance/sword_fighting/Tidewalk +branch_active: 89
-sword_fighting/Tidewalk +branch_collapsed: f6b53c9864d8d3fc
+sword_fighting/Tidewalk +branch_collapsed: 4119aa6b9184b4a2
 clearance/sword_fighting/Tidewalk +branch_collapsed: 89
-sword_fighting/Tidewalk +countdown: 789b0208577b6870
+sword_fighting/Tidewalk +countdown: d330077c58a75010
 clearance/sword_fighting/Tidewalk +countdown: 89
 thumb/sword_fighting/Fencing Yard: b18e109f2e745aab
-sword_fighting/Fencing Yard: aa1bfbbffbe145ee
+sword_fighting/Fencing Yard: 570de3f866958e1f
 clearance/sword_fighting/Fencing Yard: 95
-sword_fighting/Fencing Yard +branch_active: b581bf5247caeeb7
+sword_fighting/Fencing Yard +branch_active: bbc41956c0932527
 clearance/sword_fighting/Fencing Yard +branch_active: 95
-sword_fighting/Fencing Yard +branch_collapsed: 4acd7bc49d0aeb59
+sword_fighting/Fencing Yard +branch_collapsed: 9c279d06a55e4ce9
 clearance/sword_fighting/Fencing Yard +branch_collapsed: 95
-sword_fighting/Fencing Yard +countdown: bd6366466c5fd34e
+sword_fighting/Fencing Yard +countdown: f02923bba1328ac0
 clearance/sword_fighting/Fencing Yard +countdown: 95
 thumb/sword_fighting/Drowned Lantern: 593cbd5023f9e234
-sword_fighting/Drowned Lantern: c7de65ddbcd63bfb
-clearance/sword_fighting/Drowned Lantern: 26
-sword_fighting/Drowned Lantern +branch_active: bcc6489c80a5e4af
-clearance/sword_fighting/Drowned Lantern +branch_active: 26
-sword_fighting/Drowned Lantern +branch_collapsed: 9932a8b2c680cc25
-clearance/sword_fighting/Drowned Lantern +branch_collapsed: 26
-sword_fighting/Drowned Lantern +countdown: 0d3f447a1e87f7a4
-clearance/sword_fighting/Drowned Lantern +countdown: 26
+sword_fighting/Drowned Lantern: 76bd855e59120d99
+clearance/sword_fighting/Drowned Lantern: 74
+sword_fighting/Drowned Lantern +branch_active: ac86e0e59413cc1c
+clearance/sword_fighting/Drowned Lantern +branch_active: 74
+sword_fighting/Drowned Lantern +branch_collapsed: 713088a2bdaee66e
+clearance/sword_fighting/Drowned Lantern +branch_collapsed: 74
+sword_fighting/Drowned Lantern +countdown: 5b7f3c82c1df736b
+clearance/sword_fighting/Drowned Lantern +countdown: 74
 thumb/village/Living Village: 566b6184d69fa2d0
 village/Living Village: 1fc8d616bf511123
 clearance/village/Living Village: 9

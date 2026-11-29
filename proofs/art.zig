@@ -151,10 +151,7 @@ const Scene = struct {
     is_tides_present_scene: bool = false,
     is_yard_scene: bool = false,
     is_lamp_point_scene: bool = false,
-    is_tidewalk_scene: bool = false,
     is_inn_scene: bool = false,
-    is_fencing_yard_scene: bool = false,
-    is_lantern_scene: bool = false,
     is_spitting_scene: bool = false,
     is_tavern_scene: bool = false,
     is_wreckers_cellar_scene: bool = false,
@@ -224,12 +221,6 @@ fn detect(frame: *const RenderFrame) Scene {
             std.mem.indexOf(u8, cur_scene, "Living") != null)
         {
             sc.is_village_scene = true;
-        } else if (std.mem.indexOf(u8, cur_scene, "Tidewalk") != null) {
-            sc.is_tidewalk_scene = true;
-        } else if (std.mem.indexOf(u8, cur_scene, "Fencing Yard") != null) {
-            sc.is_fencing_yard_scene = true;
-        } else if (std.mem.indexOf(u8, cur_scene, "Drowned Lantern") != null) {
-            sc.is_lantern_scene = true;
         } else if (std.mem.indexOf(u8, cur_scene, "Spit") != null or
             std.mem.indexOf(u8, cur_scene, "Pip") != null)
         {
@@ -266,8 +257,7 @@ fn detect(frame: *const RenderFrame) Scene {
         !sc.is_tides_past_scene and !sc.is_tides_present_scene and !sc.is_tides_future_scene and
         !sc.is_lamp_point_scene and !sc.is_wreckers_cellar_scene and
         !sc.is_spitting_scene and !sc.is_wine_cellar_scene and !sc.is_tavern_scene and
-        !sc.is_inn_scene and !sc.is_yard_scene and !sc.is_office_scene and
-        !sc.is_tidewalk_scene and !sc.is_fencing_yard_scene and !sc.is_lantern_scene and !sc.is_village_scene and
+        !sc.is_inn_scene and !sc.is_yard_scene and !sc.is_office_scene and !sc.is_village_scene and
         !sc.is_weathercock_attic_scene and !sc.is_weathercock_customs_scene and !sc.is_weathercock_hill_scene)
     {
         for (frame.waypoints[0..frame.waypoint_count]) |wp| {
@@ -320,17 +310,6 @@ fn detect(frame: *const RenderFrame) Scene {
             {
                 sc.is_village_scene = true;
                 break;
-            } else if (std.mem.indexOf(u8, wp.get_name(), "Tidewalk") != null) {
-                sc.is_tidewalk_scene = true;
-                break;
-            } else if (std.mem.indexOf(u8, wp.get_name(), "YardGate") != null or
-                std.mem.indexOf(u8, wp.get_name(), "YardCircle") != null)
-            {
-                sc.is_fencing_yard_scene = true;
-                break;
-            } else if (std.mem.indexOf(u8, wp.get_name(), "LanternDoor") != null) {
-                sc.is_lantern_scene = true;
-                break;
             } else if (std.mem.indexOf(u8, wp.get_name(), "Starting Line") != null or
                 std.mem.indexOf(u8, wp.get_name(), "Offstage") != null)
             {
@@ -359,7 +338,6 @@ fn detect(frame: *const RenderFrame) Scene {
         if (!sc.is_tides_past_scene and !sc.is_tides_present_scene and !sc.is_tides_future_scene and
             !sc.is_lamp_point_scene and !sc.is_wreckers_cellar_scene and
             !sc.is_spitting_scene and !sc.is_inn_scene and !sc.is_yard_scene and !sc.is_office_scene and
-            !sc.is_tidewalk_scene and !sc.is_fencing_yard_scene and !sc.is_lantern_scene and
             !sc.is_weathercock_attic_scene and !sc.is_weathercock_customs_scene and !sc.is_weathercock_hill_scene)
         {
             for (frame.entities[0..frame.entity_count]) |e| {
@@ -381,17 +359,6 @@ fn detect(frame: *const RenderFrame) Scene {
                     break;
                 } else if (std.mem.eql(u8, ename, "Cudgel")) {
                     sc.is_lamp_point_scene = true;
-                    break;
-                } else if (std.mem.eql(u8, ename, "BosunPike") or std.mem.eql(u8, ename, "OldGannet") or
-                    std.mem.eql(u8, ename, "DoryQuill"))
-                {
-                    sc.is_tidewalk_scene = true;
-                    break;
-                } else if (std.mem.eql(u8, ename, "Vell")) {
-                    sc.is_fencing_yard_scene = true;
-                    break;
-                } else if (std.mem.eql(u8, ename, "Barkeep") or std.mem.eql(u8, ename, "Citizen")) {
-                    sc.is_lantern_scene = true;
                     break;
                 } else if (std.mem.eql(u8, ename, "JudgeMarrow") or
                            std.mem.eql(u8, ename, "Fairgoers"))
@@ -507,84 +474,6 @@ fn backdrop(w: *Canvas, frame: *const RenderFrame) bool {
         // Title Header
         w.draw_text("TAVERN - COMMON ROOM", tavern_x + 16, tavern_y + 16, 2, Color{ .r = 251, .g = 191, .b = 36 });
         w.draw_text("(WARM FIREPLACE, CLINKING TANKARDS)", tavern_x + 16, tavern_y + 36, 1, Color.hud_subtext);
-    } else if (sc.is_tidewalk_scene) {
-        // Brackwater Tidewalk (P15-02, P35-02)
-        w.fill_rect(0, 0, w.width, w.height, Color{ .r = 10, .g = 15, .b = 30 }); // Deep night sky
-
-        const road_x: i32 = 40;
-        const road_y: i32 = 110;
-        const road_w: i32 = w.width - 80;
-        const road_h: i32 = w.height - 210;
-
-        // Pine tree silhouettes and mountain ridges
-        w.fill_rect(road_x, road_y + 40, road_w, road_h - 40, Color{ .r = 15, .g = 22, .b = 38 });
-        // Yellow crescent moon
-        w.fill_circle(road_x + road_w - 120, road_y + 60, 24, Color{ .r = 254, .g = 240, .b = 138 });
-        w.fill_circle(road_x + road_w - 112, road_y + 54, 20, Color{ .r = 10, .g = 15, .b = 30 });
-
-        // Dark cobblestone harbour walk
-        w.fill_rect(road_x, road_y + road_h - 130, road_w, 130, Color{ .r = 30, .g = 35, .b = 45 });
-        w.draw_rect_outline(road_x, road_y + road_h - 130, road_w, 130, Color{ .r = 60, .g = 70, .b = 85 });
-
-        // Roadside iron lantern
-        w.fill_rect(road_x + 80, road_y + road_h - 190, 6, 60, Color.black);
-        w.fill_circle(road_x + 83, road_y + road_h - 195, 10, Color{ .r = 245, .g = 158, .b = 11, .a = 220 });
-
-        // Header
-        w.draw_text("BRACKWATER - THE TIDEWALK", road_x + 16, road_y + 16, 2, Color{ .r = 251, .g = 191, .b = 36 });
-        w.draw_text("(PATROLLING FENCERS * BARBED DUELS * LEARNED COMEBACKS)", road_x + 16, road_y + 36, 1, Color.hud_subtext);
-    } else if (sc.is_fencing_yard_scene) {
-        // Mistress Vell's fencing yard
-        w.fill_rect(0, 0, w.width, w.height, Color{ .r = 12, .g = 25, .b = 18 });
-
-        const s_x: i32 = 40;
-        const s_y: i32 = 110;
-        const s_w: i32 = w.width - 80;
-        const s_h: i32 = w.height - 210;
-
-        w.fill_rect(s_x, s_y, s_w, s_h, Color{ .r = 20, .g = 45, .b = 30 });
-        w.draw_rect_outline(s_x, s_y, s_w, s_h, Color{ .r = 34, .g = 80, .b = 50 });
-
-        // Training circle
-        const center_x = s_x + @divTrunc(s_w, 2);
-        w.draw_circle_outline(center_x, s_y + s_h - 80, 70, Color{ .r = 250, .g = 204, .b = 21 });
-
-        // Timber fence & gate
-        w.fill_rect(s_x + 60, s_y + s_h - 160, 140, 15, Color{ .r = 160, .g = 120, .b = 60 });
-
-        // Target dummy
-        w.fill_circle(s_x + s_w - 140, s_y + s_h - 120, 16, Color{ .r = 217, .g = 119, .b = 6 });
-        w.fill_rect(s_x + s_w - 144, s_y + s_h - 104, 8, 30, Color{ .r = 120, .g = 70, .b = 30 });
-
-        // Header
-        w.draw_text("VELL'S FENCING YARD", s_x + 16, s_y + 16, 2, Color{ .r = 251, .g = 191, .b = 36 });
-        w.draw_text("(MASTER VARIANTS * SAME COMEBACKS * TIER CHECKS)", s_x + 16, s_y + 36, 1, Color.hud_subtext);
-    } else if (sc.is_lantern_scene) {
-        // The Drowned Lantern
-        w.fill_rect(0, 0, w.width, w.height, Color{ .r = 30, .g = 18, .b = 12 });
-
-        const b_x: i32 = 40;
-        const b_y: i32 = 110;
-        const b_w: i32 = w.width - 80;
-        const b_h: i32 = w.height - 210;
-
-        w.fill_rect(b_x, b_y, b_w, b_h, Color{ .r = 55, .g = 32, .b = 20 });
-        w.draw_rect_outline(b_x, b_y, b_w, b_h, Color{ .r = 120, .g = 75, .b = 40 });
-
-        // Oak bar counter. The counter and its sign sit above the message band's tallest top,
-        // which would otherwise cover them (D-124).
-        w.fill_rect(b_x + 80, b_y + b_h - 190, 260, 60, Color{ .r = 90, .g = 50, .b = 28 });
-        w.draw_rect_outline(b_x + 80, b_y + b_h - 190, 260, 60, Color{ .r = 160, .g = 95, .b = 45 });
-        w.draw_text("CIDER BAR", b_x + 100, b_y + b_h - 175, 2, Color{ .r = 254, .g = 240, .b = 138 });
-
-        // Cider barrel
-        w.fill_circle(b_x + b_w - 160, b_y + b_h - 150, 30, Color{ .r = 40, .g = 25, .b = 18 });
-        w.draw_circle_outline(b_x + b_w - 160, b_y + b_h - 150, 30, Color{ .r = 180, .g = 120, .b = 50 });
-        w.draw_text("CIDER", b_x + b_w - 180, b_y + b_h - 156, 2, Color{ .r = 239, .g = 68, .b = 68 });
-
-        // Header
-        w.draw_text("THE DROWNED LANTERN - BRACKWATER", b_x + 16, b_y + 16, 2, Color{ .r = 251, .g = 191, .b = 36 });
-        w.draw_text("(BARKEEP AT THE TAPS * CONVERSATIONAL REPETITION FATIGUE)", b_x + 16, b_y + 36, 1, Color.hud_subtext);
     } else if (sc.is_weathercock_attic_scene) {
         // Wren's Attic under the eaves, the night the weathercock falls (P35-07)
         w.fill_rect(0, 0, w.width, w.height, Color{ .r = 14, .g = 16, .b = 24 });

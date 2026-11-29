@@ -1,14 +1,21 @@
 scene: Tidewalk
 cast: Tamsin, BosunPike, OldGannet, DoryQuill
 marks: TidewalkWest, TidewalkMid, TidewalkEast, ToFencingYard, ToDrownedLantern
+backdrop: TidewalkBackdrop
 
 scene: Fencing Yard
 cast: Vell
 marks: YardGate, YardCircle, YardDoor
+backdrop: FencingYardBackdrop
 
 scene: Drowned Lantern
 cast: Barkeep, Citizen
 marks: LanternDoor, CounterMark, FireplaceMark
+backdrop: DrownedLanternBackdrop
+
+image TidewalkBackdrop from "art/sword_fighting/tidewalk.png"
+image FencingYardBackdrop from "art/sword_fighting/fencing-yard.png"
+image DrownedLanternBackdrop from "art/sword_fighting/drowned-lantern.png"
 
 # The Tidewalk runs west to east, with a lane at each end: the Drowned Lantern's door to the
 # west, Vell's Fencing Yard to the east (D-100, P50-11). Marks stand where the engine's row put

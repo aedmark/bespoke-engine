@@ -68,7 +68,7 @@ const CLEARANCE_FLOOR: i32 = 8;
 const scripted = [_]struct { name: []const u8, script: []const u8, package: ?[]const u8 = null }{
     .{ .name = "spitting_contest", .script = spitting_contest.SPITTING_CONTEST_SCRIPT, .package = spitting_contest.PACKAGE },
     .{ .name = "borrowed_beard", .script = borrowed_beard.BORROWED_BEARD_SCRIPT, .package = borrowed_beard.PACKAGE },
-    .{ .name = "sword_fighting", .script = sword_fighting.SWORD_FIGHTING_SCRIPT },
+    .{ .name = "sword_fighting", .script = sword_fighting.SWORD_FIGHTING_SCRIPT, .package = sword_fighting.PACKAGE },
     .{ .name = "village", .script = village.VILLAGE_SCRIPT, .package = village.PACKAGE },
     .{ .name = "lamp_point", .script = lamp_point.LAMP_POINT_SCRIPT, .package = lamp_point.PACKAGE },
     .{ .name = "three_tides", .script = three_tides.THREE_TIDES_SCRIPT, .package = three_tides.PACKAGE },
@@ -1171,7 +1171,7 @@ test "P50-02: each code-drawn backdrop matches the PNG committed for the Studio,
     // Every committed snapshot is a scene the harness draws; none may drift from its theme. A
     // scene whose script now draws its own backdrop needs no capture (D-232), so this count
     // falls by one as each demo is redrawn; lower it then, never to pass a missing capture.
-    try std.testing.expectEqual(@as(usize, 6), compared);
+    try std.testing.expectEqual(@as(usize, 3), compared);
     if (stale.items.len > 0) {
         std.debug.print("\nthese Studio backdrops no longer match their proof's theme; run `python3 tools/build_examples.py --snapshots`:\n{s}", .{stale.items});
         return error.SnapshotStale;

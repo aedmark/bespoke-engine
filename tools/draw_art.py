@@ -2885,6 +2885,278 @@ def tides_banner_sheet() -> Canvas:
     return cv
 
 
+SW_SKY_TOP = (10, 15, 32)
+SW_SKY_LOW = (20, 32, 58)
+SW_HEADLAND = (14, 24, 38)
+SW_PINE = (18, 34, 42)
+SW_SEA = (18, 38, 66)
+SW_SEA_GLINT = (82, 118, 154)
+SW_COBBLE = (44, 52, 64)
+SW_COBBLE_DARK = (32, 38, 48)
+SW_COBBLE_LITE = (64, 74, 90)
+SW_QUAY_STONE = (76, 84, 98)
+SW_STONE_EDGE = (106, 116, 132)
+SW_MOON = (252, 238, 148)
+SW_AMBER = (245, 166, 36)
+SW_AMBER_HOT = (254, 226, 132)
+SW_OAK = (98, 60, 32)
+SW_OAK_DARK = (58, 34, 18)
+SW_OAK_LIGHT = (138, 88, 48)
+SW_IRON = (26, 30, 38)
+SW_RUBY = (218, 56, 48)
+SW_RUBY_LIGHT = (250, 138, 96)
+SW_YARD_SKY_TOP = (10, 22, 18)
+SW_YARD_SKY_LOW = (18, 38, 30)
+SW_CYPRESS = (18, 48, 32)
+SW_YARD_WALL = (42, 54, 46)
+SW_YARD_MORTAR = (28, 38, 32)
+SW_YARD_TURF = (24, 50, 34)
+SW_YARD_TURF_DARK = (18, 38, 26)
+SW_SAND = (168, 144, 98)
+SW_SAND_DARK = (136, 114, 74)
+SW_CHALK = (224, 214, 184)
+SW_STRAW = (214, 162, 52)
+SW_STRAW_DARK = (162, 112, 32)
+SW_TAV_CEIL = (30, 18, 12)
+SW_TAV_WALL = (76, 48, 32)
+SW_TAV_WALL_LIT = (96, 60, 38)
+SW_TAV_WAINSCOT = (52, 30, 18)
+SW_TAV_FLOOR = (68, 42, 26)
+SW_TAV_SEAM = (44, 26, 16)
+SW_HEARTH_STONE = (72, 68, 64)
+SW_HEARTH_DARK = (46, 42, 40)
+
+
+def sword_tidewalk_backdrop() -> Canvas:
+    cv = Canvas(W, H, SW_COBBLE_DARK)
+    # Midnight coastal sky (`y=0..48`) with scattered stars and upper-right crescent moon.
+    cv.dither_band(0, 48, SW_SKY_TOP, SW_SKY_LOW)
+    for sx, sy in ((82, 8), (118, 16), (154, 7), (192, 19), (218, 10), (284, 14), (304, 24), (138, 26)):
+        cv.put(sx, sy, (214, 224, 244))
+    cv.ellipse(250, 19, 8, 8, SW_MOON)
+    cv.ellipse(253, 17, 7, 7, SW_SKY_TOP)
+    # Distant bay ridges and pine silhouettes (`y=34..54`).
+    for x in range(44, 286):
+        ridge = 40 + int(5 * ((x % 37) < 18)) + ((x * 7) % 5) - (8 if 92 <= x <= 146 or 204 <= x <= 252 else 0)
+        cv.vline(x, ridge, 54, SW_HEADLAND if x % 5 != 0 else SW_PINE)
+    cv.rect(112, 39, 2, 2, SW_AMBER_HOT)
+    # Night harbour channel (`y=54..80`) with moonlit ripples and a moored brigantine.
+    for y in range(54, 80):
+        cv.hline(0, W - 1, y, SW_SEA if y < 68 else (14, 30, 52))
+    for rx, ry, rw in ((78, 59, 10), (124, 65, 14), (242, 58, 16), (244, 63, 12), (246, 68, 10), (248, 73, 8)):
+        cv.hline(rx, rx + rw, ry, SW_MOON if rx >= 240 else SW_SEA_GLINT)
+    # Moored ship hull & rigged masts at `x=172..224`.
+    cv.rect(176, 60, 40, 7, (24, 28, 38))
+    cv.rect(180, 67, 32, 3, (16, 20, 28))
+    cv.vline(190, 38, 60, (32, 38, 50))
+    cv.vline(205, 42, 60, (32, 38, 50))
+    cv.hline(182, 198, 45, (38, 44, 58))
+    cv.hline(198, 212, 48, (38, 44, 58))
+    cv.put(190, 52, SW_AMBER_HOT)
+    # Granite quay seawall (`y=78..88`) and rope bollards placed between walking marks.
+    cv.rect(0, 79, W, 9, SW_QUAY_STONE)
+    cv.hline(0, W - 1, 79, SW_STONE_EDGE)
+    cv.hline(0, W - 1, 87, SW_COBBLE_DARK)
+    for bx in (92, 136, 184, 228):
+        cv.rect(bx - 2, 71, 5, 10, SW_IRON)
+        cv.rect(bx - 3, 70, 7, 2, SW_QUAY_STONE)
+    for x0 in (92, 136, 184):
+        for dx in range(45):
+            dip = int(4 * (1.0 - ((dx - 22) / 22.0) ** 2))
+            cv.put(x0 + dx, 73 + dip, (86, 68, 44))
+    # Far-left Drowned Lantern facade behind `ToDrownedLantern at 24 94`.
+    cv.rect(4, 38, 48, 49, SW_OAK_DARK)
+    for i in range(18):
+        cv.hline(2 + i, 53 - i, 38 - i // 2, (34, 40, 52))
+    cv.rect(16, 56, 16, 31, SW_OAK)
+    cv.rect(18, 58, 12, 29, (46, 26, 16))
+    cv.hline(18, 29, 64, SW_IRON)
+    cv.hline(18, 29, 78, SW_IRON)
+    cv.put(27, 72, SW_AMBER)
+    cv.rect(36, 52, 12, 12, SW_OAK_DARK)
+    cv.rect(38, 54, 8, 8, SW_AMBER)
+    cv.vline(42, 54, 61, SW_OAK_DARK)
+    cv.hline(38, 45, 58, SW_OAK_DARK)
+    # Wrought-iron lantern beside the inn (`x=54..60`, clear of `TidewalkWest at 69 94`).
+    cv.vline(54, 46, 82, SW_IRON)
+    cv.hline(54, 59, 46, SW_IRON)
+    cv.rect(57, 48, 5, 6, SW_AMBER)
+    cv.rect(58, 49, 3, 4, SW_AMBER_HOT)
+    # Far-right cypress gate behind `ToFencingYard at 294 94`.
+    for cx, ch in ((282, 22), (296, 26), (310, 20)):
+        cv.ellipse(cx, 48 - ch // 2, 7, ch // 2, SW_PINE)
+    cv.rect(274, 46, 42, 41, (48, 56, 66))
+    cv.hline(274, 315, 46, SW_STONE_EDGE)
+    cv.rect(286, 56, 17, 31, (24, 34, 28))
+    for rx in range(288, 302, 3):
+        cv.vline(rx, 57, 86, SW_IRON)
+    cv.line(290, 48, 299, 53, SW_STONE_EDGE)
+    cv.line(299, 48, 290, 53, SW_STONE_EDGE)
+    # Nocturnal cobblestone waterfront (`y=88..125`).
+    for y in range(88, 126):
+        row_dark = (y - 88) % 5 == 0
+        for x in range(W):
+            mortar = row_dark or (x + ((y - 88) // 5) * 7) % 14 == 0
+            if mortar:
+                c = SW_COBBLE_DARK
+            elif 46 <= x <= 62 and y < 104 and (x + y) % 2 == 0:
+                c = (94, 72, 40)
+            elif ((x // 14 + y // 5) % 3) == 0:
+                c = SW_COBBLE_LITE
+            else:
+                c = SW_COBBLE
+            cv.put(x, y, c)
+    cv.hline(0, W - 1, 125, SW_COBBLE_DARK)
+    return cv
+
+
+def sword_yard_backdrop() -> Canvas:
+    cv = Canvas(W, H, SW_YARD_TURF_DARK)
+    # Deep emerald night sky (`y=0..42`) and clipped cypress hedge beyond the courtyard wall.
+    cv.dither_band(0, 42, SW_YARD_SKY_TOP, SW_YARD_SKY_LOW)
+    for sx, sy in ((54, 10), (112, 8), (186, 12), (242, 7), (294, 14)):
+        cv.put(sx, sy, (210, 224, 214))
+    for cx in range(14, W, 22):
+        cv.ellipse(cx, 38, 13, 18, SW_CYPRESS)
+        cv.ellipse(cx + 8, 41, 11, 13, (14, 38, 24))
+    # Ashlar stone garden wall (`y=42..86`) with ivy vines.
+    for y in range(42, 86):
+        seam_y = (y - 42) % 7 == 0
+        for x in range(W):
+            seam_x = (x + ((y - 42) // 7) * 9) % 18 == 0
+            cv.put(x, y, SW_YARD_MORTAR if (seam_y or seam_x) else SW_YARD_WALL)
+    cv.rect(0, 41, W, 3, (64, 78, 68))
+    for vx, vy, vw in ((36, 44, 20), (138, 44, 28), (192, 44, 24), (272, 44, 32)):
+        cv.rect(vx, vy, vw, 4, (32, 82, 44))
+        cv.rect(vx + 4, vy + 4, vw // 2, 5, (44, 104, 56))
+    # Courtyard sconce brazier on far left (`x=28`).
+    cv.rect(25, 58, 6, 6, SW_IRON)
+    cv.rect(26, 54, 4, 4, SW_AMBER)
+    cv.rect(27, 53, 2, 2, SW_AMBER_HOT)
+    # West iron gate back to Tidewalk behind `YardGate at 69 94`.
+    cv.rect(56, 48, 26, 38, SW_YARD_MORTAR)
+    cv.rect(59, 51, 20, 35, SW_SKY_TOP)
+    for rx in range(62, 78, 4):
+        cv.vline(rx, 51, 85, SW_IRON)
+    cv.hline(59, 78, 62, SW_IRON)
+    cv.hline(59, 78, 76, SW_IRON)
+    # Weapons rack holding practice foils (`x=104..134, y=54..85`).
+    cv.rect(104, 56, 30, 30, SW_OAK_DARK)
+    cv.hline(105, 132, 62, SW_OAK_LIGHT)
+    cv.hline(105, 132, 76, SW_OAK_LIGHT)
+    for fx in (110, 118, 126):
+        cv.vline(fx, 52, 83, (186, 194, 206))
+        cv.hline(fx - 2, fx + 2, 78, SW_AMBER)
+    # Keystone crossed-foils plaque centered over Vell's circle (`x=148..170, y=50..66`).
+    cv.rect(147, 50, 24, 16, (58, 72, 62))
+    cv.hline(147, 170, 50, SW_STONE_EDGE)
+    cv.line(152, 53, 166, 63, SW_CHALK)
+    cv.line(166, 53, 152, 63, SW_CHALK)
+    # Straw fencing pell / practice dummy (`x=206..226, y=52..86`) beside the right door.
+    cv.rect(213, 66, 6, 20, SW_OAK_DARK)
+    cv.rect(209, 52, 14, 16, SW_STRAW)
+    cv.rect(211, 54, 10, 12, SW_STRAW_DARK)
+    cv.rect(213, 56, 6, 6, SW_RUBY)
+    cv.rect(215, 58, 2, 2, SW_CHALK)
+    cv.hline(204, 227, 57, SW_OAK)
+    # Braced timber shed door behind `YardDoor at 249 94`.
+    cv.rect(236, 48, 26, 38, SW_OAK_DARK)
+    cv.rect(239, 51, 20, 35, SW_OAK)
+    for dx in (244, 249, 254):
+        cv.vline(dx, 51, 85, SW_OAK_DARK)
+    cv.hline(239, 258, 59, SW_IRON)
+    cv.hline(239, 258, 77, SW_IRON)
+    cv.rect(266, 54, 4, 6, SW_AMBER)
+    # Courtyard turf & flagstone paving (`y=86..125`) framing the sandy `YardCircle at 159 94`.
+    for y in range(86, 126):
+        for x in range(W):
+            border = (y == 86) or (x % 24 == 0 and y % 12 < 2)
+            cv.put(x, y, SW_YARD_TURF_DARK if border else SW_YARD_TURF)
+    cv.ellipse(159, 98, 46, 14, SW_CHALK)
+    cv.ellipse(159, 98, 44, 12, SW_SAND)
+    cv.ellipse(159, 98, 36, 8, SW_SAND_DARK)
+    cv.hline(0, W - 1, 125, SW_YARD_MORTAR)
+    return cv
+
+
+def sword_lantern_backdrop() -> Canvas:
+    cv = Canvas(W, H, SW_TAV_FLOOR)
+    # Dark beamed tavern ceiling (`y=0..16`).
+    cv.rect(0, 0, W, 16, SW_TAV_CEIL)
+    for bx in range(18, W, 44):
+        cv.rect(bx, 0, 8, 16, SW_OAK_DARK)
+    cv.hline(0, W - 1, 16, SW_OAK_DARK)
+    # Warm fire-lit timber walls & vertical wainscot (`y=17..88`).
+    cv.rect(0, 17, W, 45, SW_TAV_WALL)
+    cv.rect(112, 22, 96, 40, SW_TAV_WALL_LIT)
+    cv.rect(218, 22, 62, 40, SW_TAV_WALL_LIT)
+    cv.rect(0, 62, W, 26, SW_TAV_WAINSCOT)
+    cv.hline(0, W - 1, 62, SW_OAK_LIGHT)
+    for x in range(4, W, 8):
+        cv.vline(x, 63, 87, (38, 22, 14))
+    # Ship's keg corner on far left (`x=14..42, y=64..88`).
+    for kx, ky in ((14, 68), (28, 68), (21, 56)):
+        cv.rect(kx, ky, 12, 14, SW_OAK)
+        cv.rect(kx + 1, ky + 3, 10, 2, SW_IRON)
+        cv.rect(kx + 1, ky + 10, 10, 2, SW_IRON)
+    # Studded tavern entrance door behind `LanternDoor at 69 94`.
+    cv.rect(54, 40, 30, 48, SW_OAK_DARK)
+    cv.rect(57, 43, 24, 45, SW_OAK)
+    cv.rect(65, 50, 8, 8, SW_SKY_TOP)
+    cv.vline(69, 50, 57, SW_IRON)
+    cv.hline(57, 80, 61, SW_IRON)
+    cv.hline(57, 80, 79, SW_IRON)
+    cv.rect(75, 67, 3, 3, SW_AMBER)
+    # Hanging ruby glass ship's lantern above the center bar (`x=159`).
+    cv.vline(159, 16, 22, SW_IRON)
+    cv.rect(155, 22, 9, 11, SW_IRON)
+    cv.rect(156, 24, 7, 7, SW_RUBY)
+    cv.rect(158, 25, 3, 4, SW_RUBY_LIGHT)
+    # Carved CIDER BAR signboard & shelf alcove (`x=118..200, y=38..68`).
+    cv.rect(126, 36, 66, 11, SW_OAK_DARK)
+    cv.rect(128, 37, 62, 9, (46, 28, 16))
+    text(cv, 133, 38, "CIDER BAR", SW_AMBER_HOT, SW_OAK_DARK)
+    cv.rect(120, 49, 78, 19, (42, 24, 16))
+    cv.hline(120, 197, 58, SW_OAK_LIGHT)
+    for bx, col in ((125, (64, 128, 72)), (133, (176, 82, 46)), (141, (206, 162, 68)), (153, (78, 140, 86)),
+                    (165, (186, 146, 62)), (175, (148, 62, 48)), (185, (216, 178, 84))):
+        cv.rect(bx, 51, 5, 7, col)
+        cv.rect(bx + 1, 60, 5, 6, (178, 176, 168))
+    # Heavy oak bar counter & brass taps behind `CounterMark at 159 94`.
+    cv.rect(114, 67, 90, 21, SW_OAK_DARK)
+    cv.rect(112, 65, 94, 4, SW_OAK_LIGHT)
+    for px in (122, 146, 170):
+        cv.rect(px, 72, 18, 12, SW_OAK)
+    cv.rect(156, 59, 6, 6, SW_AMBER)
+    cv.rect(162, 61, 4, 2, SW_AMBER_HOT)
+    # Cobble tavern fireplace behind `FireplaceMark at 249 94`.
+    cv.rect(222, 34, 54, 54, SW_HEARTH_STONE)
+    cv.rect(226, 38, 46, 22, SW_HEARTH_DARK)
+    cv.rect(220, 58, 58, 4, SW_OAK_DARK)
+    cv.rect(230, 49, 4, 9, SW_AMBER)
+    cv.rect(264, 49, 4, 9, SW_AMBER)
+    cv.rect(232, 64, 34, 24, (24, 16, 12))
+    cv.rect(236, 78, 26, 6, SW_OAK_DARK)
+    for fx, fh in ((238, 10), (244, 14), (250, 12), (256, 8)):
+        cv.rect(fx, 80 - fh, 5, fh, SW_AMBER)
+        cv.rect(fx + 1, 82 - fh, 3, max(2, fh - 4), SW_AMBER_HOT)
+    # Upright oak cider cask on far right (`x=284..306`).
+    cv.rect(284, 58, 22, 30, SW_OAK)
+    cv.rect(283, 62, 24, 3, SW_IRON)
+    cv.rect(283, 79, 24, 3, SW_IRON)
+    cv.rect(291, 69, 8, 6, SW_RUBY)
+    cv.put(295, 76, SW_AMBER)
+    # Hardwood plank floorboards (`y=88..125`).
+    for y in range(88, 126):
+        seam_y = (y - 88) % 6 == 0
+        for x in range(W):
+            seam_x = (x + ((y - 88) // 6) * 19) % 38 == 0
+            warm = 224 <= x <= 274 and y < 110 and (x + y) % 3 == 0
+            cv.put(x, y, SW_TAV_SEAM if (seam_y or seam_x) else ((104, 62, 32) if warm else SW_TAV_FLOOR))
+    cv.hline(0, W - 1, 125, SW_TAV_SEAM)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -2935,6 +3207,9 @@ ART = {
     "proofs/scripts/art/three_tides/orange-tree.png": tides_orange_tree_sheet,
     "proofs/scripts/art/three_tides/giant-orange-tree.png": tides_giant_tree_sheet,
     "proofs/scripts/art/three_tides/gull-banner.png": tides_banner_sheet,
+    "proofs/scripts/art/sword_fighting/tidewalk.png": sword_tidewalk_backdrop,
+    "proofs/scripts/art/sword_fighting/fencing-yard.png": sword_yard_backdrop,
+    "proofs/scripts/art/sword_fighting/drowned-lantern.png": sword_lantern_backdrop,
 }
 
 

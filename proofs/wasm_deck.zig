@@ -21,7 +21,6 @@ const LAMP_POINT_PACKAGE = lamp_point.PACKAGE;
 const three_tides = @import("three_tides.zig");
 const GROG_PUZZLE_PACKAGE = @import("grog_puzzle.zig").PACKAGE;
 const sword_fighting = @import("sword_fighting.zig");
-const SWORD_FIGHTING_SCRIPT = sword_fighting.SWORD_FIGHTING_SCRIPT;
 const saltmarket = @import("saltmarket.zig");
 const bell_tower = @import("bell_tower.zig");
 const art = @import("art.zig");
@@ -138,7 +137,7 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 20, .g = 42, .b = 40 },
         .catalyst = solver(&GROG_SOLUTION),
     }),
-    wasm.script_deck_with("BRACKWATER BARBS", SWORD_FIGHTING_SCRIPT, .{
+    package_deck_with("BRACKWATER BARBS", sword_fighting.PACKAGE, .{
         .player = "Tamsin",
         .intro = "Brackwater Barbs: TALK to a fencer, or press [S], to duel. Answer with the number keys.",
         .soundtrack = &art.soundtrack,

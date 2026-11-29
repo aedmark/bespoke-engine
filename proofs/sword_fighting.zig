@@ -20,6 +20,14 @@ const sword_theme = art.with_keys(&.{
 /// The Brackwater Barbs script: a fencing duel of barbs and comebacks, and a barkeep who
 /// tires of repeated questions (P35-02 replaced the borrowed duel with this original).
 pub const SWORD_FIGHTING_SCRIPT = @embedFile("scripts/sword_fighting.bespoke");
+/// The script compiled with its art by the build (D-232).
+pub const PACKAGE = @embedFile("sword_fighting_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 const duel_mod = bespoke.duel;
 const ANNOYED: usize = 0;
@@ -39,7 +47,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     defer spatial.deinit();
 
     try writer.print("[Compiler] Lowering Brackwater stageplay script to bytecode...\n", .{});
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, SWORD_FIGHTING_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     if (compiled.duels.items.len != 1) return error.MissingSwordDuel;
@@ -436,7 +444,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, SWORD_FIGHTING_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     if (compiled.duels.items.len != 1) return error.MissingSwordDuel;
@@ -615,7 +623,7 @@ test "P15-01: every Brackwater comeback counters its barb and Vell's variant" {
 
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, SWORD_FIGHTING_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     try testing.expectEqual(@as(usize, 1), compiled.duels.items.len);
 
@@ -643,7 +651,7 @@ test "P15-02: tier invariant keeps Vell's master barbs off tier 0 opponents" {
 
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, SWORD_FIGHTING_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     try testing.expectEqual(@as(usize, 1), compiled.duels.items.len);
 
@@ -676,7 +684,7 @@ test "P15-03: conversational repetition fatigue asserts decaying mood facts" {
 
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, SWORD_FIGHTING_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     try testing.expectEqual(@as(usize, 1), compiled.duels.items.len);
 
@@ -710,7 +718,7 @@ test "P32-23/D-078: turns follow the round, opponents press on, and hearing teac
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, SWORD_FIGHTING_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
 
     var duel = try duel_mod.Duel.init(&world, compiled.duels.items[0].config);
@@ -790,7 +798,7 @@ test "D-079: each barb is thrown once per duel, points add up, and distinct barb
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, SWORD_FIGHTING_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     var duel = try duel_mod.Duel.init(&world, compiled.duels.items[0].config);
     try compiled.duels.items[0].apply_tiers(&duel);
@@ -858,7 +866,7 @@ test "D-082: the deal leaves every barb thrown and every comeback known, with so
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, SWORD_FIGHTING_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     var duel = try duel_mod.Duel.init(&world, compiled.duels.items[0].config);
     var fencers: [FENCERS.len]bespoke.EntityId = undefined;
@@ -898,7 +906,7 @@ test "D-082: a flub hands the fencer the round and a new barb from its own reper
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, SWORD_FIGHTING_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     var duel = try duel_mod.Duel.init(&world, compiled.duels.items[0].config);
     try compiled.duels.items[0].apply_tiers(&duel);
@@ -948,7 +956,7 @@ test "D-083: offers rotate past nine, a known counter is always offered, and pic
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, SWORD_FIGHTING_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     var duel = try duel_mod.Duel.init(&world, compiled.duels.items[0].config);
     try compiled.duels.items[0].apply_tiers(&duel);
@@ -1012,7 +1020,7 @@ test "D-085: each fencer rotates through its own three stumped lines" {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, SWORD_FIGHTING_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     var duel = try duel_mod.Duel.init(&world, compiled.duels.items[0].config);
     try compiled.duels.items[0].apply_tiers(&duel);
@@ -1051,7 +1059,7 @@ test "P35-02: the Tidewalk fencers patrol once the script's routines start" {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, SWORD_FIGHTING_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
 
     const tidewalk = try world.intern_entity("Tidewalk");
