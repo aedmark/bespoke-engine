@@ -464,6 +464,8 @@ on cue Kindle(Maren, Crucible):
 - `spell <Name>: <Power>, <Element>, <Form>` names a combination. The commas are optional. Each word must be declared in the position it occupies, and the spell's name becomes the cue that fires when it resolves.
 - One book per script. A word or spell name declared twice, a spell that names an undeclared or misplaced word, two spells over the same triple, and a fourth word in a row are compile errors.
 - `spell.cast(book, world, caster, name)` and `spell.combine(book, world, caster, power, element, form)` resolve through `src/spell.zig`, which is program data and reads the fact table without writing any. `host.cast(vm, compiled, caster, name, target)` fires the cue for a resolved spell.
+- `at <Prop>` names the prop the book is worked at (D-231). USE or TALK on it, by click or typed, opens the engine's word menu instead of firing `Uses` or `TalksTo`: a power, then an element, then a form, each step offering the words of that kind the caster knows and a way to step back. A full triple fires its spell's cue with the caster and the prop, or says `SpellFizzles`. The prop must be in some scene's `props:` line, and a book has one `at` line. It is carried in the optional `SPAT` package section.
+- In a game with a spellbook, the command bar reads `cast <Spell>` and `combine <Word> <Word> <Word>`, the words in any order (D-231). Both fire the spell at the `at` prop, which must be in the caster's room; a word the caster has not learned, a triple the book does not join, or a spell whose words they lack replies with its phrase and changes nothing. Completion offers `cast`, `combine`, the words the caster knows, and the spells whose words they all know. The menu's and the bar's sentences are the `Spell...` phrases below, which a `phrase` line overrides.
 - Each word is gated by discovery: the caster knows a word through `Knows` or `Believes`, and `Rejects` cancels either. An unknown word refuses the combination before any cue fires, so a fizzle changes no state. The Word Foundry (`--word-foundry`) teaches the words through three clues and shows two spells and one refusal; its headless transcript is checked against a golden.
 
 #### Fire, smoke, and water (P25-02, D-055)
@@ -691,6 +693,15 @@ phrase HintRoom: "Seek out the {room}."
 | `Someone` | Someone | none |
 | `PlayerFallback` | You | none |
 | `ThingFallback` | it | none |
+| `SpellPower` | Choose a power word. | none |
+| `SpellElement` | {power}, then an element word. | `{power}` |
+| `SpellForm` | {power} and {element}, then a form word. | `{power}`, `{element}` |
+| `SpellStepBack` | Step back. | none |
+| `SpellNoWords` | {caster} knows no words for that yet. | `{caster}` |
+| `SpellFizzles` | {power}, {element}, {form}: no spell answers. | `{power}`, `{element}`, `{form}` |
+| `SpellUnlearned` | {caster} does not know the words for {spell}. | `{caster}`, `{spell}` |
+| `SpellWordUnknown` | {caster} does not know the word {word}. | `{caster}`, `{word}` |
+| `SpellCombineHow` | Combine a power, an element, and a form word. | none |
 
 ### Rooms (P47-11, D-198, D-199)
 

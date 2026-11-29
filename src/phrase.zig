@@ -36,6 +36,15 @@ pub const Key = enum {
     someone,
     player_fallback,
     thing_fallback,
+    spell_power,
+    spell_element,
+    spell_form,
+    spell_step_back,
+    spell_no_words,
+    spell_fizzles,
+    spell_unlearned,
+    spell_word_unknown,
+    spell_combine_how,
 };
 
 pub const Entry = struct {
@@ -76,6 +85,16 @@ pub const ENTRIES = [_]Entry{
     .{ .name = "Someone", .english = "Someone" },
     .{ .name = "PlayerFallback", .english = "You" },
     .{ .name = "ThingFallback", .english = "it" },
+    // The spellbook's word menu and typed casts (D-231).
+    .{ .name = "SpellPower", .english = "Choose a power word." },
+    .{ .name = "SpellElement", .english = "{power}, then an element word.", .slots = &.{"power"} },
+    .{ .name = "SpellForm", .english = "{power} and {element}, then a form word.", .slots = &.{ "power", "element" } },
+    .{ .name = "SpellStepBack", .english = "Step back." },
+    .{ .name = "SpellNoWords", .english = "{caster} knows no words for that yet.", .slots = &.{"caster"} },
+    .{ .name = "SpellFizzles", .english = "{power}, {element}, {form}: no spell answers.", .slots = &.{ "power", "element", "form" } },
+    .{ .name = "SpellUnlearned", .english = "{caster} does not know the words for {spell}.", .slots = &.{ "caster", "spell" } },
+    .{ .name = "SpellWordUnknown", .english = "{caster} does not know the word {word}.", .slots = &.{ "caster", "word" } },
+    .{ .name = "SpellCombineHow", .english = "Combine a power, an element, and a form word." },
 };
 
 comptime {

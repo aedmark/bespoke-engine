@@ -147,6 +147,9 @@ pub const CompiledProgram = struct {
     /// The script's `player` line (P50-14, D-214), or none: hosts then use the first routine's
     /// actor. Carried in the optional `PLYR` package section.
     player: EntityId = .none,
+    /// The spellbook's `at` prop (D-231), or none: USE or TALK on it opens the engine's word
+    /// menu, and casts fire at it. Carried in the optional `SPAT` package section.
+    spell_prop: EntityId = .none,
     /// Walking speeds the script sets; an actor without one walks at the host's standard.
     speeds: std.ArrayListUnmanaged(ActorSpeed) = .empty,
     /// The script's `button` lines (P50-24, D-221), in source order, carried in the optional
@@ -1576,9 +1579,14 @@ pub const Codegen = struct {
             errdefer a.free(label);
             try mut_self.buttons.append(a, .{ .cue = cue, .label = label, .key = bd.key });
         }
+        var spell_prop: EntityId = .none;
+        for (ast.spellbooks.items) |book| if (book.at) |prop| {
+            spell_prop = mut_self.world.lookup_entity(prop) orelse try mut_self.intern_entity_checked(prop);
+        };
         const art = try mut_self.compile_art(&ast.art);
         return CompiledProgram{
             .player = player,
+            .spell_prop = spell_prop,
             .speeds = mut_self.speeds,
             .buttons = mut_self.buttons,
             .party = mut_self.party,

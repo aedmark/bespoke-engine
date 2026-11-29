@@ -191,19 +191,13 @@ pub const decks = [_]wasm.Deck{
     }),
     wasm.script_deck_with("THE WORD FOUNDRY (SPELLBOOK VOCABULARIES)", word_foundry.WORD_FOUNDRY_SCRIPT, .{
         .player = "Maren",
-        .intro = "Word Foundry: Look at Bellows, ColdHearth, and PatternBook to learn words, then Use the Crucible or press [C] to combine three.",
+        .intro = "Word Foundry: Look at Bellows, ColdHearth, and PatternBook to learn words, then Use the Crucible, or type combine and three words.",
         .soundtrack = &art.soundtrack,
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 26, .g = 20, .b = 18 },
-        .setup = foundry_setup,
         .catalyst = foundry_solve,
-        .after_tick = foundry_after_tick,
-        .on_act = foundry_act,
-        .on_choice = foundry_choice,
-        .on_action = foundry_action,
         .command_bar = true,
-        .on_typed = foundry_typed,
     }),
     wasm.script_deck_with("THE CINDER TABLE (PRIVATE HANDS & DECISIONS)", cinder_table.CINDER_TABLE_SCRIPT, .{
         .player = "Maren",
@@ -1952,403 +1946,30 @@ fn gallery_solve(rt: *WasmRuntime) anyerror!void {
 // =============================================================================
 
 pub const FOUNDRY_DECK: u8 = 16;
-pub const FOUNDRY_COMBINE: u8 = 1;
-pub const FOUNDRY_WORDS: u8 = 2;
-var foundry_ids: ?word_foundry.Ids = null;
-
-fn foundry_setup(rt: *WasmRuntime) anyerror!void {
-    const ids = try word_foundry.configure(&rt.world, &rt.spatial);
-    foundry_ids = ids;
-    bespoke.host.place_waypoint(&rt.spatial, ids.bench_wp, 10, 0);
-    if (rt.spatial.graph.find_waypoint_in_room(ids.scene, "Anvil")) |anvil| {
-        bespoke.host.place_waypoint(&rt.spatial, anvil, 30, 0);
-    }
-    _ = try rt.spatial.transition_actor(ids.maren, ids.scene, ids.bench_wp);
-    try rt.spatial.add_hotspot(ids.bellows, ids.scene, .{ .x = 6, .y = -6 }, 10, "Bellows", "Cracked leather bellows beside the forge mouth.");
-    try rt.spatial.add_hotspot(ids.hearth, ids.scene, .{ .x = 15, .y = -6 }, 10, "ColdHearth", "Cold grate with grey ash and an iron kettle.");
-    try rt.spatial.add_hotspot(ids.pattern_book, ids.scene, .{ .x = 24, .y = -6 }, 10, "PatternBook", "An open pattern book on an iron lectern.");
-    try rt.spatial.add_hotspot(ids.crucible, ids.scene, .{ .x = 33, .y = -6 }, 10, "Crucible", "Heavy crucible bowl waiting for a three-word phrase.");
-    try rt.vm.transition_to_scene(ids.scene);
-    rt.bind();
-    foundry_words_complete(rt);
-}
-
-fn foundry_after_tick(rt: *WasmRuntime) anyerror!void {
-    if (foundry_ids == null) return;
-    foundry_words_complete(rt);
-}
-
-fn foundry_words_complete(rt: *WasmRuntime) void {
-    const program = if (rt.program) |*p| p else return;
-    const ids = foundry_ids orelse return;
-    bespoke.host.command_words(&rt.vm, program, ids.maren, &rt.window.command_words);
-    const extras = [_][]const u8{
-        "look", "combine", "cast", "words",
-        "spark", "forge", "ember", "water", "bolt", "ward",
-        "kindle", "quench", "bellows", "coldhearth", "patternbook", "crucible",
-    };
-    for (extras) |w| rt.window.command_words.add(w);
-}
-
-fn foundry_report_known(rt: *WasmRuntime, ids: word_foundry.Ids) void {
-    const words = [_]struct { id: EntityId, label: []const u8 }{
-        .{ .id = ids.spark, .label = "Spark" },
-        .{ .id = ids.forge, .label = "Forge" },
-        .{ .id = ids.ember, .label = "Ember" },
-        .{ .id = ids.water, .label = "Water" },
-        .{ .id = ids.bolt, .label = "Bolt" },
-        .{ .id = ids.ward, .label = "Ward" },
-    };
-    var buf: [220]u8 = undefined;
-    var list_buf: [96]u8 = undefined;
-    var list_len: usize = 0;
-    var count: usize = 0;
-    for (words) |entry| {
-        if (!bespoke.spell.knows(rt.active_world(), ids.maren, entry.id)) continue;
-        if (count > 0 and list_len + 2 <= list_buf.len) {
-            @memcpy(list_buf[list_len .. list_len + 2], ", ");
-            list_len += 2;
-        }
-        if (list_len + entry.label.len <= list_buf.len) {
-            @memcpy(list_buf[list_len .. list_len + entry.label.len], entry.label);
-            list_len += entry.label.len;
-        }
-        count += 1;
-    }
-    const crucible_state: []const u8 = if (bespoke.host.has_state(rt.active_world(), ids.crucible, "Tempered"))
-        "tempered"
-    else if (bespoke.host.has_state(rt.active_world(), ids.crucible, "Glowing"))
-        "glowing"
-    else
-        "cold";
-    if (count == 0) {
-        const msg = std.fmt.bufPrint(&buf, "Crucible is {s}. Look at Bellows, ColdHearth, and PatternBook to learn words.", .{crucible_state}) catch "No words yet.";
-        rt.set_banner(msg);
-    } else {
-        const msg = std.fmt.bufPrint(&buf, "Crucible: {s}. Known ({d}/6): {s}. Use Crucible or [C] to combine.", .{ crucible_state, count, list_buf[0..list_len] }) catch "Known words listed.";
-        rt.set_banner(msg);
-    }
-}
-
-fn foundry_power_word(ids: word_foundry.Ids, code: u32) ?EntityId {
-    return switch (code) {
-        1 => ids.spark,
-        2 => ids.forge,
-        else => null,
-    };
-}
-
-fn foundry_element_word(ids: word_foundry.Ids, code: u32) ?EntityId {
-    return switch (code) {
-        1 => ids.ember,
-        2 => ids.water,
-        else => null,
-    };
-}
-
-fn foundry_form_word(ids: word_foundry.Ids, code: u32) ?EntityId {
-    return switch (code) {
-        1 => ids.bolt,
-        2 => ids.ward,
-        else => null,
-    };
-}
-
-fn foundry_open_combiner(rt: *WasmRuntime) anyerror!void {
-    const ids = foundry_ids orelse return;
-    if (bespoke.dialogue.view(&rt.world) != null) return;
-    const world = rt.active_world();
-    var choices: [3]bespoke.dialogue.Choice = undefined;
-    var n: usize = 0;
-    if (bespoke.spell.knows(world, ids.maren, ids.spark)) {
-        choices[n] = .{ .text = "Power: Spark", .action = 0x101 };
-        n += 1;
-    }
-    if (bespoke.spell.knows(world, ids.maren, ids.forge)) {
-        choices[n] = .{ .text = "Power: Forge", .action = 0x102 };
-        n += 1;
-    }
-    if (n == 0) {
-        rt.set_banner("No Power words learned yet. Look at the Bellows first.");
-        return;
-    }
-    choices[n] = .{ .text = "Step back.", .action = 0 };
-    n += 1;
-    _ = try rt.vm.open_generated_dialogue(ids.crucible, "1/3 Choose a Power word to speak:", choices[0..n]);
-}
-
-fn foundry_choice(rt: *WasmRuntime, action: u32) anyerror!void {
-    const ids = foundry_ids orelse return;
-    const world = rt.active_world();
-    if (action == 0) {
-        rt.set_banner("Maren steps back from the crucible.");
-        return;
-    }
-    const stage = action & 0xF00;
-    if (stage == 0x100) {
-        const p = action & 0xF;
-        const pname = if (p == 1) "Spark" else "Forge";
-        var choices: [3]bespoke.dialogue.Choice = undefined;
-        var n: usize = 0;
-        if (bespoke.spell.knows(world, ids.maren, ids.ember)) {
-            choices[n] = .{ .text = "Element: Ember", .action = 0x200 | (p << 4) | 1 };
-            n += 1;
-        }
-        if (bespoke.spell.knows(world, ids.maren, ids.water)) {
-            choices[n] = .{ .text = "Element: Water", .action = 0x200 | (p << 4) | 2 };
-            n += 1;
-        }
-        if (n == 0) {
-            rt.set_banner("No Element words learned yet. Look at the ColdHearth first.");
-            return;
-        }
-        choices[n] = .{ .text = "Cancel.", .action = 0 };
-        n += 1;
-        var pbuf: [64]u8 = undefined;
-        const prompt = std.fmt.bufPrint(&pbuf, "2/3 Pair {s} with an Element:", .{pname}) catch "2/3 Choose an Element:";
-        _ = try rt.vm.open_generated_dialogue(ids.crucible, prompt, choices[0..n]);
-        return;
-    }
-    if (stage == 0x200) {
-        const p = (action >> 4) & 0xF;
-        const e = action & 0xF;
-        const pname = if (p == 1) "Spark" else "Forge";
-        const ename = if (e == 1) "Ember" else "Water";
-        var choices: [3]bespoke.dialogue.Choice = undefined;
-        var n: usize = 0;
-        if (bespoke.spell.knows(world, ids.maren, ids.bolt)) {
-            choices[n] = .{ .text = "Form: Bolt", .action = 0x300 | (p << 8) | (e << 4) | 1 };
-            n += 1;
-        }
-        if (bespoke.spell.knows(world, ids.maren, ids.ward)) {
-            choices[n] = .{ .text = "Form: Ward", .action = 0x300 | (p << 8) | (e << 4) | 2 };
-            n += 1;
-        }
-        if (n == 0) {
-            rt.set_banner("No Form words learned yet. Look at the PatternBook first.");
-            return;
-        }
-        choices[n] = .{ .text = "Cancel.", .action = 0 };
-        n += 1;
-        var pbuf: [64]u8 = undefined;
-        const prompt = std.fmt.bufPrint(&pbuf, "3/3 Shape {s} + {s} with a Form:", .{ pname, ename }) catch "3/3 Choose a Form:";
-        _ = try rt.vm.open_generated_dialogue(ids.crucible, prompt, choices[0..n]);
-        return;
-    }
-    if (stage == 0x300) {
-        const p = foundry_power_word(ids, (action >> 8) & 0xF) orelse return;
-        const e = foundry_element_word(ids, (action >> 4) & 0xF) orelse return;
-        const f = foundry_form_word(ids, action & 0xF) orelse return;
-        try foundry_cast_triple(rt, p, e, f);
-    }
-}
-
-fn foundry_act(rt: *WasmRuntime, verb: wasm.WasmVerb, target: EntityId) anyerror!bool {
-    const program = if (rt.program) |*p| p else return false;
-    const ids = foundry_ids orelse return false;
-    if (target == ids.crucible) {
-        if (verb == .look_at) {
-            foundry_report_known(rt, ids);
-            return true;
-        }
-        if (verb == .use_with or verb == .talk_to) {
-            try foundry_open_combiner(rt);
-            return true;
-        }
-        return false;
-    }
-    if (verb == .use_with or verb == .talk_to) {
-        if (target == ids.bellows or target == ids.hearth or target == ids.pattern_book) {
-            _ = try rt.vm.fire_cue(program, "LooksAt", ids.maren, target, null);
-            try rt.step_tick();
-            return true;
-        }
-    }
-    return false;
-}
-
-fn foundry_cast_triple(rt: *WasmRuntime, p: EntityId, e: EntityId, f: EntityId) anyerror!void {
-    const program = if (rt.program) |*prog| prog else return;
-    const ids = foundry_ids orelse return;
-    const outcome = try bespoke.host.combine(&rt.vm, program, ids.maren, p, e, f, ids.crucible);
-    switch (outcome) {
-        .cast => try rt.step_tick(),
-        .refused => |why| {
-            const world = rt.active_world();
-            const p_name = world.get_entity_name(p) orelse "?";
-            const e_name = world.get_entity_name(e) orelse "?";
-            const f_name = world.get_entity_name(f) orelse "?";
-            const crucible_state: []const u8 = if (bespoke.host.has_state(world, ids.crucible, "Tempered"))
-                "tempered"
-            else if (bespoke.host.has_state(world, ids.crucible, "Glowing"))
-                "glowing"
-            else
-                "cold";
-            var buf: [192]u8 = undefined;
-            const msg = switch (why) {
-                .no_such_spell => std.fmt.bufPrint(&buf, "Fizzle: no spell joins {s}, {s}, {s}. The crucible stays {s}.", .{ p_name, e_name, f_name, crucible_state }),
-                else => std.fmt.bufPrint(&buf, "Fizzle ({s}) on {s}, {s}, {s}. The crucible stays {s}.", .{ why.label(), p_name, e_name, f_name, crucible_state }),
-            } catch "Fizzle: crucible unchanged.";
-            rt.set_banner(msg);
-        },
-    }
-}
-
-fn foundry_cast_name(rt: *WasmRuntime, name: []const u8) anyerror!void {
-    const program = if (rt.program) |*prog| prog else return;
-    const ids = foundry_ids orelse return;
-    const outcome = try bespoke.host.cast(&rt.vm, program, ids.maren, name, ids.crucible);
-    switch (outcome) {
-        .cast => try rt.step_tick(),
-        .refused => |why| {
-            var buf: [160]u8 = undefined;
-            const msg = std.fmt.bufPrint(&buf, "Fizzle ({s}): crucible unchanged ({d} facts).", .{ why.label(), rt.world.fact_count() }) catch "Fizzle: crucible unchanged.";
-            rt.set_banner(msg);
-        },
-    }
-}
-
-fn foundry_action(rt: *WasmRuntime, id: u8) anyerror!void {
-    const ids = foundry_ids orelse return;
-    switch (id) {
-        FOUNDRY_COMBINE => try foundry_open_combiner(rt),
-        FOUNDRY_WORDS => foundry_report_known(rt, ids),
-        else => {},
-    }
-}
-
-fn foundry_lookup_word(ids: word_foundry.Ids, token: []const u8) ?EntityId {
-    if (std.ascii.eqlIgnoreCase(token, "spark")) return ids.spark;
-    if (std.ascii.eqlIgnoreCase(token, "forge")) return ids.forge;
-    if (std.ascii.eqlIgnoreCase(token, "ember")) return ids.ember;
-    if (std.ascii.eqlIgnoreCase(token, "water")) return ids.water;
-    if (std.ascii.eqlIgnoreCase(token, "bolt")) return ids.bolt;
-    if (std.ascii.eqlIgnoreCase(token, "ward")) return ids.ward;
-    return null;
-}
-
-fn foundry_word_tier(ids: word_foundry.Ids, w: EntityId) u2 {
-    if (w == ids.spark or w == ids.forge) return 0; // Power
-    if (w == ids.ember or w == ids.water) return 1; // Element
-    return 2; // Form
-}
-
-fn foundry_typed(rt: *WasmRuntime, line: []const u8) anyerror!void {
-    const program = if (rt.program) |*p| p else return;
-    const ids = foundry_ids orelse return;
-    var tokens: [6][]const u8 = undefined;
-    var n: usize = 0;
-    var it = std.mem.tokenizeAny(u8, line, " \t,.:;");
-    while (it.next()) |tok| {
-        if (n == tokens.len) break;
-        tokens[n] = tok;
-        n += 1;
-    }
-    if (n == 0) {
-        foundry_report_known(rt, ids);
-        return;
-    }
-    if (n == 1 and (std.ascii.eqlIgnoreCase(tokens[0], "words") or std.ascii.eqlIgnoreCase(tokens[0], "known"))) {
-        foundry_report_known(rt, ids);
-        return;
-    }
-    for (tokens[0..n]) |tok| {
-        if (std.ascii.eqlIgnoreCase(tok, "bellows")) {
-            _ = try rt.vm.fire_cue(program, "LooksAt", ids.maren, ids.bellows, null);
-            try rt.step_tick();
-            return;
-        }
-        if (std.ascii.eqlIgnoreCase(tok, "coldhearth") or std.ascii.eqlIgnoreCase(tok, "hearth")) {
-            _ = try rt.vm.fire_cue(program, "LooksAt", ids.maren, ids.hearth, null);
-            try rt.step_tick();
-            return;
-        }
-        if (std.ascii.eqlIgnoreCase(tok, "patternbook") or std.ascii.eqlIgnoreCase(tok, "book") or std.ascii.eqlIgnoreCase(tok, "pattern")) {
-            _ = try rt.vm.fire_cue(program, "LooksAt", ids.maren, ids.pattern_book, null);
-            try rt.step_tick();
-            return;
-        }
-        if (std.ascii.eqlIgnoreCase(tok, "crucible")) {
-            foundry_report_known(rt, ids);
-            return;
-        }
-    }
-    var start: usize = 0;
-    if (std.ascii.eqlIgnoreCase(tokens[0], "combine") or std.ascii.eqlIgnoreCase(tokens[0], "cast")) start = 1;
-    const args = tokens[start..n];
-    if (args.len == 1) {
-        if (std.ascii.eqlIgnoreCase(args[0], "kindle") or std.ascii.eqlIgnoreCase(args[0], "quench")) {
-            return foundry_cast_name(rt, args[0]);
-        }
-        if (foundry_lookup_word(ids, args[0])) |w| {
-            const tier_name = switch (foundry_word_tier(ids, w)) {
-                0 => "Power",
-                1 => "Element",
-                else => "Form",
-            };
-            var buf: [160]u8 = undefined;
-            const msg = std.fmt.bufPrint(&buf, "{s} is a {s} word. Combine Power + Element + Form (e.g. type 3 words or press [C]).", .{ rt.active_world().get_entity_name(w) orelse args[0], tier_name }) catch "Combine three words.";
-            rt.set_banner(msg);
-            return;
-        }
-    }
-    if (args.len == 2) {
-        if (foundry_lookup_word(ids, args[0])) |w0| {
-            if (foundry_lookup_word(ids, args[1])) |w1| {
-                const t0 = foundry_word_tier(ids, w0);
-                const t1 = foundry_word_tier(ids, w1);
-                var missing: []const u8 = "third";
-                if (t0 != 0 and t1 != 0) missing = "Power (Spark or Forge)";
-                if (t0 != 1 and t1 != 1) missing = "Element (Ember or Water)";
-                if (t0 != 2 and t1 != 2) missing = "Form (Bolt or Ward)";
-                var buf: [176]u8 = undefined;
-                const msg = std.fmt.bufPrint(&buf, "{s} + {s} still needs a {s} word. Type all three words or press [C].", .{
-                    rt.active_world().get_entity_name(w0) orelse args[0],
-                    rt.active_world().get_entity_name(w1) orelse args[1],
-                    missing,
-                }) catch "A spell needs Power, Element, and Form.";
-                rt.set_banner(msg);
-                return;
-            }
-        }
-    }
-    if (args.len == 3) {
-        if (foundry_lookup_word(ids, args[0])) |w0| {
-            if (foundry_lookup_word(ids, args[1])) |w1| {
-                if (foundry_lookup_word(ids, args[2])) |w2| {
-                    return foundry_cast_triple(rt, w0, w1, w2);
-                }
-            }
-        }
-    }
-    rt.set_banner("Try: look bellows, words, combine forge ember bolt, or press [C].");
-}
-
+/// `[S]`: read the three clues in turn, then cast Kindle and Quench at the crucible.
 fn foundry_solve(rt: *WasmRuntime) anyerror!void {
     const program = if (rt.program) |*p| p else return;
-    const ids = foundry_ids orelse return;
-    if (!bespoke.spell.knows(rt.active_world(), ids.maren, ids.spark)) {
-        _ = try rt.vm.fire_cue(program, "LooksAt", ids.maren, ids.bellows, null);
-        try rt.step_tick();
-        return;
-    }
-    if (!bespoke.spell.knows(rt.active_world(), ids.maren, ids.ember)) {
-        _ = try rt.vm.fire_cue(program, "LooksAt", ids.maren, ids.hearth, null);
-        try rt.step_tick();
-        return;
-    }
-    if (!bespoke.spell.knows(rt.active_world(), ids.maren, ids.bolt)) {
-        _ = try rt.vm.fire_cue(program, "LooksAt", ids.maren, ids.pattern_book, null);
-        try rt.step_tick();
-        return;
-    }
-    if (!bespoke.host.has_state(rt.active_world(), ids.crucible, "Glowing")) {
-        return foundry_cast_triple(rt, ids.forge, ids.ember, ids.bolt);
-    }
-    if (!bespoke.host.has_state(rt.active_world(), ids.crucible, "Tempered")) {
-        return foundry_cast_triple(rt, ids.spark, ids.water, ids.ward);
-    }
-    rt.set_banner("Solved: Kindle and Quench both fired. Press [C] to test any triple or [R] to rewind.");
+    const world = rt.active_world();
+    const maren = try entity(rt, "Maren");
+    const crucible = try entity(rt, "Crucible");
+    const clues = [_]struct { word: []const u8, prop: []const u8 }{
+        .{ .word = "Spark", .prop = "Bellows" },
+        .{ .word = "Ember", .prop = "ColdHearth" },
+        .{ .word = "Bolt", .prop = "PatternBook" },
+    };
+    for (clues) |clue| if (!bespoke.spell.knows(world, maren, try entity(rt, clue.word))) {
+        _ = try rt.vm.fire_cue(program, "LooksAt", maren, try entity(rt, clue.prop), null);
+        return rt.step_tick();
+    };
+    const spells = [_]struct { state: []const u8, words: [3][]const u8 }{
+        .{ .state = "Glowing", .words = .{ "Forge", "Ember", "Bolt" } },
+        .{ .state = "Tempered", .words = .{ "Spark", "Water", "Ward" } },
+    };
+    for (spells) |sp| if (!bespoke.host.has_state(world, crucible, sp.state)) {
+        _ = try bespoke.host.combine(&rt.vm, program, maren, try entity(rt, sp.words[0]), try entity(rt, sp.words[1]), try entity(rt, sp.words[2]), crucible);
+        return rt.step_tick();
+    };
+    rt.set_banner("Solved: Kindle and Quench both answered. Use the Crucible to test any triple, or press [R] to rewind.");
 }
 
 // =============================================================================
@@ -2421,13 +2042,14 @@ test "P44-06: Long Gallery toggles Locked Studio read-only in the browser" {
 test "P44-04: Word Foundry discovers words, refuses an unknown triple, and casts Kindle and Quench" {
     const rt = try load(FOUNDRY_DECK);
     defer unload(rt);
+    // The crucible's menu has nothing to offer before a word is learned (D-231).
     const before = rt.world.fact_count();
-    try rt.deck_action(FOUNDRY_COMBINE);
-    try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "Bellows") != null);
+    try type_into(rt, "use crucible");
+    try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "knows no words") != null);
+    try testing.expect(bespoke.dialogue.view(rt.active_world()) == null);
+    try type_into(rt, "combine spark ember");
+    try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "a form word") != null);
     try testing.expectEqual(before, rt.world.fact_count());
-
-    try type_into(rt, "spark ember");
-    try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "Form") != null);
 
     var step: usize = 0;
     while (!holds(rt, "Crucible", "Tempered", null) and step < 10) : (step += 1) try rt.trigger_catalyst();
@@ -2437,21 +2059,27 @@ test "P44-04: Word Foundry discovers words, refuses an unknown triple, and casts
     const settled = rt.world.fact_count();
     try type_into(rt, "combine spark ember bolt");
     try testing.expectEqual(settled, rt.world.fact_count());
-    try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "Fizzle") != null);
+    try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "no spell answers") != null);
 
-    // Three-step interactive crucible chooser opens and resolves cleanly without adding spell state.
-    try rt.deck_action(FOUNDRY_COMBINE);
+    // The engine's three-step menu at the crucible: power, element, form.
+    try type_into(rt, "use crucible");
     try testing.expect(bespoke.dialogue.view(rt.active_world()) != null);
     try rt.answer(0); // Spark
     try rt.answer(0); // Ember
-    try rt.answer(0); // Bolt (Fizzle)
-    try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "Fizzle") != null);
-    const after_first_dialog = rt.world.fact_count();
-    try rt.deck_action(FOUNDRY_COMBINE);
+    try rt.answer(0); // Bolt: no spell
+    try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "no spell answers") != null);
+    try testing.expect(bespoke.dialogue.view(rt.active_world()) == null);
+    // The dialogue keeps its own bookkeeping; a second fizzle through the menu adds nothing.
+    const after_menu = rt.world.fact_count();
+    try type_into(rt, "use crucible");
     try rt.answer(0);
     try rt.answer(0);
     try rt.answer(0);
-    try testing.expectEqual(after_first_dialog, rt.world.fact_count());
+    try testing.expectEqual(after_menu, rt.world.fact_count());
+
+    // The script's Known words button reads the crucible's state.
+    try rt.press_button(0);
+    try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "tempered") != null);
 }
 
 test "P44-05: Cinder Table plays all 12 cards across 4 rounds in the browser" {

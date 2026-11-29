@@ -860,7 +860,20 @@ fn run_bytes_with_presenter(
                 // A click or number key answers the open dialogue. A scripted choice resumes its
                 // fiber, so the chosen body runs on the tick that follows at once.
                 .dialogue_choice => |index| {
-                    if (try answer_dialogue(&vm, index)) should_step_now = true;
+                    if (try vm.choose(index)) |selection| {
+                        if (selection.is_scripted()) {
+                            should_step_now = true;
+                        } else {
+                            // The spellbook's word menu (D-231): a full triple casts on the tick
+                            // that follows; a fizzle says so on the banner.
+                            var spell_buf: [192]u8 = undefined;
+                            if (try bespoke.host.answer_spell_menu(&vm, &compiled, player_entity, selection, &spell_buf)) |menu| switch (menu) {
+                                .cast => should_step_now = true,
+                                .reply => |t| window.set_cue_banner(t, 120),
+                                .opened, .closed => {},
+                            };
+                        }
+                    }
                 },
                 .switch_party_member => |index| {
                     if (index < compiled.party.items.len and compiled.party.items[index] != player_entity) {
@@ -1466,6 +1479,13 @@ fn runner_act(
             return .{ .fired = true, .text = runner_narrate(world, actor, .use_with, item, target, narration_buf) };
         }
         return .{ .fired = false, .text = bespoke.phrase.text(world, .nothing_happens) };
+    }
+    // USE or TALK on the spellbook's prop opens its word menu instead of firing the cue (D-231).
+    if (try bespoke.host.offer_spell_menu(vm, compiled, actor, runner_verb_cue(verb), target, fallback_buf)) |menu| {
+        return switch (menu) {
+            .reply => |t| .{ .fired = false, .text = t },
+            else => .{},
+        };
     }
     if ((try vm.fire_cue(compiled, runner_verb_cue(verb), actor, target, null)) != null) {
         return .{ .fired = true, .text = runner_narrate(world, actor, verb, .none, target, narration_buf) };

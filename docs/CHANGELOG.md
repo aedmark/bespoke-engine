@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- A spellbook is worked at a prop (`D-231`): `at Crucible` in the spellbook makes USE or TALK on the Crucible open a menu of the words the caster knows (power, then element, then form), and the command bar reads `combine forge ember bolt` and `cast kindle` in any game with a spellbook. The Word Foundry now plays from its script, so its Studio example casts as the showcase does; its page's Combine words button is gone (use the Crucible), and Known words is the script's W button.
+
 - Scripts change grid cells (`D-230`): `remember CellLiquid(GalleryFloor, 5)` wets a cell, `when CellBurning(GalleryFloor, 4):` reacts to fire, and a torch lights a cell by its facts. The Castle Fire Escape's room, its Fill bucket, Light it, and Throw water buttons (now F, L, and T), and its door rules are script, so it plays in the Studio as in the showcase; the hidden door now shows, and burns, a tick after the fire reaches it.
 
 - Scripts know where actors stand (`D-229`): the engine keeps `StandsAt(<Actor>, <Mark>)`, `if Ines is near Pell:` tests reach, and a grid's `place ... up 1` lifts a mark off its cell centre. The Larkspur Observatory checks where Ines stands in its script and lays out its floor there, so it plays in the Studio as in the showcase; on the desktop Ines now walks to Pell before showing him the evidence.

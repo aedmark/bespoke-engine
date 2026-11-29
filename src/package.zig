@@ -112,6 +112,9 @@ pub const Section = enum(u8) {
     /// Each duel's `deal among` and `stumped` lines (P50-11, D-226), in the duels' order.
     /// Optional: a reader without it deals nothing and uses the shared fallback lines.
     duel_bouts,
+    /// The spellbook's `at` prop (P50-20, D-231). Optional: a reader without it opens no word
+    /// menu, and the command bar's casts fire with no target.
+    spell_prop,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -121,7 +124,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -136,7 +139,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "NAME".*, "PLAC".*, "CODE".*, "RULE".*, "DRFT".*, "SOCI".*, "DUEL".*, "DGRD".*,
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
-    "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*,
+    "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*,
 };
 
 comptime {
@@ -1909,6 +1912,7 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         .cycles => return used(compiled.art.cycles.len) and try done(write_art_cycles(w, compiled.art)),
         .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
+        .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
         .speeds => {
             if (compiled.speeds.items.len == 0) return false;
             try w.writeInt(u16, @intCast(compiled.speeds.items.len), .little);
@@ -2670,6 +2674,14 @@ pub fn load_package_linked(
         if (world.get_entity_name(player) == null) return error.InvalidPlayer;
         try finish(&stream);
     };
+    var spell_prop: EntityId = .none;
+    if (comptime linked.contains(.spell_prop)) if (table.get(.spell_prop)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        spell_prop = EntityId.from_int(try stream.takeInt(u32, .little));
+        // Untrusted: the prop must be an entity the package named.
+        if (world.get_entity_name(spell_prop) == null) return error.InvalidSpellProp;
+        try finish(&stream);
+    };
     var party: std.ArrayListUnmanaged(EntityId) = .empty;
     errdefer party.deinit(allocator);
     if (comptime linked.contains(.party)) if (table.get(.party)) |bytes| {
@@ -2769,6 +2781,7 @@ pub fn load_package_linked(
         .art = art,
         .exits = exits,
         .player = player,
+        .spell_prop = spell_prop,
         .speeds = speeds,
         .buttons = buttons,
         .party = party,

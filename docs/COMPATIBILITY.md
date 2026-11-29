@@ -29,6 +29,7 @@ A package is a 16-byte header (magic, format, a CRC32 of the payload, and the pa
 | `EXIT` | required: a script's room-block exits (P47-11, D-199); a reader without it refuses the package by name rather than play a game with its doors shut. Written only when a script declares exits, so every earlier package is unchanged |
 | `SPED` | optional (`flags = 0`): the script's `speed` lines (P50-07, D-215); a reader without it walks everyone at the standard speed. Written only when a script sets a speed |
 | `DBTS` | optional (`flags = 0`): each duel's `deal among` and `stumped` lines (P50-11, D-226); a reader without it deals nothing and uses the shared fallback lines. Written only when a duel has either |
+| `SPAT` | optional (`flags = 0`): the spellbook's `at` prop (P50-20, D-231); a reader without it opens no word menu, and typed casts fire with no target. Written only when a spellbook has an `at` line |
 | `PRTY` | optional (`flags = 0`): the script's `party` line (P50-25, D-222); a reader without it plays the starting player alone. Written only when a script names a party |
 | `BTNS` | optional (`flags = 0`): the script's `button` lines (P50-24, D-221); a reader without it shows no buttons. Written only when a script declares one |
 | `PLYR` | optional (`flags = 0`): the script's `player` line (P50-14, D-214); a reader without it skips it and takes the first routine's actor. Written only when a script names its player |

@@ -2922,6 +2922,20 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** an `ignite <Grid> <x> <y>` statement, not chosen yet, since fact writes already say it; conditions on cells by coordinates, not chosen, since the index form already reads.
 
+## D-231 A Spellbook Is Worked at a Prop (2026-11-29, status: accepted)
+
+**Context.** The Word Foundry's Zig opened a three-step word menu at the crucible, read typed `combine forge ember bolt` and `cast kindle`, and offered the spellbook's words as completions (P50-20). Only Zig could call `host.combine` and `host.cast`, so the Studio's example could learn words and never cast. The maintainer chose the forms on 2026-11-29.
+
+**Decision.**
+1. A spellbook takes `at <Prop>`, a prop some scene lists, carried in an optional `SPAT` section. USE or TALK on that prop, clicked or typed, opens an engine-made menu instead of firing the cue: power, then element, then form, each offering the words of that kind the caster knows and a way to step back. A full triple combines at the prop. The menu keeps its progress in the offer's action ids (the step and the chosen words' indexes in the book), so it is World facts and survives saves and rewinds. `host.offer_spell_menu` and `host.answer_spell_menu` serve every host.
+2. The stock command bar reads `cast <Spell>` and `combine <Word> <Word> <Word>`, words in any order, in a game with a spellbook, as the command `Casts`, which fires at the book's prop when it is in the caster's room. Completion offers the two verbs, the words the caster knows, and the spells they can cast.
+3. The engine's sentences for both are phrases (`SpellPower`, `SpellElement`, `SpellForm`, `SpellStepBack`, `SpellNoWords`, `SpellFizzles`, `SpellUnlearned`, `SpellWordUnknown`, `SpellCombineHow`).
+4. A crucible's status is the script's: a handler and a `button` with `{count ...}` lines.
+
+**Consequences.** The Word Foundry lays out its room, answers USE and TALK on its clues, and says its status in its script, so its deck keeps only its intro and solve key. Its page loses the Combine words button, since a button fires a cue and cannot open the menu; USE on the Crucible does. A look at the crucible is a handler and takes a tick, so the browser golden's later frames run one tick later; the desktop transcript does not change. A game whose script overrides one of the new phrases does not load in a 1.2 reader, which refuses a phrase key it does not know, as with any phrase a release adds. `dispatch_command` renders a spellbook refusal into a buffer the host module owns, which holds one reply at a time. Pinned by two host tests and the `d231-spell-menu` conformance cases.
+
+**Alternatives:** a `combine <Caster>: <Words> on <Prop>` statement with the author writing the menu as dialogue, not chosen (fourteen choices for this game); script `command` lines per spell, not chosen, since every spellbook game would repeat them; an engine `words` command, not chosen, since the script says the status in its own words.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

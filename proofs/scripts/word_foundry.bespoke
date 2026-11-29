@@ -5,12 +5,32 @@ marks: Bench, Anvil
 
 relation Knows(who, what)
 
+# The foundry floor (P50-20): the bench and anvil below, the three clues and the crucible
+# along the wall above them.
+room TheWordFoundry:
+  mark Bench at 114 94
+  mark Anvil at 204 94
+  prop Bellows at 96 76
+  prop ColdHearth at 137 76
+  prop PatternBook at 177 76
+  prop Crucible at 218 76
+  start Maren at Bench
+
+look Bellows: "Cracked leather bellows beside the forge mouth."
+look ColdHearth: "Cold grate with grey ash and an iron kettle."
+look PatternBook: "An open pattern book on an iron lectern."
+player Maren
+
+# USE or TALK on the Crucible opens the engine's word menu, power then element then form, of
+# the words Maren knows; `combine forge ember bolt` and `cast kindle` work in the command bar
+# (D-231).
 spellbook FoundryLexicon:
   power Spark, Forge
   element Ember, Water
   form Bolt, Ward
   spell Kindle: Forge, Ember, Bolt
   spell Quench: Spark, Water, Ward
+  at Crucible
 
 on cue LooksAt(Maren, Bellows):
   say Maren: "Bellows: a spark to start the fire, and the forge for the long heat."
@@ -27,6 +47,13 @@ on cue LooksAt(Maren, PatternBook):
   remember Knows(Maren, Bolt)
   remember Knows(Maren, Ward)
 
+# Using or talking to a clue reads it, as looking does.
+on cue Uses(Maren, thing):
+  fire LooksAt(Maren, thing)
+
+on cue TalksTo(Maren, thing):
+  fire LooksAt(Maren, thing)
+
 on cue Kindle(Maren, Crucible):
   say Maren: "Forge, ember, bolt. The crucible holds the light."
   Crucible is glowing
@@ -34,3 +61,30 @@ on cue Kindle(Maren, Crucible):
 on cue Quench(Maren, Crucible):
   say Maren: "Spark, water, ward. The metal goes still and hard."
   Crucible is tempered
+
+# The crucible's state and how many words Maren has, on a look, the W button, or `words`. The
+# look and the button each answer in their own tick, so the two handlers say the same lines.
+button Words: "Known words" key W
+command Words: "words"
+
+on cue LooksAt(Maren, Crucible):
+  if Crucible is tempered:
+    say Scene: "The crucible is tempered; Kindle and Quench have both answered."
+  if Crucible is not tempered:
+    if Crucible is glowing:
+      say Scene: "The crucible glows. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
+    if Crucible is not glowing:
+      say Scene: "The crucible is cold. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
+  if not Knows(Maren, Spark):
+    say Scene: "Look at the Bellows, the Cold Hearth, and the Pattern Book to learn words."
+
+on cue Words(Maren):
+  if Crucible is tempered:
+    say Scene: "The crucible is tempered; Kindle and Quench have both answered."
+  if Crucible is not tempered:
+    if Crucible is glowing:
+      say Scene: "The crucible glows. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
+    if Crucible is not glowing:
+      say Scene: "The crucible is cold. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
+  if not Knows(Maren, Spark):
+    say Scene: "Look at the Bellows, the Cold Hearth, and the Pattern Book to learn words."

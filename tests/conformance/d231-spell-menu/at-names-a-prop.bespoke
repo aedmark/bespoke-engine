@@ -1,0 +1,15 @@
+# A spellbook's `at` line names a prop some scene lists.
+# pins: D-231
+# expect error: UnexpectedToken 14:3
+
+scene: Foundry
+cast: Maren
+props: Crucible
+marks: Bench
+
+spellbook Lexicon:
+  power Forge
+  element Ember
+  form Bolt
+  at Cauldron
+  spell Kindle: Forge, Ember, Bolt

@@ -317,6 +317,7 @@ pub fn interpret_command(
     buf: []u8,
 ) Interpreted {
     const world = vm.world;
+    if (interpret_spell_line(vm, compiled, actor, input, buf)) |spelled| return spelled;
     const room = command_room(vm, actor);
     const frames = command_mod.FrameList.build(compiled.commands.items);
     var scope = command_mod.Scope.gather(world, vm.spatial, room, actor);
@@ -475,6 +476,207 @@ fn spellbook(compiled: *const CompiledProgram) ?*const spell_mod.Book {
     return &compiled.spellbooks.items[0].book;
 }
 
+/// Action ids of the spellbook's word menu (D-231). The top bit tags the menu, bits 24 to 25
+/// hold the stage just answered (0 steps back), and the low three bytes the chosen words'
+/// indexes in the book plus one, so the menu keeps no state outside the offer itself, which
+/// is World facts and so survives a save and a rewind.
+const SPELL_MENU_TAG: u32 = 0x8000_0000;
+
+fn spell_action(stage: u32, p: u32, e: u32, f: u32) u32 {
+    return SPELL_MENU_TAG | (stage << 24) | (p << 16) | (e << 8) | f;
+}
+
+/// What USE or TALK on the spellbook's prop did, or what a menu answer did (D-231).
+pub const SpellMenu = union(enum) {
+    /// The next step of the menu is open.
+    opened,
+    /// A full triple named a spell the caster knows: its cue fired at the prop, and the host
+    /// takes the tick that answers it.
+    cast,
+    /// The caster stepped back; the menu is closed.
+    closed,
+    /// Show this; nothing changed.
+    reply: []const u8,
+};
+
+fn spell_word_name(world: *const World, entity: EntityId, buf: []u8) []const u8 {
+    return @import("display/dialogue_panel.zig").entity_name(world, entity, buf) orelse phrase_mod.text(world, .thing_fallback);
+}
+
+/// Opens the word menu's step for `kind` (power, element, form), offering the words of that
+/// kind the caster knows, in the book's order, and a way to step back.
+fn open_spell_step(vm: *VM, compiled: *const CompiledProgram, caster: EntityId, kind: spell_mod.Kind, p: u32, e: u32, buf: []u8) !SpellMenu {
+    const book = spellbook(compiled) orelse return .{ .reply = phrase_mod.text(vm.world, .nothing_happens) };
+    const world = vm.world;
+    var choices: [dialogue_mod.MAX_CHOICES]dialogue_mod.Choice = undefined;
+    var names: [dialogue_mod.MAX_CHOICES][64]u8 = undefined;
+    var n: usize = 0;
+    for (book.words, 0..) |word, i| {
+        if (word.kind != kind or !spell_mod.knows(world, caster, word.entity)) continue;
+        if (n + 1 >= choices.len) break;
+        const index: u32 = @intCast(i + 1);
+        const action = switch (kind) {
+            .power => spell_action(1, index, 0, 0),
+            .element => spell_action(2, p, index, 0),
+            .form => spell_action(3, p, e, index),
+        };
+        choices[n] = .{ .text = spell_word_name(world, word.entity, &names[n]), .action = action };
+        n += 1;
+    }
+    if (n == 0) {
+        var who: [64]u8 = undefined;
+        const caster_name = spell_word_name(world, caster, &who);
+        return .{ .reply = phrase_mod.render(world, .spell_no_words, &.{.{ .slot = "caster", .value = caster_name }}, buf) catch phrase_mod.text(world, .nothing_happens) };
+    }
+    choices[n] = .{ .text = phrase_mod.text(world, .spell_step_back), .action = spell_action(0, 0, 0, 0) };
+    n += 1;
+    var pn: [64]u8 = undefined;
+    var en: [64]u8 = undefined;
+    const power_name = if (p > 0) spell_word_name(world, book.words[p - 1].entity, &pn) else "";
+    const element_name = if (e > 0) spell_word_name(world, book.words[e - 1].entity, &en) else "";
+    var prompt_buf: [160]u8 = undefined;
+    const prompt = phrase_mod.render(world, switch (kind) {
+        .power => .spell_power,
+        .element => .spell_element,
+        .form => .spell_form,
+    }, &.{ .{ .slot = "power", .value = power_name }, .{ .slot = "element", .value = element_name } }, &prompt_buf) catch "";
+    _ = try vm.open_generated_dialogue(compiled.spell_prop, prompt, choices[0..n]);
+    return .opened;
+}
+
+/// Opens the spellbook's word menu when `cue` is `Uses` or `TalksTo` on the book's `at` prop
+/// (D-231): power, then element, then form, each offering the words the caster knows. Null
+/// when the action is not one the menu answers, so the host fires the cue as usual. The cue
+/// does not fire when the menu answers.
+pub fn offer_spell_menu(vm: *VM, compiled: *const CompiledProgram, caster: EntityId, cue: []const u8, target: ?EntityId, buf: []u8) !?SpellMenu {
+    if (compiled.spell_prop == .none or target == null or target.? != compiled.spell_prop) return null;
+    if (!std.mem.eql(u8, cue, "Uses") and !std.mem.eql(u8, cue, "TalksTo")) return null;
+    if (spellbook(compiled) == null) return null;
+    return try open_spell_step(vm, compiled, caster, .power, 0, 0, buf);
+}
+
+/// Answers the word menu with the selection the host took from `VM.choose` (D-231). Null when
+/// the selection is not the menu's. The last step combines the three words at the prop.
+pub fn answer_spell_menu(vm: *VM, compiled: *const CompiledProgram, caster: EntityId, selection: dialogue_mod.Selection, buf: []u8) !?SpellMenu {
+    if (compiled.spell_prop == .none or selection.speaker != compiled.spell_prop) return null;
+    if (selection.is_scripted() or selection.action & SPELL_MENU_TAG == 0) return null;
+    const book = spellbook(compiled) orelse return null;
+    const stage = (selection.action >> 24) & 0x3;
+    const p = (selection.action >> 16) & 0xFF;
+    const e = (selection.action >> 8) & 0xFF;
+    const f = selection.action & 0xFF;
+    // Untrusted: an offer read back from a save names words the book has.
+    for ([_]u32{ p, e, f }) |index| if (index > book.words.len) return .closed;
+    return switch (stage) {
+        0 => .closed,
+        1 => try open_spell_step(vm, compiled, caster, .element, p, 0, buf),
+        2 => try open_spell_step(vm, compiled, caster, .form, p, e, buf),
+        else => blk: {
+            if (p == 0 or e == 0 or f == 0) break :blk .closed;
+            const words = [3]EntityId{ book.words[p - 1].entity, book.words[e - 1].entity, book.words[f - 1].entity };
+            switch (try combine(vm, compiled, caster, words[0], words[1], words[2], compiled.spell_prop)) {
+                .cast => break :blk .cast,
+                .refused => {
+                    var names: [3][64]u8 = undefined;
+                    break :blk .{ .reply = phrase_mod.render(vm.world, .spell_fizzles, &.{
+                        .{ .slot = "power", .value = spell_word_name(vm.world, words[0], &names[0]) },
+                        .{ .slot = "element", .value = spell_word_name(vm.world, words[1], &names[1]) },
+                        .{ .slot = "form", .value = spell_word_name(vm.world, words[2], &names[2]) },
+                    }, buf) catch phrase_mod.text(vm.world, .nothing_happens) };
+                },
+            }
+        },
+    };
+}
+
+/// The cue a typed `cast` or `combine` resolves to (D-231); `dispatch_command` casts the spell
+/// its first argument names at the spellbook's prop.
+pub const CAST_COMMAND_CUE = "Casts";
+
+/// Holds a rendered spellbook reply that `dispatch_command` returns (D-231); the phrases it
+/// returns otherwise are static text. A host reads a reply before it runs the next command,
+/// and the stock hosts run one command at a time on one thread.
+var command_reply_buf: [192]u8 = undefined;
+
+/// The spellbook word or spell a typed word names, by identifier or display name, ignoring
+/// ASCII case.
+fn typed_spell_entity(world: *const World, book: *const spell_mod.Book, token: []const u8, want_spell: bool) ?EntityId {
+    var buf: [64]u8 = undefined;
+    if (want_spell) {
+        for (book.spells) |spell| {
+            const name = world.get_entity_name(spell.entity) orelse continue;
+            if (std.ascii.eqlIgnoreCase(name, token) or std.ascii.eqlIgnoreCase(spell_word_name(world, spell.entity, &buf), token)) return spell.entity;
+        }
+        return null;
+    }
+    for (book.words) |word| {
+        const name = world.get_entity_name(word.entity) orelse continue;
+        if (std.ascii.eqlIgnoreCase(name, token) or std.ascii.eqlIgnoreCase(spell_word_name(world, word.entity, &buf), token)) return word.entity;
+    }
+    return null;
+}
+
+/// Reads `cast <Spell>` and `combine <Power> <Element> <Form>` for a game with a spellbook
+/// (D-231). Null for any other line, which the command parser then reads. A combination that
+/// names no spell, or a word the caster does not know, replies and changes nothing; the book's
+/// prop must be in the caster's room when it has one.
+fn interpret_spell_line(vm: *VM, compiled: *const CompiledProgram, actor: EntityId, input: []const u8, buf: []u8) ?Interpreted {
+    const book = spellbook(compiled) orelse return null;
+    const world = vm.world;
+    var tokens: [5][]const u8 = undefined;
+    var n: usize = 0;
+    var it = std.mem.tokenizeAny(u8, input, " \t,.;:");
+    while (it.next()) |tok| {
+        if (n == tokens.len) return null;
+        tokens[n] = tok;
+        n += 1;
+    }
+    if (n == 0) return null;
+    const casting = std.ascii.eqlIgnoreCase(tokens[0], "cast");
+    if (!casting and !std.ascii.eqlIgnoreCase(tokens[0], "combine")) return null;
+    if (compiled.spell_prop != .none) {
+        const room = command_room(vm, actor);
+        if (vm.spatial) |sp| if (room) |r| {
+            var here = false;
+            for (sp.hotspots.items) |hs| {
+                if (hs.entity == compiled.spell_prop and hs.room == r) here = true;
+            }
+            if (!here) return .{ .reply = phrase_mod.text(world, .not_here) };
+        };
+    }
+    if (casting) {
+        if (n != 2) return .{ .reply = phrase_mod.text(world, .not_understood) };
+        const spell = typed_spell_entity(world, book, tokens[1], true) orelse return .{ .reply = phrase_mod.render(world, .unknown_word, &.{.{ .slot = "word", .value = tokens[1] }}, buf) catch phrase_mod.text(world, .not_understood) };
+        return .{ .command = .{ .cue = CAST_COMMAND_CUE, .a = spell } };
+    }
+    if (n != 4) return .{ .reply = phrase_mod.text(world, .spell_combine_how) };
+    var words: [3]EntityId = undefined;
+    for (tokens[1..4], 0..) |tok, i| {
+        words[i] = typed_spell_entity(world, book, tok, false) orelse return .{ .reply = phrase_mod.render(world, .unknown_word, &.{.{ .slot = "word", .value = tok }}, buf) catch phrase_mod.text(world, .not_understood) };
+    }
+    // The words count in any order the player types them; the book reads them by kind.
+    var ordered: [3]EntityId = .{ .none, .none, .none };
+    for (words) |w| for (book.words) |word| if (word.entity == w) {
+        ordered[word.kind.index()] = w;
+    };
+    var caster_buf: [64]u8 = undefined;
+    for (words) |w| if (!spell_mod.knows(world, actor, w)) {
+        var word_buf: [64]u8 = undefined;
+        return .{ .reply = phrase_mod.render(world, .spell_word_unknown, &.{
+            .{ .slot = "caster", .value = spell_word_name(world, actor, &caster_buf) },
+            .{ .slot = "word", .value = spell_word_name(world, w, &word_buf) },
+        }, buf) catch phrase_mod.text(world, .nothing_happens) };
+    };
+    const spell = if (ordered[0] != .none and ordered[1] != .none and ordered[2] != .none) spell_mod.resolve(book, ordered[0], ordered[1], ordered[2]) else null;
+    if (spell) |found| return .{ .command = .{ .cue = CAST_COMMAND_CUE, .a = found.entity } };
+    var names: [3][64]u8 = undefined;
+    return .{ .reply = phrase_mod.render(world, .spell_fizzles, &.{
+        .{ .slot = "power", .value = spell_word_name(world, words[0], &names[0]) },
+        .{ .slot = "element", .value = spell_word_name(world, words[1], &names[1]) },
+        .{ .slot = "form", .value = spell_word_name(world, words[2], &names[2]) },
+    }, buf) catch phrase_mod.text(world, .nothing_happens) };
+}
+
 fn dispatch_spell(vm: *VM, compiled: *const CompiledProgram, caster: EntityId, spell: spell_mod.Spell, target: EntityId) !spell_mod.Outcome {
     const cue = vm.world.get_entity_name(spell.entity) orelse return .{ .refused = .no_such_spell };
     const outcome = spell_mod.check(vm.world, caster, spell);
@@ -517,6 +719,32 @@ pub fn dispatch_command(vm: *VM, compiled: *const CompiledProgram, actor: Entity
         }
         return reply;
     }
+    if (std.mem.eql(u8, command.cue, CAST_COMMAND_CUE)) {
+        // A typed cast (D-231): the spell fires at the spellbook's prop, or replies why not.
+        const book = spellbook(compiled) orelse return reply;
+        const spell = spell_mod.named(book, command.a orelse return reply) orelse return reply;
+        const target: ?EntityId = if (compiled.spell_prop != .none) compiled.spell_prop else null;
+        switch (try dispatch_spell(vm, compiled, actor, spell, target orelse .none)) {
+            .cast => reply.fired = true,
+            .refused => {
+                var who: [64]u8 = undefined;
+                var what: [64]u8 = undefined;
+                reply.text = phrase_mod.render(world, .spell_unlearned, &.{
+                    .{ .slot = "caster", .value = spell_word_name(world, actor, &who) },
+                    .{ .slot = "spell", .value = spell_word_name(world, spell.entity, &what) },
+                }, &command_reply_buf) catch phrase_mod.text(world, .nothing_happens);
+            },
+        }
+        return reply;
+    }
+    if (offer_spell_menu(vm, compiled, actor, command.cue, command.a, &command_reply_buf) catch null) |menu| {
+        // `use crucible` typed opens the word menu as a click does (D-231).
+        switch (menu) {
+            .reply => |text| reply.text = text,
+            else => reply.fired = true,
+        }
+        return reply;
+    }
     if (std.mem.eql(u8, command.cue, "Presents")) {
         if (command.a) |evidence| {
             if (command.b) |person| reply.fired = try present(vm, compiled, actor, evidence, person);
@@ -554,6 +782,20 @@ pub fn command_words(vm: *VM, compiled: *const CompiledProgram, actor: EntityId,
     var scope = command_mod.Scope.gather(vm.world, vm.spatial, room, actor);
     include_values(vm.world, compiled, &scope, actor);
     command_mod.completion_words(vm.world, compiled.aliases.items, frames.slice(), &scope, out);
+    // A spellbook's typed casts (D-231): the two verbs, the words the caster knows, and the
+    // spells whose words they all know, so completion never names a word not yet learned.
+    const book = spellbook(compiled) orelse return;
+    out.add("combine");
+    out.add("cast");
+    var lower: [command_mod.MAX_COMPLETION_LEN]u8 = undefined;
+    for (book.words) |word| if (spell_mod.knows(vm.world, actor, word.entity)) {
+        const name = vm.world.get_entity_name(word.entity) orelse continue;
+        if (name.len <= lower.len) out.add(std.ascii.lowerString(&lower, name));
+    };
+    for (book.spells) |spell| if (spell_mod.check(vm.world, actor, spell) == .cast) {
+        const name = vm.world.get_entity_name(spell.entity) orelse continue;
+        if (name.len <= lower.len) out.add(std.ascii.lowerString(&lower, name));
+    };
 }
 
 /// The waypoint a `WalksTo` target names: a mark in the room, or the waypoint an agent last
@@ -2597,6 +2839,105 @@ test "D-219: host.tick steps a script's society, seeded once, and ScriptSociety 
     const with_legacy = world.get_property(worker, gold).?;
     try testing.expect(with_legacy > earned);
     try testing.expect(with_legacy - earned <= earned - 50 + 1);
+}
+
+test "D-231: the spellbook's prop opens a word menu, and the command bar casts" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Foundry
+        \\cast: Maren
+        \\props: Crucible, Bellows
+        \\marks: Bench
+        \\relation Knows(who, what)
+        \\relation Glowing(what)
+        \\player Maren
+        \\spellbook Lexicon:
+        \\  power Spark, Forge
+        \\  element Ember
+        \\  form Bolt, Ward
+        \\  spell Kindle: Forge, Ember, Bolt
+        \\  at Crucible
+        \\remember Knows(Maren, Forge)
+        \\remember Knows(Maren, Ember)
+        \\remember Knows(Maren, Bolt)
+        \\remember Knows(Maren, Ward)
+        \\on cue Kindle(Maren, Crucible):
+        \\  remember Glowing(Crucible)
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const maren = try start_script(&world, &spatial, &vm, &compiled);
+    const crucible = world.lookup_entity("Crucible").?;
+    try testing.expectEqual(crucible, compiled.spell_prop);
+    var buf: [192]u8 = undefined;
+    // Only USE or TALK on the prop opens the menu; another prop or verb fires its cue as ever.
+    try testing.expect((try offer_spell_menu(&vm, &compiled, maren, "Uses", world.lookup_entity("Bellows").?, &buf)) == null);
+    try testing.expect((try offer_spell_menu(&vm, &compiled, maren, "LooksAt", crucible, &buf)) == null);
+    try testing.expect((try offer_spell_menu(&vm, &compiled, maren, "Uses", crucible, &buf)).? == .opened);
+    // Each step offers the known words of its kind, then a way to step back.
+    var view = dialogue_mod.view(&world).?;
+    try testing.expectEqualStrings("Choose a power word.", view.prompt);
+    try testing.expectEqual(@as(usize, 2), view.count);
+    try testing.expectEqualStrings("Forge", view.text(0));
+    try testing.expectEqualStrings("Step back.", view.text(1));
+    try testing.expect((try answer_spell_menu(&vm, &compiled, maren, (try vm.choose(0)).?, &buf)).? == .opened);
+    view = dialogue_mod.view(&world).?;
+    try testing.expectEqualStrings("Forge, then an element word.", view.prompt);
+    try testing.expect((try answer_spell_menu(&vm, &compiled, maren, (try vm.choose(0)).?, &buf)).? == .opened);
+    view = dialogue_mod.view(&world).?;
+    try testing.expectEqualStrings("Forge and Ember, then a form word.", view.prompt);
+    try testing.expectEqual(@as(usize, 3), view.count);
+    // A triple the book does not join fizzles and changes nothing.
+    const fizzle = (try answer_spell_menu(&vm, &compiled, maren, (try vm.choose(1)).?, &buf)).?;
+    try testing.expectEqualStrings("Forge, Ember, Ward: no spell answers.", fizzle.reply);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(!world.has_fact(crucible, world.lookup_relation("Glowing").?, null));
+    // The command bar reads the words in any order, and casts the spell at the prop.
+    var interp = command_mod.Interpreter{};
+    const typed = interpret_command(&vm, &compiled, &interp, maren, "combine ember forge bolt", &buf);
+    try testing.expectEqualStrings(CAST_COMMAND_CUE, typed.command.cue);
+    try testing.expect((try dispatch_command(&vm, &compiled, maren, typed.command)).fired);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(crucible, world.lookup_relation("Glowing").?, null));
+    // A word the caster has not learned is named; an unknown spell is an unknown word.
+    try testing.expectEqualStrings("Maren does not know the word Spark.", interpret_command(&vm, &compiled, &interp, maren, "combine spark ember bolt", &buf).reply.?);
+    try testing.expectEqualStrings("I don't know the word \"blaze\".", interpret_command(&vm, &compiled, &interp, maren, "cast blaze", &buf).reply.?);
+    try testing.expectEqualStrings(CAST_COMMAND_CUE, interpret_command(&vm, &compiled, &interp, maren, "cast kindle", &buf).command.cue);
+    // Completion offers the verbs and only the learned words.
+    var words = command_mod.WordList{};
+    command_words(&vm, &compiled, maren, &words);
+    var has_forge = false;
+    var has_spark = false;
+    for (0..words.len) |i| {
+        if (std.mem.eql(u8, words.word(i), "forge")) has_forge = true;
+        if (std.mem.eql(u8, words.word(i), "spark")) has_spark = true;
+    }
+    try testing.expect(has_forge and !has_spark);
+}
+
+test "D-231: a spellbook's at line names a prop a scene lists" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    try testing.expectError(error.UnexpectedToken, compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Foundry
+        \\cast: Maren
+        \\props: Crucible
+        \\marks: Bench
+        \\spellbook Lexicon:
+        \\  power Forge
+        \\  element Ember
+        \\  form Bolt
+        \\  spell Kindle: Forge, Ember, Bolt
+        \\  at Cauldron
+    ));
 }
 
 test "D-226: a script starts a duel, the host answers its rounds, and WinsDuel ends it" {

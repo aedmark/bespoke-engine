@@ -558,6 +558,10 @@ pub const SpellbookDecl = struct {
     name: []const u8,
     words: []const SpellWordDecl,
     spells: []const SpellPatternDecl,
+    /// `at <Prop>` (D-231): the prop whose USE or TALK opens the engine's word menu, and the
+    /// target every cast from it or the command bar fires at. Null without the line.
+    at: ?[]const u8 = null,
+    at_token: Token = undefined,
 };
 
 /// One trigger or scoring line of a `decision` (P44-05). `negated` lines are `unless`.
@@ -1871,6 +1875,7 @@ pub const Parser = struct {
         try self.check_player_and_looks(&ast);
         try self.resolve_art(&ast);
         try self.resolve_rooms(&ast);
+        try self.check_spellbook_props(&ast);
         try self.expand_talks(&ast);
         return ast;
     }
@@ -2863,12 +2868,20 @@ pub const Parser = struct {
         var words = std.array_list.Managed(SpellWordDecl).init(self.allocator);
         var spells = std.array_list.Managed(SpellPatternDecl).init(self.allocator);
         var kind_counts = [3]usize{ 0, 0, 0 };
+        var at: ?[]const u8 = null;
+        var at_token: Token = undefined;
         while (self.current.tag != .dedent and self.current.tag != .eof) {
             const directive = self.current.slice;
+            const directive_token = self.current;
             if (self.current.tag != .identifier)
-                return self.set_error("spellbook '{s}' expects 'power', 'element', 'form', or 'spell', found '{s}'", .{ name, directive });
+                return self.set_error("spellbook '{s}' expects 'power', 'element', 'form', 'spell', or 'at', found '{s}'", .{ name, directive });
             try self.advance();
-            if (std.mem.eql(u8, directive, "power") or std.mem.eql(u8, directive, "element") or std.mem.eql(u8, directive, "form")) {
+            if (std.mem.eql(u8, directive, "at")) {
+                if (at != null) return self.error_at(directive_token, "spellbook '{s}' has two 'at' lines; its menu opens at one prop", .{name});
+                if (self.current.line != directive_token.line) return self.error_at(directive_token, "'at' names the prop whose menu combines the words, such as 'at Altar'", .{});
+                at = try self.take_room_name("");
+                at_token = directive_token;
+            } else if (std.mem.eql(u8, directive, "power") or std.mem.eql(u8, directive, "element") or std.mem.eql(u8, directive, "form")) {
                 const kind: spell_mod.Kind = if (std.mem.eql(u8, directive, "power"))
                     .power
                 else if (std.mem.eql(u8, directive, "element"))
@@ -2919,7 +2932,7 @@ pub const Parser = struct {
                         return self.set_error("spell '{s}' reuses the word '{s}'", .{ spell_name, spell_name });
                 }
                 try spells.append(.{ .name = spell_name, .power = power, .element = element, .form = form });
-            } else return self.set_error("unknown spellbook directive '{s}'; expected 'power', 'element', 'form', or 'spell'", .{directive});
+            } else return self.set_error("unknown spellbook directive '{s}'; expected 'power', 'element', 'form', 'spell', or 'at'", .{directive});
         }
         _ = try self.expect(.dedent);
         if (words.items.len == 0) return self.set_error("spellbook '{s}' declares no words", .{name});
@@ -2943,7 +2956,20 @@ pub const Parser = struct {
                     return self.set_error("spell '{s}' uses the same three words as spell '{s}'", .{ source.name, prior.name });
             }
         }
-        return .{ .name = name, .words = try words.toOwnedSlice(), .spells = try spells.toOwnedSlice() };
+        return .{ .name = name, .words = try words.toOwnedSlice(), .spells = try spells.toOwnedSlice(), .at = at, .at_token = at_token };
+    }
+
+    /// A spellbook's `at` prop must be one a scene lists (D-231), since its menu opens on a
+    /// click or a typed `use` of that prop.
+    fn check_spellbook_props(self: *Parser, ast: *AST) !void {
+        for (ast.spellbooks.items) |book| {
+            const prop = book.at orelse continue;
+            if (contains(ast.props.items, prop)) continue;
+            var hints = Suggestions{};
+            for (ast.props.items) |name| hints.consider(prop, name);
+            self.suggestion = hints.result();
+            return self.error_at(book.at_token, "spellbook '{s}' opens at '{s}', which no scene declares in 'props:'", .{ book.name, prop });
+        }
     }
 
     fn spell_word_kind(words: []const SpellWordDecl, name: []const u8) ?spell_mod.Kind {

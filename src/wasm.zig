@@ -983,6 +983,15 @@ pub const WasmRuntime = struct {
         self.distaff.target = target;
         if (self.player_entity == .none) return null;
         self.bind();
+        // USE or TALK on the spellbook's prop opens its word menu instead of the cue (D-231).
+        var spell_buf: [192]u8 = undefined;
+        if (try host_mod.offer_spell_menu(&self.vm, program, self.player_entity, cue, target, &spell_buf)) |menu| {
+            switch (menu) {
+                .reply => |t| self.set_banner(t),
+                else => self.audio.enqueue_sfx(.click),
+            }
+            return .actor_interacted;
+        }
         if ((try self.vm.fire_cue(program, cue, self.player_entity, target, null)) != null) {
             self.narrate(self.active_verb, .none, target);
             self.audio.enqueue_sfx(.click);
@@ -1316,6 +1325,18 @@ pub const WasmRuntime = struct {
             try self.decks[self.deck_index].on_choice.?(self, selection.action);
             self.record_snapshot();
         } else if (self.program) |*program| {
+            // The spellbook's word menu (D-231): a full triple casts on the tick that follows,
+            // and a fizzle says so.
+            var spell_buf: [192]u8 = undefined;
+            if (try host_mod.answer_spell_menu(&self.vm, program, self.player_entity, selection, &spell_buf)) |menu| {
+                switch (menu) {
+                    .cast => try self.step_tick(),
+                    .reply => |t| self.set_banner(t),
+                    .opened, .closed => {},
+                }
+                self.record_snapshot();
+                return;
+            }
             // A duel's round (D-226): each line of the exchange waits for a click (D-080), and
             // the winner's handler speaks on the tick after the duel ends.
             var buf: [320]u8 = undefined;

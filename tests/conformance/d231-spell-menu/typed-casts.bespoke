@@ -1,0 +1,31 @@
+# The command bar casts a spellbook's spells at its prop: by name, or by three words in any order.
+# pins: D-231
+# ticks: 4
+# input: 1 combine ember forge bolt
+# input: 3 cast kindle
+# expect fact: Glowing(Crucible)
+# expect line: Maren: "The crucible holds the light."
+
+scene: Foundry
+cast: Maren
+props: Crucible
+marks: Bench
+
+relation Knows(who, what)
+relation Glowing(what)
+player Maren
+
+spellbook Lexicon:
+  power Forge
+  element Ember
+  form Bolt
+  spell Kindle: Forge, Ember, Bolt
+  at Crucible
+
+remember Knows(Maren, Forge)
+remember Knows(Maren, Ember)
+remember Knows(Maren, Bolt)
+
+on cue Kindle(Maren, Crucible):
+  remember Glowing(Crucible)
+  say Maren: "The crucible holds the light."
