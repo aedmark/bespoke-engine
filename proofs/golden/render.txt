@@ -319,8 +319,8 @@ cinder_table/TheCinderTable +branch_collapsed: aefa93a08e5b983c
 clearance/cinder_table/TheCinderTable +branch_collapsed: 105
 cinder_table/TheCinderTable +countdown: f3fb515d539201fc
 clearance/cinder_table/TheCinderTable +countdown: 105
-inspector/Larkspur Observatory: efc2f9497bc06e19
-inspector-filtered/Larkspur Observatory: 916257bfd3e162db
+inspector/Larkspur Observatory: 778d2b1633a8410a
+inspector-filtered/Larkspur Observatory: a88b47a6f23eb2df
 thumb/image_stage/Lamp Room: de2e85e4d9574afc
 image_stage/Lamp Room: c8aac4e5d32c3ab4
 clearance/image_stage/Lamp Room: 124

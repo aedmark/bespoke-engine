@@ -830,6 +830,8 @@ fn record_inspector(rec: *Recorder) !void {
     defer spatial.deinit();
     var compiled = try observatory_puzzle.load(allocator, &world, &spatial);
     defer compiled.deinit();
+    rec.set_art(&compiled.art);
+    defer rec.set_art(null);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
     defer vm.deinit();
     vm.spatial = &spatial;
