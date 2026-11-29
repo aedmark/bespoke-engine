@@ -1823,6 +1823,263 @@ def wreckers_cellar_backdrop() -> Canvas:
     return cv
 
 
+# =============================================================================
+# The Bell Tower (P22-03, P50-28): gothic nocturnal bell-tower base & open belfry gallery.
+# =============================================================================
+
+BT_SKY_TOP, BT_SKY_LOW = (10, 14, 34), (20, 30, 62)
+BT_HILL, BT_ROOF, BT_STAR = (16, 22, 44), (10, 12, 22), (226, 232, 248)
+BT_STONE, BT_STONE_DARK, BT_STONE_LIGHT = (68, 66, 76), (48, 46, 56), (96, 94, 108)
+BT_JOINT, BT_DARK = (32, 30, 38), (12, 12, 18)
+BT_FLOOR, BT_FLOOR_DARK = (58, 52, 56), (42, 38, 42)
+BT_WOOD, BT_WOOD_DARK, BT_WOOD_LIGHT = (82, 56, 36), (54, 36, 22), (114, 78, 50)
+BT_IRON, BT_IRON_LIGHT = (38, 42, 48), (88, 94, 106)
+BT_BRONZE, BT_BRONZE_LIGHT, BT_BRONZE_DARK = (182, 134, 48), (222, 174, 74), (124, 86, 26)
+BT_LEAF, BT_LEAF_DARK = (52, 126, 58), (34, 84, 38)
+BT_COAL, BT_EMBER, BT_FLAME, BT_FLAME_HOT = (54, 50, 54), (212, 72, 24), (242, 148, 36), (254, 226, 118)
+BT_VERDIGRIS = (88, 166, 138)
+
+
+def _bt_stone_wall(cv: Canvas, y0: int, y1: int) -> None:
+    for y in range(y0, y1):
+        course = y // 8
+        for x in range(W):
+            joint = y % 8 == 7 or (x + (course % 2) * 10) % 20 == 0
+            c = BT_JOINT if joint else (BT_STONE_DARK if (x // 20 + course) % 3 == 0 else BT_STONE)
+            cv.put(x, y, c)
+
+
+def bell_tower_base_backdrop() -> Canvas:
+    cv = Canvas(W, H, BT_DARK)
+    # Stone tower interior (y=10..98) under timber ceiling beams, flagstone floor (98..126).
+    _bt_stone_wall(cv, 10, 98)
+    cv.rect(0, 0, W, 10, BT_WOOD_DARK)
+    cv.hline(0, W - 1, 10, BT_WOOD_LIGHT)
+    for bx in range(20, W - 16, 48):
+        cv.rect(bx, 2, 10, 10, BT_WOOD)
+        cv.vline(bx, 2, 11, BT_WOOD_LIGHT)
+    for px in (14, 104, 152, 202, 294):
+        cv.rect(px, 10, 8, 88, BT_STONE_DARK)
+        cv.vline(px, 10, 97, BT_STONE_LIGHT)
+        cv.vline(px + 7, 10, 97, BT_JOINT)
+    # Heavy arched tower door on the left (at Doorway x=78), studded oak planks.
+    cv.rect(64, 48, 28, 50, BT_DARK)
+    cv.ellipse(78, 48, 14, 8, BT_DARK)
+    cv.rect(66, 50, 24, 48, BT_WOOD_DARK)
+    cv.ellipse(78, 50, 12, 6, BT_WOOD_DARK)
+    for dx in range(70, 90, 5):
+        cv.vline(dx, 46, 97, BT_WOOD)
+    cv.rect(66, 62, 14, 2, BT_IRON)
+    cv.rect(66, 82, 14, 2, BT_IRON)
+    # Hanging iron lantern beside the doorway (area Lantern: 80 64 14 22 at 87, 76).
+    for dy in range(-12, 13):
+        for dx in range(-12, 13):
+            if dx * dx + dy * dy < 150 and (dx + dy) % 2 == 0:
+                px, py = 87 + dx, 75 + dy
+                if 12 <= py < 96 and cv.get(px, py) in (BT_STONE, BT_STONE_DARK):
+                    cv.put(px, py, BT_STONE_LIGHT)
+    cv.rect(86, 64, 2, 5, BT_IRON_LIGHT)
+    cv.rect(83, 69, 8, 13, BT_IRON)
+    cv.rect(84, 71, 6, 9, BT_EMBER)
+    cv.rect(85, 73, 4, 6, BT_FLAME)
+    cv.rect(86, 74, 2, 3, BT_FLAME_HOT)
+    # Iron-barred archway wound with creeping ivy (area Ivy: 164 42 26 54 at 177, 70).
+    cv.rect(164, 44, 26, 54, BT_DARK)
+    cv.ellipse(177, 44, 13, 6, BT_STONE_DARK)
+    cv.rect(166, 46, 22, 52, BT_SKY_TOP)
+    for bx in range(167, 189, 5):
+        cv.vline(bx, 46, 97, BT_IRON_LIGHT)
+    cv.hline(165, 188, 56, BT_IRON_LIGHT)
+    cv.hline(165, 188, 76, BT_IRON_LIGHT)
+    rng = random.Random(2203)
+    for i in range(14):
+        vy = 47 + i * 3
+        vx = 177 + (-5 + (i % 3) * 4 if i % 2 == 0 else -3 + (i % 4) * 3)
+        cv.line(177, vy, vx, vy + 3, BT_LEAF_DARK)
+        cv.ellipse(vx, vy + 2, 3, 2, BT_LEAF if rng.random() < 0.7 else BT_LEAF_DARK)
+    # Vaulted stairwell masonry frame on the right (Stairwell sprite fills opening).
+    cv.rect(214, 50, 34, 48, BT_STONE_DARK)
+    cv.hline(214, 247, 50, BT_STONE_LIGHT)
+    # Flagstone chamber floor (y=98..125).
+    for y in range(98, 126):
+        row = (y - 98) // 7
+        for x in range(W):
+            joint = (y - 98) % 7 == 6 or (x + (row % 2) * 11) % 22 == 0
+            c = BT_JOINT if joint else (BT_FLOOR if (x // 22 + row) % 2 == 0 else BT_FLOOR_DARK)
+            cv.put(x, y, c)
+    cv.rect(0, 124, W, 2, BT_JOINT)
+    return cv
+
+
+def bell_tower_belfry_backdrop() -> Canvas:
+    rng = random.Random(2204)
+    cv = Canvas(W, H, BT_DARK)
+    # Starry nocturnal valley sky visible through the three belfry arches.
+    for y in range(14, 96):
+        c = BT_SKY_TOP if y < 48 else (BT_SKY_LOW if (y % 2) else BT_SKY_TOP)
+        cv.hline(0, W - 1, y, c)
+    for _ in range(55):
+        cv.put(rng.randrange(12, W - 12), rng.randrange(16, 68), BT_STAR)
+    for x in range(W):
+        hy = 76 + int(4 * ((x % 37) / 37.0 - 0.5))
+        cv.vline(x, hy, 95, BT_HILL)
+        if x % 24 in (8, 9) and 58 < x < 260:
+            cv.rect(x, hy - 3, 5, 4, BT_ROOF)
+    # Belfry masonry piers framing the three lancet openings (64..92, 138..190, 216..246).
+    for y in range(10, 96):
+        course = y // 8
+        for x in range(W):
+            open_l = 64 <= x < 92 and (y >= 34 or (x - 78) ** 2 + (y - 34) ** 2 * 2 < 200)
+            open_m = 138 <= x < 190 and (y >= 32 or (x - 164) ** 2 + (y - 32) ** 2 * 3 < 700)
+            open_r = 216 <= x < 246 and (y >= 34 or (x - 231) ** 2 + (y - 34) ** 2 * 2 < 220)
+            if open_l or open_m or open_r:
+                continue
+            joint = y % 8 == 7 or (x + (course % 2) * 10) % 20 == 0
+            c = BT_JOINT if joint else (BT_STONE_DARK if (x // 20 + course) % 3 == 0 else BT_STONE)
+            cv.put(x, y, c)
+    # Belfry roof eaves & heavy oak bell-frame crossbeam spanning the center arch.
+    cv.rect(0, 0, W, 10, BT_STONE_DARK)
+    cv.hline(0, W - 1, 10, BT_STONE_LIGHT)
+    cv.rect(134, 30, 60, 6, BT_WOOD)
+    cv.hline(134, 193, 30, BT_WOOD_LIGHT)
+    cv.rect(142, 36, 4, 60, BT_WOOD_DARK)
+    cv.rect(182, 36, 4, 60, BT_WOOD_DARK)
+    # Low parapet sills across the belfry arches & stairhead steps on left (at StairTop 78, 112).
+    for sx, sw in ((64, 28), (138, 52), (216, 30)):
+        cv.rect(sx, 86, sw, 10, BT_STONE_DARK)
+        cv.hline(sx, sx + sw - 1, 86, BT_STONE_LIGHT)
+    for i in range(4):
+        cv.rect(68 + i * 3, 94 - i * 4, 20 - i * 3, 3, BT_STONE_LIGHT)
+    # Boarded belfry timber deck (y=96..125).
+    for y in range(96, 126):
+        c = BT_WOOD_DARK if (y % 6 == 0) else (BT_FLOOR if (y // 6) % 2 == 0 else BT_FLOOR_DARK)
+        cv.hline(0, W - 1, y, c)
+    for px in range(18, W - 12, 34):
+        cv.vline(px, 96, 124, BT_JOINT)
+    cv.rect(0, 124, W, 2, BT_JOINT)
+    return cv
+
+
+def bell_brazier_sheet() -> Canvas:
+    """Two 24x28 frames over `area Brazier: 116 74 24 28`: cold coal basket, then roaring coals."""
+    bw, bh = 24, 28
+    cv = Canvas(bw * 2, bh, CLEAR)
+    for f in range(2):
+        ox = f * bw
+        cv.line(ox + 7, 18, ox + 5, 26, BT_IRON)
+        cv.line(ox + 16, 18, ox + 18, 26, BT_IRON)
+        cv.rect(ox + 4, 14, 16, 5, BT_IRON)
+        cv.hline(ox + 4, ox + 19, 14, BT_IRON_LIGHT)
+        if f == 0:
+            cv.ellipse(ox + 9, 12, 4, 2, BT_COAL)
+            cv.ellipse(ox + 14, 12, 4, 2, BT_COAL)
+        else:
+            cv.rect(ox + 6, 10, 12, 4, BT_EMBER)
+            for cx, top in ((ox + 8, 5), (ox + 11, 2), (ox + 15, 6)):
+                cv.vline(cx, top, 12, BT_FLAME)
+                cv.vline(cx + 1, top + 2, 12, BT_FLAME_HOT)
+    return cv
+
+
+def bell_stairwell_sheet() -> Canvas:
+    """Two 30x46 frames over `area Stairwell: 216 52 30 46`: pitch black, then firelit steps."""
+    sw, sh = 30, 46
+    cv = Canvas(sw * 2, sh, CLEAR)
+    for f in range(2):
+        ox = f * sw
+        cv.rect(ox, 0, sw, sh, BT_DARK)
+        if f == 1:
+            for step in range(6):
+                sy = 39 - step * 6
+                cv.rect(ox + 2 + step * 2, sy, 24 - step * 2, 4, BT_WOOD)
+                cv.hline(ox + 2 + step * 2, ox + 25, sy, BT_FLAME)
+            cv.rect(ox + 2, 4, 6, 6, BT_FLAME_HOT)
+    return cv
+
+
+def bell_great_sheet() -> Canvas:
+    """Two 36x34 frames over `area GreatBell: 146 36 36 34`: silent bell, then swinging & tolling."""
+    gw, gh = 36, 34
+    cv = Canvas(gw * 2, gh, CLEAR)
+    for f in range(2):
+        ox = f * gw
+        tilt = 0 if f == 0 else 4
+        cv.rect(ox + 17, 0, 2, 6, BT_IRON_LIGHT)
+        for row in range(20):
+            half = 6 + row * 7 // 20
+            cx = ox + 18 + (tilt * row) // 20
+            cv.hline(cx - half, cx + half, 6 + row, BT_BRONZE)
+            cv.put(cx - half + 1, 6 + row, BT_BRONZE_LIGHT)
+            cv.put(cx + half - 1, 6 + row, BT_BRONZE_DARK)
+        cv.rect(ox + 18 + tilt - 13, 25, 26, 3, BT_BRONZE_LIGHT)
+        cv.rect(ox + 17 + tilt, 28, 3, 4, BT_IRON_LIGHT)
+        if f == 1:
+            for arc_x in (ox + 3, ox + 32):
+                cv.vline(arc_x, 10, 24, BT_FLAME_HOT)
+                cv.vline(arc_x + (-2 if arc_x < ox + 18 else 2), 14, 20, BT_BRONZE_LIGHT)
+    return cv
+
+
+def bell_chain_sheet() -> Canvas:
+    """Two 42x28 frames over `area IronChain: 122 72 42 28`: bound taut up to clapper, then slack."""
+    cw, ch = 42, 28
+    cv = Canvas(cw * 2, ch, CLEAR)
+    # Frame 0: heavy iron links drawn tight diagonally to clapper at top-right.
+    for i in range(9):
+        lx = 4 + i * 4
+        ly = 23 - i * 2
+        cv.rect(lx, ly, 4, 3, BT_IRON_LIGHT if i % 2 == 0 else BT_IRON)
+        cv.put(lx + 1, ly + 1, CLEAR)
+    # Frame 1: loose coiled iron links resting near the floorboards.
+    ox = cw
+    for i in range(8):
+        lx = ox + 5 + i * 4
+        ly = 21 + (i % 2) * 2
+        cv.rect(lx, ly, 4, 3, BT_IRON_LIGHT if i % 2 == 0 else BT_IRON)
+        cv.put(lx + 1, ly + 1, CLEAR)
+    return cv
+
+
+def bell_fork_sheet() -> Canvas:
+    """Three 16x18 frames over `area TuningFork: 106 88 16 18`: hidden glint, free & gleaming, taken."""
+    fw, fh = 16, 18
+    cv = Canvas(fw * 3, fh, CLEAR)
+    # Frame 0: faint tarnished bronze gleam half-hidden in shadow.
+    cv.rect(7, 10, 2, 6, BT_BRONZE_DARK)
+    cv.rect(5, 7, 6, 3, BT_BRONZE_DARK)
+    # Frame 1: verdigris-patinated bronze tuning fork gleaming with crisp white sparkle.
+    ox = fw
+    cv.rect(ox + 7, 10, 2, 6, BT_VERDIGRIS)
+    cv.hline(ox + 4, ox + 11, 10, BT_BRONZE_LIGHT)
+    cv.vline(ox + 4, 4, 10, BT_VERDIGRIS)
+    cv.vline(ox + 11, 4, 10, BT_BRONZE_LIGHT)
+    cv.put(ox + 13, 3, BT_STAR)
+    cv.put(ox + 12, 4, BT_FLAME_HOT)
+    # Frame 2: empty after Maren picks it up.
+    return cv
+
+
+def bell_beacon_sheet() -> Canvas:
+    """Two 28x38 frames over `area Beacon: 217 50 28 38`: cold iron basket, then blazing signal."""
+    bw, bh = 28, 38
+    cv = Canvas(bw * 2, bh, CLEAR)
+    for f in range(2):
+        ox = f * bw
+        cv.rect(ox + 13, 24, 2, 13, BT_IRON)
+        cv.line(ox + 13, 30, ox + 8, 37, BT_IRON_LIGHT)
+        cv.line(ox + 14, 30, ox + 19, 37, BT_IRON_LIGHT)
+        cv.rect(ox + 6, 18, 16, 6, BT_IRON_LIGHT)
+        cv.rect(ox + 8, 20, 12, 4, BT_IRON)
+        if f == 1:
+            cv.rect(ox + 7, 14, 14, 5, BT_EMBER)
+            for cx, top in ((ox + 9, 6), (ox + 13, 2), (ox + 17, 7)):
+                cv.rect(cx, top, 3, 16 - top, BT_FLAME)
+                cv.vline(cx + 1, top + 2, 15, BT_FLAME_HOT)
+            for sx, sy in ((ox + 10, 4), (ox + 18, 3), (ox + 14, 0)):
+                cv.put(sx, sy, BT_FLAME_HOT)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -1849,6 +2106,14 @@ ART = {
     "proofs/scripts/art/lamp_point/lamp-point.png": lamp_point_backdrop,
     "proofs/scripts/art/lamp_point/wreckers-cellar.png": wreckers_cellar_backdrop,
     "proofs/scripts/art/lamp_point/old-anchor.png": old_anchor_sheet,
+    "proofs/scripts/art/bell_tower/bell-tower-base.png": bell_tower_base_backdrop,
+    "proofs/scripts/art/bell_tower/bell-tower-belfry.png": bell_tower_belfry_backdrop,
+    "proofs/scripts/art/bell_tower/brazier.png": bell_brazier_sheet,
+    "proofs/scripts/art/bell_tower/stairwell.png": bell_stairwell_sheet,
+    "proofs/scripts/art/bell_tower/great-bell.png": bell_great_sheet,
+    "proofs/scripts/art/bell_tower/iron-chain.png": bell_chain_sheet,
+    "proofs/scripts/art/bell_tower/tuning-fork.png": bell_fork_sheet,
+    "proofs/scripts/art/bell_tower/beacon.png": bell_beacon_sheet,
 }
 
 

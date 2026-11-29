@@ -73,7 +73,7 @@ const scripted = [_]struct { name: []const u8, script: []const u8, package: ?[]c
     .{ .name = "lamp_point", .script = lamp_point.LAMP_POINT_SCRIPT, .package = lamp_point.PACKAGE },
     .{ .name = "three_tides", .script = three_tides.THREE_TIDES_SCRIPT },
     .{ .name = "weathercock", .script = weathercock.WEATHERCOCK_SCRIPT },
-    .{ .name = "bell_tower", .script = bell_tower.BELL_TOWER_SCRIPT },
+    .{ .name = "bell_tower", .script = bell_tower.BELL_TOWER_SCRIPT, .package = bell_tower.PACKAGE },
     .{ .name = "grog_puzzle", .script = grog_puzzle.GROG_PUZZLE_SCRIPT, .package = grog_puzzle.PACKAGE },
     .{ .name = "grid_puzzle", .script = grid_puzzle.GRID_PUZZLE_SCRIPT, .package = grid_puzzle.PACKAGE },
     .{ .name = "observatory_puzzle", .script = observatory_puzzle.OBSERVATORY_SCRIPT, .package = observatory_puzzle.PACKAGE },
@@ -153,6 +153,13 @@ const Looks = struct {
             .{ .variant = "lane_lamp_lit", .prop = "Lane Lamp", .id = "LaneLamp", .look = "LampLit" },
             .{ .variant = "steps_lamp_lit", .prop = "Steps Lamp", .id = "StepsLamp", .look = "LampLit" },
             .{ .variant = "jackdaw_nesting", .prop = "Steps Lamp", .id = "StepsLamp", .look = "LampNest" },
+            .{ .variant = "bell_brazier_lit", .prop = "Brazier", .id = "Brazier", .look = "BrazierLit" },
+            .{ .variant = "bell_brazier_lit", .prop = "Stairwell", .id = "Stairwell", .look = "StairLit" },
+            .{ .variant = "bell_chain_loosed", .prop = "Iron Chain", .id = "IronChain", .look = "ChainSlack" },
+            .{ .variant = "bell_chain_loosed", .prop = "Tuning Fork", .id = "TuningFork", .look = "ForkGlinting" },
+            .{ .variant = "bell_fork_taken", .prop = "Tuning Fork", .id = "TuningFork", .look = "ForkGone" },
+            .{ .variant = "bell_ringing", .prop = "Great Bell", .id = "GreatBell", .look = "BellRinging" },
+            .{ .variant = "bell_beacon_lit", .prop = "Beacon", .id = "Beacon", .look = "BeaconLit" },
         };
         for (picks) |pick| {
             if (!std.mem.eql(u8, pick.variant, variant)) continue;
@@ -1157,7 +1164,7 @@ test "P50-02: each code-drawn backdrop matches the PNG committed for the Studio,
     // Every committed snapshot is a scene the harness draws; none may drift from its theme. A
     // scene whose script now draws its own backdrop needs no capture (D-232), so this count
     // falls by one as each demo is redrawn; lower it then, never to pass a missing capture.
-    try std.testing.expectEqual(@as(usize, 18), compared);
+    try std.testing.expectEqual(@as(usize, 16), compared);
     if (stale.items.len > 0) {
         std.debug.print("\nthese Studio backdrops no longer match their proof's theme; run `python3 tools/build_examples.py --snapshots`:\n{s}", .{stale.items});
         return error.SnapshotStale;

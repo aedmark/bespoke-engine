@@ -519,8 +519,6 @@ fn backdrop(w: *Canvas, frame: *const RenderFrame) bool {
         render_locked_studio(w, frame);
     } else if (sc.is_greyhold_store_scene or sc.is_greyhold_gate_scene) {
         render_greyhold(w, sc.is_greyhold_gate_scene);
-    } else if (sc.is_bell_base_scene or sc.is_bell_belfry_scene) {
-        render_bell_tower(w, frame, sc.is_bell_belfry_scene);
     } else if (sc.is_wine_cellar_scene) {
         // Subterranean Stone Vault Theme (P12-03, D-014)
         w.fill_rect(0, 0, w.width, w.height, Color{ .r = 15, .g = 18, .b = 26 });
@@ -1294,171 +1292,6 @@ fn backdrop(w: *Canvas, frame: *const RenderFrame) bool {
     return true;
 }
 
-fn render_bell_tower(w: *Canvas, frame: *const RenderFrame, belfry: bool) void {
-        const stone = Color{ .r = 52, .g = 50, .b = 60 };
-        const stone_dark = Color{ .r = 34, .g = 33, .b = 42 };
-        const mortar = Color{ .r = 70, .g = 68, .b = 78 };
-        const iron = Color{ .r = 88, .g = 92, .b = 100 };
-        const ember = Color{ .r = 249, .g = 115, .b = 22 };
-        const flame = Color{ .r = 253, .g = 224, .b = 71 };
-        const bronze = Color{ .r = 180, .g = 130, .b = 60 };
-        const rx: i32 = 40;
-        const ry: i32 = 110;
-        const rw: i32 = w.width - 80;
-        const rh: i32 = w.height - 220;
-
-        w.fill_rect(0, 0, w.width, w.height, Color{ .r = 14, .g = 14, .b = 22 });
-        w.fill_rect(rx, ry, rw, rh, stone);
-
-        if (belfry) {
-            // Night sky through three open arches
-            var a: i32 = 0;
-            while (a < 3) : (a += 1) {
-                const ax = rx + 120 + a * 340;
-                // Arch top stays inside the room rectangle (circle top = ry + 10)
-                w.fill_rect(ax, ry + 110, 200, 120, Color{ .r = 22, .g = 30, .b = 64 });
-                w.fill_circle(ax + 100, ry + 110, 100, Color{ .r = 22, .g = 30, .b = 64 });
-                w.fill_circle(ax + 40 + a * 50, ry + 90, 2, Color.white);
-                w.fill_circle(ax + 150 - a * 30, ry + 140, 1, Color.white);
-            }
-        }
-
-        // Stone courses
-        var y: i32 = ry + 30;
-        while (y < ry + rh) : (y += 34) {
-            w.draw_line(rx, y, rx + rw, y, mortar);
-        }
-        const floor = world_to_screen(0, 8, w.width, w.height);
-        w.fill_rect(rx, floor.y, rw, ry + rh - floor.y, stone_dark);
-        w.draw_line(rx, floor.y, rx + rw, floor.y, mortar);
-        w.draw_rect_outline(rx, ry, rw, rh, mortar);
-
-        if (!belfry) {
-            // Doorway arch
-            const door = world_to_screen(1, 0, w.width, w.height);
-            w.fill_rect(door.x - 30, door.y - 70, 60, floor.y - door.y + 70, Color{ .r = 20, .g = 24, .b = 40 });
-            w.fill_circle(door.x, door.y - 70, 30, Color{ .r = 20, .g = 24, .b = 40 });
-
-            // Lantern: always lit, its flame the first teacher
-            const lan = world_to_screen(4, -6, w.width, w.height);
-            w.draw_line(lan.x, lan.y - 30, lan.x, lan.y - 12, iron);
-            w.fill_rect(lan.x - 9, lan.y - 12, 18, 24, iron);
-            w.fill_rect(lan.x - 6, lan.y - 9, 12, 18, Color{ .r = 120, .g = 70, .b = 20 });
-            w.fill_circle(lan.x, lan.y + 1, 4, flame);
-
-            // Brazier: cold coals or a fire whose glow climbs the wall
-            const br = world_to_screen(13, -1, w.width, w.height);
-            if (status_of(frame).bell_brazier_lit) {
-                w.fill_circle(br.x, br.y - 20, 60, Color{ .r = 120, .g = 60, .b = 20, .a = 70 });
-            }
-            w.fill_rect(br.x - 30, br.y, 60, 12, iron);
-            w.draw_line(br.x - 20, br.y + 12, br.x - 26, floor.y, iron);
-            w.draw_line(br.x + 20, br.y + 12, br.x + 26, floor.y, iron);
-            if (status_of(frame).bell_brazier_lit) {
-                w.fill_circle(br.x - 12, br.y - 8, 10, ember);
-                w.fill_circle(br.x + 10, br.y - 10, 12, ember);
-                w.fill_circle(br.x, br.y - 20, 9, flame);
-            } else {
-                w.fill_circle(br.x - 10, br.y - 2, 6, Color{ .r = 60, .g = 55, .b = 55 });
-                w.fill_circle(br.x + 8, br.y - 3, 7, Color{ .r = 50, .g = 48, .b = 48 });
-            }
-
-            // Iron gate wound with ivy
-            const gate = world_to_screen(24, -8, w.width, w.height);
-            var bar: i32 = -36;
-            while (bar <= 36) : (bar += 12) {
-                w.draw_line(gate.x + bar, gate.y - 40, gate.x + bar, floor.y, iron);
-            }
-            w.draw_line(gate.x - 40, gate.y - 40, gate.x + 40, gate.y - 40, iron);
-            const leaf = Color{ .r = 52, .g = 130, .b = 60 };
-            var v: i32 = 0;
-            while (v < 8) : (v += 1) {
-                const vy = gate.y - 36 + v * 18;
-                const vx = gate.x + (if (@mod(v, 2) == 0) @as(i32, -20) else 20);
-                w.draw_line(gate.x, vy, vx, vy + 9, leaf);
-                w.fill_circle(vx, vy + 9, 4, leaf);
-            }
-
-            // Stairwell: black until the brazier lights it
-            const st = world_to_screen(36, -6, w.width, w.height);
-            w.fill_rect(st.x - 40, st.y - 50, 80, floor.y - st.y + 50, Color{ .r = 8, .g = 8, .b = 12 });
-            if (status_of(frame).bell_brazier_lit) {
-                var step: i32 = 0;
-                while (step < 6) : (step += 1) {
-                    const sy = floor.y - 12 - step * 16;
-                    w.fill_rect(st.x - 34 + step * 4, sy, 60 - step * 6, 6, Color{ .r = 110, .g = 80, .b = 50 });
-                }
-            }
-
-            w.draw_text("BELL TOWER - BASE", rx + 16, ry + 16, 2, Color{ .r = 254, .g = 240, .b = 138 });
-            w.draw_text("(LANTERN * BRAZIER * IVY GATE * STAIRWELL)", rx + 16, ry + 36, 1, Color.hud_subtext);
-        } else {
-            // Great bell on its beam; motion arcs while it rings
-            const bell = world_to_screen(21, -10, w.width, w.height);
-            w.fill_rect(bell.x - 90, bell.y - 60, 180, 10, Color{ .r = 90, .g = 60, .b = 35 });
-            const sway: i32 = if (status_of(frame).bell_ringing) 12 else 0;
-            const bx = bell.x + sway;
-            w.draw_line(bell.x, bell.y - 50, bx, bell.y - 34, iron);
-            var row: i32 = 0;
-            while (row < 50) : (row += 2) {
-                const half = 18 + @divTrunc(row * 22, 50);
-                w.draw_line(bx - half, bell.y - 34 + row, bx + half, bell.y - 34 + row, bronze);
-            }
-            w.fill_rect(bx - 44, bell.y + 16, 88, 6, Color{ .r = 150, .g = 105, .b = 45 });
-            w.fill_circle(bx, bell.y + 26, 6, Color{ .r = 120, .g = 85, .b = 40 });
-            if (status_of(frame).bell_ringing) {
-                var arc: i32 = 0;
-                while (arc < 3) : (arc += 1) {
-                    w.draw_circle_outline(bx, bell.y, 70 + arc * 18, Color{ .r = 253, .g = 224, .b = 71, .a = 120 });
-                }
-            }
-
-            // Chain wound around the clapper, or lying slack on the boards
-            const ch = world_to_screen(16, -2, w.width, w.height);
-            if (!status_of(frame).bell_chain_loosed) {
-                var link: i32 = 0;
-                while (link < 7) : (link += 1) {
-                    const lx = bx - 40 + link * 14;
-                    w.draw_circle_outline(lx, bell.y + 26 + @mod(link, 2) * 6, 6, iron);
-                }
-                w.draw_line(bx + 44, bell.y + 30, ch.x + 40, floor.y, iron);
-            } else {
-                var link: i32 = 0;
-                while (link < 8) : (link += 1) {
-                    w.draw_circle_outline(ch.x - 50 + link * 12, floor.y - 6, 5, iron);
-                }
-            }
-
-            // Tuning fork: hidden under the chain, glinting once freed, gone when taken
-            if (status_of(frame).bell_chain_loosed and !status_of(frame).bell_fork_taken) {
-                const fk = world_to_screen(10, 3, w.width, w.height);
-                w.draw_line(fk.x, fk.y + 8, fk.x, fk.y - 4, bronze);
-                w.draw_line(fk.x - 4, fk.y - 4, fk.x - 4, fk.y - 16, bronze);
-                w.draw_line(fk.x + 4, fk.y - 4, fk.x + 4, fk.y - 16, bronze);
-                w.draw_line(fk.x - 4, fk.y - 4, fk.x + 4, fk.y - 4, bronze);
-                w.fill_circle(fk.x + 7, fk.y - 18, 2, Color.white);
-            }
-
-            // Beacon basket on the parapet
-            const bc = world_to_screen(36, -8, w.width, w.height);
-            if (status_of(frame).bell_beacon_lit) {
-                w.fill_circle(bc.x, bc.y - 16, 70, Color{ .r = 120, .g = 60, .b = 20, .a = 70 });
-            }
-            w.draw_line(bc.x, bc.y + 14, bc.x, floor.y, iron);
-            w.fill_rect(bc.x - 24, bc.y, 48, 14, iron);
-            w.draw_line(bc.x - 24, bc.y, bc.x - 30, bc.y - 10, iron);
-            w.draw_line(bc.x + 24, bc.y, bc.x + 30, bc.y - 10, iron);
-            if (status_of(frame).bell_beacon_lit) {
-                w.fill_circle(bc.x - 8, bc.y - 6, 10, ember);
-                w.fill_circle(bc.x + 8, bc.y - 8, 11, ember);
-                w.fill_circle(bc.x, bc.y - 22, 9, flame);
-            }
-
-            w.draw_text("BELL TOWER - BELFRY", rx + 16, ry + 16, 2, Color{ .r = 254, .g = 240, .b = 138 });
-            w.draw_text("(GREAT BELL * IRON CHAIN * BEACON)", rx + 16, ry + 36, 1, Color.hud_subtext);
-        }
-}
-
 fn prop(w: *Canvas, frame: *const RenderFrame, view: r.PropView) bool {
     const sc = detect(frame);
     const hs = view.hotspot;
@@ -1469,7 +1302,8 @@ fn prop(w: *Canvas, frame: *const RenderFrame, view: r.PropView) bool {
     if (sc.is_gallery_scene or sc.is_word_foundry_scene or sc.is_cinder_table_scene or
         sc.is_saltmarket_scene or sc.is_grog_scene or sc.is_tavern_scene or
         sc.is_village_scene or sc.is_observatory_scene or sc.is_spitting_scene or
-        sc.is_lamp_point_scene or sc.is_wreckers_cellar_scene)
+        sc.is_lamp_point_scene or sc.is_wreckers_cellar_scene or
+        sc.is_bell_base_scene or sc.is_bell_belfry_scene)
     {
         return true;
     }
@@ -1593,8 +1427,6 @@ fn prop(w: *Canvas, frame: *const RenderFrame, view: r.PropView) bool {
         w.draw_line(pt.x, pt.y - 26, pt.x + 14, pt.y + 18, Color{ .r = 130, .g = 90, .b = 54 });
         w.fill_rect(pt.x - 15, pt.y - 20, 30, 22, Color{ .r = 186, .g = 160, .b = 120 });
         w.draw_rect_outline(pt.x - 15, pt.y - 20, 30, 22, Color{ .r = 90, .g = 62, .b = 36 });
-    } else if (sc.is_bell_base_scene or sc.is_bell_belfry_scene) {
-        // The Bell Tower draws its props in its backdrop (D-030).
     } else {
         return false;
     }

@@ -2,11 +2,63 @@ scene: Bell Tower Base
 cast: Maren
 props: Lantern, Brazier, Ivy, Stairwell
 marks: Doorway, BrazierMark, IvyMark, StairFoot
+backdrop: TowerBaseBackdrop
 
 scene: Bell Tower Belfry
 cast: Maren
 props: IronChain, TuningFork, GreatBell, Beacon
 marks: StairTop, ChainMark, BellMark, BeaconMark
+backdrop: BelfryBackdrop
+
+# The bell tower's art (D-232), painted by tools/draw_art.py.
+image TowerBaseBackdrop from "art/bell_tower/bell-tower-base.png"
+image BelfryBackdrop from "art/bell_tower/bell-tower-belfry.png"
+image BrazierSheet from "art/bell_tower/brazier.png" frames 24x28
+image StairwellSheet from "art/bell_tower/stairwell.png" frames 30x46
+image GreatBellSheet from "art/bell_tower/great-bell.png" frames 36x34
+image IronChainSheet from "art/bell_tower/iron-chain.png" frames 42x28
+image TuningForkSheet from "art/bell_tower/tuning-fork.png" frames 16x18
+image BeaconSheet from "art/bell_tower/beacon.png" frames 28x38
+area Lantern: 80 64 14 22
+area Brazier: 116 74 24 28
+area Ivy: 164 42 26 54
+area Stairwell: 216 52 30 46
+area IronChain: 122 72 42 28
+area TuningFork: 106 88 16 18
+area GreatBell: 146 36 36 34
+area Beacon: 217 50 28 38
+look BrazierCold: BrazierSheet
+  idle: 0
+look BrazierLit: BrazierSheet
+  idle: 1
+look StairDark: StairwellSheet
+  idle: 0
+look StairLit: StairwellSheet
+  idle: 1
+look BellStill: GreatBellSheet
+  idle: 0
+look BellRinging: GreatBellSheet
+  idle: 1
+look ChainBound: IronChainSheet
+  idle: 0
+look ChainSlack: IronChainSheet
+  idle: 1
+look ForkShadowed: TuningForkSheet
+  idle: 0
+look ForkGlinting: TuningForkSheet
+  idle: 1
+look ForkGone: TuningForkSheet
+  idle: 2
+look BeaconCold: BeaconSheet
+  idle: 0
+look BeaconLit: BeaconSheet
+  idle: 1
+sprite Brazier: BrazierCold
+sprite Stairwell: StairDark
+sprite GreatBell: BellStill
+sprite IronChain: ChainBound
+sprite TuningFork: ForkShadowed
+sprite Beacon: BeaconCold
 
 # The tower's layout in art pixels (P50-14): the base's walk from the door to the stair foot,
 # and the belfry's from the stair top, which leads back down.
@@ -88,6 +140,8 @@ on cue Weave(Maren, Kindle, Brazier):
     say Maren: "The coals are already burning."
   if Brazier is not lit:
     Brazier is lit
+    remember Looks(Brazier, BrazierLit)
+    remember Looks(Stairwell, StairLit)
     say Maren: "The coals catch. Firelight climbs the stairwell."
 
 on cue Weave(Maren, Douse, Brazier):
@@ -95,6 +149,8 @@ on cue Weave(Maren, Douse, Brazier):
     say Maren: "There is no fire here to douse."
   if Brazier is lit:
     Brazier is not lit
+    remember Looks(Brazier, BrazierCold)
+    remember Looks(Stairwell, StairDark)
     say Maren: "The flames shrink to nothing. The stairwell goes dark."
 
 on cue LooksAt(Maren, IronChain):
@@ -111,6 +167,8 @@ on cue Weave(Maren, Loose, IronChain):
     say Maren: "The chain already lies on the floor."
   if IronChain is not loosed:
     IronChain is loosed
+    remember Looks(IronChain, ChainSlack)
+    remember Looks(TuningFork, ForkGlinting)
     say Maren: "The links slacken and slide away. Something glints where the chain lay."
 
 on cue LooksAt(Maren, TuningFork):
@@ -127,6 +185,7 @@ on cue PicksUp(Maren, TuningFork):
       remember Carries(Maren, TuningFork)
       remember DistaffReach(Maren, 7)
       remember Knows(Maren, Toll)
+      remember Looks(TuningFork, ForkGone)
       say Maren: "The fork hums G, A, B, G as I lift it. My distaff reaches the high notes now."
 
 on cue LooksAt(Maren, GreatBell):
@@ -140,6 +199,7 @@ on cue Weave(Maren, Toll, GreatBell):
     say Maren: "The bell strains against its chain and stays silent."
   if IronChain is loosed:
     GreatBell is ringing
+    remember Looks(GreatBell, BellRinging)
     say Maren: "The great bell swings and tolls across the valley."
     weave Kindle on Beacon
 
@@ -148,6 +208,7 @@ on cue Weave(Maren, Hush, GreatBell):
     say Maren: "The bell is already still."
   if GreatBell is ringing:
     GreatBell is not ringing
+    remember Looks(GreatBell, BellStill)
     say Maren: "The bell's voice settles into silence."
 
 on cue LooksAt(Maren, Beacon):
@@ -159,9 +220,11 @@ on cue LooksAt(Maren, Beacon):
 on cue Weave(Maren, Kindle, Beacon):
   if Beacon is not lit:
     Beacon is lit
+    remember Looks(Beacon, BeaconLit)
     say Maren: "The bell's tone kindles the beacon. Its light reaches every village below."
 
 on cue Weave(Maren, Douse, Beacon):
   if Beacon is lit:
     Beacon is not lit
+    remember Looks(Beacon, BeaconCold)
     say Maren: "The beacon gutters out."

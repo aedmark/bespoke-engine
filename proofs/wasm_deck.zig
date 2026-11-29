@@ -170,7 +170,7 @@ pub const decks = [_]wasm.Deck{
         .catalyst = solver(&WEATHERCOCK_SOLUTION),
         .after_tick = weathercock_after_tick,
     }),
-    wasm.script_deck_with("THE BELL TOWER (MUSICAL DRAFTS)", bell_tower.BELL_TOWER_SCRIPT, .{
+    package_deck_with("THE BELL TOWER (MUSICAL DRAFTS)", bell_tower.PACKAGE, .{
         .player = "Maren",
         .intro = "Bell Tower: act on something, then play four notes with C D E F G A B. [S] for the next step.",
         .soundtrack = &art.soundtrack,

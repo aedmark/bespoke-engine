@@ -196,29 +196,31 @@ clearance/weathercock/Beacon Hill +branch_collapsed: 95
 weathercock/Beacon Hill +countdown: 2b13236cd934572b
 clearance/weathercock/Beacon Hill +countdown: 95
 thumb/bell_tower/Bell Tower Base: 85b839fa0992cedc
-bell_tower/Bell Tower Base: be930190150da383
-clearance/bell_tower/Bell Tower Base: 23
-bell_tower/Bell Tower Base +branch_active: 3fc869adc55c1d2b
-clearance/bell_tower/Bell Tower Base +branch_active: 23
-bell_tower/Bell Tower Base +branch_collapsed: 77283f161c6bb714
-clearance/bell_tower/Bell Tower Base +branch_collapsed: 23
-bell_tower/Bell Tower Base +bell_brazier_lit: 8cde957a02f044f8
-clearance/bell_tower/Bell Tower Base +bell_brazier_lit: 23
-bell_tower/Bell Tower Base +countdown: e0788d3fc27c8dc8
-clearance/bell_tower/Bell Tower Base +countdown: 23
+bell_tower/Bell Tower Base: 8ce58ad349e490dd
+clearance/bell_tower/Bell Tower Base: 33
+bell_tower/Bell Tower Base +branch_active: 994cdd96307838bf
+clearance/bell_tower/Bell Tower Base +branch_active: 33
+bell_tower/Bell Tower Base +branch_collapsed: d47962ce39f0a273
+clearance/bell_tower/Bell Tower Base +branch_collapsed: 33
+bell_tower/Bell Tower Base +bell_brazier_lit: 3e39886624f1f610
+clearance/bell_tower/Bell Tower Base +bell_brazier_lit: 33
+bell_tower/Bell Tower Base +countdown: da3ea977c599f36d
+clearance/bell_tower/Bell Tower Base +countdown: 33
 thumb/bell_tower/Bell Tower Belfry: 85b839fa0992cedc
-bell_tower/Bell Tower Belfry: b37ef145a326ce41
-clearance/bell_tower/Bell Tower Belfry: 23
-bell_tower/Bell Tower Belfry +branch_active: 8d2e69a2e4fe86d5
-clearance/bell_tower/Bell Tower Belfry +branch_active: 23
-bell_tower/Bell Tower Belfry +branch_collapsed: 33e8502fbaf8747c
-clearance/bell_tower/Bell Tower Belfry +branch_collapsed: 23
-bell_tower/Bell Tower Belfry +bell_chain_loosed: 9c64b67dea4b7fc5
-clearance/bell_tower/Bell Tower Belfry +bell_chain_loosed: 23
-bell_tower/Bell Tower Belfry +bell_ringing: d1a4a1bc57e4dc89
-clearance/bell_tower/Bell Tower Belfry +bell_ringing: 23
-bell_tower/Bell Tower Belfry +bell_beacon_lit: 09838cbaacb52cc5
-clearance/bell_tower/Bell Tower Belfry +bell_beacon_lit: 23
+bell_tower/Bell Tower Belfry: 645500887513589a
+clearance/bell_tower/Bell Tower Belfry: 88
+bell_tower/Bell Tower Belfry +branch_active: 20d6d72b7ff5305d
+clearance/bell_tower/Bell Tower Belfry +branch_active: 88
+bell_tower/Bell Tower Belfry +branch_collapsed: 4f20559e83a065ea
+clearance/bell_tower/Bell Tower Belfry +branch_collapsed: 88
+bell_tower/Bell Tower Belfry +bell_chain_loosed: 1c21b5719d64f750
+clearance/bell_tower/Bell Tower Belfry +bell_chain_loosed: 88
+bell_tower/Bell Tower Belfry +bell_fork_taken: 84ff52fda256b1f9
+clearance/bell_tower/Bell Tower Belfry +bell_fork_taken: 112
+bell_tower/Bell Tower Belfry +bell_ringing: 1eccb6d9b24f65d5
+clearance/bell_tower/Bell Tower Belfry +bell_ringing: 88
+bell_tower/Bell Tower Belfry +bell_beacon_lit: 8f01a7c5ac649dbc
+clearance/bell_tower/Bell Tower Belfry +bell_beacon_lit: 88
 thumb/grog_puzzle/Saltglass Stockade: 2e8cd4ed6d53e8f9
 grog_puzzle/Saltglass Stockade: ebd9ebf8d5cd6a88
 clearance/grog_puzzle/Saltglass Stockade: 57

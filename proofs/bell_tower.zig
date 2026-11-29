@@ -18,6 +18,14 @@ const EntityId = bespoke.EntityId;
 const host = bespoke.host;
 
 pub const BELL_TOWER_SCRIPT = @embedFile("scripts/bell_tower.bespoke");
+/// The script compiled with its art by the build (D-232).
+pub const PACKAGE = @embedFile("bell_tower_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 pub const BASE_SCENE = "Bell Tower Base";
 pub const BELFRY_SCENE = "Bell Tower Belfry";
@@ -169,7 +177,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     defer spatial.deinit();
 
     try writer.print("[Compiler] Compiling Bell Tower script with drafts Kindle, Bind, Toll...\n", .{});
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, BELL_TOWER_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial, &compiled);
 
@@ -302,7 +310,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, BELL_TOWER_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial, &compiled);
 
@@ -458,7 +466,7 @@ test "P22-03: drafts weave only where the script allows" {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, BELL_TOWER_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial, &compiled);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
