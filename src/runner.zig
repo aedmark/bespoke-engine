@@ -759,6 +759,10 @@ fn run_bytes_with_presenter(
 
         // Typed commands fire cues for the player (P29-02, D-064); Enter focuses the bar.
         window.enable_command_bar(true);
+        // The script's button keys press its buttons (P50-24, D-221).
+        var button_keys: [bespoke.command.MAX_BUTTONS]u8 = undefined;
+        for (compiled.buttons.items, 0..) |b, i| button_keys[i] = b.key;
+        window.set_button_keys(button_keys[0..compiled.buttons.items.len]);
         // Declared backdrops and sprites draw in the stock window (P46-03, D-155).
         window.set_art(&compiled.art);
         // Saves from this window name this build, and loads refuse another's (P48-08, D-162).
@@ -854,6 +858,11 @@ fn run_bytes_with_presenter(
                 // fiber, so the chosen body runs on the tick that follows at once.
                 .dialogue_choice => |index| {
                     if (try answer_dialogue(&vm, index)) should_step_now = true;
+                },
+                .press_button => |index| {
+                    if (try bespoke.host.press_button(&vm, &compiled, player_entity, index)) {
+                        should_step_now = true;
+                    } else window.set_cue_banner(bespoke.phrase.text(&world, .nothing_happens), 120);
                 },
                 .typed_command => |typed| {
                     var reply_buf: [160]u8 = undefined;

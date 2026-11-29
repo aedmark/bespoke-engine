@@ -164,6 +164,27 @@ function createPlay(desk, screen, hooks) {
     draw();
   }
 
+  // The script's `button` lines (P50-24, D-221): label and key, read from the running module.
+  function scriptButtons() {
+    if (!x || P.status === 'idle') return [];
+    return guard((m) => {
+      if (!m.wasm_button_count) return [];
+      const out = [];
+      for (let i = 0; i < m.wasm_button_count(); i++) {
+        const len = m.wasm_button_label(i);
+        const label = new TextDecoder().decode(new Uint8Array(m.memory.buffer, m.wasm_query_ptr(), len));
+        const code = m.wasm_button_key(i);
+        out.push({ label, key: code ? String.fromCharCode(code) : '' });
+      }
+      return out;
+    }) || [];
+  }
+
+  function pressButton(i) {
+    guard((m) => m.wasm_press_button(i));
+    draw();
+  }
+
   function onKey(e) {
     if (!win || desk.activeWindow !== win || !x || P.status !== 'running') return;
     if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.veil')) return;
@@ -174,6 +195,12 @@ function createPlay(desk, screen, hooks) {
       if (edit) guard((m) => m.wasm_on_key_down(edit));
       else if (e.key.length === 1) guard((m) => m.wasm_on_char(e.key.charCodeAt(0)));
       draw();
+      return;
+    }
+    const own = e.key.length === 1 ? scriptButtons().findIndex((b) => b.key && b.key === e.key.toUpperCase()) : -1;
+    if (own >= 0) {
+      e.preventDefault();
+      pressButton(own);
       return;
     }
     const code = NAMED[e.key] || (e.key.length === 1 ? e.key.charCodeAt(0) : 0);
@@ -280,7 +307,20 @@ function createPlay(desk, screen, hooks) {
     add('play-facts', P.factsOpen ? 'Hide facts' : 'Facts', live);
     statusRow = document.createElement('div');
     statusRow.dataset.text = '';
-    const parts = [row, canvas, statusRow];
+    const parts = [row];
+    // The script's own buttons (P50-24, D-221), as the game page shows them.
+    const buttons = scriptButtons();
+    if (buttons.length) {
+      const own = document.createElement('div');
+      own.className = 'row';
+      buttons.forEach((b, i) => {
+        const g = desk.button(win, `button:${i}`, b.key ? `${b.label} [${b.key}]` : b.label);
+        if (!live) { g.disabled = true; g.classList.add('disabled'); }
+        own.appendChild(g);
+      });
+      parts.push(own);
+    }
+    parts.push(canvas, statusRow);
     if (P.factsOpen) parts.push(...factsPanel());
     win.body.replaceChildren(...parts);
     updateStatus();
@@ -394,6 +434,7 @@ function createPlay(desk, screen, hooks) {
           case 'play-facts': P.factsOpen = !P.factsOpen; if (P.factsOpen) readFacts(); render(); return;
           case 'facts-refresh': readFacts(); render(); return;
           default:
+            if (msg.id.startsWith('button:')) { pressButton(Number(msg.id.slice(7))); return; }
             if (msg.id.startsWith('fact:')) { const f = P.facts[Number(msg.id.slice(5))]; if (f) await showWriter(f); }
         }
       },

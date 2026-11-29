@@ -104,6 +104,8 @@ pub const Section = enum(u8) {
     /// The script's `speed` lines (P50-07, D-215). Optional: a reader without it walks everyone
     /// at the standard speed.
     speeds,
+    /// The script's `button` lines (P50-24, D-221). Optional: a reader without it shows none.
+    buttons,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -113,7 +115,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds => 0,
+            .cycles, .player, .speeds, .buttons => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -128,7 +130,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "NAME".*, "PLAC".*, "CODE".*, "RULE".*, "DRFT".*, "SOCI".*, "DUEL".*, "DGRD".*,
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
-    "EXIT".*, "PLYR".*, "SPED".*,
+    "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*,
 };
 
 comptime {
@@ -1910,6 +1912,16 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .buttons => {
+            if (compiled.buttons.items.len == 0) return false;
+            try w.writeByte(@intCast(compiled.buttons.items.len));
+            for (compiled.buttons.items) |b| {
+                try write_str(w, b.cue);
+                try write_str(w, b.label);
+                try w.writeByte(b.key);
+            }
+            return true;
+        },
     }
 }
 
@@ -2597,6 +2609,38 @@ pub fn load_package_linked(
         if (world.get_entity_name(player) == null) return error.InvalidPlayer;
         try finish(&stream);
     };
+    var buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty;
+    errdefer {
+        for (buttons.items) |*b| b.deinit_owned(allocator);
+        buttons.deinit(allocator);
+    }
+    if (comptime linked.contains(.buttons)) if (table.get(.buttons)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        const count = try stream.takeByte();
+        // Untrusted: as many buttons, labels as long, and keys as a script may write.
+        if (count == 0 or count > command_mod.MAX_BUTTONS) return error.InvalidButton;
+        try buttons.ensureTotalCapacity(allocator, count);
+        for (0..count) |_| {
+            const cue = try read_str(allocator, &stream);
+            const label = read_str(allocator, &stream) catch |err| {
+                allocator.free(cue);
+                return err;
+            };
+            var decl: command_mod.ButtonDecl = .{ .cue = cue, .label = label, .key = 0 };
+            decl.key = stream.takeByte() catch |err| {
+                decl.deinit_owned(allocator);
+                return err;
+            };
+            if (cue.len == 0 or label.len == 0 or label.len > command_mod.MAX_BUTTON_LABEL or
+                (decl.key != 0 and !command_mod.ButtonDecl.valid_key(decl.key)))
+            {
+                decl.deinit_owned(allocator);
+                return error.InvalidButton;
+            }
+            buttons.appendAssumeCapacity(decl);
+        }
+        try finish(&stream);
+    };
     var speeds: std.ArrayListUnmanaged(codegen_mod.ActorSpeed) = .empty;
     errdefer speeds.deinit(allocator);
     if (comptime linked.contains(.speeds)) if (table.get(.speeds)) |bytes| {
@@ -2650,6 +2694,7 @@ pub fn load_package_linked(
         .exits = exits,
         .player = player,
         .speeds = speeds,
+        .buttons = buttons,
     };
 }
 
@@ -3277,6 +3322,55 @@ test "D-199: room exits round-trip in a required EXIT section that a reader with
         var stream: std.Io.Reader = .fixed(bytes.written());
         const without = comptime ALL_SECTIONS.differenceWith(SectionSet.initOne(.exits));
         try testing.expectError(error.UnlinkedSection, load_package_linked(without, testing.allocator, &stream, &w3, null));
+    }
+}
+
+test "D-221: buttons ride in an optional BTNS section, and a bad key is refused" {
+    const testing = std.testing;
+    const script =
+        \\scene: Green
+        \\cast: Tamsin
+        \\marks: Line
+        \\button Spits: "Spit" key p
+        \\button Waves: "Wave"
+    ;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, script, &bytes);
+    const payload = bytes.items[@sizeOf(PackageHeader)..];
+    const table = try read_section_table(payload);
+    const btns = table.get(.buttons).?;
+    const header_at = @intFromPtr(btns.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("BTNS", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(usize, 2), loaded.buttons.items.len);
+        try testing.expectEqualStrings("Spits", loaded.buttons.items[0].cue);
+        try testing.expectEqualStrings("Spit", loaded.buttons.items[0].label);
+        try testing.expectEqual(@as(u8, 'P'), loaded.buttons.items[0].key);
+        try testing.expectEqual(@as(u8, 0), loaded.buttons.items[1].key);
+    }
+    {
+        // A key the pages keep for themselves is refused: the first button's key byte.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(btns.ptr) - @intFromPtr(bytes.items.ptr) + 1 + (2 + "Spits".len) + (2 + "Spit".len);
+        try testing.expectEqual(@as(u8, 'P'), bad[at]);
+        bad[at] = 'S';
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidButton, load_package(testing.allocator, &stream, &world, &spatial));
     }
 }
 

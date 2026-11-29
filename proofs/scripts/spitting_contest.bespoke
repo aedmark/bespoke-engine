@@ -96,6 +96,10 @@ on cue Gusts(Tamsin):
 on cue LeavingScene(Tamsin):
   now Spit is not thick
 
+# The Spit button (P50-24, D-221): the page, the Studio, and the window spit from where Tamsin
+# stands, closing the judge's offer, so the breeze is not lost to a walk and a dialogue.
+button Spits: "Spit" key P
+
 on cue Spits(Tamsin):
   forget Placed(Tamsin)
   if Distracted(JudgeMarrow, _):

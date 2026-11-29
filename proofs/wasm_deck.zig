@@ -58,7 +58,6 @@ pub const decks = [_]wasm.Deck{
         .catalyst = solver(&SPIT_SOLUTION),
         .on_act = spit_act,
         .on_choice = spit_choice,
-        .on_action = spit_action,
     }),
     wasm.script_deck_with("THE BORROWED BEARD", BORROWED_BEARD_SCRIPT, .{
         .player = "Tamsin",
@@ -695,14 +694,6 @@ fn spit_now(rt: *WasmRuntime) anyerror!void {
     try rt.step_tick();
 }
 
-/// The page's Spit button (D-095), as the desktop window's spit key: spits at once, closing the
-/// judge's offer if it is open, so the breeze is not lost to a walk and a dialogue.
-const SPIT_ACTION: u8 = 1;
-fn spit_action(rt: *WasmRuntime, id: u8) anyerror!void {
-    if (id != SPIT_ACTION) return;
-    if (bespoke.dialogue.view(&rt.world)) |open| try bespoke.dialogue.clear_open(&rt.world, open.speaker);
-    try spit_now(rt);
-}
 
 
 /// The opening the desktop proof's host sets: Juno trapped and guarded, the port and the
@@ -2046,13 +2037,17 @@ test "D-094: the Borrowed Beard's [S] borrows the papers even when pressed befor
     try testing.expect(holds(rt, "Tamsin", "Carries", "RookPapers"));
 }
 
-test "D-095: the Pip-Spitting Green's spit action spits at once and closes the judge's offer" {
+test "D-221: the Pip-Spitting Green's Spit button spits at once and closes the judge's offer" {
     const rt = try load(1);
     defer unload(rt);
     rt.bind();
     try testing.expect(try spit_act(rt, .talk_to, rt.world.lookup_entity("JudgeMarrow").?));
     try testing.expect(bespoke.dialogue.view(&rt.world) != null);
-    try rt.deck_action(SPIT_ACTION);
+    const program = &rt.program.?;
+    try testing.expectEqual(@as(usize, 1), program.buttons.items.len);
+    try testing.expectEqualStrings("Spit", program.buttons.items[0].label);
+    try testing.expectEqual(@as(u8, 'P'), program.buttons.items[0].key);
+    try rt.press_button(0);
     try testing.expect(bespoke.dialogue.view(&rt.world) == null);
     // Plain spit: a dribble.
     try testing.expect(holds(rt, "Tamsin", "Placed", "Dribble"));

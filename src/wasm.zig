@@ -1485,6 +1485,21 @@ pub const WasmRuntime = struct {
         self.record_snapshot();
     }
 
+    /// Presses the script's `index`-th button for the player (P50-24, D-221) and takes the tick
+    /// that answers it; a button no handler answers says so on the banner.
+    pub fn press_button(self: *WasmRuntime, index: usize) !void {
+        const program = if (self.program) |*p| p else return;
+        if (index >= program.buttons.items.len or self.player_entity == .none) return;
+        self.bind();
+        self.approach = null;
+        if (try host_mod.press_button(&self.vm, program, self.player_entity, index)) {
+            try self.step_tick();
+        } else {
+            self.set_banner(phrase_mod.text(&self.world, .nothing_happens));
+            self.record_snapshot();
+        }
+    }
+
     /// Runs the deck's page action `id` (D-095); a deck without one ignores it.
     pub fn deck_action(self: *WasmRuntime, id: u8) !void {
         if (self.decks.len == 0) return;
@@ -2062,6 +2077,38 @@ pub fn export_runtime(comptime decks: []const Deck) void {
             return 0;
         }
 
+        /// How many `button` lines the script wrote (P50-24, D-221).
+        fn wasm_button_count() callconv(.c) u8 {
+            if (runtime()) |rt| if (rt.program) |*p| return @intCast(p.buttons.items.len);
+            return 0;
+        }
+
+        /// Writes button `i`'s label to the query buffer and returns its length (0 for none).
+        fn wasm_button_label(i: u8) callconv(.c) u32 {
+            query_len = 0;
+            if (runtime()) |rt| if (rt.program) |*p| if (i < p.buttons.items.len) {
+                const label = p.buttons.items[i].label;
+                const n = @min(label.len, query_buf.len);
+                @memcpy(query_buf[0..n], label[0..n]);
+                query_len = @intCast(n);
+            };
+            return query_len;
+        }
+
+        /// Button `i`'s key, an uppercase letter or digit, or 0 for none.
+        fn wasm_button_key(i: u8) callconv(.c) u8 {
+            if (runtime()) |rt| if (rt.program) |*p| if (i < p.buttons.items.len) return p.buttons.items[i].key;
+            return 0;
+        }
+
+        /// Presses button `i` for the player and takes the tick that answers it.
+        fn wasm_press_button(i: u8) callconv(.c) void {
+            if (runtime()) |rt| {
+                rt.press_button(i) catch {};
+                rt.render_frame();
+            }
+        }
+
         /// Runs the deck's page action `id`, for a page's own button (D-095).
         fn wasm_deck_action(id: u8) callconv(.c) void {
             if (runtime()) |rt| {
@@ -2176,6 +2223,10 @@ pub fn export_runtime(comptime decks: []const Deck) void {
     @export(&Exports.wasm_active_verb, .{ .name = "wasm_active_verb" });
     @export(&Exports.wasm_set_verb, .{ .name = "wasm_set_verb" });
     @export(&Exports.wasm_deck_action, .{ .name = "wasm_deck_action" });
+    @export(&Exports.wasm_button_count, .{ .name = "wasm_button_count" });
+    @export(&Exports.wasm_button_label, .{ .name = "wasm_button_label" });
+    @export(&Exports.wasm_button_key, .{ .name = "wasm_button_key" });
+    @export(&Exports.wasm_press_button, .{ .name = "wasm_press_button" });
     @export(&Exports.wasm_audio_render, .{ .name = "wasm_audio_render" });
     @export(&Exports.wasm_audio_sample_rate, .{ .name = "wasm_audio_sample_rate" });
     @export(&Exports.wasm_load_scenario, .{ .name = "wasm_load_scenario" });

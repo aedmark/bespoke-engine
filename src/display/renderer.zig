@@ -184,6 +184,8 @@ pub const UserAction = union(enum) {
     /// A key the host bound through its `Theme` (P32-02c, D-039); the value is the binding's
     /// `action`, whose meaning only the host knows.
     custom: u16,
+    /// The key of the script's `button` with this index (P50-24, D-221); the host presses it.
+    press_button: u8,
     // P11-03: Two-operand inventory combining & in-hand actions (D-008, D-009, D-013)
     combine_inventory_items: struct {
         primary_index: usize,
@@ -1252,6 +1254,9 @@ pub const DisplayWindow = struct {
     inspector_history: [INSPECTOR_HISTORY]display_mod.EntityId = undefined,
     inspector_history_len: usize = 0,
     inspector_filter: state_graph.Filter = .{},
+    /// The script's button keys (P50-24, D-221), set by `set_button_keys`.
+    button_keys: [8]u8 = @splat(0),
+    button_count: usize = 0,
     /// Typed-command bar (P26-03, D-057). Off unless the host enables it; while focused, every
     /// key is text, so no engine or host binding fires.
     command_bar_enabled: bool = false,
@@ -2247,6 +2252,13 @@ pub const DisplayWindow = struct {
     }
 
     /// Turns the command bar on or off. Turning it off also unfocuses it.
+    /// The script's button keys, in button order (P50-24, D-221): an uppercase letter, or 0
+    /// for a button with no key. At most eight; more are ignored.
+    pub fn set_button_keys(self: *DisplayWindow, keys: []const u8) void {
+        self.button_count = @min(keys.len, self.button_keys.len);
+        @memcpy(self.button_keys[0..self.button_count], keys[0..self.button_count]);
+    }
+
     pub fn enable_command_bar(self: *DisplayWindow, enabled: bool) void {
         self.command_bar_enabled = enabled;
         if (!enabled) self.command_bar_focused = false;
@@ -3086,6 +3098,13 @@ pub const DisplayWindow = struct {
                             if (binding.key != sym) continue;
                             if (binding.sfx) |sound| self.play_sound(sound);
                             return .{ .custom = binding.action };
+                        }
+                    }
+                    // The script's button keys (P50-24, D-221), after the host's own bindings.
+                    if (sym >= c.SDLK_a and sym <= c.SDLK_z) {
+                        const letter: u8 = @intCast(sym - c.SDLK_a + 'A');
+                        for (self.button_keys[0..self.button_count], 0..) |k, i| {
+                            if (k == letter) return .{ .press_button = @intCast(i) };
                         }
                     }
 
@@ -5125,6 +5144,14 @@ test "P32-02c: a host key binding returns its action before the engine's own key
     try testing.expectEqual(UserAction{ .custom = 9 }, Press.key(&window, &frame, c.SDLK_c));
     try testing.expect(!window.show_console);
     try testing.expectEqual(UserAction.step_tick, Press.key(&window, &frame, c.SDLK_n));
+
+    // A script's button keys (P50-24, D-221) come after the host's bindings.
+    window.set_theme(null);
+    window.set_button_keys(&.{ 'P', 0, 'W' });
+    try testing.expectEqual(UserAction{ .press_button = 0 }, Press.key(&window, &frame, c.SDLK_p));
+    try testing.expectEqual(UserAction{ .press_button = 2 }, Press.key(&window, &frame, c.SDLK_w));
+    window.set_theme(&theme);
+    try testing.expectEqual(UserAction{ .custom = 7 }, Press.key(&window, &frame, c.SDLK_s));
 }
 
 test "P26-03: the command bar takes every key while focused and submits typed lines" {

@@ -730,6 +730,8 @@ pub const AST = struct {
     /// `player <Name>` (P50-14, D-214): the actor clicks and typed commands act for.
     player: ?NameDecl = null,
     speeds: std.ArrayListUnmanaged(SpeedDecl) = .empty,
+    /// `button <Cue>: "<Label>" [key <K>]` lines (P50-24, D-221), in source order.
+    buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty,
     /// `phrase <Key>: "<text>"` lines (P48-09, D-179), already checked against the phrase table.
     phrases: std.ArrayListUnmanaged(PhraseDecl) = .empty,
     entities: std.array_list.Managed([]const u8),
@@ -799,6 +801,7 @@ pub const AST = struct {
         self.display_names.deinit(self.allocator);
         self.look_texts.deinit(self.allocator);
         self.speeds.deinit(self.allocator);
+        self.buttons.deinit(self.allocator);
         self.phrases.deinit(self.allocator);
         self.entities.deinit();
         self.relations.deinit();
@@ -1583,6 +1586,32 @@ pub const Parser = struct {
                         if (n < 1 or n > MAX_SPEED) return self.error_at(start, "speed '{s}' is {d}; a walking speed is 1 to {d} (the standard is 10)", .{ who, n, MAX_SPEED });
                         for (ast.speeds.items) |prior| if (std.mem.eql(u8, prior.actor, who)) return self.error_at(start, "'{s}' has two speeds", .{who});
                         try ast.speeds.append(self.allocator, .{ .actor = who, .speed = n, .line = @intCast(start.line) });
+                        continue;
+                    }
+                    // `button <Cue>: "<Label>" [key <K>]` (P50-24, D-221), matched like `speed`, so
+                    // `button` stays a usable name.
+                    if (std.mem.eql(u8, start.slice, "button") and self.current.line == start.line and self.current.tag == .identifier) {
+                        const cue = (try self.expect(.identifier)).slice;
+                        if (self.current.tag != .colon) return self.error_at(start, "button '{s}' needs a label, such as 'button {s}: \"Open\"'", .{ cue, cue });
+                        try self.advance();
+                        if (self.current.tag != .string_literal) return self.error_at(start, "button '{s}' needs a label in quotes", .{cue});
+                        const label = (try self.expect(.string_literal)).slice;
+                        if (label.len == 0 or label.len > command_mod.MAX_BUTTON_LABEL) return self.error_at(start, "button '{s}' label is {d} characters; a label is 1 to {d}", .{ cue, label.len, command_mod.MAX_BUTTON_LABEL });
+                        var key: u8 = 0;
+                        if (self.current.line == start.line and self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "key")) {
+                            try self.advance();
+                            const k = self.current;
+                            if (k.line != start.line or k.tag != .identifier or k.slice.len != 1) return self.error_at(start, "button '{s}' key is one letter, such as 'key P'", .{cue});
+                            key = std.ascii.toUpper(k.slice[0]);
+                            if (!command_mod.ButtonDecl.valid_key(key)) return self.error_at(start, "button '{s}' cannot take the key {c}: H, I, N, R, and S belong to the page", .{ cue, key });
+                            try self.advance();
+                        }
+                        if (ast.buttons.items.len == command_mod.MAX_BUTTONS) return self.error_at(start, "a script has at most {d} buttons", .{command_mod.MAX_BUTTONS});
+                        for (ast.buttons.items) |prior| {
+                            if (std.mem.eql(u8, prior.cue, cue)) return self.error_at(start, "button '{s}' is declared twice", .{cue});
+                            if (key != 0 and prior.key == key) return self.error_at(start, "buttons '{s}' and '{s}' share the key {c}", .{ prior.cue, cue, key });
+                        }
+                        try ast.buttons.append(self.allocator, .{ .cue = cue, .label = label, .key = key });
                         continue;
                     }
                     if (std.mem.eql(u8, start.slice, "phrase") and self.current.line == start.line and self.current.tag == .identifier) {

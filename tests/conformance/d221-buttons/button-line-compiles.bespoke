@@ -1,0 +1,17 @@
+# A button names its cue, its label, and an optional key; the cue is handled as any other.
+# pins: D-221
+# ticks: 2
+# expect fact: Ready(Tamsin)
+
+scene: Green
+cast: Tamsin
+marks: Line
+
+relation Ready(who)
+player Tamsin
+button Spits: "Spit" key P
+button Waves: "Wave"
+remember Ready(Tamsin)
+
+on cue Spits(Tamsin):
+  say Tamsin: "Ptoo!"

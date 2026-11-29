@@ -16,6 +16,9 @@
   // A page's own buttons for its deck's one-off actions (D-095), such as Spit: data-action is
   // the deck's number for it, data-key an optional key that presses it.
   const actionButtons = [...document.querySelectorAll('[data-action]')];
+  // The script's own `button` lines (P50-24, D-221), built from the module once it loads and
+  // placed before the Next step button: each fires its cue for the player and takes a tick.
+  let scriptButtons = [];
 
   // The deck's index in the proof module's deck table (proofs/wasm_deck.zig), and the verb
   // selected at start (WALK 0 to USE 4).
@@ -127,6 +130,37 @@
     draw();
   });
 
+  function buildScriptButtons() {
+    if (!exp || !exp.wasm_button_count || scriptButtons.length) return;
+    const count = exp.wasm_button_count();
+    for (let i = 0; i < count; i++) {
+      const len = exp.wasm_button_label(i);
+      const label = new TextDecoder().decode(new Uint8Array(exp.memory.buffer, exp.wasm_query_ptr(), len));
+      const code = exp.wasm_button_key(i);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.scriptButton = String(i);
+      b.textContent = label;
+      if (code) {
+        b.dataset.key = String.fromCharCode(code).toLowerCase();
+        b.append(' ');
+        const kbd = document.createElement('kbd');
+        kbd.textContent = String.fromCharCode(code);
+        b.append(kbd);
+      }
+      b.addEventListener('click', () => pressScriptButton(i));
+      btnNext.before(b);
+      scriptButtons.push(b);
+    }
+  }
+
+  function pressScriptButton(i) {
+    if (!exp) return;
+    exp.wasm_press_button(i);
+    lastTickTime = performance.now();
+    draw();
+  }
+
   function deckAction(button) {
     if (!exp || !exp.wasm_deck_action) return;
     exp.wasm_deck_action(Number(button.dataset.action));
@@ -144,6 +178,12 @@
       if (edit) exp.wasm_on_key_down(edit);
       else if (event.key.length === 1) exp.wasm_on_char(event.key.charCodeAt(0));
       draw();
+      return;
+    }
+    const scripted = scriptButtons.find((b) => b.dataset.key === event.key.toLowerCase());
+    if (scripted) {
+      event.preventDefault();
+      pressScriptButton(Number(scripted.dataset.scriptButton));
       return;
     }
     const action = actionButtons.find((b) => b.dataset.key && b.dataset.key === event.key.toLowerCase());
@@ -241,6 +281,7 @@
       const result = await WebAssembly.instantiate(decodeBase64(WASM_BASE64), {});
       exp = result.instance.exports;
       restart();
+      buildScriptButtons();
       statusEl.textContent = '';
       requestAnimationFrame(loop);
     } catch (error) {

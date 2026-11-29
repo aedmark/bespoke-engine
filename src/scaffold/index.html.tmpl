@@ -12,7 +12,7 @@
 </head>
 <body>
 <canvas id="stage" width="1280" height="720"></canvas>
-<p><button id="sound" type="button">Sound: off</button></p>
+<p id="controls"><button id="sound" type="button">Sound: off</button></p>
 <p>Click a mark to walk. Right-click changes the verb. H asks for a hint, Space pauses, N steps, R rewinds, and the number keys answer a dialogue. I opens the state inspector: arrows select, Enter centres, Backspace goes back, Home resets, F filters.</p>
 <script>
 // Loads {{name}}.wasm (the engine's browser runtime with the game's compiled script) and drives it:
@@ -37,6 +37,19 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   canvas.addEventListener('mousedown', (e) => { if (e.button === 0) { w.wasm_on_pointer_down(...toCanvas(e)); draw(); } });
   canvas.addEventListener('mousemove', (e) => w.wasm_on_pointer_move(...toCanvas(e)));
   canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); w.wasm_on_right_click(...toCanvas(e)); draw(); });
+  // The script's `button` lines: each fires its cue for the player and takes a tick; its key,
+  // if it has one, presses it too.
+  const buttonKeys = {};
+  for (let i = 0; i < w.wasm_button_count(); i++) {
+    const label = new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.wasm_query_ptr(), w.wasm_button_label(i)));
+    const b = document.createElement('button');
+    b.type = 'button';
+    const code = w.wasm_button_key(i);
+    b.textContent = code ? `${label} [${String.fromCharCode(code)}]` : label;
+    b.addEventListener('click', () => { w.wasm_press_button(i); draw(); });
+    if (code) buttonKeys[String.fromCharCode(code)] = i;
+    document.getElementById('controls').append(' ', b);
+  }
   // Named keys reach the state inspector as their DOM keyCodes; other keys as characters.
   const NAMED = { ArrowLeft: 37, ArrowRight: 39, Enter: 13, Backspace: 8, Home: 36 };
   window.addEventListener('keydown', (e) => {
@@ -47,6 +60,12 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
       const edit = { Enter: 13, Backspace: 8, Escape: 27, Tab: 9, ArrowUp: 38, ArrowDown: 40 }[e.key];
       if (edit) w.wasm_on_key_down(edit);
       else if (e.key.length === 1) w.wasm_on_char(e.key.charCodeAt(0));
+      draw();
+      return;
+    }
+    if (e.key.length === 1 && e.key.toUpperCase() in buttonKeys) {
+      e.preventDefault();
+      w.wasm_press_button(buttonKeys[e.key.toUpperCase()]);
       draw();
       return;
     }

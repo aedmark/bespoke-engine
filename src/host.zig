@@ -668,6 +668,15 @@ pub fn speech_this_tick(world: *const World, vm: *const VM, buf: []u8) ?[]const 
     return log.message();
 }
 
+/// Presses the script's `index`-th `button` for `actor` (P50-24, D-221): an open dialogue offer
+/// closes, as for any action of the player's own, and the button's cue fires with `actor`.
+/// Returns whether a handler answered; the host then takes a tick, as for a typed command.
+pub fn press_button(vm: *VM, compiled: *const CompiledProgram, actor: EntityId, index: usize) !bool {
+    if (index >= compiled.buttons.items.len) return error.UnknownButton;
+    if (dialogue_mod.view(vm.world)) |open| try dialogue_mod.clear_open(vm.world, open.speaker);
+    return (try vm.fire_cue(compiled, compiled.buttons.items[index].cue, actor, null, null)) != null;
+}
+
 /// Fires a cue for `actor` (and an optional target), runs one tick, and returns what the
 /// script said in reply, if anything.
 pub fn act(
@@ -2516,6 +2525,62 @@ test "D-219: host.tick steps a script's society, seeded once, and ScriptSociety 
     const with_legacy = world.get_property(worker, gold).?;
     try testing.expect(with_legacy > earned);
     try testing.expect(with_legacy - earned <= earned - 50 + 1);
+}
+
+test "D-221: a button closes an open offer and fires its cue for the player" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Green
+        \\cast: Tamsin, Judge
+        \\marks: Line
+        \\relation Spat(who)
+        \\player Tamsin
+        \\button Spits: "Spit" key P
+        \\button Shrugs: "Shrug"
+        \\on cue Spits(Tamsin):
+        \\  remember Spat(Tamsin)
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const tamsin = try start_script(&world, &spatial, &vm, &compiled);
+    try dialogue_mod.set_speaker(&world, tamsin, world.lookup_entity("Judge").?);
+    try dialogue_mod.begin(&world, tamsin, 1);
+    try dialogue_mod.offer(&world, tamsin, try world.intern_entity("Good day, Judge."), 0);
+    try testing.expect(dialogue_mod.view(&world) != null);
+    try testing.expect(try press_button(&vm, &compiled, tamsin, 0));
+    try testing.expect(dialogue_mod.view(&world) == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(tamsin, world.lookup_relation("Spat").?, null));
+    // A button no handler answers fires nothing; an index past the last is an error.
+    try testing.expect(!try press_button(&vm, &compiled, tamsin, 1));
+    try testing.expectError(error.UnknownButton, press_button(&vm, &compiled, tamsin, 2));
+}
+
+test "D-221: button lines are checked as they are read" {
+    const compiler = @import("compiler.zig");
+    const cases = [_]struct { line: []const u8, words: []const u8 }{
+        .{ .line = "button Spits: \"Spit\" key S", .words = "belong to the page" },
+        .{ .line = "button Spits: \"Spit\" key 3", .words = "one letter" },
+        .{ .line = "button Spits", .words = "needs a label" },
+        .{ .line = "button Spits: \"A label far too long for a button\"", .words = "a label is 1 to 24" },
+        .{ .line = "button Spits: \"Spit\"\nbutton Spits: \"Again\"", .words = "declared twice" },
+        .{ .line = "button Spits: \"Spit\" key P\nbutton Waves: \"Wave\" key P", .words = "share the key P" },
+    };
+    for (cases) |case| {
+        const source = try std.fmt.allocPrint(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\n{s}\n", .{case.line});
+        defer testing.allocator.free(source);
+        const result = compiler.check_source(testing.allocator, source);
+        try testing.expect(!result.is_valid);
+        if (std.mem.indexOf(u8, result.message_buf[0..result.message_len], case.words) == null) {
+            std.debug.print("{s}: {s}\n", .{ case.line, result.message_buf[0..result.message_len] });
+            return error.TestUnexpectedResult;
+        }
+    }
 }
 
 test "D-216: a game that declared its own Visited keeps it; the engine writes none" {

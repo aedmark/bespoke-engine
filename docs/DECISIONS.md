@@ -2809,6 +2809,19 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** a walk to the mark an actor stands on never arrives, rejected because a click on the hatch while standing on it would do nothing (D-036); keeping the Zig hook, rejected because the Studio cannot run it.
 
+## D-221 A Script Declares Its Page Buttons (2026-11-28, status: accepted; extends D-095)
+
+**Context.** Five showcase decks answer page buttons with Zig (`on_action`, D-095), which the Studio cannot run, so their examples cannot play as the showcase does (Phase 50). The maintainer asked for a script form on 2026-11-28 and chose the shape and its dialogue rule.
+
+**Decision.**
+1. `button <Cue>: "<Label>" [key <K>]` declares a button, mirroring `command <Cue>: "<words>"`. A label is 1 to 24 characters; a key is one letter other than H, I, N, R, and S, which the pages keep for hint, inspector, step, rewind, and the solution step (digits answer dialogue); at most eight buttons, each cue and key once.
+2. Pressing a button closes an open dialogue offer, as any action of the player's own does, fires `<Cue>(<player>)`, and takes a tick (`host.press_button`). An unanswered button says "Nothing happens."
+3. The buttons ride in an optional `BTNS` section. The browser runtime exports `wasm_button_count`, `wasm_button_label`, `wasm_button_key`, and `wasm_press_button`; the showcase wrapper, the Studio's play window, and the `bespoke init` page build a button for each, and the desktop window maps each key to a `press_button` action that the stock runner presses.
+
+**Consequences.** The Pip-Spitting Green's Spit is its script's `button Spits: "Spit" key P`, and its deck drops `on_action`; no golden changed. The four other decks' buttons drive engine features (a party switch, a watched room, the spell combiner, card rounds) or Zig rules (the fire escape's grid acts), so they move as those become script. The desktop window binds keys but draws no buttons; a host with its own window loop binds them by calling `set_button_keys` and handling `press_button`. Pinned by package, host, parser, and window tests and two `d221-buttons` conformance cases.
+
+**Alternatives:** `button "Label" fires Cue`, not chosen, to read as `command` does; buttons that wait while a dialogue offer is open, not chosen, since the Green's Spit has closed the offer since D-095.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

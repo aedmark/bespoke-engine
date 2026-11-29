@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- Scripts declare their own buttons (`D-221`): `button Spits: "Spit" key P` shows a Spit button on the game page, in the Studio's play window, and in a new project's page, and P presses it, on the desktop too. Pressing it closes an open dialogue offer and fires `Spits(<player>)`. The Pip-Spitting Green's Spit button is now its script's, so its deck needs no page action.
+
 - A click's walk over to a person or prop no longer counts as arriving at the mark (`D-220`); the action it fires decides. A `Uses` handler that walks to that mark arrives once, so The Donkey of Lamp Point needs no Zig hook to stop Cudgel shoving Tamsin twice, and its Studio example plays as the showcase does.
 
 - The Donkey of Lamp Point lays out both scenes, its cast, and Cudgel's tether in its script (`P50-09`), and moves Tamsin with `transition ... at <Mark>`. The showcase starts one tick later and walks Cudgel at the desktop's speed.

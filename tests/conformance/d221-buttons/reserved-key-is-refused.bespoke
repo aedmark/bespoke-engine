@@ -1,0 +1,9 @@
+# A button's key cannot be one the page keeps for itself.
+# pins: D-221
+# expect error: UnexpectedToken 9:1
+
+scene: Green
+cast: Tamsin
+marks: Line
+
+button Spits: "Spit" key S

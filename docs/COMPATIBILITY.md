@@ -28,6 +28,7 @@ A package is a 16-byte header (magic, format, a CRC32 of the payload, and the pa
 | `CYCL` | optional (`flags = 0`): palette colour cycles (P49-01, D-190); 1.0 readers skip it and render static QOI art |
 | `EXIT` | required: a script's room-block exits (P47-11, D-199); a reader without it refuses the package by name rather than play a game with its doors shut. Written only when a script declares exits, so every earlier package is unchanged |
 | `SPED` | optional (`flags = 0`): the script's `speed` lines (P50-07, D-215); a reader without it walks everyone at the standard speed. Written only when a script sets a speed |
+| `BTNS` | optional (`flags = 0`): the script's `button` lines (P50-24, D-221); a reader without it shows no buttons. Written only when a script declares one |
 | `PLYR` | optional (`flags = 0`): the script's `player` line (P50-14, D-214); a reader without it skips it and takes the first routine's actor. Written only when a script names its player |
 
 - A package writes only the sections its program uses; `NAME` and `CODE` are always present. Every 1.0 section is required.

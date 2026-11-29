@@ -143,6 +143,36 @@ pub const DEFAULT_FRAMES = [_]struct { cue: []const u8, text: []const u8 }{
     .{ .cue = "WalksTo", .text = "walk to <thing>" },
 };
 
+/// The most `button` lines a script may write (P50-24, D-221): a row a page and a phone fit.
+pub const MAX_BUTTONS: usize = 8;
+/// The longest button label, in bytes.
+pub const MAX_BUTTON_LABEL: usize = 24;
+
+/// A script `button <Cue>: "<Label>" [key <K>]` line (P50-24, D-221): a control the page, the
+/// Studio's play window, and the desktop show beside the stage. Pressing it closes an open
+/// dialogue offer and fires `<Cue>(player)`; the host then takes a tick. Owned by the program.
+pub const ButtonDecl = struct {
+    cue: []const u8,
+    label: []const u8,
+    /// An uppercase letter that presses it too, or 0 for none.
+    key: u8 = 0,
+
+    pub fn deinit_owned(self: *ButtonDecl, allocator: std.mem.Allocator) void {
+        allocator.free(self.cue);
+        allocator.free(self.label);
+        self.* = undefined;
+    }
+
+    /// The letters the pages and windows keep for themselves: hint, inspector, step, rewind,
+    /// and the next solution step. Digits answer dialogue, so no button takes one either.
+    pub const RESERVED_KEYS = "HINRS";
+
+    /// True for a key a button may take: one uppercase letter the hosts do not keep.
+    pub fn valid_key(key: u8) bool {
+        return key >= 'A' and key <= 'Z' and std.mem.indexOfScalar(u8, RESERVED_KEYS, key) == null;
+    }
+};
+
 /// A script `command <Cue>: <frame>` line, owned by the compiled program.
 pub const CommandDecl = struct {
     cue: []const u8,
