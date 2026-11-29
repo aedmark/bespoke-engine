@@ -4,11 +4,56 @@ props: Trough, WallTorch, Tapestry
 marks: TroughMark, TorchMark, TapestryWest, TapestryMid, TapestryEast, DoorMark
 backdrop: GalleryBackdrop
 
-# The gallery's art (D-232), painted by tools/draw_art.py.
+# The gallery's art (D-232), painted by tools/draw_art.py. Four parts on Tapestry draw the
+# hunting cloth, fire, charred masonry, pooled water, and hidden doorway per cell from grid state.
 image GalleryBackdrop from "art/grid_puzzle/hollin-keep-gallery.png"
+image WestPanelSheet from "art/grid_puzzle/panel-west.png" frames 36x68
+image MidPanelSheet from "art/grid_puzzle/panel-mid.png" frames 36x68
+image EastPanelSheet from "art/grid_puzzle/panel-east.png" frames 36x68
+image DoorPanelSheet from "art/grid_puzzle/door-panel.png" frames 36x68
 area Trough: 70 68 34 22
 area WallTorch: 116 46 16 34
 area Tapestry: 144 34 104 52
+look WestCloth: WestPanelSheet
+  idle: 0
+look WestFire: WestPanelSheet
+  idle: 1
+look WestChar: WestPanelSheet
+  idle: 2
+look WestWet: WestPanelSheet
+  idle: 3
+look MidCloth: MidPanelSheet
+  idle: 0
+look MidFire: MidPanelSheet
+  idle: 1
+look MidChar: MidPanelSheet
+  idle: 2
+look MidWet: MidPanelSheet
+  idle: 3
+look EastCloth: EastPanelSheet
+  idle: 0
+look EastFire: EastPanelSheet
+  idle: 1
+look EastChar: EastPanelSheet
+  idle: 2
+look EastWet: EastPanelSheet
+  idle: 3
+look DoorCurtain: DoorPanelSheet
+  idle: 0
+look DoorOpen: DoorPanelSheet
+  idle: 1
+look DoorWet: DoorPanelSheet
+  idle: 2
+look DoorRubble: DoorPanelSheet
+  idle: 3
+sprite PanelWest: WestCloth
+sprite PanelMid: MidCloth
+sprite PanelEast: EastCloth
+sprite DoorPanel: DoorCurtain
+part PanelWest of Tapestry at -36 14
+part PanelMid of Tapestry at 0 14
+part PanelEast of Tapestry at 36 14
+part DoorPanel of Tapestry at 72 14
 
 relation Carries(holder, item)
 relation WaypointBlocked(mark)
@@ -112,8 +157,36 @@ on cue Uses(Wren, Tapestry):
     walk Wren to TorchMark
     say Scene: "Wren heads for the torch. Use it again when she gets there."
 
+# Cell art tracks the automata: burning replaces cloth until doused or spent (8 ticks),
+# liquid extinguishes to pooled water, and cell 4 catching fire draws back the doorway curtain.
+path Flames:
+  routine BurnWest(Scene):
+    wait 8 ticks
+    if not CellLiquid(GalleryFloor, 2):
+      remember Looks(PanelWest, WestChar)
+  routine BurnMid(Scene):
+    wait 8 ticks
+    if not CellLiquid(GalleryFloor, 3):
+      remember Looks(PanelMid, MidChar)
+  routine BurnEast(Scene):
+    wait 8 ticks
+    if not CellLiquid(GalleryFloor, 4):
+      remember Looks(PanelEast, EastChar)
+
+when CellBurning(GalleryFloor, 2):
+  remember Looks(PanelWest, WestFire)
+  start BurnWest
+
+when CellBurning(GalleryFloor, 3):
+  remember Looks(PanelMid, MidFire)
+  start BurnMid
+
 # The door shows when the fire reaches the tapestry's east end, beside it.
 when CellBurning(GalleryFloor, 4):
+  remember Looks(PanelEast, EastFire)
+  start BurnEast
+  if not CellLiquid(GalleryFloor, 5):
+    remember Looks(DoorPanel, DoorOpen)
   if WaypointBlocked(DoorMark):
     forget WaypointBlocked(DoorMark)
     say Wren: "There, behind the burning cloth: a door!"
@@ -121,8 +194,22 @@ when CellBurning(GalleryFloor, 4):
 # The door is lost if its own cell burns: the cell turns to rubble, so no walk reaches the mark.
 when CellBurning(GalleryFloor, 5):
   remember CellBlocking(GalleryFloor, 5)
+  remember Looks(DoorPanel, DoorRubble)
   HiddenDoor is burned
   say Wren: "The lintel gives way. That door is lost."
+
+when CellLiquid(GalleryFloor, 5):
+  if not CellBlocking(GalleryFloor, 5):
+    remember Looks(DoorPanel, DoorWet)
+
+when CellLiquid(GalleryFloor, 4):
+  remember Looks(PanelEast, EastWet)
+
+when CellLiquid(GalleryFloor, 3):
+  remember Looks(PanelMid, MidWet)
+
+when CellLiquid(GalleryFloor, 2):
+  remember Looks(PanelWest, WestWet)
 
 when Wren is InBurningCell:
   Wren is scorched

@@ -228,6 +228,10 @@ pub fn build(b: *std.Build) void {
         } },
         .{ .name = "grid_puzzle", .script = "proofs/scripts/grid_puzzle.bespoke", .inputs = &.{
             "proofs/scripts/art/grid_puzzle/hollin-keep-gallery.png",
+            "proofs/scripts/art/grid_puzzle/panel-west.png",
+            "proofs/scripts/art/grid_puzzle/panel-mid.png",
+            "proofs/scripts/art/grid_puzzle/panel-east.png",
+            "proofs/scripts/art/grid_puzzle/door-panel.png",
         } },
         .{ .name = "observatory_puzzle", .script = "proofs/scripts/observatory_puzzle.bespoke", .inputs = &.{
             "proofs/scripts/art/observatory_puzzle/larkspur-observatory.png",

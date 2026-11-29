@@ -1,8 +1,10 @@
 scene: Saltglass Stockade
 cast: Mara, Ivo
-props: GrogBarrel, CupA, CupB, CupC, CellLock
+props: GrogBarrel, CellLock
 marks: BarrelMark, GalleryOne, GalleryTwo, LockMark
 backdrop: StockadeBackdrop
+
+entity CupA, CupB, CupC
 
 # The stockade gallery (D-232): the grog barrel on the left, the cell and lock on the right.
 room Saltglass Stockade:
@@ -11,9 +13,6 @@ room Saltglass Stockade:
   mark GalleryTwo at 204 106
   mark LockMark at 258 106
   prop GrogBarrel at 61 74
-  prop CupA at 84 82
-  prop CupB at 96 82
-  prop CupC at 108 82
   prop CellLock at 258 73
   walkway BarrelMark to GalleryOne
   walkway GalleryOne to GalleryTwo

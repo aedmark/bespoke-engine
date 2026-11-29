@@ -1117,112 +1117,6 @@ fn backdrop(w: *Canvas, frame: *const RenderFrame) bool {
             w.draw_line(bar_x, pt_sh.y - 20, bar_x, pt_sh.y + 28, Color{ .r = 148, .g = 163, .b = 184 });
         }
         w.draw_text("SHERIFF & JAIL", pt_sh.x - 54, pt_sh.y - 30, 1, Color{ .r = 147, .g = 197, .b = 253 });
-
-        // Left HUD Panel: Autonomous Villager Physiological Drives (P18-01)
-        const lp_x: i32 = 12;
-        const lp_y: i32 = 82;
-        const lp_w: i32 = 208;
-        const lp_h: i32 = w.height - 178;
-        w.fill_rect(lp_x, lp_y, lp_w, lp_h, Color{ .r = 12, .g = 19, .b = 34, .a = 240 });
-        w.draw_rect_outline(lp_x, lp_y, lp_w, lp_h, Color{ .r = 71, .g = 85, .b = 105 });
-        w.draw_text("VILLAGER DRIVES (P18-01)", lp_x + 10, lp_y + 10, 1, Color.wp_hover);
-
-        var dy_cursor: i32 = lp_y + 28;
-        for (status_of(frame).villager_drives[0..status_of(frame).villager_drive_count]) |vd| {
-            const vname = vd.get_name();
-            const act_label = switch (vd.activity) {
-                0 => "Work",
-                1 => "Patrol",
-                2 => "Eat",
-                3 => "Sleep",
-                4 => "Social",
-                5 => "STEAL!",
-                6 => "Flee!",
-                7 => "Hunt!",
-                8 => "JAILED",
-                else => "Idle",
-            };
-            var line_buf: [64]u8 = undefined;
-            const hdr = std.fmt.bufPrint(&line_buf, "{s} ({d}g) [{s}]", .{ vname, vd.gold, act_label }) catch vname;
-            const hdr_col = if (vd.is_arrested)
-                Color.cue_alert
-            else if (vd.knows_rumor)
-                Color.wp_hover
-            else
-                Color.white;
-            w.draw_text(hdr, lp_x + 8, dy_cursor, 1, hdr_col);
-            dy_cursor += 12;
-
-            // Hunger Bar
-            w.draw_text("Hng:", lp_x + 8, dy_cursor, 1, Color.hud_subtext);
-            w.fill_rect(lp_x + 38, dy_cursor + 1, 100, 6, Color{ .r = 30, .g = 41, .b = 59 });
-            const h_col = if (vd.hunger >= 80)
-                Color.cue_alert
-            else if (vd.hunger >= 55)
-                Color.status_paused
-            else
-                Color.status_running;
-            w.fill_rect(lp_x + 38, dy_cursor + 1, @as(i32, vd.hunger), 6, h_col);
-            dy_cursor += 10;
-
-            // Energy Bar
-            w.draw_text("Eng:", lp_x + 8, dy_cursor, 1, Color.hud_subtext);
-            w.fill_rect(lp_x + 38, dy_cursor + 1, 100, 6, Color{ .r = 30, .g = 41, .b = 59 });
-            w.fill_rect(lp_x + 38, dy_cursor + 1, @as(i32, vd.energy), 6, Color.wp_target);
-            dy_cursor += 16;
-        }
-
-        // Right HUD Panel: Live Social Graph & Emergence Status (P18-02, P18-03)
-        const rp_w: i32 = 242;
-        const rp_x: i32 = w.width - rp_w - 12;
-        const rp_y: i32 = 82;
-        const rp_h: i32 = w.height - 178;
-        w.fill_rect(rp_x, rp_y, rp_w, rp_h, Color{ .r = 12, .g = 19, .b = 34, .a = 240 });
-        w.draw_rect_outline(rp_x, rp_y, rp_w, rp_h, Color{ .r = 71, .g = 85, .b = 105 });
-        w.draw_text("EMERGENCE & SOCIAL GRAPH", rp_x + 10, rp_y + 10, 1, Color.wp_hover);
-
-        var ry_cursor: i32 = rp_y + 28;
-        const crime_str = if (status_of(frame).village_crime_active) "1. Theft:   COMMITTED!" else "1. Theft:   None";
-        w.draw_text(crime_str, rp_x + 10, ry_cursor, 1, if (status_of(frame).village_crime_active) Color.cue_alert else Color.hud_subtext);
-        ry_cursor += 14;
-
-        const war_str = if (status_of(frame).village_warrant_active) "2. Warrant: ACTIVE HUNT!" else "2. Warrant: None";
-        w.draw_text(war_str, rp_x + 10, ry_cursor, 1, if (status_of(frame).village_warrant_active) Color.status_paused else Color.hud_subtext);
-        ry_cursor += 14;
-
-        const arr_str = if (status_of(frame).village_arrest_made) "3. Justice: ARRESTED & JAILED!" else "3. Justice: Peace / Pending";
-        w.draw_text(arr_str, rp_x + 10, ry_cursor, 1, if (status_of(frame).village_arrest_made) Color.status_running else Color.hud_subtext);
-        ry_cursor += 18;
-
-        w.draw_line(rp_x + 8, ry_cursor, rp_x + rp_w - 8, ry_cursor, Color{ .r = 51, .g = 65, .b = 85 });
-        ry_cursor += 8;
-        w.draw_text("RELATIONAL EDGES (WORLD):", rp_x + 10, ry_cursor, 1, Color.hud_subtext);
-        ry_cursor += 14;
-
-        var edge_i: usize = 0;
-        while (edge_i < status_of(frame).social_edge_count and ry_cursor < rp_y + rp_h - 16) : (edge_i += 1) {
-            const se = &status_of(frame).social_edges[edge_i];
-            const rel_tag = switch (se.kind) {
-                0 => "Friend",
-                1 => "Grudge",
-                2 => "Rumor",
-                3 => "Warrant",
-                4 => "Arrested",
-                else => "Edge",
-            };
-            const ecol = switch (se.kind) {
-                0 => Color{ .r = 74, .g = 222, .b = 128 },
-                1 => Color{ .r = 251, .g = 146, .b = 60 },
-                2 => Color{ .r = 250, .g = 204, .b = 21 },
-                3 => Color.cue_alert,
-                4 => Color.wp_target,
-                else => Color.white,
-            };
-            var ebuf: [64]u8 = undefined;
-            const estr = std.fmt.bufPrint(&ebuf, "* {s}({s}, {s})", .{ rel_tag, se.get_from(), se.get_to() }) catch "";
-            w.draw_text(estr, rp_x + 10, ry_cursor, 1, ecol);
-            ry_cursor += 13;
-        }
     } else if (sc.is_lamp_point_scene) {
         // Lamp Point, the headland under the ruined lighthouse (P20-02, D-023, P35-05)
         // 1. Sky, and the sea beyond the cliff edge
@@ -4239,7 +4133,116 @@ pub fn capture_status(world: *const bespoke.World, frame: *RenderFrame) void {
     }
 }
 
+fn render_village_hud(w: *Canvas, frame: *const RenderFrame) void {
+    // Left HUD Panel: Autonomous Villager Physiological Drives (P18-01), stopping above the band.
+    const lp_x: i32 = 12;
+    const lp_y: i32 = 82;
+    const lp_w: i32 = 208;
+    const lp_h: i32 = @min(w.height - 230, 414);
+    w.fill_rect(lp_x, lp_y, lp_w, lp_h, Color{ .r = 12, .g = 19, .b = 34, .a = 240 });
+    w.draw_rect_outline(lp_x, lp_y, lp_w, lp_h, Color{ .r = 71, .g = 85, .b = 105 });
+    w.draw_text("VILLAGER DRIVES (P18-01)", lp_x + 10, lp_y + 10, 1, Color.wp_hover);
+
+    var dy_cursor: i32 = lp_y + 28;
+    for (status_of(frame).villager_drives[0..status_of(frame).villager_drive_count]) |vd| {
+        const vname = vd.get_name();
+        const act_label = switch (vd.activity) {
+            0 => "Work",
+            1 => "Patrol",
+            2 => "Eat",
+            3 => "Sleep",
+            4 => "Social",
+            5 => "STEAL!",
+            6 => "Flee!",
+            7 => "Hunt!",
+            8 => "JAILED",
+            else => "Idle",
+        };
+        var line_buf: [64]u8 = undefined;
+        const hdr = std.fmt.bufPrint(&line_buf, "{s} ({d}g) [{s}]", .{ vname, vd.gold, act_label }) catch vname;
+        const hdr_col = if (vd.is_arrested)
+            Color.cue_alert
+        else if (vd.knows_rumor)
+            Color.wp_hover
+        else
+            Color.white;
+        w.draw_text(hdr, lp_x + 8, dy_cursor, 1, hdr_col);
+        dy_cursor += 12;
+
+        // Hunger Bar
+        w.draw_text("Hng:", lp_x + 8, dy_cursor, 1, Color.hud_subtext);
+        w.fill_rect(lp_x + 38, dy_cursor + 1, 100, 6, Color{ .r = 30, .g = 41, .b = 59 });
+        const h_col = if (vd.hunger >= 80)
+            Color.cue_alert
+        else if (vd.hunger >= 55)
+            Color.status_paused
+        else
+            Color.status_running;
+        w.fill_rect(lp_x + 38, dy_cursor + 1, @as(i32, vd.hunger), 6, h_col);
+        dy_cursor += 10;
+
+        // Energy Bar
+        w.draw_text("Eng:", lp_x + 8, dy_cursor, 1, Color.hud_subtext);
+        w.fill_rect(lp_x + 38, dy_cursor + 1, 100, 6, Color{ .r = 30, .g = 41, .b = 59 });
+        w.fill_rect(lp_x + 38, dy_cursor + 1, @as(i32, vd.energy), 6, Color.wp_target);
+        dy_cursor += 16;
+    }
+
+    // Right HUD Panel: Live Social Graph & Emergence Status (P18-02, P18-03)
+    const rp_w: i32 = 242;
+    const rp_x: i32 = w.width - rp_w - 12;
+    const rp_y: i32 = 82;
+    const rp_h: i32 = @min(w.height - 230, 414);
+    w.fill_rect(rp_x, rp_y, rp_w, rp_h, Color{ .r = 12, .g = 19, .b = 34, .a = 240 });
+    w.draw_rect_outline(rp_x, rp_y, rp_w, rp_h, Color{ .r = 71, .g = 85, .b = 105 });
+    w.draw_text("EMERGENCE & SOCIAL GRAPH", rp_x + 10, rp_y + 10, 1, Color.wp_hover);
+
+    var ry_cursor: i32 = rp_y + 28;
+    const crime_str = if (status_of(frame).village_crime_active) "1. Theft:   COMMITTED!" else "1. Theft:   None";
+    w.draw_text(crime_str, rp_x + 10, ry_cursor, 1, if (status_of(frame).village_crime_active) Color.cue_alert else Color.hud_subtext);
+    ry_cursor += 14;
+
+    const war_str = if (status_of(frame).village_warrant_active) "2. Warrant: ACTIVE HUNT!" else "2. Warrant: None";
+    w.draw_text(war_str, rp_x + 10, ry_cursor, 1, if (status_of(frame).village_warrant_active) Color.status_paused else Color.hud_subtext);
+    ry_cursor += 14;
+
+    const arr_str = if (status_of(frame).village_arrest_made) "3. Justice: ARRESTED & JAILED!" else "3. Justice: Peace / Pending";
+    w.draw_text(arr_str, rp_x + 10, ry_cursor, 1, if (status_of(frame).village_arrest_made) Color.status_running else Color.hud_subtext);
+    ry_cursor += 18;
+
+    w.draw_line(rp_x + 8, ry_cursor, rp_x + rp_w - 8, ry_cursor, Color{ .r = 51, .g = 65, .b = 85 });
+    ry_cursor += 8;
+    w.draw_text("RELATIONAL EDGES (WORLD):", rp_x + 10, ry_cursor, 1, Color.hud_subtext);
+    ry_cursor += 14;
+
+    var edge_i: usize = 0;
+    while (edge_i < status_of(frame).social_edge_count and ry_cursor < rp_y + rp_h - 16) : (edge_i += 1) {
+        const se = &status_of(frame).social_edges[edge_i];
+        const rel_tag = switch (se.kind) {
+            0 => "Friend",
+            1 => "Grudge",
+            2 => "Rumor",
+            3 => "Warrant",
+            4 => "Arrested",
+            else => "Edge",
+        };
+        const ecol = switch (se.kind) {
+            0 => Color{ .r = 74, .g = 222, .b = 128 },
+            1 => Color{ .r = 251, .g = 146, .b = 60 },
+            2 => Color{ .r = 250, .g = 204, .b = 21 },
+            3 => Color.cue_alert,
+            4 => Color.wp_target,
+            else => Color.white,
+        };
+        var ebuf: [64]u8 = undefined;
+        const estr = std.fmt.bufPrint(&ebuf, "* {s}({s}, {s})", .{ rel_tag, se.get_from(), se.get_to() }) catch "";
+        w.draw_text(estr, rp_x + 10, ry_cursor, 1, ecol);
+        ry_cursor += 13;
+    }
+}
+
 fn hud(w: *Canvas, frame: *const RenderFrame) void {
+    if (detect(frame).is_village_scene) render_village_hud(w, frame);
     // 6-branch. Branch-world collapse countdown HUD (P31-01, P31-02, D-027)
     if (status_of(frame).branch_active) {
         const count_str = status_of(frame).countdown();

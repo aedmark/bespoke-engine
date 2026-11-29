@@ -92,20 +92,22 @@ clearance/sword_fighting/Drowned Lantern +branch_collapsed: 26
 sword_fighting/Drowned Lantern +countdown: 0d3f447a1e87f7a4
 clearance/sword_fighting/Drowned Lantern +countdown: 26
 thumb/village/Living Village: 566b6184d69fa2d0
-village/Living Village: bf898bb9930b7ac4
+village/Living Village: 1fc8d616bf511123
 clearance/village/Living Village: 9
-village/Living Village +branch_active: 0fa2cd5d50f34405
+village/Living Village +branch_active: e19f699ee4607e34
 clearance/village/Living Village +branch_active: 9
-village/Living Village +branch_collapsed: 37a284d198cff41c
+village/Living Village +branch_collapsed: 74a04a147da1fea1
 clearance/village/Living Village +branch_collapsed: 9
-village/Living Village +village_crime_active: bb5b5604f3df1f41
+village/Living Village +village_crime_active: 7ba9565d9871aa90
 clearance/village/Living Village +village_crime_active: 9
-village/Living Village +village_warrant_active: d201b0b0c91e8235
+village/Living Village +village_warrant_active: 498d7ec291e65f63
 clearance/village/Living Village +village_warrant_active: 9
-village/Living Village +village_arrest_made: 65217b0c27fa5c82
+village/Living Village +village_arrest_made: 168cc677246a1bbc
 clearance/village/Living Village +village_arrest_made: 9
-village/Living Village +countdown: 979e4be6f9a8932d
+village/Living Village +countdown: 630d742be64770b0
 clearance/village/Living Village +countdown: 9
+village/Living Village +villagers: 64551504278fa7db
+clearance/village/Living Village +villagers: 9
 thumb/lamp_point/Lamp Point: 67b94138d11efe81
 lamp_point/Lamp Point: 347a4a57e61ae68e
 clearance/lamp_point/Lamp Point: 28
@@ -217,24 +219,28 @@ bell_tower/Bell Tower Belfry +bell_ringing: d1a4a1bc57e4dc89
 clearance/bell_tower/Bell Tower Belfry +bell_ringing: 23
 bell_tower/Bell Tower Belfry +bell_beacon_lit: 09838cbaacb52cc5
 clearance/bell_tower/Bell Tower Belfry +bell_beacon_lit: 23
-thumb/grog_puzzle/Saltglass Stockade: 2a8b11838ffb45f9
-grog_puzzle/Saltglass Stockade: 280a2033c5aaf388
+thumb/grog_puzzle/Saltglass Stockade: 2e8cd4ed6d53e8f9
+grog_puzzle/Saltglass Stockade: ebd9ebf8d5cd6a88
 clearance/grog_puzzle/Saltglass Stockade: 57
-grog_puzzle/Saltglass Stockade +branch_active: 20bc528103f1fdad
+grog_puzzle/Saltglass Stockade +branch_active: 414a4016a47afe8d
 clearance/grog_puzzle/Saltglass Stockade +branch_active: 57
-grog_puzzle/Saltglass Stockade +branch_collapsed: 3ab6ea2419ff6931
+grog_puzzle/Saltglass Stockade +branch_collapsed: 7b047f207d245729
 clearance/grog_puzzle/Saltglass Stockade +branch_collapsed: 57
-grog_puzzle/Saltglass Stockade +countdown: c18f6b394626f39b
+grog_puzzle/Saltglass Stockade +countdown: 254a36e5d479963d
 clearance/grog_puzzle/Saltglass Stockade +countdown: 57
 thumb/grid_puzzle/Hollin Keep Gallery: 85b839fa0992cedc
-grid_puzzle/Hollin Keep Gallery: 9f532a161d461400
+grid_puzzle/Hollin Keep Gallery: 2e3f2c25e2e70196
 clearance/grid_puzzle/Hollin Keep Gallery: 57
-grid_puzzle/Hollin Keep Gallery +branch_active: beb37237a99d3f62
+grid_puzzle/Hollin Keep Gallery +branch_active: 8ca1197a3a97cee9
 clearance/grid_puzzle/Hollin Keep Gallery +branch_active: 57
-grid_puzzle/Hollin Keep Gallery +branch_collapsed: 8c1b5aa65d892076
+grid_puzzle/Hollin Keep Gallery +branch_collapsed: 603f8522078d1901
 clearance/grid_puzzle/Hollin Keep Gallery +branch_collapsed: 57
-grid_puzzle/Hollin Keep Gallery +countdown: f27246f23970e8bc
+grid_puzzle/Hollin Keep Gallery +countdown: 7cbf66de11a2f40d
 clearance/grid_puzzle/Hollin Keep Gallery +countdown: 57
+grid_puzzle/Hollin Keep Gallery +gallery_door_revealed: 4cbfb5fc53768736
+clearance/grid_puzzle/Hollin Keep Gallery +gallery_door_revealed: 57
+grid_puzzle/Hollin Keep Gallery +gallery_fire: c2547fd3d1329f2e
+clearance/grid_puzzle/Hollin Keep Gallery +gallery_fire: 57
 thumb/observatory_puzzle/Larkspur Observatory: 1bf9f1ead65002c9
 observatory_puzzle/Larkspur Observatory: 80da6113f71f743e
 clearance/observatory_puzzle/Larkspur Observatory: 9

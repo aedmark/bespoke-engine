@@ -126,6 +126,25 @@ const STATUS_VARIANTS = [_][]const u8{
 /// The Lamplighter's lamps draw from `Looks` facts since P48-11, so their status variants set
 /// the look the script picks in that state, keeping the variant names and pixels unchanged.
 const Looks = struct {
+    fn set(frame: *bespoke.RenderFrame, entity: bespoke.EntityId, look_name: []const u8) void {
+        const slot = for (frame.looks[0..frame.look_count]) |*look| {
+            if (look.entity == entity) break look;
+        } else blk: {
+            if (frame.look_count == frame.looks.len) return;
+            frame.look_count += 1;
+            break :blk &frame.looks[frame.look_count - 1];
+        };
+        slot.* = .{ .entity = entity };
+        @memcpy(slot.name[0..look_name.len], look_name);
+        slot.len = @intCast(look_name.len);
+    }
+
+    fn set_named(world: *const bespoke.World, frame: *bespoke.RenderFrame, entity_name: []const u8, look_name: []const u8) bool {
+        const entity = world.lookup_entity(entity_name) orelse return false;
+        set(frame, entity, look_name);
+        return true;
+    }
+
     fn apply(frame: *bespoke.RenderFrame, variant: []const u8) void {
         // `id` is the prop's identifier: a room block names its hotspot by it (P50-18), where
         // the Zig layout gave the shown name.
@@ -140,16 +159,7 @@ const Looks = struct {
             const entity = for (frame.hotspots[0..frame.hotspot_count]) |hs| {
                 if (std.mem.eql(u8, hs.get_name(), pick.prop) or std.mem.eql(u8, hs.get_name(), pick.id)) break hs.entity;
             } else return;
-            const slot = for (frame.looks[0..frame.look_count]) |*look| {
-                if (look.entity == entity) break look;
-            } else blk: {
-                if (frame.look_count == frame.looks.len) return;
-                frame.look_count += 1;
-                break :blk &frame.looks[frame.look_count - 1];
-            };
-            slot.* = .{ .entity = entity };
-            @memcpy(slot.name[0..pick.look.len], pick.look);
-            slot.len = @intCast(pick.look.len);
+            set(frame, entity, pick.look);
         }
     }
 };
@@ -157,14 +167,17 @@ const Looks = struct {
 const Status = struct {
     /// Sets one named piece of status on a copy of a captured frame. Returns false when the
     /// frame has nothing to attach it to (no actor to hold the cheese, say).
-    fn apply(frame: *bespoke.RenderFrame, variant: []const u8) bool {
+    fn apply(world: *const bespoke.World, frame: *bespoke.RenderFrame, variant: []const u8) bool {
         const st = frame.host_status_mut(art.Status);
         const info = @typeInfo(art.Status).@"struct";
         inline for (info.field_names, info.field_types) |name, field_type| {
             if (field_type == bool and std.mem.eql(u8, name, variant)) {
                 @field(st, name) = true;
-                // The Lamplighter's lamps show the look the script would pick (D-181).
+                // The Lamplighter's lamps and Hollin Keep's door show the look the script picks (D-181).
                 Looks.apply(frame, variant);
+                if (std.mem.eql(u8, variant, "gallery_door_revealed")) {
+                    if (!Looks.set_named(world, frame, "DoorPanel", "DoorOpen")) return false;
+                }
                 return true;
             }
         }
@@ -179,15 +192,11 @@ const Status = struct {
             st.branch_countdown_len = text.len;
             st.branch_active = true;
         } else if (std.mem.eql(u8, variant, "gallery_fire")) {
-            // Mid-escape: a spent smoking cell, two fires, and water on the door.
-            const A = bespoke.grid.Attribute;
-            const bit = struct {
-                fn of(attribute: A) u8 {
-                    return @as(u8, 1) << @intCast(@intFromEnum(attribute));
-                }
-            }.of;
-            st.gallery_cells = .{ 0, 0, bit(.smoke), bit(.burning) | bit(.smoke), bit(.burning), bit(.liquid) };
-            st.gallery_door_revealed = true;
+            // Mid-escape: a spent west panel, two burning panels, and pooled water on the door.
+            if (!Looks.set_named(world, frame, "PanelWest", "WestChar")) return false;
+            _ = Looks.set_named(world, frame, "PanelMid", "MidFire");
+            _ = Looks.set_named(world, frame, "PanelEast", "EastFire");
+            _ = Looks.set_named(world, frame, "DoorPanel", "DoorWet");
         } else if (std.mem.eql(u8, variant, "villagers")) {
             const n = @min(frame.entity_count, 3);
             for (0..n) |i| {
@@ -324,7 +333,7 @@ const Recorder = struct {
         // art reacts to.
         if (self.variants) for (STATUS_VARIANTS) |variant| {
             var frame = bridge.get_frame().*;
-            if (!Status.apply(&frame, variant)) continue;
+            if (!Status.apply(world, &frame, variant)) continue;
             self.window.render_frame(&frame, true);
             if (self.window.frame_hash().? == default_hash) continue;
             var label_buf: [160]u8 = undefined;

@@ -59,17 +59,6 @@ pub fn configure(world: *bespoke.World, spatial: *bespoke.SpatialSystem) !Ids {
         .gallery_two_wp = spatial.graph.find_waypoint_in_room(scene, "GalleryTwo").?,
         .lock_wp = spatial.graph.find_waypoint_in_room(scene, "LockMark").?,
     };
-    host.place_waypoint(spatial, ids.barrel_wp, 0, 4);
-    host.place_waypoint(spatial, ids.gallery_one_wp, 20, 4);
-    host.place_waypoint(spatial, ids.gallery_two_wp, 40, 4);
-    host.place_waypoint(spatial, ids.lock_wp, 60, 4);
-    spatial.graph.edges.clearRetainingCapacity();
-    try spatial.graph.connect(ids.barrel_wp, ids.gallery_one_wp, null);
-    try spatial.graph.connect(ids.gallery_one_wp, ids.gallery_two_wp, null);
-    try spatial.graph.connect(ids.gallery_two_wp, ids.lock_wp, null);
-    spatial.clear_hotspots();
-    try spatial.add_hotspot(ids.barrel, scene, .{ .x = 0, .y = -4 }, 7, "Grog Barrel", "A tarred barrel breathing sharp green fumes.");
-    try spatial.add_hotspot(ids.lock, scene, .{ .x = 60, .y = -3 }, 7, "Cell Lock", "A thick iron lock between Ivo and the docks.");
     try spatial.register_entity(ids.mara, ids.barrel_wp, 10);
     try spatial.register_entity(ids.ivo, ids.lock_wp, 1);
     return ids;

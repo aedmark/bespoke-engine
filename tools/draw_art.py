@@ -1302,6 +1302,126 @@ FE_FLAME, FE_FLAME_MID, FE_FLAME_HOT = (206, 62, 24), (242, 136, 38), (254, 220,
 FE_TAP_RED, FE_TAP_DARK = (144, 42, 42), (98, 26, 28)
 FE_TAP_GOLD, FE_TAP_GREEN = (208, 168, 70), (62, 98, 58)
 FE_ARCH_SHADOW = (38, 34, 36)
+FE_DOOR, FE_DOOR_DARK, FE_DOOR_RIM = (98, 66, 38), (64, 42, 24), (126, 86, 50)
+FE_ASH, FE_CHAR = (76, 70, 68), (28, 24, 24)
+FE_PANEL_W, FE_PANEL_H = 36, 68
+
+
+def _paint_fire_escape_cloth_strip() -> Canvas:
+    """Continuous 4-cell crimson hunting tapestry and dry rushes spanning x=142..286, y=32..100."""
+    rng = random.Random(2503)
+    strip = Canvas(FE_PANEL_W * 4, FE_PANEL_H, CLEAR)
+    # Wall hanging (y_local=3..53 corresponds to y=35..85 art; width 140 from x_local=2..141).
+    strip.rect(2, 3, 140, 50, FE_TAP_RED)
+    strip.rect(4, 5, 136, 2, FE_TAP_GOLD)
+    strip.rect(4, 49, 136, 2, FE_TAP_GOLD)
+    strip.rect(4, 5, 2, 46, FE_TAP_GOLD)
+    strip.rect(138, 5, 2, 46, FE_TAP_GOLD)
+    for x in range(10, 134, 12):
+        strip.rect(x + 2, 32, 3, 14, FE_TAP_DARK)
+        strip.ellipse(x + 3, 24, 5, 8, FE_TAP_GREEN)
+        strip.put(x + 3, 20, FE_TAP_GOLD)
+    # Stylized woven stag silhouette in TapestryMid (x_local=46..64).
+    strip.rect(46, 28, 14, 7, FE_TAP_GOLD)
+    strip.rect(47, 35, 2, 8, FE_TAP_GOLD)
+    strip.rect(57, 35, 2, 8, FE_TAP_GOLD)
+    strip.rect(58, 22, 4, 7, FE_TAP_GOLD)
+    strip.line(60, 22, 64, 16, FE_TAP_GOLD)
+    strip.line(59, 22, 56, 17, FE_TAP_GOLD)
+    for x in range(6, 138, 8):
+        strip.vline(x, 7, 48, FE_TAP_DARK)
+    for x in range(2, 142, 3):
+        if rng.random() < 0.45:
+            strip.vline(x, 52, 54, FE_TAP_DARK)
+    # Dry straw rushes along the upper floor edge (y_local=56..66 -> y=88..98 art).
+    for _ in range(140):
+        rx = rng.randrange(1, FE_PANEL_W * 4 - 6)
+        ry = rng.randrange(56, 66)
+        c = FE_RUSH if rng.random() < 0.6 else FE_RUSH_DARK
+        strip.hline(rx, rx + rng.randrange(2, 6), ry, c)
+    return strip
+
+
+def _draw_fe_flames(cv: Canvas, ox: int, seed: int) -> None:
+    rng = random.Random(seed)
+    for cx in (ox + 6, ox + 14, ox + 22, ox + 30):
+        h = rng.randrange(22, 38)
+        top = 58 - h
+        for y in range(top, 64):
+            w = max(2, 5 - (56 - y) // 7)
+            c = FE_FLAME_HOT if y > 52 else (FE_FLAME_MID if y > top + 8 else FE_FLAME)
+            cv.rect(cx - w // 2, y, w, 1, c)
+    for _ in range(18):
+        cv.put(ox + rng.randrange(3, FE_PANEL_W - 3), rng.randrange(12, 64), FE_FLAME_HOT)
+
+
+def _draw_fe_wet(cv: Canvas, ox: int, seed: int) -> None:
+    rng = random.Random(seed)
+    cv.rect(ox, 56, FE_PANEL_W, 11, FE_WATER)
+    for _ in range(12):
+        wx = ox + rng.randrange(2, FE_PANEL_W - 6)
+        wy = rng.randrange(57, 65)
+        cv.hline(wx, wx + rng.randrange(3, 7), wy, FE_WATER_LIGHT)
+
+
+def fire_escape_panel_sheet(cell_col: int) -> Canvas:
+    """4 frames (36x68) for tapestry cell 2/3/4: cloth+rushes, burning, spent char, wet floor."""
+    strip = _paint_fire_escape_cloth_strip()
+    cv = Canvas(FE_PANEL_W * 4, FE_PANEL_H, CLEAR)
+    src_x0 = cell_col * FE_PANEL_W
+    # Frame 0: intact cloth + dry rushes.
+    for y in range(FE_PANEL_H):
+        for x in range(FE_PANEL_W):
+            px = strip.get(src_x0 + x, y)
+            if px is not None:
+                cv.put(x, y, px)
+    # Frame 1: burning shreds + rising flames.
+    ox = FE_PANEL_W
+    for y in range(4, 24):
+        for x in range(2, FE_PANEL_W - 2):
+            if (x + y * 3 + cell_col) % 5 == 0:
+                cv.put(ox + x, y, FE_TAP_DARK)
+    _draw_fe_flames(cv, ox, 2510 + cell_col)
+    # Frame 2: charred soot streaks + blackened rushes on stone floor.
+    ox = FE_PANEL_W * 2
+    for x in (ox + 6, ox + 16, ox + 26):
+        cv.rect(x, 4, 2, 10, FE_CHAR)
+    for x in range(ox + 3, ox + FE_PANEL_W - 3, 5):
+        cv.hline(x, x + 3, 58 + (x % 3) * 2, FE_CHAR)
+        cv.hline(x + 1, x + 4, 61 + (x % 2) * 2, FE_ASH)
+    # Frame 3: doused cerulean water pool on floor.
+    _draw_fe_wet(cv, FE_PANEL_W * 3, 2520 + cell_col)
+    return cv
+
+
+def fire_escape_door_sheet() -> Canvas:
+    """4 frames (36x68) for DoorPanel (cell 5): cloth curtain, open door rushes, wet, rubble."""
+    strip = _paint_fire_escape_cloth_strip()
+    cv = Canvas(FE_PANEL_W * 4, FE_PANEL_H, CLEAR)
+    # Frame 0: tapestry tail concealing the doorway + dry rushes.
+    for y in range(FE_PANEL_H):
+        for x in range(FE_PANEL_W):
+            px = strip.get(3 * FE_PANEL_W + x, y)
+            if px is not None:
+                cv.put(x, y, px)
+    # Frame 1: revealed open doorway (backdrop oak door shows through wall; rushes below).
+    ox = FE_PANEL_W
+    rng = random.Random(2530)
+    for _ in range(22):
+        rx = ox + rng.randrange(2, FE_PANEL_W - 6)
+        ry = rng.randrange(56, 66)
+        cv.hline(rx, rx + rng.randrange(2, 5), ry, FE_RUSH_DARK)
+    # Frame 2: water pooled across the escape threshold.
+    _draw_fe_wet(cv, FE_PANEL_W * 2, 2531)
+    # Frame 3: collapsed stone lintel rubble + charred beam X blocking DoorMark.
+    ox = FE_PANEL_W * 3
+    cv.rect(ox + 4, 14, 28, 42, FE_CHAR)
+    for bx, by, bw, bh in ((ox + 6, 38, 12, 8), (ox + 18, 42, 12, 8), (ox + 8, 46, 20, 10), (ox + 4, 54, 28, 10)):
+        cv.rect(bx, by, bw, bh, FE_STONE_DARK)
+        cv.hline(bx, bx + bw - 1, by, FE_STONE_LIGHT)
+    cv.line(ox + 6, 22, ox + 29, 58, FE_DOOR)
+    cv.line(ox + 29, 22, ox + 6, 58, FE_DOOR)
+    return cv
 
 
 def fire_escape_backdrop() -> Canvas:
@@ -1317,12 +1437,12 @@ def fire_escape_backdrop() -> Canvas:
     # Gothic pointed vault ceiling and stone pilasters.
     cv.rect(0, 0, W, 10, FE_STONE_DARK)
     cv.hline(0, W - 1, 10, FE_STONE_LIGHT)
-    for px in (18, 104, 250, 296):
+    for px in (18, 104, 290):
         cv.rect(px, 10, 8, 78, FE_STONE_DARK)
         cv.vline(px, 10, 87, FE_STONE_LIGHT)
         cv.vline(px + 7, 10, 87, FE_JOINT)
     # Narrow gothic arrow-slit windows high on the left and far right.
-    for wx in (44, 272):
+    for wx in (44, 306):
         cv.rect(wx, 18, 8, 26, FE_DARK)
         cv.hline(wx - 1, wx + 8, 17, FE_STONE_LIGHT)
         cv.vline(wx - 1, 18, 43, FE_STONE_LIGHT)
@@ -1346,50 +1466,27 @@ def fire_escape_backdrop() -> Canvas:
     cv.rect(121, 51, 7, 6, FE_FLAME)
     cv.rect(122, 48, 5, 6, FE_FLAME_MID)
     cv.rect(123, 47, 3, 4, FE_FLAME_HOT)
-    # Long moth-eaten crimson-and-gold hunting tapestry (area Tapestry: 144 34 104 52).
-    cv.rect(142, 32, 108, 3, FE_IRON_LIGHT)
-    cv.rect(144, 35, 104, 50, FE_TAP_RED)
-    # Woven gold border and green woodland hunting motif.
-    cv.rect(146, 37, 100, 2, FE_TAP_GOLD)
-    cv.rect(146, 81, 100, 2, FE_TAP_GOLD)
-    cv.rect(146, 37, 2, 46, FE_TAP_GOLD)
-    cv.rect(244, 37, 2, 46, FE_TAP_GOLD)
-    for x in range(152, 242, 12):
-        # Stylized woven trees and stags.
-        cv.rect(x + 2, 64, 3, 14, FE_TAP_DARK)
-        cv.ellipse(x + 3, 56, 5, 8, FE_TAP_GREEN)
-        cv.put(x + 3, 52, FE_TAP_GOLD)
-    # Stylized woven stag silhouette in the centre of the tapestry.
-    cv.rect(188, 60, 14, 7, FE_TAP_GOLD)
-    cv.rect(189, 67, 2, 8, FE_TAP_GOLD)
-    cv.rect(199, 67, 2, 8, FE_TAP_GOLD)
-    cv.rect(200, 54, 4, 7, FE_TAP_GOLD)
-    cv.line(202, 54, 206, 48, FE_TAP_GOLD)
-    cv.line(201, 54, 198, 49, FE_TAP_GOLD)
-    # Moth-eaten fringes along the bottom hem and faded vertical pleats.
-    for x in range(148, 246, 8):
-        cv.vline(x, 39, 80, FE_TAP_DARK)
-    for x in range(144, 248, 3):
-        if rng.random() < 0.45:
-            cv.vline(x, 84, 86, FE_TAP_DARK)
-    # Drafty shadowed outline of the concealed east doorway beside the tapestry (x=256..292).
-    cv.rect(258, 44, 32, 44, FE_ARCH_SHADOW)
-    cv.rect(260, 46, 28, 42, FE_STONE_DARK)
-    for y in range(46, 88, 8):
-        cv.hline(260, 287, y, FE_JOINT)
-    # Flagstone gallery floor (y=88..125) strewn with dry rushes under the tapestry.
+    # Iron tapestry rod spanning cells 2..5 (bare scorched masonry underneath when tapestry burns).
+    cv.rect(142, 32, 144, 3, FE_IRON_LIGHT)
+    for hx in (152, 176, 200, 224, 248, 272):
+        cv.rect(hx, 35, 2, 3, FE_IRON)
+    # Concealed oak-and-iron escape doorway in cell 5 (x=254..282, revealed once cell 4 burns).
+    cv.rect(254, 42, 28, 44, FE_ARCH_SHADOW)
+    cv.rect(256, 44, 24, 42, FE_DOOR)
+    for dx in range(260, 280, 5):
+        cv.vline(dx, 44, 85, FE_DOOR_DARK)
+    cv.hline(256, 279, 44, FE_DOOR_RIM)
+    cv.rect(256, 54, 16, 3, FE_IRON)
+    cv.rect(256, 70, 16, 3, FE_IRON)
+    cv.rect(274, 62, 3, 4, FE_TAP_GOLD)
+    cv.rect(254, 86, 28, 2, FE_STONE_DARK)
+    # Flagstone gallery floor (y=88..125); panel parts draw rushes/fire/ash/water per cell.
     for y in range(88, 126):
         row = (y - 88) // 6
         for x in range(W):
             joint = (y - 88) % 6 == 5 or (x + (row % 2) * 9) % 18 == 0
             c = FE_JOINT if joint else (FE_FLOOR if (x // 18 + row) % 2 == 0 else FE_FLOOR_DARK)
             cv.put(x, y, c)
-    # Scattered dry straw rushes across cells 2..4 (x=140..252, y=88..112).
-    for _ in range(150):
-        rx = rng.randrange(140, 254)
-        ry = rng.randrange(89, 112)
-        c = FE_RUSH if rng.random() < 0.6 else FE_RUSH_DARK
-        cv.hline(rx, rx + rng.randrange(2, 6), ry, c)
     cv.rect(0, 124, W, 2, FE_JOINT)
     return cv
 
@@ -1744,6 +1841,10 @@ ART = {
     "proofs/scripts/art/grog_puzzle/saltglass-stockade.png": grog_backdrop,
     "proofs/scripts/art/grog_puzzle/cell-lock.png": cell_lock_sheet,
     "proofs/scripts/art/grid_puzzle/hollin-keep-gallery.png": fire_escape_backdrop,
+    "proofs/scripts/art/grid_puzzle/panel-west.png": lambda: fire_escape_panel_sheet(0),
+    "proofs/scripts/art/grid_puzzle/panel-mid.png": lambda: fire_escape_panel_sheet(1),
+    "proofs/scripts/art/grid_puzzle/panel-east.png": lambda: fire_escape_panel_sheet(2),
+    "proofs/scripts/art/grid_puzzle/door-panel.png": fire_escape_door_sheet,
     "proofs/scripts/art/observatory_puzzle/larkspur-observatory.png": observatory_backdrop,
     "proofs/scripts/art/lamp_point/lamp-point.png": lamp_point_backdrop,
     "proofs/scripts/art/lamp_point/wreckers-cellar.png": wreckers_cellar_backdrop,
