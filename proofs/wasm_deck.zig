@@ -237,13 +237,12 @@ pub const decks = [_]wasm.Deck{
     }),
     package_deck_with("THE CINDER TABLE (PRIVATE HANDS & DECISIONS)", cinder_table.PACKAGE, .{
         .player = "Maren",
-        .intro = "Cinder Table: three seats play four rounds from private hands. Watch each trick play, or press [S] to step.",
+        .intro = "Cinder Table: three seats play four rounds from private hands. Press Next round [G] to deal each round, or [S] to step.",
         .soundtrack = &art.soundtrack,
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 24, .g = 18, .b = 18 },
         .catalyst = cinder_solve,
-        .on_action = cinder_action,
     }),
     // P49-01 (D-190): four simultaneous palette colour cycles on one static PNG backdrop.
     package_deck_with("THE TIDE BEACON (COLOUR CYCLING)", tide_beacon.PACKAGE, .{
@@ -2024,7 +2023,6 @@ fn foundry_solve(rt: *WasmRuntime) anyerror!void {
 // =============================================================================
 
 pub const CINDER_DECK: u8 = 17;
-pub const CINDER_NEXT_ROUND: u8 = 1;
 
 const PlayedSummary = struct {
     count: usize = 0,
@@ -2048,27 +2046,14 @@ fn cinder_played_summary(world: *const bespoke.World) PlayedSummary {
     return out;
 }
 
-fn cinder_action(rt: *WasmRuntime, id: u8) anyerror!void {
-    if (id != CINDER_NEXT_ROUND) return;
-    const before = cinder_played_summary(rt.active_world()).count;
-    if (before >= cinder_table.TOTAL_PLAYS) {
-        rt.set_banner("All 4 rounds complete (12 cards played). Press [R] to rewind.");
-        return;
-    }
-    const turn_rel = rt.active_world().lookup_relation("Turn");
-    const maren = rt.active_world().lookup_entity("Maren") orelse EntityId.none;
-    for (0..3) |step_i| {
-        if (cinder_played_summary(rt.active_world()).count >= cinder_table.TOTAL_PLAYS) break;
-        if (step_i > 0 and turn_rel != null and maren != .none and rt.active_world().has_fact(maren, turn_rel.?, null)) break;
-        try rt.step_tick();
-    }
-}
-
+/// `[S]`: open the next round with the script's Next round button when Maren is to lead and
+/// the round waits for her, else play one tick.
 fn cinder_solve(rt: *WasmRuntime) anyerror!void {
     if (cinder_played_summary(rt.active_world()).count >= cinder_table.TOTAL_PLAYS) {
         rt.set_banner("All 4 rounds complete (12 cards played). Press [R] to rewind.");
         return;
     }
+    if (holds(rt, "Maren", "Turn", null) and !holds(rt, "TheCinderTable", "RoundOpen", null)) return rt.press_button(0);
     try rt.step_tick();
 }
 
@@ -2132,14 +2117,16 @@ test "P44-04: Word Foundry discovers words, refuses an unknown triple, and casts
 test "P44-05: Cinder Table plays all 12 cards across 4 rounds in the browser" {
     const rt = try load(CINDER_DECK);
     defer unload(rt);
-    // The script announces each play the tick after it is made (D-227).
-    for (0..3) |_| {
+    // The table waits for Next round (P50-21), which the solve key presses; the script then
+    // announces each play the tick after it is made (D-227).
+    try testing.expect(!holds(rt, "Maren", "Played", null));
+    for (0..6) |_| {
         try rt.trigger_catalyst();
         if (std.mem.indexOf(u8, rt.get_banner(), "Salt 1") != null) break;
     }
     try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "Maren plays Salt 1") != null);
     var step: usize = 0;
-    while (cinder_played_summary(rt.active_world()).count < cinder_table.TOTAL_PLAYS and step < 20) : (step += 1) {
+    while (cinder_played_summary(rt.active_world()).count < cinder_table.TOTAL_PLAYS and step < 40) : (step += 1) {
         try rt.trigger_catalyst();
     }
     try testing.expectEqual(cinder_table.TOTAL_PLAYS, cinder_played_summary(rt.active_world()).count);

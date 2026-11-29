@@ -75,6 +75,7 @@ decision LeadMaren:
   actor Maren
   fires CardPlayed
   requires Turn(Maren)
+  requires RoundOpen(TheCinderTable)
   option SaltOne:
     picks 6 when TrickEmpty(TheCinderTable)
   option CinderOne:
@@ -113,6 +114,7 @@ decision FollowInes:
 
 on cue CardPlayed(Maren, SaltOne):
   remember Played(Maren, SaltOne)
+  forget RoundOpen(TheCinderTable)
   forget Knows(Maren, SaltOne)
   forget SuitLed(Salt)
   forget SuitLed(Reed)
@@ -125,6 +127,7 @@ on cue CardPlayed(Maren, SaltOne):
 
 on cue CardPlayed(Maren, CinderOne):
   remember Played(Maren, CinderOne)
+  forget RoundOpen(TheCinderTable)
   forget Knows(Maren, CinderOne)
   forget SuitLed(Salt)
   forget SuitLed(Reed)
@@ -137,6 +140,7 @@ on cue CardPlayed(Maren, CinderOne):
 
 on cue CardPlayed(Maren, CinderTwo):
   remember Played(Maren, CinderTwo)
+  forget RoundOpen(TheCinderTable)
   forget Knows(Maren, CinderTwo)
   forget SuitLed(Salt)
   forget SuitLed(Reed)
@@ -149,6 +153,7 @@ on cue CardPlayed(Maren, CinderTwo):
 
 on cue CardPlayed(Maren, SaltTwo):
   remember Played(Maren, SaltTwo)
+  forget RoundOpen(TheCinderTable)
   forget Knows(Maren, SaltTwo)
   forget SuitLed(Salt)
   forget SuitLed(Reed)
@@ -211,6 +216,22 @@ on cue CardPlayed(Ines, ReedFour):
   remember Turn(Maren)
 
 transition to scene: TheCinderTable
+
+# Each round waits for the player (P50-21): Next round opens it, Maren leads, and the round's
+# gate closes behind her lead until the button opens the next.
+button DealsRound: "Next round" key G
+
+on cue DealsRound(Maren):
+  if 12 of Played(_, _):
+    say Scene: "All four rounds are played. Press R to rewind."
+    done
+  if RoundOpen(TheCinderTable):
+    say Scene: "The round is open; Maren is about to lead."
+    done
+  if not Turn(Maren):
+    say Scene: "The round is still being played."
+    done
+  remember RoundOpen(TheCinderTable)
 
 # Each play is announced (D-227); the tally board counts them.
 when each Played(who, card):

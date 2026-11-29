@@ -11,31 +11,31 @@
 [Round 1] Maren leads.
   Maren plays SaltOne (6).
   Ossic plays SaltThree (3).
-  [ 3] Scene: "Maren plays Salt 1."
+  [ 4] Scene: "Maren plays Salt 1."
   Ines plays SaltFour (3).
-  [ 4] Scene: "Ossic plays Salt 3."
+  [ 5] Scene: "Ossic plays Salt 3."
+  [ 6] Scene: "Ines plays Salt 4."
 
 [Round 2] Maren leads.
   Maren plays CinderOne (5).
-  [ 5] Scene: "Ines plays Salt 4."
   Ossic plays ReedOne (2).
-  [ 6] Ossic: "No cinder left. I throw this one away."  Scene: "Maren plays Cinder 1."
+  [ 8] Ossic: "No cinder left. I throw this one away."  Scene: "Maren plays Cinder 1."
   Ines plays CinderThree (3).
-  [ 7] Scene: "Ossic plays Reed 1."
+  [ 9] Scene: "Ossic plays Reed 1."
+  [ 10] Scene: "Ines plays Cinder 3."
 
 [Round 3] Maren leads.
   Maren plays CinderTwo (10).
-  [ 8] Scene: "Ines plays Cinder 3."
   Ossic plays ReedTwo (1).
-  [ 9] Scene: "Maren plays Cinder 2."
+  [ 12] Scene: "Maren plays Cinder 2."
   Ines plays CinderFour (2).
-  [ 10] Scene: "Ossic plays Reed 2."
+  [ 13] Scene: "Ossic plays Reed 2."
+  [ 14] Scene: "Ines plays Cinder 4."
 
 [Round 4] Maren leads.
   Maren plays SaltTwo (3).
-  [ 11] Scene: "Ines plays Cinder 4."
   Ossic plays ReedThree (3).
-  [ 12] Scene: "Maren plays Salt 2."
+  [ 16] Scene: "Maren plays Salt 2."
   Ines plays ReedFour (1).
 
 [Rewind] The same deal replayed makes the same twelve plays.
@@ -45,4 +45,4 @@
   VERIFICATION COMPLETE: private hands, scored plays, one inference.
 ===================================================================
 
-final facts: 21, digest 8138b28029d64961
+final facts: 21, digest e6dc1c15c6d0757b

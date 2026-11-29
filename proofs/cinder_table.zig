@@ -97,7 +97,20 @@ fn play_game(
     run: *Run,
 ) !void {
     var ticks: usize = 0;
-    while (run.len < TOTAL_PLAYS and ticks < TOTAL_PLAYS * 4) : (ticks += 1) {
+    // A press is answered on the next tick, so it is made once until the round opens.
+    var pressed = false;
+    while (run.len < TOTAL_PLAYS and ticks < TOTAL_PLAYS * 6) : (ticks += 1) {
+        // Each round waits for Next round (P50-21), the script's first button: press it
+        // whenever Maren is to lead and no round is open.
+        const turn = world.lookup_relation("Turn");
+        const open = world.lookup_relation("RoundOpen");
+        const waiting = if (turn) |t| world.has_fact(ids.maren, t, null) else false;
+        const opened = if (open) |o| world.has_fact(world.lookup_entity("TheCinderTable").?, o, null) else false;
+        if (opened) pressed = false;
+        if (waiting and !opened and !pressed) {
+            _ = try host.press_button(vm, compiled, ids.maren, 0);
+            pressed = true;
+        }
         if (ticks > 0) _ = try host.tick(vm, compiled);
 
         var speech_buf: [512]u8 = undefined;

@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Cinder Table waits for you (`P50-21`): each round starts when you press Next round (or G), from its script, so its Studio example plays as the showcase does with no Zig hooks. The plays are the same as before.
+
 - BeSpoke Studio's Play window (`studio/play.js`) and exported stage pages (`src/scaffold/index.html.tmpl`) now run on the unified 1 Hz simulation clock with independent 60 Hz animation redraws (`D-028`, matching the showcase proof pages), and the stock Studio examples `The Night Watch` and `Guard Patrol` now include pixel art backdrops and animated sprites (`tools/draw_art.py`).
 
 - The Copper Weathercock has pixel art of its own (`D-232`): Wren's storm-breached eaves attic, The Customs House counting floor, and wind-swept Beacon Hill above Brackwater, with sprites for the fallen weathercock, sluice crank, flooding sea gate, swirling fog vortex, and wax-sealed post box, drawn the same in the showcase, the desktop, and the Studio; every showcase demo now draws from script pixel art with zero captured fallbacks (`P50-28`).
