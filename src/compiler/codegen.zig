@@ -152,6 +152,9 @@ pub const CompiledProgram = struct {
     /// The script's `button` lines (P50-24, D-221), in source order, carried in the optional
     /// `BTNS` package section. Strings are owned.
     buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty,
+    /// The script's `party` line (P50-25, D-222): the characters the player switches between,
+    /// in portrait order, carried in the optional `PRTY` package section.
+    party: std.ArrayListUnmanaged(EntityId) = .empty,
     /// The script's `save version N` (P48-08, D-162), 1 when it declares none.
     save_version: u32 = 1,
     /// `rewinds reroll`: a rewind restores everything but the dice (D-184).
@@ -181,6 +184,7 @@ pub const CompiledProgram = struct {
         self.speeds.deinit(self.chunk.allocator);
         for (self.buttons.items) |*b| b.deinit_owned(self.chunk.allocator);
         self.buttons.deinit(self.chunk.allocator);
+        self.party.deinit(self.chunk.allocator);
         for (self.scores.items) |*score| score.deinit_owned(self.chunk.allocator);
         self.scores.deinit();
         for (self.societies.items) |*society| society.deinit_owned(self.chunk.allocator);
@@ -749,6 +753,9 @@ pub const Codegen = struct {
     /// The script's `button` lines (P50-24, D-221), in source order, carried in the optional
     /// `BTNS` package section. Strings are owned.
     buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty,
+    /// The script's `party` line (P50-25, D-222): the characters the player switches between,
+    /// in portrait order, carried in the optional `PRTY` package section.
+    party: std.ArrayListUnmanaged(EntityId) = .empty,
     /// The scenes being compiled, so `transition to scene X at Mark` can tell a scene from a
     /// scene and its mark (D-214).
     scene_defs: []const parser_mod.SceneDef = &.{},
@@ -793,6 +800,7 @@ pub const Codegen = struct {
         self.speeds.deinit(self.chunk.allocator);
         for (self.buttons.items) |*b| b.deinit_owned(self.chunk.allocator);
         self.buttons.deinit(self.chunk.allocator);
+        self.party.deinit(self.chunk.allocator);
         for (self.scores.items) |*score| score.deinit_owned(self.chunk.allocator);
         self.scores.deinit();
         for (self.societies.items) |*society| society.deinit_owned(self.chunk.allocator);
@@ -1536,7 +1544,13 @@ pub const Codegen = struct {
         if (mut_self.spatial) |sp| for (ast.look_texts.items) |lt| {
             if (mut_self.world.lookup_entity(lt.entity)) |ent| _ = try sp.set_examine_text(ent, lt.text);
         };
-        const player: EntityId = if (ast.player) |p| mut_self.world.lookup_entity(p.entity) orelse .none else .none;
+        for (ast.party.items) |who| {
+            try mut_self.party.append(mut_self.chunk.allocator, mut_self.world.lookup_entity(who) orelse continue);
+        }
+        // Without a `player` line, a party's first member starts (D-222).
+        const player: EntityId = if (ast.player) |p|
+            mut_self.world.lookup_entity(p.entity) orelse .none
+        else if (mut_self.party.items.len > 0) mut_self.party.items[0] else .none;
         for (ast.speeds.items) |sd| {
             const actor = mut_self.world.lookup_entity(sd.actor) orelse continue;
             try mut_self.speeds.append(mut_self.allocator, .{ .actor = actor, .speed = sd.speed });
@@ -1554,6 +1568,7 @@ pub const Codegen = struct {
             .player = player,
             .speeds = mut_self.speeds,
             .buttons = mut_self.buttons,
+            .party = mut_self.party,
             .chunk = mut_self.chunk,
             .routine_entries = mut_self.routine_entries,
             .routine_entities = mut_self.routine_entities,

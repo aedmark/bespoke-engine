@@ -2822,6 +2822,19 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** `button "Label" fires Cue`, not chosen, to read as `command` does; buttons that wait while a dialogue offer is open, not chosen, since the Green's Spit has closed the offer since D-095.
 
+## D-222 A Script Names Its Party (2026-11-28, status: accepted; extends D-025)
+
+**Context.** The window has drawn party portraits and switched members on clicks and the number keys 1 to 4 since D-025, but only for a host that registered the party in Zig. The Well of Three Tides did, on the desktop, and its showcase deck switched with three page buttons (`on_action`), so the Studio could not play it (P50-10). The maintainer chose the form and what the stage does on 2026-11-28.
+
+**Decision.**
+1. `party <Name>, <Name>...` lists two to four members, each in some scene's cast, in portrait order. A `player` line names the starting member and must be one of them; without one the first member starts.
+2. Switching to a member (`host.switch_player`) moves the stage to the scene the member stands in, so `on leave` and `on enter` run on the next tick as for any scene change, and fires `Switches(<Member>)`. No tick passes; the host keeps the member as its player.
+3. The party rides in an optional `PRTY` section. The browser runtime draws the portraits, switches on a portrait click and on the number keys while no dialogue is open, and exports `wasm_party_count` so a page holding many decks passes those keys only to a game with a party. The stock runner registers the party and handles the window's switch.
+
+**Consequences.** Three Tides lists `party Ossie, Nell, Juno` and `player Nell`; its deck drops `on_action` and its page its three buttons, and its help says to click a portrait or press 1 to 3. The desktop proof reads the party from the script. Its browser golden changes 13 hashes and nothing else, because the browser now draws the portraits the desktop draws; facts, ticks, and banners are the same. Pinned by host, parser, and package tests, the deck's clicks-and-keys test, and a `d222-party` conformance case.
+
+**Alternatives:** `player Nell, Ossie, Juno`, not chosen, since the party and who starts are two facts; a stage that stays put when the player switches, not chosen, since each member plays in their own scene.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

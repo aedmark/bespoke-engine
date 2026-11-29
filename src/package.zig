@@ -106,6 +106,9 @@ pub const Section = enum(u8) {
     speeds,
     /// The script's `button` lines (P50-24, D-221). Optional: a reader without it shows none.
     buttons,
+    /// The script's `party` line (P50-25, D-222). Optional: a reader without it plays the
+    /// player alone.
+    party,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -115,7 +118,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons => 0,
+            .cycles, .player, .speeds, .buttons, .party => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -130,7 +133,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "NAME".*, "PLAC".*, "CODE".*, "RULE".*, "DRFT".*, "SOCI".*, "DUEL".*, "DGRD".*,
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
-    "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*,
+    "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*,
 };
 
 comptime {
@@ -1912,6 +1915,12 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .party => {
+            if (compiled.party.items.len == 0) return false;
+            try w.writeByte(@intCast(compiled.party.items.len));
+            for (compiled.party.items) |member| try w.writeInt(u32, member.to_int(), .little);
+            return true;
+        },
         .buttons => {
             if (compiled.buttons.items.len == 0) return false;
             try w.writeByte(@intCast(compiled.buttons.items.len));
@@ -2609,6 +2618,21 @@ pub fn load_package_linked(
         if (world.get_entity_name(player) == null) return error.InvalidPlayer;
         try finish(&stream);
     };
+    var party: std.ArrayListUnmanaged(EntityId) = .empty;
+    errdefer party.deinit(allocator);
+    if (comptime linked.contains(.party)) if (table.get(.party)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        const count = try stream.takeByte();
+        // Untrusted: two to four named members, each once, as a script may write.
+        if (count < 2 or count > parser_party_cap) return error.InvalidParty;
+        try party.ensureTotalCapacity(allocator, count);
+        for (0..count) |_| {
+            const member = EntityId.from_int(try stream.takeInt(u32, .little));
+            if (world.get_entity_name(member) == null or std.mem.indexOfScalar(EntityId, party.items, member) != null) return error.InvalidParty;
+            party.appendAssumeCapacity(member);
+        }
+        try finish(&stream);
+    };
     var buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty;
     errdefer {
         for (buttons.items) |*b| b.deinit_owned(allocator);
@@ -2695,11 +2719,14 @@ pub fn load_package_linked(
         .player = player,
         .speeds = speeds,
         .buttons = buttons,
+        .party = party,
     };
 }
 
 /// The fastest speed a package may hold: the most a script may write (D-215).
 const parser_speed_cap = @import("compiler/parser.zig").MAX_SPEED;
+/// The most party members a package may hold: the most a script may list (D-222).
+const parser_party_cap = @import("compiler/parser.zig").MAX_PARTY;
 
 /// Untrusted input: `each` is only on a rising rule, and an owner slot must be the variable the
 /// first clause's subject is (D-186).
@@ -3322,6 +3349,52 @@ test "D-199: room exits round-trip in a required EXIT section that a reader with
         var stream: std.Io.Reader = .fixed(bytes.written());
         const without = comptime ALL_SECTIONS.differenceWith(SectionSet.initOne(.exits));
         try testing.expectError(error.UnlinkedSection, load_package_linked(without, testing.allocator, &stream, &w3, null));
+    }
+}
+
+test "D-222: a party rides in an optional PRTY section, and a repeated member is refused" {
+    const testing = std.testing;
+    const script =
+        \\scene: Yard
+        \\cast: Ossie, Nell, Juno
+        \\marks: Gate
+        \\party Ossie, Nell, Juno
+        \\player Nell
+    ;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, script, &bytes);
+    const payload = bytes.items[@sizeOf(PackageHeader)..];
+    const table = try read_section_table(payload);
+    const prty = table.get(.party).?;
+    const header_at = @intFromPtr(prty.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("PRTY", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(usize, 3), loaded.party.items.len);
+        try testing.expectEqual(world.lookup_entity("Juno").?, loaded.party.items[2]);
+        try testing.expectEqual(world.lookup_entity("Nell").?, loaded.player);
+    }
+    {
+        // The second member written as the first again is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(prty.ptr) - @intFromPtr(bytes.items.ptr) + 1;
+        @memcpy(bad[at + 4 ..][0..4], bad[at..][0..4]);
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidParty, load_package(testing.allocator, &stream, &world, &spatial));
     }
 }
 

@@ -351,6 +351,8 @@ pub const BrowserActionTag = enum(u8) {
     command_typed,
     /// `H` asked the engine for a hint on the banner (P48-19, D-176).
     hint_shown,
+    /// A number key or a portrait made another party member the player (P50-25, D-222).
+    party_switched,
 };
 
 /// Sentinel returned by `wasm_known_value` / `query_known_value` when unknown or unset.
@@ -1485,6 +1487,26 @@ pub const WasmRuntime = struct {
         self.record_snapshot();
     }
 
+    /// Plays the script's `index`-th party member (P50-25, D-222): the stage follows them, a
+    /// held item and a walk to act stay with the one who was playing, and no tick passes.
+    pub fn switch_member(self: *WasmRuntime, index: usize) !bool {
+        const program = if (self.program) |*p| p else return false;
+        if (index >= program.party.items.len) return false;
+        const member = program.party.items[index];
+        if (member == self.player_entity) return false;
+        self.bind();
+        self.selected_item = .none;
+        self.approach = null;
+        try host_mod.switch_player(&self.vm, program, member);
+        self.player_entity = member;
+        var name_buf: [48]u8 = undefined;
+        var buf: [80]u8 = undefined;
+        const name = dialogue_panel.entity_name(&self.world, member, &name_buf) orelse "them";
+        self.set_banner(std.fmt.bufPrint(&buf, "Playing {s}.", .{name}) catch name);
+        self.record_snapshot();
+        return true;
+    }
+
     /// Presses the script's `index`-th button for the player (P50-24, D-221) and takes the tick
     /// that answers it; a button no handler answers says so on the banner.
     pub fn press_button(self: *WasmRuntime, index: usize) !void {
@@ -1585,6 +1607,11 @@ pub const WasmRuntime = struct {
                         return .dialogue_answered;
                     }
                     if (panel.rect.contains(ev.x, ev.y)) return .none;
+                }
+
+                // A party portrait plays that member (D-222), as on the desktop.
+                if (renderer.hit_test_party_portrait(ev.x, ev.y, frame.party_count, CANVAS_WIDTH)) |p_idx| {
+                    return if (try self.switch_member(p_idx)) .party_switched else .none;
                 }
 
                 // The distaff's note buttons (D-071) take clicks before the world below them.
@@ -1745,6 +1772,10 @@ pub const WasmRuntime = struct {
                             try self.answer(idx);
                             return .dialogue_answered;
                         }
+                        // With no dialogue open, a script's party takes the number keys (D-222).
+                        if (self.program) |*p| if (p.party.items.len > 0) {
+                            return if (try self.switch_member(idx)) .party_switched else .none;
+                        };
                         if (idx >= self.decks.len or !self.decks[idx].keyed) return .none;
                         try self.load_deck(idx);
                         return .scenario_switched;
@@ -1786,7 +1817,10 @@ pub const WasmRuntime = struct {
     pub fn capture(self: *WasmRuntime) *const display_mod.RenderFrame {
         const b = self.frame_bridge;
         b.set_status_hook(if (self.decks.len > 0) self.decks[self.deck_index].status_hook else null);
+        // A script's party draws its portraits (D-222); every other deck has none.
+        b.set_party(if (self.program) |*p| p.party.items else &.{});
         b.active_player_character = if (self.player_entity != .none) self.player_entity else null;
+        if (self.player_entity != .none) b.set_active_character(self.player_entity);
         b.distaff = if (self.has_drafts()) &self.distaff else null;
         self.bind();
         if (self.watch_scene) |scene| {
@@ -2077,6 +2111,13 @@ pub fn export_runtime(comptime decks: []const Deck) void {
             return 0;
         }
 
+        /// How many members the script's `party` line lists (P50-25, D-222); the number keys
+        /// switch between them while no dialogue is open.
+        fn wasm_party_count() callconv(.c) u8 {
+            if (runtime()) |rt| if (rt.program) |*p| return @intCast(p.party.items.len);
+            return 0;
+        }
+
         /// How many `button` lines the script wrote (P50-24, D-221).
         fn wasm_button_count() callconv(.c) u8 {
             if (runtime()) |rt| if (rt.program) |*p| return @intCast(p.buttons.items.len);
@@ -2223,6 +2264,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
     @export(&Exports.wasm_active_verb, .{ .name = "wasm_active_verb" });
     @export(&Exports.wasm_set_verb, .{ .name = "wasm_set_verb" });
     @export(&Exports.wasm_deck_action, .{ .name = "wasm_deck_action" });
+    @export(&Exports.wasm_party_count, .{ .name = "wasm_party_count" });
     @export(&Exports.wasm_button_count, .{ .name = "wasm_button_count" });
     @export(&Exports.wasm_button_label, .{ .name = "wasm_button_label" });
     @export(&Exports.wasm_button_key, .{ .name = "wasm_button_key" });

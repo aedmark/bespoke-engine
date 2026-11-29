@@ -668,6 +668,22 @@ pub fn speech_this_tick(world: *const World, vm: *const VM, buf: []u8) ?[]const 
     return log.message();
 }
 
+/// The cue fired when the player switches to a party member (P50-25, D-222):
+/// `Switches(<Member>)`, answered on the next tick like any fired cue.
+pub const SWITCH_CUE = "Switches";
+
+/// Makes `member` of the script's `party` the one the player plays (P50-25, D-222): the stage
+/// moves to the scene the member stands in, so `on leave` and `on enter` run on the next tick,
+/// and `Switches(<Member>)` fires. No tick passes. The host keeps `member` as its player and
+/// tells its display bridge (`set_active_character`).
+pub fn switch_player(vm: *VM, compiled: *const CompiledProgram, member: EntityId) !void {
+    if (std.mem.indexOfScalar(EntityId, compiled.party.items, member) == null) return error.NotInParty;
+    if (vm.spatial) |sp| if (sp.get_current_waypoint(member)) |wp| if (sp.graph.get_waypoint(wp)) |w| {
+        if (vm.current_scene == null or vm.current_scene.? != w.room) try vm.transition_to_scene(w.room);
+    };
+    _ = try vm.fire_cue(compiled, SWITCH_CUE, member, null, null);
+}
+
 /// Presses the script's `index`-th `button` for `actor` (P50-24, D-221): an open dialogue offer
 /// closes, as for any action of the player's own, and the button's cue fires with `actor`.
 /// Returns whether a handler answered; the host then takes a tick, as for a typed command.
@@ -2525,6 +2541,63 @@ test "D-219: host.tick steps a script's society, seeded once, and ScriptSociety 
     const with_legacy = world.get_property(worker, gold).?;
     try testing.expect(with_legacy > earned);
     try testing.expect(with_legacy - earned <= earned - 50 + 1);
+}
+
+test "D-222: switching to a party member moves the stage to their scene and fires Switches" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene Yard:
+        \\  cast: Ossie, Gale
+        \\  marks: Gate
+        \\scene Parlour:
+        \\  cast: Nell
+        \\  marks: Desk
+        \\relation Took(who)
+        \\party Ossie, Nell
+        \\transition to scene Yard
+        \\on cue Switches(Nell):
+        \\  remember Took(Nell)
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    // Without a `player` line the party's first member plays.
+    const ossie = try start_script(&world, &spatial, &vm, &compiled);
+    try testing.expectEqual(world.lookup_entity("Ossie").?, ossie);
+    try testing.expectEqual(@as(usize, 2), compiled.party.items.len);
+    _ = try tick(&vm, &compiled);
+    const nell = world.lookup_entity("Nell").?;
+    try switch_player(&vm, &compiled, nell);
+    try testing.expectEqual(world.lookup_entity("Parlour").?, vm.current_scene.?);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(nell, world.lookup_relation("Took").?, null));
+    try testing.expectError(error.NotInParty, switch_player(&vm, &compiled, world.lookup_entity("Gale").?));
+}
+
+test "D-222: party lines are checked as they are read" {
+    const compiler = @import("compiler.zig");
+    const cases = [_]struct { line: []const u8, words: []const u8 }{
+        .{ .line = "party Ossie", .words = "at least two" },
+        .{ .line = "party Ossie, Stranger", .words = "in no scene's cast" },
+        .{ .line = "party Ossie, Ossie", .words = "in the party twice" },
+        .{ .line = "party Ossie, Nell\nplayer Gale", .words = "not in the party" },
+        .{ .line = "party Ossie, Nell\nparty Nell, Ossie", .words = "named twice" },
+        .{ .line = "party Ossie, Nell, Gale, Fenn, Juno", .words = "at most 4" },
+    };
+    for (cases) |case| {
+        const source = try std.fmt.allocPrint(testing.allocator, "scene: Yard\ncast: Ossie, Nell, Gale, Fenn, Juno\nmarks: Gate\n{s}\n", .{case.line});
+        defer testing.allocator.free(source);
+        const result = compiler.check_source(testing.allocator, source);
+        try testing.expect(!result.is_valid);
+        if (std.mem.indexOf(u8, result.message_buf[0..result.message_len], case.words) == null) {
+            std.debug.print("{s}: {s}\n", .{ case.line, result.message_buf[0..result.message_len] });
+            return error.TestUnexpectedResult;
+        }
+    }
 }
 
 test "D-221: a button closes an open offer and fires its cue for the player" {

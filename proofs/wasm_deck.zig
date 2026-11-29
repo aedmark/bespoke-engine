@@ -94,7 +94,6 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 42, .g = 24, .b = 48 },
         .setup = tides_setup,
         .after_tick = tides_after_tick,
-        .on_action = tides_action,
         .catalyst = solver(&TIDES_SOLUTION),
     }),
     wasm.script_deck_with("CAUSTIC GROG (CONTAINER DEGRADATION)", GROG_PUZZLE_SCRIPT, .{
@@ -715,28 +714,6 @@ fn tides_setup(rt: *WasmRuntime) anyerror!void {
     try three_tides.place_fenn(&rt.world, &rt.spatial);
 }
 
-/// The page's party buttons (D-095): each makes one of the three the player, in their own era.
-pub const TIDES_OSSIE: u8 = 1;
-pub const TIDES_NELL: u8 = 2;
-pub const TIDES_JUNO: u8 = 3;
-const TidesMember = struct { who: []const u8, scene: []const u8 };
-const TIDES_PARTY = [_]TidesMember{
-    .{ .who = "Ossie", .scene = "Charter Yard" },
-    .{ .who = "Nell", .scene = "Brine's Boarding House" },
-    .{ .who = "Juno", .scene = "Gull Roost" },
-};
-
-fn tides_action(rt: *WasmRuntime, id: u8) anyerror!void {
-    if (id < TIDES_OSSIE or id > TIDES_JUNO) return;
-    const member = TIDES_PARTY[id - 1];
-    // A held item or a walk belongs to the player who was playing.
-    rt.selected_item = .none;
-    rt.approach = null;
-    rt.player_entity = try entity(rt, member.who);
-    try rt.vm.transition_to_scene(try entity(rt, member.scene));
-    var buf: [64]u8 = undefined;
-    rt.set_banner(std.fmt.bufPrint(&buf, "Playing {s}.", .{member.who}) catch member.who);
-}
 
 /// The host's half of the cascade, shared with the desktop window (D-100): once the tree is
 /// felled in 1712, Juno is no longer trapped in 2112 and stands on the roof; when every piece
@@ -1772,7 +1749,7 @@ fn talk_and_choose_first(rt: *WasmRuntime, who: []const u8) !void {
     try rt.step_tick();
 }
 
-test "D-094: the Well of Three Tides plays to the end with clicks and the party buttons alone" {
+test "D-094: the Well of Three Tides plays to the end with clicks and the party keys alone" {
     const rt = try load(5);
     defer unload(rt);
     try testing.expectEqualStrings("Nell", rt.world.get_entity_name(rt.player_entity).?);
@@ -1784,13 +1761,14 @@ test "D-094: the Well of Three Tides plays to the end with clicks and the party 
         std.mem.indexOf(u8, rt.window.log_line(rt.window.log_count - 2), "Ossie's bucket in 1712") != null);
 
     // 1712: Ossie seals it in the cornerstone box.
-    try rt.deck_action(TIDES_OSSIE);
+    // The script's party (D-222): key 1 plays Ossie, and the stage follows him to 1712.
+    try testing.expectEqual(wasm.BrowserActionTag.party_switched, try rt.dispatch_event(.{ .kind = .key_down, .key_code = '1' }));
     try testing.expectEqualStrings("Charter Yard", rt.world.get_entity_name(rt.vm.current_scene.?).?);
     try use_item_on(rt, "CheapPort", "CornerstoneBox1712");
     try testing.expect(holds(rt, "CheapPort", "PortAgedIntoVinegar", null));
 
     // 1912: two centuries later the box gives up vinegar; it and the handbill go down the well.
-    try rt.deck_action(TIDES_NELL);
+    try testing.expect(try rt.switch_member(1));
     try pick_verb(rt, .use_with);
     _ = try click_on(rt, "CornerstoneBox1912");
     try tick_until(rt, "Nell", "Carries", "AgedVinegar", 40);
@@ -1800,7 +1778,7 @@ test "D-094: the Well of Three Tides plays to the end with clicks and the party 
     try testing.expect(holds(rt, "Ossie", "Carries", "GullHandbill"));
 
     // 1712: charge the well, persuade Widow Fenn and Founder Gale.
-    try rt.deck_action(TIDES_OSSIE);
+    try testing.expect(try rt.switch_member(0));
     try testing.expectEqual(wasm.BrowserActionTag.item_selected, try click_item(rt, "AgedVinegar"));
     _ = try click_item(rt, "VoltaicJar");
     try tick_until(rt, "Ossie", "Carries", "ChargedJar", 3);
@@ -1815,7 +1793,7 @@ test "D-094: the Well of Three Tides plays to the end with clicks and the party 
 
     // 2112: Juno is down from the tree; she gets leave to feed the gulls, takes the banner,
     // and wears it.
-    try rt.deck_action(TIDES_JUNO);
+    try testing.expect(try rt.switch_member(2));
     try tick_until(rt, "Juno", "FreedFromTree", null, 3);
     try testing.expect(!holds(rt, "Juno", "Trapped", null));
     try talk_and_choose_first(rt, "AdmiralSquall");

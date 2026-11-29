@@ -223,6 +223,8 @@ pub const SCENE_LEAVE_CUE = "LeavesScene";
 
 /// The fastest walking speed a script may give (D-215); the standard cast speed is 10.
 pub const MAX_SPEED: u32 = 100;
+/// The most party members a script may list: the portraits and number keys the window has.
+pub const MAX_PARTY: usize = 4;
 /// `room <Scene>:`: where the scene's marks and props stand, which marks walkways join, and
 /// where exits lead. Checked against the scene's lists before codegen sees it.
 pub const RoomDecl = struct {
@@ -730,6 +732,10 @@ pub const AST = struct {
     /// `player <Name>` (P50-14, D-214): the actor clicks and typed commands act for.
     player: ?NameDecl = null,
     speeds: std.ArrayListUnmanaged(SpeedDecl) = .empty,
+    /// `party <Name>, <Name>...` (P50-25, D-222): the characters the player switches between,
+    /// in portrait order; `party_line` is its line.
+    party: std.ArrayListUnmanaged([]const u8) = .empty,
+    party_line: u32 = 0,
     /// `button <Cue>: "<Label>" [key <K>]` lines (P50-24, D-221), in source order.
     buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty,
     /// `phrase <Key>: "<text>"` lines (P48-09, D-179), already checked against the phrase table.
@@ -802,6 +808,7 @@ pub const AST = struct {
         self.look_texts.deinit(self.allocator);
         self.speeds.deinit(self.allocator);
         self.buttons.deinit(self.allocator);
+        self.party.deinit(self.allocator);
         self.phrases.deinit(self.allocator);
         self.entities.deinit();
         self.relations.deinit();
@@ -1586,6 +1593,23 @@ pub const Parser = struct {
                         if (n < 1 or n > MAX_SPEED) return self.error_at(start, "speed '{s}' is {d}; a walking speed is 1 to {d} (the standard is 10)", .{ who, n, MAX_SPEED });
                         for (ast.speeds.items) |prior| if (std.mem.eql(u8, prior.actor, who)) return self.error_at(start, "'{s}' has two speeds", .{who});
                         try ast.speeds.append(self.allocator, .{ .actor = who, .speed = n, .line = @intCast(start.line) });
+                        continue;
+                    }
+                    // `party <Name>, <Name>...` (P50-25, D-222), matched like `player`.
+                    if (std.mem.eql(u8, start.slice, "party") and self.current.line == start.line and
+                        (self.current.tag == .identifier or self.current.tag == .string_literal))
+                    {
+                        if (ast.party.items.len > 0) return self.error_at(start, "the party is named twice", .{});
+                        while (true) {
+                            const who = try self.parse_name();
+                            for (ast.party.items) |prior| if (std.mem.eql(u8, prior, who)) return self.error_at(start, "'{s}' is in the party twice", .{who});
+                            if (ast.party.items.len == MAX_PARTY) return self.error_at(start, "a party has at most {d} members", .{MAX_PARTY});
+                            try ast.party.append(self.allocator, who);
+                            if (self.current.tag != .comma or self.current.line != start.line) break;
+                            try self.advance();
+                        }
+                        if (ast.party.items.len < 2) return self.error_at(start, "a party has at least two members; one is the player", .{});
+                        ast.party_line = @intCast(start.line);
                         continue;
                     }
                     // `button <Cue>: "<Label>" [key <K>]` (P50-24, D-221), matched like `speed`, so
@@ -3540,6 +3564,15 @@ pub const Parser = struct {
         if (ast.player) |p| {
             if (!listed_in(ast, p.entity, .cast)) return self.error_line(p.line, "player '{s}' is in no scene's cast", .{p.entity});
         }
+        // Each party member is cast, and a named player is one of them (D-222).
+        for (ast.party.items) |who| {
+            if (!listed_in(ast, who, .cast)) return self.error_line(ast.party_line, "party member '{s}' is in no scene's cast", .{who});
+        }
+        if (ast.player) |p| if (ast.party.items.len > 0) {
+            for (ast.party.items) |who| {
+                if (std.mem.eql(u8, who, p.entity)) break;
+            } else return self.error_line(p.line, "player '{s}' is not in the party", .{p.entity});
+        };
         for (ast.look_texts.items) |lt| {
             if (!listed_in(ast, lt.entity, .props)) return self.error_line(lt.line, "LOOK text names '{s}', which is no scene's prop", .{lt.entity});
         }

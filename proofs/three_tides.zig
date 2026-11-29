@@ -563,10 +563,9 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io) !void {
     var display_bridge = bespoke.display.DisplayBridge.init();
     display_bridge.set_status_hook(art.capture_status);
     display_bridge.attach_audio_bridge(win.audio_bridge);
-    const party = [_]bespoke.EntityId{ ossie, nell, juno };
-    display_bridge.set_party(&party);
+    // The script's party (D-222): Ossie, Nell, and Juno, in their portrait order.
+    display_bridge.set_party(compiled.party.items);
     display_bridge.set_active_character(nell);
-    display_bridge.set_active_party_index(1);
 
     var session = try bespoke.host.Session.init(allocator, &world, &spatial, &vm, &compiled, &display_bridge, &win);
     defer session.deinit();
@@ -590,18 +589,16 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io) !void {
                 win.set_cue_banner("Directing character to waypoint.", 60);
             },
             .switch_party_member => |p_idx| {
-                if (p_idx < party.len) {
-                    const char_id = party[p_idx];
+                // The script's party (D-222): the stage follows the member to their century.
+                if (p_idx < compiled.party.items.len) {
+                    const char_id = compiled.party.items[p_idx];
+                    try bespoke.host.switch_player(&vm, &compiled, char_id);
                     display_bridge.set_active_character(char_id);
-                    display_bridge.set_active_party_index(p_idx);
                     if (char_id == ossie) {
-                        try vm.transition_to_scene(past_scene);
                         win.set_cue_banner("Switched to Ossie (1712 Charter Yard)", 120);
                     } else if (char_id == nell) {
-                        try vm.transition_to_scene(present_scene);
                         win.set_cue_banner("Switched to Nell (1912 Brine's Boarding House)", 120);
                     } else if (char_id == juno) {
-                        try vm.transition_to_scene(future_scene);
                         win.set_cue_banner("Switched to Juno (2112 Gull Roost)", 120);
                     }
                     action_taken = true;
@@ -687,9 +684,9 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io) !void {
                 action_taken = true;
             },
             .transfer_inventory_item => |trans| {
-                if (trans.target_party_index < party.len and trans.item_index < frame.inventory_count) {
+                if (trans.target_party_index < compiled.party.items.len and trans.item_index < frame.inventory_count) {
                     const from_id = display_bridge.active_player_character orelse nell;
-                    const to_id = party[trans.target_party_index];
+                    const to_id = compiled.party.items[trans.target_party_index];
                     const item_ent = frame.inventory[trans.item_index].entity;
                     if (!spatial.can_transfer_item_with_world(&world, from_id, to_id, .portal_anchored)) {
                         const target_name = world.get_entity_name(to_id) orelse "Character";

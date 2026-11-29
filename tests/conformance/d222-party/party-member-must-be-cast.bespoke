@@ -1,0 +1,7 @@
+# Every party member is in some scene's cast.
+# pins: D-222
+# expect error: UnexpectedToken 7:1
+
+scene: Yard
+cast: Ossie
+party Ossie, Stranger

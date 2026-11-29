@@ -648,7 +648,8 @@ fn run_bytes_with_presenter(
 
     // Top-level statements, the cast in its scenes, then every routine (P29-03, D-066). The
     // window's clicks and typed commands act for the returned player (D-064).
-    const player_entity = try bespoke.host.start_script(&world, &spatial, &vm, &compiled);
+    // A script's party may hand the player to another member (D-222).
+    var player_entity = try bespoke.host.start_script(&world, &spatial, &vm, &compiled);
 
     var display_bridge = DisplayBridge.init();
     var repl_instance = Repl.init(&world, &spatial, &vm);
@@ -772,6 +773,8 @@ fn run_bytes_with_presenter(
         defer bespoke.display.dialogue_panel.clear_display_names_for(&world);
         var interp = bespoke.command.Interpreter{};
 
+        // The script's party draws its portraits; 1 to 4 and a click switch (D-222).
+        display_bridge.set_party(compiled.party.items);
         if (player_entity != .none) display_bridge.set_active_character(player_entity);
         display_bridge.capture_frame(&world, &spatial, &vm);
         display_bridge.set_max_history_tick(0);
@@ -858,6 +861,17 @@ fn run_bytes_with_presenter(
                 // fiber, so the chosen body runs on the tick that follows at once.
                 .dialogue_choice => |index| {
                     if (try answer_dialogue(&vm, index)) should_step_now = true;
+                },
+                .switch_party_member => |index| {
+                    if (index < compiled.party.items.len and compiled.party.items[index] != player_entity) {
+                        const member = compiled.party.items[index];
+                        try bespoke.host.switch_player(&vm, &compiled, member);
+                        player_entity = member;
+                        display_bridge.set_active_character(member);
+                        bespoke.host.command_words(&vm, &compiled, player_entity, &window.command_words);
+                        display_bridge.capture_frame(&world, &spatial, &vm);
+                        display_bridge.swap();
+                    }
                 },
                 .press_button => |index| {
                     if (try bespoke.host.press_button(&vm, &compiled, player_entity, index)) {

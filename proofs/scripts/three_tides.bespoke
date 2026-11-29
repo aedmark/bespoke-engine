@@ -13,6 +13,11 @@ cast: Juno, AdmiralSquall
 props: TideWell2112, GullBannerProp, StormTerminal, GiantOrangeTree
 marks: Checkpoint, RoofGutter, TreeBranch2112, WellMark2112
 
+# Three heroes in three centuries (P50-25, D-222): the portraits and the number keys switch
+# between them, and the stage follows to the era each stands in.
+party Ossie, Nell, Juno
+player Nell
+
 BoxStatus is a state, which can be open or sealed. The cornerstone box is open in the scene.
 TreePaint is a state, which can be unpainted or painted_red. The tree is unpainted in the scene.
 TreeStatus is a state, which can be standing or felled. The tree is standing in the scene.

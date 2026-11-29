@@ -213,10 +213,12 @@
       event.preventDefault();
       key(13);
     } else if (event.key >= '1' && event.key <= '9') {
-      // The number keys answer an open dialogue; with none open they do nothing here, since
-      // in the runtime they would switch decks and this page holds one.
+      // The number keys answer an open dialogue; with none open they switch party members
+      // in a game with a party (D-222), and otherwise do nothing here, since in the runtime
+      // they would switch decks and this page holds one.
       event.preventDefault();
-      if (open && !pending) key(event.key.charCodeAt(0));
+      const party = exp.wasm_party_count ? exp.wasm_party_count() : 0;
+      if (!pending && (open || Number(event.key) <= party)) key(event.key.charCodeAt(0));
     } else if (event.key === 's' || event.key === 'S') {
       // [S] would answer an open dialogue with its first line; here it only plays the next
       // step (or, in the duel, starts the next duel).
