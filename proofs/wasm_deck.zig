@@ -174,11 +174,8 @@ pub const decks = [_]wasm.Deck{
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 18, .g = 16, .b = 20 },
-        .setup = greyhold_setup,
         .catalyst = greyhold_solve,
-        .after_tick = greyhold_after_tick,
         .command_bar = true,
-        .on_typed = greyhold_typed,
     }),
     // P46-05: drawn entirely from PNG art the build imported; the deck loads that package.
     wasm.script_deck_with("THE LAMPLIGHTER'S ROUND (PIXEL ART)", lamplighter.PACKAGE, .{
@@ -956,54 +953,23 @@ fn larkspur_solve(rt: *WasmRuntime) anyerror!void {
 // cast follows the script into spring (P45-06).
 // =============================================================================
 
-var greyhold_ids: ?valerius.Ids = null;
-var greyhold_interp: bespoke.command.Interpreter = .{};
-
-fn greyhold_setup(rt: *WasmRuntime) anyerror!void {
-    greyhold_ids = try valerius.configure(&rt.world, &rt.spatial);
-    greyhold_interp = .{};
-    try rt.vm.transition_to_scene(greyhold_ids.?.store);
-    rt.bind();
-    greyhold_words(rt);
-}
-
-fn greyhold_after_tick(rt: *WasmRuntime) anyerror!void {
-    if (greyhold_ids == null) return;
-    _ = try valerius.follow_into_spring(&rt.world, &rt.spatial, &rt.vm);
-    greyhold_words(rt);
-}
-
-fn greyhold_words(rt: *WasmRuntime) void {
-    const program = if (rt.program) |*p| p else return;
-    const ids = greyhold_ids orelse return;
-    bespoke.host.command_words(&rt.vm, program, ids.hesper, &rt.window.command_words);
-}
-
-fn greyhold_typed(rt: *WasmRuntime, line: []const u8) anyerror!void {
-    const program = if (rt.program) |*p| p else return;
-    const ids = greyhold_ids orelse return;
-    var buf: [160]u8 = undefined;
-    const reply = try valerius.type_line(&rt.vm, program, &greyhold_interp, ids, line, &buf);
-    if (reply.text) |text| rt.set_banner(text);
-    if (reply.fired) try rt.step_tick();
-}
 
 /// `[S]`: the appeal to Mercy, one typed line per press: learn the value, appeal to it, and
 /// wait for spring. Before the hearing opens, a press steps the clock.
 fn greyhold_solve(rt: *WasmRuntime) anyerror!void {
-    const ids = greyhold_ids orelse return;
+    const ids = .{ .tam = try entity(rt, "Tam"), .hesper = try entity(rt, "Hesper"), .valerius = try entity(rt, "Valerius") };
     if (rt.world.has_fact(ids.tam, try relation(rt, "Settled"), null)) return;
     if (rt.world.has_fact(ids.tam, try relation(rt, "Recruit"), null)) return rt.step_tick();
-    if (rt.world.has_fact(ids.tam, try relation(rt, "Sentenced"), null)) return greyhold_typed(rt, "wait for spring");
+    if (rt.world.has_fact(ids.tam, try relation(rt, "Sentenced"), null)) return rt.default_typed("wait for spring");
     if (!rt.world.has_fact(ids.tam, try relation(rt, "Hearing"), null)) return rt.step_tick();
     // Judged but not yet answered: the judgement's handler runs on the next tick.
     if (rt.world.lookup_entity("StolenLoaf")) |loaf| {
         if (bespoke.host.dilemma(&rt.world, loaf).stage == .done) return rt.step_tick();
     }
     if (rt.world.lookup_entity("Mercy")) |mercy| {
-        if (!bespoke.host.known_value(&rt.world, ids.hesper, ids.valerius, mercy).known) return greyhold_typed(rt, "ask valerius about mercy");
+        if (!bespoke.host.known_value(&rt.world, ids.hesper, ids.valerius, mercy).known) return rt.default_typed("ask valerius about mercy");
     } else return;
-    return greyhold_typed(rt, "appeal to mercy");
+    return rt.default_typed("appeal to mercy");
 }
 
 // =============================================================================

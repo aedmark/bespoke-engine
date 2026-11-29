@@ -824,7 +824,7 @@ pub const WasmRuntime = struct {
     /// A typed line for a deck with no handler of its own: the script's commands, read for the
     /// player as the stock hosts read them (D-057), the reply on the banner, and the tick that
     /// answers a fired cue.
-    fn default_typed(self: *WasmRuntime, line: []const u8) !void {
+    pub fn default_typed(self: *WasmRuntime, line: []const u8) !void {
         const program = if (self.program) |*p| p else return;
         if (self.player_entity == .none) return;
         var buf: [160]u8 = undefined;

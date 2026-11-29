@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- Valerius and the Bread plays from its script alone (`P50-17`): its store and gate, and the move to the gate in spring, are script, and its typed lines go through the stock command bar, so its Studio example plays as the showcase does.
+
 - Scripts watch another room (`D-228`): `watch Locked Studio` shows it read-only while the player stays put, `stop watching` ends it, and `Watching(<Scene>)` says which. The Long Gallery's V button is now its script's, and its layout too, so it plays in the Studio as in the showcase; the desktop window now places its marks and rope where the page does, so Corin catches Pell at tick 10 there, as the walk is longer.
 
 - Lines name values (`D-227`): `say Scene: "{who} plays {card}."` says a handler's parameter by its name, and `{count Played(_, _)}` counts facts as the line is said. The Cinder Table announces each play and reads its tally, tokens, and seats from its script, so its Studio example plays as the showcase does apart from its Next round button; a seat now says how many cards it holds rather than listing them.

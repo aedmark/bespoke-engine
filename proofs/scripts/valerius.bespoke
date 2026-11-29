@@ -6,6 +6,31 @@ marks: StoreDoor, Aisle, Counter, Chimney
 scene: Greyhold Gate
 marks: Gatehouse, Wall, Road
 
+# One row per room, at world y 4, well above the message band (D-123, D-133; P50-17).
+room Greyhold Store:
+  mark StoreDoor at 87 106
+  mark Aisle at 123 106
+  mark Counter at 168 106
+  mark Chimney at 231 106
+  prop Loaf at 168 88
+  start Hesper at Aisle
+  start Tam at StoreDoor
+  start Valerius at Counter
+  start Brann at Chimney
+
+room Greyhold Gate:
+  mark Gatehouse at 87 106
+  mark Wall at 159 106
+  mark Road at 231 106
+
+look Loaf: "A grey garrison loaf, one corner torn off."
+player Hesper
+speed Hesper 6
+speed Tam 6
+speed Valerius 6
+speed Brann 6
+transition to scene: Greyhold Store
+
 relation Carries(holder, item)
 relation Knows(who, what)
 relation Caught(who)
@@ -140,8 +165,13 @@ on cue Waits(Hesper):
   if Sentenced(Tam):
     say Hesper: "The snow goes. In spring, Tam walks back up the hill to the gate."
     forget Hearing(Tam)
-    transition to scene: Greyhold Gate
+    # Spring at the gate: Hesper on the road, then Valerius on the wall, Brann at the gatehouse,
+    # and Tam beside her (D-214, D-218); each walk is set down at once, there being no walkway.
+    transition to scene: Greyhold Gate at Road
     remember Recruit(Tam)
+    walk Valerius to Greyhold Gate at Wall
+    walk Brann to Greyhold Gate at Gatehouse
+    walk Tam to Greyhold Gate at Road
   if not Sentenced(Tam):
     say Hesper: "Not while Tam's fate is still open."
 
