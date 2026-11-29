@@ -2265,6 +2265,140 @@ def valerius_gate_backdrop() -> Canvas:
     return cv
 
 
+LG_BG = (16, 18, 26)
+LG_CEIL = (24, 26, 36)
+LG_WALL_DARK = (40, 44, 56)
+LG_WALL = (52, 56, 70)
+LG_WALL_LIGHT = (66, 72, 90)
+LG_WAINSCOT = (56, 42, 30)
+LG_WAINSCOT_DARK = (40, 30, 22)
+LG_FLOOR = (84, 62, 40)
+LG_FLOOR_DARK = (62, 46, 30)
+LG_GILT = (176, 138, 62)
+LG_GILT_LIGHT = (218, 178, 86)
+LG_CRIMSON = (158, 32, 42)
+LG_CRIMSON_LIGHT = (204, 58, 68)
+LG_TRANSOM = (72, 132, 182)
+LG_TRANSOM_LIGHT = (144, 198, 232)
+LG_STUDIO_WALL = (34, 44, 62)
+LG_STUDIO_LIGHT = (48, 64, 88)
+LG_STUDIO_FLOOR = (56, 60, 72)
+LG_STUDIO_SEAM = (38, 42, 52)
+LG_PINE = (138, 102, 66)
+LG_PINE_DARK = (96, 68, 42)
+LG_CANVAS = (208, 200, 182)
+
+
+def long_gallery_backdrop() -> Canvas:
+    cv = Canvas(W, H, LG_BG)
+    # Vaulted cornice ceiling (y=0..15) and slate plaster upper gallery wall (y=15..78).
+    cv.rect(0, 0, W, 15, LG_CEIL)
+    cv.hline(0, W - 1, 15, LG_GILT)
+    for y in range(16, 78):
+        cv.hline(0, W - 1, y, LG_WALL if y % 4 else LG_WALL_DARK)
+    # Oak wainscoting (y=78..102) and parquet gallery floor (y=102..125).
+    cv.rect(0, 78, W, 3, LG_WAINSCOT_DARK)
+    cv.rect(0, 81, W, 21, LG_WAINSCOT)
+    for px in range(12, W, 24):
+        cv.rect(px, 84, 16, 14, LG_WAINSCOT_DARK)
+    for y in range(102, 126):
+        c = LG_FLOOR_DARK if (y - 102) % 4 == 3 else LG_FLOOR
+        for x in range(W):
+            seam = (x + ((y - 102) // 4) * 18) % 36 == 0
+            cv.put(x, y, LG_FLOOR_DARK if seam else c)
+    # Gilt-framed nocturnal paintings flanking the arched gallery window.
+    for gx, lamp_x in ((32, 50), (144, 162)):
+        cv.rect(lamp_x - 5, 25, 10, 3, LG_GILT_LIGHT)
+        cv.rect(gx, 30, 36, 26, LG_GILT)
+        cv.rect(gx + 1, 31, 34, 24, LG_GILT_LIGHT)
+        cv.rect(gx + 3, 33, 30, 20, (24, 38, 56))
+        cv.ellipse(gx + 18, 43, 6, 6, (216, 152, 74))
+        cv.rect(gx + 3, 47, 30, 6, (16, 26, 38))
+    # Tall moonlit gallery window (`Window at 105 94`).
+    cv.rect(87, 24, 36, 64, LG_WAINSCOT_DARK)
+    cv.ellipse(105, 24, 18, 8, LG_WAINSCOT_DARK)
+    cv.rect(90, 26, 30, 58, (18, 28, 48))
+    cv.ellipse(105, 26, 15, 7, (18, 28, 48))
+    cv.ellipse(112, 34, 4, 4, LG_TRANSOM_LIGHT)
+    cv.vline(105, 22, 84, LG_WAINSCOT)
+    cv.hline(90, 119, 44, LG_WAINSCOT)
+    cv.hline(90, 119, 64, LG_WAINSCOT)
+    cv.rect(86, 84, 38, 3, LG_WAINSCOT_DARK)
+    # Velvet gallery bench (`Bench at 168 94`).
+    cv.rect(152, 86, 32, 6, LG_CRIMSON)
+    cv.hline(152, 183, 86, LG_CRIMSON_LIGHT)
+    cv.rect(155, 92, 3, 8, LG_WAINSCOT_DARK)
+    cv.rect(178, 92, 3, 8, LG_WAINSCOT_DARK)
+    # Locked Studio arched doorway + glowing transom + velvet rope (`VelvetRope at 213 79`).
+    cv.rect(197, 25, 32, 77, LG_WAINSCOT_DARK)
+    cv.rect(200, 27, 26, 11, LG_TRANSOM)
+    cv.rect(204, 29, 18, 6, LG_TRANSOM_LIGHT)
+    cv.rect(201, 44, 24, 58, (24, 28, 38))
+    cv.vline(213, 44, 101, LG_WAINSCOT_DARK)
+    cv.rect(209, 68, 3, 4, LG_GILT_LIGHT)
+    # Brass stanchions & draped crimson velvet rope (`area VelvetRope: 196 68 34 26`).
+    for sx in (198, 226):
+        cv.rect(sx, 73, 3, 21, LG_GILT)
+        cv.rect(sx - 1, 71, 5, 3, LG_GILT_LIGHT)
+        cv.rect(sx - 2, 92, 7, 3, LG_GILT)
+    for rx in range(200, 227):
+        dip = int(5 * (1.0 - ((rx - 213) / 13.0) ** 2))
+        cv.vline(rx, 76 + dip, 78 + dip, LG_CRIMSON)
+        cv.put(rx, 76 + dip, LG_CRIMSON_LIGHT)
+    cv.hline(0, W - 1, 125, LG_WAINSCOT_DARK)
+    return cv
+
+
+def locked_studio_backdrop() -> Canvas:
+    cv = Canvas(W, H, (12, 16, 26))
+    # Dark roof beam strip (y=0..15) and cold moonlight-washed studio walls (y=15..102).
+    cv.rect(0, 0, W, 15, LG_CEIL)
+    cv.hline(0, W - 1, 15, (64, 76, 98))
+    cv.rect(0, 16, W, 86, LG_STUDIO_WALL)
+    # North skylight (x=114..216, y=18..42) casting diagonal moonlight shafts onto the floor.
+    cv.rect(112, 18, 106, 26, (72, 86, 108))
+    for rx in range(116, 216, 25):
+        cv.rect(rx, 20, 21, 22, LG_TRANSOM)
+        cv.rect(rx + 2, 22, 17, 16, (98, 152, 198))
+    for y in range(44, 102):
+        x0 = 114 + (y - 44) // 2
+        x1 = 216 + (y - 44) // 2
+        for x in range(x0, min(x1, W)):
+            if (x + y) % 2 == 0:
+                cv.put(x, y, LG_STUDIO_LIGHT)
+    # Locked door back to Long Gallery on far left (x=28..54, y=42..102).
+    cv.rect(28, 42, 26, 60, LG_WAINSCOT_DARK)
+    cv.rect(31, 45, 20, 57, (22, 26, 36))
+    cv.rect(31, 31, 20, 9, LG_TRANSOM)
+    # Artist's turned EaselBoard (`prop EaselBoard at 105 79`, `area EaselBoard: 95 64 22 36`).
+    cv.line(105, 65, 96, 101, LG_PINE)
+    cv.line(105, 65, 114, 101, LG_PINE)
+    cv.vline(105, 66, 98, LG_PINE_DARK)
+    cv.rect(99, 68, 12, 14, LG_CANVAS)
+    cv.rect(100, 69, 10, 12, (186, 176, 156))
+    cv.line(100, 69, 109, 80, LG_PINE_DARK)
+    cv.line(109, 69, 100, 80, LG_PINE_DARK)
+    cv.hline(98, 112, 82, LG_PINE)
+    # Stacked canvases leaning against rear center wall (`x=140..176`).
+    for cx, ch, col in ((142, 28, LG_CANVAS), (150, 24, (184, 178, 164)), (158, 30, (162, 156, 148))):
+        cv.rect(cx, 102 - ch, 6, ch, LG_PINE_DARK)
+        cv.rect(cx + 1, 103 - ch, 4, ch - 2, col)
+    # Taboret paint table on far right (clear of `Corner at 231 94`).
+    cv.rect(252, 80, 26, 4, LG_PINE)
+    cv.rect(255, 84, 3, 18, LG_PINE_DARK)
+    cv.rect(272, 84, 3, 18, LG_PINE_DARK)
+    cv.rect(258, 74, 5, 6, (176, 98, 62))
+    cv.rect(267, 76, 4, 4, (196, 188, 166))
+    # Cold stone-slate floorboards (`y=102..125`).
+    for y in range(102, 126):
+        c = LG_STUDIO_SEAM if (y - 102) % 6 == 5 else LG_STUDIO_FLOOR
+        for x in range(W):
+            seam = (x + ((y - 102) // 6) * 20) % 40 == 0
+            cv.put(x, y, LG_STUDIO_SEAM if seam else c)
+    cv.hline(0, W - 1, 125, (28, 32, 42))
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -2301,6 +2435,8 @@ ART = {
     "proofs/scripts/art/bell_tower/beacon.png": bell_beacon_sheet,
     "proofs/scripts/art/valerius/greyhold-store.png": valerius_store_backdrop,
     "proofs/scripts/art/valerius/greyhold-gate.png": valerius_gate_backdrop,
+    "proofs/scripts/art/long_gallery/long-gallery.png": long_gallery_backdrop,
+    "proofs/scripts/art/long_gallery/locked-studio.png": locked_studio_backdrop,
 }
 
 

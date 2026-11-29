@@ -2,11 +2,17 @@ scene: Long Gallery
 cast: Audra
 props: VelvetRope
 marks: Window, Bench
+backdrop: GalleryBackdrop
 
 scene: Locked Studio
 cast: Corin, Pell
 props: EaselBoard
 marks: Easel, Corner
+backdrop: StudioBackdrop
+
+# The gallery's art (D-232), painted by tools/draw_art.py.
+image GalleryBackdrop from "art/long_gallery/long-gallery.png"
+image StudioBackdrop from "art/long_gallery/locked-studio.png"
 
 # The gallery and the studio behind it (P50-19): Audra at the window, the velvet rope across the
 # far end; Corin at the easel, slow and careful, and Pell in the corner.
@@ -14,12 +20,14 @@ room Long Gallery:
   mark Window at 105 94
   mark Bench at 168 94
   prop VelvetRope at 213 79
+  area VelvetRope: 196 68 34 26
   start Audra at Window
 
 room Locked Studio:
   mark Easel at 87 94
   mark Corner at 231 94
   prop EaselBoard at 105 79
+  area EaselBoard: 95 64 22 36
   start Corin at Easel
   start Pell at Corner
 

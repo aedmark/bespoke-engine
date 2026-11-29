@@ -255,6 +255,10 @@ pub fn build(b: *std.Build) void {
             "proofs/scripts/art/valerius/greyhold-store.png",
             "proofs/scripts/art/valerius/greyhold-gate.png",
         } },
+        .{ .name = "long_gallery", .script = "proofs/scripts/long_gallery.bespoke", .inputs = &.{
+            "proofs/scripts/art/long_gallery/long-gallery.png",
+            "proofs/scripts/art/long_gallery/locked-studio.png",
+        } },
     };
     var script_bspk: [script_packages.len]std.Build.LazyPath = undefined;
     for (script_packages, 0..) |sp, i| {
@@ -707,8 +711,6 @@ const STUDIO_SNAPSHOTS = [_][]const u8{
     "proofs/scripts/art/borrowed_beard/harbour-office.png",
     "proofs/scripts/art/borrowed_beard/inn-landing.png",
     "proofs/scripts/art/borrowed_beard/net-loft-yard.png",
-    "proofs/scripts/art/long_gallery/locked-studio.png",
-    "proofs/scripts/art/long_gallery/long-gallery.png",
     "proofs/scripts/art/sword_fighting/drowned-lantern.png",
     "proofs/scripts/art/sword_fighting/fencing-yard.png",
     "proofs/scripts/art/sword_fighting/tidewalk.png",

@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Long Gallery has pixel art of its own (`D-232`): the nocturnal gallery with arched harbour window, gilt paintings, velvet bench, and brass-stanchion rope guarding the studio transom, plus the northlight studio with skylight rays and turned easel board, drawn the same in the showcase, the desktop, and the Studio.
+
 - Valerius and the Bread has pixel art of its own (`D-232`): Greyhold's winter garrison store with snowy doorway, bare shelves, weighing ledge with torn loaf, and glowing hearth, plus the sunlit fort gate and border road in spring, drawn the same in the showcase, the desktop, and the Studio.
 
 - The Bell Tower has pixel art of its own (`D-232`): the stone base chamber with its glowing lantern, coal brazier, ivy gate, and firelit stairwell, plus the starry open belfry with swinging bronze bell, iron chain, tuning fork, and signal beacon sprites, drawn the same in the showcase, the desktop, and the Studio.

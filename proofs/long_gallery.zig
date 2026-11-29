@@ -17,6 +17,14 @@ const ListWriter = bespoke.ListWriter;
 const display = bespoke.display;
 
 pub const LONG_GALLERY_SCRIPT = @embedFile("scripts/long_gallery.bespoke");
+/// The script compiled with its art by the build (D-232).
+pub const PACKAGE = @embedFile("long_gallery_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 /// The theme's binding for V, which toggles the watched view.
 const WATCH_ACTION: u16 = 1;
@@ -152,7 +160,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, LONG_GALLERY_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
@@ -219,7 +227,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, LONG_GALLERY_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
 

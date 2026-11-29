@@ -513,11 +513,7 @@ fn detect(frame: *const RenderFrame) Scene {
 
 fn backdrop(w: *Canvas, frame: *const RenderFrame) bool {
     const sc = detect(frame);
-    if (sc.is_long_gallery_scene) {
-        render_long_gallery(w, frame);
-    } else if (sc.is_locked_studio_scene) {
-        render_locked_studio(w, frame);
-    } else if (sc.is_wine_cellar_scene) {
+    if (sc.is_wine_cellar_scene) {
         // Subterranean Stone Vault Theme (P12-03, D-014)
         w.fill_rect(0, 0, w.width, w.height, Color{ .r = 15, .g = 18, .b = 26 });
 
@@ -1302,7 +1298,8 @@ fn prop(w: *Canvas, frame: *const RenderFrame, view: r.PropView) bool {
         sc.is_village_scene or sc.is_observatory_scene or sc.is_spitting_scene or
         sc.is_lamp_point_scene or sc.is_wreckers_cellar_scene or
         sc.is_bell_base_scene or sc.is_bell_belfry_scene or
-        sc.is_greyhold_store_scene or sc.is_greyhold_gate_scene)
+        sc.is_greyhold_store_scene or sc.is_greyhold_gate_scene or
+        sc.is_long_gallery_scene or sc.is_locked_studio_scene)
     {
         return true;
     }
@@ -1410,22 +1407,6 @@ fn prop(w: *Canvas, frame: *const RenderFrame, view: r.PropView) bool {
         w.draw_rect_outline(pt.x - 14, pt.y - 22, 28, 16, Color{ .r = 200, .g = 170, .b = 140 });
         w.fill_rect(pt.x - 8, pt.y - 18, 16, 8, Color{ .r = 236, .g = 228, .b = 210 });
         w.fill_circle(pt.x, pt.y - 14, 2, Color{ .r = 180, .g = 30, .b = 30 });
-    } else if (std.mem.eql(u8, name, "Velvet Rope") or std.mem.eql(u8, name, "VelvetRope")) {
-        // Long Gallery velvet rope across the far arch
-        w.fill_rect(pt.x - 18, pt.y - 14, 5, 32, Color{ .r = 212, .g = 175, .b = 55 });
-        w.fill_rect(pt.x + 13, pt.y - 14, 5, 32, Color{ .r = 212, .g = 175, .b = 55 });
-        w.fill_circle(pt.x - 16, pt.y - 16, 4, Color{ .r = 245, .g = 198, .b = 80 });
-        w.fill_circle(pt.x + 15, pt.y - 16, 4, Color{ .r = 245, .g = 198, .b = 80 });
-        w.draw_line(pt.x - 14, pt.y - 10, pt.x, pt.y - 3, Color{ .r = 185, .g = 28, .b = 45 });
-        w.draw_line(pt.x, pt.y - 3, pt.x + 14, pt.y - 10, Color{ .r = 185, .g = 28, .b = 45 });
-        w.draw_line(pt.x - 14, pt.y - 8, pt.x, pt.y - 1, Color{ .r = 220, .g = 38, .b = 60 });
-        w.draw_line(pt.x, pt.y - 1, pt.x + 14, pt.y - 8, Color{ .r = 220, .g = 38, .b = 60 });
-    } else if (std.mem.eql(u8, name, "Easel Board") or std.mem.eql(u8, name, "EaselBoard")) {
-        // Locked Studio easel with board turned to the wall
-        w.draw_line(pt.x, pt.y - 26, pt.x - 14, pt.y + 18, Color{ .r = 130, .g = 90, .b = 54 });
-        w.draw_line(pt.x, pt.y - 26, pt.x + 14, pt.y + 18, Color{ .r = 130, .g = 90, .b = 54 });
-        w.fill_rect(pt.x - 15, pt.y - 20, 30, 22, Color{ .r = 186, .g = 160, .b = 120 });
-        w.draw_rect_outline(pt.x - 15, pt.y - 20, 30, 22, Color{ .r = 90, .g = 62, .b = 36 });
     } else {
         return false;
     }
@@ -2846,58 +2827,6 @@ fn lit(world: *const bespoke.World, lamp: []const u8) bool {
     const id = world.lookup_entity(lamp) orelse return false;
     const rel = world.lookup_relation("Lit") orelse return false;
     return world.find_first(id, rel, null) != null;
-}
-
-fn render_long_gallery(w: *Canvas, frame: *const RenderFrame) void {
-    const st = status_of(frame);
-    const floor_y = world_to_screen(0, 6, w.width, w.height).y;
-    const left = world_to_screen(-4, 0, w.width, w.height).x;
-    const right = world_to_screen(44, 0, w.width, w.height).x;
-    w.fill_rect(0, 0, w.width, w.height, Color{ .r = 20, .g = 22, .b = 30 });
-    w.fill_rect(left, 136, right - left, floor_y - 136, Color{ .r = 46, .g = 50, .b = 62 });
-    w.fill_rect(left, 276, right - left, floor_y - 276, Color{ .r = 68, .g = 52, .b = 38 });
-    w.fill_rect(left, floor_y, right - left, 18, Color{ .r = 92, .g = 68, .b = 42 });
-    w.draw_rect_outline(left, 136, right - left, floor_y - 136, Color{ .r = 88, .g = 96, .b = 116 });
-    // Gilt paintings on gallery wall
-    for ([_]i32{ left + 60, left + 260, left + 460 }) |px| {
-        w.fill_rect(px, 164, 120, 84, Color{ .r = 160, .g = 124, .b = 58 });
-        w.fill_rect(px + 8, 172, 104, 68, Color{ .r = 34, .g = 56, .b = 78 });
-        w.fill_circle(px + 54, 206, 16, Color{ .r = 217, .g = 154, .b = 76 });
-    }
-    // Locked Studio archway and lit transom window at far right
-    const arch_x = right - 180;
-    w.fill_rect(arch_x, 160, 120, floor_y - 160, Color{ .r = 24, .g = 28, .b = 40 });
-    w.draw_rect_outline(arch_x, 160, 120, floor_y - 160, Color{ .r = 148, .g = 120, .b = 70 });
-    w.fill_rect(arch_x + 16, 176, 88, 38, Color{ .r = 56, .g = 110, .b = 155 });
-    w.draw_text("TRANSOM", arch_x + 28, 191, 1, Color{ .r = 224, .g = 242, .b = 254 });
-    w.draw_text("LOCKED", arch_x + 30, 260, 2, Color{ .r = 200, .g = 180, .b = 150 });
-    w.draw_text("THE LONG GALLERY", left + 12, 106, 2, Color{ .r = 253, .g = 230, .b = 138 });
-    if (st.long_gallery_pell_found) {
-        w.draw_text("NEXT DOOR: PELL CORNERED AT EASEL  [PRESS V TO WATCH]", left + 280, 110, 1, Color{ .r = 248, .g = 113, .b = 113 });
-    } else {
-        w.draw_text("NEXT DOOR: CORIN PURSUING PELL  [PRESS V TO WATCH]", left + 280, 110, 1, Color{ .r = 147, .g = 197, .b = 253 });
-    }
-}
-
-fn render_locked_studio(w: *Canvas, frame: *const RenderFrame) void {
-    const st = status_of(frame);
-    const floor_y = world_to_screen(0, 6, w.width, w.height).y;
-    const left = world_to_screen(-4, 0, w.width, w.height).x;
-    const right = world_to_screen(44, 0, w.width, w.height).x;
-    w.fill_rect(0, 0, w.width, w.height, Color{ .r = 12, .g = 18, .b = 28 });
-    w.fill_rect(left, 136, right - left, floor_y - 136, Color{ .r = 32, .g = 42, .b = 58 });
-    w.fill_rect(left, floor_y, right - left, 18, Color{ .r = 58, .g = 62, .b = 72 });
-    // Skylight panes and moonlight shafts
-    w.fill_rect(left + 120, 148, 280, 72, Color{ .r = 72, .g = 116, .b = 160 });
-    w.draw_rect_outline(left + 120, 148, 280, 72, Color{ .r = 148, .g = 163, .b = 184 });
-    w.draw_line(left + 260, 148, left + 260, 220, Color{ .r = 32, .g = 42, .b = 58 });
-    w.draw_rect_outline(left - 6, 98, right - left + 12, floor_y - 76, Color{ .r = 212, .g = 175, .b = 55 });
-    w.draw_text("WATCHING: LOCKED STUDIO (READ-ONLY)", left + 12, 108, 2, Color{ .r = 147, .g = 197, .b = 253 });
-    if (st.long_gallery_pell_found) {
-        w.draw_text("CORIN CAUGHT PELL  [PRESS V TO RETURN]", left + 560, 112, 1, Color{ .r = 251, .g = 191, .b = 36 });
-    } else {
-        w.draw_text("AGENDA ACTIVE: CORIN CROSSING TO CORNER  [PRESS V TO RETURN]", left + 490, 112, 1, Color{ .r = 167, .g = 243, .b = 208 });
-    }
 }
 
 fn entity_in_state(world: *const bespoke.World, entity_name: []const u8, state: []const u8) bool {

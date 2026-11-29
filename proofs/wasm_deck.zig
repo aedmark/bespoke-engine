@@ -219,7 +219,7 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 24, .g = 26, .b = 52 },
         .catalyst = solver(&LAMPLIGHTER_SOLUTION),
     }),
-    wasm.script_deck_with("THE LONG GALLERY (WATCH ANOTHER ROOM)", long_gallery.LONG_GALLERY_SCRIPT, .{
+    package_deck_with("THE LONG GALLERY (WATCH ANOTHER ROOM)", long_gallery.PACKAGE, .{
         .player = "Audra",
         .intro = "Long Gallery: Audra keeps watch while Corin hunts Pell next door. Press [V] to watch the locked studio, [S] for next step.",
         .soundtrack = &art.soundtrack,
