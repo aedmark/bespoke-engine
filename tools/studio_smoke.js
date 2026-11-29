@@ -1132,14 +1132,14 @@ async function run(pageUrl) {
     await evaluate("window.bespokeStudio.openExample('night_watch').then(() => true)");
     s = await state();
     if (s.requester || !s.result || !s.result.valid || s.project.main !== 'night_watch.bespoke') throw new Error(`night watch example: ${JSON.stringify({ req: s.requester, result: s.result, main: s.project && s.project.main })}`);
-    await evaluate("window.__ex = window.bespokeStudio.openExample('three_tides'); true");
-    await requester('The Well of Three Tides');
+    await evaluate("window.__ex = window.bespokeStudio.openExample('sword_fighting'); true");
+    await requester('Brackwater Barbs');
     await click('.req-buttons .gad');
     await noRequester();
     s = await state();
     // An example whose showcase deck still runs Zig hooks opens with a note naming them.
     const exFiles = s.project.files.map((f) => f.path);
-    if (exFiles.join(',') !== 'art/brine-s-boarding-house.png,art/charter-yard.png,art/gull-roost.png,three_tides.bespoke' || !s.result.valid || s.project.files.some((f) => f.dirty)) throw new Error(`three tides example: ${JSON.stringify({ files: exFiles, result: s.result })}`);
+    if (exFiles.join(',') !== 'art/drowned-lantern.png,art/fencing-yard.png,art/tidewalk.png,sword_fighting.bespoke' || !s.result.valid || s.project.files.some((f) => f.dirty)) throw new Error(`barbs example: ${JSON.stringify({ files: exFiles, result: s.result })}`);
     const exRun = await evaluate('window.bespokeStudio.play().then((p) => p && p.status)');
     if (exRun !== 'running') throw new Error(`the example did not play: ${exRun}`);
     await evaluate("window.bespokeStudio.playGadget('play-pause')");
@@ -1151,14 +1151,14 @@ async function run(pageUrl) {
     const exSaved = await evaluate(SNAPSHOT);
     const want = JSON.parse(spawnSync('python3', ['-c', `
 import sys, json, base64; sys.path.insert(0, 'tools'); import build_examples as b
-ex = next(e for e in b.manifest() if e['id'] == 'three_tides')
+ex = next(e for e in b.manifest() if e['id'] == 'sword_fighting')
 print(json.dumps({p: base64.b64encode(d).decode() for p, d in b.example_files(ex)}))`], { cwd: root, encoding: 'utf8' }).stdout);
     const gotNames = Object.keys(exSaved).sort();
     if (gotNames.join(',') !== Object.keys(want).sort().join(',')) throw new Error(`saved example files: ${gotNames.join(', ')}`);
     for (const [p, b] of Object.entries(want)) if (exSaved[p].b64 !== b) throw new Error(`saved example ${p} differs from build_examples.py`);
     s = await state();
     if (s.project.name !== 'project' || !s.project.writable || s.project.files.some((f) => f.dirty)) throw new Error(`after saving the example: ${JSON.stringify(s.project)}`);
-    console.log(`ok  examples: ${exList.length} demos listed; night_watch opens silently, three_tides with its Zig note and 3 backdrop PNGs, checks and plays; Save wrote its ${gotNames.length} files into an empty folder byte for byte`);
+    console.log(`ok  examples: ${exList.length} demos listed; night_watch opens silently, sword_fighting with its Zig note and 3 backdrop PNGs, checks and plays; Save wrote its ${gotNames.length} files into an empty folder byte for byte`);
 
     // 4. The compiler module fails to load.
     const hook = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {

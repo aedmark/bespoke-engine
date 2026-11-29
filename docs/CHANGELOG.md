@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Well of Three Tides plays from its script alone (`P50-10`): its opening, Widow Fenn's sewing bench, Juno's release from the tree, and the win are script, so the Studio's example plays as the showcase does. The showcase starts one tick later.
+
 - Scripts name a party (`D-222`): `party Ossie, Nell, Juno` draws the three portraits, and a click or the number keys 1 to 3 switch who you play, on the desktop, the showcase, and in the Studio. The stage follows each to the scene they stand in, and `Switches(<Member>)` fires. The Well of Three Tides uses it in place of its page buttons.
 
 - Scripts declare their own buttons (`D-221`): `button Spits: "Spit" key P` shows a Spit button on the game page, in the Studio's play window, and in a new project's page, and P presses it, on the desktop too. Pressing it closes an open dialogue offer and fires `Spits(<player>)`. The Pip-Spitting Green's Spit button is now its script's, so its deck needs no page action.

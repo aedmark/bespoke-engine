@@ -92,8 +92,6 @@ pub const decks = [_]wasm.Deck{
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 42, .g = 24, .b = 48 },
-        .setup = tides_setup,
-        .after_tick = tides_after_tick,
         .catalyst = solver(&TIDES_SOLUTION),
     }),
     wasm.script_deck_with("CAUSTIC GROG (CONTAINER DEGRADATION)", GROG_PUZZLE_SCRIPT, .{
@@ -695,36 +693,8 @@ fn spit_now(rt: *WasmRuntime) anyerror!void {
 
 
 
-/// The opening the desktop proof's host sets: Juno trapped and guarded, the port and the
-/// handbill with Nell, the red lead and the voltaic jar with Ossie, and 1912 on stage.
-fn tides_setup(rt: *WasmRuntime) anyerror!void {
-    const facts = [_]Fact{
-        .{ .subject = "Juno", .relation = "Trapped", .value = 1 },
-        .{ .subject = "Juno", .relation = "Guarded", .value = 1 },
-        .{ .subject = "Nell", .relation = "Carries", .object = "CheapPort" },
-        .{ .subject = "Nell", .relation = "Carries", .object = "GullHandbill" },
-        .{ .subject = "Ossie", .relation = "Carries", .object = "RedLeadPaint" },
-        .{ .subject = "Ossie", .relation = "Carries", .object = "VoltaicJar" },
-    };
-    for (facts) |f| try rt.world.remember(try entity(rt, f.subject), try relation(rt, f.relation), try fact_object(rt, f), 0);
-    try rt.vm.transition_to_scene(try entity(rt, "Brine's Boarding House"));
-    // Fastened after the script starts, which stands the cast on each scene's first mark, the
-    // niche between the well and the box. The window, the render golden, and this page seat
-    // Fenn on her sewing bench through the same function (P43-01, D-100, D-124).
-    try three_tides.place_fenn(&rt.world, &rt.spatial);
-}
 
 
-/// The host's half of the cascade, shared with the desktop window (D-100): once the tree is
-/// felled in 1712, Juno is no longer trapped in 2112 and stands on the roof; when every piece
-/// is in place, the page says the puzzle is solved.
-fn tides_after_tick(rt: *WasmRuntime) anyerror!void {
-    _ = try three_tides.free_juno_if_felled(&rt.world, &rt.spatial);
-    if (three_tides.evaluate_tides_solved(&rt.world) and !holds(rt, "Juno", "TidesSolved", null)) {
-        try rt.world.remember(try entity(rt, "Juno"), try relation(rt, "TidesSolved"), 1, 0);
-        rt.set_banner("VICTORY ACHIEVED! The Well of Three Tides temporal puzzle solved!");
-    }
-}
 
 // =============================================================================
 // The Living Village: the engine's society, configured by the script

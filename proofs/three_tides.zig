@@ -24,23 +24,17 @@ pub fn evaluate_tides_solved(world: *const bespoke.World) bool {
         world.has_fact(null, disg_rel, null);
 }
 
-/// Fenn's sewing bench, on its own mark below and right of the 1712 well. Her first mark,
-/// the niche, stands between the well and the cornerstone box; seating her on the well itself
-/// leaves her in Ossie's cluster there. The bench connects only to the well, so no route to
-/// the box or the lawn passes through it.
+/// Fenn's sewing bench, the mark the script's room block puts below and right of the 1712
+/// well and joins only to it (P50-10).
 const FENN_SEAT = "SewingBench1712";
 
-/// Adds Fenn's bench if the scene does not have it and seats her there. The desktop runs and
-/// the render staging call this, so the window and its golden show the same mark (D-124).
+/// Seats Fenn on her bench, as the script's `start` line does for a host that starts through
+/// `host.start_script`. The desktop runs and the render staging register the cast themselves,
+/// so they call this, and the window and its golden show her where the page does (D-124).
 pub fn place_fenn(world: *bespoke.World, spatial: *bespoke.SpatialSystem) !void {
     const past_scene = world.lookup_entity("Charter Yard") orelse return error.MissingScene;
-    const past_well = spatial.graph.find_waypoint_in_room(past_scene, "WellMark1712") orelse return error.MissingMark;
     const fenn = world.lookup_entity("WidowFenn") orelse return error.MissingFenn;
-    const seat = spatial.graph.find_waypoint_in_room(past_scene, FENN_SEAT) orelse blk: {
-        const wp = try spatial.graph.add_waypoint(past_scene, 44, 6, FENN_SEAT);
-        try spatial.graph.connect(past_well, wp, null);
-        break :blk wp;
-    };
+    const seat = spatial.graph.find_waypoint_in_room(past_scene, FENN_SEAT) orelse return error.MissingMark;
     try spatial.register_entity(fenn, seat, 8);
 }
 
@@ -55,21 +49,6 @@ pub fn execute_look_at(
     buf: []u8,
 ) ![]const u8 {
     return (try bespoke.host.act(world, vm, compiled, "LooksAt", speaker, target, buf)) orelse error.LookNotScripted;
-}
-
-/// Once Founder Gale has felled the tree in 1712, Juno is no longer trapped in 2112 and stands
-/// on the roost roof. The script remembers `FreedFromTree`; where Juno stands is layout, so
-/// the host does it (D-026). The desktop window and the browser deck share it (D-100); true
-/// when it freed her this call.
-pub fn free_juno_if_felled(world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bool {
-    const juno = world.lookup_entity("Juno") orelse return false;
-    const freed = world.lookup_relation("FreedFromTree") orelse return false;
-    const trapped = world.lookup_relation("Trapped") orelse return false;
-    if (!world.has_fact(juno, freed, null) or !world.has_fact(juno, trapped, null)) return false;
-    _ = world.forget(juno, trapped, 1);
-    const roost = world.lookup_entity("Gull Roost") orelse return true;
-    if (spatial.graph.find_waypoint_in_room(roost, "RoofGutter")) |wp| _ = try spatial.transition_actor(juno, roost, wp);
-    return true;
 }
 
 /// Fires a script cue for the window's player, runs the tick that answers it, and shows what
@@ -714,7 +693,6 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io) !void {
         // Stepping simulation clock
         if (session.tick_due()) {
             _ = try session.advance();
-            _ = try free_juno_if_felled(&world, &spatial);
             var cutscene_buf: [256]u8 = undefined;
             if (bespoke.host.speech_this_tick(&world, &vm, &cutscene_buf)) |cutscene_msg| {
                 win.set_cue_banner(cutscene_msg, 180);

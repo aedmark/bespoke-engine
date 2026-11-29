@@ -1,7 +1,7 @@
 scene: Charter Yard
 cast: Ossie, FounderGale, WidowFenn
 props: TideWell1712, CornerstoneBox1712, OrangeTree, RedLeadPaint
-marks: YardGate, Hearth1712, OrchardLawn, CornerstoneNiche1712, WellMark1712
+marks: YardGate, Hearth1712, OrchardLawn, CornerstoneNiche1712, WellMark1712, SewingBench1712
 
 scene: "Brine's Boarding House"
 cast: Nell, DoctorBrine
@@ -13,10 +13,38 @@ cast: Juno, AdmiralSquall
 props: TideWell2112, GullBannerProp, StormTerminal, GiantOrangeTree
 marks: Checkpoint, RoofGutter, TreeBranch2112, WellMark2112
 
+# The yard keeps the row the engine gives five marks and four props (D-100). Widow Fenn sews
+# on her own bench below and right of the well, joined only to it, so no route to the box or
+# the lawn passes through her (P50-10).
+room Charter Yard:
+  mark YardGate at 69 94
+  mark Hearth1712 at 114 94
+  mark OrchardLawn at 159 94
+  mark CornerstoneNiche1712 at 204 94
+  mark WellMark1712 at 249 94
+  mark SewingBench1712 at 267 112
+  prop TideWell1712 at 114 76
+  prop CornerstoneBox1712 at 173 76
+  prop OrangeTree at 231 76
+  prop RedLeadPaint at 294 76
+  start WidowFenn at SewingBench1712
+
+speed WidowFenn 8
+
 # Three heroes in three centuries (P50-25, D-222): the portraits and the number keys switch
 # between them, and the stage follows to the era each stands in.
 party Ossie, Nell, Juno
 player Nell
+
+# The opening: Juno is caught in the 2112 orange tree and the roost's guard holds her; Nell has
+# the port and the handbill, and Ossie the red lead and the voltaic jar.
+remember Trapped(Juno, 1)
+remember Guarded(Juno, 1)
+remember Carries(Nell, CheapPort)
+remember Carries(Nell, GullHandbill)
+remember Carries(Ossie, RedLeadPaint)
+remember Carries(Ossie, VoltaicJar)
+transition to scene: "Brine's Boarding House"
 
 BoxStatus is a state, which can be open or sealed. The cornerstone box is open in the scene.
 TreePaint is a state, which can be unpainted or painted_red. The tree is unpainted in the scene.
@@ -131,6 +159,8 @@ on cue TalksTo(Ossie, FounderGale):
     say FounderGale: "*THWACK!* *CRACK!* Down it comes, and good riddance!"
     remember TreeFelled(FounderGale, OrangeTree)
     remember FreedFromTree(Juno, 1)
+    # With the tree gone in 1712, nothing holds Juno in 2112 (P50-10).
+    forget Trapped(Juno, 1)
   choice "Fine day for founding a town, Mr. Gale.":
     say FounderGale: "Fine enough, lad, but my axe wants work, and there's not a blighted tree in sight."
 
@@ -248,6 +278,10 @@ on cue Uses(Juno, GullBanner, Juno):
 when TreeFelled(FounderGale, OrangeTree):
   interrupt Juno with:
     say Juno: "Whoa! The tree's gone from under me! *THUD!* I'm on the ground!"
+
+when WellPowered(Ossie, 1) and BannerSewn(WidowFenn, 1) and TreeFelled(FounderGale, OrangeTree) and FreedFromTree(Juno, 1) and GullDisguiseActive(Juno, 1):
+  remember TidesSolved(Juno, 1)
+  say Scene: "VICTORY ACHIEVED! The Well of Three Tides temporal puzzle solved!"
 
 when BannerSewn(WidowFenn, 1):
   interrupt Juno with:
