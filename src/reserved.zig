@@ -42,6 +42,8 @@ pub const AUTHOR_FACING = [_]AuthorRelation{
     .{ .name = "Here", .since = .{ .major = 1, .minor = 3 } },
     // The scene the player watches from where they stand (D-228).
     .{ .name = "Watching", .since = .{ .major = 1, .minor = 3 } },
+    // Where each actor stands at rest (D-229).
+    .{ .name = "StandsAt", .since = .{ .major = 1, .minor = 3 } },
 };
 
 /// The entry for `name` when it is newer than the language a script is written against.

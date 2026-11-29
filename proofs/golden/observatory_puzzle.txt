@@ -39,8 +39,8 @@
   [ 43] Moss: "A plate slip? I only mind the cables, miss."
 
 [Night 2] Ines shows Pell the glove, then the slip.
-  [ 44] Pell: "A glove. Half the staff keep a pair by the developer trays."
-  [ 45] Pell: "02:10 from the dome? Then it was not me at the telescope. Ask Halloran."
+  [ 54] Pell: "A glove. Half the staff keep a pair by the developer trays."
+  [ 55] Pell: "02:10 from the dome? Then it was not me at the telescope. Ask Halloran."
 
 [Rewind] Restore the saved opening for a typed playthrough.
 
@@ -63,4 +63,4 @@
   VERIFICATION COMPLETE: plate 41 is in Halloran's office.         
 ===================================================================
 
-final facts: 22, digest 7448cc0ed102802c
+final facts: 23, digest 07a7c6754d8129ec

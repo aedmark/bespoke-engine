@@ -202,6 +202,17 @@ const Stage = struct {
         }
     }
 
+    /// Walks Ines to whichever mark Pell stands on until she is near him: the script refuses a
+    /// word with him from afar (D-229), and he keeps to his routine while she walks.
+    fn approach_pell(self: Stage, writer: anytype) !void {
+        for (0..4) |_| {
+            if (self.vm.near(self.ids.ines, self.ids.pell)) return;
+            const there = self.spatial.get_current_waypoint(self.ids.pell) orelse return error.PellNowhere;
+            try self.walk(writer, there, 60);
+        }
+        if (!self.vm.near(self.ids.ines, self.ids.pell)) return error.PellOutOfReach;
+    }
+
     fn act(self: Stage, writer: anytype, cue: []const u8, target: bespoke.EntityId) !void {
         _ = try self.vm.fire_cue(self.compiled, cue, self.ids.ines, target, null);
         try self.tick(writer);
@@ -361,6 +372,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     try expect_true(holds(&world, ids.moss, "Presented", ids.slip) and !holds(&world, ids.moss, "Knows", ids.slip), error.MossRecognizedSlip);
 
     try writer.writeAll("\n[Night 2] Ines shows Pell the glove, then the slip.\n");
+    try stage.approach_pell(writer);
     try stage.present(writer, ids.glove, ids.pell);
     try expect_true(host.has_state(&world, ids.pell, "Rattled"), error.PellUnmoved);
     try stage.present(writer, ids.slip, ids.pell);

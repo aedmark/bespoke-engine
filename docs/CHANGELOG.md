@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- Scripts know where actors stand (`D-229`): the engine keeps `StandsAt(<Actor>, <Mark>)`, `if Ines is near Pell:` tests reach, and a grid's `place ... up 1` lifts a mark off its cell centre. The Larkspur Observatory checks where Ines stands in its script and lays out its floor there, so it plays in the Studio as in the showcase; on the desktop Ines now walks to Pell before showing him the evidence.
+
 - Valerius and the Bread plays from its script alone (`P50-17`): its store and gate, and the move to the gate in spring, are script, and its typed lines go through the stock command bar, so its Studio example plays as the showcase does.
 
 - Scripts watch another room (`D-228`): `watch Locked Studio` shows it read-only while the player stays put, `stop watching` ends it, and `Watching(<Scene>)` says which. The Long Gallery's V button is now its script's, and its layout too, so it plays in the Studio as in the showcase; the desktop window now places its marks and rope where the page does, so Corin catches Pell at tick 10 there, as the walk is longer.

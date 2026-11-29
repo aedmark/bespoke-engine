@@ -12,12 +12,12 @@ grid LarkspurPlan in "Larkspur Observatory":
   place MessHall 3 0
   place Dormitory 4 0
   place GeneratorShed 5 0
-  place Library 0 1
-  place Office 1 1
-  place Archive 2 1
-  place TelescopeFloor 3 1
-  place Dome 4 1
-  place Darkroom 5 1
+  place Library 0 1 up 1
+  place Office 1 1 up 1
+  place Archive 2 1 up 1
+  place TelescopeFloor 3 1 up 1
+  place Dome 4 1 up 1
+  place Darkroom 5 1 up 1
 
 relation Carries(holder, item)
 relation Investigated(who, place)
@@ -34,6 +34,40 @@ remember Knows(Ines, Archive)
 remember Knows(Ines, TelescopeLog)
 remember Knows(Ines, ExposureSlip)
 remember Knows(Pell, ExposureSlip)
+
+# The working floor's marks sit one unit above their cell centres, so a mark and a person on
+# that row clear the message band (Q-013, D-229); its props stay on the row (P50-16).
+room Larkspur Observatory:
+  prop StainedGlove at 218 118
+  prop ExposureSlip at 137 118
+  prop TelescopeLog at 164 118
+  walkway CablePlatform to Stair
+  walkway Stair to Terrace
+  walkway Terrace to MessHall
+  walkway MessHall to Dormitory
+  walkway Dormitory to GeneratorShed
+  walkway GeneratorShed to Darkroom
+  walkway Darkroom to Dome
+  walkway Dome to TelescopeFloor
+  walkway TelescopeFloor to Archive
+  walkway Archive to Office
+  walkway Office to Library
+  walkway CablePlatform to Library
+  walkway MessHall to TelescopeFloor
+  start Ines at CablePlatform
+  start Halloran at Office
+  start Pell at Library
+  start Moss at Stair
+
+look StainedGlove: "A glove on the darkroom bench."
+look ExposureSlip: "A slip pinned in the plate archive."
+look TelescopeLog: "The night's observing log."
+player Ines
+speed Ines 4
+speed Halloran 3
+speed Pell 3
+speed Moss 2
+transition to scene: Larkspur Observatory
 
 society LarkspurStaff:
   need Rest low 100 0 0 22 stay Dormitory 14 90 sleeping true "weary" "rest"
@@ -84,22 +118,36 @@ goal RecoverThePlate:
     met Investigated(Ines, Darkroom)
     room Darkroom
 
+# The observatory is one room, so every prop can be named from anywhere; each action checks
+# where Ines stands (D-229).
 on cue Searches(Ines, Darkroom):
-  remember Investigated(Ines, Darkroom)
-  remember Knows(Ines, Darkroom)
-  say Ines: "Trays of developer, still wet. Someone printed a plate tonight."
+  if not StandsAt(Ines, Darkroom):
+    say Scene: "Ines must be in the Darkroom to search it."
+  if StandsAt(Ines, Darkroom):
+    remember Investigated(Ines, Darkroom)
+    remember Knows(Ines, Darkroom)
+    say Ines: "Trays of developer, still wet. Someone printed a plate tonight."
 
 on cue Takes(Ines, StainedGlove):
-  remember Carries(Ines, StainedGlove)
-  say Ines: "A cotton glove, stained brown with developer. Monogrammed H."
+  if not StandsAt(Ines, Darkroom):
+    say Scene: "The glove is in the Darkroom."
+  if StandsAt(Ines, Darkroom):
+    remember Carries(Ines, StainedGlove)
+    say Ines: "A cotton glove, stained brown with developer. Monogrammed H."
 
 on cue Takes(Ines, ExposureSlip):
-  remember Carries(Ines, ExposureSlip)
-  say Ines: "The exposure slip: plate 41, logged at 02:10 from the dome."
+  if not StandsAt(Ines, Archive):
+    say Scene: "The slip is in the Archive."
+  if StandsAt(Ines, Archive):
+    remember Carries(Ines, ExposureSlip)
+    say Ines: "The exposure slip: plate 41, logged at 02:10 from the dome."
 
 on cue Reads(Ines, TelescopeLog):
-  remember Read(Ines, TelescopeLog)
-  say Ines: "Plate 41 was exposed at 02:10. Who was at the telescope?"
+  if not StandsAt(Ines, TelescopeFloor):
+    say Scene: "The log is on the TelescopeFloor."
+  if StandsAt(Ines, TelescopeFloor):
+    remember Read(Ines, TelescopeLog)
+    say Ines: "Plate 41 was exposed at 02:10. Who was at the telescope?"
 
 when Ines arrives at GeneratorShed:
   remember NearShed(Ines) for 30 ticks
@@ -127,7 +175,10 @@ on cue Presents(Ines, Moss, ExposureSlip):
     say Moss: "A plate slip? I only mind the cables, miss."
 
 on cue TalksTo(Ines, Pell):
-  say Pell: "Not now, Miss Varga. Some of us have plates to measure."
+  if Ines is not near Pell:
+    say Scene: "Pell is too far away. Get within one mark of him."
+  if Ines is near Pell:
+    say Pell: "Not now, Miss Varga. Some of us have plates to measure."
 
 on cue TalksTo(Ines, Halloran):
   say Halloran: "It is late, Miss Varga. Whatever it is can wait for morning."
@@ -150,12 +201,18 @@ on cue LooksAt(Ines, StainedGlove):
   say Ines: "Developer stains, and an H stitched at the cuff."
 
 on cue Presents(Ines, Pell, StainedGlove):
+  if Ines is not near Pell:
+    say Scene: "Pell is too far away. Get within one mark of him."
+    done
   if not Broken(Pell):
     Pell is not steady
     Pell is rattled
   say Pell: "A glove. Half the staff keep a pair by the developer trays."
 
 on cue Presents(Ines, Pell, ExposureSlip):
+  if Ines is not near Pell:
+    say Scene: "Pell is too far away. Get within one mark of him."
+    done
   if Knows(Pell, ExposureSlip):
     Pell is cornered
     remember Knows(Pell, PlateLoggedAtTwo)

@@ -161,11 +161,8 @@ pub const decks = [_]wasm.Deck{
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 16, .g = 20, .b = 34 },
-        .setup = larkspur_setup,
         .catalyst = larkspur_solve,
-        .after_tick = larkspur_after_tick,
         .command_bar = true,
-        .on_typed = larkspur_typed,
     }),
     wasm.script_deck_with("VALERIUS AND THE BREAD (VALUES, DILEMMAS, APPEALS)", valerius.VALERIUS_SCRIPT, .{
         .player = "Hesper",
@@ -890,62 +887,31 @@ fn perform_settle(rt: *WasmRuntime) !void {
 // through the desktop proof's own interpreter and where-Ines-stands rules (P34-04).
 // =============================================================================
 
-var larkspur_ids: ?observatory.Ids = null;
-var larkspur_interp: bespoke.command.Interpreter = .{};
-
-fn larkspur_setup(rt: *WasmRuntime) anyerror!void {
-    const program = if (rt.program) |*p| p else return error.NoProgram;
-    larkspur_ids = try observatory.configure(&rt.world, &rt.spatial);
-    // The staff society is the VM's, which `host.tick` steps (D-219); this seeds it.
-    _ = try observatory.staff(&rt.world, program, &rt.vm);
-    larkspur_interp = .{};
-    try rt.vm.transition_to_scene(larkspur_ids.?.scene);
-    rt.bind();
-    larkspur_words(rt);
-}
-
-fn larkspur_after_tick(rt: *WasmRuntime) anyerror!void {
-    if (larkspur_ids == null) return;
-    larkspur_words(rt);
-}
-
-/// The words Tab completes, from what Ines can name now, as the desktop refreshes them.
-fn larkspur_words(rt: *WasmRuntime) void {
-    const program = if (rt.program) |*p| p else return;
-    const ids = larkspur_ids orelse return;
-    bespoke.host.command_words(&rt.vm, program, ids.ines, &rt.window.command_words);
-}
-
-/// A typed line: the reply on the banner, and the tick that answers a fired cue.
-fn larkspur_typed(rt: *WasmRuntime, line: []const u8) anyerror!void {
-    const program = if (rt.program) |*p| p else return;
-    const ids = larkspur_ids orelse return;
-    var buf: [160]u8 = undefined;
-    const result = try observatory.type_line(&rt.vm, program, &larkspur_interp, &rt.spatial, ids, line, &buf);
-    if (result.text) |text| rt.set_banner(text);
-    if (result.fired) try rt.step_tick();
-}
 
 /// `[S]`: the desktop proof's typed playthrough, one line per press: go to the archive, take
-/// the slip, wait for Pell, and confront him with it.
+/// the slip, wait for Pell, and confront him with it. The lines go through the stock command bar.
 fn larkspur_solve(rt: *WasmRuntime) anyerror!void {
-    const ids = larkspur_ids orelse return;
-    if (rt.spatial.is_moving(ids.ines)) return rt.step_tick();
-    if (bespoke.host.has_state(&rt.world, ids.pell, "Cornered")) return;
-    const slip = rt.world.has_fact(ids.ines, try relation(rt, "Carries"), ids.slip.to_int());
+    const ines = try entity(rt, "Ines");
+    const pell = try entity(rt, "Pell");
+    const slip_ent = try entity(rt, "ExposureSlip");
+    const scene = try entity(rt, "Larkspur Observatory");
+    const archive_wp = rt.spatial.graph.find_waypoint_in_room(scene, "Archive") orelse return;
+    if (rt.spatial.is_moving(ines)) return rt.step_tick();
+    if (bespoke.host.has_state(&rt.world, pell, "Cornered")) return;
+    const slip = rt.world.has_fact(ines, try relation(rt, "Carries"), slip_ent.to_int());
     if (!slip) {
-        if (rt.spatial.get_current_waypoint(ids.ines) != ids.archive_wp) return larkspur_typed(rt, "go to the archive");
-        return larkspur_typed(rt, "pick up the exposure slip");
+        if (rt.spatial.get_current_waypoint(ines) != archive_wp) return rt.default_typed("go to the archive");
+        return rt.default_typed("pick up the exposure slip");
     }
-    if (!observatory.within_reach(&rt.spatial, ids.ines, ids.pell)) {
+    if (!rt.vm.near(ines, pell)) {
         rt.set_banner("Ines waits for Pell to come within reach.");
         for (0..10) |_| {
-            if (observatory.within_reach(&rt.spatial, ids.ines, ids.pell)) break;
+            if (rt.vm.near(ines, pell)) break;
             try rt.step_tick();
         }
         return;
     }
-    return larkspur_typed(rt, "present the slip to the rival");
+    return rt.default_typed("present the slip to the rival");
 }
 
 // =============================================================================
@@ -1763,13 +1729,15 @@ test "P34-04: the Larkspur Observatory reaches its ending from typed commands" {
     try type_into(rt, "examine the telescope");
     try testing.expect(std.mem.startsWith(u8, rt.get_banner(), "Which do you mean"));
     try type_into(rt, "log");
-    // Taking the slip from afar is refused by where Ines stands.
+    // Taking the slip from afar is refused by where Ines stands: the script's handler checks
+    // `StandsAt` and says so (D-229).
     try type_into(rt, "take the slip");
-    try testing.expectEqualStrings("The slip is in the Archive.", rt.get_banner());
+    try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "The slip is in the Archive.") != null);
+    try testing.expect(!holds(rt, "Ines", "Carries", "ExposureSlip"));
     // The letters typed never reached the shortcuts: "s" did not solve, "n" did not step, and
-    // space did not pause, so only the answered "log" moved the clock.
+    // space did not pause, so only the answered "log" and the refused take moved the clock.
     try testing.expect(!rt.is_paused);
-    try testing.expect(rt.clock() <= tick_before + 2);
+    try testing.expect(rt.clock() <= tick_before + 3);
 
     try type_into(rt, "go to the archive");
     try larkspur_settle(rt);

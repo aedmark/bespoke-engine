@@ -134,6 +134,9 @@ pub const Opcode = enum(u8) {
     /// Queues the room the player watches, or none, for the host to set as the tick ends
     /// (P50-19, D-228). Operand: scene: u32 (EntityId; 0 stops watching).
     watch = 0x5D,
+    /// Pushes 1 when two actors stand on one mark or on marks a walkway joins (P50-16, D-229).
+    /// Pops: b: u32, a: u32 (EntityIds). No operand.
+    query_near = 0x5E,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -208,6 +211,7 @@ pub fn validate(code: []const u8) ValidationError!void {
             .resume_routine,
             .weave,
             .start_duel,
+            .query_near,
             .choices_begin,
             => {},
             .push_local, .forget, .query_has => try skip_bytes(code, &pc, 1),

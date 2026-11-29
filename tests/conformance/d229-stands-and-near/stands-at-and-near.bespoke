@@ -1,0 +1,32 @@
+# The engine keeps StandsAt for actors at rest; `near` means one mark, or marks a walkway joins.
+# pins: D-229
+# ticks: 4
+# input: 1 knock
+# expect fact: StandsAt(Hero, Gate)
+# expect line: Hero: "I stand at the gate."
+# expect line: Hero: "The keeper is near."
+# expect line: Hero: "The cook is not near."
+
+scene: Yard
+cast: Hero, Keeper, Cook
+marks: Gate, Well, Barn
+
+room Yard:
+  mark Gate at 60 100
+  mark Well at 160 100
+  mark Barn at 260 100
+  walkway Gate to Well
+  start Hero at Gate
+  start Keeper at Well
+  start Cook at Barn
+
+command Knocks: "knock"
+player Hero
+
+on cue Knocks(Hero):
+  if StandsAt(Hero, Gate):
+    say Hero: "I stand at the gate."
+  if Hero is near Keeper:
+    say Hero: "The keeper is near."
+  if Hero is not near Cook:
+    say Hero: "The cook is not near."

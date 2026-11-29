@@ -653,6 +653,7 @@ pub fn dialogue_sources(arena: std.mem.Allocator, source: []const u8, files: ?Fi
                     try b.pattern(&out, x.pattern);
                 },
                 .roll_gte => |r| try out.print(b.a, "roll {d}d{d} at least {d}", .{ r.count, r.sides, r.threshold }),
+                .near => |n| try out.print(b.a, "{s} is {s}near {s}", .{ n.a, if (n.negated) "not " else "", n.b }),
             };
             for (c.where_patterns, 0..) |p, i| {
                 try out.appendSlice(b.a, if (i == 0) (if (out.items.len > 0) " where " else "where ") else " and ");

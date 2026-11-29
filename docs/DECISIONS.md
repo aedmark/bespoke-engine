@@ -2899,6 +2899,19 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** one `toggle watch <Scene>` statement, not chosen; a watch held outside the world, as `watch_scene` is, not chosen, since saves and rewinds should keep what the player sees.
 
+## D-229 Scripts Know Where Actors Stand (2026-11-29, status: accepted)
+
+**Context.** The Larkspur Observatory is one room, so every prop can be named from anywhere; its Zig refused a typed action unless Ines stood at the right mark, or within one mark of Pell, before the script ever saw it. Its Zig also lifted six grid-placed marks one unit off their cell centres to clear the message band (Q-013). The Studio runs neither (P50-16). The maintainer chose the forms on 2026-11-29.
+
+**Decision.**
+1. The engine keeps `StandsAt(<Actor>, <Mark>)` for each actor at rest on a mark, one fact per actor and none while it walks, refreshed as `host.tick` begins and ends, for a script that reads it (as `Here`, D-217). It is reserved from 1.3.
+2. `if A is near B:` (opcode 0x5E) holds when the two stand on one mark or on marks a walkway joins, a walking actor counting from the mark it last reached, as the proof's `within_reach` did; `is not near` negates it.
+3. A grid's `place <Mark> <x> <y> up <N>` sets the mark N world units above its cell centre.
+
+**Consequences.** The Observatory's script lifts the working floor's marks `up 1`, places its props and its two extra walkways in a room block with starts and speeds, and has each action check `StandsAt` or `near` and say the proof's refusal; typed lines go through the stock command bar, so the deck keeps its intro and solve key. Refusals now come from handlers, so they take a tick and show as speech. `host.present` records `Presented` before the handler runs, so a presentation refused for distance still counts toward Pell's rattled and broken states, which the Zig refusal prevented; the solve key and the desktop route walk to Pell first. The desktop route now does, so its transcript runs later from that point; the inspector staging and the browser golden count the `StandsAt` facts. Pinned by a `d229-stands-and-near` conformance case, the Observatory's render frames (the lifted marks draw where the Zig put them), and the deck's typed-command test.
+
+**Alternatives:** conditions checked against the spatial system with no fact, not chosen, since a fact also serves `when` rules and the State drawer; moving the whole grid row, not chosen, since its props stay on the row.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

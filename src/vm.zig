@@ -917,6 +917,19 @@ pub const VM = struct {
         return queued.len;
     }
 
+    /// True when `a` and `b` stand on one mark, or on marks a walkway joins (D-229): close
+    /// enough to talk. A walking actor counts from the mark it last reached.
+    pub fn near(self: *const VM, a: EntityId, b: EntityId) bool {
+        const sp = self.spatial orelse return false;
+        const wa = sp.get_current_waypoint(a) orelse return false;
+        const wb = sp.get_current_waypoint(b) orelse return false;
+        if (wa == wb) return true;
+        for (sp.graph.edges.items) |edge| {
+            if ((edge.from == wa and edge.to == wb) or (edge.from == wb and edge.to == wa)) return true;
+        }
+        return false;
+    }
+
     /// The line a `say` with placeholders speaks (D-227): each `{}` in the template takes the
     /// next value, an entity by its display name or a number in decimal. The line is interned,
     /// as every line a script says is, so the speech log and saves carry it like any other.
@@ -1178,6 +1191,11 @@ pub const VM = struct {
             },
             .count_at_least => |c| return self.aggregate_ast(c.pattern, false) >= c.threshold,
             .points_at_least => |c| return self.aggregate_ast(c.pattern, true) >= c.threshold,
+            .near => |n| {
+                const a = self.world.lookup_entity(n.a) orelse return n.negated;
+                const b = self.world.lookup_entity(n.b) orelse return n.negated;
+                return self.near(a, b) != n.negated;
+            },
         }
     }
 
@@ -1397,6 +1415,11 @@ pub const VM = struct {
                     const subj_raw: ?u32 = if ((mask & 0x01) != 0) try cond_pop(&temp_stack, &temp_sp) else null;
                     const total = self.aggregate_total(subj_raw, rel_raw, obj, points);
                     try cond_push(&temp_stack, &temp_sp, if (total >= threshold) 1 else 0);
+                },
+                .query_near => {
+                    const b = try cond_pop(&temp_stack, &temp_sp);
+                    const a = try cond_pop(&temp_stack, &temp_sp);
+                    try cond_push(&temp_stack, &temp_sp, @intFromBool(self.near(EntityId.from_int(a), EntityId.from_int(b))));
                 },
                 .not => {
                     if (temp_sp == 0) return error.StackUnderflow;
@@ -1679,6 +1702,11 @@ pub const VM = struct {
                 },
 
                 // --- Peripheral Bridge Signals (D-001) ---
+                .query_near => {
+                    const b = try f.pop();
+                    const a = try f.pop();
+                    try f.push(@intFromBool(self.near(EntityId.from_int(a), EntityId.from_int(b))));
+                },
                 .count_facts => {
                     const mask = try read_u8(code, &f.pc);
                     const obj: ?u32 = if ((mask & 0x04) != 0) try f.pop() else null;

@@ -127,6 +127,8 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     try initialize_subsystems(vm.world, compiled);
     // A duel's deal and tiers go in once, from the game's dice (D-226).
     try vm.deal_duels(compiled);
+    // Where each actor stands, as hosts may have moved them between ticks (D-229).
+    try update_stands_at(vm);
     // A host may change scene between ticks (a doorway taken after a walk): settle it first,
     // so this tick's handlers already read `Here` for the new scene (D-217).
     try fire_scene_events(vm, compiled);
@@ -178,6 +180,7 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     }
     try fire_scene_events(vm, compiled);
     const woven = try vm.dispatch_pending_weaves(compiled);
+    try update_stands_at(vm);
     // Cues a script's `fire` queued this tick; their handlers run on the next (D-223).
     _ = try vm.dispatch_pending_fires(compiled);
     // Paths, routines, and duels a script's `choose path`, `start`, and `duel` asked for this
@@ -185,6 +188,31 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     _ = try vm.dispatch_pending_runs(compiled);
     try step_societies(vm, compiled);
     return woven;
+}
+
+/// The relation the engine keeps for where each actor stands at rest (D-229).
+pub const STANDS_AT_RELATION = "StandsAt";
+
+/// Keeps one `StandsAt(<Actor>, <Mark>)` fact for each actor standing on a mark, and none for
+/// one walking (P50-16, D-229). Only for a script that reads `StandsAt` and has not declared its
+/// own (D-180), so every other game's facts are unchanged.
+fn update_stands_at(vm: *VM) !void {
+    const rel = vm.world.lookup_relation(STANDS_AT_RELATION) orelse return;
+    if (!reserved_mod.engine_may_use(vm.world, STANDS_AT_RELATION)) return;
+    const sp = vm.spatial orelse return;
+    var it = sp.agents.iterator();
+    while (it.next()) |entry| {
+        const actor = entry.key_ptr.*;
+        const agent = entry.value_ptr;
+        const want: ?EntityId = if (agent.is_moving) null else if (sp.graph.get_waypoint(agent.current_wp)) |wp| vm.world.lookup_entity(wp.name) else null;
+        const have: ?u32 = blk: {
+            var q = vm.world.query(actor, rel, null);
+            break :blk if (q.next()) |fact| fact.object_or_value else null;
+        };
+        if (want != null and have != null and have.? == want.?.to_int()) continue;
+        if (have != null) _ = vm.world.forget(actor, rel, null);
+        if (want) |mark| try vm.world.remember(actor, rel, mark.to_int(), 0);
+    }
 }
 
 /// The relation the engine keeps for scenes the player has left (D-216).

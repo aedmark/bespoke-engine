@@ -561,7 +561,7 @@ pub fn guard_patterns(choice: parser_mod.DialogueChoice, out: *[9]parser_mod.Fac
             out[n] = x.pattern;
             n += 1;
         },
-        .roll_gte => {},
+        .roll_gte, .near => {},
     };
     for (choice.where_patterns) |p| if (n < out.len) {
         out[n] = p;
@@ -2024,7 +2024,7 @@ pub const Codegen = struct {
                     return error.GridMarkOutsideRoom;
                 }
                 const center = grid.cell_center(.{ .x = @intCast(place.x), .y = @intCast(place.y) });
-                try sp.graph.move_waypoint(id, .{ .x = center.x, .y = center.y });
+                try sp.graph.move_waypoint(id, .{ .x = center.x, .y = center.y - @as(i32, @intCast(place.up)) });
             }
         }
         return declaration;
@@ -2762,6 +2762,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     /// Interns a stable explanation of the condition that pruned a dialogue branch (P27-02).
     fn guard_failure_text(self: *Codegen, expr: Expr) !EntityId {
         const text = switch (expr) {
+            .near => |n| try std.fmt.allocPrint(self.allocator, "{s} is {s}near {s}", .{ n.a, if (n.negated) "not " else "", n.b }),
             .has_fact => |pat| if (pat.args.len > 1)
                 try std.fmt.allocPrint(self.allocator, "missing {s}({s}, {s})", .{ pat.relation, pat.args[0], pat.args[1] })
             else
@@ -2817,6 +2818,14 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
 
     fn compile_expr(self: *Codegen, expr: Expr) !void {
         switch (expr) {
+            .near => |n| {
+                const a = try self.entity_arg(n.a);
+                const b = try self.entity_arg(n.b);
+                try self.emit_entity_arg(n.a, a);
+                try self.emit_entity_arg(n.b, b);
+                _ = try self.chunk.emit_op(.query_near);
+                if (n.negated) _ = try self.chunk.emit_op(.not);
+            },
             .roll_gte => |r| {
                 try self.chunk.emit_roll_dice(r.count, r.sides);
                 try self.chunk.emit_push_const(r.threshold);

@@ -59,6 +59,8 @@ pub const Expr = union(enum) {
     count_at_least: struct { pattern: FactPattern, threshold: u32 },
     /// `6 points of Clue(_)`: the matched facts' third slots total at least `threshold`.
     points_at_least: struct { pattern: FactPattern, threshold: u32 },
+    /// `A is near B` (P50-16, D-229): on the same mark, or on marks a walkway joins.
+    near: struct { a: []const u8, b: []const u8, negated: bool = false },
 };
 
 pub const Stmt = union(enum) {
@@ -452,6 +454,8 @@ pub const GridPlaceDecl = struct {
     mark: []const u8,
     x: u32,
     y: u32,
+    /// `place <Mark> <x> <y> up <N>` (D-229): world units above the cell centre.
+    up: u32 = 0,
     /// The `place` line in the expanded text, for a refusal that names it (D-201).
     line: u32 = 0,
 };
@@ -2676,7 +2680,13 @@ pub const Parser = struct {
                 if (rates[r] != null) return self.set_error("grid '{s}' declares {s} twice", .{ name, directive });
                 rates[r] = try self.take_u32();
             } else if (std.mem.eql(u8, directive, "place")) {
-                try places.append(.{ .mark = try self.take_atom(), .x = try self.take_u32(), .y = try self.take_u32(), .line = directive_line });
+                var place: GridPlaceDecl = .{ .mark = try self.take_atom(), .x = try self.take_u32(), .y = try self.take_u32(), .line = directive_line };
+                // `up <N>` lifts the mark above its cell centre (D-229).
+                if (self.current.tag == .identifier and self.current.line == directive_line and std.mem.eql(u8, self.current.slice, "up")) {
+                    try self.advance();
+                    place.up = try self.take_u32();
+                }
+                try places.append(place);
             } else if (grid_mod.Attribute.from_name(directive) != null) {
                 var rect = GridRectDecl{ .attribute = directive, .x = try self.take_u32(), .y = try self.take_u32() };
                 if (self.current.tag == .number) {
@@ -4582,6 +4592,12 @@ pub const Parser = struct {
                 if (self.current.tag == .kw_not) {
                     is_neg = true;
                     try self.advance();
+                }
+                // `A is near B` (D-229).
+                if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "near")) {
+                    try self.advance();
+                    const other = try self.parse_name();
+                    return Expr{ .near = .{ .a = first, .b = other, .negated = is_neg } };
                 }
                 const state = try self.state_word(try self.parse_name());
                 if (self.current.tag == .kw_with) try self.advance();
