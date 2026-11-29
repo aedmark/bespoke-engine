@@ -12,7 +12,7 @@ const WasmRuntime = wasm.WasmRuntime;
 const EntityId = bespoke.EntityId;
 
 const TAVERN_SCRIPT = @embedFile("tavern_script");
-const SPITTING_CONTEST_SCRIPT = @import("spitting_contest.zig").SPITTING_CONTEST_SCRIPT;
+const SPITTING_CONTEST_PACKAGE = @import("spitting_contest.zig").PACKAGE;
 const borrowed_beard = @import("borrowed_beard.zig");
 const BORROWED_BEARD_SCRIPT = borrowed_beard.BORROWED_BEARD_SCRIPT;
 const village = @import("village.zig");
@@ -48,7 +48,7 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 28, .g = 21, .b = 18 },
         .catalyst = solver(&TAVERN_SOLUTION),
     }),
-    wasm.script_deck_with("THE PIP-SPITTING GREEN", SPITTING_CONTEST_SCRIPT, .{
+    wasm.script_deck_with("THE PIP-SPITTING GREEN", SPITTING_CONTEST_PACKAGE, .{
         .player = "Tamsin",
         .intro = "Pip-Spitting Green: TALK, LOOK, or USE on people and props; [S] plays the solution.",
         .soundtrack = &art.soundtrack,
@@ -1740,13 +1740,24 @@ test "D-096: the Pip-Spitting Green draws its wind sign, calm and blowing" {
     const rt = try load(1);
     defer unload(rt);
     rt.bind();
-    // The desktop theme's sign (D-097): a streak across the field while the breeze blows.
-    const streak = .{ 300, 250 };
+    // The script's windsock (D-232): it hangs by the mast while calm and streams east over the
+    // harbour wall while the breeze blows. Art pixel (250, 69) is wall stone, then sock.
+    const sock = .{ 250 * 4 + 2, 69 * 4 + 2 };
     rt.render_frame();
-    try testing.expect(!std.meta.eql(rt.pixel(streak[0], streak[1]), wasm.RgbaColor.sky_blue));
+    const calm = rt.pixel(sock[0], sock[1]);
     try tick_until(rt, "Wind", "Blowing", null, 80);
+    // The wind's `when` rule answers on the tick after the breeze rises.
+    try rt.step_tick();
+    try testing.expect(holds(rt, "Windsock", "Looks", "SockFlying"));
     rt.render_frame();
-    try testing.expect(std.meta.eql(rt.pixel(streak[0], streak[1]), wasm.RgbaColor.sky_blue));
+    try testing.expect(!std.meta.eql(rt.pixel(sock[0], sock[1]), calm));
+    // The pegs' flag (art pixel 215, 85) leaves its place once Tamsin moves the pegs.
+    const flag = .{ 215 * 4 + 2, 85 * 4 + 2 };
+    const set = rt.pixel(flag[0], flag[1]);
+    const looks = try rt.world.intern_relation_kind("Looks", .property, .entity);
+    try rt.world.remember(try entity(rt, "Pegs"), looks, (try entity(rt, "PegsMoved")).to_int(), 0);
+    rt.render_frame();
+    try testing.expect(!std.meta.eql(rt.pixel(flag[0], flag[1]), set));
 }
 
 test "P36-05: every browser deck draws the frame the desktop window draws for the same state" {

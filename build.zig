@@ -191,6 +191,27 @@ pub fn build(b: *std.Build) void {
     const tide_beacon_bspk = tide_beacon_pack.addOutputFileArg("tide_beacon.bspk");
     tide_beacon_pack.addFileInput(b.path("proofs/art/tide_beacon/tide_beacon_bg.png"));
 
+    // D-232: a demo whose script draws its own art (PNGs painted by tools/draw_art.py) compiles
+    // into a package here, as the two above do, and its proof, browser deck, and render goldens
+    // load that package, so every window draws the same picture. One line per demo.
+    const ScriptPackage = struct { name: []const u8, script: []const u8, inputs: []const []const u8 };
+    const script_packages = [_]ScriptPackage{
+        .{ .name = "spitting_contest", .script = "proofs/scripts/spitting_contest.bespoke", .inputs = &.{
+            "proofs/scripts/art/spitting_contest/pip-spitting-green.png",
+            "proofs/scripts/art/spitting_contest/windsock.png",
+            "proofs/scripts/art/spitting_contest/pegs.png",
+        } },
+    };
+    var script_bspk: [script_packages.len]std.Build.LazyPath = undefined;
+    for (script_packages, 0..) |sp, i| {
+        const pack = b.addRunArtifact(exe);
+        pack.addArg("compile");
+        pack.addFileArg(b.path(sp.script));
+        pack.addArg("-o");
+        script_bspk[i] = pack.addOutputFileArg(b.fmt("{s}.bspk", .{sp.name}));
+        for (sp.inputs) |input| pack.addFileInput(b.path(input));
+    }
+
     const proofs_exe = b.addExecutable(.{
         // Zig 0.15 builds native Debug code with its own backend, whose linker cannot handle
         // the relocations in the SDL2 and C objects we link; LLVM can (P37-01).
@@ -205,6 +226,7 @@ pub fn build(b: *std.Build) void {
     proofs_exe.root_module.addImport("bespoke", bespoke_mod);
     proofs_exe.root_module.addAnonymousImport("lamplighter_bspk", .{ .root_source_file = lamplighter_bspk });
     proofs_exe.root_module.addAnonymousImport("tide_beacon_bspk", .{ .root_source_file = tide_beacon_bspk });
+    for (script_packages, script_bspk) |sp, lp| proofs_exe.root_module.addAnonymousImport(b.fmt("{s}_bspk", .{sp.name}), .{ .root_source_file = lp });
     proofs_exe.root_module.addOptions("build_options", build_opts);
     proofs_exe.root_module.link_libc = true;
     proofs_exe.root_module.linkSystemLibrary("SDL2", .{});
@@ -322,6 +344,7 @@ pub fn build(b: *std.Build) void {
     proofs_unit_tests.root_module.addImport("bespoke", bespoke_mod);
     proofs_unit_tests.root_module.addAnonymousImport("lamplighter_bspk", .{ .root_source_file = lamplighter_bspk });
     proofs_unit_tests.root_module.addAnonymousImport("tide_beacon_bspk", .{ .root_source_file = tide_beacon_bspk });
+    for (script_packages, script_bspk) |sp, lp| proofs_unit_tests.root_module.addAnonymousImport(b.fmt("{s}_bspk", .{sp.name}), .{ .root_source_file = lp });
     proofs_unit_tests.root_module.addOptions("build_options", build_opts);
 
     // Characterization goldens (P32-07): proofs/golden_test.zig compares each proof's headless
@@ -492,6 +515,7 @@ pub fn build(b: *std.Build) void {
     wasm_proofs_exe.root_module.addAnonymousImport("tavern_script", .{ .root_source_file = b.path("scenarios/tavern_heist.bespoke") });
     wasm_proofs_exe.root_module.addAnonymousImport("lamplighter_bspk", .{ .root_source_file = lamplighter_bspk });
     wasm_proofs_exe.root_module.addAnonymousImport("tide_beacon_bspk", .{ .root_source_file = tide_beacon_bspk });
+    for (script_packages, script_bspk) |sp, lp| wasm_proofs_exe.root_module.addAnonymousImport(b.fmt("{s}_bspk", .{sp.name}), .{ .root_source_file = lp });
     wasm_proofs_exe.entry = .disabled;
     wasm_proofs_exe.rdynamic = true;
     wasm_proofs_exe.stack_size = WASM_STACK_BYTES;
@@ -638,7 +662,6 @@ const STUDIO_SNAPSHOTS = [_][]const u8{
     "proofs/scripts/art/long_gallery/locked-studio.png",
     "proofs/scripts/art/long_gallery/long-gallery.png",
     "proofs/scripts/art/observatory_puzzle/larkspur-observatory.png",
-    "proofs/scripts/art/spitting_contest/pip-spitting-green.png",
     "proofs/scripts/art/sword_fighting/drowned-lantern.png",
     "proofs/scripts/art/sword_fighting/fencing-yard.png",
     "proofs/scripts/art/sword_fighting/tidewalk.png",

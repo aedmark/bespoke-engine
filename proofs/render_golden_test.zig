@@ -60,8 +60,9 @@ const ACTUAL_NAME = "render.actual.txt";
 /// above the band, so a name that has to flip above its mark and a hover prompt still have air.
 const CLEARANCE_FLOOR: i32 = 8;
 
-const scripted = [_]struct { name: []const u8, script: []const u8 }{
-    .{ .name = "spitting_contest", .script = spitting_contest.SPITTING_CONTEST_SCRIPT },
+/// A proof whose script draws its own art loads its package (D-232); the rest compile their text.
+const scripted = [_]struct { name: []const u8, script: []const u8, package: ?[]const u8 = null }{
+    .{ .name = "spitting_contest", .script = spitting_contest.SPITTING_CONTEST_SCRIPT, .package = spitting_contest.PACKAGE },
     .{ .name = "borrowed_beard", .script = borrowed_beard.BORROWED_BEARD_SCRIPT },
     .{ .name = "sword_fighting", .script = sword_fighting.SWORD_FIGHTING_SCRIPT },
     .{ .name = "village", .script = village.VILLAGE_SCRIPT },
@@ -333,6 +334,9 @@ const Recorder = struct {
     /// written as raw RGBA named `<proof>__<scene>.rgba` (P50-02). A scene the theme draws no
     /// backdrop for writes nothing.
     fn snapshot(self: *Recorder, label: []const u8, frame: *const bespoke.RenderFrame) !void {
+        // A scene whose script declares its own backdrop is drawn from it everywhere (D-232),
+        // so the Studio needs no capture of the theme's.
+        if (self.window.art) |declared| if (declared.backdrop_for(frame.scene_entity) != null) return;
         const backdrop = art.theme.backdrop orelse return;
         const pixels = try self.allocator.alloc(u8, @as(usize, WIDTH * HEIGHT * 4));
         defer self.allocator.free(pixels);
@@ -636,7 +640,7 @@ const Recorder = struct {
 /// (D-124). The Well of Three Tides declares every script mark and prop; its host adds only
 /// Fenn's sewing bench, through its own `place_fenn`, and the test stages that too.
 fn stage_host(name: []const u8, world: *bespoke.World, spatial: *bespoke.SpatialSystem, compiled: *const bespoke.CompiledProgram) !void {
-    if (std.mem.eql(u8, name, "spitting_contest")) return spitting_contest.stage(world, spatial);
+    if (std.mem.eql(u8, name, "spitting_contest")) return spitting_contest.stage(spatial, compiled);
     if (std.mem.eql(u8, name, "borrowed_beard")) return borrowed_beard.stage(spatial, compiled);
     if (std.mem.eql(u8, name, "sword_fighting")) return sword_fighting.place_cast(world, spatial, false);
     if (std.mem.eql(u8, name, "lamp_point")) {
@@ -1077,7 +1081,7 @@ fn record_all_into(allocator: std.mem.Allocator, window: *bespoke.display.Displa
     }
     errdefer rec.out.deinit();
     try record_tavern(&rec);
-    for (scripted) |p| try record_script(&rec, p.name, p.script);
+    for (scripted) |p| try record_program(&rec, p.name, p.script, p.package);
     try record_inspector(&rec);
     try record_image_stage(&rec, &big);
     try record_lamplighter(&rec, &big);
@@ -1118,8 +1122,10 @@ test "P50-02: each code-drawn backdrop matches the PNG committed for the Studio,
     var record = try record_all_into(allocator, &window, null, false, if (writing) .{ .write = dir } else .{ .compare = dir }, &compared, &stale);
     record.deinit();
     if (writing) return;
-    // Every committed snapshot is a scene the harness draws; none may drift from its theme.
-    try std.testing.expect(compared >= 26);
+    // Every committed snapshot is a scene the harness draws; none may drift from its theme. A
+    // scene whose script now draws its own backdrop needs no capture (D-232), so this count
+    // falls by one as each demo is redrawn; lower it then, never to pass a missing capture.
+    try std.testing.expectEqual(@as(usize, 25), compared);
     if (stale.items.len > 0) {
         std.debug.print("\nthese Studio backdrops no longer match their proof's theme; run `python3 tools/build_examples.py --snapshots`:\n{s}", .{stale.items});
         return error.SnapshotStale;

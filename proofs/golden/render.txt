@@ -17,21 +17,17 @@ clearance/tavern_heist/CellarRoom +branch_active: 95
 tavern_heist/CellarRoom +branch_collapsed: 3721f81a900b24df
 clearance/tavern_heist/CellarRoom +branch_collapsed: 95
 thumb/spitting_contest/Pip-Spitting Green: 99d7a570ceeaa2f5
-spitting_contest/Pip-Spitting Green: 2f1893e40715dc4f
+spitting_contest/Pip-Spitting Green: 20abbeaab2413cfb
 clearance/spitting_contest/Pip-Spitting Green: 71
-spitting_contest/Pip-Spitting Green +spit_is_thick: f48d545cdb144801
+spitting_contest/Pip-Spitting Green +spit_is_thick: 24f28ba5207906ce
 clearance/spitting_contest/Pip-Spitting Green +spit_is_thick: 71
-spitting_contest/Pip-Spitting Green +pegs_tampered: 4d46cbdfc2adfde0
-clearance/spitting_contest/Pip-Spitting Green +pegs_tampered: 71
-spitting_contest/Pip-Spitting Green +wind_blowing: 3a0ba218f826f769
-clearance/spitting_contest/Pip-Spitting Green +wind_blowing: 71
-spitting_contest/Pip-Spitting Green +judge_distracted: 2a7be8ce0c378920
+spitting_contest/Pip-Spitting Green +judge_distracted: 47dae36d9c855a56
 clearance/spitting_contest/Pip-Spitting Green +judge_distracted: 59
-spitting_contest/Pip-Spitting Green +branch_active: 3fa4007d0e58e380
+spitting_contest/Pip-Spitting Green +branch_active: 2222cd0b04054271
 clearance/spitting_contest/Pip-Spitting Green +branch_active: 71
-spitting_contest/Pip-Spitting Green +branch_collapsed: 12c2461037bb87c2
+spitting_contest/Pip-Spitting Green +branch_collapsed: aea325ddc90e4279
 clearance/spitting_contest/Pip-Spitting Green +branch_collapsed: 71
-spitting_contest/Pip-Spitting Green +countdown: ae7fe9fb2f25d48b
+spitting_contest/Pip-Spitting Green +countdown: ecd4d59aeca979fc
 clearance/spitting_contest/Pip-Spitting Green +countdown: 71
 thumb/borrowed_beard/Inn Landing: cd13adbb58a40c14
 borrowed_beard/Inn Landing: ccb1177491117bc5

@@ -44,6 +44,16 @@ fn is_chatter(text: []const u8) bool {
 }
 
 pub const SPITTING_CONTEST_SCRIPT = @embedFile("scripts/spitting_contest.bespoke");
+/// The script compiled with its art by the build (D-232): the one form the proof, its tests,
+/// the browser deck, and the render goldens load, since a script that names PNG files compiles
+/// only where it can read them.
+pub const PACKAGE = @embedFile("spitting_contest_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 pub const SpitResult = enum {
     /// A spit nobody marked, because Judge Marrow was watching the harbour.
@@ -153,38 +163,9 @@ fn advance_and_show(session: *bespoke.host.Session, vm: *bespoke.VM) !void {
 /// Places the field's marks and cast and puts the Pegs prop where the crowd can reach it, for
 /// the headless run, the window, and the render golden. Both runners call this, so the field a
 /// player sees is the field the tests draw.
-pub fn stage(world: *bespoke.World, spatial: *bespoke.SpatialSystem) !void {
-    const tamsin = world.lookup_entity("Tamsin").?;
-    const judge = world.lookup_entity("JudgeMarrow").?;
-    const fairgoers = world.lookup_entity("Fairgoers").?;
-    const room_ent = world.lookup_entity("Pip-Spitting Green") orelse try world.intern_entity("Pip-Spitting Green");
-
-    const starting_line_wp = spatial.graph.find_waypoint("Chalk Line") orelse 1;
-    const offstage_wp = spatial.graph.find_waypoint("Harbour Wall") orelse 2;
-    const fairgoers_wp = spatial.graph.find_waypoint("Fairgoers") orelse
-        try spatial.graph.add_waypoint(room_ent, -8, 3, "Fairgoers");
-
-    if (spatial.graph.get_waypoint(starting_line_wp)) |_| {
-        spatial.graph.waypoints.items[starting_line_wp - 1].pos = .{ .x = 0, .y = 0 };
-    }
-    if (spatial.graph.get_waypoint(offstage_wp)) |_| {
-        spatial.graph.waypoints.items[offstage_wp - 1].pos = .{ .x = 42, .y = 0 };
-    }
-
-    try spatial.graph.connect(fairgoers_wp, starting_line_wp, null);
-    try spatial.graph.connect(starting_line_wp, offstage_wp, null);
-
-    // Position Pegs hotspot in the field at x=22
-    for (spatial.hotspots.items) |*hs| {
-        if (std.mem.indexOf(u8, hs.name, "Peg") != null) {
-            hs.pos = .{ .x = 22, .y = -2 };
-            break;
-        }
-    }
-
-    try spatial.register_entity(tamsin, starting_line_wp, 10);
-    try spatial.register_entity(judge, starting_line_wp, 12);
-    try spatial.register_entity(fairgoers, fairgoers_wp, 15);
+/// Puts the cast on the marks the script's room block starts them on, at its speeds (D-232).
+pub fn stage(spatial: *bespoke.SpatialSystem, compiled: *const bespoke.CompiledProgram) !void {
+    try bespoke.host.place_cast(spatial, compiled);
 }
 
 pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
@@ -200,7 +181,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     defer spatial.deinit();
 
     try writer.print("[Compiler] Lowering Pip-Spitting Green stageplay script to bytecode...\n", .{});
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, SPITTING_CONTEST_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     const tamsin = world.lookup_entity("Tamsin").?;
@@ -208,7 +189,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     const fairgoers = world.lookup_entity("Fairgoers").?;
     const pegs = world.lookup_entity("Pegs").?;
 
-    try stage(&world, &spatial);
+    try stage(&spatial, &compiled);
 
     // Script-declared initial items for Tamsin.
     const carries_rel = try world.intern_relation("Carries", .set);
@@ -359,7 +340,7 @@ pub fn run_gui(allocator: std.mem.Allocator, io: std.Io, stdout: anytype) !void 
     defer spatial.deinit();
 
     try stdout.print("[Compiler] Lowering Pip-Spitting Green stageplay script to bytecode...\n", .{});
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, SPITTING_CONTEST_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     const tamsin = world.lookup_entity("Tamsin").?;
@@ -367,7 +348,7 @@ pub fn run_gui(allocator: std.mem.Allocator, io: std.Io, stdout: anytype) !void 
     const room_ent = world.lookup_entity("Pip-Spitting Green") orelse try world.intern_entity("Pip-Spitting Green");
     const pegs = world.lookup_entity("Pegs").?;
 
-    try stage(&world, &spatial);
+    try stage(&spatial, &compiled);
 
     // Initial items are declared by the script.
     const conch_ent = try world.intern_entity("Conch");
@@ -681,7 +662,7 @@ test "P10-03: compile and verify Spitting Contest script AST and bytecode" {
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, SPITTING_CONTEST_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
 
     // Verify entities and stage marks interned
@@ -712,7 +693,7 @@ test "P10-03: spitting contest puzzle systemic progression and resolution" {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, SPITTING_CONTEST_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
     defer vm.deinit();
@@ -776,7 +757,7 @@ test "D-129: a distracted judge marks no spit, and the same throw wins once he t
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, SPITTING_CONTEST_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
     defer vm.deinit();
@@ -824,22 +805,15 @@ test "P35-03: the judge watches the harbour for the whole distraction, and the b
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(a);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(a, &world, &spatial, SPITTING_CONTEST_SCRIPT);
+    var compiled = try load(a, &world, &spatial);
     defer compiled.deinit();
     const tamsin = world.lookup_entity("Tamsin").?;
     const judge = world.lookup_entity("JudgeMarrow").?;
     const room = world.lookup_entity("Pip-Spitting Green").?;
-    // The window's stage: the chalk line between the fairgoers and the harbour wall.
+    // The script's stage: the chalk line between the fairgoers and the harbour wall.
+    try stage(&spatial, &compiled);
     const chalk = spatial.graph.find_waypoint("Chalk Line").?;
     const wall = spatial.graph.find_waypoint("Harbour Wall").?;
-    const crowd = try spatial.graph.add_waypoint(room, -8, 3, "Fairgoers");
-    spatial.graph.waypoints.items[chalk - 1].pos = .{ .x = 0, .y = 0 };
-    spatial.graph.waypoints.items[wall - 1].pos = .{ .x = 42, .y = 0 };
-    try spatial.graph.connect(crowd, chalk, null);
-    try spatial.graph.connect(chalk, wall, null);
-    try spatial.register_entity(tamsin, chalk, 10);
-    try spatial.register_entity(judge, chalk, 12);
-    try spatial.register_entity(world.lookup_entity("Fairgoers").?, crowd, 15);
 
     var vm = bespoke.VM.init(a, &world, &compiled.chunk);
     defer vm.deinit();

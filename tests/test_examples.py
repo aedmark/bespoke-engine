@@ -11,6 +11,10 @@ SPEC = importlib.util.spec_from_file_location("build_examples", ROOT / "tools" /
 examples = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
 SPEC.loader.exec_module(examples)
+DRAW_SPEC = importlib.util.spec_from_file_location("draw_art", ROOT / "tools" / "draw_art.py")
+DRAW_ART = importlib.util.module_from_spec(DRAW_SPEC)
+assert DRAW_SPEC.loader is not None
+DRAW_SPEC.loader.exec_module(DRAW_ART)
 
 # Hooks that only draw a HUD or solve the demo on a key; the game plays the same without them.
 NOT_GAMEPLAY = {"catalyst", "status_hook"}
@@ -45,7 +49,10 @@ class ExampleTests(unittest.TestCase):
     def test_every_snapshot_is_a_build_input_and_every_scene_has_one(self):
         build = (ROOT / "build.zig").read_text(encoding="utf-8")
         listed = re.findall(r'^    "(proofs/scripts/art/[^"]+\.png)",$', build, re.M)
-        self.assertEqual(listed, sorted(glob.glob("proofs/scripts/art/*/*.png", root_dir=ROOT)))
+        # Art a demo's script draws itself (D-232) is a package input, not a capture.
+        drawn = set(DRAW_ART.ART)
+        captured = [p for p in sorted(glob.glob("proofs/scripts/art/*/*.png", root_dir=ROOT)) if p not in drawn]
+        self.assertEqual(listed, captured)
         for ex in examples.manifest():
             proof = ex.get("snapshots")
             if not proof:

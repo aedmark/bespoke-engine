@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Pip-Spitting Green has pixel art of its own (`D-232`): a harvest fair on a harbour lawn, drawn the same on the showcase, the desktop, and in the Studio, where its backdrop was an unreadable shrunken copy. A windsock on the quay streams while the sea breeze blows, and the pegs move nearer the chalk when Tamsin moves them. The other demos follow (`P50-28`).
+
 - A spellbook is worked at a prop (`D-231`): `at Crucible` in the spellbook makes USE or TALK on the Crucible open a menu of the words the caster knows (power, then element, then form), and the command bar reads `combine forge ember bolt` and `cast kindle` in any game with a spellbook. The Word Foundry now plays from its script, so its Studio example casts as the showcase does; its page's Combine words button is gone (use the Crucible), and Known words is the script's W button.
 
 - Scripts change grid cells (`D-230`): `remember CellLiquid(GalleryFloor, 5)` wets a cell, `when CellBurning(GalleryFloor, 4):` reacts to fire, and a torch lights a cell by its facts. The Castle Fire Escape's room, its Fill bucket, Light it, and Throw water buttons (now F, L, and T), and its door rules are script, so it plays in the Studio as in the showcase; the hidden door now shows, and burns, a tick after the fire reaches it.

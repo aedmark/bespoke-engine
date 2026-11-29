@@ -1,7 +1,47 @@
 scene: Pip-Spitting Green
 cast: Tamsin, JudgeMarrow, Fairgoers
-props: Pegs
-marks: Chalk Line, Harbour Wall
+props: Pegs, Windsock
+marks: Crowd, Chalk Line, Harbour Wall
+backdrop: GreenBackdrop
+
+# The green as the desktop proof laid it out (D-232): the fairgoers by the tents, the chalk line,
+# the pegs out toward the harbour wall, and the windsock on the quay. Positions are art pixels
+# on the backdrop, which tools/draw_art.py paints.
+room "Pip-Spitting Green":
+  mark Crowd at 33 103
+  mark Chalk Line at 69 94
+  mark Harbour Wall at 258 94
+  prop Pegs at 168 88
+  prop Windsock at 246 92
+  walkway Crowd to Chalk Line
+  walkway Chalk Line to Harbour Wall
+  start Tamsin at Chalk Line
+  start JudgeMarrow at Chalk Line
+  start Fairgoers at Crowd
+
+speed JudgeMarrow 12
+speed Fairgoers 15
+
+image GreenBackdrop from "art/spitting_contest/pip-spitting-green.png"
+
+# The pegs along the measuring rope, flag on the last: where the judge set them, and nearer the
+# chalk once Tamsin has moved them. The sprite draws inside its area.
+area Pegs: 88 82 128 18
+image PegsSheet from "art/spitting_contest/pegs.png" frames 128x18
+look PegsSet: PegsSheet
+  idle: 0
+look PegsMoved: PegsSheet
+  idle: 1
+sprite Pegs: PegsSet
+
+# The windsock hangs limp, and streams east while the sea breeze blows.
+image WindsockSheet from "art/spitting_contest/windsock.png" frames 16x28
+look SockLimp: WindsockSheet
+  idle: 0
+look SockFlying: WindsockSheet
+  idle: 1 for 10, 2 for 10
+sprite Windsock: SockLimp
+look Windsock: "The fair's windsock, out on the quay. It streams when the sea breeze blows."
 
 Tampered with is a state, which can be tampered with or not tampered with.
 Distracted is a state, which can be distracted or not distracted.
@@ -43,11 +83,13 @@ routine WindBlowing(Scene):
     wait 15 ticks
 
 when currently Wind is blowing:
+  remember Looks(Windsock, SockFlying)
   interrupt JudgeMarrow with:
     animate wind-blowing
     say Narrator to Scene: "A sea breeze picks up off the harbour."
 
 when Wind stops being blowing:
+  remember Looks(Windsock, SockLimp)
   interrupt JudgeMarrow with:
     stop animate wind-blowing
     say Narrator to Scene: "The breeze dies down."
@@ -93,6 +135,7 @@ on cue Uses(Tamsin, Pegs):
       done
     if Distracted(JudgeMarrow, _):
       now Pegs are tampered with
+      remember Looks(Pegs, PegsMoved)
       animate (Pegs, pegs-tampering)
       done
 

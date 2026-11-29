@@ -2936,6 +2936,20 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** a `combine <Caster>: <Words> on <Prop>` statement with the author writing the menu as dialogue, not chosen (fourteen choices for this game); script `command` lines per spell, not chosen, since every spellbook game would repeat them; an engine `words` command, not chosen, since the script says the status in its own words.
 
+## D-232 Demos Draw Their Own Pixel Art, Everywhere (2026-11-29, status: accepted)
+
+**Context.** The Studio's examples got their backdrops as captures (D-213): each proof theme's 1280x720 drawing, cut to 320x180 by keeping one pixel in sixteen. Text and thin lines break up, and the capture holds only the backdrop, not the props and signs the theme draws over it. The maintainer opened the Pip-Spitting Green in the Studio and found it illegible, and chose on 2026-11-29 to redraw the demos as pixel art that lives in their scripts, drawn the same everywhere, over a Studio-only replacement.
+
+**Decision.**
+1. A redrawn demo's script names its art (`image ... from`, `backdrop:`, `sprite`, `look`, `area`) and lays out its room, so the showcase, the desktop window, and the Studio draw one picture. State a theme drew (a wind sign, a moved flag) becomes a sprite whose look the script picks with `Looks`.
+2. The art is painted by code in `tools/draw_art.py` at 320x180, deterministic, with any lettering in a 5x7 pixel font; the PNGs are committed beside the script, and `--check` and `tests/test_draw_art.py` fail when one differs from its painter.
+3. A script that names PNG files compiles only where it can read them, so the demo compiles into a package in `build.zig` (one line in its table, as the Lamplighter and the Tide Beacon already did), and its proof, browser deck, and render goldens load the package.
+4. A scene whose script declares a backdrop needs no capture: the render harness skips it, and the build's capture list and the test's count shrink by one per redrawn scene.
+
+**Consequences.** The Pip-Spitting Green is the first: a harvest-fair lawn by the harbour, its room block at the desktop proof's exact positions, a windsock that streams while the breeze blows, and pegs that move nearer the chalk when Tamsin moves them, which replace the theme's text line and flag. Its desktop transcript is unchanged but for the final digest, since new entities shift the ids the digest hashes. The showcase now uses the desktop's layout, so its deck's walks run longer and its later frames differ; the render golden loses its `+wind_blowing` and `+pegs_tampered` variants, which toggled the theme's drawing, and a browser test checks the windsock and pegs instead. People are still the engine's discs until a demo gives them sprites. P50-28 tracks the rest.
+
+**Alternatives:** keep captures but average the pixels and drop their text, not chosen, as it stays a stand-in; drawn art in the Studio only, not chosen, since the two would look different; 1280x720 backdrops, not chosen, as it breaks the 320x180 art model (D-152).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
