@@ -778,6 +778,136 @@ def logbook_sheet() -> Canvas:
     return cv
 
 
+# =============================================================================
+# The Cinder Table (P50-21): a warm stove-lit foundry parlour where three seats play four
+# rounds of cards. The tally board on the left wall is a sprite that marks Ossic's cinder void
+# in ember-chalk when he discards; the hand-token rack sits on the right wall by the stove.
+# =============================================================================
+
+CT_DARK = (24, 18, 16)
+CT_WALL, CT_WALL_DARK, CT_WAINSCOT = (84, 60, 46), (64, 46, 36), (54, 36, 26)
+CT_WOOD, CT_WOOD_LIGHT = (98, 66, 40), (132, 92, 54)
+CT_FLOOR, CT_FLOOR_DARK, CT_JOINT = (72, 52, 38), (58, 42, 30), (40, 28, 22)
+CT_FELT, CT_FELT_EDGE = (118, 42, 34), (168, 128, 60)
+CT_STOVE, CT_STOVE_LIGHT = (46, 48, 52), (82, 86, 92)
+CT_FIRE, CT_FIRE_HOT = (218, 86, 28), (252, 206, 94)
+CT_SLATE, CT_SLATE_DUST = (40, 48, 48), (62, 74, 72)
+CT_CHALK, CT_EMBER_CHALK = (232, 228, 214), (242, 134, 74)
+CT_CARD, CT_CARD_EDGE = (232, 222, 198), (164, 146, 118)
+CT_LAMP_GLOW = (244, 214, 128)
+CT_BRICK, CT_BRICK_DARK = (112, 62, 46), (86, 48, 36)
+TALLY_W, TALLY_H = 54, 34
+
+
+def cinder_table_backdrop() -> Canvas:
+    rng = random.Random(2121)
+    cv = Canvas(W, H, CT_DARK)
+    # Plaster upper wall (y=0..56) and dark timber wainscot (y=56..86).
+    for y in range(0, 56):
+        c = CT_WALL if y < 44 else CT_WALL_DARK
+        cv.hline(0, W - 1, y, c)
+    for _ in range(90):
+        cv.put(rng.randrange(0, W), rng.randrange(6, 54), CT_WALL_DARK)
+    cv.rect(0, 56, W, 30, CT_WAINSCOT)
+    cv.hline(0, W - 1, 56, CT_WOOD_LIGHT)
+    for x in range(8, W, 16):
+        cv.vline(x, 58, 85, CT_WOOD)
+    # Ceiling beam and hanging brass parlour lamp over TableSeat (159, 94).
+    cv.rect(0, 0, W, 6, CT_WAINSCOT)
+    cv.hline(0, W - 1, 5, CT_WOOD)
+    cv.vline(159, 6, 20, CT_STOVE_LIGHT)
+    cv.rect(152, 20, 15, 4, CT_FELT_EDGE)
+    cv.rect(155, 24, 9, 5, CT_LAMP_GLOW)
+    cv.hline(154, 164, 29, CT_STOVE)
+    # Warm glow pool on the wall behind the lamp.
+    for dy in range(-12, 16):
+        for dx in range(-22, 23):
+            if dx * dx * 2 + dy * dy * 5 < 950 and (dx + dy) % 2 == 0:
+                px, py = 159 + dx, 28 + dy
+                if 6 <= py < 56 and cv.get(px, py) == CT_WALL:
+                    cv.put(px, py, CT_WOOD_LIGHT)
+    # Brick chimney breast and glowing cast-iron stove on the right (behind Stove 204, 94).
+    cv.rect(256, 6, 48, 80, CT_BRICK)
+    for y in range(6, 86):
+        course = y // 4
+        if y % 4 == 3:
+            cv.hline(256, 303, y, CT_WAINSCOT)
+        else:
+            for x in range(256 + (course % 2) * 5, 304, 10):
+                cv.put(x, y, CT_WAINSCOT)
+            if course % 3 == 0:
+                cv.hline(257, 302, y, CT_BRICK_DARK)
+    # Cast-iron stove pipe and body.
+    cv.rect(274, 12, 10, 38, CT_STOVE)
+    cv.vline(276, 12, 49, CT_STOVE_LIGHT)
+    cv.rect(264, 50, 30, 36, CT_STOVE)
+    cv.hline(262, 295, 50, CT_STOVE_LIGHT)
+    cv.hline(262, 295, 85, CT_STOVE_LIGHT)
+    cv.rect(270, 60, 18, 12, CT_DARK)
+    for x in range(272, 286, 3):
+        cv.vline(x, 61, 70, CT_STOVE)
+    for fx, fy in ((273, 68), (276, 66), (279, 67), (282, 68), (278, 69)):
+        cv.rect(fx, fy, 2, 3, CT_FIRE)
+    for fx, fy in ((275, 68), (279, 68), (281, 69)):
+        cv.put(fx, fy, CT_FIRE_HOT)
+    # Hand-token rack on the right wall (area Tokens: 214 54 34 26).
+    cv.rect(214, 54, 34, 26, CT_WOOD)
+    cv.rect(216, 56, 30, 22, CT_WAINSCOT)
+    for row_y in (61, 68, 75):
+        cv.hline(217, 244, row_y, CT_WOOD_LIGHT)
+        for tx in range(219, 242, 6):
+            cv.rect(tx, row_y - 4, 4, 4, CT_CARD)
+            cv.hline(tx, tx + 3, row_y - 4, CT_CARD_EDGE)
+    # Tall shuttered foundry window on the far left (x=10..42, y=14..52).
+    cv.rect(10, 14, 32, 38, CT_WOOD)
+    cv.rect(12, 16, 28, 34, CT_SLATE)
+    cv.vline(25, 16, 49, CT_WOOD)
+    cv.hline(12, 39, 32, CT_WOOD)
+    # Planked wooden parlour floor (y=86..125).
+    for y in range(86, 126):
+        row = (y - 86) // 5
+        for x in range(W):
+            joint = (y - 86) % 5 == 4 or (x + row * 19) % 44 == 0
+            c = CT_JOINT if joint else (CT_FLOOR if (x // 44 + row) % 2 == 0 else CT_FLOOR_DARK)
+            cv.put(x, y, c)
+    # The Cinder Table itself (centred around 159, 86..110) with rust felt runner and dealt cards.
+    cv.rect(114, 80, 90, 22, CT_WOOD)
+    cv.rect(118, 83, 82, 16, CT_FELT)
+    cv.hline(118, 199, 83, CT_FELT_EDGE)
+    cv.hline(118, 199, 98, CT_FELT_EDGE)
+    cv.rect(116, 102, 5, 12, CT_WAINSCOT)
+    cv.rect(197, 102, 5, 12, CT_WAINSCOT)
+    # Three small card stacks on the table felt.
+    for cx, cy in ((132, 88), (156, 86), (178, 88)):
+        cv.rect(cx, cy, 8, 6, CT_CARD)
+        cv.hline(cx, cx + 7, cy + 5, CT_CARD_EDGE)
+    # Bench on the left side (near Bench 114, 94) and wooden stools.
+    cv.rect(94, 96, 14, 14, CT_WOOD_LIGHT)
+    cv.rect(96, 110, 3, 6, CT_WAINSCOT)
+    cv.rect(103, 110, 3, 6, CT_WAINSCOT)
+    cv.rect(208, 96, 12, 10, CT_WOOD_LIGHT)
+    cv.rect(210, 106, 3, 6, CT_WAINSCOT)
+    cv.rect(216, 106, 3, 6, CT_WAINSCOT)
+    cv.rect(0, 124, W, 2, CT_JOINT)
+    return cv
+
+
+def tally_board_sheet() -> Canvas:
+    """Two 54x34 frames over `area TallyBoard: 60 36 54 34`: plain tally, then VOID marked."""
+    cv = Canvas(TALLY_W * 2, TALLY_H, CLEAR)
+    for f in range(2):
+        ox = f * TALLY_W
+        cv.rect(ox, 0, TALLY_W, TALLY_H, CT_WOOD)
+        cv.rect(ox + 2, 2, TALLY_W - 4, TALLY_H - 4, CT_SLATE)
+        cv.hline(ox + 2, ox + TALLY_W - 3, 2, CT_WOOD_LIGHT)
+        text(cv, ox + 5, 5, "TALLY", CT_CHALK)
+        cv.hline(ox + 4, ox + TALLY_W - 5, 14, CT_SLATE_DUST)
+        text(cv, ox + 5, 17, "S R C", CT_CHALK)
+        if f == 1:
+            text(cv, ox + 5, 25, "VOID C", CT_EMBER_CHALK)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -789,6 +919,8 @@ ART = {
     "proofs/scripts/art/word_foundry/crucible.png": crucible_sheet,
     "proofs/scripts/art/saltmarket/saltmarket.png": saltmarket_backdrop,
     "proofs/scripts/art/saltmarket/logbook.png": logbook_sheet,
+    "proofs/scripts/art/cinder_table/the-cinder-table.png": cinder_table_backdrop,
+    "proofs/scripts/art/cinder_table/tally-board.png": tally_board_sheet,
 }
 
 

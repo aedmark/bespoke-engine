@@ -199,7 +199,7 @@ pub const decks = [_]wasm.Deck{
         .catalyst = foundry_solve,
         .command_bar = true,
     }),
-    wasm.script_deck_with("THE CINDER TABLE (PRIVATE HANDS & DECISIONS)", cinder_table.CINDER_TABLE_SCRIPT, .{
+    wasm.script_deck_with("THE CINDER TABLE (PRIVATE HANDS & DECISIONS)", cinder_table.PACKAGE, .{
         .player = "Maren",
         .intro = "Cinder Table: three seats play four rounds from private hands. Watch each trick play, or press [S] to step.",
         .soundtrack = &art.soundtrack,

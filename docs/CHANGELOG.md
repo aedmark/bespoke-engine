@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Cinder Table has pixel art of its own (`D-232`): a stove-lit foundry parlour with the card table, hand-token rack, and a slate tally board that chalks Ossic's cinder void when he discards, drawn the same in the showcase, the desktop, and the Studio.
+
 - The Saltmarket has pixel art of its own (`D-232`): a sandstone-and-timber harbour market with Broker Quince's stall, three arched ways across the arcade, and Pilot Ashe's logbook on the counting desk that clears once taken, drawn the same in the showcase, the desktop, and the Studio.
 
 - The Word Foundry has pixel art of its own (`D-232`): a cold foundry where the Foundry Lexicon board fills in chalk as Maren learns words, and the crucible glows when kindled and turns steel-blue when quenched, drawn the same in the showcase, the desktop, and the Studio.

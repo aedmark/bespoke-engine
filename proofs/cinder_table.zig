@@ -18,6 +18,16 @@ const ListWriter = bespoke.ListWriter;
 pub const TOTAL_PLAYS: usize = 12;
 
 pub const CINDER_TABLE_SCRIPT = @embedFile("scripts/cinder_table.bespoke");
+/// The script compiled with its art by the build (D-232): the one form the proof, the browser
+/// deck, and the render goldens load, since a script that names PNG files compiles only where
+/// it can read them.
+pub const PACKAGE = @embedFile("cinder_table_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 pub const Ids = struct {
     scene: bespoke.EntityId,
@@ -124,7 +134,7 @@ fn run_headless_inner(allocator: std.mem.Allocator, writer: anytype) !void {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, CINDER_TABLE_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);

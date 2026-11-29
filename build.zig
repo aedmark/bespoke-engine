@@ -212,6 +212,10 @@ pub fn build(b: *std.Build) void {
             "proofs/scripts/art/saltmarket/saltmarket.png",
             "proofs/scripts/art/saltmarket/logbook.png",
         } },
+        .{ .name = "cinder_table", .script = "proofs/scripts/cinder_table.bespoke", .inputs = &.{
+            "proofs/scripts/art/cinder_table/the-cinder-table.png",
+            "proofs/scripts/art/cinder_table/tally-board.png",
+        } },
     };
     var script_bspk: [script_packages.len]std.Build.LazyPath = undefined;
     for (script_packages, 0..) |sp, i| {

@@ -2,6 +2,7 @@ scene: TheCinderTable
 cast: Maren, Ossic, Ines
 props: TallyBoard, Tokens
 marks: Bench, Stove, TableSeat
+backdrop: CinderTableBackdrop
 
 # The table (P50-21): Maren's bench at the near end, Ossic's seat at the table, Ines by the
 # stove; the tally board and the hand tokens on the wall behind.
@@ -16,6 +17,18 @@ room TheCinderTable:
   start Maren at Bench
   start Ossic at TableSeat
   start Ines at Stove
+
+# The parlour's art (D-232), painted by tools/draw_art.py: the table, stove, and hand-token
+# rack are painted on the backdrop; the tally board is a sprite that marks Ossic's cinder void.
+image CinderTableBackdrop from "art/cinder_table/the-cinder-table.png"
+image TallyBoardSheet from "art/cinder_table/tally-board.png" frames 54x34
+area TallyBoard: 60 36 54 34
+area Tokens: 214 54 34 26
+look TallyPlain: TallyBoardSheet
+  idle: 0
+look TallyVoid: TallyBoardSheet
+  idle: 1
+sprite TallyBoard: TallyPlain
 
 player Maren
 name SaltOne: "Salt 1"
@@ -156,6 +169,7 @@ on cue CardPlayed(Ossic, ReedOne):
   remember Played(Ossic, ReedOne)
   forget Knows(Ossic, ReedOne)
   remember Void(Ossic, Cinder)
+  remember Looks(TallyBoard, TallyVoid)
   say Ossic: "No cinder left. I throw this one away."
   forget Turn(Ossic)
   remember Turn(Ines)

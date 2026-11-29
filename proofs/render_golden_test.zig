@@ -45,6 +45,7 @@ const lamplighter = @import("lamplighter.zig");
 const tide_beacon = @import("tide_beacon.zig");
 const word_foundry = @import("word_foundry.zig");
 const saltmarket = @import("saltmarket.zig");
+const cinder_table = @import("cinder_table.zig");
 
 const WIDTH: i32 = 1280;
 const HEIGHT: i32 = 720;
@@ -79,6 +80,7 @@ const scripted = [_]struct { name: []const u8, script: []const u8, package: ?[]c
     .{ .name = "valerius", .script = valerius.VALERIUS_SCRIPT },
     .{ .name = "word_foundry", .script = word_foundry.WORD_FOUNDRY_SCRIPT, .package = word_foundry.PACKAGE },
     .{ .name = "saltmarket", .script = saltmarket.SALTMARKET_SCRIPT, .package = saltmarket.PACKAGE },
+    .{ .name = "cinder_table", .script = cinder_table.CINDER_TABLE_SCRIPT, .package = cinder_table.PACKAGE },
 };
 
 /// A `scene:` block's name and `cast:` line, read from script text. The compiler does not
