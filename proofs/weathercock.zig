@@ -13,6 +13,14 @@ const weathercock_theme = art.with_keys(&.{
 });
 
 pub const WEATHERCOCK_SCRIPT = @embedFile("scripts/weathercock.bespoke");
+/// The script compiled with its art by the build (D-232).
+pub const PACKAGE = @embedFile("weathercock_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 /// The doorways between the three scenes (D-094, D-100): the attic stairs come down at the
 /// Customs House street door, and the hill road at its far end climbs to the crest of Beacon Hill.
@@ -107,15 +115,8 @@ pub const Layout = struct {
             .whirl_wp = spatial.graph.find_waypoint_in_room(hill, "WhirlMark") orelse 9,
         };
 
-        // Hotspots sit at the scene waypoints; the description is the script's look line.
-        try spatial.add_hotspot(l.weathercock, attic, .{ .x = 0, .y = -6 }, 10, "WeathercockProp", "The copper weathercock off the Customs House roof, bent and dripping.");
-        try spatial.add_hotspot(l.desk, attic, .{ .x = 20, .y = -6 }, 8, "WritingDesk", "My writing desk. Hester Quill's storm almanac lies open at a page I haven't read yet.");
-        try spatial.add_hotspot(l.crank, customs, .{ .x = 10, .y = -6 }, 8, "CrankProp", "The sluice crank, hung on its hook by the door.");
-        try spatial.add_hotspot(l.sluice, customs, .{ .x = 40, .y = -6 }, 10, "SluiceProp", "The Customs House sluice. One turn of the crank and the tide comes in across the counting floor.");
-        // The ring is drawn 118 px above the waypoint row, so its hotspot must sit there too;
-        // at y -6 the only clickable point was below the visible fog.
-        try spatial.add_hotspot(l.whirl, hill, .{ .x = 20, .y = -16 }, 12, "FogWhirlProp", "A whirl of grey fog turning slowly over the crest.");
-        try spatial.add_hotspot(l.note, hill, .{ .x = 40, .y = -6 }, 8, "NoteProp", "A sealed note addressed to Hester Quill. On the back: 'Fair weather, falling glass.'");
+        // The room blocks already place each prop's hotspot and area (D-232). Cross-room
+        // links, EXITS, and cast starts stay here until P50-13 moves them to the script.
 
         // Corridors within and across scenes: attic stairs to the ledgers, the sluice corner to the hill road.
         try spatial.graph.connect(l.cot_wp, l.desk_wp, null);
@@ -152,7 +153,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     defer spatial.deinit();
 
     try writer.print("[Compiler] Compiling The Copper Weathercock three-scene script...\n", .{});
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, WEATHERCOCK_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     const l = try Layout.init(&world, &spatial);
@@ -356,7 +357,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io) !void {
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, WEATHERCOCK_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     const l = try Layout.init(&world, &spatial);
@@ -790,7 +791,7 @@ test "P32-19: every look description comes from the script, with a per-actor def
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, WEATHERCOCK_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
     defer vm.deinit();

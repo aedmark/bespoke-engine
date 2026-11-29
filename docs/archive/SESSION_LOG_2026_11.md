@@ -2,6 +2,12 @@
 
 Historical session log entries moved from `docs/HANDOFF.md` to keep the active log concise (max 10 entries).
 
+### Session 123 (2026-11-21)
+- **Work.** P45-05, persuasion (D-149), on the maintainer's answers (2026-11-21): a typed `appeal to <value>` frame plus `host.appeal`; `appeals N to <Axis>` lines per dilemma whose modifier one weighing spends, with an appeal re-weighing a neutral dilemma; appeals to unlearned values refused; values learned by watching and by asking, held as `Knows(Player, "<Axis> of <Character>")`.
+- **Engine.** `value.declare` also interns the axis as an entity, and `host.interpret_command`/`command_words` add every axis to the typed scope. `dilemma.step` now takes the spatial system, for watching. `hint.query` reads an axis object about a character as that known value, so `met Appealed(Valerius, Mercy)` is Doylian until the player knows `Mercy of Valerius`. `.bspk` v23 appends appeal groups, with `tests/fixtures/compat/v0.3.1-package-v23.bspk`.
+- **Gotcha.** `Ines` is a proof name, so the persuasion tests use `Petra`; the separation lint scans test scripts in `src/`.
+- **Checks.** See the session 123 row under Verified.
+
 ### Session 122 (2026-11-21)
 - **Work.** P45-04, value drift (D-148), on the maintainer's answers (2026-11-21): drift lines in the dilemma that fire on a fact's rise after the first weighing; a fixed threshold of 5 points per step and 2 steps per dilemma and axis; drift stops at -10 and +10 with the excess discarded and red lines fixed; points from a capped dilemma are dropped and the cap is recorded.
 - **Engine.** `dilemma.step` runs `apply_drift` for every dilemma before weighing, so drift reads last tick's weighings. Drift lines may move any declared axis. Accumulators and spent steps live on generated relations whose names hold a space (`Mercy drift`, `Mercy drift steps`), `DriftHolding` keeps each line's edge as a bitmask, and `DilemmaWeighed` marks the first weighing. `.bspk` v22 appends one drift group per dilemma after the v21 records, with `tests/fixtures/compat/v0.3.1-package-v22.bspk`.

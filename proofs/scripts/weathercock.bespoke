@@ -2,16 +2,85 @@ scene: "Wren's Attic"
 cast: Wren, PilotAshe
 props: WeathercockProp, WritingDesk
 marks: CotMark, DeskMark, AtticStairs
+backdrop: AtticBackdrop
 
 scene: "The Customs House"
 cast: Wren, Pell
 props: CrankProp, SluiceProp
 marks: LedgerMark, CountingFloor, SluiceMark
+backdrop: CustomsBackdrop
 
 scene: "Beacon Hill"
 cast: Wren, HesterQuill
 props: FogWhirlProp, NoteProp
 marks: HillCrest, WhirlMark, PostBoxMark
+backdrop: BeaconHillBackdrop
+
+# The Copper Weathercock's art (D-232), painted by tools/draw_art.py.
+image AtticBackdrop from "art/weathercock/wren-s-attic.png"
+image CustomsBackdrop from "art/weathercock/the-customs-house.png"
+image BeaconHillBackdrop from "art/weathercock/beacon-hill.png"
+image WeathercockSheet from "art/weathercock/weathercock.png" frames 28x32
+image CrankSheet from "art/weathercock/crank.png" frames 22x26
+image SluiceSheet from "art/weathercock/sluice.png" frames 48x38
+image FogWhirlSheet from "art/weathercock/fog-whirl.png" frames 56x48
+image NoteSheet from "art/weathercock/note.png" frames 24x30
+area WeathercockProp: 55 60 28 32
+area WritingDesk: 140 58 38 30
+area CrankProp: 103 63 22 26
+area SluiceProp: 225 57 48 38
+area FogWhirlProp: 131 22 56 48
+area NoteProp: 237 61 24 30
+look CockAttic: WeathercockSheet
+  idle: 0
+look CockActive: WeathercockSheet
+  idle: 1
+look CockTaken: WeathercockSheet
+  idle: 2
+look CrankHung: CrankSheet
+  idle: 0
+look CrankTaken: CrankSheet
+  idle: 1
+look SluiceShut: SluiceSheet
+  idle: 0
+look SluiceOpen: SluiceSheet
+  idle: 1
+look WhirlSpin: FogWhirlSheet
+  idle: 0 for 18, 1 for 18
+look WhirlConverged: FogWhirlSheet
+  idle: 2
+look NotePending: NoteSheet
+  idle: 0
+look NoteTaken: NoteSheet
+  idle: 1
+sprite WeathercockProp: CockAttic
+sprite CrankProp: CrankHung
+sprite SluiceProp: SluiceShut
+sprite FogWhirlProp: WhirlSpin
+sprite NoteProp: NotePending
+
+# Marks and props stand where the desktop Layout and browser setup put them (D-232); EXITS stay
+# in Zig until P50-13 moves the branch setup and doorways.
+room "Wren's Attic":
+  mark CotMark at 69 94
+  mark DeskMark at 159 94
+  mark AtticStairs at 249 94
+  prop WeathercockProp at 69 76
+  prop WritingDesk at 159 76
+
+room "The Customs House":
+  mark LedgerMark at 69 94
+  mark CountingFloor at 159 94
+  mark SluiceMark at 249 94
+  prop CrankProp at 114 76
+  prop SluiceProp at 249 76
+
+room "Beacon Hill":
+  mark HillCrest at 69 94
+  mark WhirlMark at 159 94
+  mark PostBoxMark at 249 94
+  prop FogWhirlProp at 159 46
+  prop NoteProp at 249 76
 
 BranchStatus is a state, which can be stable or active. The month is stable in the scene.
 SluiceStatus is a state, which can be shut or open. The sluice is shut in the scene.
@@ -108,6 +177,30 @@ on cue TalksTo(Wren, HesterQuill):
 when SluiceOpened(Wren, SluiceProp):
   interrupt Wren with:
     say Wren: "The sluice gives way! The tide pours across the counting floor and the Customs House shuts its doors!"
+
+when CustomsFlooded(Wren, 1):
+  remember Looks(SluiceProp, SluiceOpen)
+
+when Carries(Wren, Crank):
+  remember Looks(CrankProp, CrankTaken)
+
+when Carries(Wren, CrankProp):
+  remember Looks(CrankProp, CrankTaken)
+
+when Carries(Wren, Note):
+  remember Looks(NoteProp, NoteTaken)
+
+when NoteDelivered(Wren, HesterQuill):
+  remember Looks(NoteProp, NoteTaken)
+
+when Carries(Wren, Weathercock):
+  remember Looks(WeathercockProp, CockTaken)
+
+when Carries(Wren, WeathercockProp):
+  remember Looks(WeathercockProp, CockTaken)
+
+when KeystoneAtConvergence(Wren, WeathercockProp):
+  remember Looks(FogWhirlProp, WhirlConverged)
 
 when ConvergenceReady(Wren, 1):
   interrupt Wren with:

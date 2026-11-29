@@ -474,161 +474,6 @@ fn backdrop(w: *Canvas, frame: *const RenderFrame) bool {
         // Title Header
         w.draw_text("TAVERN - COMMON ROOM", tavern_x + 16, tavern_y + 16, 2, Color{ .r = 251, .g = 191, .b = 36 });
         w.draw_text("(WARM FIREPLACE, CLINKING TANKARDS)", tavern_x + 16, tavern_y + 36, 1, Color.hud_subtext);
-    } else if (sc.is_weathercock_attic_scene) {
-        // Wren's Attic under the eaves, the night the weathercock falls (P35-07)
-        w.fill_rect(0, 0, w.width, w.height, Color{ .r = 14, .g = 16, .b = 24 });
-
-        const at_x: i32 = 40;
-        const at_y: i32 = 110;
-        const at_w: i32 = w.width - 80;
-        const at_h: i32 = w.height - 210;
-        const roof_c = Color{ .r = 70, .g = 50, .b = 36 };
-
-        // Lime-washed walls under a pitched roof
-        w.fill_rect(at_x, at_y, at_w, at_h, Color{ .r = 52, .g = 50, .b = 48 });
-        w.draw_rect_outline(at_x, at_y, at_w, at_h, Color{ .r = 90, .g = 80, .b = 70 });
-        const ridge_x = at_x + @divTrunc(at_w, 2);
-        w.draw_line(at_x, at_y + 120, ridge_x, at_y, roof_c);
-        w.draw_line(ridge_x, at_y, at_x + at_w, at_y + 120, roof_c);
-        var rafter: i32 = 1;
-        while (rafter < 6) : (rafter += 1) {
-            const rx = at_x + @divTrunc(at_w * rafter, 6);
-            w.draw_line(rx, at_y, rx, at_y + 120, roof_c);
-        }
-
-        // Floorboards
-        w.fill_rect(at_x, at_y + at_h - 110, at_w, 110, Color{ .r = 58, .g = 42, .b = 30 });
-        var plank_x: i32 = at_x;
-        while (plank_x < at_x + at_w) : (plank_x += 60) {
-            w.draw_line(plank_x, at_y + at_h - 110, plank_x, at_y + at_h, Color{ .r = 36, .g = 26, .b = 18 });
-        }
-
-        // Dormer window onto the harbour lights
-        const dw_x = at_x + at_w - 240;
-        const dw_y = at_y + 140;
-        w.fill_rect(dw_x, dw_y, 140, 100, Color{ .r = 18, .g = 28, .b = 48 });
-        w.draw_rect_outline(dw_x, dw_y, 140, 100, Color{ .r = 150, .g = 140, .b = 120 });
-        w.draw_line(dw_x + 70, dw_y, dw_x + 70, dw_y + 100, Color{ .r = 150, .g = 140, .b = 120 });
-        w.fill_circle(dw_x + 30, dw_y + 70, 3, Color{ .r = 250, .g = 204, .b = 21 });
-        w.fill_circle(dw_x + 110, dw_y + 76, 3, Color{ .r = 250, .g = 204, .b = 21 });
-
-        // Wren's cot
-        w.fill_rect(at_x + 30, at_y + at_h - 160, 150, 60, Color{ .r = 64, .g = 48, .b = 36 });
-        w.fill_rect(at_x + 36, at_y + at_h - 152, 138, 40, Color{ .r = 120, .g = 104, .b = 80 });
-        w.fill_rect(at_x + 40, at_y + at_h - 168, 46, 20, Color{ .r = 214, .g = 208, .b = 194 });
-
-        // Broken roof where the weathercock came through, while the borrowed month lasts
-        if (status_of(frame).branch_active) {
-            const hole_x = at_x + 210;
-            w.fill_circle(hole_x, at_y + 70, 40, Color{ .r = 8, .g = 10, .b = 18 });
-            w.draw_circle_outline(hole_x, at_y + 70, 42, Palette.branch_glow);
-            w.draw_line(hole_x - 36, at_y + 60, hole_x + 30, at_y + 92, roof_c);
-            w.draw_line(hole_x - 20, at_y + 40, hole_x + 38, at_y + 58, roof_c);
-        }
-
-        w.draw_text("WREN'S ATTIC - THE NIGHT THE WEATHERCOCK FELL", at_x + 16, at_y + 16, 2, Color{ .r = 236, .g = 228, .b = 210 });
-        w.draw_text("(WREN * PILOT ASHE'S ECHO * WRITING DESK * THE FALLEN WEATHERCOCK)", at_x + 16, at_y + 36, 1, Palette.branch_glow);
-    } else if (sc.is_weathercock_customs_scene) {
-        // The Customs House counting floor and its sluice (P35-07)
-        w.fill_rect(0, 0, w.width, w.height, Color{ .r = 18, .g = 20, .b = 24 });
-
-        const ch_x: i32 = 40;
-        const ch_y: i32 = 110;
-        const ch_w: i32 = w.width - 80;
-        const ch_h: i32 = w.height - 210;
-
-        // Panelled walls
-        w.fill_rect(ch_x, ch_y, ch_w, ch_h, Color{ .r = 64, .g = 52, .b = 40 });
-        w.draw_rect_outline(ch_x, ch_y, ch_w, ch_h, Color{ .r = 110, .g = 90, .b = 64 });
-
-        // Flagstone counting floor
-        w.fill_rect(ch_x, ch_y + ch_h - 110, ch_w, 110, Color{ .r = 72, .g = 74, .b = 78 });
-        var flag_x: i32 = ch_x;
-        while (flag_x < ch_x + ch_w) : (flag_x += 80) {
-            w.draw_line(flag_x, ch_y + ch_h - 110, flag_x, ch_y + ch_h, Color{ .r = 50, .g = 52, .b = 56 });
-        }
-        w.draw_line(ch_x, ch_y + ch_h - 55, ch_x + ch_w, ch_y + ch_h - 55, Color{ .r = 50, .g = 52, .b = 56 });
-
-        // Ledger shelves along the back wall
-        var shelf_x: i32 = ch_x + 30;
-        while (shelf_x < ch_x + 330) : (shelf_x += 100) {
-            w.fill_rect(shelf_x, ch_y + 60, 90, ch_h - 180, Color{ .r = 44, .g = 32, .b = 22 });
-            var row: i32 = 0;
-            while (row < 4) : (row += 1) {
-                const ry = ch_y + 70 + row * 34;
-                w.draw_line(shelf_x, ry + 26, shelf_x + 90, ry + 26, Color{ .r = 90, .g = 70, .b = 46 });
-                var spine: i32 = 0;
-                while (spine < 6) : (spine += 1) {
-                    const tone: u8 = @intCast(80 + @mod(spine * 37 + row * 23, 90));
-                    w.fill_rect(shelf_x + 4 + spine * 14, ry + 4, 11, 22, Color{ .r = tone, .g = 40, .b = 30 });
-                }
-            }
-        }
-
-        // The sluice: a wheel on an iron gate in the low corner
-        const sl_x = ch_x + ch_w - 180;
-        const sl_y = ch_y + ch_h - 200;
-        w.fill_rect(sl_x, sl_y, 110, 90, Color{ .r = 52, .g = 58, .b = 64 });
-        w.draw_rect_outline(sl_x, sl_y, 110, 90, Color{ .r = 120, .g = 130, .b = 140 });
-        w.draw_circle_outline(sl_x + 55, sl_y + 40, 26, Color{ .r = 160, .g = 110, .b = 60 });
-        w.draw_line(sl_x + 29, sl_y + 40, sl_x + 81, sl_y + 40, Color{ .r = 160, .g = 110, .b = 60 });
-        w.draw_line(sl_x + 55, sl_y + 14, sl_x + 55, sl_y + 66, Color{ .r = 160, .g = 110, .b = 60 });
-
-        // A brass sign over the counting floor
-        const sign_w: i32 = 300;
-        const sign_x = ch_x + @divTrunc(ch_w - sign_w, 2);
-        w.fill_rect(sign_x, ch_y + 10, sign_w, 26, Color{ .r = 40, .g = 30, .b = 20 });
-        w.draw_rect_outline(sign_x, ch_y + 10, sign_w, 26, Color{ .r = 214, .g = 170, .b = 80 });
-        w.draw_text("BRACKWATER CUSTOMS - ALL DUTY PAYABLE HERE", sign_x + 12, ch_y + 18, 1, Color{ .r = 240, .g = 214, .b = 140 });
-
-        // The tide across the floor once the sluice opens
-        if (status_of(frame).weathercock_flooded) {
-            w.fill_rect(ch_x, ch_y + ch_h - 40, ch_w, 40, Color{ .r = 56, .g = 120, .b = 140, .a = 160 });
-            w.draw_line(ch_x, ch_y + ch_h - 40, ch_x + ch_w, ch_y + ch_h - 40, Color{ .r = 200, .g = 230, .b = 236 });
-            w.draw_text("[SLUICE OPEN - THE CUSTOMS HOUSE IS FLOODED]", ch_x + 30, ch_y + ch_h - 28, 1, Color.white);
-        }
-
-        w.draw_text("THE CUSTOMS HOUSE - COUNTING FLOOR", ch_x + 16, ch_y + 16, 2, Color{ .r = 236, .g = 228, .b = 210 });
-        w.draw_text("(WREN * PELL * LEDGERS * THE SLUICE AND ITS CRANK)", ch_x + 16, ch_y + 36, 1, Palette.branch_glow);
-    } else if (sc.is_weathercock_hill_scene) {
-        // Beacon Hill above Brackwater, with the fog whirl at the crest (P35-07)
-        w.fill_rect(0, 0, w.width, w.height, Color{ .r = 12, .g = 14, .b = 20 });
-
-        const bh_x: i32 = 40;
-        const bh_y: i32 = 110;
-        const bh_w: i32 = w.width - 80;
-        const bh_h: i32 = w.height - 210;
-
-        // Night sky and the hill
-        w.fill_rect(bh_x, bh_y, bh_w, bh_h, Color{ .r = 26, .g = 30, .b = 42 });
-        w.draw_rect_outline(bh_x, bh_y, bh_w, bh_h, Color{ .r = 80, .g = 90, .b = 110 });
-        w.fill_rect(bh_x, bh_y + bh_h - 90, bh_w, 90, Color{ .r = 34, .g = 46, .b = 34 });
-
-        // Brackwater's roofs and lights far below
-        var roof_x: i32 = bh_x + 20;
-        while (roof_x < bh_x + bh_w - 40) : (roof_x += 70) {
-            w.fill_rect(roof_x, bh_y + bh_h - 110, 50, 20, Color{ .r = 40, .g = 44, .b = 56 });
-            w.fill_circle(roof_x + 25, bh_y + bh_h - 100, 2, Color{ .r = 250, .g = 204, .b = 21 });
-        }
-
-        // The fog whirl over the crest: grey rings turning on themselves
-        const fw_cx = bh_x + @divTrunc(bh_w, 2);
-        const fw_cy = bh_y + 90;
-        w.fill_circle(fw_cx, fw_cy, 64, Color{ .r = 70, .g = 76, .b = 88, .a = 170 });
-        w.fill_circle(fw_cx, fw_cy, 44, Color{ .r = 110, .g = 116, .b = 128, .a = 190 });
-        w.fill_circle(fw_cx, fw_cy, 24, Color{ .r = 160, .g = 166, .b = 176, .a = 210 });
-        w.fill_circle(fw_cx, fw_cy, 10, Palette.branch_core);
-        w.draw_circle_outline(fw_cx, fw_cy, 76, Palette.branch_glow);
-        w.draw_circle_outline(fw_cx, fw_cy, 92, Color{ .r = 120, .g = 130, .b = 150 });
-
-        // The weather station's mast with its cups
-        w.draw_line(bh_x + 90, bh_y + bh_h - 170, bh_x + 90, bh_y + bh_h - 40, Color{ .r = 90, .g = 84, .b = 76 });
-        w.draw_line(bh_x + 70, bh_y + bh_h - 170, bh_x + 110, bh_y + bh_h - 170, Color{ .r = 90, .g = 84, .b = 76 });
-        w.fill_circle(bh_x + 70, bh_y + bh_h - 170, 5, Color{ .r = 170, .g = 120, .b = 70 });
-        w.fill_circle(bh_x + 110, bh_y + bh_h - 170, 5, Color{ .r = 170, .g = 120, .b = 70 });
-
-        w.draw_text("BEACON HILL - ABOVE BRACKWATER, MIDNIGHT", bh_x + 16, bh_y + 16, 2, Color{ .r = 236, .g = 228, .b = 210 });
-        w.draw_text("(HESTER QUILL * THE POST BOX * THE FOG WHIRL AT THE CREST)", bh_x + 16, bh_y + 36, 1, Palette.branch_glow);
     } else {
         // 1. Clear background
         w.fill_rect(0, 0, w.width, w.height, Palette.tavern_bg);
@@ -668,7 +513,8 @@ fn prop(w: *Canvas, frame: *const RenderFrame, view: r.PropView) bool {
         sc.is_greyhold_store_scene or sc.is_greyhold_gate_scene or
         sc.is_long_gallery_scene or sc.is_locked_studio_scene or
         sc.is_inn_scene or sc.is_yard_scene or sc.is_office_scene or
-        sc.is_tides_past_scene or sc.is_tides_present_scene or sc.is_tides_future_scene)
+        sc.is_tides_past_scene or sc.is_tides_present_scene or sc.is_tides_future_scene or
+        sc.is_weathercock_attic_scene or sc.is_weathercock_customs_scene or sc.is_weathercock_hill_scene)
     {
         return true;
     }
@@ -741,59 +587,10 @@ fn prop(w: *Canvas, frame: *const RenderFrame, view: r.PropView) bool {
         w.fill_rect(pt.x - 22, pt.y, 44, 12, Palette.boat_red);
         w.fill_rect(pt.x - 1, pt.y - 26, 3, 26, Color{ .r = 120, .g = 80, .b = 50 });
         w.fill_rect(pt.x + 3, pt.y - 22, 14, 18, Color{ .r = 240, .g = 235, .b = 220 });
-    } else if (std.mem.eql(u8, name, "WeathercockProp") or std.mem.eql(u8, name, "Weathercock")) {
-        // The copper weathercock, fallen 28 days early: the branch's keystone (P35-07)
-        draw_weathercock(w, frame, pt);
-    } else if (std.mem.eql(u8, name, "SluiceProp") or std.mem.eql(u8, name, "Sluice")) {
-        // The Customs House sluice gate (P35-07)
-        w.fill_rect(pt.x - 12, pt.y - 22, 24, 40, Color{ .r = 60, .g = 66, .b = 74 });
-        w.draw_rect_outline(pt.x - 12, pt.y - 22, 24, 40, Color{ .r = 140, .g = 150, .b = 160 });
-        w.draw_circle_outline(pt.x, pt.y - 6, 9, Color{ .r = 160, .g = 110, .b = 60 });
-        if (status_of(frame).weathercock_flooded) {
-            w.fill_circle(pt.x, pt.y + 14, 8, Palette.branch_glow);
-            w.draw_line(pt.x, pt.y + 10, pt.x - 18, pt.y + 20, Palette.branch_core);
-            w.draw_line(pt.x, pt.y + 10, pt.x + 18, pt.y + 20, Palette.branch_core);
-        }
-    } else if (std.mem.eql(u8, name, "CrankProp") or std.mem.eql(u8, name, "Crank")) {
-        // The sluice crank on its hook (P35-07)
-        w.draw_line(pt.x - 10, pt.y + 14, pt.x + 8, pt.y - 12, Color{ .r = 120, .g = 124, .b = 130 });
-        w.draw_line(pt.x + 8, pt.y - 12, pt.x + 18, pt.y - 12, Color{ .r = 120, .g = 124, .b = 130 });
-        w.fill_rect(pt.x + 16, pt.y - 18, 6, 12, Color{ .r = 140, .g = 95, .b = 50 });
-        w.draw_circle_outline(pt.x - 10, pt.y + 14, 4, Color.white);
-    } else if (std.mem.eql(u8, name, "FogWhirlProp") or std.mem.eql(u8, name, "FogWhirl")) {
-        // The fog whirl, the branch's convergence point (P35-07)
-        w.fill_circle(pt.x, pt.y, 22, Color{ .r = 100, .g = 106, .b = 118, .a = 190 });
-        w.fill_circle(pt.x, pt.y, 14, Palette.branch_glow);
-        w.fill_circle(pt.x, pt.y, 6, Palette.branch_core);
-        w.draw_circle_outline(pt.x, pt.y, 24, Palette.branch_core);
-    } else if (std.mem.eql(u8, name, "NoteProp") or std.mem.eql(u8, name, "Note")) {
-        // Hester Quill's post box with the sealed note (P35-07)
-        w.fill_rect(pt.x - 3, pt.y - 6, 6, 26, Color{ .r = 70, .g = 56, .b = 44 });
-        w.fill_rect(pt.x - 14, pt.y - 22, 28, 16, Color{ .r = 140, .g = 60, .b = 40 });
-        w.draw_rect_outline(pt.x - 14, pt.y - 22, 28, 16, Color{ .r = 200, .g = 170, .b = 140 });
-        w.fill_rect(pt.x - 8, pt.y - 18, 16, 8, Color{ .r = 236, .g = 228, .b = 210 });
-        w.fill_circle(pt.x, pt.y - 14, 2, Color{ .r = 180, .g = 30, .b = 30 });
     } else {
         return false;
     }
     return true;
-}
-
-/// The copper weathercock (P35-07): drawn as the attic prop, and at the fog whirl once Wren
-/// carries it there.
-fn draw_weathercock(w: *Canvas, frame: *const RenderFrame, pt: anytype) void {
-    const copper = Color{ .r = 184, .g = 115, .b = 51 };
-    const verdigris = Color{ .r = 72, .g = 160, .b = 130 };
-    w.draw_line(pt.x, pt.y + 18, pt.x, pt.y - 6, Color{ .r = 90, .g = 80, .b = 70 });
-    w.draw_line(pt.x - 16, pt.y + 12, pt.x + 16, pt.y + 12, Color{ .r = 90, .g = 80, .b = 70 });
-    w.fill_circle(pt.x - 2, pt.y - 10, 10, copper);
-    w.fill_circle(pt.x + 10, pt.y - 18, 5, copper);
-    w.fill_rect(pt.x - 20, pt.y - 20, 8, 14, verdigris);
-    w.draw_line(pt.x + 14, pt.y - 18, pt.x + 20, pt.y - 16, Color{ .r = 250, .g = 204, .b = 21 });
-    w.draw_circle_outline(pt.x - 2, pt.y - 10, 10, Color{ .r = 230, .g = 170, .b = 110 });
-    if (status_of(frame).branch_active) {
-        w.draw_circle_outline(pt.x, pt.y - 6, 26, Palette.branch_glow);
-    }
 }
 
 fn actor(w: *Canvas, frame: *const RenderFrame, view: r.ActorView) bool {
@@ -1210,9 +1007,8 @@ fn actor(w: *Canvas, frame: *const RenderFrame, view: r.ActorView) bool {
 
         layout_resolver.submit(TextLabel.init("Admiral Squall", pt.x, pt.y, .above, ACTOR_SCREEN_RADIUS + 6, 2, to_layout(Color.hud_text), .actor_name, .actor_name));
     } else if (std.mem.eql(u8, name, "WeathercockProp")) {
-        // The keystone is a moving entity so loop closure can check where it stands. In the
-        // attic its prop art shows it; on the hill it is drawn where it was put, in the whirl.
-        if (detect(frame).is_weathercock_hill_scene) draw_weathercock(w, frame, pt);
+        // The keystone moves as an entity for loop-closure checks; its prop sprite and the
+        // converged FogWhirl sprite draw it, so never fall through to an actor disc.
     } else if (std.mem.eql(u8, name, "Wren") and (detect(frame).is_weathercock_attic_scene or detect(frame).is_weathercock_customs_scene or detect(frame).is_weathercock_hill_scene)) {
         // Wren Halloway (the grid proof has its own Wren; this art is scoped to these scenes): apprentice clerk in a grey coat, ink-stained cuffs (P35-07)
         w.fill_circle(pt.x, pt.y, ACTOR_SCREEN_RADIUS, Color{ .r = 88, .g = 92, .b = 104 });

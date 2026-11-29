@@ -1139,7 +1139,7 @@ async function run(pageUrl) {
     s = await state();
     // An example whose showcase deck still runs Zig hooks opens with a note naming them.
     const exFiles = s.project.files.map((f) => f.path);
-    if (exFiles.join(',') !== 'art/beacon-hill.png,art/the-customs-house.png,art/wren-s-attic.png,weathercock.bespoke' || !s.result.valid || s.project.files.some((f) => f.dirty)) throw new Error(`weathercock example: ${JSON.stringify({ files: exFiles, result: s.result })}`);
+    if (exFiles.join(',') !== 'art/weathercock/beacon-hill.png,art/weathercock/crank.png,art/weathercock/fog-whirl.png,art/weathercock/note.png,art/weathercock/sluice.png,art/weathercock/the-customs-house.png,art/weathercock/weathercock.png,art/weathercock/wren-s-attic.png,weathercock.bespoke' || !s.result.valid || s.project.files.some((f) => f.dirty)) throw new Error(`weathercock example: ${JSON.stringify({ files: exFiles, result: s.result })}`);
     const exRun = await evaluate('window.bespokeStudio.play().then((p) => p && p.status)');
     if (exRun !== 'running') throw new Error(`the example did not play: ${exRun}`);
     await evaluate("window.bespokeStudio.playGadget('play-pause')");
@@ -1158,7 +1158,7 @@ print(json.dumps({p: base64.b64encode(d).decode() for p, d in b.example_files(ex
     for (const [p, b] of Object.entries(want)) if (exSaved[p].b64 !== b) throw new Error(`saved example ${p} differs from build_examples.py`);
     s = await state();
     if (s.project.name !== 'project' || !s.project.writable || s.project.files.some((f) => f.dirty)) throw new Error(`after saving the example: ${JSON.stringify(s.project)}`);
-    console.log(`ok  examples: ${exList.length} demos listed; night_watch opens silently, weathercock with its Zig note and 3 backdrop PNGs, checks and plays; Save wrote its ${gotNames.length} files into an empty folder byte for byte`);
+    console.log(`ok  examples: ${exList.length} demos listed; night_watch opens silently, weathercock with its Zig note and 8 art PNGs, checks and plays; Save wrote its ${gotNames.length} files into an empty folder byte for byte`);
 
     // 4. The compiler module fails to load.
     const hook = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {

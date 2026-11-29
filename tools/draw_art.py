@@ -3157,6 +3157,307 @@ def sword_lantern_backdrop() -> Canvas:
     return cv
 
 
+WC_NIGHT_TOP = (12, 16, 28)
+WC_NIGHT_LOW = (22, 30, 48)
+WC_PLASTER = (62, 58, 54)
+WC_PLASTER_DARK = (46, 42, 40)
+WC_TIMBER = (84, 58, 38)
+WC_TIMBER_DARK = (50, 34, 22)
+WC_TIMBER_LIGHT = (118, 84, 54)
+WC_FLOOR = (58, 42, 28)
+WC_FLOOR_SEAM = (36, 26, 18)
+WC_COT_WOOL = (128, 120, 108)
+WC_COPPER = (188, 114, 52)
+WC_COPPER_LIGHT = (232, 166, 94)
+WC_VERDIGRIS = (72, 166, 134)
+WC_CYAN = (72, 206, 246)
+WC_CYAN_CORE = (226, 244, 254)
+WC_CH_WALL = (64, 52, 40)
+WC_CH_TRIM = (108, 86, 60)
+WC_STONE = (74, 78, 86)
+WC_STONE_LIGHT = (106, 112, 122)
+WC_STONE_DARK = (48, 52, 58)
+WC_BRASS = (206, 162, 68)
+WC_BRASS_DARK = (142, 104, 42)
+WC_HILL_TURF = (34, 52, 38)
+WC_HILL_DARK = (24, 38, 28)
+WC_TIDE = (54, 152, 178)
+WC_FOAM = (212, 242, 248)
+WC_PARCHMENT = (238, 228, 206)
+
+
+def wc_attic_backdrop() -> Canvas:
+    cv = Canvas(W, H, WC_FLOOR_SEAM)
+    # Dark starry eaves exterior & pitched oak roof framing (`y=0..88`).
+    cv.dither_band(0, 44, WC_NIGHT_TOP, WC_NIGHT_LOW)
+    cv.rect(0, 20, W, 68, WC_PLASTER)
+    # Sloped triangular attic gable & rafters meeting the center ridge `(159, 4)`.
+    for y in range(44):
+        inset = max(0, (44 - y) * 3)
+        cv.hline(0, inset, y, WC_NIGHT_TOP if y < 22 else WC_NIGHT_LOW)
+        cv.hline(W - 1 - inset, W - 1, y, WC_NIGHT_TOP if y < 22 else WC_NIGHT_LOW)
+    cv.line(0, 44, 159, 4, WC_TIMBER_DARK)
+    cv.line(159, 4, W - 1, 44, WC_TIMBER_DARK)
+    cv.line(0, 45, 159, 5, WC_TIMBER_LIGHT)
+    cv.line(159, 5, W - 1, 45, WC_TIMBER_LIGHT)
+    for rx in (52, 106, 212, 266):
+        cv.vline(rx, max(6, abs(159 - rx) // 4 + 6), 88, WC_PLASTER_DARK)
+    cv.rect(96, 19, 128, 3, WC_TIMBER_DARK)
+    # Splintered storm breach in the left roof where the weathercock fell (`x=52..88, y=14..38`).
+    cv.ellipse(69, 25, 18, 11, WC_NIGHT_TOP)
+    cv.ellipse(69, 25, 15, 9, (18, 28, 48))
+    for sx, sy in ((61, 21), (75, 19), (66, 29)):
+        cv.put(sx, sy, WC_CYAN_CORE)
+    for bx0, by0, bx1, by1 in ((53, 21, 61, 26), (78, 18, 86, 25), (60, 32, 72, 36)):
+        cv.line(bx0, by0, bx1, by1, WC_TIMBER_LIGHT)
+    # Mullioned dormer window right (`x=194..228, y=38..68`) looking out to harbour lanterns.
+    cv.rect(194, 38, 34, 30, WC_TIMBER_DARK)
+    cv.rect(197, 41, 28, 24, WC_NIGHT_LOW)
+    cv.vline(211, 41, 64, WC_TIMBER_LIGHT)
+    cv.hline(197, 224, 53, WC_TIMBER_LIGHT)
+    for lx, ly in ((203, 57), (218, 59), (207, 47)):
+        cv.put(lx, ly, SW_AMBER_HOT)
+    # Wren's wooden cot under the left eaves (`CotMark at 69 94`, behind `WeathercockProp`).
+    cv.rect(46, 72, 46, 16, WC_TIMBER_DARK)
+    cv.rect(48, 70, 42, 10, WC_COT_WOOL)
+    cv.rect(49, 67, 13, 6, WC_PARCHMENT)
+    cv.hline(48, 89, 75, (94, 88, 80))
+    # Wren's WritingDesk at center (`DeskMark at 159 94`, `prop WritingDesk at 159 76`).
+    cv.rect(140, 66, 38, 4, WC_TIMBER_LIGHT)
+    cv.rect(142, 70, 34, 18, WC_TIMBER)
+    cv.rect(144, 72, 13, 7, WC_TIMBER_DARK)
+    cv.rect(161, 72, 13, 7, WC_TIMBER_DARK)
+    # Open storm almanac, brass candle, and quill pot on desktop (`y=58..66`).
+    cv.rect(149, 62, 16, 4, WC_PARCHMENT)
+    cv.hline(150, 163, 65, (148, 42, 36))
+    cv.rect(170, 61, 3, 5, WC_BRASS)
+    cv.put(171, 59, SW_AMBER_HOT)
+    cv.rect(142, 62, 4, 4, WC_STONE_DARK)
+    cv.line(144, 62, 146, 56, WC_PARCHMENT)
+    # Attic stairwell down to The Customs House behind `AtticStairs at 249 94`.
+    cv.rect(236, 52, 28, 36, WC_TIMBER_DARK)
+    cv.rect(239, 55, 22, 33, (28, 22, 18))
+    for sy in range(58, 86, 6):
+        cv.hline(240, 259, sy, WC_TIMBER)
+    cv.rect(234, 68, 4, 20, WC_TIMBER_LIGHT)
+    cv.rect(262, 68, 4, 20, WC_TIMBER_LIGHT)
+    cv.hline(234, 265, 68, WC_TIMBER_LIGHT)
+    # Warm timber attic floorboards (`y=88..125`).
+    for y in range(88, 126):
+        seam_y = (y - 88) % 6 == 0
+        for x in range(W):
+            seam_x = (x + ((y - 88) // 6) * 21) % 42 == 0
+            cv.put(x, y, WC_FLOOR_SEAM if (seam_y or seam_x) else WC_FLOOR)
+    cv.hline(0, W - 1, 125, WC_FLOOR_SEAM)
+    return cv
+
+
+def wc_customs_backdrop() -> Canvas:
+    cv = Canvas(W, H, WC_STONE_DARK)
+    # Coffered mahogany Customs ceiling (`y=0..16`) and panelled oak counting hall (`16..88`).
+    cv.rect(0, 0, W, 16, WC_TIMBER_DARK)
+    cv.rect(0, 16, W, 72, WC_CH_WALL)
+    cv.rect(0, 62, W, 26, (50, 38, 28))
+    cv.hline(0, W - 1, 62, WC_CH_TRIM)
+    # Heavy street door from Wren's Attic on the far left behind `StreetDoor` (`x=34`).
+    cv.rect(22, 42, 24, 46, WC_TIMBER_DARK)
+    cv.rect(24, 45, 20, 43, WC_TIMBER)
+    cv.rect(28, 49, 12, 8, WC_NIGHT_LOW)
+    cv.hline(24, 43, 66, SW_IRON)
+    cv.put(40, 69, WC_BRASS)
+    # Bound cargo ledger shelving behind `LedgerMark at 69 94`.
+    for sx in (54, 72):
+        cv.rect(sx, 26, 16, 62, WC_TIMBER_DARK)
+        for ry in range(30, 58, 9):
+            cv.hline(sx + 1, sx + 14, ry + 7, WC_CH_TRIM)
+            for bi in range(4):
+                col = ((148, 46, 38), (52, 108, 66), (174, 126, 56), (92, 54, 46))[(bi + ry) % 4]
+                cv.rect(sx + 2 + bi * 3, ry, 2, 7, col)
+    # Brass CUSTOMS HOUSE signboard & wet night window centered over `CountingFloor at 159 94`.
+    cv.rect(122, 20, 74, 12, WC_TIMBER_DARK)
+    cv.hline(122, 195, 20, WC_BRASS)
+    cv.hline(122, 195, 31, WC_BRASS)
+    text(cv, 138, 22, "CUSTOMS", WC_BRASS, WC_TIMBER_DARK)
+    cv.rect(140, 36, 38, 26, WC_TIMBER_DARK)
+    cv.rect(142, 38, 34, 22, WC_NIGHT_LOW)
+    cv.vline(159, 38, 59, WC_CH_TRIM)
+    cv.hline(142, 175, 49, WC_CH_TRIM)
+    cv.line(146, 42, 152, 54, (74, 104, 138))
+    cv.line(164, 40, 171, 56, (74, 104, 138))
+    # Recessed granite sluice bay right (`x=223..275, y=46..88`) framing `SluiceProp`.
+    cv.rect(222, 46, 54, 42, WC_STONE_DARK)
+    cv.rect(225, 49, 48, 39, WC_STONE)
+    # Wet archway out to Beacon Hill road behind `HillRoad` (`x=286`).
+    cv.rect(280, 42, 24, 46, WC_STONE_DARK)
+    cv.rect(283, 45, 18, 43, WC_NIGHT_TOP)
+    # Cold flagstone counting floor (`y=88..125`).
+    for y in range(88, 126):
+        seam_y = (y - 88) % 8 == 0
+        for x in range(W):
+            seam_x = (x + ((y - 88) // 8) * 14) % 28 == 0
+            cv.put(x, y, WC_STONE_DARK if (seam_y or seam_x) else WC_STONE)
+    cv.hline(0, W - 1, 125, WC_STONE_DARK)
+    return cv
+
+
+def wc_hill_backdrop() -> Canvas:
+    cv = Canvas(W, H, WC_HILL_DARK)
+    # Storm-cloud night sky above Brackwater (`y=0..64`).
+    cv.dither_band(0, 56, WC_NIGHT_TOP, (24, 34, 54))
+    for sx, sy in ((28, 10), (76, 8), (104, 16), (222, 9), (268, 14), (298, 22)):
+        cv.put(sx, sy, (206, 218, 238))
+    for cx, cy, rx in ((48, 26, 22), (242, 32, 26), (92, 38, 18)):
+        cv.ellipse(cx, cy, rx, 5, (32, 44, 68))
+    # Distant Brackwater roofs and warm window lights deep below the crest (`y=56..82`).
+    cv.rect(0, 56, W, 26, (20, 30, 44))
+    for bx in range(12, W - 16, 26):
+        bh = 10 + (bx * 7) % 10
+        cv.rect(bx, 82 - bh, 18, bh, (34, 42, 56))
+        cv.hline(bx - 1, bx + 18, 82 - bh, (56, 66, 84))
+        cv.put(bx + 6, 84 - bh + 2, SW_AMBER_HOT)
+        if bx % 52 == 12:
+            cv.put(bx + 12, 84 - bh + 4, SW_AMBER)
+    # Wind anemometer weather mast near `HillCrest at 69 94` (`x=42, y=38..84`).
+    cv.vline(42, 40, 84, WC_STONE_LIGHT)
+    cv.hline(32, 52, 44, WC_STONE_LIGHT)
+    cv.rect(30, 42, 4, 4, WC_COPPER)
+    cv.rect(50, 42, 4, 4, WC_COPPER)
+    # Low stone cliff parapet (`y=78..84`) and windswept ridge turf (`y=82..125`).
+    for px in range(0, W, 16):
+        cv.rect(px + 2, 78, 12, 5, WC_STONE)
+        cv.hline(px + 2, px + 13, 78, WC_STONE_LIGHT)
+    for y in range(82, 126):
+        for x in range(W):
+            path = 89 <= y <= 102 and 54 <= x <= 264 and (x + y * 3) % 7 != 0
+            if path:
+                c = (52, 62, 54)
+            elif (x * 5 + y * 3) % 11 == 0:
+                c = WC_HILL_DARK
+            else:
+                c = WC_HILL_TURF
+            cv.put(x, y, c)
+    cv.hline(0, W - 1, 125, WC_HILL_DARK)
+    return cv
+
+
+def wc_weathercock_sheet() -> Canvas:
+    """Three 28x32 frames over `area WeathercockProp: 55 60 28 32`: fallen, active branch aura, and taken."""
+    bw, bh = 28, 32
+    cv = Canvas(bw * 3, bh, CLEAR)
+    for f in range(3):
+        ox = f * bw
+        if f == 2:
+            # Faint scuff ring where the fallen weathercock rested before pickup.
+            cv.ellipse(ox + 14, 27, 8, 2, (42, 30, 20))
+            continue
+        if f == 1:
+            cv.ellipse(ox + 14, 16, 12, 13, (28, 86, 114))
+            for sx, sy in ((ox + 4, 8), (ox + 23, 9), (ox + 5, 23), (ox + 22, 22)):
+                cv.put(sx, sy, WC_CYAN_CORE)
+        # Bent iron cardinal cross & copper rooster.
+        cv.line(ox + 9, 28, ox + 17, 10, WC_STONE_LIGHT if f == 0 else WC_CYAN)
+        cv.line(ox + 7, 22, ox + 21, 18, WC_STONE_LIGHT if f == 0 else WC_CYAN)
+        cv.ellipse(ox + 15, 13, 6, 4, WC_COPPER)
+        cv.ellipse(ox + 16, 12, 4, 2, WC_COPPER_LIGHT)
+        cv.rect(ox + 6, 10, 6, 6, WC_VERDIGRIS)
+        cv.ellipse(ox + 20, 8, 3, 3, WC_COPPER)
+        cv.rect(ox + 19, 4, 3, 2, WC_VERDIGRIS)
+        cv.hline(ox + 23, ox + 25, 8, WC_BRASS)
+    return cv
+
+
+def wc_crank_sheet() -> Canvas:
+    """Two 22x26 frames over `area CrankProp: 103 63 22 26`: hung on peg, and empty peg."""
+    bw, bh = 22, 26
+    cv = Canvas(bw * 2, bh, CLEAR)
+    for f in range(2):
+        ox = f * bw
+        cv.rect(ox + 9, 3, 4, 4, WC_BRASS_DARK)
+        cv.rect(ox + 10, 4, 2, 2, WC_BRASS)
+        if f == 0:
+            cv.vline(ox + 11, 7, 15, WC_STONE_LIGHT)
+            cv.hline(ox + 11, ox + 16, 15, WC_STONE_LIGHT)
+            cv.vline(ox + 16, 15, 23, WC_TIMBER_LIGHT)
+            cv.rect(ox + 15, 18, 3, 5, WC_TIMBER)
+        else:
+            cv.hline(ox + 9, ox + 13, 8, WC_TIMBER_DARK)
+    return cv
+
+
+def wc_sluice_sheet() -> Canvas:
+    """Two 48x38 frames over `area SluiceProp: 225 54 48 38`: shut gate, then open flooding tide."""
+    bw, bh = 48, 38
+    cv = Canvas(bw * 2, bh, CLEAR)
+    for f in range(2):
+        ox = f * bw
+        cv.rect(ox + 4, 3, 40, 32, WC_STONE_DARK)
+        if f == 0:
+            cv.rect(ox + 8, 7, 32, 26, (44, 50, 58))
+            cv.ellipse(ox + 24, 19, 10, 10, WC_BRASS)
+            cv.ellipse(ox + 24, 19, 7, 7, (44, 50, 58))
+            cv.hline(ox + 14, ox + 34, 19, WC_BRASS)
+            cv.vline(ox + 24, 9, 29, WC_BRASS)
+        else:
+            cv.rect(ox + 8, 7, 32, 10, (44, 50, 58))
+            cv.ellipse(ox + 24, 12, 8, 6, WC_BRASS)
+            cv.ellipse(ox + 24, 12, 5, 3, (44, 50, 58))
+            cv.rect(ox + 6, 17, 36, 18, WC_TIDE)
+            cv.rect(ox + 2, 29, 44, 8, WC_TIDE)
+            for fx in range(ox + 6, ox + 42, 6):
+                cv.hline(fx, fx + 3, 19 + (fx % 3), WC_FOAM)
+                cv.hline(fx - 2, fx + 2, 31, WC_FOAM)
+    return cv
+
+
+def wc_whirl_sheet() -> Canvas:
+    """Three 56x48 frames over `area FogWhirlProp: 131 22 56 48`: spinning fog frames 0..1, then converged keystone."""
+    bw, bh = 56, 48
+    cv = Canvas(bw * 3, bh, CLEAR)
+    for f in range(3):
+        ox = f * bw
+        cx, cy = ox + 28, 24
+        if f < 2:
+            cv.ellipse(cx, cy, 24, 19, (70, 78, 92))
+            cv.ellipse(cx, cy, 17, 13, (106, 114, 128))
+            cv.ellipse(cx, cy, 10, 8, (158, 166, 178))
+            cv.ellipse(cx, cy, 4, 3, WC_CYAN_CORE)
+            ang_pairs = ((-16, -10, 16, -10), (-18, 10, 18, 10)) if f == 0 else ((-20, 0, 20, 0), (0, -16, 0, 16))
+            for dx0, dy0, dx1, dy1 in ang_pairs:
+                cv.hline(cx + dx0 - 2, cx + dx0 + 2, cy + dy0, WC_CYAN)
+                cv.hline(cx + dx1 - 2, cx + dx1 + 2, cy + dy1, WC_CYAN_CORE)
+        else:
+            cv.ellipse(cx, cy, 24, 19, (48, 86, 104))
+            cv.ellipse(cx, cy, 18, 14, (68, 124, 146))
+            cv.ellipse(cx, cy, 12, 9, WC_NIGHT_LOW)
+            # Restored copper weathercock perched cleanly inside the calmed ring.
+            cv.vline(cx, cy - 11, cy + 12, WC_BRASS)
+            cv.hline(cx - 10, cx + 10, cy + 7, WC_BRASS)
+            cv.ellipse(cx, cy - 3, 6, 4, WC_COPPER)
+            cv.ellipse(cx + 1, cy - 4, 4, 2, WC_COPPER_LIGHT)
+            cv.rect(cx - 8, cy - 6, 5, 5, WC_VERDIGRIS)
+            cv.ellipse(cx + 5, cy - 7, 3, 3, WC_COPPER)
+            cv.hline(cx + 8, cx + 10, cy - 7, WC_BRASS)
+    return cv
+
+
+def wc_note_sheet() -> Canvas:
+    """Two 24x30 frames over `area NoteProp: 237 61 24 30`: letter with wax seal, then empty box."""
+    bw, bh = 24, 30
+    cv = Canvas(bw * 2, bh, CLEAR)
+    for f in range(2):
+        ox = f * bw
+        cv.rect(ox + 10, 16, 4, 13, WC_TIMBER_DARK)
+        cv.rect(ox + 3, 5, 18, 12, (132, 52, 36))
+        cv.hline(ox + 3, ox + 20, 5, (176, 86, 62))
+        cv.hline(ox + 3, ox + 20, 16, WC_TIMBER_DARK)
+        if f == 0:
+            cv.rect(ox + 6, 8, 12, 6, WC_PARCHMENT)
+            cv.rect(ox + 11, 10, 2, 2, (186, 34, 34))
+        else:
+            cv.rect(ox + 7, 10, 10, 3, (78, 30, 22))
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -3210,6 +3511,14 @@ ART = {
     "proofs/scripts/art/sword_fighting/tidewalk.png": sword_tidewalk_backdrop,
     "proofs/scripts/art/sword_fighting/fencing-yard.png": sword_yard_backdrop,
     "proofs/scripts/art/sword_fighting/drowned-lantern.png": sword_lantern_backdrop,
+    "proofs/scripts/art/weathercock/wren-s-attic.png": wc_attic_backdrop,
+    "proofs/scripts/art/weathercock/the-customs-house.png": wc_customs_backdrop,
+    "proofs/scripts/art/weathercock/beacon-hill.png": wc_hill_backdrop,
+    "proofs/scripts/art/weathercock/weathercock.png": wc_weathercock_sheet,
+    "proofs/scripts/art/weathercock/crank.png": wc_crank_sheet,
+    "proofs/scripts/art/weathercock/sluice.png": wc_sluice_sheet,
+    "proofs/scripts/art/weathercock/fog-whirl.png": wc_whirl_sheet,
+    "proofs/scripts/art/weathercock/note.png": wc_note_sheet,
 }
 
 

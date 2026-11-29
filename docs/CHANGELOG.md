@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Copper Weathercock has pixel art of its own (`D-232`): Wren's storm-breached eaves attic, The Customs House counting floor, and wind-swept Beacon Hill above Brackwater, with sprites for the fallen weathercock, sluice crank, flooding sea gate, swirling fog vortex, and wax-sealed post box, drawn the same in the showcase, the desktop, and the Studio; every showcase demo now draws from script pixel art with zero captured fallbacks (`P50-28`).
+
 - Brackwater Barbs has pixel art of its own (`D-232`): the midnight Tidewalk seawall and tavern lantern, Mistress Vell's walled fencing yard with its sandy circle and straw pell, and The Drowned Lantern tavern with its ruby lantern, cider bar, and fieldstone hearth, drawn the same in the showcase, the desktop, and the Studio.
 
 - The Well of Three Tides has pixel art of its own (`D-232`): the 1712 Charter Yard, 1912 Brine's Boarding House, and 2112 flooded Gull Roost, with animated sprites for the charged Tide Well, felled orchard trees, and Flock banner, drawn the same in the showcase, the desktop, and the Studio.

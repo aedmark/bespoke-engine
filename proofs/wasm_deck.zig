@@ -155,7 +155,7 @@ pub const decks = [_]wasm.Deck{
         .catalyst = saltmarket_solve,
         .cues = .{ .talk = "Talk" },
     }),
-    wasm.script_deck_with("THE COPPER WEATHERCOCK (BRANCH WORLDS)", weathercock.WEATHERCOCK_SCRIPT, .{
+    package_deck_with("THE COPPER WEATHERCOCK (BRANCH WORLDS)", weathercock.PACKAGE, .{
         .player = "Wren",
         .intro = "Brackwater: a borrowed month folds away in 280 ticks. [S] plays the next step; I inspects the branch.",
         .soundtrack = &art.soundtrack,

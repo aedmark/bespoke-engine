@@ -167,33 +167,39 @@ clearance/three_tides/Gull Roost +branch_collapsed: 101
 three_tides/Gull Roost +countdown: 443cbd843b8f5044
 clearance/three_tides/Gull Roost +countdown: 101
 thumb/weathercock/Wren's Attic: 593cbd5023f9e234
-weathercock/Wren's Attic: 9034ee7dfab75b69
+weathercock/Wren's Attic: a244cbf0fa63b7a7
 clearance/weathercock/Wren's Attic: 95
-weathercock/Wren's Attic +branch_active: 37f76c6bca33f555
+weathercock/Wren's Attic +branch_active: 4a4b1cfa973a7695
 clearance/weathercock/Wren's Attic +branch_active: 89
-weathercock/Wren's Attic +branch_collapsed: c86cb60901edad34
+weathercock/Wren's Attic +branch_collapsed: 84d5777c8bbcb3a3
 clearance/weathercock/Wren's Attic +branch_collapsed: 95
-weathercock/Wren's Attic +countdown: ce1dae99df9f3834
+weathercock/Wren's Attic +countdown: 891ffc98f53a29f1
 clearance/weathercock/Wren's Attic +countdown: 89
 thumb/weathercock/The Customs House: 593cbd5023f9e234
-weathercock/The Customs House: dfecfbbafc24a8dd
-clearance/weathercock/The Customs House: 95
-weathercock/The Customs House +branch_active: 3a85ba5287f7335c
-clearance/weathercock/The Customs House +branch_active: 95
-weathercock/The Customs House +branch_collapsed: 2fa6acca8feada0f
-clearance/weathercock/The Customs House +branch_collapsed: 95
-weathercock/The Customs House +weathercock_flooded: 989cecf0d0c3b62a
-clearance/weathercock/The Customs House +weathercock_flooded: 95
-weathercock/The Customs House +countdown: 2917d3ff4a4fbbac
-clearance/weathercock/The Customs House +countdown: 95
+weathercock/The Customs House: 63656804c149a5b5
+clearance/weathercock/The Customs House: 105
+weathercock/The Customs House +branch_active: bf2e2f99e7c8045d
+clearance/weathercock/The Customs House +branch_active: 105
+weathercock/The Customs House +branch_collapsed: 0fe672bd7d0b452f
+clearance/weathercock/The Customs House +branch_collapsed: 105
+weathercock/The Customs House +weathercock_flooded: e78b8197c7530fb9
+clearance/weathercock/The Customs House +weathercock_flooded: 105
+weathercock/The Customs House +countdown: 4789fb944ac8972e
+clearance/weathercock/The Customs House +countdown: 105
 thumb/weathercock/Beacon Hill: 593cbd5023f9e234
-weathercock/Beacon Hill: dfc054f4575061b4
+weathercock/Beacon Hill: 077cf62922b25e18
 clearance/weathercock/Beacon Hill: 95
-weathercock/Beacon Hill +branch_active: 043ebb67b75338a7
+weathercock/Beacon Hill +branch_active: 61dff8b5fc9fcd68
 clearance/weathercock/Beacon Hill +branch_active: 95
-weathercock/Beacon Hill +branch_collapsed: 85989e1dd886a1ff
+weathercock/Beacon Hill +branch_collapsed: 0f51fae83c04ca15
 clearance/weathercock/Beacon Hill +branch_collapsed: 95
-weathercock/Beacon Hill +countdown: 2b13236cd934572b
+weathercock/Beacon Hill +weathercock_note_delivered: 1b85142075508d29
+clearance/weathercock/Beacon Hill +weathercock_note_delivered: 95
+weathercock/Beacon Hill +keystone_converged: e9c3fb4dcede437f
+clearance/weathercock/Beacon Hill +keystone_converged: 95
+weathercock/Beacon Hill +weathercock_solved: e9c3fb4dcede437f
+clearance/weathercock/Beacon Hill +weathercock_solved: 95
+weathercock/Beacon Hill +countdown: 206502a8e885ed67
 clearance/weathercock/Beacon Hill +countdown: 95
 thumb/bell_tower/Bell Tower Base: 85b839fa0992cedc
 bell_tower/Bell Tower Base: 8ce58ad349e490dd
