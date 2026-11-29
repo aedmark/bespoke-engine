@@ -1,6 +1,6 @@
 scene: Hollin Keep Gallery
 cast: Wren
-props: Trough, Bucket, WallTorch, Tapestry, HiddenDoor
+props: Trough, WallTorch, Tapestry
 marks: TroughMark, TorchMark, TapestryWest, TapestryMid, TapestryEast, DoorMark
 
 relation Carries(holder, item)
@@ -8,6 +8,22 @@ relation WaypointBlocked(mark)
 
 remember Carries(Wren, Bucket)
 remember WaypointBlocked(DoorMark)
+
+# The gallery (P50-15): the trough, the torch, and the long tapestry hang above the corridor;
+# the grid below places every mark on a cell. The bucket and the door behind the tapestry are
+# not props to click.
+room Hollin Keep Gallery:
+  prop Trough at 87 82
+  prop WallTorch at 123 76
+  prop Tapestry at 195 76
+  start Wren at TroughMark
+
+look Trough: "A stone trough of rainwater."
+look WallTorch: "A pitch torch in an iron bracket."
+look Tapestry: "A long hunting tapestry over dry rushes."
+player Wren
+speed Wren 4
+transition to scene: Hollin Keep Gallery
 
 grid GalleryFloor in "Hollin Keep Gallery":
   size 6 1
@@ -33,22 +49,71 @@ on cue LooksAt(Wren, Tapestry):
 on cue LooksAt(Wren, WallTorch):
   say Wren: "The only light in the gallery, and the only flame."
 
-on cue Fills(Wren, Bucket):
-  Bucket is full
-  say Wren: "The bucket is full and heavy."
+# Wren's three actions, as buttons beside the stage (D-221). Each says why it cannot happen
+# and changes nothing when it cannot.
+button Fills: "Fill bucket" key F
+button Lights: "Light it" key L
+button Throws: "Throw water" key T
 
-on cue Ignites(Wren, Tapestry):
-  say Wren: "The torch touches the hem. It goes up like hay."
+on cue Fills(Wren):
+  if not StandsAt(Wren, TroughMark):
+    say Scene: "Wren must stand at the trough."
+  if StandsAt(Wren, TroughMark):
+    Bucket is full
+    say Wren: "The bucket is full and heavy."
 
-on cue Reveals(Wren, HiddenDoor):
-  forget WaypointBlocked(DoorMark)
-  say Wren: "There, behind the burning cloth: a door!"
+# The torch lights the tapestry's west cell as fire would: the cell stops being flammable and
+# burns for the grid's `burn` ticks. A wet, spent, or burning cell does not catch.
+on cue Lights(Wren):
+  if not StandsAt(Wren, TorchMark):
+    say Scene: "Wren must stand at the torch."
+  if StandsAt(Wren, TorchMark):
+    if not CellFlammable(GalleryFloor, 2):
+      say Scene: "The tapestry will not catch."
+    if CellLiquid(GalleryFloor, 2):
+      say Scene: "The tapestry will not catch."
+    if CellFlammable(GalleryFloor, 2):
+      if not CellLiquid(GalleryFloor, 2):
+        forget CellFlammable(GalleryFloor, 2)
+        remember CellBurning(GalleryFloor, 2) for 8 ticks
+        say Wren: "The torch touches the hem. It goes up like hay."
 
-on cue Throws(Wren, Bucket):
-  Bucket is not full
-  say Wren: "Water across the door before it catches!"
+on cue Throws(Wren):
+  if Bucket is not full:
+    say Scene: "The bucket is empty."
+  if Bucket is full:
+    remember CellLiquid(GalleryFloor, 5)
+    Bucket is not full
+    say Wren: "Water across the door before it catches!"
 
-on cue Collapses(Wren, HiddenDoor):
+# USE on the trough fills the bucket; USE on the torch or the tapestry lights it from the
+# torch, walking there first (D-092).
+on cue Uses(Wren, Trough):
+  fire Fills(Wren)
+
+on cue Uses(Wren, WallTorch):
+  if StandsAt(Wren, TorchMark):
+    fire Lights(Wren)
+  if not StandsAt(Wren, TorchMark):
+    walk Wren to TorchMark
+    say Scene: "Wren heads for the torch. Use it again when she gets there."
+
+on cue Uses(Wren, Tapestry):
+  if StandsAt(Wren, TorchMark):
+    fire Lights(Wren)
+  if not StandsAt(Wren, TorchMark):
+    walk Wren to TorchMark
+    say Scene: "Wren heads for the torch. Use it again when she gets there."
+
+# The door shows when the fire reaches the tapestry's east end, beside it.
+when CellBurning(GalleryFloor, 4):
+  if WaypointBlocked(DoorMark):
+    forget WaypointBlocked(DoorMark)
+    say Wren: "There, behind the burning cloth: a door!"
+
+# The door is lost if its own cell burns: the cell turns to rubble, so no walk reaches the mark.
+when CellBurning(GalleryFloor, 5):
+  remember CellBlocking(GalleryFloor, 5)
   HiddenDoor is burned
   say Wren: "The lintel gives way. That door is lost."
 

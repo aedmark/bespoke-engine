@@ -2912,6 +2912,16 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** conditions checked against the spatial system with no fact, not chosen, since a fact also serves `when` rules and the State drawer; moving the whole grid row, not chosen, since its props stay on the row.
 
+## D-230 Scripts Change Grid Cells Through Their Facts (2026-11-29, status: accepted)
+
+**Context.** The Castle Fire Escape's Zig lit the tapestry with `grid.ignite`, wet the door's cell, and after every tick revealed the door when the tapestry beside it caught and collapsed it if its own cell burned (P50-15). The Studio runs none of it. A grid's cells are already facts on the grid entity (`CellFlammable(Grid, index)` and the rest, D-054), which a script can name with a number for the index.
+
+**Decision.** A script reads and writes a grid's cell facts with the ordinary forms, and the spec says so: `if` and `when` read a cell, `remember` and `forget` change one, and lighting a cell is `forget CellFlammable(...)` with `remember CellBurning(...) for N ticks`, N being the grid's `burn` rate. No new statement.
+
+**Consequences.** The Fire Escape's room, its three buttons (F, L, T), its USE handling, and both door rules are script, so its deck keeps its intro and solve key, and the desktop proof presses the script's buttons. The door rules are `when` rules, which react on the tick after the grid changes, so the door shows and burns a tick later than under the Zig rule; the desktop transcript says so from the second failure on. A refusal is a handler's line and takes a tick. Wren walks at speed 4 from her start mark, as the Zig staging set. The goldens count `StandsAt(Wren, ...)`, which the script reads. A light written by hand repeats the grid's `burn` number, so the two can drift apart; an `ignite` statement would remove that, and waits for a second game that needs it. Pinned by a `d230-cell-facts` conformance case and the Fire Escape's run.
+
+**Alternatives:** an `ignite <Grid> <x> <y>` statement, not chosen yet, since fact writes already say it; conditions on cells by coordinates, not chosen, since the index form already reads.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

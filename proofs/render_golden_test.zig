@@ -652,10 +652,6 @@ fn stage_host(name: []const u8, world: *bespoke.World, spatial: *bespoke.Spatial
         _ = try grog_puzzle.configure(world, spatial);
         return;
     }
-    if (std.mem.eql(u8, name, "grid_puzzle")) {
-        _ = try grid_puzzle.configure(world, spatial);
-        return;
-    }
     if (std.mem.eql(u8, name, "observatory_puzzle")) {
         _ = try observatory_puzzle.configure(world, spatial);
         return;
@@ -670,6 +666,7 @@ fn stage_host(name: []const u8, world: *bespoke.World, spatial: *bespoke.Spatial
     }
     if (std.mem.eql(u8, name, "three_tides")) return three_tides.place_fenn(world, spatial);
     if (std.mem.eql(u8, name, "lamplighter")) return bespoke.host.place_cast(spatial, compiled);
+    if (std.mem.eql(u8, name, "grid_puzzle")) return bespoke.host.place_cast(spatial, compiled);
 }
 
 fn record_script(rec: *Recorder, name: []const u8, script: []const u8) !void {

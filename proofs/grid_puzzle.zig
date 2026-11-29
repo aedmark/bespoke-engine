@@ -3,9 +3,8 @@
 //! Wren is shut in the long gallery of Hollin Keep. The only way out is a door hidden behind a
 //! hanging tapestry, so she must burn the tapestry to find it, then save the wooden door from the
 //! same fire with a bucket of trough water. The grid, its flammable cells, the fire, smoke, and
-//! flow rates, the hazard reactions, and all dialogue live in the script. This host owns staging,
-//! input, and the two rules a script cannot yet express because it cannot read cells: the door is
-//! revealed when the tapestry beside it catches, and it collapses if it burns.
+//! flow rates, the room, Wren's three actions, the door's rules, and all dialogue live in the
+//! script (P50-15); this host drives the proof's run and the desktop window's keys.
 const std = @import("std");
 const ListWriter = @import("bespoke").ListWriter;
 const bespoke = @import("bespoke");
@@ -36,9 +35,10 @@ pub const Ids = struct {
     door_wp: u16,
 };
 
+/// Finds the proof's entities and marks; the script stages the room (P50-15).
 pub fn configure(world: *bespoke.World, spatial: *bespoke.SpatialSystem) !Ids {
     const scene = world.lookup_entity("Hollin Keep Gallery").?;
-    const ids = Ids{
+    return .{
         .scene = scene,
         .wren = world.lookup_entity("Wren").?,
         .trough = world.lookup_entity("Trough").?,
@@ -51,13 +51,6 @@ pub fn configure(world: *bespoke.World, spatial: *bespoke.SpatialSystem) !Ids {
         .tapestry_east_wp = spatial.graph.find_waypoint_in_room(scene, "TapestryEast").?,
         .door_wp = spatial.graph.find_waypoint_in_room(scene, "DoorMark").?,
     };
-    // Marks were placed on cell centres by the script; hotspots sit above the corridor.
-    spatial.clear_hotspots();
-    try spatial.add_hotspot(ids.trough, scene, .{ .x = 4, .y = -4 }, 4, "Trough", "A stone trough of rainwater.");
-    try spatial.add_hotspot(ids.torch, scene, .{ .x = 12, .y = -6 }, 4, "Wall Torch", "A pitch torch in an iron bracket.");
-    try spatial.add_hotspot(ids.tapestry, scene, .{ .x = 28, .y = -6 }, 10, "Tapestry", "A long hunting tapestry over dry rushes.");
-    try spatial.register_entity(ids.wren, ids.trough_wp, 4);
-    return ids;
 }
 
 fn declaration(compiled: *const bespoke.CompiledProgram) !grid.Declaration {
@@ -79,50 +72,12 @@ fn fires_burning(world: *const bespoke.World, decl: grid.Declaration) bool {
     return false;
 }
 
-/// The host's two door rules, run after every tick. The door is found when the tapestry cell
-/// beside it ignites (it stops being flammable); it is lost if its own cell burns, which turns
-/// the cell blocking so no walk can reach the mark.
-pub fn after_tick(world: *bespoke.World, vm: *bespoke.VM, compiled: *const bespoke.CompiledProgram, ids: Ids) !void {
-    const decl = try declaration(compiled);
-    if (host.has_state(world, ids.door, "Burned")) return;
-    if (has(world, decl, DOOR_CELL, .burning)) {
-        try grid.set_attribute(world, decl.grid, cell(DOOR_CELL), .blocking, true);
-        _ = try vm.fire_cue(compiled, "Collapses", ids.wren, ids.door, null);
-        return;
-    }
-    const relation = world.lookup_relation("WaypointBlocked") orelse return;
-    const door_mark = world.lookup_entity("DoorMark") orelse return;
-    // The cue's handler forgets the lock during the next tick, before this rule runs again,
-    // so it fires once.
-    if (world.has_fact(door_mark, relation, null) and !has(world, decl, TAPESTRY_EAST_CELL, .flammable)) {
-        _ = try vm.fire_cue(compiled, "Reveals", ids.wren, ids.door, null);
-    }
-}
+/// Wren's three actions, the script's buttons in declaration order (D-221).
+pub const Act = enum(u8) { fill, light, throw };
 
-/// Wren's three actions, shared by the window's keys and the browser deck's buttons (D-100).
-pub const Act = enum { fill, light, throw };
-
-/// Starts one of Wren's actions: fires its cue (the caller runs the tick that answers it) and
-/// returns null, or returns why it cannot happen now and changes nothing.
-pub fn act(world: *bespoke.World, spatial: *const bespoke.SpatialSystem, vm: *bespoke.VM, compiled: *const bespoke.CompiledProgram, ids: Ids, which: Act) !?[]const u8 {
-    const decl = try declaration(compiled);
-    switch (which) {
-        .fill => {
-            if (spatial.get_current_waypoint(ids.wren) != ids.trough_wp) return "Wren must stand at the trough.";
-            _ = try vm.fire_cue(compiled, "Fills", ids.wren, ids.bucket, null);
-        },
-        .light => {
-            if (spatial.get_current_waypoint(ids.wren) != ids.torch_wp) return "Wren must stand at the torch.";
-            if (!(try grid.ignite(world, decl, cell(TAPESTRY_FIRST_CELL)))) return "The tapestry will not catch.";
-            _ = try vm.fire_cue(compiled, "Ignites", ids.wren, ids.tapestry, null);
-        },
-        .throw => {
-            if (!host.has_state(world, ids.bucket, "Full")) return "The bucket is empty.";
-            try grid.set_attribute(world, decl.grid, cell(DOOR_CELL), .liquid, true);
-            _ = try vm.fire_cue(compiled, "Throws", ids.wren, ids.bucket, null);
-        },
-    }
-    return null;
+/// Presses the script button for one of Wren's actions; the caller runs the tick that answers.
+pub fn act(vm: *bespoke.VM, compiled: *const bespoke.CompiledProgram, ids: Ids, which: Act) !void {
+    _ = try host.press_button(vm, compiled, ids.wren, @intFromEnum(which));
 }
 
 const Stage = struct {
@@ -135,7 +90,6 @@ const Stage = struct {
     /// One host tick, the door rules, and any line spoken during it.
     fn tick(self: Stage, writer: anytype) !void {
         _ = try host.tick(self.vm, self.compiled);
-        try after_tick(self.world, self.vm, self.compiled, self.ids);
         var buf: [256]u8 = undefined;
         if (host.speech_this_tick(self.world, self.vm, &buf)) |line| try writer.print("  [{d:>2}] {s}\n", .{ self.world.current_tick, line });
     }
@@ -153,10 +107,9 @@ const Stage = struct {
     }
 
     fn ignite_tapestry(self: Stage, writer: anytype) !void {
-        const decl = try declaration(self.compiled);
-        if (!(try grid.ignite(self.world, decl, cell(TAPESTRY_FIRST_CELL)))) return error.TapestryWouldNotCatch;
-        _ = try self.vm.fire_cue(self.compiled, "Ignites", self.ids.wren, self.ids.tapestry, null);
+        try act(self.vm, self.compiled, self.ids, .light);
         try self.tick(writer);
+        if (!has(self.world, try declaration(self.compiled), TAPESTRY_FIRST_CELL, .burning)) return error.TapestryWouldNotCatch;
     }
 
     fn at(self: Stage, wp: u16) bool {
@@ -235,6 +188,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     var compiled = try bespoke.compile_source(allocator, &world, &spatial, GRID_PUZZLE_SCRIPT);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
+    try host.place_cast(&spatial, &compiled);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
     defer vm.deinit();
     vm.spatial = &spatial;
@@ -278,7 +232,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     try expect_true(!door_lost(stage) and !has(&world, decl, DOOR_CELL, .blocking), error.RewindFailed);
 
     try writer.writeAll("\n[Solution] Fill the bucket, burn the tapestry, save the door, walk out.\n");
-    _ = try vm.fire_cue(&compiled, "Fills", ids.wren, ids.bucket, null);
+    try act(&vm, &compiled, ids, .fill);
     try stage.tick(writer);
     try expect_true(try stage.walk(ids.torch_wp), error.WalkFailed);
     try stage.tick_until(writer, at_torch, 12, error.NeverReachedTorch);
@@ -286,8 +240,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     try stage.tick_until(writer, door_found, 12, error.DoorNeverFound);
     try print_row(writer, &world, decl);
     try expect_true(host.has_state(&world, ids.bucket, "Full"), error.BucketEmpty);
-    try grid.set_attribute(&world, decl.grid, cell(DOOR_CELL), .liquid, true);
-    _ = try vm.fire_cue(&compiled, "Throws", ids.wren, ids.bucket, null);
+    try act(&vm, &compiled, ids, .throw);
     try stage.tick(writer);
     try print_row(writer, &world, decl);
     try stage.tick_until(writer, fire_out, 12, error.FireNeverOut);
@@ -329,6 +282,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     var compiled = try bespoke.compile_source(allocator, &world, &spatial, GRID_PUZZLE_SCRIPT);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
+    try host.place_cast(&spatial, &compiled);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
     defer vm.deinit();
     vm.spatial = &spatial;
@@ -368,12 +322,9 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
                     else => null,
                 };
                 if (which_act) |w| {
-                    if (try act(&world, &spatial, &vm, &compiled, ids, w)) |refusal| {
-                        window.set_cue_banner(refusal, 90);
-                    } else {
-                        _ = try session.advance();
-                        show_speech(&window, &world, &vm);
-                    }
+                    try act(&vm, &compiled, ids, w);
+                    _ = try session.advance();
+                    show_speech(&window, &world, &vm);
                 }
             },
             .examine_hotspot, .interact_hotspot => {
@@ -394,7 +345,6 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
         if (action != .none and action != .step_tick and action != .toggle_pause) session.refresh();
         if (session.tick_due()) {
             _ = try session.advance();
-            try after_tick(&world, &vm, &compiled, ids);
             show_speech(&window, &world, &vm);
         }
         if (!announced_escape and host.has_state(&world, ids.wren, "Escaped")) {

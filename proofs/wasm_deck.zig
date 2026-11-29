@@ -148,11 +148,7 @@ pub const decks = [_]wasm.Deck{
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 20, .g = 16, .b = 14 },
-        .setup = keep_setup,
         .catalyst = keep_solve,
-        .after_tick = keep_after_tick,
-        .on_act = keep_act,
-        .on_action = keep_action,
     }),
     wasm.script_deck_with("THE LARKSPUR OBSERVATORY (AGENDAS, TYPED COMMANDS)", observatory.OBSERVATORY_SCRIPT, .{
         .player = "Ines",
@@ -763,71 +759,12 @@ fn saltmarket_solve(rt: *WasmRuntime) anyerror!void {
 // =============================================================================
 
 /// The proof's handles, kept for the after-tick rules and the actions. One deck, one copy.
-var keep_ids: ?grid_puzzle.Ids = null;
-
-/// Page buttons for Wren's actions (D-095), numbered as the desktop keys 1, 2, 3.
-pub const KEEP_FILL: u8 = 1;
-pub const KEEP_LIGHT: u8 = 2;
-pub const KEEP_THROW: u8 = 3;
-
-fn keep_setup(rt: *WasmRuntime) anyerror!void {
-    keep_ids = try grid_puzzle.configure(&rt.world, &rt.spatial);
-    try rt.vm.transition_to_scene(keep_ids.?.scene);
-    rt.bind();
-}
-
-fn keep_after_tick(rt: *WasmRuntime) anyerror!void {
-    const program = if (rt.program) |*p| p else return;
-    try grid_puzzle.after_tick(&rt.world, &rt.vm, program, keep_ids orelse return);
-}
-
-/// Runs one of Wren's actions and the tick that answers it, or says why it cannot happen.
-fn keep_do(rt: *WasmRuntime, which: grid_puzzle.Act) !void {
-    const program = if (rt.program) |*p| p else return;
-    if (try grid_puzzle.act(&rt.world, &rt.spatial, &rt.vm, program, keep_ids orelse return, which)) |refusal| {
-        rt.set_banner(refusal);
-        return;
-    }
-    try rt.step_tick();
-}
-
-/// USE on the trough fills the bucket and USE on the torch or the tapestry lights it, once
-/// Wren has walked over (D-092).
-fn keep_act(rt: *WasmRuntime, verb: wasm.WasmVerb, target: EntityId) anyerror!bool {
-    if (verb != .use_with) return false;
-    const ids = keep_ids orelse return false;
-    if (target == ids.trough) {
-        try keep_do(rt, .fill);
-        return true;
-    }
-    if (target == ids.torch or target == ids.tapestry) {
-        // Lighting is done from the torch, wherever the click was.
-        if (rt.spatial.get_current_waypoint(ids.wren) != ids.torch_wp) {
-            _ = try rt.spatial.walk_to_with_world(rt.active_world(), ids.wren, ids.torch_wp);
-            rt.set_banner("Wren heads for the torch. Use it again when she gets there.");
-            return true;
-        }
-        try keep_do(rt, .light);
-        return true;
-    }
-    return false;
-}
-
-fn keep_action(rt: *WasmRuntime, id: u8) anyerror!void {
-    switch (id) {
-        KEEP_FILL => try keep_do(rt, .fill),
-        KEEP_LIGHT => try keep_do(rt, .light),
-        KEEP_THROW => try keep_do(rt, .throw),
-        else => {},
-    }
-}
-
 /// `[S]`: the desktop proof's solution, one step per press: fill the bucket at the trough,
 /// light the tapestry from the torch, wait for the door, throw the water on it, wait for the
 /// fire to die, and walk out.
 fn keep_solve(rt: *WasmRuntime) anyerror!void {
     const program = if (rt.program) |*p| p else return;
-    const ids = keep_ids orelse return;
+    const ids = try grid_puzzle.configure(&rt.world, &rt.spatial);
     const decl = program.grids.items[0];
     const wren = ids.wren;
     const here = rt.spatial.get_current_waypoint(wren);
@@ -846,14 +783,14 @@ fn keep_solve(rt: *WasmRuntime) anyerror!void {
             _ = try rt.spatial.walk_to_with_world(&rt.world, wren, ids.trough_wp);
             return perform_settle(rt);
         }
-        return keep_do(rt, .fill);
+        return rt.press_button(@intFromEnum(grid_puzzle.Act.fill));
     }
     if (!tapestry_lit) {
         if (here != ids.torch_wp) {
             _ = try rt.spatial.walk_to_with_world(&rt.world, wren, ids.torch_wp);
             return perform_settle(rt);
         }
-        return keep_do(rt, .light);
+        return rt.press_button(@intFromEnum(grid_puzzle.Act.light));
     }
     const door_mark = try entity(rt, "DoorMark");
     if (rt.world.has_fact(door_mark, try relation(rt, "WaypointBlocked"), null)) {
@@ -864,7 +801,7 @@ fn keep_solve(rt: *WasmRuntime) anyerror!void {
         }
         return;
     }
-    if (!door_wet) return keep_do(rt, .throw);
+    if (!door_wet) return rt.press_button(@intFromEnum(grid_puzzle.Act.throw));
     var burning = false;
     var i: u16 = 0;
     while (i < decl.grid.width) : (i += 1) burning = burning or bespoke.grid.has_attribute(&rt.world, decl.grid, cell(i), .burning);
@@ -1668,9 +1605,10 @@ test "P34-03: the Castle Fire Escape plays by verbs and the page's buttons" {
         try rt.step_tick();
     }
     try testing.expect(bespoke.host.has_state(&rt.world, try entity(rt, "Bucket"), "Full"));
-    // The light button refuses away from the torch and says why.
-    try rt.deck_action(KEEP_LIGHT);
-    try testing.expectEqualStrings("Wren must stand at the torch.", rt.get_banner());
+    // The light button refuses away from the torch and says why, changing nothing.
+    try rt.press_button(@intFromEnum(grid_puzzle.Act.light));
+    try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "Wren must stand at the torch.") != null);
+    try testing.expect(holds(rt, "DoorMark", "WaypointBlocked", null));
     // USE on the torch walks there; a second USE lights the tapestry.
     _ = try click_on(rt, "WallTorch");
     for (0..20) |_| {
@@ -1684,7 +1622,7 @@ test "P34-03: the Castle Fire Escape plays by verbs and the page's buttons" {
     }
     try testing.expect(!holds(rt, "DoorMark", "WaypointBlocked", null));
     // Throw the water on the door, let the fire die, and walk out.
-    try rt.deck_action(KEEP_THROW);
+    try rt.press_button(@intFromEnum(grid_puzzle.Act.throw));
     for (0..20) |_| try rt.step_tick();
     try pick_verb(rt, .walk);
     _ = try click_on(rt, "DoorMark");

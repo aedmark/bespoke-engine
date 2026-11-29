@@ -1,0 +1,34 @@
+# A script lights a grid cell by writing its facts, the grid spreads the fire, and a when rule
+# reads a cell.
+# pins: D-230
+# ticks: 6
+# input: 1 light
+# expect fact: CellBurning(Floor, 2)
+# expect line: Hero: "The rushes catch."
+# expect line: Scene: "The far end burns."
+
+scene: Hall
+cast: Hero
+marks: West, Mid, East
+
+grid Floor in "Hall":
+  size 3 1
+  cell 8
+  flammable 0 0 3 1
+  place West 0 0
+  place Mid 1 0
+  place East 2 0
+  burn 6
+  spread 1
+
+command Lights: "light"
+player Hero
+
+on cue Lights(Hero):
+  if CellFlammable(Floor, 0):
+    forget CellFlammable(Floor, 0)
+    remember CellBurning(Floor, 0) for 6 ticks
+    say Hero: "The rushes catch."
+
+when CellBurning(Floor, 2):
+  say Scene: "The far end burns."
