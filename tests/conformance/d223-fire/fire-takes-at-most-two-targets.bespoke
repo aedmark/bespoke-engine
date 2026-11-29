@@ -1,0 +1,10 @@
+# A fired cue has an actor and at most two targets.
+# pins: D-223
+# expect error: UnexpectedToken 10:3
+
+scene: Hall
+cast: Hero, Keeper
+marks: Door
+
+on cue Rings(Hero):
+  fire Answers(Keeper, Hero, Door, Hall)

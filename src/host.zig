@@ -175,6 +175,8 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     }
     try fire_scene_events(vm, compiled);
     const woven = try vm.dispatch_pending_weaves(compiled);
+    // Cues a script's `fire` queued this tick; their handlers run on the next (D-223).
+    _ = try vm.dispatch_pending_fires(compiled);
     try step_societies(vm, compiled);
     return woven;
 }
@@ -2541,6 +2543,41 @@ test "D-219: host.tick steps a script's society, seeded once, and ScriptSociety 
     const with_legacy = world.get_property(worker, gold).?;
     try testing.expect(with_legacy > earned);
     try testing.expect(with_legacy - earned <= earned - 50 + 1);
+}
+
+test "D-223: fire queues a cue in the tick it runs, and host.tick fires it for the next" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Hall
+        \\cast: Hero, Keeper
+        \\marks: Door
+        \\relation Answered(who, caller)
+        \\Lit is a state, which can be lit or dark.
+        \\on cue Lights(Hero, fire):
+        \\  fire is lit
+        \\on cue Rings(Hero):
+        \\  fire Answers(Keeper, Hero)
+        \\on cue Answers(Keeper, caller):
+        \\  remember Answered(Keeper, caller)
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    const keeper = world.lookup_entity("Keeper").?;
+    const answered = world.lookup_relation("Answered").?;
+    _ = (try vm.fire_cue(&compiled, "Rings", hero, null, null)).?;
+    // The tick that runs Rings queues Answers and fires it; Answers runs on the next.
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(usize, 0), vm.pending_fires.items.len);
+    try testing.expect(!world.has_fact(keeper, answered, hero.to_int()));
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(keeper, answered, hero.to_int()));
 }
 
 test "D-222: switching to a party member moves the stage to their scene and fires Switches" {

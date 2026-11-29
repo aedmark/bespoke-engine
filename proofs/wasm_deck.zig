@@ -56,8 +56,6 @@ pub const decks = [_]wasm.Deck{
         .status_hook = art.capture_status,
         .background = .{ .r = 16, .g = 42, .b = 58 },
         .catalyst = solver(&SPIT_SOLUTION),
-        .on_act = spit_act,
-        .on_choice = spit_choice,
     }),
     wasm.script_deck_with("THE BORROWED BEARD", BORROWED_BEARD_SCRIPT, .{
         .player = "Tamsin",
@@ -658,38 +656,6 @@ fn weathercock_after_tick(rt: *WasmRuntime) anyerror!void {
 /// The desktop proof's tower layout, with Maren at the doorway of the base.
 
 
-// The Pip-Spitting Green: talking to Judge Marrow offers the spit, as the desktop window does.
-const SPIT_NOW: u32 = 1;
-const SPIT_RULES: u32 = 2;
-const SPIT_LEAVE: u32 = 3;
-const SPIT_CHOICES = [_]bespoke.dialogue.Choice{
-    .{ .text = "I'm ready to spit!", .action = SPIT_NOW },
-    .{ .text = "What are the rules again?", .action = SPIT_RULES },
-    .{ .text = "Never mind.", .action = SPIT_LEAVE },
-};
-
-fn spit_act(rt: *WasmRuntime, verb: wasm.WasmVerb, target: EntityId) anyerror!bool {
-    if (verb != .talk_to or bespoke.dialogue.view(&rt.world) != null) return false;
-    const name = rt.world.get_entity_name(target) orelse return false;
-    if (!std.mem.eql(u8, name, "JudgeMarrow")) return false;
-    _ = try rt.vm.open_generated_dialogue(target, "Toe the chalk, love, and mind my boots.", &SPIT_CHOICES);
-    return true;
-}
-
-fn spit_choice(rt: *WasmRuntime, action: u32) anyerror!void {
-    switch (action) {
-        SPIT_NOW => try spit_now(rt),
-        SPIT_RULES => rt.queue_message("JudgeMarrow", "Spit past the last peg to win! Thick spit, a sea breeze, and my eyes on the throw!"),
-        else => rt.set_banner("Tamsin steps back."),
-    }
-}
-
-/// Tamsin spits from where she stands; the script's `Spits` handler judges it that tick.
-fn spit_now(rt: *WasmRuntime) anyerror!void {
-    const program = if (rt.program) |*p| p else return;
-    _ = try rt.vm.fire_cue(program, "Spits", try entity(rt, "Tamsin"), null, null);
-    try rt.step_tick();
-}
 
 
 
@@ -1989,7 +1955,9 @@ test "D-221: the Pip-Spitting Green's Spit button spits at once and closes the j
     const rt = try load(1);
     defer unload(rt);
     rt.bind();
-    try testing.expect(try spit_act(rt, .talk_to, rt.world.lookup_entity("JudgeMarrow").?));
+    // TALK on the judge: the script's handler offers the spit (D-223).
+    _ = try rt.vm.fire_cue(&rt.program.?, "TalksTo", rt.player_entity, rt.world.lookup_entity("JudgeMarrow").?, null);
+    try rt.step_tick();
     try testing.expect(bespoke.dialogue.view(&rt.world) != null);
     const program = &rt.program.?;
     try testing.expectEqual(@as(usize, 1), program.buttons.items.len);
@@ -1998,6 +1966,22 @@ test "D-221: the Pip-Spitting Green's Spit button spits at once and closes the j
     try rt.press_button(0);
     try testing.expect(bespoke.dialogue.view(&rt.world) == null);
     // Plain spit: a dribble.
+    try testing.expect(holds(rt, "Tamsin", "Placed", "Dribble"));
+}
+
+test "D-223: the judge's first choice fires the spit from the script" {
+    const rt = try load(1);
+    defer unload(rt);
+    rt.bind();
+    _ = try rt.vm.fire_cue(&rt.program.?, "TalksTo", rt.player_entity, rt.world.lookup_entity("JudgeMarrow").?, null);
+    try rt.step_tick();
+    try testing.expect(bespoke.dialogue.view(&rt.world) != null);
+    // "I'm ready to spit!": the choice fires Spits, whose handler runs on the next tick.
+    try testing.expectEqual(wasm.BrowserActionTag.dialogue_answered, try rt.dispatch_event(.{ .kind = .key_down, .key_code = '1' }));
+    for (0..3) |_| {
+        if (holds(rt, "Tamsin", "Placed", "Dribble")) break;
+        try rt.step_tick();
+    }
     try testing.expect(holds(rt, "Tamsin", "Placed", "Dribble"));
 }
 

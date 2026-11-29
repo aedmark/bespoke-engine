@@ -1,0 +1,21 @@
+# `fire` fires a cue from a handler; its handler runs on the next tick, with its arguments.
+# pins: D-223
+# ticks: 4
+# input: 0 ring
+# expect line: Keeper: "Who rings?"
+# expect fact: Answered(Keeper, Hero)
+
+scene: Hall
+cast: Hero, Keeper
+marks: Door
+
+relation Answered(who, caller)
+command Rings: "ring"
+player Hero
+
+on cue Rings(Hero):
+  fire Answers(Keeper, Hero)
+
+on cue Answers(Keeper, caller):
+  say Keeper: "Who rings?"
+  remember Answered(Keeper, caller)

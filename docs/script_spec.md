@@ -81,6 +81,7 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | `choice ...` | Open the consecutive choice set described below. |
 | `resume ...`, `done` | End an interruption body and resume the interrupted routine; words after `resume` are descriptive. |
 | `weave Draft on Target` | Cast a declared musical draft. |
+| `fire Cue(Actor)`, `fire Cue(Actor, Target)`, `fire Cue(Actor, Target, Target)` | Fire a cue, as a typed command or a click does (D-223). Its handler runs on the next tick; a cue no handler answers does nothing. Arguments may be the handler's own parameters. `fire` is a word, so a parameter named `fire` still reads `fire is lit`. |
 | `play score Name`, `stop score` | Override or clear script music. |
 
 A condition is a fact (`Carries(Hero, Key)` or `Carries[Hero, Key]`), its negation (`not Carries(Hero, Key)`), a unary state phrase (`Hero is Ready`, `Hero is not Ready`), a speech fact (`Hero says "Ready"`), a dice threshold (`roll 2d6 >= 8`), or an evidence threshold (P44-02).

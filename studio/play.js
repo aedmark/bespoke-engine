@@ -13,6 +13,21 @@
 // module's lookup), or names the engine system that writes it.
 'use strict';
 
+// The page carries its two modules gzip-compressed in base64 (D-224), as it carries its
+// examples; each is inflated once, on first use, with the browser's own DecompressionStream.
+const studioModules = {};
+// eslint-disable-next-line no-unused-vars
+async function studioModule(key) {
+  if (!studioModules[key]) {
+    const packed = STUDIO_BUILD[key];
+    if (!packed) throw new Error(`this page was built without its ${key === 'wasm' ? 'compiler' : 'play module'}`);
+    const bytes = Uint8Array.from(atob(packed), (c) => c.charCodeAt(0));
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    studioModules[key] = new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  return studioModules[key];
+}
+
 // eslint-disable-next-line no-unused-vars
 function createPlay(desk, screen, hooks) {
   const W = 1280;
@@ -54,11 +69,7 @@ function createPlay(desk, screen, hooks) {
   async function instance() {
     if (x) return x;
     if (typeof WebAssembly === 'undefined') throw new Error('this browser has no WebAssembly');
-    if (!STUDIO_BUILD.play) throw new Error('this page was built without its play module');
-    if (!compiled) {
-      const bytes = Uint8Array.from(atob(STUDIO_BUILD.play), (c) => c.charCodeAt(0));
-      compiled = await WebAssembly.compile(bytes);
-    }
+    if (!compiled) compiled = await WebAssembly.compile(await studioModule('play'));
     const made = await WebAssembly.instantiate(compiled, {});
     x = made.exports || made.instance.exports;
     return x;

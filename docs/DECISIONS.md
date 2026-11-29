@@ -2835,6 +2835,26 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** `player Nell, Ossie, Juno`, not chosen, since the party and who starts are two facts; a stage that stays put when the player switches, not chosen, since each member plays in their own scene.
 
+## D-223 A Script Fires a Cue (2026-11-28, status: accepted)
+
+**Context.** Seven showcase decks answer clicks with Zig (`on_act`), each for a different gap. The Pip-Spitting Green's TALK on the judge opened a menu in Zig whose first choice spat, because a script's choice could not do what a button or a click does. The maintainer chose a `fire` statement first on 2026-11-28, of the gaps found (fire, start a routine, start a duel, counts in text).
+
+**Decision.** `fire <Cue>(<Actor>[, <Target>[, <Target>]])` in any body queues the cue. The VM holds no handler table (D-029 kept it so), so the `fire_cue` opcode (0x57, the cue's name as an interned entity, as choice text is, and an argument count of one to three) appends to `VM.pending_fires`, and `host.tick` fires them after weaves, as it dispatches weaves. Each handler runs on the next tick; a cue nothing answers does nothing. Arguments may be the handler's parameters. `fire` is matched as a word, so a parameter named `fire` still reads `fire is lit`.
+
+**Consequences.** The Green's script answers `TalksTo(Tamsin, JudgeMarrow)` with three choices, the first `fire Spits(Tamsin)`; its deck drops `on_act` and `on_choice` and has no Zig hooks but the solve key. The desktop window keeps its own menu. Its transcript digest changes because the choice texts are new entities and object ids moved; its four facts are the same by name. A package that uses `fire` carries an opcode 1.2 readers refuse, as `transition ... at` (D-214) already does. Pinned by a host test and two `d223-fire` conformance cases.
+
+**Alternatives:** firing at once inside the tick, rejected because the VM would need the program's handler table; a `start` statement, a `duel` statement, and counts in text, recorded for The Saltmarket, Brackwater Barbs, and The Cinder Table and not built yet.
+
+## D-224 The Studio Page Carries Its Modules Gzip-Compressed (2026-11-28, status: accepted; amends D-195)
+
+**Context.** The Studio page embedded its compiler and play modules as plain base64 (D-195). With D-223 the page reached 2,099,719 bytes, 2,567 over its 2 MiB budget (D-141, D-157). The maintainer chose compression over a larger budget on 2026-11-28.
+
+**Decision.** `tools/build_studio.py` embeds both modules gzip-compressed (level 9, no timestamp, so builds stay byte-stable) in base64, as it already embeds the examples (D-213). The page inflates each once, on first use, with the browser's `DecompressionStream` (`studioModule` in `studio/play.js`). An exported game page still inlines the play module as plain base64, inflated at export, so exported pages and `tools/pack_game_page.py` are unchanged.
+
+**Consequences.** The page is 939,136 bytes. The Studio now needs `DecompressionStream`, which its examples already needed. The modules' own budget (1.5 MiB, D-159) still measures them uncompressed. Pinned by the Studio smoke, which plays, exports, and opens examples from the built page, and by `check_web_budgets.py`.
+
+**Alternatives:** raising the page budget to 2.5 MiB, not chosen, since the page would keep growing toward it.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

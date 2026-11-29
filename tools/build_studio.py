@@ -12,6 +12,7 @@ license for page export (D-207), and the eight scripts, inlined at their markers
 
 import argparse
 import base64
+import gzip
 import json
 import re
 import subprocess
@@ -81,8 +82,9 @@ def render(wasm: bytes, play: bytes, font: dict) -> str:
         starters[kind] = text
     build = {
         "version": version(),
-        "wasm": base64.b64encode(wasm).decode("ascii"),
-        "play": base64.b64encode(play).decode("ascii"),
+        # Both modules gzip-compressed in base64 (D-224); the page inflates them on first use.
+        "wasm": base64.b64encode(gzip.compress(wasm, compresslevel=9, mtime=0)).decode("ascii"),
+        "play": base64.b64encode(gzip.compress(play, compresslevel=9, mtime=0)).decode("ascii"),
         "shells": shells,
         "shellLoader": SHELL_LOADER,
         "license": LICENSE.read_text(encoding="utf-8"),

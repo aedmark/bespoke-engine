@@ -7,6 +7,14 @@ const parser_mod = @import("compiler/parser.zig");
 const draft_mod = @import("draft.zig");
 const society_mod = @import("society.zig");
 pub const PendingWeave = draft_mod.PendingWeave;
+
+/// A cue a script's `fire` statement queued for the host to fire after the tick (D-223). The
+/// name is an interned entity, as choice text is; `count` is how many of `args` are set.
+pub const PendingFire = struct {
+    cue: EntityId,
+    args: [3]EntityId = @splat(.none),
+    count: u8,
+};
 const dialogue_mod = @import("dialogue.zig");
 
 pub const World = world_mod.World;
@@ -279,6 +287,8 @@ pub const VM = struct {
     /// Transient between `step_tick` and the host's dispatch call; `save.zig` refuses to
     /// snapshot while non-empty so a weave can never be silently dropped by save/restore.
     pending_weaves: std.array_list.Managed(PendingWeave),
+    /// Cues queued by the `fire` opcode, awaiting `dispatch_pending_fires` (D-223).
+    pending_fires: std.ArrayListUnmanaged(PendingFire) = .empty,
 
     pub fn init(allocator: std.mem.Allocator, world: *World, chunk: *const BytecodeChunk) VM {
         return VM{
@@ -319,6 +329,7 @@ pub const VM = struct {
         self.fibers.deinit();
         self.emitted_cues.deinit();
         self.pending_weaves.deinit();
+        self.pending_fires.deinit(self.allocator);
         for (self.reactive_rules.items) |*r| {
             self.allocator.free(r.clauses);
             r.rows.deinit(self.allocator);
@@ -857,6 +868,21 @@ pub const VM = struct {
     /// snapshotting. Handlers spawned here run on the next tick. Weaves queued by those handlers
     /// wait for the next dispatch, so a weave chain advances one link per tick and cannot loop
     /// unboundedly inside one call. Returns the number of weaves dispatched.
+    /// Fires the cues `fire` statements queued this tick, in the order they ran (D-223). The VM
+    /// has no handler table, so the host fires them with the program, as it does weaves; each
+    /// handler runs on the next tick. A cue no handler answers does nothing.
+    pub fn dispatch_pending_fires(self: *VM, compiled: anytype) !usize {
+        const queued = try self.pending_fires.toOwnedSlice(self.allocator);
+        defer self.allocator.free(queued);
+        for (queued) |p| {
+            const name = self.world.get_entity_name(p.cue) orelse continue;
+            const a: ?EntityId = if (p.count > 1) p.args[1] else null;
+            const b: ?EntityId = if (p.count > 2) p.args[2] else null;
+            _ = try self.fire_cue(compiled, name, p.args[0], a, b);
+        }
+        return queued.len;
+    }
+
     pub fn dispatch_pending_weaves(self: *VM, compiled: anytype) !usize {
         const queued = try self.pending_weaves.toOwnedSlice();
         defer self.allocator.free(queued);
@@ -1502,6 +1528,18 @@ pub const VM = struct {
                 },
 
                 // --- Peripheral Bridge Signals (D-001) ---
+                .fire_cue => {
+                    const cue = try read_u32(code, &f.pc);
+                    const arg_count = try read_u8(code, &f.pc);
+                    if (arg_count < 1 or arg_count > 3) return error.InvalidOperand;
+                    var pending = PendingFire{ .cue = EntityId.from_int(cue), .count = arg_count };
+                    var idx: usize = arg_count;
+                    while (idx > 0) {
+                        idx -= 1;
+                        pending.args[idx] = EntityId.from_int(try f.pop());
+                    }
+                    try self.pending_fires.append(self.allocator, pending);
+                },
                 .emit_cue => {
                     const cue_id = try read_u16(code, &f.pc);
                     const arg_count = try read_u8(code, &f.pc);

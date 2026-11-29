@@ -72,6 +72,14 @@ pub const Stmt = union(enum) {
         relation: []const u8,
         args: []const []const u8,
     },
+    /// `fire <Cue>(<Actor>[, <Target>[, <Target>]])` (P50-26, D-223): fires a cue, whose
+    /// handler runs on the next tick, as a typed command's or a click's does.
+    fire: struct {
+        cue: []const u8,
+        args: []const []const u8,
+        line: u32,
+        col: u32,
+    },
     walk: struct {
         entity: []const u8,
         target: []const u8,
@@ -4222,6 +4230,23 @@ pub const Parser = struct {
                     if (try self.take_talk(start)) |talk| {
                         try list.append(talk);
                         continue;
+                    }
+                    // `fire <Cue>(...)` (D-223): `fire` is a word, so `fire is lit` still reads
+                    // as a state of a thing called fire.
+                    if (std.mem.eql(u8, start.slice, "fire")) {
+                        try self.advance();
+                        if (self.current.tag == .identifier and self.current.line == start.line) {
+                            const pat = try self.parse_fact_pattern();
+                            if (pat.args.len > 3) return self.error_at(start, "fire '{s}' takes an actor and at most two targets", .{pat.relation});
+                            try list.append(.{ .fire = .{ .cue = pat.relation, .args = pat.args, .line = @intCast(start.line), .col = @intCast(start.col) } });
+                            continue;
+                        }
+                        if (self.current.tag == .kw_is or self.current.tag == .kw_are) {
+                            try self.advance();
+                            try list.append(try self.finish_state_stmt(start.slice));
+                            continue;
+                        }
+                        return self.error_at(start, "fire expects a cue, such as 'fire Answers(Keeper, Hero)'", .{});
                     }
                     const subj = try self.parse_name();
                     if (self.current.tag == .kw_is or self.current.tag == .kw_are) {

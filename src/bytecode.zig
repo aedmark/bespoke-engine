@@ -111,6 +111,9 @@ pub const Opcode = enum(u8) {
     /// Records a pruned source-order branch and the first guard that rejected it.
     /// Operands: text: u32, source_index: u8, failure_text: u32 (P27-02, D-058).
     reject_choice = 0x56,
+    /// Queues a cue for the host to fire after the tick (P50-26, D-223).
+    /// Operands: cue name: u32 (EntityId), arg_count: u8 (1 to 3). Pops arg_count entities.
+    fire_cue = 0x57,
 };
 
 /// Bytecode format limits for `BSP1` format 1: jumps and PC operands are 16-bit (P48-25 / D-189).
@@ -187,6 +190,13 @@ pub fn validate(code: []const u8) ValidationError!void {
             .push_relation => try skip_bytes(code, &pc, 2),
             .push_const, .push_entity, .remember, .transition_scene => try skip_bytes(code, &pc, 4),
             .transition_scene_at => try skip_bytes(code, &pc, 8),
+            .fire_cue => {
+                try skip_bytes(code, &pc, 4);
+                if (pc >= code.len) return error.TruncatedBytecode;
+                const arg_count = code[pc];
+                pc += 1;
+                if (arg_count < 1 or arg_count > 3) return error.InvalidOperand;
+            },
             .query_count, .query_points => try skip_bytes(code, &pc, 5),
             .roll_dice => {
                 if (code.len - pc < 2) return error.TruncatedBytecode;
@@ -335,6 +345,13 @@ pub const BytecodeChunk = struct {
         _ = try self.emit_op(.roll_dice);
         try self.emit_u8(count_val);
         try self.emit_u8(sides);
+    }
+
+    /// `fire <Cue>(...)` (D-223): the arguments are already pushed, actor first.
+    pub fn emit_fire_cue(self: *BytecodeChunk, cue: EntityId, arg_count: u8) !void {
+        _ = try self.emit_op(.fire_cue);
+        try self.emit_u32(cue.to_int());
+        try self.emit_u8(arg_count);
     }
 
     pub fn emit_weave(self: *BytecodeChunk, draft: EntityId, target: EntityId) !void {

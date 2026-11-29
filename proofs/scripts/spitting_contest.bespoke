@@ -58,6 +58,16 @@ when TalksTo(Tamsin, JudgeMarrow):
     say JudgeMarrow to Scene: "Toe the chalk, love, and mind my boots."
     resume previous action
 
+# TALK on the judge offers the spit, as the desktop window's menu does (P50-06, D-223).
+on cue TalksTo(Tamsin, JudgeMarrow):
+  say JudgeMarrow to Scene: "Toe the chalk, love, and mind my boots."
+  choice "I'm ready to spit!":
+    fire Spits(Tamsin)
+  choice "What are the rules again?":
+    say JudgeMarrow to Scene: "Spit past the last peg to win! Thick spit, a sea breeze, and my eyes on the throw!"
+  choice "Never mind.":
+    say Narrator to Scene: "Tamsin steps back."
+
 on cue Uses(Tamsin, Conch):
   remember Distracted[JudgeMarrow, Fairgoers] for 15 ticks
   interrupt JudgeMarrow with:

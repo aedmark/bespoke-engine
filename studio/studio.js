@@ -99,9 +99,7 @@
     renderProject();
     try {
       if (typeof WebAssembly === 'undefined') throw new Error('this browser has no WebAssembly');
-      if (!STUDIO_BUILD.wasm) throw new Error('this page was built without its compiler');
-      const bytes = Uint8Array.from(atob(STUDIO_BUILD.wasm), (c) => c.charCodeAt(0));
-      const { instance } = await WebAssembly.instantiate(bytes, {});
+      const { instance } = await WebAssembly.instantiate(await studioModule('wasm'), {});
       wasm = instance.exports;
       S.compiler = { state: 'ready', error: '' };
     } catch (err) {
@@ -491,14 +489,15 @@
   // loader instantiates the inlined play module, hands it the package, and resolves the
   // `{ instance }` the shell expects; for the text shell its `wasm_init` names the play
   // module's text deck, which no number key reaches.
-  function pageFor(kind, name, pkg) {
+  function pageFor(kind, name, pkg, play) {
     const shell = STUDIO_BUILD.shells[kind].split('{{name}}').join(name);
     const loader = STUDIO_BUILD.shellLoader.split('{{name}}').join(name);
     const at = shell.indexOf(loader);
     if (at < 0 || shell.indexOf(loader, at + 1) >= 0) throw new Error(`the ${kind} shell does not hold one loader`);
     const deck = kind === 'text' ? 1 : 0;
     const bytes = (b) => `Uint8Array.from(atob('${b}'), c => c.charCodeAt(0))`;
-    const swapped = `WebAssembly.instantiate(${bytes(STUDIO_BUILD.play)}, {}).then(({ instance }) => { `
+    // The exported page inlines the play module as plain base64, inflated here (D-224).
+    const swapped = `WebAssembly.instantiate(${bytes(base64(play))}, {}).then(({ instance }) => { `
       + `const e = instance.exports; const pkg = ${bytes(base64(pkg))}; `
       + 'const p = e.play_alloc(Math.max(1, pkg.length)); if (!p) throw new Error(\'the game does not fit in memory\'); '
       + 'new Uint8Array(e.memory.buffer, p, pkg.length).set(pkg); '
@@ -531,7 +530,7 @@
     await showResult(built.result);
     if (!built.pkg) return null;
     const name = gameName();
-    const page = pageFor(kind, name, built.pkg);
+    const page = pageFor(kind, name, built.pkg, await studioModule('play'));
     if (opts.download !== false) {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([page], { type: 'text/html' }));
