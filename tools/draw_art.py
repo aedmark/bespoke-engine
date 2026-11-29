@@ -1285,6 +1285,115 @@ def cell_lock_sheet() -> Canvas:
     return cv
 
 
+# =============================================================================
+# The Castle Fire Escape (P50-15): Hollin Keep Gallery, a torch-lit stone castle corridor.
+# Rainwater trough on the left (87, 82), pitch torch in an iron bracket (123, 76), a long
+# moth-eaten crimson hunting tapestry (144..248) over dry rushes, and masonry hiding the east
+# escape door behind DoorMark (268, 107).
+# =============================================================================
+
+FE_DARK = (18, 14, 14)
+FE_STONE, FE_STONE_DARK, FE_STONE_LIGHT = (82, 76, 74), (56, 52, 52), (112, 106, 102)
+FE_FLOOR, FE_FLOOR_DARK, FE_JOINT = (68, 62, 58), (52, 48, 46), (34, 30, 30)
+FE_RUSH, FE_RUSH_DARK = (168, 138, 72), (122, 96, 46)
+FE_WATER, FE_WATER_LIGHT = (56, 118, 166), (138, 194, 224)
+FE_IRON, FE_IRON_LIGHT = (40, 42, 46), (92, 96, 102)
+FE_FLAME, FE_FLAME_MID, FE_FLAME_HOT = (206, 62, 24), (242, 136, 38), (254, 220, 108)
+FE_TAP_RED, FE_TAP_DARK = (144, 42, 42), (98, 26, 28)
+FE_TAP_GOLD, FE_TAP_GREEN = (208, 168, 70), (62, 98, 58)
+FE_ARCH_SHADOW = (38, 34, 36)
+
+
+def fire_escape_backdrop() -> Canvas:
+    rng = random.Random(2502)
+    cv = Canvas(W, H, FE_DARK)
+    # Castle stone gallery wall (y=0..88) with dressed limestone blocks.
+    for y in range(0, 88):
+        course = y // 8
+        for x in range(W):
+            joint = y % 8 == 7 or (x + (course % 2) * 10) % 20 == 0
+            c = FE_JOINT if joint else (FE_STONE_DARK if (x // 20 + course) % 3 == 0 else FE_STONE)
+            cv.put(x, y, c)
+    # Gothic pointed vault ceiling and stone pilasters.
+    cv.rect(0, 0, W, 10, FE_STONE_DARK)
+    cv.hline(0, W - 1, 10, FE_STONE_LIGHT)
+    for px in (18, 104, 250, 296):
+        cv.rect(px, 10, 8, 78, FE_STONE_DARK)
+        cv.vline(px, 10, 87, FE_STONE_LIGHT)
+        cv.vline(px + 7, 10, 87, FE_JOINT)
+    # Narrow gothic arrow-slit windows high on the left and far right.
+    for wx in (44, 272):
+        cv.rect(wx, 18, 8, 26, FE_DARK)
+        cv.hline(wx - 1, wx + 8, 17, FE_STONE_LIGHT)
+        cv.vline(wx - 1, 18, 43, FE_STONE_LIGHT)
+        cv.vline(wx + 8, 18, 43, FE_STONE_DARK)
+    # Stone rainwater trough on the left (area Trough: 70 68 34 22, above TroughMark).
+    cv.rect(72, 72, 30, 16, FE_STONE_LIGHT)
+    cv.rect(74, 74, 26, 12, FE_STONE_DARK)
+    cv.rect(75, 75, 24, 5, FE_WATER)
+    cv.hline(77, 94, 76, FE_WATER_LIGHT)
+    cv.hline(72, 101, 87, FE_JOINT)
+    # Pitch torch in an iron bracket (area WallTorch: 116 46 16 34, above TorchMark).
+    # Warm glow halo on the masonry behind the flame.
+    for dy in range(-14, 15):
+        for dx in range(-16, 17):
+            if dx * dx + dy * dy < 210 and (dx + dy) % 2 == 0:
+                px, py = 124 + dx, 54 + dy
+                if 11 <= py < 86 and cv.get(px, py) in (FE_STONE, FE_STONE_DARK):
+                    cv.put(px, py, FE_STONE_LIGHT)
+    cv.rect(121, 62, 6, 4, FE_IRON)
+    cv.rect(123, 56, 3, 18, FE_IRON_LIGHT)
+    cv.rect(121, 51, 7, 6, FE_FLAME)
+    cv.rect(122, 48, 5, 6, FE_FLAME_MID)
+    cv.rect(123, 47, 3, 4, FE_FLAME_HOT)
+    # Long moth-eaten crimson-and-gold hunting tapestry (area Tapestry: 144 34 104 52).
+    cv.rect(142, 32, 108, 3, FE_IRON_LIGHT)
+    cv.rect(144, 35, 104, 50, FE_TAP_RED)
+    # Woven gold border and green woodland hunting motif.
+    cv.rect(146, 37, 100, 2, FE_TAP_GOLD)
+    cv.rect(146, 81, 100, 2, FE_TAP_GOLD)
+    cv.rect(146, 37, 2, 46, FE_TAP_GOLD)
+    cv.rect(244, 37, 2, 46, FE_TAP_GOLD)
+    for x in range(152, 242, 12):
+        # Stylized woven trees and stags.
+        cv.rect(x + 2, 64, 3, 14, FE_TAP_DARK)
+        cv.ellipse(x + 3, 56, 5, 8, FE_TAP_GREEN)
+        cv.put(x + 3, 52, FE_TAP_GOLD)
+    # Stylized woven stag silhouette in the centre of the tapestry.
+    cv.rect(188, 60, 14, 7, FE_TAP_GOLD)
+    cv.rect(189, 67, 2, 8, FE_TAP_GOLD)
+    cv.rect(199, 67, 2, 8, FE_TAP_GOLD)
+    cv.rect(200, 54, 4, 7, FE_TAP_GOLD)
+    cv.line(202, 54, 206, 48, FE_TAP_GOLD)
+    cv.line(201, 54, 198, 49, FE_TAP_GOLD)
+    # Moth-eaten fringes along the bottom hem and faded vertical pleats.
+    for x in range(148, 246, 8):
+        cv.vline(x, 39, 80, FE_TAP_DARK)
+    for x in range(144, 248, 3):
+        if rng.random() < 0.45:
+            cv.vline(x, 84, 86, FE_TAP_DARK)
+    # Drafty shadowed outline of the concealed east doorway beside the tapestry (x=256..292).
+    cv.rect(258, 44, 32, 44, FE_ARCH_SHADOW)
+    cv.rect(260, 46, 28, 42, FE_STONE_DARK)
+    for y in range(46, 88, 8):
+        cv.hline(260, 287, y, FE_JOINT)
+    # Flagstone gallery floor (y=88..125) strewn with dry rushes under the tapestry.
+    for y in range(88, 126):
+        row = (y - 88) // 6
+        for x in range(W):
+            joint = (y - 88) % 6 == 5 or (x + (row % 2) * 9) % 18 == 0
+            c = FE_JOINT if joint else (FE_FLOOR if (x // 18 + row) % 2 == 0 else FE_FLOOR_DARK)
+            cv.put(x, y, c)
+    # Scattered dry straw rushes across cells 2..4 (x=140..252, y=88..112).
+    for _ in range(150):
+        rx = rng.randrange(140, 254)
+        ry = rng.randrange(89, 112)
+        c = FE_RUSH if rng.random() < 0.6 else FE_RUSH_DARK
+        cv.hline(rx, rx + rng.randrange(2, 6), ry, c)
+    cv.rect(0, 124, W, 2, FE_JOINT)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -1302,6 +1411,7 @@ ART = {
     "proofs/scripts/art/village/living-village.png": village_backdrop,
     "proofs/scripts/art/grog_puzzle/saltglass-stockade.png": grog_backdrop,
     "proofs/scripts/art/grog_puzzle/cell-lock.png": cell_lock_sheet,
+    "proofs/scripts/art/grid_puzzle/hollin-keep-gallery.png": fire_escape_backdrop,
 }
 
 

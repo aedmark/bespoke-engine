@@ -226,6 +226,9 @@ pub fn build(b: *std.Build) void {
             "proofs/scripts/art/grog_puzzle/saltglass-stockade.png",
             "proofs/scripts/art/grog_puzzle/cell-lock.png",
         } },
+        .{ .name = "grid_puzzle", .script = "proofs/scripts/grid_puzzle.bespoke", .inputs = &.{
+            "proofs/scripts/art/grid_puzzle/hollin-keep-gallery.png",
+        } },
     };
     var script_bspk: [script_packages.len]std.Build.LazyPath = undefined;
     for (script_packages, 0..) |sp, i| {
@@ -680,7 +683,6 @@ const STUDIO_SNAPSHOTS = [_][]const u8{
     "proofs/scripts/art/borrowed_beard/harbour-office.png",
     "proofs/scripts/art/borrowed_beard/inn-landing.png",
     "proofs/scripts/art/borrowed_beard/net-loft-yard.png",
-    "proofs/scripts/art/grid_puzzle/hollin-keep-gallery.png",
     "proofs/scripts/art/lamp_point/lamp-point.png",
     "proofs/scripts/art/lamp_point/wreckers-cellar.png",
     "proofs/scripts/art/long_gallery/locked-studio.png",

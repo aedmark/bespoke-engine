@@ -180,7 +180,7 @@ pub const decks = [_]wasm.Deck{
         .catalyst = solver(&BELL_TOWER_SOLUTION),
         .cues = .{ .take = "PicksUp" },
     }),
-    wasm.script_deck_with("THE CASTLE FIRE ESCAPE (FIRE, SMOKE, WATER)", grid_puzzle.GRID_PUZZLE_SCRIPT, .{
+    package_deck_with("THE CASTLE FIRE ESCAPE (FIRE, SMOKE, WATER)", grid_puzzle.PACKAGE, .{
         .player = "Wren",
         .intro = "Hollin Keep: fill the bucket at the trough, light the tapestry at the torch, and save the door. [S] plays the next step.",
         .soundtrack = &art.soundtrack,

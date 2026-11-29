@@ -75,7 +75,7 @@ const scripted = [_]struct { name: []const u8, script: []const u8, package: ?[]c
     .{ .name = "weathercock", .script = weathercock.WEATHERCOCK_SCRIPT },
     .{ .name = "bell_tower", .script = bell_tower.BELL_TOWER_SCRIPT },
     .{ .name = "grog_puzzle", .script = grog_puzzle.GROG_PUZZLE_SCRIPT, .package = grog_puzzle.PACKAGE },
-    .{ .name = "grid_puzzle", .script = grid_puzzle.GRID_PUZZLE_SCRIPT },
+    .{ .name = "grid_puzzle", .script = grid_puzzle.GRID_PUZZLE_SCRIPT, .package = grid_puzzle.PACKAGE },
     .{ .name = "observatory_puzzle", .script = observatory_puzzle.OBSERVATORY_SCRIPT },
     .{ .name = "long_gallery", .script = long_gallery.LONG_GALLERY_SCRIPT },
     .{ .name = "valerius", .script = valerius.VALERIUS_SCRIPT },
@@ -1136,7 +1136,7 @@ test "P50-02: each code-drawn backdrop matches the PNG committed for the Studio,
     // Every committed snapshot is a scene the harness draws; none may drift from its theme. A
     // scene whose script now draws its own backdrop needs no capture (D-232), so this count
     // falls by one as each demo is redrawn; lower it then, never to pass a missing capture.
-    try std.testing.expectEqual(@as(usize, 22), compared);
+    try std.testing.expectEqual(@as(usize, 21), compared);
     if (stale.items.len > 0) {
         std.debug.print("\nthese Studio backdrops no longer match their proof's theme; run `python3 tools/build_examples.py --snapshots`:\n{s}", .{stale.items});
         return error.SnapshotStale;

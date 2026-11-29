@@ -14,6 +14,14 @@ const host = bespoke.host;
 const grid = bespoke.grid;
 
 pub const GRID_PUZZLE_SCRIPT = @embedFile("scripts/grid_puzzle.bespoke");
+/// The script compiled with its art by the build (D-232).
+pub const PACKAGE = @embedFile("grid_puzzle_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 /// Cell indexes in the script's one-row grid. `proofs/art.zig` draws the same layout; the
 /// layout test below fails if the script and these constants drift apart.
@@ -185,7 +193,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, GRID_PUZZLE_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
     try host.place_cast(&spatial, &compiled);
@@ -279,7 +287,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, GRID_PUZZLE_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
     try host.place_cast(&spatial, &compiled);
@@ -367,7 +375,7 @@ test "P25-03: script grid matches the cell layout the host and art assume" {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(std.testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(std.testing.allocator, &world, &spatial, GRID_PUZZLE_SCRIPT);
+    var compiled = try load(std.testing.allocator, &world, &spatial);
     defer compiled.deinit();
     const decl = try declaration(&compiled);
     try std.testing.expectEqual(art.GALLERY_CELLS, decl.grid.width);

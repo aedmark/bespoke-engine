@@ -232,18 +232,14 @@ clearance/grog_puzzle/Saltglass Stockade +branch_collapsed: 57
 grog_puzzle/Saltglass Stockade +countdown: 4e6bd250832100ea
 clearance/grog_puzzle/Saltglass Stockade +countdown: 57
 thumb/grid_puzzle/Hollin Keep Gallery: 85b839fa0992cedc
-grid_puzzle/Hollin Keep Gallery: d2614c41e5fdceda
-clearance/grid_puzzle/Hollin Keep Gallery: 47
-grid_puzzle/Hollin Keep Gallery +branch_active: 05e5541b6bbb8c0a
-clearance/grid_puzzle/Hollin Keep Gallery +branch_active: 47
-grid_puzzle/Hollin Keep Gallery +branch_collapsed: 121217587ca76a9e
-clearance/grid_puzzle/Hollin Keep Gallery +branch_collapsed: 47
-grid_puzzle/Hollin Keep Gallery +countdown: a6a353d36faaf68a
-clearance/grid_puzzle/Hollin Keep Gallery +countdown: 47
-grid_puzzle/Hollin Keep Gallery +gallery_door_revealed: 09a5d3f0b48797bc
-clearance/grid_puzzle/Hollin Keep Gallery +gallery_door_revealed: 47
-grid_puzzle/Hollin Keep Gallery +gallery_fire: da7da7cea328be1e
-clearance/grid_puzzle/Hollin Keep Gallery +gallery_fire: 47
+grid_puzzle/Hollin Keep Gallery: 9f532a161d461400
+clearance/grid_puzzle/Hollin Keep Gallery: 57
+grid_puzzle/Hollin Keep Gallery +branch_active: beb37237a99d3f62
+clearance/grid_puzzle/Hollin Keep Gallery +branch_active: 57
+grid_puzzle/Hollin Keep Gallery +branch_collapsed: 8c1b5aa65d892076
+clearance/grid_puzzle/Hollin Keep Gallery +branch_collapsed: 57
+grid_puzzle/Hollin Keep Gallery +countdown: f27246f23970e8bc
+clearance/grid_puzzle/Hollin Keep Gallery +countdown: 57
 thumb/observatory_puzzle/Larkspur Observatory: 1bf9f1ead65002c9
 observatory_puzzle/Larkspur Observatory: 4443ba4001db7fdc
 clearance/observatory_puzzle/Larkspur Observatory: 9

@@ -2,6 +2,13 @@ scene: Hollin Keep Gallery
 cast: Wren
 props: Trough, WallTorch, Tapestry
 marks: TroughMark, TorchMark, TapestryWest, TapestryMid, TapestryEast, DoorMark
+backdrop: GalleryBackdrop
+
+# The gallery's art (D-232), painted by tools/draw_art.py.
+image GalleryBackdrop from "art/grid_puzzle/hollin-keep-gallery.png"
+area Trough: 70 68 34 22
+area WallTorch: 116 46 16 34
+area Tapestry: 144 34 104 52
 
 relation Carries(holder, item)
 relation WaypointBlocked(mark)
