@@ -106,6 +106,16 @@ FONT = {
     "S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
     "T": ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
     "V": ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
+    "B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
+    "D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+    "G": ["01111", "10000", "10000", "10011", "10001", "10001", "01111"],
+    "K": ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+    "L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+    "M": ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
+    "N": ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
+    "O": ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
+    "P": ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+    "W": ["10001", "10001", "10001", "10101", "10101", "11011", "10001"],
     " ": ["00000"] * 7,
 }
 
@@ -368,10 +378,220 @@ def windsock_sheet() -> Canvas:
     return cv
 
 
+# =============================================================================
+# The Word Foundry (P50-20): an abandoned foundry. A cold forge on the left, then the bellows,
+# the hearth with its kettle, the pattern book on its lectern, and the crucible on its stand;
+# the Foundry Lexicon board above them shows in chalk the words Maren has learned. The board's
+# words and the crucible are sprites whose looks the script picks.
+# =============================================================================
+
+BEAM, BEAM_LIGHT = (58, 40, 30), (86, 62, 44)
+BRICK, BRICK_DARK, BRICK_MORTAR = (98, 56, 42), (82, 46, 36), (50, 34, 28)
+SOOT = (40, 30, 26)
+STONE_GREY, STONE_GREY_DARK, ASH = (104, 100, 96), (80, 76, 72), (120, 116, 110)
+VOID = (18, 14, 14)
+LEATHER, LEATHER_DARK, BOARD_WOOD = (122, 72, 40), (92, 52, 28), (150, 110, 64)
+IRON_DARK, IRON_MID, IRON_LIGHT = (40, 42, 46), (70, 74, 80), (112, 118, 126)
+EMBER_RED, EMBER_ORANGE = (196, 58, 30), (238, 128, 40)
+PAGE, PAGE_LINE = (232, 224, 204), (150, 140, 120)
+SLATE, SLATE_DUST = (46, 56, 54), (70, 82, 78)
+FRAME_WOOD = (112, 80, 48)
+CHALK_YELLOW, CHALK_WHITE = (232, 212, 140), (236, 236, 226)
+FLAG_STONE, FLAG_STONE_DARK, FLAG_JOINT = (74, 68, 62), (64, 58, 54), (46, 42, 40)
+WINDOW_LIGHT, WINDOW_GLOW = (150, 160, 170), (118, 112, 106)
+BARREL, BARREL_BAND = (112, 72, 40), (60, 60, 64)
+BOARD = (98, 6, 134, 40)        # x, y, w, h of the lexicon board's area
+WORD_ROWS = (12, 24, 36)        # the rows the chalk words sit on
+WORD_X, WORD_W = 156, 66        # where they start, and each chalk sprite's width
+
+
+def foundry_backdrop() -> Canvas:
+    rng = random.Random(1144)
+    cv = Canvas(W, H, VOID)
+    # The back wall: running-bond brick under a soot shadow that darkens toward the forge.
+    for y in range(0, 88):
+        for x in range(W):
+            course = y // 4
+            joint = y % 4 == 3 or (x + (course % 2) * 4) % 8 == 7
+            colour = BRICK_MORTAR if joint else (BRICK_DARK if (x // 8 + course) % 3 == 0 else BRICK)
+            cv.put(x, y, colour)
+    # Soot over the forge, shaded with an ordered 4x4 pattern so it fades evenly.
+    bayer = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
+    for y in range(0, 88):
+        for x in range(0, 110):
+            density = max(0.0, 0.85 - x / 110 - y / 260)
+            if bayer[y % 4][x % 4] / 16 < density:
+                cv.put(x, y, SOOT)
+    # Ceiling beams and a hanging chain.
+    cv.rect(0, 0, W, 5, BEAM)
+    cv.hline(0, W - 1, 4, BEAM_LIGHT)
+    for x in range(0, W, 40):
+        cv.rect(x, 5, 4, 3, BEAM)
+    for y in range(5, 30):
+        cv.put(246 + (y % 2), y, IRON_MID)
+    cv.rect(244, 30, 5, 3, IRON_DARK)
+    # The cold forge: a stone base, a dark firebox mouth with old ash, and a brick hood up to
+    # the chimney.
+    cv.rect(4, 60, 72, 28, STONE_GREY)
+    for y in range(60, 88, 5):
+        cv.hline(4, 75, y, STONE_GREY_DARK)
+    cv.rect(18, 50, 44, 26, VOID)
+    for x in range(18, 62):
+        cv.put(x, 49 + (1 if (x - 18) in (0, 43) else 0), STONE_GREY_DARK)
+    cv.rect(20, 70, 40, 6, ASH)
+    for _ in range(18):
+        cv.put(rng.randrange(20, 60), rng.randrange(70, 76), STONE_GREY_DARK)
+    for y in range(8, 50):
+        inset = max(0, (50 - y) // 3) if y > 26 else 8
+        cv.hline(10 + inset, 70 - inset, y, BRICK_DARK if (y // 4) % 2 else BRICK)
+        cv.put(10 + inset, y, BRICK_MORTAR)
+        cv.put(70 - inset, y, BRICK_MORTAR)
+    cv.hline(8, 72, 50, STONE_GREY_DARK)
+    # Bellows (area 84 62 24 20): leather between two boards, the nozzle toward the forge.
+    # Lying on its side: two boards opening from the nozzle, folded leather between them, and
+    # the handles at the wide end.
+    mid = 72
+    for x in range(90, 106):
+        half = 2 + (x - 90) // 2
+        cv.vline(x, mid - half + 1, mid + half - 1, LEATHER_DARK if (x - 90) % 3 == 0 else LEATHER)
+        cv.put(x, mid - half, BOARD_WOOD)
+        cv.put(x, mid + half, BOARD_WOOD)
+    cv.hline(84, 89, mid, IRON_MID)
+    cv.hline(84, 89, mid + 1, IRON_DARK)
+    cv.hline(106, 108, mid - 9, BOARD_WOOD)
+    cv.hline(106, 108, mid + 9, BOARD_WOOD)
+    # The cold hearth (area 122 56 30 30): a brick surround, an iron grate over ash and a few
+    # live embers, and the kettle on its hook.
+    cv.rect(122, 70, 30, 18, BRICK_DARK)
+    cv.rect(126, 72, 22, 12, VOID)
+    cv.rect(127, 80, 20, 4, ASH)
+    for x in range(127, 147, 3):
+        cv.vline(x, 74, 83, IRON_DARK)
+    for x, y in ((131, 81), (138, 82), (143, 80), (135, 79)):
+        cv.put(x, y, EMBER_RED)
+        cv.put(x + 1, y, EMBER_ORANGE)
+    cv.vline(137, 50, 59, IRON_MID)
+    cv.hline(134, 140, 50, IRON_MID)
+    cv.ellipse(137, 63, 5, 4, IRON_DARK)
+    cv.hline(134, 140, 59, IRON_MID)
+    cv.put(132, 62, IRON_MID)
+    cv.put(131, 61, IRON_MID)
+    cv.put(135, 61, IRON_LIGHT)
+    # The pattern book (area 168 58 20 30) open on an iron lectern.
+    cv.vline(177, 66, 87, IRON_MID)
+    cv.vline(178, 66, 87, IRON_DARK)
+    cv.hline(172, 183, 87, IRON_DARK)
+    for i in range(6):
+        cv.hline(169 + i // 3, 186 - i // 3, 60 + i, PAGE if i < 5 else PAGE_LINE)
+    cv.vline(177, 60, 65, PAGE_LINE)
+    for y in (61, 63):
+        cv.hline(170, 175, y, PAGE_LINE)
+        cv.hline(179, 185, y, PAGE_LINE)
+    cv.hline(168, 187, 66, LEATHER_DARK)
+    # The crucible's stand stays painted; the crucible is a sprite (area 208 64 20 20).
+    for x in (210, 225):
+        cv.vline(x, 80, 87, IRON_DARK)
+    cv.hline(209, 226, 80, IRON_MID)
+    # The Foundry Lexicon: a slate board in a wooden frame, its three headings in chalk. The
+    # learned words are sprites on WORD_ROWS.
+    bx, by, bw, bh = BOARD
+    cv.rect(bx, by, bw, bh, FRAME_WOOD)
+    cv.rect(bx + 2, by + 2, bw - 4, bh - 4, SLATE)
+    for _ in range(60):
+        cv.put(rng.randrange(bx + 3, bx + bw - 3), rng.randrange(by + 3, by + bh - 3), SLATE_DUST)
+    for row, heading in zip(WORD_ROWS, ("POWER", "ELEMENT", "FORM")):
+        text(cv, bx + 6, row, heading, CHALK_YELLOW)
+    cv.hline(bx + 4, bx + bw - 5, by + bh - 2, BOARD_WOOD)
+    # A high window on the right, and barrels below it.
+    cv.rect(266, 12, 34, 28, BEAM)
+    cv.rect(268, 14, 30, 24, WINDOW_LIGHT)
+    cv.vline(282, 14, 37, BEAM)
+    cv.hline(268, 297, 25, BEAM)
+    for x in range(268, 298):
+        for y in range(14, 38):
+            if (x + y) % 5 == 0:
+                cv.put(x, y, WINDOW_GLOW)
+    for bx0 in (258, 280, 300):
+        cv.rect(bx0, 66, 16, 22, BARREL)
+        for y in (69, 77, 84):
+            cv.hline(bx0, bx0 + 15, y, BARREL_BAND)
+        cv.vline(bx0, 66, 87, LEATHER_DARK)
+    # The floor: worn flagstones, lit from the window on the right.
+    for y in range(88, 126):
+        for x in range(W):
+            row = (y - 88) // 6
+            joint = (y - 88) % 6 == 5 or (x + row * 7) % 18 == 0
+            colour = FLAG_JOINT if joint else (FLAG_STONE if (x // 18 + row) % 2 else FLAG_STONE_DARK)
+            cv.put(x, y, colour)
+    for _ in range(70):
+        x, y = rng.randrange(0, W), rng.randrange(89, 125)
+        if cv.get(x, y) != FLAG_JOINT:
+            cv.put(x, y, FLAG_JOINT)
+    # The workbench behind the Bench mark, and the anvil beside the Anvil mark.
+    cv.rect(98, 82, 34, 3, BOARD_WOOD)
+    cv.vline(100, 85, 92, FRAME_WOOD)
+    cv.vline(129, 85, 92, FRAME_WOOD)
+    cv.rect(104, 79, 6, 3, IRON_MID)
+    cv.rect(118, 80, 2, 2, IRON_LIGHT)
+    cv.rect(228, 82, 22, 4, IRON_MID)
+    cv.hline(224, 249, 82, IRON_LIGHT)
+    cv.rect(234, 86, 10, 4, IRON_DARK)
+    cv.rect(230, 90, 18, 3, IRON_MID)
+    cv.rect(0, 124, W, 2, FLAG_JOINT)
+    return cv
+
+
+def chalk_words(words: str) -> Canvas:
+    """A learned row of the lexicon: frame 0 blank, frame 1 the words in chalk."""
+    cv = Canvas(WORD_W * 2, 7, CLEAR)
+    text(cv, WORD_W, 0, words, CHALK_WHITE)
+    rng = random.Random(words)
+    for _ in range(6):
+        x, y = rng.randrange(WORD_W, WORD_W * 2), rng.randrange(0, 7)
+        if cv.get(x, y) is not None:
+            cv.put(x, y, SLATE_DUST)
+    return cv
+
+
+CRUCIBLE_W, CRUCIBLE_H = 20, 18
+MOLTEN, MOLTEN_HOT, STEEL, STEEL_LIGHT = (240, 120, 32), (255, 214, 96), (96, 116, 140), (196, 214, 232)
+
+
+def crucible_sheet() -> Canvas:
+    """Three 20x18 frames over `area Crucible: 208 64 20 18`: cold, glowing, tempered."""
+    cv = Canvas(CRUCIBLE_W * 3, CRUCIBLE_H, CLEAR)
+    for f in range(3):
+        ox = f * CRUCIBLE_W
+        # The bowl: a heavy iron cup wider at the rim, resting on the stand at the bottom.
+        for i, y in enumerate(range(6, 17)):
+            inset = i // 3
+            cv.hline(ox + 2 + inset, ox + 17 - inset, y, IRON_DARK if i % 4 == 3 else IRON_MID)
+        cv.hline(ox + 1, ox + 18, 5, IRON_LIGHT)
+        if f == 0:
+            cv.hline(ox + 3, ox + 16, 6, STONE_GREY_DARK)
+        elif f == 1:
+            cv.hline(ox + 3, ox + 16, 6, MOLTEN)
+            for x in range(ox + 5, ox + 15, 3):
+                cv.put(x, 6, MOLTEN_HOT)
+            for x, y in ((ox + 6, 3), (ox + 10, 1), (ox + 14, 2), (ox + 8, 4), (ox + 12, 4)):
+                cv.put(x, y, MOLTEN_HOT if (x + y) % 2 else MOLTEN)
+        else:
+            cv.hline(ox + 3, ox + 16, 6, STEEL)
+            for y in range(7, 14, 2):
+                cv.put(ox + 5, y, STEEL_LIGHT)
+            cv.hline(ox + 6, ox + 12, 6, STEEL_LIGHT)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
     "proofs/scripts/art/spitting_contest/pegs.png": pegs_sheet,
+    "proofs/scripts/art/word_foundry/word-foundry.png": foundry_backdrop,
+    "proofs/scripts/art/word_foundry/chalk-power.png": lambda: chalk_words("SPARK FORGE"),
+    "proofs/scripts/art/word_foundry/chalk-element.png": lambda: chalk_words("EMBER WATER"),
+    "proofs/scripts/art/word_foundry/chalk-form.png": lambda: chalk_words("BOLT WARD"),
+    "proofs/scripts/art/word_foundry/crucible.png": crucible_sheet,
 }
 
 
