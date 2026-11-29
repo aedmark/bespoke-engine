@@ -2651,6 +2651,240 @@ def beard_counter_sheet() -> Canvas:
     return cv
 
 
+TT_SKY_1712_TOP = (118, 164, 206)
+TT_SKY_1712_LOW = (164, 204, 236)
+TT_TURF_1712 = (104, 128, 72)
+TT_YARD_DIRT = (128, 102, 68)
+TT_YARD_DARK = (96, 76, 48)
+TT_TIMBER = (92, 64, 50)
+TT_TIMBER_DARK = (60, 40, 28)
+TT_BRICK = (164, 82, 46)
+TT_WELL_STONE = (142, 134, 118)
+TT_WELL_DARK = (84, 78, 68)
+TT_BRASS = (212, 168, 62)
+TT_BRASS_LIGHT = (250, 212, 82)
+TT_LEAF = (28, 108, 56)
+TT_LEAF_LIGHT = (46, 138, 72)
+TT_ORANGE = (244, 122, 28)
+TT_WOOD_TRUNK = (114, 72, 36)
+TT_WALL_1912 = (22, 78, 62)
+TT_WALL_STRIPE = (34, 98, 80)
+TT_WAINSCOT_1912 = (88, 54, 34)
+TT_FLOOR_1912 = (108, 74, 44)
+TT_FLOOR_SEAM = (76, 50, 28)
+TT_PORT_WINE = (108, 22, 44)
+TT_FLOCK_BLUE = (38, 98, 232)
+TT_GULL_WHITE = (242, 246, 252)
+TT_SKY_2112 = (94, 106, 120)
+TT_SKY_2112_FOG = (130, 142, 154)
+TT_FLOOD = (46, 86, 114)
+TT_ROOF_SLATE = (52, 66, 86)
+TT_ROOF_SEAM = (36, 46, 62)
+
+
+def _tt_gull_silhouette(cv: Canvas, cx: int, cy: int) -> None:
+    cv.line(cx - 5, cy - 2, cx, cy + 1, TT_GULL_WHITE)
+    cv.line(cx, cy + 1, cx + 5, cy - 2, TT_GULL_WHITE)
+    cv.line(cx - 5, cy - 1, cx, cy + 2, TT_GULL_WHITE)
+    cv.line(cx, cy + 2, cx + 5, cy - 1, TT_GULL_WHITE)
+
+
+def _tt_cornerstone(cv: Canvas, x: int, y: int) -> None:
+    cv.rect(x, y, 22, 20, TT_WELL_STONE)
+    cv.hline(x, x + 21, y, (182, 174, 156))
+    cv.hline(x, x + 21, y + 19, TT_WELL_DARK)
+    cv.rect(x + 7, y + 7, 8, 6, TT_BRASS)
+    cv.rect(x + 9, y + 9, 4, 2, TT_WELL_DARK)
+
+
+def tides_past_backdrop() -> Canvas:
+    cv = Canvas(W, H, TT_YARD_DARK)
+    # Coastal 1712 harbor sky (`y=0..68`), colonial orchard lawn (`68..94`), trodden dirt (`94..125`).
+    cv.dither_band(0, 68, TT_SKY_1712_TOP, TT_SKY_1712_LOW)
+    for cx, cy, r in ((144, 24, 14), (242, 18, 12)):
+        cv.ellipse(cx, cy, r, 4, (236, 244, 252))
+    cv.rect(0, 68, W, 26, TT_TURF_1712)
+    for y in range(94, 126):
+        cv.hline(0, W - 1, y, TT_YARD_DIRT if y < 114 else TT_YARD_DARK)
+    # Half-framed colonial Charter House on the left (`x=14..84, y=22..96`) with warm hearth & gate.
+    cv.rect(16, 40, 62, 54, TT_TIMBER)
+    cv.rect(20, 44, 54, 50, (74, 52, 38))
+    cv.line(14, 40, 47, 18, TT_TIMBER_DARK)
+    cv.line(80, 40, 47, 18, TT_TIMBER_DARK)
+    cv.line(16, 41, 47, 20, TT_TIMBER)
+    cv.line(78, 41, 47, 20, TT_TIMBER)
+    cv.rect(22, 60, 24, 34, TT_BRICK)
+    cv.rect(28, 72, 12, 22, (22, 16, 14))
+    cv.ellipse(34, 86, 4, 4, TT_ORANGE)
+    cv.rect(62, 68, 12, 26, TT_TIMBER_DARK)
+    # CornerstoneBox1712 (`area CornerstoneBox1712: 162 66 22 20`).
+    _tt_cornerstone(cv, 162, 66)
+    # Orchard mulch ring under OrangeTree (`area OrangeTree: 215 48 32 42`) and RedLeadPaint tin (`284 66 18 20`).
+    cv.ellipse(231, 88, 14, 4, TT_YARD_DARK)
+    cv.rect(283, 74, 20, 12, TT_TIMBER)
+    cv.rect(287, 67, 12, 9, (124, 126, 132))
+    cv.rect(287, 67, 12, 3, (196, 48, 32))
+    # Widow Fenn's oak sewing bench (`SewingBench1712 at 267 112`).
+    cv.rect(254, 108, 26, 4, TT_TIMBER)
+    cv.rect(256, 112, 3, 7, TT_TIMBER_DARK)
+    cv.rect(274, 112, 3, 7, TT_TIMBER_DARK)
+    cv.ellipse(260, 106, 3, 2, TT_GULL_WHITE)
+    cv.hline(0, W - 1, 125, TT_YARD_DARK)
+    return cv
+
+
+def tides_present_backdrop() -> Canvas:
+    cv = Canvas(W, H, (20, 28, 36))
+    # Striped 1912 boarding house parlour wallpaper (`y=15..76`), mahogany wainscot (`76..98`), floor (`98..125`).
+    cv.rect(0, 0, W, 15, (28, 22, 20))
+    cv.hline(0, W - 1, 15, TT_WAINSCOT_1912)
+    for y in range(16, 76):
+        for x in range(W):
+            cv.put(x, y, TT_WALL_STRIPE if x % 10 < 2 else TT_WALL_1912)
+    cv.rect(0, 76, W, 22, TT_WAINSCOT_1912)
+    cv.hline(0, W - 1, 76, (124, 78, 48))
+    for y in range(98, 126):
+        c = TT_FLOOR_SEAM if (y - 98) % 7 == 6 else TT_FLOOR_1912
+        for x in range(W):
+            cv.put(x, y, TT_FLOOR_SEAM if (x + ((y - 98) // 7) * 18) % 36 == 0 else c)
+    # Boarding house register & framed harbour photo on left wall (`x=28..72`).
+    cv.rect(28, 28, 28, 22, (112, 74, 42))
+    cv.rect(31, 31, 22, 16, TT_SKY_1712_TOP)
+    # CornerstoneBox1912 (`area CornerstoneBox1912: 162 66 22 20`).
+    _tt_cornerstone(cv, 162, 66)
+    # Reception desk & PortBottle (`area PortBottle: 221 62 20 26` around `231 76`).
+    cv.rect(214, 75, 34, 19, TT_TIMBER)
+    cv.hline(214, 247, 75, (148, 96, 54))
+    cv.ellipse(222, 73, 2, 2, TT_BRASS_LIGHT)
+    cv.rect(229, 66, 5, 9, TT_PORT_WINE)
+    cv.rect(230, 62, 3, 4, TT_PORT_WINE)
+    cv.rect(236, 72, 9, 3, (230, 220, 196))
+    # Front door & Cobalt GullHandbillProp (`area GullHandbillProp: 282 58 24 30` at `294 76`).
+    cv.rect(276, 36, 36, 62, TT_TIMBER_DARK)
+    cv.rect(279, 39, 30, 59, TT_TIMBER)
+    cv.rect(284, 60, 20, 26, TT_FLOCK_BLUE)
+    cv.rect(285, 61, 18, 24, TT_GULL_WHITE)
+    cv.rect(286, 62, 16, 22, TT_FLOCK_BLUE)
+    _tt_gull_silhouette(cv, 294, 71)
+    cv.hline(287, 300, 80, TT_GULL_WHITE)
+    cv.hline(0, W - 1, 125, TT_FLOOR_SEAM)
+    return cv
+
+
+def tides_future_backdrop() -> Canvas:
+    rng = random.Random(2112)
+    cv = Canvas(W, H, (24, 30, 40))
+    # Flooded 2112 sky (`y=0..64`), circling distant gulls, inundated gable-tops (`64..82`), slate roof (`82..125`).
+    cv.dither_band(0, 64, TT_SKY_2112, TT_SKY_2112_FOG)
+    for gx, gy in ((132, 30), (194, 24), (244, 34)):
+        _tt_gull_silhouette(cv, gx, gy)
+    cv.rect(0, 64, W, 18, TT_FLOOD)
+    for rx in (18, 84, 152, 212):
+        cv.rect(rx, 66, 22, 14, TT_ROOF_SLATE)
+        cv.put(rx + 10, 72, TT_BRASS_LIGHT)
+    for _ in range(28):
+        wx, wy = rng.randrange(0, W - 6), rng.randrange(65, 81)
+        cv.hline(wx, wx + 4, wy, (92, 142, 174))
+    for y in range(82, 126):
+        c = TT_ROOF_SEAM if (y - 82) % 6 == 5 else TT_ROOF_SLATE
+        for x in range(W):
+            cv.put(x, y, TT_ROOF_SEAM if (x + ((y - 82) // 6) * 14) % 28 == 0 else c)
+    # Flock checkpoint barrier behind `Checkpoint at 69 94`.
+    for sx in range(44, 92, 8):
+        col = (232, 62, 86) if (sx // 8) % 2 == 0 else TT_GULL_WHITE
+        cv.rect(sx, 77, 8, 5, col)
+    cv.rect(46, 82, 3, 12, TT_WELL_DARK)
+    cv.rect(86, 82, 3, 12, TT_WELL_DARK)
+    # Copper gutter along roof edge behind `RoofGutter at 128 94`.
+    cv.rect(120, 78, 22, 5, (186, 114, 62))
+    # StormTerminal capacitor & roof conduit (`area StormTerminal: 222 54 18 32` at `231 76`).
+    cv.hline(128, 231, 80, TT_BRASS)
+    cv.rect(228, 62, 6, 24, TT_BRASS)
+    cv.ellipse(231, 60, 5, 5, TT_BRASS_LIGHT)
+    cv.rect(225, 82, 12, 4, TT_WELL_DARK)
+    # Rooftop planter curbing for GiantOrangeTree (`294 76`).
+    cv.rect(278, 82, 32, 7, TT_WELL_DARK)
+    cv.hline(0, W - 1, 125, TT_ROOF_SEAM)
+    return cv
+
+
+def tides_well_sheet() -> Canvas:
+    """Two 28x32 frames over `area TideWell1712/1912/2112: 100 54 28 32`: idle well, then charged glow."""
+    ww, wh = 28, 32
+    cv = Canvas(ww * 2, wh, CLEAR)
+    for f in range(2):
+        ox = f * ww
+        # Stone well ring and dark shaft interior.
+        cv.rect(ox + 2, 16, 18, 14, TT_WELL_STONE)
+        cv.hline(ox + 2, ox + 19, 16, (182, 174, 156))
+        cv.hline(ox + 2, ox + 19, 29, TT_WELL_DARK)
+        cv.rect(ox + 4, 17, 14, 3, (22, 26, 34))
+        # Oak windlass frame and rope.
+        cv.rect(ox + 3, 3, 2, 14, TT_WOOD_TRUNK)
+        cv.rect(ox + 17, 3, 2, 14, TT_WOOD_TRUNK)
+        cv.rect(ox + 2, 3, 18, 3, TT_WOOD_TRUNK)
+        cv.vline(ox + 11, 6, 17, (206, 176, 126))
+        # Doctor Brine's brass pump on the right rim.
+        cv.rect(ox + 20, 14, 6, 14, TT_BRASS)
+        cv.ellipse(ox + 23, 13, 3, 3, TT_BRASS_LIGHT if f == 0 else (64, 244, 154))
+        if f == 1:
+            cv.ellipse(ox + 23, 13, 5, 5, (34, 197, 94))
+            cv.ellipse(ox + 23, 13, 2, 2, (232, 255, 238))
+    return cv
+
+
+def tides_orange_tree_sheet() -> Canvas:
+    """Two 32x42 frames over `area OrangeTree: 215 48 32 42`: young tree, then felled stump."""
+    tw, th = 32, 42
+    cv = Canvas(tw * 2, th, CLEAR)
+    # Frame 0: stunted 1712 orchard orange tree with golden fruit.
+    cv.rect(13, 22, 6, 19, TT_WOOD_TRUNK)
+    cv.ellipse(16, 17, 12, 12, TT_LEAF)
+    cv.ellipse(14, 13, 8, 7, TT_LEAF_LIGHT)
+    for fx, fy in ((10, 14), (20, 12), (17, 21), (11, 20), (22, 19)):
+        cv.ellipse(fx, fy, 2, 2, TT_ORANGE)
+    # Frame 1: felled trunk stump with pale rings.
+    ox = tw
+    cv.rect(ox + 10, 31, 12, 10, TT_WOOD_TRUNK)
+    cv.ellipse(ox + 16, 31, 6, 3, (172, 120, 72))
+    cv.ellipse(ox + 16, 31, 3, 1, (206, 160, 108))
+    return cv
+
+
+def tides_giant_tree_sheet() -> Canvas:
+    """Two 40x54 frames over `area GiantOrangeTree: 274 36 40 54`: towering canopy, then gone."""
+    gw, gh = 40, 54
+    cv = Canvas(gw * 2, gh, CLEAR)
+    # Frame 0: huge 200-year orange tree towering over the roost; Frame 1 remains CLEAR (gone in 2112!).
+    cv.rect(16, 26, 8, 27, TT_WOOD_TRUNK)
+    cv.rect(12, 46, 16, 7, TT_TIMBER_DARK)
+    cv.ellipse(20, 19, 17, 16, TT_LEAF)
+    cv.ellipse(16, 14, 11, 10, TT_LEAF_LIGHT)
+    for fx, fy in ((10, 16), (26, 12), (22, 24), (14, 24), (29, 21), (19, 9)):
+        cv.ellipse(fx, fy, 2, 2, TT_ORANGE)
+    return cv
+
+
+def tides_banner_sheet() -> Canvas:
+    """Two 26x32 frames over `area GullBannerProp: 160 56 26 32`: bare mast, then flying gull banner."""
+    bw, bh = 26, 32
+    cv = Canvas(bw * 2, bh, CLEAR)
+    for f in range(2):
+        ox = f * bw
+        cv.rect(ox + 12, 2, 2, 29, TT_TIMBER)
+        cv.hline(ox + 4, ox + 21, 5, TT_TIMBER)
+        if f == 0:
+            cv.rect(ox + 5, 7, 16, 20, TT_ROOF_SEAM)
+            cv.hline(ox + 6, ox + 20, 16, TT_SKY_2112)
+            _tt_gull_silhouette(cv, ox + 13, 14)
+        else:
+            cv.rect(ox + 4, 6, 18, 23, TT_FLOCK_BLUE)
+            cv.rect(ox + 5, 7, 16, 21, TT_GULL_WHITE)
+            cv.rect(ox + 6, 8, 14, 19, TT_FLOCK_BLUE)
+            _tt_gull_silhouette(cv, ox + 13, 16)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -2694,6 +2928,13 @@ ART = {
     "proofs/scripts/art/borrowed_beard/gate-gap.png": beard_gap_sheet,
     "proofs/scripts/art/borrowed_beard/harbour-office.png": beard_office_backdrop,
     "proofs/scripts/art/borrowed_beard/berth-counter.png": beard_counter_sheet,
+    "proofs/scripts/art/three_tides/charter-yard.png": tides_past_backdrop,
+    "proofs/scripts/art/three_tides/brine-s-boarding-house.png": tides_present_backdrop,
+    "proofs/scripts/art/three_tides/gull-roost.png": tides_future_backdrop,
+    "proofs/scripts/art/three_tides/tide-well.png": tides_well_sheet,
+    "proofs/scripts/art/three_tides/orange-tree.png": tides_orange_tree_sheet,
+    "proofs/scripts/art/three_tides/giant-orange-tree.png": tides_giant_tree_sheet,
+    "proofs/scripts/art/three_tides/gull-banner.png": tides_banner_sheet,
 }
 
 

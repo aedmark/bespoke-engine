@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Well of Three Tides has pixel art of its own (`D-232`): the 1712 Charter Yard, 1912 Brine's Boarding House, and 2112 flooded Gull Roost, with animated sprites for the charged Tide Well, felled orchard trees, and Flock banner, drawn the same in the showcase, the desktop, and the Studio.
+
 - The Borrowed Beard has pixel art of its own (`D-232`): the crimson inn landing with Rook's coat peg and washstand, the sunlit net-loft yard with rain barrel and a three-state gate-gap sprite showing sail tape and grey dog fur, and the harbour office with packet-boat quay view and berth-counter ledger sprite, drawn the same in the showcase, the desktop, and the Studio.
 
 - The Long Gallery has pixel art of its own (`D-232`): the nocturnal gallery with arched harbour window, gilt paintings, velvet bench, and brass-stanchion rope guarding the studio transom, plus the northlight studio with skylight rays and turned easel board, drawn the same in the showcase, the desktop, and the Studio.

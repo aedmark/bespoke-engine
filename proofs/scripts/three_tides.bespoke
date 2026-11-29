@@ -2,16 +2,50 @@ scene: Charter Yard
 cast: Ossie, FounderGale, WidowFenn
 props: TideWell1712, CornerstoneBox1712, OrangeTree, RedLeadPaint
 marks: YardGate, Hearth1712, OrchardLawn, CornerstoneNiche1712, WellMark1712, SewingBench1712
+backdrop: CharterBackdrop
 
 scene: "Brine's Boarding House"
 cast: Nell, DoctorBrine
 props: TideWell1912, CornerstoneBox1912, PortBottle, GullHandbillProp
 marks: FrontDesk, FrontDoor, CornerstoneNiche1912, WellMark1912
+backdrop: BoardingBackdrop
 
 scene: Gull Roost
 cast: Juno, AdmiralSquall
 props: TideWell2112, GullBannerProp, StormTerminal, GiantOrangeTree
 marks: Checkpoint, RoofGutter, TreeBranch2112, WellMark2112
+backdrop: RoostBackdrop
+
+# The Well of Three Tides' art (D-232), painted by tools/draw_art.py.
+image CharterBackdrop from "art/three_tides/charter-yard.png"
+image BoardingBackdrop from "art/three_tides/brine-s-boarding-house.png"
+image RoostBackdrop from "art/three_tides/gull-roost.png"
+image WellSheet from "art/three_tides/tide-well.png" frames 28x32
+image OrangeTreeSheet from "art/three_tides/orange-tree.png" frames 32x42
+image GiantTreeSheet from "art/three_tides/giant-orange-tree.png" frames 40x54
+image GullBannerSheet from "art/three_tides/gull-banner.png" frames 26x32
+look WellIdle: WellSheet
+  idle: 0
+look WellCharged: WellSheet
+  idle: 1
+look TreeWhole: OrangeTreeSheet
+  idle: 0
+look TreeStump: OrangeTreeSheet
+  idle: 1
+look GiantTreeWhole: GiantTreeSheet
+  idle: 0
+look GiantTreeGone: GiantTreeSheet
+  idle: 1
+look BannerWeathered: GullBannerSheet
+  idle: 0
+look BannerGull: GullBannerSheet
+  idle: 1
+sprite TideWell1712: WellIdle
+sprite TideWell1912: WellIdle
+sprite TideWell2112: WellIdle
+sprite OrangeTree: TreeWhole
+sprite GiantOrangeTree: GiantTreeWhole
+sprite GullBannerProp: BannerWeathered
 
 # The yard keeps the row the engine gives five marks and four props (D-100). Widow Fenn sews
 # on her own bench below and right of the well, joined only to it, so no route to the box or
@@ -24,10 +58,42 @@ room Charter Yard:
   mark WellMark1712 at 249 94
   mark SewingBench1712 at 267 112
   prop TideWell1712 at 114 76
+  area TideWell1712: 100 54 28 32
   prop CornerstoneBox1712 at 173 76
+  area CornerstoneBox1712: 162 66 22 20
   prop OrangeTree at 231 76
+  area OrangeTree: 215 48 32 42
   prop RedLeadPaint at 294 76
+  area RedLeadPaint: 284 66 18 20
   start WidowFenn at SewingBench1712
+
+room "Brine's Boarding House":
+  mark FrontDesk at 69 94
+  mark FrontDoor at 128 94
+  mark CornerstoneNiche1912 at 186 94
+  mark WellMark1912 at 249 94
+  prop TideWell1912 at 114 76
+  area TideWell1912: 100 54 28 32
+  prop CornerstoneBox1912 at 173 76
+  area CornerstoneBox1912: 162 66 22 20
+  prop PortBottle at 231 76
+  area PortBottle: 221 62 20 26
+  prop GullHandbillProp at 294 76
+  area GullHandbillProp: 282 58 24 30
+
+room Gull Roost:
+  mark Checkpoint at 69 94
+  mark RoofGutter at 128 94
+  mark TreeBranch2112 at 186 94
+  mark WellMark2112 at 249 94
+  prop TideWell2112 at 114 76
+  area TideWell2112: 100 54 28 32
+  prop GullBannerProp at 173 76
+  area GullBannerProp: 160 56 26 32
+  prop StormTerminal at 231 76
+  area StormTerminal: 222 54 18 32
+  prop GiantOrangeTree at 294 76
+  area GiantOrangeTree: 274 36 40 54
 
 speed WidowFenn 8
 
@@ -254,6 +320,7 @@ on cue Uses(Ossie, AgedVinegar, VoltaicJar):
 on cue Uses(Ossie, ChargedJar, TideWell1712):
   forget Carries(Ossie, ChargedJar)
   remember WellPowered(Ossie, 1)
+  remember Looks(TideWell1712, WellCharged)
 
 on cue Uses(Ossie, RedLeadPaint, OrangeTree):
   remember Believes(FounderGale, RedBlight)
@@ -278,6 +345,8 @@ on cue Uses(Juno, GullBanner, Juno):
 when TreeFelled(FounderGale, OrangeTree):
   interrupt Juno with:
     say Juno: "Whoa! The tree's gone from under me! *THUD!* I'm on the ground!"
+    remember Looks(OrangeTree, TreeStump)
+    remember Looks(GiantOrangeTree, GiantTreeGone)
 
 when WellPowered(Ossie, 1) and BannerSewn(WidowFenn, 1) and TreeFelled(FounderGale, OrangeTree) and FreedFromTree(Juno, 1) and GullDisguiseActive(Juno, 1):
   remember TidesSolved(Juno, 1)
@@ -286,6 +355,7 @@ when WellPowered(Ossie, 1) and BannerSewn(WidowFenn, 1) and TreeFelled(FounderGa
 when BannerSewn(WidowFenn, 1):
   interrupt Juno with:
     say Juno: "Look at the roost roof! Widow Fenn's gull is flying as the flag of the flock!"
+    remember Looks(GullBannerProp, BannerGull)
 
 on cue LooksAt(Nell):
   say Nell: "Nothing unusual to see here."

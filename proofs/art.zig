@@ -162,71 +162,12 @@ const Scene = struct {
     is_wine_cellar_scene: bool = false,
 };
 
-/// A Tide Well head (P35-06): a stone ring with a windlass and Doctor Brine's brass pump, centred
-/// on `x` with its rim at `y`. All three eras draw the same well, in their own stone.
-fn draw_tide_well(w: *Canvas, x: i32, y: i32, stone: Color) void {
-    w.fill_rect(x - 36, y, 72, 40, stone);
-    w.draw_rect_outline(x - 36, y, 72, 40, Color{ .r = 60, .g = 56, .b = 50 });
-    w.fill_rect(x - 30, y - 6, 60, 8, Color{ .r = 20, .g = 24, .b = 30 });
-    w.fill_rect(x - 32, y - 50, 5, 50, Color{ .r = 100, .g = 65, .b = 35 });
-    w.fill_rect(x + 27, y - 50, 5, 50, Color{ .r = 100, .g = 65, .b = 35 });
-    w.fill_rect(x - 32, y - 52, 64, 5, Color{ .r = 100, .g = 65, .b = 35 });
-    w.draw_line(x, y - 47, x, y - 10, Color{ .r = 205, .g = 175, .b = 125 });
-    w.fill_rect(x + 34, y + 6, 10, 26, Color{ .r = 200, .g = 160, .b = 60 });
-    w.fill_circle(x + 39, y + 6, 6, Color{ .r = 250, .g = 204, .b = 21 });
-}
-
 /// The flock's mark (P35-06): a white gull in flight, wings out from `x, y`.
 fn draw_gull_mark(w: *Canvas, x: i32, y: i32) void {
     w.draw_line(x - 14, y - 4, x, y + 2, Palette.gull_white);
     w.draw_line(x, y + 2, x + 14, y - 4, Palette.gull_white);
     w.draw_line(x - 14, y - 3, x, y + 3, Palette.gull_white);
     w.draw_line(x, y + 3, x + 14, y - 3, Palette.gull_white);
-}
-
-/// The Well of Three Tides' props (P35-06), drawn where their hotspots are, so what a player
-/// clicks is what they see. Returns false for a prop it does not draw.
-fn tides_prop(w: *Canvas, frame: *const RenderFrame, name: []const u8, pt: Point) bool {
-    const starts = std.mem.startsWith;
-    if (starts(u8, name, "TideWell")) {
-        draw_tide_well(w, pt.x, pt.y, Color{ .r = 140, .g = 130, .b = 115 });
-        if (std.mem.endsWith(u8, name, "1712") and status_of(frame).tides_well_charged) {
-            w.draw_text("[CHARGED]", pt.x - 26, pt.y - 66, 1, Color.status_running);
-        }
-    } else if (starts(u8, name, "CornerstoneBox")) {
-        w.fill_rect(pt.x - 16, pt.y - 12, 32, 24, Color{ .r = 170, .g = 160, .b = 145 });
-        w.draw_rect_outline(pt.x - 16, pt.y - 12, 32, 24, Color{ .r = 90, .g = 85, .b = 75 });
-        w.fill_rect(pt.x - 6, pt.y - 4, 12, 8, Color{ .r = 180, .g = 140, .b = 60 });
-    } else if (std.mem.eql(u8, name, "OrangeTree") or std.mem.eql(u8, name, "GiantOrangeTree")) {
-        const giant = name.len > "OrangeTree".len;
-        if (status_of(frame).tides_tree_felled) {
-            // Felled in 1712: a stump then, and nothing at all by 2112.
-            if (giant) return true;
-            w.fill_rect(pt.x - 8, pt.y - 4, 16, 14, Color{ .r = 120, .g = 75, .b = 35 });
-            w.fill_circle(pt.x, pt.y - 4, 8, Color{ .r = 160, .g = 105, .b = 55 });
-            return true;
-        }
-        const radius: i32 = if (giant) 34 else 20;
-        w.fill_rect(pt.x - 4, pt.y - radius, 8, radius + 12, Color{ .r = 100, .g = 60, .b = 25 });
-        w.fill_circle(pt.x, pt.y - radius - 6, radius, Color{ .r = 22, .g = 101, .b = 52 });
-        w.fill_circle(pt.x - @divTrunc(radius, 2), pt.y - radius - 10, 4, Color{ .r = 249, .g = 115, .b = 22 });
-        w.fill_circle(pt.x + @divTrunc(radius, 2), pt.y - radius - 2, 4, Color{ .r = 249, .g = 115, .b = 22 });
-        w.fill_circle(pt.x, pt.y - radius + 4, 4, Color{ .r = 249, .g = 115, .b = 22 });
-    } else if (std.mem.eql(u8, name, "RedLeadPaint")) {
-        w.fill_rect(pt.x - 9, pt.y - 10, 18, 20, Color{ .r = 120, .g = 120, .b = 125 });
-        w.fill_rect(pt.x - 9, pt.y - 10, 18, 5, Color{ .r = 200, .g = 50, .b = 30 });
-    } else if (std.mem.eql(u8, name, "PortBottle")) {
-        w.fill_rect(pt.x - 5, pt.y - 8, 10, 20, Color{ .r = 90, .g = 20, .b = 40 });
-        w.fill_rect(pt.x - 2, pt.y - 16, 4, 8, Color{ .r = 90, .g = 20, .b = 40 });
-    } else if (std.mem.eql(u8, name, "GullHandbillProp") or std.mem.eql(u8, name, "GullBannerProp")) {
-        w.fill_rect(pt.x - 14, pt.y - 18, 28, 36, Palette.flock_blue);
-        w.draw_rect_outline(pt.x - 14, pt.y - 18, 28, 36, Palette.gull_white);
-        draw_gull_mark(w, pt.x, pt.y - 4);
-    } else if (std.mem.eql(u8, name, "StormTerminal")) {
-        w.fill_rect(pt.x - 3, pt.y - 20, 6, 32, Color{ .r = 200, .g = 160, .b = 60 });
-        w.fill_circle(pt.x, pt.y - 22, 6, Color{ .r = 250, .g = 204, .b = 21 });
-    } else return false;
-    return true;
 }
 
 fn detect(frame: *const RenderFrame) Scene {
@@ -644,128 +585,6 @@ fn backdrop(w: *Canvas, frame: *const RenderFrame) bool {
         // Header
         w.draw_text("THE DROWNED LANTERN - BRACKWATER", b_x + 16, b_y + 16, 2, Color{ .r = 251, .g = 191, .b = 36 });
         w.draw_text("(BARKEEP AT THE TAPS * CONVERSATIONAL REPETITION FATIGUE)", b_x + 16, b_y + 36, 1, Color.hud_subtext);
-    } else if (sc.is_tides_past_scene) {
-        // The Charter Yard, 1712 (P21-03, D-025, P35-06): the half-built charter house, its
-        // hearth, the orange tree on the orchard lawn, and the first Tide Well
-        w.fill_rect(0, 0, w.width, w.height, Color{ .r = 120, .g = 160, .b = 200 });
-
-        const yard_x: i32 = 40;
-        const yard_y: i32 = 110;
-        const yard_w: i32 = w.width - 80;
-        const yard_h: i32 = w.height - 210;
-
-        // Sky over the new town, then the trodden yard
-        w.fill_rect(yard_x, yard_y, yard_w, yard_h, Color{ .r = 150, .g = 190, .b = 225 });
-        w.fill_rect(yard_x, yard_y + yard_h - 140, yard_w, 140, Color{ .r = 120, .g = 96, .b = 64 });
-        w.draw_rect_outline(yard_x, yard_y, yard_w, yard_h, Color{ .r = 139, .g = 90, .b = 43 });
-
-        // The charter house frame on the left, with its brick hearth and cornerstone
-        w.fill_rect(yard_x + 20, yard_y + 50, 200, yard_h - 190, Palette.charter_timber);
-        w.draw_rect_outline(yard_x + 20, yard_y + 50, 200, yard_h - 190, Color{ .r = 60, .g = 40, .b = 25 });
-        w.draw_line(yard_x + 20, yard_y + 50, yard_x + 120, yard_y + 10, Palette.charter_timber);
-        w.draw_line(yard_x + 220, yard_y + 50, yard_x + 120, yard_y + 10, Palette.charter_timber);
-        w.fill_rect(yard_x + 40, yard_y + yard_h - 260, 90, 120, Palette.charter_brick);
-        w.fill_rect(yard_x + 60, yard_y + yard_h - 200, 50, 60, Color.black);
-        w.fill_circle(yard_x + 85, yard_y + yard_h - 160, 12, Color{ .r = 245, .g = 158, .b = 11 });
-        w.fill_rect(yard_x + 150, yard_y + yard_h - 190, 50, 40, Color{ .r = 170, .g = 160, .b = 145 });
-        w.draw_text("1712", yard_x + 158, yard_y + yard_h - 176, 1, Color.black);
-
-        // Title
-        w.draw_text("THE CHARTER YARD - 1712", yard_x + 240, yard_y + 16, 2, Color{ .r = 254, .g = 240, .b = 138 });
-        w.draw_text("(OSSIE * FOUNDER GALE * WIDOW FENN * CORNERSTONE BOX)", yard_x + 240, yard_y + 36, 1, Color.hud_subtext);
-    } else if (sc.is_tides_present_scene) {
-        // Brine's Boarding House, 1912 (P21-03, D-025, P35-06): the front hall, its desk, the
-        // handbill by the door, and the Tide Well set into the floor
-        w.fill_rect(0, 0, w.width, w.height, Color{ .r = 20, .g = 30, .b = 40 });
-
-        const hall_x: i32 = 40;
-        const hall_y: i32 = 110;
-        const hall_w: i32 = w.width - 80;
-        const hall_h: i32 = w.height - 210;
-
-        // Striped wallpaper over a wainscot, and a boarded floor
-        w.fill_rect(hall_x, hall_y, hall_w, hall_h, Palette.boarding_wallpaper);
-        w.draw_rect_outline(hall_x, hall_y, hall_w, hall_h, Color{ .r = 120, .g = 90, .b = 60 });
-        var stripe_x: i32 = hall_x;
-        while (stripe_x < hall_x + hall_w) : (stripe_x += 36) {
-            w.draw_line(stripe_x, hall_y, stripe_x, hall_y + hall_h - 100, Color{ .r = 34, .g = 98, .b = 80 });
-        }
-        w.fill_rect(hall_x, hall_y + hall_h - 160, hall_w, 60, Color{ .r = 92, .g = 58, .b = 38 });
-        w.fill_rect(hall_x, hall_y + hall_h - 100, hall_w, 100, Color{ .r = 110, .g = 75, .b = 45 });
-        var board_x: i32 = hall_x;
-        while (board_x < hall_x + hall_w) : (board_x += 70) {
-            w.draw_line(board_x, hall_y + hall_h - 100, board_x, hall_y + hall_h, Color{ .r = 80, .g = 52, .b = 30 });
-        }
-
-        // The front desk with its bell and ledger
-        const desk_x = hall_x + 80;
-        const desk_y = hall_y + hall_h - 160;
-        w.fill_rect(desk_x, desk_y, 160, 70, Color{ .r = 120, .g = 53, .b = 15 });
-        w.draw_rect_outline(desk_x, desk_y, 160, 70, Color{ .r = 180, .g = 83, .b = 9 });
-        w.fill_circle(desk_x + 40, desk_y - 6, 6, Color{ .r = 250, .g = 204, .b = 21 });
-        w.fill_rect(desk_x + 80, desk_y - 8, 40, 8, Color{ .r = 230, .g = 220, .b = 200 });
-        w.draw_text("FRONT DESK", desk_x + 30, desk_y + 25, 1, Color{ .r = 254, .g = 240, .b = 138 });
-
-        // Admiral Squall's handbill by the door: a white gull on blue
-        const bill_x = desk_x + 200;
-        const bill_y = hall_y + 60;
-        w.fill_rect(bill_x, bill_y, 60, 80, Palette.flock_blue);
-        w.draw_rect_outline(bill_x, bill_y, 60, 80, Palette.gull_white);
-        draw_gull_mark(w, bill_x + 30, bill_y + 34);
-        w.draw_text("VOTE SQUALL", bill_x - 4, bill_y + 66, 1, Palette.gull_white);
-
-        // Title
-        w.draw_text("BRINE'S BOARDING HOUSE - 1912", hall_x + 16, hall_y + 16, 2, Color{ .r = 254, .g = 240, .b = 138 });
-        w.draw_text("(NELL * DOCTOR BRINE * TIDE WELL * CORNERSTONE BOX)", hall_x + 16, hall_y + 36, 1, Color.hud_subtext);
-    } else if (sc.is_tides_future_scene) {
-        // The Gull Roost, 2112 (P21-03, D-025, P35-06): drowned Brackwater's rooftops, the
-        // flock's checkpoint, the giant orange tree, and the last Tide Well
-        w.fill_rect(0, 0, w.width, w.height, Color{ .r = 15, .g = 20, .b = 30 });
-
-        const roost_x: i32 = 40;
-        const roost_y: i32 = 110;
-        const roost_w: i32 = w.width - 80;
-        const roost_h: i32 = w.height - 210;
-
-        // Grey sky over the flooded town, then slate roofs
-        w.fill_rect(roost_x, roost_y, roost_w, roost_h, Color{ .r = 120, .g = 130, .b = 140 });
-        w.fill_rect(roost_x, roost_y + roost_h - 200, roost_w, 60, Color{ .r = 52, .g = 92, .b = 120 });
-        w.fill_rect(roost_x, roost_y + roost_h - 140, roost_w, 140, Palette.roost_slate);
-        w.draw_rect_outline(roost_x, roost_y, roost_w, roost_h, Color{ .r = 71, .g = 85, .b = 105 });
-        var gx: i32 = roost_x + 260;
-        while (gx < roost_x + roost_w - 60) : (gx += 150) {
-            draw_gull_mark(w, gx, roost_y + 80 + @mod(gx, 40));
-        }
-
-        // The flock's banner on the roost wall
-        const banner_x = roost_x + roost_w - 240;
-        w.fill_rect(banner_x, roost_y + 60, 120, roost_h - 210, Palette.flock_blue);
-        w.draw_rect_outline(banner_x, roost_y + 60, 120, roost_h - 210, Palette.gull_white);
-        draw_gull_mark(w, banner_x + 60, roost_y + 120);
-        w.draw_text("THE FLOCK", banner_x + 26, roost_y + roost_h - 170, 1, Palette.gull_white);
-
-        // The checkpoint: a striped barrier pole
-        var bar_x: i32 = roost_x + 170;
-        var stripe: usize = 0;
-        while (bar_x < roost_x + 330) : ({
-            bar_x += 20;
-            stripe += 1;
-        }) {
-            w.fill_rect(bar_x, roost_y + roost_h - 170, 20, 10, if (stripe % 2 == 0) Color{ .r = 244, .g = 63, .b = 94 } else Palette.gull_white);
-        }
-
-        // Roof gutter and flagpole, clear of the title; Widow Fenn's banner flies once sewn
-        w.fill_rect(roost_x + 380, roost_y + 70, 120, 10, Color{ .r = 180, .g = 110, .b = 60 });
-        w.draw_line(roost_x + 440, roost_y + 70, roost_x + 440, roost_y + 20, Color.white);
-        if (status_of(frame).tides_banner_sewn) {
-            w.fill_rect(roost_x + 440, roost_y + 20, 40, 24, Palette.flock_blue);
-            draw_gull_mark(w, roost_x + 460, roost_y + 32);
-            w.draw_text("[GULL BANNER FLYING]", roost_x + 400, roost_y + 6, 1, Palette.gull_white);
-        }
-
-        // Title
-        w.draw_text("THE GULL ROOST - 2112", roost_x + 16, roost_y + 16, 2, Color{ .r = 254, .g = 240, .b = 138 });
-        w.draw_text("(JUNO * ADMIRAL SQUALL * THE FLOCK'S CHECKPOINT)", roost_x + 16, roost_y + 36, 1, Color.hud_subtext);
     } else if (sc.is_weathercock_attic_scene) {
         // Wren's Attic under the eaves, the night the weathercock falls (P35-07)
         w.fill_rect(0, 0, w.width, w.height, Color{ .r = 14, .g = 16, .b = 24 });
@@ -959,12 +778,10 @@ fn prop(w: *Canvas, frame: *const RenderFrame, view: r.PropView) bool {
         sc.is_bell_base_scene or sc.is_bell_belfry_scene or
         sc.is_greyhold_store_scene or sc.is_greyhold_gate_scene or
         sc.is_long_gallery_scene or sc.is_locked_studio_scene or
-        sc.is_inn_scene or sc.is_yard_scene or sc.is_office_scene)
+        sc.is_inn_scene or sc.is_yard_scene or sc.is_office_scene or
+        sc.is_tides_past_scene or sc.is_tides_present_scene or sc.is_tides_future_scene)
     {
         return true;
-    }
-    if (sc.is_tides_past_scene or sc.is_tides_present_scene or sc.is_tides_future_scene) {
-        if (tides_prop(w, frame, name, pt)) return true;
     }
     if (std.mem.indexOf(u8, name, "Fire") != null or std.mem.indexOf(u8, name, "Hearth") != null) {
         // Stone fireplace & fire glow

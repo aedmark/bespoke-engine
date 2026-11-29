@@ -71,7 +71,7 @@ const scripted = [_]struct { name: []const u8, script: []const u8, package: ?[]c
     .{ .name = "sword_fighting", .script = sword_fighting.SWORD_FIGHTING_SCRIPT },
     .{ .name = "village", .script = village.VILLAGE_SCRIPT, .package = village.PACKAGE },
     .{ .name = "lamp_point", .script = lamp_point.LAMP_POINT_SCRIPT, .package = lamp_point.PACKAGE },
-    .{ .name = "three_tides", .script = three_tides.THREE_TIDES_SCRIPT },
+    .{ .name = "three_tides", .script = three_tides.THREE_TIDES_SCRIPT, .package = three_tides.PACKAGE },
     .{ .name = "weathercock", .script = weathercock.WEATHERCOCK_SCRIPT },
     .{ .name = "bell_tower", .script = bell_tower.BELL_TOWER_SCRIPT, .package = bell_tower.PACKAGE },
     .{ .name = "grog_puzzle", .script = grog_puzzle.GROG_PUZZLE_SCRIPT, .package = grog_puzzle.PACKAGE },
@@ -163,6 +163,10 @@ const Looks = struct {
             .{ .variant = "gap_taped", .prop = "Gate Gap", .id = "GateGap", .look = "GapTaped" },
             .{ .variant = "gap_has_fur", .prop = "Gate Gap", .id = "GateGap", .look = "GapFur" },
             .{ .variant = "berth_taken", .prop = "Berth Counter", .id = "BerthCounter", .look = "BerthTamsin" },
+            .{ .variant = "tides_well_charged", .prop = "Tide Well 1712", .id = "TideWell1712", .look = "WellCharged" },
+            .{ .variant = "tides_tree_felled", .prop = "Orange Tree", .id = "OrangeTree", .look = "TreeStump" },
+            .{ .variant = "tides_tree_felled", .prop = "Giant Orange Tree", .id = "GiantOrangeTree", .look = "GiantTreeGone" },
+            .{ .variant = "tides_banner_sewn", .prop = "Gull Banner Prop", .id = "GullBannerProp", .look = "BannerGull" },
         };
         for (picks) |pick| {
             if (!std.mem.eql(u8, pick.variant, variant)) continue;
@@ -1167,7 +1171,7 @@ test "P50-02: each code-drawn backdrop matches the PNG committed for the Studio,
     // Every committed snapshot is a scene the harness draws; none may drift from its theme. A
     // scene whose script now draws its own backdrop needs no capture (D-232), so this count
     // falls by one as each demo is redrawn; lower it then, never to pass a missing capture.
-    try std.testing.expectEqual(@as(usize, 9), compared);
+    try std.testing.expectEqual(@as(usize, 6), compared);
     if (stale.items.len > 0) {
         std.debug.print("\nthese Studio backdrops no longer match their proof's theme; run `python3 tools/build_examples.py --snapshots`:\n{s}", .{stale.items});
         return error.SnapshotStale;

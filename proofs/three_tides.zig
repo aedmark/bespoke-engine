@@ -8,6 +8,14 @@ const golden = @import("golden_digest.zig");
 const art = @import("art.zig");
 
 pub const THREE_TIDES_SCRIPT = @embedFile("scripts/three_tides.bespoke");
+/// The script compiled with its art by the build (D-232).
+pub const PACKAGE = @embedFile("three_tides_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 /// Evaluates whether the Three Tides three-era milestone scenario is completely solved (P21-03, D-025).
 pub fn evaluate_tides_solved(world: *const bespoke.World) bool {
@@ -91,7 +99,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     defer spatial.deinit();
 
     try writer.print("[Compiler] Compiling Three Tides three-era script...\n", .{});
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, THREE_TIDES_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     // 1. Scene Room Entities
@@ -168,22 +176,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     const tree_prop = world.lookup_entity("OrangeTree").?;
     const capsule_1712_ent = world.lookup_entity("CornerstoneBox1712").?;
     const capsule_1912_ent = world.lookup_entity("CornerstoneBox1912").?;
-    const paint_prop = world.lookup_entity("RedLeadPaint").?;
-
-    try spatial.add_hotspot(well_1712_ent, past_scene, .{ .x = 80, .y = -6 }, 10, "TideWell1712", "The 1712 Tide Well. Its brass pump has no charge, so nothing will go back up the shaft.");
-    try spatial.add_hotspot(capsule_1712_ent, past_scene, .{ .x = 60, .y = -6 }, 8, "CornerstoneBox1712", "The cornerstone box for the new town hall. Whatever goes in stays sealed until 1912.");
-    try spatial.add_hotspot(tree_prop, past_scene, .{ .x = 40, .y = -6 }, 10, "OrangeTree", "A stunted little orange tree. Founder Gale keeps eyeing it and fingering his axe.");
-    try spatial.add_hotspot(paint_prop, past_scene, .{ .x = 20, .y = -6 }, 8, "RedLeadPaint", "A pot of red lead, for ships' hulls. It'd turn anything a nasty shade of red.");
-
-    try spatial.add_hotspot(well_1912_ent, present_scene, .{ .x = 60, .y = -6 }, 10, "TideWell1912", "Doctor Brine's Tide Well. Drop something down the shaft and it comes up in another century's bucket.");
-    try spatial.add_hotspot(capsule_1912_ent, present_scene, .{ .x = 40, .y = -6 }, 8, "CornerstoneBox1912", "The town's cornerstone box, set into the wall in 1712 and never opened since.");
-    try spatial.add_hotspot(wine_prop, present_scene, .{ .x = 0, .y = -6 }, 8, "PortBottle", "A dusty bottle of cheap port on the front desk.");
-    try spatial.add_hotspot(flyer_prop, present_scene, .{ .x = 5, .y = -6 }, 8, "GullHandbillProp", "A handbill pasted by the door, with a huge gull's profile.");
-
-    try spatial.add_hotspot(well_2112_ent, future_scene, .{ .x = 60, .y = -6 }, 10, "TideWell2112", "The Tide Well in 2112. With power at the other end, it'll join the three of us up.");
-    try spatial.add_hotspot(future_tree, future_scene, .{ .x = 40, .y = -6 }, 10, "GiantOrangeTree", "An orange tree two hundred years old, tall as the roost. Juno is caught in its branches.");
-    try spatial.add_hotspot(flag_prop, future_scene, .{ .x = 20, .y = -6 }, 8, "GullBannerProp", "The banner on the roost roof: a great white gull, beak open. The flag of the flock.");
-    try spatial.add_hotspot(socket_prop, future_scene, .{ .x = 25, .y = -6 }, 8, "StormTerminal", "A brass storm terminal on the roof, wired into the Tide Well.");
+    _ = world.lookup_entity("RedLeadPaint").?;
 
     // 5. Intern Items and Initial Inventory
     const carries_rel = try world.intern_relation("Carries", .set);
@@ -460,7 +453,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io) !void {
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, THREE_TIDES_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     const past_scene = world.lookup_entity("Charter Yard").?;
@@ -735,7 +728,7 @@ test "P32-19: each party member has a scripted default look description" {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, THREE_TIDES_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
     defer vm.deinit();
@@ -759,7 +752,7 @@ test "P32-20: Tides exercises BitemporalTransceiver, CausalDecayTracker, and rej
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, THREE_TIDES_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
     defer vm.deinit();

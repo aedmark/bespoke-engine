@@ -19,7 +19,6 @@ const VILLAGE_PACKAGE = village.PACKAGE;
 const lamp_point = @import("lamp_point.zig");
 const LAMP_POINT_PACKAGE = lamp_point.PACKAGE;
 const three_tides = @import("three_tides.zig");
-const THREE_TIDES_SCRIPT = three_tides.THREE_TIDES_SCRIPT;
 const GROG_PUZZLE_PACKAGE = @import("grog_puzzle.zig").PACKAGE;
 const sword_fighting = @import("sword_fighting.zig");
 const SWORD_FIGHTING_SCRIPT = sword_fighting.SWORD_FIGHTING_SCRIPT;
@@ -121,7 +120,7 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 38, .g = 48, .b = 40 },
         .catalyst = solver(&LAMP_POINT_SOLUTION),
     }),
-    wasm.script_deck_with("THE WELL OF THREE TIDES", THREE_TIDES_SCRIPT, .{
+    package_deck_with("THE WELL OF THREE TIDES", three_tides.PACKAGE, .{
         .player = "Nell",
         .intro = "Three Tides: three centuries, one well. [S] plays the next step of the solution.",
         .soundtrack = &art.soundtrack,

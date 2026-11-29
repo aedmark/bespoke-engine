@@ -266,6 +266,15 @@ pub fn build(b: *std.Build) void {
             "proofs/scripts/art/borrowed_beard/harbour-office.png",
             "proofs/scripts/art/borrowed_beard/berth-counter.png",
         } },
+        .{ .name = "three_tides", .script = "proofs/scripts/three_tides.bespoke", .inputs = &.{
+            "proofs/scripts/art/three_tides/charter-yard.png",
+            "proofs/scripts/art/three_tides/brine-s-boarding-house.png",
+            "proofs/scripts/art/three_tides/gull-roost.png",
+            "proofs/scripts/art/three_tides/tide-well.png",
+            "proofs/scripts/art/three_tides/orange-tree.png",
+            "proofs/scripts/art/three_tides/giant-orange-tree.png",
+            "proofs/scripts/art/three_tides/gull-banner.png",
+        } },
     };
     var script_bspk: [script_packages.len]std.Build.LazyPath = undefined;
     for (script_packages, 0..) |sp, i| {
@@ -718,9 +727,6 @@ const STUDIO_SNAPSHOTS = [_][]const u8{
     "proofs/scripts/art/sword_fighting/drowned-lantern.png",
     "proofs/scripts/art/sword_fighting/fencing-yard.png",
     "proofs/scripts/art/sword_fighting/tidewalk.png",
-    "proofs/scripts/art/three_tides/brine-s-boarding-house.png",
-    "proofs/scripts/art/three_tides/charter-yard.png",
-    "proofs/scripts/art/three_tides/gull-roost.png",
     "proofs/scripts/art/weathercock/beacon-hill.png",
     "proofs/scripts/art/weathercock/the-customs-house.png",
     "proofs/scripts/art/weathercock/wren-s-attic.png",

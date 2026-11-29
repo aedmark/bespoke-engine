@@ -2962,6 +2962,16 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** raising the proof page budget beyond 2 MiB, not chosen while gzip shrinks the pages by more than two-thirds.
 
+## D-234 The Shared Proof Module Keeps a 2 MiB Uncompressed Budget (2026-11-29, status: accepted; updates D-159, extends D-232, D-233)
+
+**Context.** Redrawing the showcase demos with embedded packages (`P50-28`, `D-232`) pushed the shared multi-deck browser module (`bespoke-proofs.wasm`, holding 17 packaged decks at `three_tides`) to 1,589,655 bytes, past the original 1.5 MiB (`1,572,864` byte) ceiling set in `D-159` and tracked in `tools/web_budgets.json`.
+
+**Decision.** Raise `wasmModuleBytes` in `tools/web_budgets.json` from `1,572,864` to `2,097,152` bytes (2 MiB), matching `standalonePageBytes`.
+
+**Consequences.** Because `tools/build_site.py` now gzip-compresses the inlined Wasm module on standalone proof pages (`D-233`), standalone HTML pages stay around 628 KB while holding all redrawn demo packages inside the shared module. Single-game `bespoke.wasm` stays well below 2 MiB. `tools/check_web_budgets.py` continues to enforce the 2 MiB uncompressed module limit and both page budgets.
+
+**Alternatives:** moving packaged decks out of `bespoke-proofs.wasm` or splitting per-proof Wasm modules, rejected as unnecessary complexity once gzipped proof pages sit under one third of their 2 MiB budget.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
