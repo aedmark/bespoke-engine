@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- The Living Village has pixel art of its own (`D-232`): a sunlit hilltop settlement with bakery, granary, fountain, cottages, tavern, and jail joined by cobble lanes, drawn the same in the showcase, the desktop, and the Studio.
+
 - The Tavern Heist has pixel art of its own (`D-232`): a candle-lit common room with a fieldstone fireplace, oak bar counter, and cellar wine cask, drawn the same in the showcase, the desktop, the stock CLI runner, and the Studio.
 
 - The nineteen standalone proof pages now carry `bespoke-proofs.wasm` gzip-compressed (`D-233`, following `D-224`), shrinking each page from ~1.9 MiB to ~600 KB, and the proof module shares one package loader across packaged decks.

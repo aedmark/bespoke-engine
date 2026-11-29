@@ -219,6 +219,9 @@ pub fn build(b: *std.Build) void {
         .{ .name = "tavern_heist", .script = "scenarios/tavern_heist.bespoke", .inputs = &.{
             "scenarios/art/tavern_heist/tavern.png",
         } },
+        .{ .name = "village", .script = "proofs/scripts/village.bespoke", .inputs = &.{
+            "proofs/scripts/art/village/living-village.png",
+        } },
     };
     var script_bspk: [script_packages.len]std.Build.LazyPath = undefined;
     for (script_packages, 0..) |sp, i| {
@@ -688,7 +691,6 @@ const STUDIO_SNAPSHOTS = [_][]const u8{
     "proofs/scripts/art/three_tides/gull-roost.png",
     "proofs/scripts/art/valerius/greyhold-gate.png",
     "proofs/scripts/art/valerius/greyhold-store.png",
-    "proofs/scripts/art/village/living-village.png",
     "proofs/scripts/art/weathercock/beacon-hill.png",
     "proofs/scripts/art/weathercock/the-customs-house.png",
     "proofs/scripts/art/weathercock/wren-s-attic.png",

@@ -24,6 +24,14 @@ const village_theme = art.with_keys(&.{
 
 /// BeSpoke DSL Script for "The Living Village" settlement (P18-01, P18-02, P18-03, D-021).
 pub const VILLAGE_SCRIPT = @embedFile("scripts/village.bespoke");
+/// The script compiled with its art by the build (D-232).
+pub const PACKAGE = @embedFile("village_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 const society = bespoke.society;
 
@@ -233,7 +241,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, VILLAGE_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
@@ -348,7 +356,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, VILLAGE_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
 
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
@@ -490,7 +498,7 @@ test "P18-01: Village relational schema and autonomous NPC drive metabolism" {
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, VILLAGE_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
 
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
@@ -523,7 +531,7 @@ test "P18-01: Tired villager walks to Cottages and sleeps to restore Energy" {
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, VILLAGE_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
 
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
@@ -554,7 +562,7 @@ test "P18-01: Hungry villager with Gold purchases meal from Baker and strengthen
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, VILLAGE_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
 
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
@@ -587,7 +595,7 @@ test "P18-02: Emergent cascade — desperation theft, witness detection, rumor p
     var spatial = bespoke.SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
 
-    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, VILLAGE_SCRIPT);
+    var compiled = try load(testing.allocator, &world, &spatial);
     defer compiled.deinit();
 
     var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);

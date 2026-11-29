@@ -92,22 +92,20 @@ clearance/sword_fighting/Drowned Lantern +branch_collapsed: 26
 sword_fighting/Drowned Lantern +countdown: 0d3f447a1e87f7a4
 clearance/sword_fighting/Drowned Lantern +countdown: 26
 thumb/village/Living Village: 566b6184d69fa2d0
-village/Living Village: 5d35d34d74059372
+village/Living Village: 8515026beb1573bd
 clearance/village/Living Village: 9
-village/Living Village +branch_active: 79abc47b9f12fe1b
+village/Living Village +branch_active: bf4f6bfdfbde9067
 clearance/village/Living Village +branch_active: 9
-village/Living Village +branch_collapsed: 5a3697a65391ebf8
+village/Living Village +branch_collapsed: 714112d51c87af8b
 clearance/village/Living Village +branch_collapsed: 9
-village/Living Village +village_crime_active: f6dc09aaf32d1877
+village/Living Village +village_crime_active: dbecb287efcc1da1
 clearance/village/Living Village +village_crime_active: 9
-village/Living Village +village_warrant_active: 2e6099e336367661
+village/Living Village +village_warrant_active: 566e0dd88c4f2335
 clearance/village/Living Village +village_warrant_active: 9
-village/Living Village +village_arrest_made: d61525f14467aa72
+village/Living Village +village_arrest_made: 57c467aadce8f850
 clearance/village/Living Village +village_arrest_made: 9
-village/Living Village +countdown: c6a2efaee93cb6c6
+village/Living Village +countdown: 145203f1d8c06865
 clearance/village/Living Village +countdown: 9
-village/Living Village +villagers: 12ff5dcf094d8edd
-clearance/village/Living Village +villagers: 9
 thumb/lamp_point/Lamp Point: 67b94138d11efe81
 lamp_point/Lamp Point: 37a6a1146d76cd76
 clearance/lamp_point/Lamp Point: 11

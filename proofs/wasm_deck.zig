@@ -16,7 +16,7 @@ const SPITTING_CONTEST_PACKAGE = @import("spitting_contest.zig").PACKAGE;
 const borrowed_beard = @import("borrowed_beard.zig");
 const BORROWED_BEARD_SCRIPT = borrowed_beard.BORROWED_BEARD_SCRIPT;
 const village = @import("village.zig");
-const VILLAGE_SCRIPT = village.VILLAGE_SCRIPT;
+const VILLAGE_PACKAGE = village.PACKAGE;
 const lamp_point = @import("lamp_point.zig");
 const LAMP_POINT_SCRIPT = lamp_point.LAMP_POINT_SCRIPT;
 const three_tides = @import("three_tides.zig");
@@ -105,7 +105,7 @@ pub const decks = [_]wasm.Deck{
         .background = .{ .r = 32, .g = 52, .b = 34 },
         .catalyst = solver(&BEARD_SOLUTION),
     }),
-    wasm.script_deck_with("THE LIVING VILLAGE (EMERGENCE)", VILLAGE_SCRIPT, .{
+    package_deck_with("THE LIVING VILLAGE (EMERGENCE)", VILLAGE_PACKAGE, .{
         .soundtrack = &art.soundtrack,
         .theme = &art.theme,
         .status_hook = art.capture_status,

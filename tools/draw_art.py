@@ -1029,6 +1029,153 @@ def tavern_backdrop() -> Canvas:
     return cv
 
 
+# =============================================================================
+# The Living Village (P50-08): a sunlit hilltop settlement with six landmarks joined by cobble
+# lanes: Bakery (78, 64), Farm (78, 112), TownSquare (137, 88), Cottages (137, 118), Tavern
+# (195, 64), and SheriffsPost (195, 112), with dark pines on the right for the HUD.
+# =============================================================================
+
+VL_SKY_TOP, VL_SKY_LOW = (104, 158, 212), (166, 206, 232)
+VL_HILL_FAR, VL_HILL_NEAR = (94, 134, 108), (68, 114, 72)
+VL_GRASS, VL_GRASS_ALT, VL_GRASS_DARK = (92, 148, 66), (82, 138, 60), (54, 96, 44)
+VL_ROAD, VL_ROAD_EDGE = (166, 146, 110), (128, 110, 82)
+VL_PLASTER, VL_PLASTER_SHADE = (224, 210, 182), (186, 170, 144)
+VL_TIMBER, VL_TIMBER_LIGHT = (92, 58, 34), (130, 88, 50)
+VL_ROOF_RED, VL_ROOF_RED_DARK = (176, 72, 54), (132, 48, 36)
+VL_ROOF_BLUE, VL_ROOF_BLUE_DARK = (68, 92, 128), (48, 66, 96)
+VL_THATCH, VL_THATCH_DARK = (204, 174, 94), (158, 128, 60)
+VL_STONE, VL_STONE_DARK, VL_STONE_LIGHT = (138, 136, 130), (96, 94, 90), (176, 174, 166)
+VL_WATER, VL_WATER_LIGHT = (68, 142, 198), (164, 218, 244)
+VL_WHEAT, VL_WHEAT_DARK = (224, 188, 86), (176, 138, 54)
+VL_GLOW, VL_FIRE = (248, 206, 102), (226, 98, 36)
+VL_IRON = (44, 48, 54)
+VL_PINE, VL_PINE_DARK = (44, 84, 52), (30, 58, 38)
+VL_SOIL = (24, 38, 26)
+
+
+def village_backdrop() -> Canvas:
+    rng = random.Random(1808)
+    cv = Canvas(W, H, VL_SOIL)
+    # Morning sky and distant rolling hills.
+    cv.dither_band(0, 34, VL_SKY_TOP, VL_SKY_LOW)
+    for cx, cy, r in ((46, 10, 8), (146, 8, 7), (254, 13, 9)):
+        cv.ellipse(cx, cy, r, 3, VL_PLASTER)
+        cv.ellipse(cx + r // 2, cy + 1, r - 2, 2, VL_PLASTER)
+    for x in range(W):
+        h1 = 26 + int(4 * abs(((x / 40.0) % 2) - 1))
+        h2 = 34 + int(3 * abs(((x / 27.0) % 2) - 1))
+        for y in range(h1, 42):
+            cv.put(x, y, VL_HILL_FAR)
+        for y in range(h2, 42):
+            cv.put(x, y, VL_HILL_NEAR)
+    # Sunlit village green (y=42..125).
+    for y in range(42, 126):
+        c = VL_GRASS if ((y - 42) // 8) % 2 == 0 else VL_GRASS_ALT
+        if y >= 114:
+            c = VL_GRASS_DARK
+        cv.hline(0, W - 1, y, c)
+    for _ in range(280):
+        x, y = rng.randrange(0, W), rng.randrange(44, 124)
+        cv.put(x, y, VL_GRASS_DARK if rng.random() < 0.7 else VL_WHEAT_DARK)
+    # Cobblestone lanes linking the six settlement marks.
+    def road(x0: int, y0: int, x1: int, y1: int) -> None:
+        steps = max(abs(x1 - x0), abs(y1 - y0), 1)
+        for i in range(steps + 1):
+            rx = x0 + (x1 - x0) * i // steps
+            ry = y0 + (y1 - y0) * i // steps
+            cv.ellipse(rx, ry, 5, 3, VL_ROAD_EDGE)
+        for i in range(steps + 1):
+            rx = x0 + (x1 - x0) * i // steps
+            ry = y0 + (y1 - y0) * i // steps
+            cv.ellipse(rx, ry, 4, 2, VL_ROAD)
+
+    road(78, 64, 137, 88)
+    road(78, 112, 137, 88)
+    road(78, 64, 78, 112)
+    road(137, 88, 137, 118)
+    road(137, 88, 195, 64)
+    road(137, 88, 195, 112)
+    road(195, 64, 195, 112)
+    road(78, 112, 137, 118)
+    road(137, 118, 195, 112)
+    cv.ellipse(137, 84, 24, 12, VL_ROAD_EDGE)
+    cv.ellipse(137, 84, 22, 10, VL_ROAD)
+    # Golden wheat field on the far west behind Farm (78, 112).
+    cv.rect(4, 76, 42, 24, VL_WHEAT)
+    for y in range(77, 100, 3):
+        for x in range(5, 45, 4):
+            cv.put(x + (y % 2), y, VL_WHEAT_DARK)
+    cv.hline(4, 46, 100, VL_TIMBER_LIGHT)
+    for fx in range(6, 46, 8):
+        cv.vline(fx, 98, 102, VL_TIMBER)
+    # Bakery (upper-left, area BakeryOven: 62 34 32 28).
+    cv.rect(62, 42, 32, 18, VL_PLASTER)
+    cv.hline(62, 93, 59, VL_STONE_DARK)
+    for i in range(10):
+        cv.hline(59 + i, 96 - i, 42 - i, VL_ROOF_RED if i % 2 == 0 else VL_ROOF_RED_DARK)
+    cv.rect(84, 30, 5, 12, VL_STONE_DARK)
+    for sy, sx in ((27, 86), (24, 88), (22, 90)):
+        cv.ellipse(sx, sy, 2, 1, VL_PLASTER_SHADE)
+    # Warm arched bread oven mouth.
+    cv.rect(72, 49, 12, 11, VL_STONE_DARK)
+    cv.rect(74, 51, 8, 9, VL_FIRE)
+    cv.rect(76, 54, 4, 5, VL_GLOW)
+    # Farm Granary (lower-left, area FarmGranary: 26 92 36 26).
+    cv.rect(28, 100, 32, 18, VL_TIMBER_LIGHT)
+    for x in range(30, 60, 4):
+        cv.vline(x, 100, 117, VL_TIMBER)
+    for i in range(9):
+        cv.hline(25 + i, 62 - i, 100 - i, VL_THATCH if i % 2 == 0 else VL_THATCH_DARK)
+    cv.rect(39, 106, 10, 12, VL_TIMBER)
+    cv.rect(41, 108, 6, 10, VL_WHEAT)
+    # Town Fountain (centre plaza, area TownFountain: 124 64 26 20).
+    cv.ellipse(137, 79, 12, 5, VL_STONE_DARK)
+    cv.ellipse(137, 78, 11, 4, VL_STONE)
+    cv.ellipse(137, 78, 9, 3, VL_WATER)
+    cv.rect(135, 69, 4, 9, VL_STONE_LIGHT)
+    cv.hline(133, 140, 72, VL_STONE)
+    for px, py in ((137, 67), (135, 68), (139, 68), (134, 71), (140, 71), (133, 75), (141, 75)):
+        cv.put(px, py, VL_WATER_LIGHT)
+    # Village Cottages (lower-centre, area VillageCottages: 116 96 42 22).
+    for cx in (118, 138):
+        cv.rect(cx, 104, 18, 14, VL_PLASTER)
+        cv.hline(cx, cx + 17, 117, VL_PLASTER_SHADE)
+        for i in range(7):
+            cv.hline(cx - 2 + i, cx + 19 - i, 104 - i, VL_THATCH if i % 2 == 0 else VL_THATCH_DARK)
+        cv.rect(cx + 3, 108, 4, 4, VL_GLOW)
+        cv.rect(cx + 10, 109, 5, 9, VL_TIMBER)
+    # Village Tavern (upper-right, area TavernHearth: 178 34 34 28).
+    cv.rect(180, 42, 30, 18, VL_PLASTER)
+    cv.vline(188, 42, 59, VL_TIMBER)
+    cv.vline(202, 42, 59, VL_TIMBER)
+    cv.hline(180, 209, 50, VL_TIMBER)
+    for i in range(10):
+        cv.hline(177 + i, 212 - i, 42 - i, VL_ROOF_BLUE if i % 2 == 0 else VL_ROOF_BLUE_DARK)
+    cv.rect(191, 51, 8, 9, VL_TIMBER)
+    cv.rect(182, 44, 5, 5, VL_GLOW)
+    cv.rect(204, 44, 5, 5, VL_GLOW)
+    # Sheriff's Post & Jail (lower-right, area SheriffJail: 192 92 34 24).
+    cv.rect(194, 98, 30, 18, VL_STONE)
+    cv.hline(194, 223, 115, VL_STONE_DARK)
+    cv.rect(192, 94, 34, 4, VL_STONE_LIGHT)
+    for bx in range(194, 224, 6):
+        cv.rect(bx, 91, 4, 3, VL_STONE_LIGHT)
+    cv.rect(198, 104, 7, 12, VL_TIMBER)
+    cv.rect(209, 103, 11, 8, VL_IRON)
+    for bar_x in (211, 214, 217):
+        cv.vline(bar_x, 103, 110, VL_STONE_LIGHT)
+    # Pine grove along the east edge (quiet dark backdrop behind the Village HUD panel).
+    for tx, ty, h in ((244, 52, 22), (260, 46, 26), (278, 54, 24), (296, 48, 28), (310, 58, 22),
+                      (250, 86, 26), (270, 82, 28), (290, 90, 24), (308, 84, 28)):
+        cv.rect(tx - 1, ty + h - 4, 3, 5, VL_TIMBER)
+        for row in range(h):
+            half = 1 + (row * 7) // h
+            c = VL_PINE if row % 3 != 0 else VL_PINE_DARK
+            cv.hline(tx - half, tx + half, ty + row, c)
+    cv.rect(0, 124, W, 2, VL_GRASS_DARK)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -1043,6 +1190,7 @@ ART = {
     "proofs/scripts/art/cinder_table/the-cinder-table.png": cinder_table_backdrop,
     "proofs/scripts/art/cinder_table/tally-board.png": tally_board_sheet,
     "scenarios/art/tavern_heist/tavern.png": tavern_backdrop,
+    "proofs/scripts/art/village/living-village.png": village_backdrop,
 }
 
 
