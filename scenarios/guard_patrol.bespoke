@@ -5,6 +5,11 @@ scene Courtyard:
   cast: Guard, Merchant
   props: Fountain, FruitStall
   marks: Gate, FountainMark, StallMark
+  backdrop: CourtyardBackdrop
+
+image CourtyardBackdrop from "art/guard_patrol/courtyard.png"
+area Fountain: 87 24 36 30
+area FruitStall: 224 62 52 36
 
 room Courtyard:
   mark Gate at 43 72

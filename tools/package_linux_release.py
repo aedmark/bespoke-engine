@@ -36,6 +36,10 @@ def package_linux(output_dir: Path) -> list[Path]:
     validate_version(version)
     license_bytes = (ROOT / "LICENSE").read_bytes()
     sample = (ROOT / "scenarios" / "night_watch.bespoke").read_bytes()
+    sample_art = {
+        f"art/night_watch/{p.name}": p.read_bytes()
+        for p in sorted((ROOT / "scenarios" / "art" / "night_watch").glob("*.png"))
+    }
     candidates = []
     for kind in ("static", "desktop"):
         executable = ROOT / "zig-out" / "release" / f"linux-{kind}" / "bespoke"
@@ -73,6 +77,7 @@ and the SDL2 development libraries for native builds.
             "LICENSE": license_bytes,
             "bespoke": executable.read_bytes(),
             "night_watch.bespoke": sample,
+            **sample_art,
         }))
     return [write_archive(output_dir, name, files, executables=("bespoke",)) for name, files in candidates]
 

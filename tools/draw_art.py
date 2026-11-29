@@ -3458,6 +3458,213 @@ def wc_note_sheet() -> Canvas:
     return cv
 
 
+NW_STONE = (68, 72, 82)
+NW_STONE_DARK = (42, 46, 54)
+NW_STONE_LIGHT = (98, 104, 118)
+NW_SKY_TOP = (10, 14, 28)
+NW_SKY_LOW = (22, 32, 56)
+NW_SEA = (18, 36, 62)
+NW_IRON = (28, 32, 40)
+NW_OAK = (96, 60, 34)
+NW_OAK_DARK = (56, 34, 18)
+NW_BRASS = (214, 168, 58)
+NW_BRASS_LIGHT = (248, 214, 110)
+NW_FIRE = (244, 142, 28)
+NW_FIRE_HOT = (254, 224, 118)
+GP_SKY = (118, 174, 226)
+GP_WALL = (156, 148, 134)
+GP_WALL_DARK = (114, 106, 94)
+GP_COBBLE = (138, 130, 116)
+GP_COBBLE_DARK = (108, 100, 88)
+GP_COBBLE_LITE = (164, 156, 142)
+GP_WATER = (66, 158, 206)
+GP_WATER_LITE = (164, 226, 246)
+GP_RED = (188, 48, 44)
+GP_CREAM = (240, 232, 208)
+
+
+def nw_gatehouse_backdrop() -> Canvas:
+    cv = Canvas(W, H, NW_STONE_DARK)
+    # Vaulted medieval stone gatehouse hall (`y=0..88`) and flagstone floor (`88..125`).
+    cv.rect(0, 0, W, 16, (30, 34, 42))
+    for y in range(16, 88):
+        seam_y = (y - 16) % 9 == 0
+        for x in range(W):
+            seam_x = (x + ((y - 16) // 9) * 11) % 22 == 0
+            cv.put(x, y, NW_STONE_DARK if (seam_y or seam_x) else NW_STONE)
+    # Stone vault arch ribs.
+    for ax in (36, 164, 284):
+        cv.rect(ax, 12, 8, 76, NW_STONE_DARK)
+        cv.vline(ax + 1, 12, 87, NW_STONE_LIGHT)
+    # Iron portcullis archway behind `Gate at 90 94` (`x=62..100, y=38..88`).
+    cv.rect(60, 36, 42, 52, NW_STONE_DARK)
+    cv.rect(64, 40, 34, 48, NW_SKY_TOP)
+    for px in range(68, 96, 6):
+        cv.vline(px, 40, 87, NW_IRON)
+    for py in (48, 60, 72, 82):
+        cv.hline(64, 97, py, NW_IRON)
+    for sx, sy in ((72, 44), (86, 46), (78, 54)):
+        cv.put(sx, sy, (206, 218, 238))
+    # Wall torch bracket (`x=148, y=46..64`) casting warm light on the masonry.
+    cv.rect(147, 52, 4, 14, NW_IRON)
+    cv.rect(146, 46, 6, 6, NW_FIRE)
+    cv.rect(148, 45, 2, 4, NW_FIRE_HOT)
+    # Oak belfry beam above `WatchBell at 116 62`.
+    cv.rect(104, 42, 26, 6, NW_OAK_DARK)
+    cv.hline(104, 129, 42, NW_OAK)
+    # Arched studded oak StairDoor behind `Stair at 230 94` (`area StairDoor: 214 44 32 44`).
+    cv.rect(214, 42, 32, 46, NW_STONE_DARK)
+    cv.rect(217, 45, 26, 43, NW_OAK)
+    for dx in (223, 230, 237):
+        cv.vline(dx, 45, 87, NW_OAK_DARK)
+    cv.hline(217, 242, 56, NW_IRON)
+    cv.hline(217, 242, 76, NW_IRON)
+    cv.rect(236, 65, 3, 4, NW_BRASS)
+    # Flagstone floor (`y=88..125`).
+    for y in range(88, 126):
+        seam_y = (y - 88) % 7 == 0
+        for x in range(W):
+            seam_x = (x + ((y - 88) // 7) * 14) % 28 == 0
+            warm = 132 <= x <= 164 and y < 108 and (x + y) % 3 == 0
+            cv.put(x, y, NW_STONE_DARK if (seam_y or seam_x) else ((96, 72, 50) if warm else (54, 58, 68)))
+    cv.hline(0, W - 1, 125, NW_STONE_DARK)
+    return cv
+
+
+def nw_rampart_backdrop() -> Canvas:
+    cv = Canvas(W, H, NW_STONE_DARK)
+    # Starry night sky above the castle battlements (`y=0..56`).
+    cv.dither_band(0, 56, NW_SKY_TOP, NW_SKY_LOW)
+    for sx, sy in ((28, 10), (74, 18), (118, 9), (188, 15), (218, 8), (290, 14)):
+        cv.put(sx, sy, (216, 226, 244))
+    cv.ellipse(256, 18, 7, 7, NW_BRASS_LIGHT)
+    cv.ellipse(259, 16, 6, 6, NW_SKY_TOP)
+    # Dark harbour water beyond the cliff (`y=56..72`) with moon glints.
+    cv.rect(0, 56, W, 16, NW_SEA)
+    for rx, ry, rw in ((248, 59, 14), (250, 63, 10), (252, 67, 8), (82, 62, 12)):
+        cv.hline(rx, rx + rw, ry, NW_BRASS_LIGHT if rx > 200 else (76, 110, 146))
+    # Stone castle merlons & crenellated parapet (`y=58..88`).
+    cv.rect(0, 72, W, 16, NW_STONE)
+    for mx in range(0, W, 28):
+        cv.rect(mx, 58, 18, 16, NW_STONE)
+        cv.hline(mx, mx + 17, 58, NW_STONE_LIGHT)
+        cv.vline(mx + 17, 58, 73, NW_STONE_DARK)
+    cv.hline(0, W - 1, 87, NW_STONE_DARK)
+    # Stone stair turret hood on left (`x=34..68, y=54..88`).
+    cv.rect(34, 54, 34, 34, NW_STONE_DARK)
+    cv.rect(37, 57, 28, 31, (54, 58, 68))
+    cv.rect(44, 65, 14, 23, NW_OAK_DARK)
+    # Central stone plinth beneath `Beacon at 159 62`.
+    cv.rect(144, 78, 30, 10, NW_STONE_LIGHT)
+    cv.rect(146, 80, 26, 8, NW_STONE_DARK)
+    # Rampart walkway flagstones (`y=88..125`).
+    for y in range(88, 126):
+        seam_y = (y - 88) % 7 == 0
+        for x in range(W):
+            seam_x = (x + ((y - 88) // 7) * 15) % 30 == 0
+            cv.put(x, y, NW_STONE_DARK if (seam_y or seam_x) else (58, 62, 72))
+    cv.hline(0, W - 1, 125, NW_STONE_DARK)
+    return cv
+
+
+def nw_bell_sheet() -> Canvas:
+    """Two 24x28 frames over `area WatchBell: 104 48 24 28`: still brass bell, then ringing alarm."""
+    bw, bh = 24, 28
+    cv = Canvas(bw * 2, bh, CLEAR)
+    for f in range(2):
+        ox = f * bw
+        cv.rect(ox + 6, 1, 12, 3, NW_OAK_DARK)
+        if f == 0:
+            cv.rect(ox + 9, 4, 6, 4, NW_BRASS)
+            cv.rect(ox + 7, 8, 10, 8, NW_BRASS)
+            cv.rect(ox + 5, 16, 14, 4, NW_BRASS_LIGHT)
+            cv.rect(ox + 11, 20, 2, 3, NW_IRON)
+            cv.vline(ox + 12, 23, 27, (176, 146, 98))
+        else:
+            cv.rect(ox + 10, 4, 6, 4, NW_BRASS)
+            cv.rect(ox + 9, 8, 10, 7, NW_BRASS_LIGHT)
+            cv.rect(ox + 7, 15, 14, 4, NW_BRASS_LIGHT)
+            cv.rect(ox + 15, 19, 2, 3, NW_FIRE_HOT)
+            cv.line(ox + 15, 22, ox + 19, 27, (176, 146, 98))
+            cv.vline(ox + 3, 9, 15, NW_FIRE_HOT)
+            cv.vline(ox + 21, 7, 13, NW_FIRE_HOT)
+    return cv
+
+
+def nw_beacon_sheet() -> Canvas:
+    """Two 36x44 frames over `area Beacon: 141 40 36 44`: flickering harbour cresset brazier."""
+    bw, bh = 36, 44
+    cv = Canvas(bw * 2, bh, CLEAR)
+    for f in range(2):
+        ox = f * bw
+        # Iron tripod & basket.
+        cv.line(ox + 10, 42, ox + 16, 26, NW_IRON)
+        cv.line(ox + 26, 42, ox + 20, 26, NW_IRON)
+        cv.vline(ox + 18, 26, 42, NW_IRON)
+        cv.rect(ox + 9, 18, 18, 10, NW_IRON)
+        for bx in (12, 16, 20, 24):
+            cv.vline(ox + bx, 19, 26, NW_FIRE)
+        # Animated roaring flames.
+        heights = (12, 16, 14, 10) if f == 0 else (10, 14, 16, 12)
+        for i, fh in enumerate(heights):
+            fx = ox + 10 + i * 4
+            cv.rect(fx, 18 - fh, 4, fh, NW_FIRE)
+            cv.rect(fx + 1, 20 - fh, 2, max(2, fh - 4), NW_FIRE_HOT)
+    return cv
+
+
+def gp_courtyard_backdrop() -> Canvas:
+    cv = Canvas(W, H, GP_COBBLE_DARK)
+    # Bright midday sky (`y=0..18`) above the crenellated castle courtyard wall (`18..36`).
+    cv.rect(0, 0, W, 18, GP_SKY)
+    for cx, cy in ((72, 7), (192, 9), (274, 6)):
+        cv.ellipse(cx, cy, 16, 4, GP_CREAM)
+    cv.rect(0, 18, W, 18, GP_WALL)
+    for mx in range(0, W, 24):
+        cv.rect(mx, 12, 14, 8, GP_WALL)
+        cv.hline(mx, mx + 13, 12, GP_COBBLE_LITE)
+    cv.hline(0, W - 1, 35, GP_WALL_DARK)
+    # Sunlit cobblestone courtyard (`y=36..125`).
+    for y in range(36, 126):
+        seam_y = (y - 36) % 6 == 0
+        for x in range(W):
+            seam_x = (x + ((y - 36) // 6) * 8) % 16 == 0
+            if seam_y or seam_x:
+                c = GP_COBBLE_DARK
+            elif ((x // 16 + y // 6) % 4) == 0:
+                c = GP_COBBLE_LITE
+            else:
+                c = GP_COBBLE
+            cv.put(x, y, c)
+    # Stone castle gatehouse arch on the left (`Gate at 43 72`).
+    cv.rect(14, 22, 56, 44, GP_WALL_DARK)
+    cv.rect(18, 26, 48, 40, GP_WALL)
+    cv.rect(28, 38, 28, 28, (36, 38, 44))
+    for px in range(32, 54, 5):
+        cv.vline(px, 38, 52, NW_IRON)
+    cv.hline(28, 55, 45, NW_IRON)
+    # Carved stone courtyard fountain (`prop Fountain at 105 40`, `area Fountain: 87 24 36 30`).
+    cv.ellipse(105, 42, 18, 9, GP_WALL_DARK)
+    cv.ellipse(105, 40, 16, 7, GP_WALL)
+    cv.ellipse(105, 40, 13, 5, GP_WATER)
+    cv.rect(103, 29, 4, 11, GP_WALL_DARK)
+    cv.ellipse(105, 29, 5, 2, GP_WATER_LITE)
+    cv.put(101, 34, GP_WATER_LITE)
+    cv.put(109, 35, GP_WATER_LITE)
+    # Striped market FruitStall on the right (`prop FruitStall at 250 83`, `area FruitStall: 224 62 52 36`).
+    cv.rect(226, 78, 48, 16, NW_OAK)
+    cv.rect(228, 80, 44, 12, NW_OAK_DARK)
+    cv.vline(227, 64, 94, NW_OAK_DARK)
+    cv.vline(272, 64, 94, NW_OAK_DARK)
+    for si in range(6):
+        cv.rect(224 + si * 9, 62, 9, 10, GP_RED if si % 2 == 0 else GP_CREAM)
+    # Fruit crates piled on the counter (`y=72..78`).
+    for fx, col in ((231, GP_RED), (239, GP_RED), (247, NW_BRASS), (255, NW_BRASS), (263, (56, 146, 64))):
+        cv.rect(fx, 73, 6, 5, col)
+    cv.hline(0, W - 1, 125, GP_WALL_DARK)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -3519,6 +3726,11 @@ ART = {
     "proofs/scripts/art/weathercock/sluice.png": wc_sluice_sheet,
     "proofs/scripts/art/weathercock/fog-whirl.png": wc_whirl_sheet,
     "proofs/scripts/art/weathercock/note.png": wc_note_sheet,
+    "scenarios/art/night_watch/gatehouse.png": nw_gatehouse_backdrop,
+    "scenarios/art/night_watch/rampart.png": nw_rampart_backdrop,
+    "scenarios/art/night_watch/watch-bell.png": nw_bell_sheet,
+    "scenarios/art/night_watch/beacon.png": nw_beacon_sheet,
+    "scenarios/art/guard_patrol/courtyard.png": gp_courtyard_backdrop,
 }
 
 

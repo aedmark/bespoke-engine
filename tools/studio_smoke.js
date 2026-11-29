@@ -354,7 +354,7 @@ async function run(pageUrl) {
     await click('[data-window="play"] [data-gadget="play-pause"]');
     await delay(200);
     const held = (await state()).play.tick;
-    await delay(400);
+    await delay(1200);
     if ((await state()).play.tick !== held) throw new Error('Pause did not stop the clock');
     await click('[data-window="play"] [data-gadget="play-step"]');
     await waitFor('one step', async () => ((await state()).play.tick === held + 1 ? true : null));

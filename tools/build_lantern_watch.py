@@ -39,8 +39,6 @@ def build(output: Path, browser_check: bool) -> None:
         web = project / "web" / "index.html"
         page = web.read_text(encoding="utf-8")
         page = replace_once(page, "<title>lantern_watch</title>", "<title>Lantern Watch</title>")
-        page = replace_once(page, "const TICK_MS = 50;", "const TICK_MS = 1000;")
-        page = replace_once(page, "// 20 ticks a second,", "// One tick a second,")
         text_ui = replace_once(
             (GAME / "text_ui.html").read_text(encoding="utf-8"),
             "<!-- opening prose -->",
@@ -83,7 +81,11 @@ def build(output: Path, browser_check: bool) -> None:
             "    if (!started || map.hidden || e.target !== canvas || e.key === 'Tab') return;",
         )
         page = replace_once(
-            page, "  setInterval(() => { w.wasm_step_tick(); draw(); }, TICK_MS);\n  draw();",
+            page,
+            "  const frame = () => { draw(); requestAnimationFrame(frame); };\n"
+            "  setInterval(() => { w.wasm_step_tick(); draw(); }, TICK_MS);\n"
+            "  draw();\n"
+            "  requestAnimationFrame(frame);",
             (GAME / "text_ui.js").read_text(encoding="utf-8")
             + "  const start = document.getElementById('start-watch');\n"
             "  start.addEventListener('click', () => {\n"

@@ -16,9 +16,9 @@
 <p>Click a mark to walk. Right-click changes the verb. H asks for a hint, Space pauses, N steps, R rewinds, and the number keys answer a dialogue. I opens the state inspector: arrows select, Enter centres, Backspace goes back, Home resets, F filters.</p>
 <script>
 // Loads {{name}}.wasm (the engine's browser runtime with the game's compiled script) and drives it:
-// 20 ticks a second, pointer and key events in, the RGBA framebuffer out. Serve this folder
-// over HTTP; browsers refuse to fetch a module from a file:// page.
-const TICK_MS = 50;
+// One tick a second (D-028), 60 Hz display redraw, pointer and key events in, the RGBA framebuffer out.
+// Serve this folder over HTTP; browsers refuse to fetch a module from a file:// page.
+const TICK_MS = 1000;
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d');
 const toCanvas = (e) => {
@@ -29,7 +29,9 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   const w = instance.exports;
   // A new game rolls from the clock; the seed stays with the run through rewinds (D-184).
   w.wasm_init(0, Date.now() >>> 0, (Math.random() * 0x100000000) >>> 0);
+  const startMs = performance.now();
   const draw = () => {
+    if (w.wasm_set_animation_clock) w.wasm_set_animation_clock(Math.floor((performance.now() - startMs) * 60 / 1000) >>> 0);
     w.wasm_render_frame();
     const px = new Uint8ClampedArray(w.memory.buffer, w.wasm_framebuffer_ptr(), w.wasm_framebuffer_len());
     ctx.putImageData(new ImageData(new Uint8ClampedArray(px), canvas.width, canvas.height), 0, 0);
@@ -122,8 +124,10 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
     }, 25);
     e.target.textContent = 'Sound: on';
   });
+  const frame = () => { draw(); requestAnimationFrame(frame); };
   setInterval(() => { w.wasm_step_tick(); draw(); }, TICK_MS);
   draw();
+  requestAnimationFrame(frame);
 });
 </script>
 </body>

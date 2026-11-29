@@ -32,7 +32,7 @@ async function studioModule(key) {
 function createPlay(desk, screen, hooks) {
   const W = 1280;
   const H = 720;
-  const TICK_MS = 50;
+  const TICK_MS = 1000;
   // The runtime's own keys (src/wasm.zig): the gadgets press them, so a gadget and its key can
   // never disagree about what Pause, Step, Rewind, Hint, or State do.
   const KEY = { pause: 32, step: 110, rewind: 114, hint: 104, state: 105 };
@@ -53,6 +53,7 @@ function createPlay(desk, screen, hooks) {
   let compiled = null; // WebAssembly.Module, compiled once
   let x = null; // the live instance's exports
   let timer = null;
+  let raf = 0;
   let win = null;
   let canvas = null;
   let ctx = null;
@@ -85,6 +86,8 @@ function createPlay(desk, screen, hooks) {
   function stop(err) {
     clearInterval(timer);
     timer = null;
+    cancelAnimationFrame(raf);
+    raf = 0;
     soundOff();
     x = null;
     P.status = 'stopped';
@@ -142,7 +145,13 @@ function createPlay(desk, screen, hooks) {
     P.runs += 1;
     started = performance.now();
     timer = setInterval(() => { guard((m) => m.wasm_step_tick()); draw(); }, TICK_MS);
+    const anim = () => {
+      if (!x) return;
+      draw();
+      raf = requestAnimationFrame(anim);
+    };
     draw();
+    raf = requestAnimationFrame(anim);
     render();
     return state();
   }

@@ -25,11 +25,24 @@ class DrawArtTests(unittest.TestCase):
                 self.assertEqual(draw_art.encode(painter()), draw_art.encode(painter()))
 
     def test_every_image_is_an_input_of_its_package(self):
-        # A painted image the build does not list would leave a stale package after a redraw.
+        # A painted image the build does not list would leave a stale package after a redraw;
+        # standalone scenario examples (not built as proof packages) must be listed in examples.json.
         build = (ROOT / "build.zig").read_text(encoding="utf-8")
+        examples_spec = importlib.util.spec_from_file_location("build_examples", ROOT / "tools" / "build_examples.py")
+        examples = importlib.util.module_from_spec(examples_spec)
+        assert examples_spec.loader is not None
+        examples_spec.loader.exec_module(examples)
+        studio_bundled = {
+            f"{ex['root']}/{path}"
+            for ex in examples.manifest()
+            for path, _ in examples.example_files(ex)
+        }
         for rel in draw_art.ART:
             with self.subTest(image=rel):
-                self.assertIn(f'"{rel}"', build)
+                if rel.startswith("proofs/") or rel.startswith("scenarios/art/tavern_heist/"):
+                    self.assertIn(f'"{rel}"', build)
+                else:
+                    self.assertIn(rel, studio_bundled)
 
     def test_a_backdrop_is_one_art_frame(self):
         for rel, painter in draw_art.ART.items():

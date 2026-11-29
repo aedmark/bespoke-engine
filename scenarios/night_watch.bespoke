@@ -5,10 +5,40 @@ scene Gatehouse:
   cast: Warden
   props: WatchBell, StairDoor
   marks: Gate, Stair
+  backdrop: GatehouseBackdrop
 
 scene Rampart:
   props: Beacon
   marks: Tower
+  backdrop: RampartBackdrop
+
+image GatehouseBackdrop from "art/night_watch/gatehouse.png"
+image RampartBackdrop from "art/night_watch/rampart.png"
+image WatchBellSheet from "art/night_watch/watch-bell.png" frames 24x28
+image BeaconSheet from "art/night_watch/beacon.png" frames 36x44
+area WatchBell: 104 48 24 28
+area StairDoor: 214 42 32 46
+area Beacon: 141 40 36 44
+look BellCalm: WatchBellSheet
+  idle: 0
+look BellAlarm: WatchBellSheet
+  idle: 0 for 10, 1 for 10
+look BeaconLit: BeaconSheet
+  idle: 0 for 14, 1 for 14
+sprite WatchBell: BellCalm
+sprite Beacon: BeaconLit
+
+room Gatehouse:
+  mark Gate at 90 94
+  mark Stair at 230 94
+  prop WatchBell at 116 62
+  prop StairDoor at 230 68
+  walkway Gate to Stair
+  start Warden at Gate
+
+room Rampart:
+  mark Tower at 159 94
+  prop Beacon at 159 62
 
 relation Alarm(watch)
 
@@ -63,6 +93,8 @@ on cue Uses(Warden, Beacon):
 
 when Alarm(watch):
   play score Chase
+  remember Looks(WatchBell, BellAlarm)
 
 when Warden forgets Alarm:
   stop score
+  remember Looks(WatchBell, BellCalm)
