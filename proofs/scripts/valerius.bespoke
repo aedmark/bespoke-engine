@@ -2,9 +2,15 @@ scene: Greyhold Store
 cast: Valerius, Hesper, Brann, Tam
 props: Loaf
 marks: StoreDoor, Aisle, Counter, Chimney
+backdrop: StoreBackdrop
 
 scene: Greyhold Gate
 marks: Gatehouse, Wall, Road
+backdrop: GateBackdrop
+
+# Greyhold's art (D-232), painted by tools/draw_art.py.
+image StoreBackdrop from "art/valerius/greyhold-store.png"
+image GateBackdrop from "art/valerius/greyhold-gate.png"
 
 # One row per room, at world y 4, well above the message band (D-123, D-133; P50-17).
 room Greyhold Store:
@@ -13,6 +19,7 @@ room Greyhold Store:
   mark Counter at 168 106
   mark Chimney at 231 106
   prop Loaf at 168 88
+  area Loaf: 158 76 20 14
   start Hesper at Aisle
   start Tam at StoreDoor
   start Valerius at Counter

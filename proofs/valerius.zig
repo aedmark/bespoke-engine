@@ -16,6 +16,14 @@ const art = @import("art.zig");
 const host = bespoke.host;
 
 pub const VALERIUS_SCRIPT = @embedFile("scripts/valerius.bespoke");
+/// The script compiled with its art by the build (D-232).
+pub const PACKAGE = @embedFile("valerius_bspk");
+
+/// Loads the packaged script into a fresh world and spatial system.
+pub fn load(allocator: std.mem.Allocator, world: *bespoke.World, spatial: *bespoke.SpatialSystem) !bespoke.CompiledProgram {
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    return bespoke.load_package(allocator, &stream, world, spatial);
+}
 
 pub const Ids = struct {
     store: bespoke.EntityId,
@@ -69,8 +77,6 @@ pub fn configure(world: *bespoke.World, spatial: *bespoke.SpatialSystem) !Ids {
     try spatial.graph.connect(ids.counter_wp, ids.hearth_wp, null);
     try spatial.graph.connect(ids.gatehouse_wp, ids.wall_wp, null);
     try spatial.graph.connect(ids.wall_wp, ids.road_wp, null);
-    spatial.clear_hotspots();
-    try spatial.add_hotspot(ids.loaf, store, .{ .x = 22, .y = -2 }, 6, "Loaf", "A grey garrison loaf, one corner torn off.");
     try spatial.register_entity(ids.hesper, ids.aisle_wp, 6);
     try spatial.register_entity(ids.tam, ids.door_wp, 6);
     try spatial.register_entity(ids.valerius, ids.counter_wp, 6);
@@ -142,7 +148,7 @@ const Story = struct {
     fn init(self: *Story, allocator: std.mem.Allocator) !void {
         self.world = try bespoke.World.init(allocator, bespoke.world.DEFAULT_ARENA_SIZE);
         self.spatial = bespoke.SpatialSystem.init(allocator);
-        self.compiled = try bespoke.compile_source(allocator, &self.world, &self.spatial, VALERIUS_SCRIPT);
+        self.compiled = try load(allocator, &self.world, &self.spatial);
         self.ids = try configure(&self.world, &self.spatial);
         self.vm = bespoke.VM.init(allocator, &self.world, &self.compiled.chunk);
         self.vm.spatial = &self.spatial;
@@ -291,7 +297,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, VALERIUS_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);
@@ -343,7 +349,7 @@ test "P45-06: the script uses values, red lines, a five-tier dilemma, drift, and
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(std.testing.allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(std.testing.allocator, &world, &spatial, VALERIUS_SCRIPT);
+    var compiled = try load(std.testing.allocator, &world, &spatial);
     defer compiled.deinit();
     try std.testing.expectEqual(@as(usize, 3), compiled.axes.items.len);
     try std.testing.expectEqual(@as(usize, 2), compiled.red_lines.items[0].red_lines.options.len);
@@ -358,7 +364,7 @@ test "P45-06: typed lines in the window reply on the banner" {
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(allocator);
     defer spatial.deinit();
-    var compiled = try bespoke.compile_source(allocator, &world, &spatial, VALERIUS_SCRIPT);
+    var compiled = try load(allocator, &world, &spatial);
     defer compiled.deinit();
     const ids = try configure(&world, &spatial);
     var vm = bespoke.VM.init(allocator, &world, &compiled.chunk);

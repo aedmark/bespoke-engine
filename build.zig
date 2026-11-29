@@ -251,6 +251,10 @@ pub fn build(b: *std.Build) void {
             "proofs/scripts/art/bell_tower/tuning-fork.png",
             "proofs/scripts/art/bell_tower/beacon.png",
         } },
+        .{ .name = "valerius", .script = "proofs/scripts/valerius.bespoke", .inputs = &.{
+            "proofs/scripts/art/valerius/greyhold-store.png",
+            "proofs/scripts/art/valerius/greyhold-gate.png",
+        } },
     };
     var script_bspk: [script_packages.len]std.Build.LazyPath = undefined;
     for (script_packages, 0..) |sp, i| {
@@ -711,8 +715,6 @@ const STUDIO_SNAPSHOTS = [_][]const u8{
     "proofs/scripts/art/three_tides/brine-s-boarding-house.png",
     "proofs/scripts/art/three_tides/charter-yard.png",
     "proofs/scripts/art/three_tides/gull-roost.png",
-    "proofs/scripts/art/valerius/greyhold-gate.png",
-    "proofs/scripts/art/valerius/greyhold-store.png",
     "proofs/scripts/art/weathercock/beacon-hill.png",
     "proofs/scripts/art/weathercock/the-customs-house.png",
     "proofs/scripts/art/weathercock/wren-s-attic.png",

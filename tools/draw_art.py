@@ -2080,6 +2080,191 @@ def bell_beacon_sheet() -> Canvas:
     return cv
 
 
+GH_VOID = (18, 16, 20)
+GH_TIMBER_DARK = (42, 28, 18)
+GH_TIMBER = (68, 46, 28)
+GH_TIMBER_LIGHT = (96, 68, 42)
+GH_MORTAR = (34, 32, 34)
+GH_WALL_DARK = (48, 46, 48)
+GH_WALL = (60, 58, 60)
+GH_WALL_LIGHT = (76, 74, 78)
+GH_WARM_STONE = (88, 70, 56)
+GH_FLOOR_DARK = (56, 38, 24)
+GH_FLOOR = (76, 52, 32)
+GH_FLOOR_LIGHT = (98, 70, 44)
+GH_SNOW_SKY = (158, 180, 204)
+GH_SNOW_DRIFT = (224, 236, 246)
+GH_PINE_SNOW = (72, 92, 104)
+GH_BREAD_CRUST = (146, 128, 96)
+GH_BREAD_CRUMB = (204, 194, 168)
+GH_FIRE_DARK = (210, 82, 28)
+GH_FIRE = (242, 136, 36)
+GH_FIRE_HOT = (252, 208, 64)
+GH_SKY_TOP = (124, 176, 218)
+GH_SKY_LOW = (172, 214, 238)
+GH_CLOUD = (240, 246, 252)
+GH_SUN_HALO = (246, 232, 176)
+GH_SUN = (252, 236, 132)
+GH_HILL_FAR = (114, 154, 102)
+GH_HILL = (86, 140, 68)
+GH_MEADOW = (96, 152, 74)
+GH_MEADOW_DARK = (64, 110, 48)
+GH_FORT_DARK = (92, 88, 82)
+GH_FORT = (122, 118, 110)
+GH_FORT_LIGHT = (148, 144, 134)
+GH_MOSS = (72, 112, 54)
+GH_ROAD = (174, 150, 112)
+GH_ROAD_SHADE = (146, 122, 88)
+
+
+def _gh_stone_wall(cv: Canvas, y0: int, y1: int) -> None:
+    for y in range(y0, y1):
+        course = y // 8
+        for x in range(W):
+            joint = y % 8 == 7 or (x + (course % 2) * 10) % 20 == 0
+            c = GH_MORTAR if joint else (GH_WALL_DARK if (x // 20 + course) % 3 == 0 else GH_WALL)
+            cv.put(x, y, c)
+
+
+def valerius_store_backdrop() -> Canvas:
+    rng = random.Random(4506)
+    cv = Canvas(W, H, GH_VOID)
+    # Cold stone walls inside Greyhold storehouse under dark timber ceiling rafters.
+    _gh_stone_wall(cv, 16, 111)
+    cv.rect(0, 0, W, 16, GH_TIMBER_DARK)
+    cv.hline(0, W - 1, 15, GH_TIMBER)
+    for bx in (18, 106, 200, 292):
+        cv.rect(bx, 2, 10, 14, GH_TIMBER)
+        cv.vline(bx, 2, 15, GH_TIMBER_LIGHT)
+        cv.rect(bx + 2, 16, 6, 95, GH_WALL_DARK)
+        cv.vline(bx + 2, 16, 110, GH_WALL_LIGHT)
+    # Winter doorway on left (StoreDoor at 87, 106): snowy dusk and heavy oak frame.
+    cv.rect(73, 46, 28, 65, GH_TIMBER_DARK)
+    cv.ellipse(87, 46, 14, 7, GH_TIMBER_DARK)
+    cv.rect(79, 49, 17, 61, GH_SNOW_SKY)
+    cv.ellipse(87, 49, 8, 4, GH_SNOW_SKY)
+    for x in range(79, 96):
+        cv.vline(x, 86 + (x % 3), 104, GH_PINE_SNOW)
+    cv.rect(79, 102, 17, 8, GH_SNOW_DRIFT)
+    cv.rect(75, 49, 5, 61, GH_TIMBER)
+    cv.rect(75, 62, 6, 2, (48, 48, 54))
+    cv.rect(75, 90, 6, 2, (48, 48, 54))
+    for _ in range(14):
+        cv.put(rng.randrange(80, 95), rng.randrange(51, 101), (248, 252, 255))
+    # Wall iron lantern sconce beside the aisle (x=118, y=56..66).
+    cv.rect(116, 56, 4, 8, (50, 50, 56))
+    cv.rect(117, 58, 2, 4, GH_FIRE)
+    cv.put(118, 59, GH_FIRE_HOT)
+    # Mostly bare store shelves (x=134..200, y=40 and y=56) with three spare loaves.
+    for sy in (40, 56):
+        cv.rect(134, sy, 64, 4, GH_TIMBER)
+        cv.hline(134, 197, sy, GH_TIMBER_LIGHT)
+        cv.rect(140, sy + 4, 3, 5, GH_TIMBER_DARK)
+        cv.rect(190, sy + 4, 3, 5, GH_TIMBER_DARK)
+    for lx in (146, 166, 184):
+        cv.ellipse(lx, 38, 4, 2, GH_BREAD_CRUST)
+    cv.rect(144, 51, 6, 5, (124, 118, 108))
+    # Garrison weighing ledge & torn Loaf (`prop Loaf at 168 88`, `area Loaf: 158 76 20 14`).
+    cv.rect(152, 87, 32, 3, GH_TIMBER)
+    cv.hline(152, 183, 87, GH_TIMBER_LIGHT)
+    cv.rect(155, 90, 3, 4, GH_TIMBER_DARK)
+    cv.rect(178, 90, 3, 4, GH_TIMBER_DARK)
+    cv.ellipse(168, 84, 6, 3, GH_BREAD_CRUST)
+    cv.hline(164, 170, 81, (112, 92, 64))
+    cv.rect(170, 82, 4, 4, GH_BREAD_CRUMB)
+    # Grain chest tucked to the right of the shelves.
+    cv.rect(188, 96, 18, 15, GH_TIMBER)
+    cv.hline(188, 205, 96, GH_TIMBER_LIGHT)
+    cv.rect(194, 98, 6, 2, (92, 92, 98))
+    # Stone chimney & roaring winter hearth on the right (Chimney at 231, 106).
+    cv.rect(214, 16, 34, 95, GH_WALL_DARK)
+    for y in range(16, 111, 8):
+        cv.hline(214, 247, y, GH_MORTAR)
+    cv.rect(211, 64, 40, 5, GH_WALL_LIGHT)
+    cv.rect(220, 72, 22, 39, (22, 16, 14))
+    cv.rect(222, 105, 18, 6, (120, 44, 20))
+    cv.rect(225, 98, 12, 8, GH_FIRE_DARK)
+    cv.rect(227, 92, 8, 12, GH_FIRE)
+    cv.rect(229, 95, 4, 7, GH_FIRE_HOT)
+    for dy in range(-22, 20):
+        for dx in range(-20, 21):
+            if dx * dx + dy * dy < 380 and (dx + dy) % 3 == 0:
+                px, py = 231 + dx, 94 + dy
+                if cv.get(px, py) in (GH_WALL_DARK, GH_WALL):
+                    cv.put(px, py, GH_WARM_STONE)
+    # Wide timber plank floor above message band (`y=111..125`).
+    for y in range(111, 126):
+        c = GH_FLOOR_LIGHT if y in (111, 112) else (GH_MORTAR if (y - 111) % 5 == 4 else GH_FLOOR)
+        for x in range(W):
+            seam = (x + ((y - 111) // 5) * 28) % 56 == 0
+            warm = 212 <= x <= 250 and (x + y) % 2 == 0 and y < 120
+            cv.put(x, y, GH_FLOOR_DARK if seam else (GH_WARM_STONE if warm else c))
+    cv.hline(0, W - 1, 125, GH_MORTAR)
+    return cv
+
+
+def valerius_gate_backdrop() -> Canvas:
+    import math
+    rng = random.Random(4507)
+    cv = Canvas(W, H, GH_MEADOW_DARK)
+    # Spring sky, warm sun, and soft horizon clouds.
+    cv.dither_band(0, 78, GH_SKY_TOP, GH_SKY_LOW)
+    cv.ellipse(270, 32, 13, 13, GH_SUN_HALO)
+    cv.ellipse(270, 32, 9, 9, GH_SUN)
+    for cx, cy, r in ((128, 28, 14), (212, 22, 12), (56, 36, 10)):
+        cv.ellipse(cx, cy, r, 4, GH_CLOUD)
+        cv.ellipse(cx + 6, cy + 1, r - 3, 3, GH_CLOUD)
+    # Rolling spring borderland hills (y=72..106) and foreground meadow (y=102..125).
+    for x in range(W):
+        far_y = 75 + int(4 * math.sin(x * 0.045))
+        near_y = 85 + int(3 * math.sin(x * 0.035 + 1.8))
+        cv.vline(x, far_y, near_y, GH_HILL_FAR)
+        cv.vline(x, near_y + 1, 104, GH_HILL)
+    for y in range(98, 126):
+        c = GH_MEADOW if y < 116 else GH_MEADOW_DARK
+        cv.hline(0, W - 1, y, c)
+    for _ in range(90):
+        fx, fy = rng.randrange(0, W), rng.randrange(102, 125)
+        cv.put(fx, fy, (248, 226, 98) if rng.random() < 0.25 else GH_MEADOW_DARK)
+    # Staggered ashlar curtain wall (Wall at 159, 106) and gatehouse tower (Gatehouse at 87, 106).
+    for y in range(54, 112):
+        course = (y - 54) // 8
+        for x in range(102, 204):
+            joint = (y - 54) % 8 == 7 or (x + (course % 2) * 8) % 16 == 0
+            cv.put(x, y, GH_FORT_DARK if joint else GH_FORT)
+    for mx in range(104, 200, 14):
+        cv.rect(mx, 46, 8, 8, GH_FORT)
+        cv.hline(mx, mx + 7, 46, GH_FORT_LIGHT)
+    cv.rect(72, 36, 30, 76, GH_FORT_DARK)
+    cv.rect(74, 38, 26, 74, GH_FORT)
+    for mx in (72, 83, 94):
+        cv.rect(mx, 30, 8, 6, GH_FORT_LIGHT)
+    cv.rect(86, 48, 2, 10, (36, 32, 30))
+    # Pennant atop the gatehouse.
+    cv.vline(75, 16, 30, GH_TIMBER_LIGHT)
+    cv.rect(76, 17, 12, 5, (48, 92, 168))
+    cv.hline(76, 87, 19, (236, 196, 72))
+    # Oak fortress gate doors and mossy plinth.
+    cv.rect(79, 74, 16, 38, GH_TIMBER_DARK)
+    cv.ellipse(87, 74, 8, 4, GH_TIMBER_DARK)
+    cv.rect(81, 76, 12, 36, GH_TIMBER)
+    cv.vline(87, 76, 111, GH_TIMBER_DARK)
+    for x in range(72, 204):
+        if (x * 7) % 5 < 2:
+            cv.put(x, 110, GH_MOSS)
+            cv.put(x, 111, GH_MOSS)
+    # Sunny earthen road curving from the gate (x=82) eastward past `Road` (231, 106).
+    for y in range(107, 121):
+        start_x = 80 if y >= 112 else 204
+        c = GH_ROAD_SHADE if y in (107, 120) else GH_ROAD
+        cv.hline(start_x, W - 1, y, c)
+    # Stone milestone on the road verge (`x=264, y=94..107`).
+    cv.rect(264, 94, 5, 13, GH_FORT_LIGHT)
+    cv.hline(264, 268, 94, GH_CLOUD)
+    cv.hline(0, W - 1, 125, GH_MEADOW_DARK)
+    return cv
+
+
 ART = {
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
@@ -2114,6 +2299,8 @@ ART = {
     "proofs/scripts/art/bell_tower/iron-chain.png": bell_chain_sheet,
     "proofs/scripts/art/bell_tower/tuning-fork.png": bell_fork_sheet,
     "proofs/scripts/art/bell_tower/beacon.png": bell_beacon_sheet,
+    "proofs/scripts/art/valerius/greyhold-store.png": valerius_store_backdrop,
+    "proofs/scripts/art/valerius/greyhold-gate.png": valerius_gate_backdrop,
 }
 
 

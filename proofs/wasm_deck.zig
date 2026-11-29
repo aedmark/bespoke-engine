@@ -199,7 +199,7 @@ pub const decks = [_]wasm.Deck{
         .catalyst = larkspur_solve,
         .command_bar = true,
     }),
-    wasm.script_deck_with("VALERIUS AND THE BREAD (VALUES, DILEMMAS, APPEALS)", valerius.VALERIUS_SCRIPT, .{
+    package_deck_with("VALERIUS AND THE BREAD (VALUES, DILEMMAS, APPEALS)", valerius.PACKAGE, .{
         .player = "Hesper",
         .intro = valerius.INTRO ++ " [S] types the next step.",
         .soundtrack = &art.soundtrack,
