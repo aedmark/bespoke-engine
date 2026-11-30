@@ -1,7 +1,9 @@
 """The demos' drawn art stays equal to the code that paints it, and rebuilds its packages (D-232)."""
 
 import importlib.util
+import struct
 import unittest
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +19,27 @@ class DrawArtTests(unittest.TestCase):
             with self.subTest(image=rel):
                 path = ROOT / rel
                 self.assertTrue(path.exists(), f"{rel} is missing; run `python3 tools/draw_art.py`")
-                self.assertEqual(path.read_bytes(), draw_art.encode(painter()), f"{rel} differs from its painter; run `python3 tools/draw_art.py`")
+                self.assertTrue(draw_art.pngs_match(path.read_bytes(), draw_art.encode(painter())), f"{rel} differs from its painter; run `python3 tools/draw_art.py`")
+
+    def test_pngs_match_ignores_zlib_stream_differences(self):
+        ref = (ROOT / "scenarios/art/night_watch/gatehouse.png").read_bytes()
+        meta, raw = draw_art._png_chunks(ref)
+        reencoded = bytearray(b"\x89PNG\r\n\x1a\n")
+        for tag, body in meta:
+            if tag == b"IEND":
+                idat = zlib.compress(raw, 1)
+                reencoded += struct.pack(">I", len(idat)) + b"IDAT" + idat + struct.pack(">I", zlib.crc32(b"IDAT" + idat) & 0xFFFFFFFF)
+            reencoded += struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF)
+        alt = bytes(reencoded)
+        self.assertNotEqual(alt, ref)
+        self.assertTrue(draw_art.pngs_match(alt, ref))
+        bad_raw = bytearray(b"\x89PNG\r\n\x1a\n")
+        for tag, body in meta:
+            if tag == b"IEND":
+                idat = zlib.compress(raw[:-1] + bytes([raw[-1] ^ 1]), 9)
+                bad_raw += struct.pack(">I", len(idat)) + b"IDAT" + idat + struct.pack(">I", zlib.crc32(b"IDAT" + idat) & 0xFFFFFFFF)
+            bad_raw += struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF)
+        self.assertFalse(draw_art.pngs_match(bytes(bad_raw), ref))
 
     def test_painters_are_deterministic(self):
         for rel, painter in draw_art.ART.items():

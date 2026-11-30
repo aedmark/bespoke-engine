@@ -3750,6 +3750,46 @@ def encode(cv: Canvas) -> bytes:
             + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b""))
 
 
+def _png_chunks(data: bytes) -> tuple[list[tuple[bytes, bytes]], bytes]:
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("not a PNG")
+    pos = 8
+    meta: list[tuple[bytes, bytes]] = []
+    idat = bytearray()
+    while pos < len(data):
+        if pos + 12 > len(data):
+            raise ValueError("truncated PNG chunk")
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        tag = data[pos + 4:pos + 8]
+        body_end = pos + 8 + length
+        if body_end + 4 > len(data):
+            raise ValueError("truncated PNG body")
+        body = data[pos + 8:body_end]
+        crc = struct.unpack(">I", data[body_end:body_end + 4])[0]
+        if (zlib.crc32(tag + body) & 0xFFFFFFFF) != crc:
+            raise ValueError("bad PNG chunk CRC")
+        if tag == b"IDAT":
+            idat += body
+        else:
+            meta.append((tag, body))
+        pos = body_end + 4
+        if tag == b"IEND":
+            break
+    if pos != len(data) or not meta or meta[-1][0] != b"IEND":
+        raise ValueError("incomplete PNG")
+    return meta, zlib.decompress(bytes(idat))
+
+
+def pngs_match(current: bytes, expected: bytes) -> bool:
+    """True when `current` matches `expected` modulo zlib deflate differences in IDAT."""
+    if current == expected:
+        return True
+    try:
+        return _png_chunks(current) == _png_chunks(expected)
+    except (ValueError, zlib.error):
+        return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="fail when a committed PNG differs from its painter")
@@ -3759,7 +3799,7 @@ def main() -> int:
         data = encode(painter())
         path = ROOT / rel
         if args.check:
-            if not path.exists() or path.read_bytes() != data:
+            if not path.exists() or not pngs_match(path.read_bytes(), data):
                 stale.append(rel)
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
