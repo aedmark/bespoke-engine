@@ -1073,7 +1073,10 @@
     }
   }
 
+  // Whether two byte arrays are identical. A file the project has not saved to disk yet has no
+  // `original`, and comparing against one means "every byte is an edit", never a crash.
   function sameBytes(a, b) {
+    if (!a || !b) return a === b;
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
     return true;
@@ -1935,7 +1938,16 @@
     S.project.files.sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
     mf.bytes = newMain;
     mf.dirty = !sameBytes(newMain, mf.original);
-    if (loadIntoCompiler() === null) return null;
+    // A compiler that does not take the new include leaves the project as it was, so a refused
+    // New script never half-adds a file the module has not seen (D-211).
+    if (loadIntoCompiler() === null) {
+      S.project.files = S.project.files.filter((f) => f.path !== path);
+      mf.bytes = oldMain;
+      mf.dirty = !sameBytes(oldMain, mf.original);
+      loadIntoCompiler();
+      renderProject();
+      return null;
+    }
     const r = runCheck(main);
     if (!r || !r.valid) {
       S.project.files = S.project.files.filter((f) => f.path !== path);

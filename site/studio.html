@@ -392,6 +392,9 @@ function createDesk(root, fontTable) {
       this.minH = opts.minH || 60;
       this.zoomed = null;
       this.requesters = 0;
+      // A window may be closed by its own close gadget and again by its owner; the second
+      // close must not remove a different window from the screen's list.
+      this.closed = false;
 
       const el = document.createElement('section');
       el.className = 'win';
@@ -493,9 +496,12 @@ function createDesk(root, fontTable) {
     }
 
     close() {
+      if (this.closed) return;
+      this.closed = true;
       this.el.remove();
       const list = this.screen.windows;
-      list.splice(list.indexOf(this), 1);
+      const at = list.indexOf(this);
+      if (at >= 0) list.splice(at, 1);
       if (activeWin === this) {
         activeWin = null;
         const next = list[list.length - 1];
@@ -836,6 +842,9 @@ function createPlay(desk, screen, hooks) {
   let x = null; // the live instance's exports
   let timer = null;
   let raf = 0;
+  // Bumped whenever sound is turned off or a new run starts, so an `soundOn` still waiting on
+  // the browser's audio permission abandons its context instead of attaching it to a later run.
+  let audioSeq = 0;
   let win = null;
   let canvas = null;
   let ctx = null;
@@ -892,6 +901,9 @@ function createPlay(desk, screen, hooks) {
     if (label) win.setTitle(`Play ${label}`);
     clearInterval(timer);
     timer = null;
+    // One animation loop at a time: a second Run cancels the loop the first one left behind.
+    cancelAnimationFrame(raf);
+    raf = 0;
     P.status = 'starting';
     P.failure = '';
     P.tick = 0;
@@ -1073,6 +1085,7 @@ function createPlay(desk, screen, hooks) {
   }
 
   function soundOff() {
+    audioSeq += 1;
     clearInterval(pump);
     pump = null;
     node = null;
@@ -1083,15 +1096,19 @@ function createPlay(desk, screen, hooks) {
 
   async function soundOn() {
     if (!x || audio) return;
+    const seq = ++audioSeq;
     const rate = guard((m) => m.wasm_audio_sample_rate());
     if (!rate) return;
     let ac = null;
     try {
       ac = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: rate });
       if (ac.state === 'suspended') await ac.resume().catch(() => {});
+      // Closing the window, muting, or starting another run during either wait abandons this
+      // context rather than attaching it to a window that is gone or a run that has moved on.
+      if (seq !== audioSeq || !x || P.muted) { ac.close().catch(() => {}); return; }
       if (!ac.audioWorklet) throw new Error('this browser has no AudioWorklet');
       await ac.audioWorklet.addModule(`data:text/javascript;charset=utf-8,${encodeURIComponent(PLAYER)}`);
-      if (!x || P.muted) { ac.close().catch(() => {}); return; }
+      if (seq !== audioSeq || !x || P.muted) { ac.close().catch(() => {}); return; }
       const worklet = new AudioWorkletNode(ac, 'bespoke-engine', { numberOfInputs: 0, outputChannelCount: [2] });
       worklet.connect(ac.destination);
       audio = ac;
@@ -1292,6 +1309,10 @@ function createPlay(desk, screen, hooks) {
   function close() {
     clearInterval(timer);
     timer = null;
+    // The animation loop reads `x`, which stays live for the next Run, so it must be stopped
+    // here or it keeps drawing into a canvas no window owns and stacks up on every Run.
+    cancelAnimationFrame(raf);
+    raf = 0;
     soundOff();
     if (win) win.close();
     win = null;
@@ -4976,7 +4997,10 @@ function createTalk(desk, screen, hooks) {
     }
   }
 
+  // Whether two byte arrays are identical. A file the project has not saved to disk yet has no
+  // `original`, and comparing against one means "every byte is an edit", never a crash.
   function sameBytes(a, b) {
+    if (!a || !b) return a === b;
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
     return true;
@@ -5838,7 +5862,16 @@ function createTalk(desk, screen, hooks) {
     S.project.files.sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
     mf.bytes = newMain;
     mf.dirty = !sameBytes(newMain, mf.original);
-    if (loadIntoCompiler() === null) return null;
+    // A compiler that does not take the new include leaves the project as it was, so a refused
+    // New script never half-adds a file the module has not seen (D-211).
+    if (loadIntoCompiler() === null) {
+      S.project.files = S.project.files.filter((f) => f.path !== path);
+      mf.bytes = oldMain;
+      mf.dirty = !sameBytes(oldMain, mf.original);
+      loadIntoCompiler();
+      renderProject();
+      return null;
+    }
     const r = runCheck(main);
     if (!r || !r.valid) {
       S.project.files = S.project.files.filter((f) => f.path !== path);

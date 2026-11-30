@@ -55,6 +55,9 @@ function createPlay(desk, screen, hooks) {
   let x = null; // the live instance's exports
   let timer = null;
   let raf = 0;
+  // Bumped whenever sound is turned off or a new run starts, so an `soundOn` still waiting on
+  // the browser's audio permission abandons its context instead of attaching it to a later run.
+  let audioSeq = 0;
   let win = null;
   let canvas = null;
   let ctx = null;
@@ -111,6 +114,9 @@ function createPlay(desk, screen, hooks) {
     if (label) win.setTitle(`Play ${label}`);
     clearInterval(timer);
     timer = null;
+    // One animation loop at a time: a second Run cancels the loop the first one left behind.
+    cancelAnimationFrame(raf);
+    raf = 0;
     P.status = 'starting';
     P.failure = '';
     P.tick = 0;
@@ -292,6 +298,7 @@ function createPlay(desk, screen, hooks) {
   }
 
   function soundOff() {
+    audioSeq += 1;
     clearInterval(pump);
     pump = null;
     node = null;
@@ -302,15 +309,19 @@ function createPlay(desk, screen, hooks) {
 
   async function soundOn() {
     if (!x || audio) return;
+    const seq = ++audioSeq;
     const rate = guard((m) => m.wasm_audio_sample_rate());
     if (!rate) return;
     let ac = null;
     try {
       ac = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: rate });
       if (ac.state === 'suspended') await ac.resume().catch(() => {});
+      // Closing the window, muting, or starting another run during either wait abandons this
+      // context rather than attaching it to a window that is gone or a run that has moved on.
+      if (seq !== audioSeq || !x || P.muted) { ac.close().catch(() => {}); return; }
       if (!ac.audioWorklet) throw new Error('this browser has no AudioWorklet');
       await ac.audioWorklet.addModule(`data:text/javascript;charset=utf-8,${encodeURIComponent(PLAYER)}`);
-      if (!x || P.muted) { ac.close().catch(() => {}); return; }
+      if (seq !== audioSeq || !x || P.muted) { ac.close().catch(() => {}); return; }
       const worklet = new AudioWorkletNode(ac, 'bespoke-engine', { numberOfInputs: 0, outputChannelCount: [2] });
       worklet.connect(ac.destination);
       audio = ac;
@@ -511,6 +522,10 @@ function createPlay(desk, screen, hooks) {
   function close() {
     clearInterval(timer);
     timer = null;
+    // The animation loop reads `x`, which stays live for the next Run, so it must be stopped
+    // here or it keeps drawing into a canvas no window owns and stacks up on every Run.
+    cancelAnimationFrame(raf);
+    raf = 0;
     soundOff();
     if (win) win.close();
     win = null;

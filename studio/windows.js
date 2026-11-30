@@ -232,6 +232,9 @@ function createDesk(root, fontTable) {
       this.minH = opts.minH || 60;
       this.zoomed = null;
       this.requesters = 0;
+      // A window may be closed by its own close gadget and again by its owner; the second
+      // close must not remove a different window from the screen's list.
+      this.closed = false;
 
       const el = document.createElement('section');
       el.className = 'win';
@@ -333,9 +336,12 @@ function createDesk(root, fontTable) {
     }
 
     close() {
+      if (this.closed) return;
+      this.closed = true;
       this.el.remove();
       const list = this.screen.windows;
-      list.splice(list.indexOf(this), 1);
+      const at = list.indexOf(this);
+      if (at >= 0) list.splice(at, 1);
       if (activeWin === this) {
         activeWin = null;
         const next = list[list.length - 1];
