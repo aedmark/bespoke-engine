@@ -1247,6 +1247,122 @@ print(json.dumps({p: base64.b64encode(d).decode() for p, d in b.example_files(ex
     if (s.project.name !== 'project' || !s.project.writable || s.project.files.some((f) => f.dirty)) throw new Error(`after saving the example: ${JSON.stringify(s.project)}`);
     console.log(`ok  examples: ${exList.length} demos listed; night_watch and weathercock (with its 8 art PNGs) open silently, no example has Zig hooks, weathercock checks and plays; Save wrote its ${gotNames.length} files into an empty folder byte for byte`);
 
+    // 19. Last-project restore on refresh, in-browser draft autosave, Close project prompts, and Autosave to disk.
+    await load('restore last project');
+    s = await waitFor('restored weathercock project', async () => {
+      const cur = await state();
+      return cur.project && cur.project.name === 'project' && cur.project.files.length === 9 && cur.result && cur.result.valid ? cur : null;
+    });
+    if (s.project.files.some((f) => f.dirty)) throw new Error('restored clean project became dirty');
+
+    await evaluate(WRITE_FIXTURE(VALID));
+    await evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d))`);
+    await click('[data-window="project"] [data-gadget="edit-script"]');
+    await waitFor('main script editor open', async () => ((await evaluate("window.bespokeStudio.scriptState('scripts/main.bespoke')")) || {}).editing ? true : null);
+    const draftedSrc = Buffer.from(VALID['scripts/main.bespoke'], 'base64').toString('utf8') + '\n# draft comment\n';
+    await evaluate(`window.bespokeStudio.scriptText('scripts/main.bespoke', ${JSON.stringify(draftedSrc)})`);
+    await evaluate("window.bespokeStudio.scriptGadget('scripts/main.bespoke', 'script-apply')");
+    s = await waitFor('draft autosaved', async () => {
+      const cur = await state();
+      const mf = cur.project && cur.project.files.find((f) => f.path === 'scripts/main.bespoke');
+      return cur.draftSaved && mf && mf.dirty ? cur : null;
+    });
+    if (s.requester !== null) throw new Error(`draft autosave opened requester: ${s.requester}`);
+    const draftLabelOk = await evaluate("document.querySelector('[data-window=\"project\"] .body').textContent.includes('(draft saved)')");
+    if (!draftLabelOk) throw new Error('Project window did not show (draft saved)');
+    const diskWhileOff = await evaluate(SNAPSHOT);
+    if (diskWhileOff['scripts/main.bespoke'].b64 !== VALID['scripts/main.bespoke']) throw new Error('draft autosave touched disk while Autosave to disk was off');
+    const beforeUnloadBlocked = await evaluate('!window.dispatchEvent(new Event("beforeunload", { cancelable: true }))');
+    if (!beforeUnloadBlocked) throw new Error('beforeunload did not block when edits were unsaved');
+
+    const acceptUnload = (raw) => {
+      const msg = JSON.parse(raw.data);
+      if (msg.method === 'Page.javascriptDialogOpening') {
+        cdp.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+      }
+    };
+    cdp.socket.addEventListener('message', acceptUnload);
+    try {
+      await load('restore draft on refresh');
+    } finally {
+      cdp.socket.removeEventListener('message', acceptUnload);
+    }
+    s = await waitFor('restored unsaved draft', async () => {
+      const cur = await state();
+      const mf = cur.project && cur.project.files.find((f) => f.path === 'scripts/main.bespoke');
+      return cur.project && cur.project.files.length === 4 && mf && mf.dirty && cur.draftSaved && cur.result && cur.result.valid ? cur : null;
+    });
+    await click('[data-window="project"] [data-gadget="edit-script"]');
+    await waitFor('draft script text open', async () => ((await evaluate("window.bespokeStudio.scriptState('scripts/main.bespoke')")) || {}).editing ? true : null);
+    const restoredText = await evaluate("window.bespokeStudio.scriptState('scripts/main.bespoke').text");
+    if (!restoredText.includes('# draft comment')) throw new Error(`restored draft lost edit: ${restoredText}`);
+
+    // Closing with unsaved edits: Cancel keeps it, Lose edits drops it and stays closed on refresh.
+    await click('[data-window="project"] [data-gadget="close-project"]');
+    await requester('Close project');
+    await click('.req-buttons [data-gadget="cancel"]');
+    await noRequester();
+    s = await state();
+    if (!s.project || !s.project.files.find((f) => f.path === 'scripts/main.bespoke').dirty) throw new Error('Cancel dropped project or dirty state');
+
+    await click('[data-window="project"] [data-gadget="close-project"]');
+    await requester('Close project');
+    await click('.req-buttons [data-gadget="discard"]');
+    await noRequester();
+    s = await waitFor('Lose edits closed project', async () => {
+      const cur = await state();
+      return cur.project === null ? cur : null;
+    });
+    const diskAfterDiscard = await evaluate(SNAPSHOT);
+    if (diskAfterDiscard['scripts/main.bespoke'].b64 !== VALID['scripts/main.bespoke']) throw new Error('Lose edits modified disk');
+    const saveDisabled = await evaluate("Boolean(document.querySelector('.tbar [data-gadget=\"save\"]').disabled)");
+    if (!saveDisabled) throw new Error('toolbar Save stayed enabled after close');
+    await load('stays closed on refresh');
+    await delay(100);
+    if (await evaluate('window.bespokeStudio.restoreLastProject()') || (await state()).project !== null) {
+      throw new Error('closed project reopened on refresh');
+    }
+
+    // Autosave to disk toggle + Save when closing.
+    await evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d))`);
+    await evaluate("window.bespokeStudio.command('autosave-toggle')");
+    s = await state();
+    if (!s.autosave) throw new Error('autosave-toggle did not enable');
+    const autosaveLabelOk = await evaluate("document.querySelector('[data-window=\"project\"] .body').textContent.includes('Autosave to disk: on')");
+    if (!autosaveLabelOk) throw new Error('Project window did not show Autosave to disk: on');
+    await click('[data-window="project"] [data-gadget="edit-script"]');
+    await waitFor('autosave edit open', async () => ((await evaluate("window.bespokeStudio.scriptState('scripts/main.bespoke')")) || {}).editing ? true : null);
+    const autoSrc = Buffer.from(VALID['scripts/main.bespoke'], 'base64').toString('utf8') + '\n# disk autosave\n';
+    await evaluate(`window.bespokeStudio.scriptText('scripts/main.bespoke', ${JSON.stringify(autoSrc)})`);
+    await evaluate("window.bespokeStudio.scriptGadget('scripts/main.bespoke', 'script-apply')");
+    s = await waitFor('disk autosave flushed', async () => {
+      const cur = await state();
+      const mf = cur.project && cur.project.files.find((f) => f.path === 'scripts/main.bespoke');
+      return mf && !mf.dirty ? cur : null;
+    });
+    if (s.requester !== null) throw new Error(`disk autosave showed requester: ${s.requester}`);
+    const diskAutosaved = await evaluate(SNAPSHOT);
+    if (!Buffer.from(diskAutosaved['scripts/main.bespoke'].b64, 'base64').toString('utf8').includes('# disk autosave')) {
+      throw new Error('Autosave to disk did not write edit');
+    }
+    await evaluate("window.bespokeStudio.command('autosave-toggle')");
+    const secondEdit = autoSrc + '# save on close\n';
+    await evaluate(`window.bespokeStudio.scriptText('scripts/main.bespoke', ${JSON.stringify(secondEdit)})`);
+    await evaluate("window.bespokeStudio.scriptGadget('scripts/main.bespoke', 'script-apply')");
+    await click('[data-window="project"] [data-gadget="close-project"]');
+    await requester('Close project');
+    await click('.req-buttons [data-gadget="save"]');
+    await noRequester();
+    s = await waitFor('Close + Save closed project', async () => {
+      const cur = await state();
+      return cur.project === null ? cur : null;
+    });
+    const diskSavedOnClose = await evaluate(SNAPSHOT);
+    if (!Buffer.from(diskSavedOnClose['scripts/main.bespoke'].b64, 'base64').toString('utf8').includes('# save on close')) {
+      throw new Error('Close + Save did not write final edit');
+    }
+    console.log('ok  lifecycle: clean project and unsaved draft restore on refresh, beforeunload guards dirty edits, Close project offers Save/Lose edits/Cancel and stays closed, Autosave to disk writes quietly');
+
     // 4. The compiler module fails to load.
     const hook = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
       source: 'WebAssembly.instantiate = () => Promise.reject(new Error("test fault"));',

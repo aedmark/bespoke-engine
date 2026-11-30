@@ -17,6 +17,11 @@
 (function studio() {
   const SCALE_KEY = 'bespoke.studio.scale';
   const TOOLS_KEY = 'bespoke.studio.tools';
+  const AUTOSAVE_KEY = 'bespoke.studio.autosave';
+  const SNAPSHOT_LS_KEY = 'bespoke.studio.lastSnapshot';
+  const DRAFT_LS_KEY = 'bespoke.studio.draft';
+  const DB_NAME = 'bespoke.studio';
+  const DB_STORE = 'state';
   const SCALES = [1, 2, 3];
   const DEFAULT_SCALE = 2;
   // What a project folder contributes: scripts and the images they name. Everything else in
@@ -35,6 +40,9 @@
     ready: false,
     scale: DEFAULT_SCALE,
     toolsDock: 'bar',
+    autosave: false,
+    draftSaved: false,
+    pendingReopen: null,
     storage: true,
     compiler: { state: 'loading', error: '' },
     project: null,
@@ -105,6 +113,221 @@
     else if (toolsWin) { toolsWin.close(); toolsWin = null; }
     screen.setMenus(menus());
     renderTools();
+  }
+
+  function loadAutosave() {
+    let raw = null;
+    try { raw = window.localStorage.getItem(AUTOSAVE_KEY); } catch { S.storage = false; }
+    S.autosave = raw === '1';
+  }
+
+  function toggleAutosave() {
+    S.autosave = !S.autosave;
+    try { window.localStorage.setItem(AUTOSAVE_KEY, S.autosave ? '1' : '0'); } catch { S.storage = false; }
+    screen.setMenus(menus());
+    renderProject();
+    if (S.autosave && dirtyFiles().length > 0) scheduleAutosave();
+  }
+
+  // ------------------------------------------------------------ persistence and autosave
+
+  let dbPromise = null;
+  function openDb() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve) => {
+      if (typeof indexedDB === 'undefined') { resolve(null); return; }
+      try {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch { resolve(null); }
+    });
+    return dbPromise;
+  }
+
+  async function dbGet(key) {
+    const db = await openDb();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(DB_STORE, 'readonly');
+        const req = tx.objectStore(DB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch { resolve(null); }
+    });
+  }
+
+  async function dbSet(key, value) {
+    const db = await openDb();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(DB_STORE, 'readwrite');
+        tx.objectStore(DB_STORE).put(value, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      } catch { resolve(false); }
+    });
+  }
+
+  async function dbDel(key) {
+    const db = await openDb();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(DB_STORE, 'readwrite');
+        tx.objectStore(DB_STORE).delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      } catch { resolve(false); }
+    });
+  }
+
+  function toB64(bytes) {
+    if (!bytes) return null;
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+
+  function fromB64(str) {
+    if (!str) return null;
+    return Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+  }
+
+  function serializeProject(p) {
+    return {
+      kind: 'snapshot',
+      name: p.name,
+      example: p.example || null,
+      main: p.main || null,
+      files: p.files.map((f) => ({
+        path: f.path,
+        bytes: f.bytes,
+        original: f.original || null,
+        dirty: Boolean(f.dirty),
+        isNew: Boolean(f.isNew),
+      })),
+    };
+  }
+
+  function serializeDraft(p) {
+    return {
+      name: p.name,
+      main: p.main || null,
+      files: dirtyFiles().map((f) => ({
+        path: f.path,
+        bytes: f.bytes,
+        original: f.original || null,
+        isNew: Boolean(f.isNew),
+      })),
+    };
+  }
+
+  function writeLsJson(key, rec) {
+    try {
+      const json = JSON.stringify({
+        ...rec,
+        kind: rec.kind || 'draft',
+        files: (rec.files || []).map((f) => ({ ...f, bytes: toB64(f.bytes), original: toB64(f.original) })),
+      });
+      if (json.length > 2 * 1024 * 1024) return false;
+      window.localStorage.setItem(key, json);
+      return true;
+    } catch { return false; }
+  }
+
+  function readLsJson(key) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return null;
+      const rec = JSON.parse(raw);
+      return {
+        ...rec,
+        files: (rec.files || []).map((f) => ({ ...f, bytes: fromB64(f.bytes), original: fromB64(f.original) })),
+      };
+    } catch { return null; }
+  }
+
+  async function persistProjectRecord() {
+    const p = S.project;
+    if (!p || !p.files.length) return;
+    if (p.handle && !p.example) {
+      const stored = await dbSet('lastProject', { kind: 'handle', name: p.name, main: p.main || null, handle: p.handle });
+      if (stored) {
+        try { window.localStorage.removeItem(SNAPSHOT_LS_KEY); } catch {}
+        return;
+      }
+    }
+    const snap = serializeProject(p);
+    if (!await dbSet('lastProject', snap)) writeLsJson(SNAPSHOT_LS_KEY, snap);
+    else { try { window.localStorage.removeItem(SNAPSHOT_LS_KEY); } catch {} }
+  }
+
+  async function persistDraftNow() {
+    const p = S.project;
+    if (!p) return;
+    const dirty = dirtyFiles();
+    if (!dirty.length) {
+      S.draftSaved = false;
+      await dbDel('draft');
+      try { window.localStorage.removeItem(DRAFT_LS_KEY); } catch {}
+      if (!p.handle || p.example) await persistProjectRecord();
+      renderProject();
+      return;
+    }
+    if (!p.handle || p.example) {
+      const snap = serializeProject(p);
+      if (!await dbSet('lastProject', snap)) writeLsJson(SNAPSHOT_LS_KEY, snap);
+      S.draftSaved = true;
+    } else {
+      const draft = serializeDraft(p);
+      const ok = (await dbSet('draft', draft)) || writeLsJson(DRAFT_LS_KEY, draft);
+      S.draftSaved = ok;
+    }
+    renderProject();
+  }
+
+  async function clearPersistedProject() {
+    clearTimeout(draftTimer);
+    clearTimeout(diskTimer);
+    draftTimer = null;
+    diskTimer = null;
+    await dbDel('lastProject');
+    await dbDel('draft');
+    try {
+      window.localStorage.removeItem(SNAPSHOT_LS_KEY);
+      window.localStorage.removeItem(DRAFT_LS_KEY);
+    } catch {}
+  }
+
+  async function loadLastProjectRecord() {
+    return (await dbGet('lastProject')) || readLsJson(SNAPSHOT_LS_KEY);
+  }
+
+  async function loadDraftRecord() {
+    return (await dbGet('draft')) || readLsJson(DRAFT_LS_KEY);
+  }
+
+  let projectEpoch = 0;
+  let draftTimer = null;
+  let diskTimer = null;
+  function scheduleAutosave() {
+    if (!S.project) return;
+    S.draftSaved = false;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => { persistDraftNow().catch(() => {}); }, 150);
+    clearTimeout(diskTimer);
+    if (S.autosave && S.project.writable && S.project.handle && !S.project.example && dirtyFiles().length > 0) {
+      diskTimer = setTimeout(() => { save({ quiet: true }).catch(() => {}); }, 800);
+    }
   }
 
   // ------------------------------------------------------------ the compiler
@@ -239,7 +462,8 @@
     return acc;
   }
 
-  async function openDirectory(handle) {
+  async function openDirectory(handle, opts = {}) {
+    if (opts.expectedEpoch === undefined) projectEpoch += 1;
     let acc;
     try {
       acc = await readHandleTree(handle);
@@ -247,7 +471,7 @@
       await desk.requester(projectWindow(), { title: 'Open folder', tone: 'fault', lines: [`The folder "${handle.name}" could not be read.`, errText(err)] });
       return false;
     }
-    return finishOpen({ name: handle.name, handle, writable: true }, acc);
+    return finishOpen({ name: handle.name, handle, writable: true, main: opts.main }, acc, opts);
   }
 
   async function openFileHandles(handles) {
@@ -299,6 +523,8 @@
     dilemmer.reset();
     talker.reset();
     renderProject();
+    persistProjectRecord().catch(() => {});
+    if (dirtyFiles().length > 0) scheduleAutosave();
     await check();
     await painter.relist();
     await roomer.relist();
@@ -307,16 +533,53 @@
     await talker.relist();
   }
 
-  async function finishOpen(meta, acc) {
+  async function applySavedDraft(name) {
+    const p = S.project;
+    if (!p) return;
+    const draft = await loadDraftRecord();
+    if (!draft || draft.name !== name || !Array.isArray(draft.files)) return;
+    let applied = false;
+    for (const df of draft.files) {
+      if (!df || !df.path || !df.bytes) continue;
+      if (df.isNew) {
+        if (!findFile(df.path)) {
+          p.files.push({ path: df.path, bytes: df.bytes, original: null, base: df.bytes, dirty: true, handle: null, isNew: true });
+          applied = true;
+        }
+        continue;
+      }
+      const cur = findFile(df.path);
+      if (cur && df.original && sameBytes(cur.bytes, df.original)) {
+        cur.bytes = df.bytes;
+        cur.dirty = cur.original ? !sameBytes(cur.bytes, cur.original) : true;
+        if (cur.dirty) applied = true;
+      }
+    }
+    if (draft.main && findFile(draft.main)) p.main = draft.main;
+    if (applied) {
+      p.files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+      S.draftSaved = true;
+    }
+  }
+
+  async function finishOpen(meta, acc, opts = {}) {
+    if (opts.expectedEpoch !== undefined && opts.expectedEpoch !== projectEpoch) return false;
+    projectEpoch += 1;
+    clearTimeout(draftTimer);
+    clearTimeout(diskTimer);
     S.project = { ...meta, files: acc.files, skipped: acc.skipped, main: meta.main || chooseMain(acc.files) };
     S.picked = null;
     S.result = null;
+    S.draftSaved = dirtyFiles().length > 0;
+    S.pendingReopen = null;
     painter.reset();
     roomer.reset();
     caster.reset();
     dilemmer.reset();
     talker.reset();
     for (const w of [...screen.windows]) if (w.id.startsWith('script:') || w.id === 'diagnostics') w.close();
+    if (opts.restoreDraft && meta.handle) await applySavedDraft(meta.name);
+    screen.setMenus(menus());
     renderProject();
     if (acc.skipped.length) {
       await desk.requester(projectWindow(), {
@@ -328,6 +591,9 @@
       await desk.requester(projectWindow(), { title: 'Open', lines: [`"${meta.name}" holds no .bespoke scripts or .png images.`] });
       return false;
     }
+    await persistProjectRecord();
+    if (dirtyFiles().length > 0) persistDraftNow().catch(() => {});
+    else { await dbDel('draft'); try { window.localStorage.removeItem(DRAFT_LS_KEY); } catch {} }
     if (loadIntoCompiler() === null) return true;
     await check();
     await painter.relist();
@@ -350,15 +616,94 @@
     return S.project ? S.project.files.filter((f) => f.dirty) : [];
   }
 
-  // Opening another project drops unsaved edits; the author says so first.
-  async function confirmDiscard() {
+  // Closing or switching drops unsaved edits unless saved first; offer Save, Lose edits, or Cancel.
+  async function confirmDiscard(title = 'Open', question = 'Open another project and lose them?') {
     const dirty = dirtyFiles();
     if (!dirty.length) return true;
     const pick = await desk.requester(projectWindow(), {
-      title: 'Open', lines: [`${dirty.length} edited file(s) are not saved:`, ...dirty.slice(0, 4).map((f) => f.path), 'Open another project and lose them?'],
-      buttons: [{ id: 'discard', label: 'Lose edits' }, { id: 'cancel', label: 'Cancel' }],
+      title, lines: [`${dirty.length} edited file(s) are not saved:`, ...dirty.slice(0, 4).map((f) => f.path), question],
+      buttons: [{ id: 'save', label: 'Save' }, { id: 'discard', label: 'Lose edits' }, { id: 'cancel', label: 'Cancel' }],
     });
+    if (pick === 'save') {
+      const res = await save({ quietIfSaved: true });
+      return dirtyFiles().length === 0 && !res.failed.length && !res.changed.length;
+    }
     return pick === 'discard';
+  }
+
+  async function closeProject(opts = {}) {
+    if (!S.project) return false;
+    if (!opts.force && !await confirmDiscard('Close project', 'Close this project and lose them?')) return false;
+    projectEpoch += 1;
+    clearTimeout(draftTimer);
+    clearTimeout(diskTimer);
+    draftTimer = null;
+    diskTimer = null;
+    player.close();
+    S.project = null;
+    S.picked = null;
+    S.result = null;
+    S.draftSaved = false;
+    S.pendingReopen = null;
+    painter.reset();
+    roomer.reset();
+    caster.reset();
+    dilemmer.reset();
+    talker.reset();
+    for (const w of [...screen.windows]) if (w.id.startsWith('script:') || w.id === 'diagnostics') w.close();
+    screen.setMenus(menus());
+    renderProject();
+    await clearPersistedProject();
+    return true;
+  }
+
+  async function reopenLast() {
+    const rec = S.pendingReopen;
+    if (!rec || rec.kind !== 'handle' || !rec.handle) return false;
+    if (rec.handle.requestPermission) {
+      const perm = await rec.handle.requestPermission({ mode: 'read' });
+      if (perm !== 'granted') return false;
+    }
+    return openDirectory(rec.handle, { main: rec.main, restoreDraft: true });
+  }
+
+  async function restoreLastProject() {
+    if (S.project) return false;
+    const epoch = projectEpoch;
+    const rec = await loadLastProjectRecord();
+    if (!rec || S.project || projectEpoch !== epoch) return false;
+    if (rec.kind === 'handle' && rec.handle) {
+      let perm = 'granted';
+      if (rec.handle.queryPermission) {
+        try { perm = await rec.handle.queryPermission({ mode: 'read' }); } catch { perm = 'prompt'; }
+      }
+      if (S.project || projectEpoch !== epoch) return false;
+      if (perm === 'granted') return openDirectory(rec.handle, { main: rec.main, restoreDraft: true, expectedEpoch: epoch });
+      S.pendingReopen = rec;
+      renderProject();
+      return false;
+    }
+    if (rec.kind === 'snapshot' && Array.isArray(rec.files) && rec.files.length) {
+      const acc = { files: [], skipped: [], total: 0 };
+      for (const f of rec.files) {
+        if (!f || !f.path || !f.bytes) continue;
+        const orig = f.original ? new Uint8Array(f.original) : null;
+        const bytes = new Uint8Array(f.bytes);
+        acc.total += bytes.length;
+        acc.files.push({
+          path: f.path,
+          bytes,
+          original: orig,
+          base: orig ? undefined : bytes,
+          dirty: orig ? !sameBytes(bytes, orig) : Boolean(f.dirty),
+          handle: null,
+          isNew: Boolean(f.isNew),
+        });
+      }
+      if (!acc.files.length || S.project || projectEpoch !== epoch) return false;
+      return finishOpen({ name: rec.name || 'Restored project', handle: null, writable: false, example: rec.example || null, main: rec.main }, acc, { expectedEpoch: epoch });
+    }
+    return false;
   }
 
   async function openFolder() {
@@ -594,10 +939,11 @@
     const win = projectWindow();
     const p = S.project;
     const none = { written: 0, changed: [], downloaded: 0, failed: [] };
-    if (!p) { await desk.requester(win, { title: 'Save', lines: ['No project is open.'] }); return none; }
+    if (!p) { if (!opts.quiet) await desk.requester(win, { title: 'Save', lines: ['No project is open.'] }); return none; }
     // An example lives in the page: its first Save writes every file into an empty folder, or,
     // where the browser has no folder access, offers every file as a download.
     if (p.example) {
+      if (opts.quiet) return none;
       if (opts.handle || window.showDirectoryPicker) {
         const handle = await pickEmptyFolder('Save', opts.handle);
         if (!handle) return none;
@@ -627,17 +973,20 @@
       }
     }
     if (changed.length) {
+      if (opts.quiet) return { ...none, changed };
       const pick = await desk.requester(win, {
         title: 'Save', lines: [`${changed.length} file(s) changed on disk since you opened them:`, ...changed.slice(0, 6), 'Nothing was written.'],
         buttons: [{ id: 'reload', label: 'Reload' }, { id: 'leave', label: 'Leave' }],
       });
-      if (pick === 'reload' && p.handle && await confirmDiscard()) await openDirectory(p.handle);
+      if (pick === 'reload' && p.handle && await confirmDiscard('Reload', 'Reload the folder and lose them?')) await openDirectory(p.handle);
       return { ...none, changed };
     }
     if (!dirty.length) {
-      const lines = [`Nothing to save: ${p.files.length} file(s) are unchanged.`];
-      if (!p.writable) lines.push('This browser opened the folder read-only, so the Studio could not write to it anyway.');
-      await desk.requester(win, { title: 'Save', lines });
+      if (!opts.quiet) {
+        const lines = [`Nothing to save: ${p.files.length} file(s) are unchanged.`];
+        if (!p.writable) lines.push('This browser opened the folder read-only, so the Studio could not write to it anyway.');
+        await desk.requester(win, { title: 'Save', lines });
+      }
       return none;
     }
     const written = [];
@@ -697,12 +1046,18 @@
         downloaded += 1;
       }
     }
+    if (written.length || downloaded) {
+      await persistProjectRecord();
+      await persistDraftNow();
+    }
     renderProject();
-    const lines = [];
-    if (written.length) lines.push(`Saved ${written.length} file(s):`, ...written.slice(0, 4));
-    if (downloaded) lines.push(`This browser opened the folder read-only, so ${downloaded} edited file(s) were offered as downloads.`);
-    if (failed.length) lines.push(`${failed.length} file(s) were not written:`, ...failed.slice(0, 4));
-    await desk.requester(win, { title: 'Save', tone: failed.length ? 'fault' : undefined, lines });
+    if (!opts.quiet && !(opts.quietIfSaved && !failed.length && !downloaded)) {
+      const lines = [];
+      if (written.length) lines.push(`Saved ${written.length} file(s):`, ...written.slice(0, 4));
+      if (downloaded) lines.push(`This browser opened the folder read-only, so ${downloaded} edited file(s) were offered as downloads.`);
+      if (failed.length) lines.push(`${failed.length} file(s) were not written:`, ...failed.slice(0, 4));
+      await desk.requester(win, { title: 'Save', tone: failed.length ? 'fault' : undefined, lines });
+    }
     return { written: written.length, changed, downloaded, failed };
   }
 
@@ -873,6 +1228,7 @@
       S.project.files.push({ path: r.file, bytes: req.png, original: null, base: req.png, dirty: true, handle: null, isNew: true });
       S.project.files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
       S.result = null;
+      scheduleAutosave();
       renderProject();
       return { added: true, script: r.script, file: r.file, line: r.line };
     }),
@@ -893,6 +1249,7 @@
       x.studio_free(d.ptr, d.len);
       if (!ok) throw new Error(`the compiler refused ${path}`);
     });
+    scheduleAutosave();
     renderProject();
   }
   const roomer = createRooms(desk, screen, {
@@ -1117,7 +1474,9 @@
     }
     if (!p) {
       out.push(line('No project is open.'));
-      out.push(buttons(win, [['new-project', 'New project'], ['open-example', 'Open example'], ['open-folder', 'Open folder'], ['open-files', 'Open files']]));
+      const openBtns = [['new-project', 'New project'], ['open-example', 'Open example'], ['open-folder', 'Open folder'], ['open-files', 'Open files']];
+      if (S.pendingReopen) openBtns.unshift(['reopen-last', fit(`Reopen ${S.pendingReopen.name}`, 24)]);
+      out.push(buttons(win, openBtns));
     } else {
       out.push(line(fit(p.example ? `Example: ${p.name} (Save puts it in a folder)` : `Folder: ${p.name}${p.writable ? '' : ' (read-only)'}`, n)));
       out.push(line(fit(`Script: ${p.main || 'none'}`, n)));
@@ -1135,8 +1494,10 @@
         const name = picked.split('/').pop();
         const acts = [['edit-script', `Edit ${name}`]];
         if (picked !== p.main) acts.push(['make-main', 'Make main']);
-        acts.push(['new-script', 'New script']);
+        acts.push(['new-script', 'New script'], ['close-project', 'Close project']);
         out.push(buttons(win, acts));
+      } else {
+        out.push(buttons(win, [['close-project', 'Close project']]));
       }
       const r = S.result;
       if (r) {
@@ -1145,7 +1506,8 @@
         out.push(line(fit(r.valid ? `Valid: ${counts}${warn}` : `1 error${warn}`, n), r.valid ? '' : 'err'));
       }
       const edited = dirtyFiles().length;
-      if (edited) out.push(line(fit(`${edited} edited file(s) not saved`, n), 'err'));
+      if (edited) out.push(line(fit(`${edited} not saved${S.draftSaved ? ' (draft saved)' : ''}`, n), 'err'));
+      if (S.autosave) out.push(line('Autosave to disk: on'));
     }
     win.body.replaceChildren(...out);
     renderTools();
@@ -1416,7 +1778,8 @@
   // access the project lives in the page and Save offers the script as a download.
   // `opts.kind` and `opts.handle` skip the questions, for tests.
   async function newProject(opts = {}) {
-    if (!await confirmDiscard()) return false;
+    if (!await confirmDiscard('New project', 'Start a new project and lose them?')) return false;
+    projectEpoch += 1;
     const win = projectWindow();
     let kind = opts.kind;
     if (!kind) {
@@ -1482,7 +1845,8 @@
 
   // Opens a demo as a project that lives in the page until Save puts it in a folder.
   async function openExample(id) {
-    if (!await confirmDiscard()) return false;
+    if (!await confirmDiscard('Open example', 'Open an example and lose them?')) return false;
+    projectEpoch += 1;
     const ex = (await examples()).find((e) => e.id === id);
     if (!ex) { await desk.requester(projectWindow(), { title: 'Open example', lines: [`There is no example "${id}".`] }); return false; }
     const files = ex.files.map((f) => {
@@ -1584,6 +1948,7 @@
     }
     S.result = r;
     S.picked = path;
+    scheduleAutosave();
     renderProject();
     await relistEditors();
     openScript(path, 1, 0, { edit: true });
@@ -1653,6 +2018,7 @@
           { id: 'dilemmas', label: 'Dilemmas...' },
           { id: 'dialogue', label: 'Dialogue...' },
           { id: 'save', label: 'Save', key: 'S' },
+          { id: 'close-project', label: 'Close project', disabled: !S.project },
           { id: 'about', label: 'About the Studio' },
         ],
       },
@@ -1671,7 +2037,13 @@
           { id: 'win-dialogue', label: 'Dialogue' },
         ],
       },
-      { title: 'Settings', items: [scale(1), scale(2), scale(3)] },
+      {
+        title: 'Settings',
+        items: [
+          scale(1), scale(2), scale(3),
+          { id: 'autosave-toggle', label: `${S.autosave ? '* ' : '  '}Autosave to disk`, checked: S.autosave },
+        ],
+      },
     ];
   }
 
@@ -1703,6 +2075,9 @@
       case 'dialogue':
       case 'win-dialogue': return talker.open();
       case 'save': return save();
+      case 'close-project': return closeProject();
+      case 'reopen-last': return reopenLast();
+      case 'autosave-toggle': toggleAutosave(); return null;
       case 'retry': if (await startCompiler() && S.project && loadIntoCompiler() !== null) await check(); return null;
       case 'about': return about();
       case 'win-project': { const w = projectWindow(); w.toFront(); w.activate(); return w; }
@@ -1734,12 +2109,19 @@
   // each of those is tried after it and reports through a requester or the fault panel.
   const badSetting = loadSettings();
   loadToolsDock();
+  loadAutosave();
   screen.setMenus(menus());
   projectWindow();
   if (S.toolsDock === 'window') toolsWindow();
   about();
   S.ready = true;
-  startCompiler();
+  startCompiler().then(() => restoreLastProject()).catch(() => {});
+  window.addEventListener('beforeunload', (e) => {
+    if (dirtyFiles().length > 0) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
   if (badSetting !== null) {
     desk.requester(projectWindow(), {
       title: 'Settings',
@@ -1800,11 +2182,16 @@
     paintAt: (name, x, y, tool) => { const e = painter.editor(name); if (!e) return false; e.paintAt(x, y, tool); return true; },
     pixelAt: (name, x, y) => { const e = painter.editor(name); return e ? e.pixel(x, y) : null; },
     save,
+    closeProject,
+    restoreLastProject,
     command,
     compilerReady: () => S.compiler.state !== 'loading',
     state: () => ({
       ready: S.ready,
       scale: S.scale,
+      autosave: S.autosave,
+      draftSaved: S.draftSaved,
+      pendingReopen: S.pendingReopen ? S.pendingReopen.name : null,
       compiler: { ...S.compiler },
       project: S.project && {
         name: S.project.name,
