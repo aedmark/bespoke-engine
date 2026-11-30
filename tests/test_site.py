@@ -12,6 +12,10 @@ SPEC = importlib.util.spec_from_file_location("build_site", ROOT / "tools" / "bu
 build_site = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
 SPEC.loader.exec_module(build_site)
+STUDIO_SPEC = importlib.util.spec_from_file_location("build_studio", ROOT / "tools" / "build_studio.py")
+build_studio = importlib.util.module_from_spec(STUDIO_SPEC)
+assert STUDIO_SPEC.loader is not None
+STUDIO_SPEC.loader.exec_module(build_studio)
 
 WRAPPER = """const WASM_BASE64 = '__BESPOKE_PROOFS_WASM_BASE64__';
 WebAssembly.instantiate(decodeBase64(WASM_BASE64), {});
@@ -56,7 +60,7 @@ class SiteBuildTests(unittest.TestCase):
             for element in ("game-status", "btn-next", "btn-sound", "btn-restart"):
                 self.assertIn(f'id="{element}"', page, path.name)
             if build_site.WASM_ARTIFACT.exists():
-                self.assertEqual(page, build_site.render_proof_page(page), path.name)
+                self.assertTrue(build_site.pages_match(page, build_site.render_proof_page(page)), path.name)
 
     def test_render_embeds_payload_and_wrapper(self):
         html = "before\n<!-- SITE_SIMULATOR_START -->\n<!-- SITE_SIMULATOR_END -->\nafter\n"
@@ -79,6 +83,48 @@ class SiteBuildTests(unittest.TestCase):
             build_site.render_page("before\nafter\n", WRAPPER, PAYLOAD)
         with self.assertRaises(SystemExit):
             build_site.render_page("<!-- SITE_SIMULATOR_START -->\nafter\n", WRAPPER, PAYLOAD)
+
+    def test_pages_match_ignores_zlib_stream_differences(self):
+        html = "before\n<!-- SITE_SIMULATOR_START -->\n<!-- SITE_SIMULATOR_END -->\nafter\n"
+        raw = b"\0asm" + (b"bespoke-test-payload-" * 32)
+        rendered = build_site.render_page(html, WRAPPER, raw)
+        alt_b64 = base64.b64encode(gzip.compress(raw, compresslevel=1, mtime=0)).decode("ascii")
+        cur_b64 = base64.b64encode(gzip.compress(raw, compresslevel=9, mtime=0)).decode("ascii")
+        self.assertNotEqual(alt_b64, cur_b64)
+        recompressed = rendered.replace(cur_b64, alt_b64, 1)
+        self.assertTrue(build_site.pages_match(recompressed, rendered))
+        changed_raw = build_site.render_page(html, WRAPPER, raw + b"\x00")
+        self.assertFalse(build_site.pages_match(changed_raw, rendered))
+        self.assertFalse(build_site.pages_match(recompressed.replace("after", "later"), rendered))
+
+
+class StudioPagesMatchTests(unittest.TestCase):
+    def test_pages_match_ignores_zlib_stream_differences(self):
+        raw_a = b"wasm-" + (b"0123456789abcdef" * 32)
+        raw_b = b"play-" + (b"fedcba9876543210" * 32)
+        raw_c = b'[{"id":"demo","text":"</script>"}]' * 8
+
+        def make_page(level: int, version: str = "1.3.0", tail: str = "tail") -> str:
+            payload = {
+                "version": version,
+                "wasm": base64.b64encode(gzip.compress(raw_a, compresslevel=level, mtime=0)).decode("ascii"),
+                "play": base64.b64encode(gzip.compress(raw_b, compresslevel=level, mtime=0)).decode("ascii"),
+                "examples": base64.b64encode(gzip.compress(raw_c, compresslevel=level, mtime=0)).decode("ascii"),
+            }
+            return (
+                "<html><script>\nconst STUDIO_BUILD = "
+                + json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
+                + f";\n</script>{tail}</html>"
+            )
+
+        page9 = make_page(9)
+        page1 = make_page(1)
+        self.assertNotEqual(page9, page1)
+        self.assertTrue(build_studio.pages_match(page1, page9))
+        self.assertFalse(build_studio.pages_match(make_page(1, version="1.3.1"), page9))
+        self.assertFalse(build_studio.pages_match(make_page(1, tail="other"), page9))
+        bad = page1.replace(base64.b64encode(gzip.compress(raw_a, compresslevel=1, mtime=0)).decode("ascii"), "invalid!!")
+        self.assertFalse(build_studio.pages_match(bad, page9))
 
 
 class GalleryTests(unittest.TestCase):

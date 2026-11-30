@@ -33,6 +33,9 @@ STARTERS = {"stage": ROOT / "src" / "scaffold" / "main.bespoke.tmpl", "text": RO
 # The generated loader the packer replaces (tools/pack_game_page.py), before `{{name}}` is filled.
 SHELL_LOADER = "WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {})"
 MARKERS = ("<!--@FONT-->", "<!--@BUILD-->", "<!--@WINDOWS-->", "<!--@PLAY-->", "<!--@PAINT-->", "<!--@ROOM-->", "<!--@CAST-->", "<!--@DILEMMA-->", "<!--@TALK-->", "<!--@APP-->")
+BUILD_PREFIX = "<script>\nconst STUDIO_BUILD = "
+BUILD_SUFFIX = ";\n</script>"
+COMPRESSED_BUILD_FIELDS = ("wasm", "play", "examples")
 
 
 def load_build_examples():
@@ -128,6 +131,50 @@ def build_page(wasm_path: Path = WASM_ARTIFACT, play_path: Path = PLAY_ARTIFACT)
     return render(wasm, play, font_table(wasm_path))
 
 
+def _gunzip_b64(value: object) -> bytes:
+    if not isinstance(value, str):
+        raise ValueError("compressed field is not a base64 string")
+    return gzip.decompress(base64.b64decode(value, validate=True))
+
+
+def _split_build(page: str) -> tuple[str, str, dict]:
+    start = page.find(BUILD_PREFIX)
+    if start < 0 or page.count(BUILD_PREFIX) != 1:
+        raise ValueError("missing unique STUDIO_BUILD block")
+    json_start = start + len(BUILD_PREFIX)
+    end = page.find(BUILD_SUFFIX, json_start)
+    if end < 0:
+        raise ValueError("missing STUDIO_BUILD closing tag")
+    return page[:json_start], page[end:], json.loads(page[json_start:end])
+
+
+def pages_match(current: str, expected: str) -> bool:
+    """True when `current` matches `expected` modulo zlib deflate differences in gzipped blobs."""
+    if current == expected:
+        return True
+    try:
+        cur_head, cur_tail, cur_build = _split_build(current)
+        exp_head, exp_tail, exp_build = _split_build(expected)
+    except (ValueError, json.JSONDecodeError):
+        return False
+    if cur_head != exp_head or cur_tail != exp_tail:
+        return False
+    if not isinstance(cur_build, dict) or not isinstance(exp_build, dict):
+        return False
+    if cur_build.keys() != exp_build.keys():
+        return False
+    for key, exp_val in exp_build.items():
+        if key in COMPRESSED_BUILD_FIELDS:
+            try:
+                if _gunzip_b64(cur_build[key]) != _gunzip_b64(exp_val):
+                    return False
+            except (ValueError, OSError):
+                return False
+        elif cur_build[key] != exp_val:
+            return False
+    return True
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="fail when site/studio.html differs from a fresh build")
@@ -137,7 +184,7 @@ def main() -> int:
     page = build_page(args.wasm, args.play)
     if args.check:
         current = STUDIO_PATH.read_text(encoding="utf-8") if STUDIO_PATH.exists() else None
-        if current != page:
+        if current is None or not pages_match(current, page):
             print(f"{STUDIO_PATH.relative_to(ROOT)} is stale; run `zig build studio && python3 tools/build_studio.py`", file=sys.stderr)
             return 1
         print(f"{STUDIO_PATH.relative_to(ROOT)} is current ({len(page.encode('utf-8'))} bytes)")

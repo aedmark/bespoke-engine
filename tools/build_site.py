@@ -15,6 +15,7 @@ import base64
 import gzip
 import html as html_lib
 import json
+import re
 import sys
 import textwrap
 from pathlib import Path
@@ -207,6 +208,38 @@ def render_proof_page(html: str) -> str:
     return render_page(html, PROOF_PAGE_JS_PATH.read_text(encoding="utf-8"), load_wasm(), PROOF_PAGE_JS_PATH)
 
 
+_WASM_B64_RE = re.compile(r"(const WASM_BASE64 = ')([A-Za-z0-9+/=]+)(')")
+
+
+def _extract_simulator_payload(page: str) -> tuple[str, bytes] | None:
+    if page.count(START_MARKER) != 1 or page.count(END_MARKER) != 1:
+        return None
+    sim_start = page.index(START_MARKER)
+    sim_end = page.index(END_MARKER, sim_start) + len(END_MARKER)
+    region = page[sim_start:sim_end]
+    matches = list(_WASM_B64_RE.finditer(region))
+    if len(matches) != 1:
+        return None
+    m = matches[0]
+    try:
+        raw = gzip.decompress(base64.b64decode(m.group(2), validate=True))
+    except (ValueError, OSError):
+        return None
+    normalized_region = region[: m.start(2)] + PLACEHOLDER + region[m.end(2) :]
+    return page[:sim_start] + normalized_region + page[sim_end:], raw
+
+
+def pages_match(current: str, expected: str) -> bool:
+    """True when `current` matches `expected` modulo zlib deflate differences in WASM_BASE64."""
+    if current == expected:
+        return True
+    cur_parts = _extract_simulator_payload(current)
+    exp_parts = _extract_simulator_payload(expected)
+    if cur_parts is None or exp_parts is None:
+        return False
+    return cur_parts == exp_parts
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="verify the showcase pages are current")
@@ -223,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     rendered.append((SUNKEN_VAULT_PATH, sunken, load_sunken_vault()))
 
     if args.check:
-        stale = [path for path, html, page in rendered if page != html]
+        stale = [path for path, html, page in rendered if html is None or not pages_match(html, page)]
         for path in stale:
             print(f"{path.relative_to(ROOT)} is stale; run `python3 tools/build_site.py`", file=sys.stderr)
         if stale:

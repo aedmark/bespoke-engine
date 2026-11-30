@@ -172,18 +172,19 @@ def export(out_dir: Path, site_url: str | None, page_path: Path = SITE_HTML, che
     if page_path == SITE_HTML:
         build = load_build_site()
         inputs = [
-            (build.HARBOUR_PATH, lambda _: build.load_harbour()),
-            (build.SUNKEN_VAULT_PATH, lambda _: build.load_sunken_vault()),
+            (build.HARBOUR_PATH, lambda _: build.load_harbour(), str.__eq__),
+            (build.SUNKEN_VAULT_PATH, lambda _: build.load_sunken_vault(), str.__eq__),
         ]
-        inputs.extend((p, build.render_proof_page) for p in build.PROOF_PAGE_PATHS)
+        inputs.extend((p, build.render_proof_page, build.pages_match) for p in build.PROOF_PAGE_PATHS)
         # The Studio goes out as a page to try (D-212), checked against a fresh build like the rest.
         studio = load_build_studio()
-        inputs.append((studio.STUDIO_PATH, lambda _: studio.build_page()))
-        for path, render in inputs:
+        inputs.append((studio.STUDIO_PATH, lambda _: studio.build_page(), studio.pages_match))
+        for path, render, same in inputs:
             try:
                 text = path.read_text(encoding="utf-8")
-                if check_current and render(text) != text:
-                    raise DeployError(f"site/{path.name} is stale; run `python3 tools/build_site.py`")
+                if check_current and not same(text, render(text)):
+                    cmd = "zig build studio && python3 tools/build_studio.py" if path == studio.STUDIO_PATH else "python3 tools/build_site.py"
+                    raise DeployError(f"site/{path.name} is stale; run `{cmd}`")
             except (FileNotFoundError, SystemExit) as exc:
                 raise DeployError(str(exc)) from exc
             companions.append((path.name, text))
