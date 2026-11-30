@@ -41,6 +41,9 @@
 
   .screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--pen-back); box-shadow: 0 calc(-2 * var(--px)) 0 var(--pen-shadow); }
   .sbar { flex: none; position: relative; z-index: 10; display: flex; align-items: center; gap: calc(4 * var(--px)); height: max(var(--bar), var(--touch)); padding: 0 0 0 calc(3 * var(--px)); background: var(--pen-shine); box-shadow: 0 var(--px) 0 var(--pen-shadow); touch-action: none; }
+  .tbar { flex: none; position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: calc(3 * var(--px)); padding: calc(2 * var(--px)) calc(3 * var(--px)); background: var(--pen-back); box-shadow: 0 var(--px) 0 var(--pen-shadow); }
+  .tbar[hidden] { display: none; }
+  .tbar .t-dock { margin-left: auto; }
   .sbar .stitle { flex: 1; overflow: hidden; }
   .sbar.menus-open .stitle { display: none; }
   /* An open strip needs the whole bar on a phone: the screen's depth gadget steps aside, and

@@ -346,7 +346,33 @@ async function run(pageUrl) {
     // moves it one tick.
     await evaluate(WRITE_FIXTURE(VALID));
     await evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d))`);
-    await click('[data-window="project"] [data-gadget="play"]');
+    const toolbarOk = await evaluate(`(() => {
+      const bar = document.querySelector('[role="toolbar"]');
+      const proj = document.querySelector('[data-window="project"]');
+      if (!bar || bar.hidden || !proj) return false;
+      const inProj = proj.querySelector('[data-gadget="check"]');
+      const ids = ['check', 'play', 'art', 'rooms', 'cast', 'dilemmas', 'dialogue', 'save', 'open-folder', 'tool-float'];
+      return !inProj && ids.every((id) => {
+        const g = bar.querySelector('[data-gadget="' + id + '"]');
+        return g && !g.disabled;
+      });
+    })()`);
+    if (!toolbarOk) throw new Error('tools did not move cleanly to top toolbar');
+    await click('[role="toolbar"] [data-gadget="tool-float"]');
+    const floatedOk = await evaluate(`(() => {
+      const bar = document.querySelector('[role="toolbar"]');
+      const win = document.querySelector('[data-window="tools"]');
+      return Boolean(bar && bar.hidden && win && win.querySelector('[data-gadget="play"]') && win.querySelector('[data-gadget="tool-dock"]'));
+    })()`);
+    if (!floatedOk) throw new Error('tools did not float into its own window');
+    await click('[data-window="tools"] [data-gadget="tool-dock"]');
+    const dockedOk = await evaluate(`(() => {
+      const bar = document.querySelector('[role="toolbar"]');
+      const win = document.querySelector('[data-window="tools"]');
+      return Boolean(bar && !bar.hidden && !win);
+    })()`);
+    if (!dockedOk) throw new Error('tools did not dock back to top bar');
+    await click('[role="toolbar"] [data-gadget="play"]');
     await waitFor('the yard running', async () => {
       const p = (await state()).play;
       return p.status === 'running' && p.tick >= 3 ? p : null;
@@ -368,7 +394,7 @@ async function run(pageUrl) {
     await evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d))`);
     s = await state();
     if (!s.result || !s.result.valid) throw new Error(`vault check: ${JSON.stringify(s.result)}`);
-    await click('[data-window="project"] [data-gadget="play"]');
+    await click('[role="toolbar"] [data-gadget="play"]');
     const playing = await waitFor('the Vault running', async () => {
       const p = (await state()).play;
       return p.status === 'running' && p.runs === 2 ? p : null;

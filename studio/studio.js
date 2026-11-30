@@ -16,6 +16,7 @@
 
 (function studio() {
   const SCALE_KEY = 'bespoke.studio.scale';
+  const TOOLS_KEY = 'bespoke.studio.tools';
   const SCALES = [1, 2, 3];
   const DEFAULT_SCALE = 2;
   // What a project folder contributes: scripts and the images they name. Everything else in
@@ -33,6 +34,7 @@
     picked: null, // the script the Project list has picked (pickedScript)
     ready: false,
     scale: DEFAULT_SCALE,
+    toolsDock: 'bar',
     storage: true,
     compiler: { state: 'loading', error: '' },
     project: null,
@@ -88,6 +90,21 @@
     try { window.localStorage.setItem(SCALE_KEY, String(n)); } catch { S.storage = false; }
     screen.setMenus(menus());
     for (const w of screen.windows) w.port.post({ kind: 'resize', w: w.rect.w, h: w.rect.h });
+  }
+
+  function loadToolsDock() {
+    let raw = null;
+    try { raw = window.localStorage.getItem(TOOLS_KEY); } catch { S.storage = false; }
+    S.toolsDock = raw === 'window' ? 'window' : 'bar';
+  }
+
+  function setToolsDock(mode) {
+    S.toolsDock = mode === 'window' ? 'window' : 'bar';
+    try { window.localStorage.setItem(TOOLS_KEY, S.toolsDock); } catch { S.storage = false; }
+    if (S.toolsDock === 'window') toolsWindow();
+    else if (toolsWin) { toolsWin.close(); toolsWin = null; }
+    screen.setMenus(menus());
+    renderTools();
   }
 
   // ------------------------------------------------------------ the compiler
@@ -710,6 +727,57 @@
   // ------------------------------------------------------------ windows
 
   const screen = desk.screen(`BeSpoke Studio ${STUDIO_BUILD.version}`);
+  const TOOL_BUTTONS = [
+    ['check', 'Check'], ['play', 'Play'], ['art', 'Art'], ['rooms', 'Rooms'],
+    ['cast', 'Cast'], ['dilemmas', 'Dilemmas'], ['dialogue', 'Dialogue'],
+    ['save', 'Save'], ['open-folder', 'Open folder'],
+  ];
+
+  let toolsWin = null;
+  function toolsWindow() {
+    if (toolsWin) return toolsWin;
+    const a = screen.area.getBoundingClientRect();
+    toolsWin = desk.window(screen, {
+      id: 'tools', title: 'Tools', x: Math.max(16, Math.min(492, a.width - 460)), y: 16, w: Math.min(460, a.width), h: 120, minW: 200, minH: 90,
+      onMessage: async (msg) => {
+        if (msg.kind === 'close') { toolsWin.close(); toolsWin = null; return; }
+        if (msg.kind !== 'gadget') return;
+        if (msg.id === 'tool-dock') { setToolsDock('bar'); return; }
+        await command(msg.id);
+      },
+    });
+    renderTools();
+    return toolsWin;
+  }
+
+  function renderTools() {
+    const hasProject = Boolean(S.project);
+    if (S.toolsDock === 'bar') {
+      if (toolsWin) { toolsWin.close(); toolsWin = null; }
+      const els = TOOL_BUTTONS.map(([id, text]) => {
+        const b = desk.gadget(text, { id, onPick: () => command(id).catch(desk.onHandlerError) });
+        if (id !== 'open-folder' && !hasProject) b.disabled = true;
+        return b;
+      });
+      els.push(desk.gadget('Float', { id: 'tool-float', cls: 't-dock', title: 'Pop out into floating Tools window', onPick: () => setToolsDock('window') }));
+      screen.toolbar.replaceChildren(...els);
+      screen.toolbar.hidden = false;
+      return;
+    }
+    screen.toolbar.hidden = true;
+    screen.toolbar.replaceChildren();
+    if (!toolsWin) return;
+    const row = document.createElement('div');
+    row.className = 'row';
+    for (const [id, text] of TOOL_BUTTONS) {
+      const b = desk.button(toolsWin, id, text);
+      if (id !== 'open-folder' && !hasProject) b.disabled = true;
+      row.appendChild(b);
+    }
+    row.appendChild(desk.button(toolsWin, 'tool-dock', 'Dock', { title: 'Dock tools to top bar' }));
+    toolsWin.body.replaceChildren(row);
+  }
+
   let projectWin = null;
   const player = createPlay(desk, screen, {
     build: () => play(),
@@ -1078,9 +1146,9 @@
       }
       const edited = dirtyFiles().length;
       if (edited) out.push(line(fit(`${edited} edited file(s) not saved`, n), 'err'));
-      out.push(buttons(win, [['check', 'Check'], ['play', 'Play'], ['art', 'Art'], ['rooms', 'Rooms'], ['cast', 'Cast'], ['dilemmas', 'Dilemmas'], ['dialogue', 'Dialogue'], ['save', 'Save'], ['open-folder', 'Open folder']]));
     }
     win.body.replaceChildren(...out);
+    renderTools();
   }
 
   let diagWin = null;
@@ -1592,6 +1660,8 @@
         title: 'Window',
         items: [
           { id: 'win-project', label: 'Project' },
+          { id: 'win-tools', label: 'Tools' },
+          { id: 'tools-dock', label: S.toolsDock === 'bar' ? 'Float tools' : 'Dock tools' },
           { id: 'win-diagnostics', label: 'Diagnostics' },
           { id: 'win-play', label: 'Play' },
           { id: 'win-art', label: 'Art' },
@@ -1636,6 +1706,8 @@
       case 'retry': if (await startCompiler() && S.project && loadIntoCompiler() !== null) await check(); return null;
       case 'about': return about();
       case 'win-project': { const w = projectWindow(); w.toFront(); w.activate(); return w; }
+      case 'win-tools': { if (S.toolsDock !== 'window') setToolsDock('window'); const w = toolsWindow(); w.toFront(); w.activate(); return w; }
+      case 'tools-dock': setToolsDock(S.toolsDock === 'bar' ? 'window' : 'bar'); return null;
       case 'win-diagnostics': renderDiagnostics(true); diagWin.toFront(); return diagWin;
       default:
         if (id.startsWith('scale-')) { saveScale(Number(id.slice(6))); return null; }
@@ -1661,8 +1733,10 @@
   // The workspace comes up first and owes nothing to the compiler, a project, or a setting;
   // each of those is tried after it and reports through a requester or the fault panel.
   const badSetting = loadSettings();
+  loadToolsDock();
   screen.setMenus(menus());
   projectWindow();
+  if (S.toolsDock === 'window') toolsWindow();
   about();
   S.ready = true;
   startCompiler();

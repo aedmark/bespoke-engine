@@ -447,9 +447,14 @@ function createDesk(root, fontTable) {
       right.appendChild(gadget(null, { cls: 'g-depth', title: 'Screen to back', onPick: () => this.depth() }));
       bar.append(this.menuButton, this.titleLabel, this.strip, right);
       this.bar = bar;
+      this.toolbar = document.createElement('div');
+      this.toolbar.className = 'tbar';
+      this.toolbar.setAttribute('role', 'toolbar');
+      this.toolbar.setAttribute('aria-label', 'Tools');
+      this.toolbar.hidden = true;
       this.area = document.createElement('div');
       this.area.className = 'area';
-      el.append(bar, this.area);
+      el.append(bar, this.toolbar, this.area);
       root.appendChild(el);
       screens.push(this);
       this.offset = 0;
