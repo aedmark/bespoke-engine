@@ -2001,6 +2001,22 @@ fn entity_in_state(world: *const bespoke.World, entity_name: []const u8, state: 
 /// by the names its script uses. Moved unchanged from the engine's `capture_frame`.
 pub fn capture_status(world: *const bespoke.World, frame: *RenderFrame) void {
     const st = frame.host_status_mut(Status);
+    // A script's branch world (D-235): the engine keeps its countdown as a fact in the branch,
+    // and marks a branch that tore in the real world, so the countdown banner reads facts.
+    st.branch_active = false;
+    st.branch_countdown_len = 0;
+    if (world.lookup_relation(bespoke.host.BRANCH_TICKS_LEFT_RELATION)) |rel| {
+        var q = world.query(null, rel, null);
+        if (q.next()) |row| {
+            var buf: [16]u8 = undefined;
+            const text = bespoke.format_countdown(row.object_or_value, &buf);
+            const len = @min(text.len, st.branch_countdown.len);
+            @memcpy(st.branch_countdown[0..len], text[0..len]);
+            st.branch_countdown_len = @intCast(len);
+            st.branch_active = true;
+        }
+    }
+    st.branch_collapsed = if (world.lookup_relation(bespoke.host.BRANCH_EXPIRED_RELATION)) |rel| world.has_fact(null, rel, null) else false;
     st.lane_lamp_lit = lit(world, "LaneLamp");
     st.steps_lamp_lit = lit(world, "StepsLamp");
     st.jackdaw_nesting = nesting(world);

@@ -7,7 +7,7 @@ backdrop: AtticBackdrop
 scene: "The Customs House"
 cast: Wren, Pell
 props: CrankProp, SluiceProp
-marks: LedgerMark, CountingFloor, SluiceMark
+marks: StreetDoor, LedgerMark, CountingFloor, SluiceMark, HillRoad
 backdrop: CustomsBackdrop
 
 scene: "Beacon Hill"
@@ -59,21 +59,29 @@ sprite SluiceProp: SluiceShut
 sprite FogWhirlProp: WhirlSpin
 sprite NoteProp: NotePending
 
-# Marks and props stand where the desktop Layout and browser setup put them (D-232); EXITS stay
-# in Zig until P50-13 moves the branch setup and doorways.
+# Marks and props stand where the desktop Layout put them (D-232); the doorways join the attic
+# stairs to the Customs House street door, and its hill road to the crest (P50-13).
 room "Wren's Attic":
   mark CotMark at 69 94
   mark DeskMark at 159 94
   mark AtticStairs at 249 94
   prop WeathercockProp at 69 76
   prop WritingDesk at 159 76
+  exit AtticStairs to "The Customs House" at StreetDoor
+  start Wren at CotMark
+  start PilotAshe at DeskMark
 
 room "The Customs House":
+  mark StreetDoor at 33 94
   mark LedgerMark at 69 94
   mark CountingFloor at 159 94
   mark SluiceMark at 249 94
+  mark HillRoad at 285 94
   prop CrankProp at 114 76
   prop SluiceProp at 249 76
+  exit StreetDoor to "Wren's Attic" at AtticStairs
+  exit HillRoad to "Beacon Hill" at HillCrest
+  start Pell at LedgerMark
 
 room "Beacon Hill":
   mark HillCrest at 69 94
@@ -81,6 +89,39 @@ room "Beacon Hill":
   mark PostBoxMark at 249 94
   prop FogWhirlProp at 159 46
   prop NoteProp at 249 76
+  exit HillCrest to "The Customs House" at HillRoad
+  start HesterQuill at PostBoxMark
+
+player Wren
+speed Wren 8
+speed PilotAshe 8
+speed Pell 8
+speed HesterQuill 8
+
+# The borrowed month (P50-13, D-235): Wren lives through a branch world that tears in 280
+# ticks unless the weathercock goes back into the whirl at the crest. When the loop closes,
+# Wren keeps the memory, and the flood and the delivered note stay in the real Brackwater.
+branch BorrowedMonth:
+  for Wren
+  keystone WeathercockProp
+  converge at "Beacon Hill" WhirlMark
+  lasts 280 ticks
+  carry MemoryCarried(Wren, 1)
+  keep CustomsFlooded(Wren, _)
+  keep NoteDelivered(Wren, HesterQuill)
+
+transition to scene: "Wren's Attic"
+open branch BorrowedMonth
+
+on cue BranchResolves(BorrowedMonth):
+  if NoteDelivered(Wren, HesterQuill):
+    if CustomsFlooded(Wren, 1):
+      say Scene: "The borrowed month folds back cleanly. The loop is closed."
+      done
+  say Scene: "The borrowed month folds back."
+
+on cue BranchExpires(BorrowedMonth):
+  say Scene: "The borrowed month tears away. Press R to rewind."
 
 BranchStatus is a state, which can be stable or active. The month is stable in the scene.
 SluiceStatus is a state, which can be shut or open. The sluice is shut in the scene.
@@ -257,6 +298,7 @@ on cue Uses(Wren, Note, HesterQuill):
 
 on cue Uses(Wren, Weathercock, FogWhirlProp):
   forget Carries(Wren, Weathercock)
+  place WeathercockProp at "Beacon Hill" WhirlMark
   remember KeystoneAtConvergence(Wren, WeathercockProp)
   remember ConvergenceReady(Wren, 1)
 

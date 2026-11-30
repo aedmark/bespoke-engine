@@ -8,6 +8,7 @@ const draft_mod = @import("draft.zig");
 const society_mod = @import("society.zig");
 const duel_mod = @import("duel.zig");
 const bout_mod = @import("bout.zig");
+const hypervisor_mod = @import("hypervisor.zig");
 const dialogue_panel = @import("display/dialogue_panel.zig");
 
 /// One declared duel and the bout that plays it (P50-11, D-226), built on first use.
@@ -319,6 +320,13 @@ pub const VM = struct {
     /// The script's duels and their bouts, one per declaration in source order (D-226). Every
     /// state a bout changes is a World fact; the slots hold configuration and pointers only.
     duels: std.ArrayListUnmanaged(DuelSlot) = .empty,
+    /// A branch world `open branch` queued for `host.tick` to open as the tick ends (D-235).
+    pending_branch: ?EntityId = null,
+    /// The temporal hypervisor a script's branches run in (D-235): a host's, attached before
+    /// the first tick so its snapshots and display share it, or one `host.tick` creates when a
+    /// script first opens a branch, which this VM then owns and frees.
+    hypervisor: ?*hypervisor_mod.TemporalHypervisor = null,
+    owns_hypervisor: bool = false,
 
     pub fn init(allocator: std.mem.Allocator, world: *World, chunk: *const BytecodeChunk) VM {
         return VM{
@@ -368,6 +376,29 @@ pub const VM = struct {
         }
         self.reactive_rules.deinit();
         self.societies.deinit(self.allocator);
+        if (self.owns_hypervisor) if (self.hypervisor) |hv| {
+            hv.deinit();
+            self.allocator.destroy(hv);
+        };
+    }
+
+    /// `place <Thing> at <Scene> <Mark>` (D-235): a person is set on the mark at once; a prop's
+    /// hotspot moves there, so a click finds it and a branch's convergence check sees it. A
+    /// mark the scene does not have changes nothing (the compiler refuses one it can see).
+    pub fn place_thing(self: *VM, thing: EntityId, scene: EntityId, mark: EntityId) !void {
+        const sp = self.spatial orelse return;
+        const name = self.world.get_entity_name(mark) orelse return;
+        const wp_id = sp.graph.find_waypoint_in_room(scene, name) orelse return;
+        if (sp.agents.contains(thing)) {
+            _ = try sp.transition_actor(thing, scene, wp_id);
+            return;
+        }
+        const wp = sp.graph.get_waypoint(wp_id) orelse return;
+        for (sp.hotspots.items) |*hs| {
+            if (hs.entity != thing) continue;
+            hs.room = scene;
+            hs.pos = wp.pos;
+        }
     }
 
     /// Selects one stageplay path (P24-01). The path entity carries `PathActive` in World facts,
@@ -1732,6 +1763,15 @@ pub const VM = struct {
                 .choose_path, .start_routine => {
                     const name = try read_u32(code, &f.pc);
                     try self.pending_runs.append(self.allocator, .{ .kind = if (op == .choose_path) .path else .routine, .name = EntityId.from_int(name) });
+                },
+                .open_branch => {
+                    self.pending_branch = EntityId.from_int(try read_u32(code, &f.pc));
+                },
+                .place => {
+                    const thing = try read_u32(code, &f.pc);
+                    const scene = try read_u32(code, &f.pc);
+                    const mark = try read_u32(code, &f.pc);
+                    try self.place_thing(EntityId.from_int(thing), EntityId.from_int(scene), EntityId.from_int(mark));
                 },
                 .watch => {
                     const scene = try read_u32(code, &f.pc);

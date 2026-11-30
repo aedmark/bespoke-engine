@@ -187,7 +187,110 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     // tick (D-225, D-226).
     _ = try vm.dispatch_pending_runs(compiled);
     try step_societies(vm, compiled);
+    // A script's branch world steps, closes, or tears after everything else in the tick, as the
+    // proofs' hosts stepped it; one `open branch` asked for opens last (D-235).
+    try step_branches(vm, compiled);
     return woven;
+}
+
+/// The engine's countdown for an open branch, a property of its name in the branch world:
+/// `BranchTicksLeft(<Branch>, <N>)` (P50-13, D-235). Hosts draw it; scripts may read it.
+pub const BRANCH_TICKS_LEFT_RELATION = "BranchTicksLeft";
+/// Written in the real world when a branch tears: `BranchExpired(<Branch>)` (D-235).
+pub const BRANCH_EXPIRED_RELATION = "BranchExpired";
+/// Fired in the real world after a branch closes: `BranchResolves(<Branch>)` (D-235).
+pub const BRANCH_RESOLVES_CUE = "BranchResolves";
+/// Fired in the real world after a branch tears: `BranchExpires(<Branch>)` (D-235).
+pub const BRANCH_EXPIRES_CUE = "BranchExpires";
+/// The most facts one branch's `keep` lines copy back (D-235).
+const MAX_KEPT_FACTS: usize = 32;
+
+/// The VM's hypervisor, created and owned by the VM when its host attached none (D-235).
+fn branch_hypervisor(vm: *VM) !*TemporalHypervisor {
+    if (vm.hypervisor) |hv| return hv;
+    const hv = try vm.allocator.create(TemporalHypervisor);
+    hv.* = TemporalHypervisor.init(vm.allocator, vm.world);
+    vm.hypervisor = hv;
+    vm.owns_hypervisor = true;
+    return hv;
+}
+
+/// The script branch now open: the one whose countdown the branch world keeps. The branch
+/// world itself is snapshot state, so a rewind or a load finds it without host bookkeeping.
+pub fn open_branch(vm: *const VM, compiled: *const CompiledProgram) ?hypervisor_mod.Branch {
+    const hv = vm.hypervisor orelse return null;
+    if (!hv.branch_active) return null;
+    const branch_world = &(hv.branch_world orelse return null);
+    const rel = branch_world.lookup_relation(BRANCH_TICKS_LEFT_RELATION) orelse return null;
+    for (compiled.branches.items) |b| if (branch_world.has_fact(b.name, rel, null)) return b;
+    return null;
+}
+
+fn set_ticks_left(world: *World, branch: EntityId, ticks: u64) !void {
+    const rel = try world.intern_relation_kind(BRANCH_TICKS_LEFT_RELATION, .property, .number);
+    try world.remember(branch, rel, @intCast(@min(ticks, std.math.maxInt(u32))), 0);
+}
+
+/// Opens, steps, and closes a script's branch world (P50-13, D-235). While a branch is open the
+/// VM runs in it (`vm.world`); when the loop closes the hypervisor writes the keystone and the
+/// `carry` facts into the real world, this copies back what the `keep` lines match, and
+/// `BranchResolves` fires there; when the budget runs out, `BranchExpired` is written and
+/// `BranchExpires` fires. A second `open branch` while one is open does nothing.
+fn step_branches(vm: *VM, compiled: *const CompiledProgram) !void {
+    if (compiled.branches.items.len == 0) return;
+    if (open_branch(vm, compiled)) |b| {
+        const hv = vm.hypervisor.?;
+        const branch_world = hv.active_world();
+        // The branch is gone once it collapses, so what `keep` matches is gathered first.
+        var kept: [MAX_KEPT_FACTS]hypervisor_mod.DreamFact = undefined;
+        var kept_len: usize = 0;
+        for (b.keep[0..b.keep_len]) |pattern| {
+            const rel: world_mod.RelationKind = @enumFromInt(pattern.relation);
+            var q = branch_world.query(if (pattern.any_subject) null else EntityId.from_int(pattern.subject), rel, if (pattern.any_object) null else pattern.object);
+            while (q.next()) |row| {
+                if (kept_len == kept.len) break;
+                kept[kept_len] = .{ .subject = row.subject, .relation = rel, .object_or_value = row.object_or_value };
+                kept_len += 1;
+            }
+        }
+        // The real world sat still while the branch ran; when the branch goes it takes up the
+        // branch's clock, so a host's timeline never runs backwards (D-071).
+        const branch_clock = branch_world.current_tick;
+        switch (try hv.step_tick(vm.spatial)) {
+            .loop_resolved => {
+                vm.world = hv.primary_world;
+                vm.world.current_tick = @max(vm.world.current_tick, branch_clock);
+                for (kept[0..kept_len]) |f| try vm.world.remember(f.subject, f.relation, f.object_or_value, 0);
+                _ = try vm.fire_cue(compiled, BRANCH_RESOLVES_CUE, b.name, null, null);
+            },
+            .budget_expired => {
+                vm.world = hv.primary_world;
+                vm.world.current_tick = @max(vm.world.current_tick, branch_clock);
+                const rel = try vm.world.intern_relation(BRANCH_EXPIRED_RELATION, .set);
+                try vm.world.remember(b.name, rel, 0, 0);
+                _ = try vm.fire_cue(compiled, BRANCH_EXPIRES_CUE, b.name, null, null);
+            },
+            else => try set_ticks_left(hv.active_world(), b.name, hv.ticks_remaining()),
+        }
+    }
+    const name = vm.pending_branch orelse return;
+    vm.pending_branch = null;
+    const b = for (compiled.branches.items) |candidate| {
+        if (candidate.name == name) break candidate;
+    } else return;
+    const hv = try branch_hypervisor(vm);
+    if (hv.branch_active) return;
+    hv.primary_world = vm.world;
+    // Interned before the fork, so the real world and the branch share the relation ids.
+    _ = try vm.world.intern_relation_kind(BRANCH_TICKS_LEFT_RELATION, .property, .number);
+    hv.dream_residue_facts.clearRetainingCapacity();
+    for (b.carry[0..b.carry_len]) |f| try hv.add_dream_residue(.{ .subject = EntityId.from_int(f.subject), .relation = @enumFromInt(f.relation), .object_or_value = f.object });
+    _ = try hv.fork_branch(b.ticks, b.receiver, b.keystone);
+    if (vm.spatial) |sp| {
+        if (vm.world.get_entity_name(b.mark)) |mark| if (sp.graph.find_waypoint_in_room(b.scene, mark)) |wp| hv.set_convergence_target(wp);
+    }
+    vm.world = hv.active_world();
+    try set_ticks_left(vm.world, b.name, b.ticks);
 }
 
 /// The relation the engine keeps for where each actor stands at rest (D-229).

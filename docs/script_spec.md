@@ -615,6 +615,38 @@ on cue TalksTo(Ines, Valerius, Mercy):
 - The player must know the value first: `Knows(Ines, "Mercy of Valerius")`. Otherwise the reply is "You don't know what moves them." and nothing changes. A weighing that lands outside neutral teaches everyone in the character's room the value it leaned toward; a script teaches the rest, usually when the player asks (`ask valerius about mercy` fires `TalksTo`).
 - An accepted appeal records `Appealed(Valerius, Mercy)` and fires `on cue Appeals(Ines, Valerius, Mercy):`. A goal need `met Appealed(Valerius, Mercy)` is a Holmesian hint once the player knows `Mercy of Valerius`, and a Doylian one before.
 
+### Branch worlds (P50-13, D-235)
+
+A branch world is a copy of the real world the player lives through for a while; the real world waits. The script declares it and opens it.
+
+```bespoke
+branch BorrowedMonth:
+  for Wren
+  keystone WeathercockProp
+  converge at "Beacon Hill" WhirlMark
+  lasts 280 ticks
+  carry MemoryCarried(Wren, Ashe)
+  keep CustomsFlooded(Wren, _)
+
+open branch BorrowedMonth
+
+on cue Uses(Wren, Weathercock, FogWhirlProp):
+  place WeathercockProp at "Beacon Hill" WhirlMark
+  remember ConvergenceReady(Wren, 1)
+
+on cue BranchResolves(BorrowedMonth):
+  say Scene: "The borrowed month folds back."
+
+on cue BranchExpires(BorrowedMonth):
+  say Scene: "The borrowed month tears away."
+```
+
+- `for`, `keystone`, `converge at <Scene> <Mark>`, and `lasts N ticks` are required: who lives through the branch, the thing that must come back, where it must stand, and the budget. Quote a scene of more than one word. `carry` lines name facts written to the real world when the loop closes; `keep` lines name facts copied back from the branch then, `_` matching anything. Each takes at most eight; a script declares at most four branches, and one is open at a time.
+- `open branch <Name>`, at the top level or in a body, opens it as the tick ends. While it is open, everything runs in the branch. The loop closes on the tick the keystone stands on the convergence mark and `ConvergenceReady` or `LoopClosed` holds: the keystone gets `KeystoneMaterialized`, the `carry` and `keep` facts reach the real world, its clock takes up the branch's, and `BranchResolves(<Branch>)` fires there. When the budget runs out the branch tears: `BranchExpired(<Branch>)` is written and `BranchExpires(<Branch>)` fires.
+- The engine keeps `BranchTicksLeft(<Branch>, <N>)` in the open branch, which a host draws as the countdown and a script may read.
+- `place <Thing> at <Scene> <Mark>` sets a person on a mark at once, with no walk, or moves a prop's hotspot there, so a click finds it and the convergence check sees it. A prop's area and sprite still draw where they are; pick a look to show it moved.
+- Stored in the optional `BRCH` package section, which a reader that does not know it skips; such a reader opens no branch.
+
 ### Limits (P48-13, D-167, D-183)
 
 Some counts have a ceiling that is only a sanity check. A script that needs more raises it with one line, anywhere in the script:
@@ -645,7 +677,7 @@ limit hints 6
 
 The engine keeps its own bookkeeping in the World under names that start with `#` (`#DialogueOpen`, `#SceneScore`, `#Mercy drift`), which no script can type, so a script's relations never collide with it. The State drawer and the debug console leave them out until the State tab's `E` key shows them after the story's facts.
 
-These engine relations are reserved words with fixed meanings, which scripts may test and, where this document says, write (the grid's cell facts, D-230): `AgendaState`, `DecisionState`, `DilemmaState`, `Knows`, `Believes`, `Rejects`, `Presented`, `Chose`, `Appealed`, `PathActive`, `Pursuing`, `CellFlammable`, `CellLiquid`, `CellBlocking`, `CellBurning`, `CellSmoke`, `InBurningCell`, `InSmokeCell`, `InLiquidCell`, `ConvergenceReady`, `LoopClosed`, and `Looks`, which date from 1.0, and `Visited`, `Here`, `Watching`, and `StandsAt`, new in 1.3 (D-216, D-217, D-228, D-229). If a later release adds one that a script already declares with `relation`, the script keeps its own, the engine feature of that name is off for the game, and `bespoke check` prints a warning.
+These engine relations are reserved words with fixed meanings, which scripts may test and, where this document says, write (the grid's cell facts, D-230): `AgendaState`, `DecisionState`, `DilemmaState`, `Knows`, `Believes`, `Rejects`, `Presented`, `Chose`, `Appealed`, `PathActive`, `Pursuing`, `CellFlammable`, `CellLiquid`, `CellBlocking`, `CellBurning`, `CellSmoke`, `InBurningCell`, `InSmokeCell`, `InLiquidCell`, `ConvergenceReady`, `LoopClosed`, and `Looks`, which date from 1.0, and `Visited`, `Here`, `Watching`, `StandsAt`, `BranchTicksLeft`, and `BranchExpired`, new in 1.3 (D-216, D-217, D-228, D-229, D-235). If a later release adds one that a script already declares with `relation`, the script keeps its own, the engine feature of that name is off for the game, and `bespoke check` prints a warning.
 
 ### What players read (P48-09, D-163, D-179)
 

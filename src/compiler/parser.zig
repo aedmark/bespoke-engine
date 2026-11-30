@@ -78,6 +78,11 @@ pub const Stmt = union(enum) {
     /// `watch <Scene>`, or `stop watching` when null (P50-19, D-228): the room the player
     /// watches from where they stand.
     watch_scene: ?[]const u8,
+    /// `open branch <Name>` (P50-13, D-235): opens a declared branch world as the tick ends.
+    open_branch: struct { name: []const u8, line: u32, col: u32 },
+    /// `place <Thing> at <Scene> <Mark>` (P50-13, D-235): sets a person or prop on a mark at
+    /// once, with no walk.
+    place_thing: struct { thing: []const u8, scene: []const u8, mark: []const u8, line: u32, col: u32 },
     /// `duel <Player> with <Foe>` (P50-11, D-226): starts the script's duel.
     start_duel: struct { player: []const u8, foe: []const u8, line: u32, col: u32 },
     /// `choose path <Name>` (P50-27, D-225): selects a stageplay path, as a host's
@@ -175,7 +180,7 @@ pub const DraftDecl = struct {
 /// A `choose path` or `start` statement, checked against the declarations once the whole
 /// script is read (D-225).
 const RunRef = struct {
-    kind: enum { path, routine, duel, scene },
+    kind: enum { path, routine, duel, scene, branch },
     name: []const u8,
     line: u32,
     column: u32,
@@ -554,6 +559,28 @@ pub const SpellPatternDecl = struct {
 
 /// `spellbook <Name>:` owns the word sets and the combinations they spell (P44-04). One book
 /// per script; `src/spell.zig` owns validation and resolution.
+/// The most `carry` and `keep` lines a branch takes (D-235).
+pub const MAX_BRANCH_FACTS: usize = 8;
+/// The most branches a script declares (D-235); one is open at a time.
+pub const MAX_BRANCHES: usize = 4;
+
+/// `branch <Name>:` (P50-13, D-235): a branch world a script opens with `open branch`. The
+/// receiver lives through it; the loop closes when the keystone stands on the convergence mark
+/// and `ConvergenceReady` or `LoopClosed` holds; the branch tears after `ticks` ticks. `carry`
+/// facts are written to the real world when the loop closes, and facts matching a `keep` line
+/// are copied back from the branch then.
+pub const BranchDecl = struct {
+    name: []const u8,
+    line: u32,
+    receiver: []const u8 = "",
+    keystone: []const u8 = "",
+    scene: []const u8 = "",
+    mark: []const u8 = "",
+    ticks: u32 = 0,
+    carry: []const FactPattern = &.{},
+    keep: []const FactPattern = &.{},
+};
+
 pub const SpellbookDecl = struct {
     name: []const u8,
     words: []const SpellWordDecl,
@@ -806,6 +833,8 @@ pub const AST = struct {
     agendas: std.array_list.Managed(AgendaDecl),
     goals: std.array_list.Managed(GoalDecl),
     spellbooks: std.array_list.Managed(SpellbookDecl),
+    /// `branch <Name>:` blocks (P50-13, D-235), in source order.
+    branches: std.ArrayListUnmanaged(BranchDecl) = .empty,
     decisions: std.array_list.Managed(DecisionDecl),
     axes: std.array_list.Managed(AxisDecl),
     red_lines: std.array_list.Managed(RedLinesDecl),
@@ -1659,6 +1688,14 @@ pub const Parser = struct {
                         ast.party_line = @intCast(start.line);
                         continue;
                     }
+                    // `branch <Name>:` (P50-13, D-235), matched by the colon after the name, so
+                    // `branch` stays a usable name.
+                    if (try self.take_branch_decl(&ast, start)) continue;
+                    // `open branch <Name>` at the top level opens it as the game starts.
+                    if (try self.take_open_branch(start)) |stmt| {
+                        try ast.initial_stmts.append(stmt);
+                        continue;
+                    }
                     // `button <Cue>: "<Label>" [key <K>]` (P50-24, D-221), matched like `speed`, so
                     // `button` stays a usable name.
                     if (std.mem.eql(u8, start.slice, "button") and self.current.line == start.line and self.current.tag == .identifier) {
@@ -1813,6 +1850,9 @@ pub const Parser = struct {
                 .scene => for (ast.scene_defs.items) |sc| {
                     if (std.mem.eql(u8, sc.name, ref.name)) break true;
                 } else false,
+                .branch => for (ast.branches.items) |b| {
+                    if (std.mem.eql(u8, b.name, ref.name)) break true;
+                } else false,
             };
             if (!known) {
                 const what = switch (ref.kind) {
@@ -1820,6 +1860,7 @@ pub const Parser = struct {
                     .routine => "start names undeclared routine",
                     .duel => "duel needs a duel block; none starts",
                     .scene => "watch names no scene",
+                    .branch => "open branch names undeclared branch",
                 };
                 const msg = std.fmt.bufPrint(&self.diag_buf, "{s} '{s}'", .{ what, ref.name }) catch what;
                 self.diagnostic = .{ .line = ref.line, .column = ref.column, .message = msg };
@@ -1883,6 +1924,110 @@ pub const Parser = struct {
     /// `talk <Name>` at `start` (already the current token): returns the statement and consumes
     /// it, or null when `start` is not `talk` followed by a name on its line, leaving the token
     /// stream untouched so `talk` stays usable as a name.
+    /// `branch <Name>:` and its lines, with `start` the consumed `branch` (D-235). Returns false,
+    /// leaving the tokens alone, when no name and colon follow on its line.
+    fn take_branch_decl(self: *Parser, ast: *AST, start: Token) !bool {
+        if (!std.mem.eql(u8, start.slice, "branch") or self.current.tag != .identifier or self.current.line != start.line) return false;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        const name = self.current.slice;
+        try self.advance();
+        if (self.current.tag != .colon) {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            return false;
+        }
+        try self.advance();
+        _ = try self.expect(.indent);
+        var decl = BranchDecl{ .name = name, .line = @intCast(start.line) };
+        var carry: std.ArrayListUnmanaged(FactPattern) = .empty;
+        var keep: std.ArrayListUnmanaged(FactPattern) = .empty;
+        while (self.current.tag != .dedent and self.current.tag != .eof) {
+            const at = self.current;
+            const word = self.current.slice;
+            try self.advance();
+            if (std.mem.eql(u8, word, "for")) {
+                decl.receiver = try self.parse_name();
+            } else if (std.mem.eql(u8, word, "keystone")) {
+                decl.keystone = try self.parse_name();
+            } else if (std.mem.eql(u8, word, "converge")) {
+                try self.take_word("at");
+                decl.scene = try self.take_one_name();
+                if (self.current.line != at.line) return self.error_at(at, "branch '{s}' converge needs a scene and a mark, such as 'converge at Hill Crest' (quote a scene of more than one word)", .{name});
+                decl.mark = try self.parse_name();
+            } else if (std.mem.eql(u8, word, "lasts")) {
+                decl.ticks = try self.take_u32();
+                try self.take_word("ticks");
+                if (decl.ticks == 0) return self.error_at(at, "branch '{s}' lasts at least one tick", .{name});
+            } else if (std.mem.eql(u8, word, "carry") or std.mem.eql(u8, word, "keep")) {
+                const pattern = try self.parse_fact_pattern();
+                const list = if (word[0] == 'c') &carry else &keep;
+                if (list.items.len == MAX_BRANCH_FACTS) return self.error_at(at, "branch '{s}' has more than {d} '{s}' lines", .{ name, MAX_BRANCH_FACTS, word });
+                if (pattern.args.len == 0 or pattern.args.len > 2) return self.error_at(at, "branch '{s}' '{s}' line needs one or two arguments", .{ name, word });
+                if (word[0] == 'c') for (pattern.args) |arg| if (std.mem.eql(u8, arg, "_"))
+                    return self.error_at(at, "branch '{s}' carries a whole fact; '_' only matches in a 'keep' line", .{name});
+                try list.append(self.allocator, pattern);
+            } else return self.error_at(at, "branch '{s}' expects 'for', 'keystone', 'converge', 'lasts', 'carry', or 'keep', found '{s}'", .{ name, word });
+        }
+        _ = try self.expect(.dedent);
+        const missing: ?[]const u8 = if (decl.receiver.len == 0) "for" else if (decl.keystone.len == 0) "keystone" else if (decl.scene.len == 0) "converge" else if (decl.ticks == 0) "lasts" else null;
+        if (missing) |line| return self.error_at(start, "branch '{s}' needs a '{s}' line", .{ name, line });
+        for (ast.branches.items) |prior| if (std.mem.eql(u8, prior.name, name)) return self.error_at(start, "branch '{s}' is declared twice", .{name});
+        if (ast.branches.items.len == MAX_BRANCHES) return self.error_at(start, "a script declares at most {d} branches", .{MAX_BRANCHES});
+        decl.carry = try carry.toOwnedSlice(self.allocator);
+        decl.keep = try keep.toOwnedSlice(self.allocator);
+        try ast.branches.append(self.allocator, decl);
+        return true;
+    }
+
+    /// One word, or a quoted name: a scene before a mark on the same line (D-235).
+    fn take_one_name(self: *Parser) ![]const u8 {
+        if (self.current.tag == .string_literal) return (try self.expect(.string_literal)).slice;
+        return (try self.expect(.identifier)).slice;
+    }
+
+    /// `branch <Name>` after a consumed `open` (D-235), or null with the tokens left alone.
+    fn take_open_branch(self: *Parser, start: Token) !?Stmt {
+        if (!std.mem.eql(u8, start.slice, "open") or self.current.tag != .identifier or !std.mem.eql(u8, self.current.slice, "branch") or self.current.line != start.line) return null;
+        try self.advance();
+        if (self.current.line != start.line) return self.error_at(start, "open branch needs a name, such as 'open branch Borrowed'", .{});
+        const name = try self.parse_name();
+        const line: u32 = @intCast(start.line);
+        const col: u32 = @intCast(start.col);
+        try self.run_refs.append(self.allocator, .{ .kind = .branch, .name = name, .line = line, .column = col });
+        return Stmt{ .open_branch = .{ .name = name, .line = line, .col = col } };
+    }
+
+    /// `place <Thing> at <Scene> <Mark>` with `start` the current `place` (D-235), or null with
+    /// the tokens left alone when `at` does not follow the name.
+    fn take_place(self: *Parser, start: Token) !?Stmt {
+        if (!std.mem.eql(u8, start.slice, "place")) return null;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        try self.advance();
+        if ((self.current.tag != .identifier and self.current.tag != .string_literal) or self.current.line != start.line) {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            return null;
+        }
+        const thing = if (self.current.tag == .string_literal) (try self.expect(.string_literal)).slice else (try self.expect(.identifier)).slice;
+        if (!std.mem.eql(u8, self.current.slice, "at") or self.current.line != start.line) {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            return null;
+        }
+        try self.advance();
+        const scene = try self.take_one_name();
+        if (self.current.line != start.line) return self.error_at(start, "place '{s}' needs a scene and a mark, such as 'place {s} at Hall Gate' (quote a scene of more than one word)", .{ thing, thing });
+        const mark = try self.parse_name();
+        return Stmt{ .place_thing = .{ .thing = thing, .scene = scene, .mark = mark, .line = @intCast(start.line), .col = @intCast(start.col) } };
+    }
+
     fn take_talk(self: *Parser, start: Token) !?Stmt {
         if (!std.mem.eql(u8, start.slice, "talk")) return null;
         const save_lexer = self.lexer.*;
@@ -4375,6 +4520,19 @@ pub const Parser = struct {
                     const start = self.current;
                     if (try self.take_talk(start)) |talk| {
                         try list.append(talk);
+                        continue;
+                    }
+                    // `open branch <Name>` and `place <Thing> at <Scene> <Mark>` (D-235).
+                    if (std.mem.eql(u8, start.slice, "open")) {
+                        try self.advance();
+                        if (try self.take_open_branch(start)) |stmt| {
+                            try list.append(stmt);
+                            continue;
+                        }
+                        return self.error_at(start, "'open' starts 'open branch <Name>'", .{});
+                    }
+                    if (try self.take_place(start)) |stmt| {
+                        try list.append(stmt);
                         continue;
                     }
                     // `watch <Scene>` (D-228), a word like `fire`.

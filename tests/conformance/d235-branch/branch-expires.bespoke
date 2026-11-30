@@ -1,0 +1,26 @@
+# A branch whose budget runs out tears: BranchExpired is written in the real world, no carry
+# or keep fact arrives, and BranchExpires fires there.
+# pins: D-235
+# ticks: 8
+# expect fact: BranchExpired(Trial)
+# expect line: Scene: "The trial tears away."
+
+scene: Hall
+cast: Hero
+props: Key
+marks: Gate, Altar
+
+relation Remembers(who, what)
+player Hero
+
+branch Trial:
+  for Hero
+  keystone Key
+  converge at Hall Altar
+  lasts 2 ticks
+  carry Remembers(Hero, 1)
+
+open branch Trial
+
+on cue BranchExpires(Trial):
+  say Scene: "The trial tears away."

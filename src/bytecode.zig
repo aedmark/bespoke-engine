@@ -137,6 +137,12 @@ pub const Opcode = enum(u8) {
     /// Pushes 1 when two actors stand on one mark or on marks a walkway joins (P50-16, D-229).
     /// Pops: b: u32, a: u32 (EntityIds). No operand.
     query_near = 0x5E,
+    /// Queues a declared branch world for the host to open as the tick ends (P50-13, D-235).
+    /// Operand: branch: u32 (EntityId of the branch's name).
+    open_branch = 0x5F,
+    /// Sets a person or prop on a mark at once (P50-13, D-235). Operands: thing: u32, scene:
+    /// u32, mark: u32 (EntityIds; the mark by its name, found in the scene when it runs).
+    place = 0x60,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -216,7 +222,8 @@ pub fn validate(code: []const u8) ValidationError!void {
             => {},
             .push_local, .forget, .query_has => try skip_bytes(code, &pc, 1),
             .push_relation => try skip_bytes(code, &pc, 2),
-            .push_const, .push_entity, .remember, .transition_scene, .choose_path, .start_routine, .watch => try skip_bytes(code, &pc, 4),
+            .push_const, .push_entity, .remember, .transition_scene, .choose_path, .start_routine, .watch, .open_branch => try skip_bytes(code, &pc, 4),
+            .place => try skip_bytes(code, &pc, 12),
             .transition_scene_at => try skip_bytes(code, &pc, 8),
             .fire_cue => {
                 try skip_bytes(code, &pc, 4);
@@ -412,6 +419,14 @@ pub const BytecodeChunk = struct {
     pub fn emit_transition_scene(self: *BytecodeChunk, scene_id: EntityId) !void {
         _ = try self.emit_op(.transition_scene);
         try self.emit_u32(scene_id.to_int());
+    }
+
+    /// `place <Thing> at <Scene> <Mark>` (D-235).
+    pub fn emit_place(self: *BytecodeChunk, thing: EntityId, scene: EntityId, mark: EntityId) !void {
+        _ = try self.emit_op(.place);
+        try self.emit_u32(thing.to_int());
+        try self.emit_u32(scene.to_int());
+        try self.emit_u32(mark.to_int());
     }
 
     pub fn emit_transition_scene_at(self: *BytecodeChunk, scene_id: EntityId, mark: EntityId) !void {

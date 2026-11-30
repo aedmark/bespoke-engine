@@ -162,10 +162,7 @@ pub const decks = [_]wasm.Deck{
         .theme = &art.theme,
         .status_hook = art.capture_status,
         .background = .{ .r = 26, .g = 18, .b = 40 },
-        .setup = weathercock_setup,
-        .exits = &weathercock.EXITS,
         .catalyst = solver(&WEATHERCOCK_SOLUTION),
-        .after_tick = weathercock_after_tick,
     }),
     package_deck_with("THE BELL TOWER (MUSICAL DRAFTS)", bell_tower.PACKAGE, .{
         .player = "Maren",
@@ -560,11 +557,9 @@ const WEATHERCOCK_SOLUTION = [_]Beat{
         .{ .ticks = 1 },
     } },
     .{ .note = "Wren carries the weathercock into the fog whirl. The loop closes.", .actions = &.{
-        .{ .remember = .{ .subject = "Wren", .relation = "Carries", .object = "WeathercockProp" } },
-        .{ .place = .{ .actor = "WeathercockProp", .scene = "Beacon Hill", .mark = "WhirlMark" } },
-        .{ .remember = .{ .subject = "Wren", .relation = "KeystoneAtConvergence", .object = "WeathercockProp" } },
-        .{ .remember = .{ .subject = "Wren", .relation = "ConvergenceReady", .value = 1 } },
-        .{ .ticks = 1 },
+        .{ .remember = .{ .subject = "Wren", .relation = "Carries", .object = "Weathercock" } },
+        .{ .cue = .{ .name = "Uses", .actor = "Wren", .a = "Weathercock", .b = "FogWhirlProp" } },
+        .{ .ticks = 2 },
     } },
 };
 
@@ -582,83 +577,6 @@ const BELL_TOWER_SOLUTION = [_]Beat{
 // =============================================================================
 // Host setup the desktop proofs do in Zig
 // =============================================================================
-
-/// The desktop proof's opening: the three scenes joined into one route, everyone at their
-/// marks, and a 280-tick branch forked with the weathercock as its keystone. Every name the
-/// solution writes is interned first, so the primary and branch worlds share their ids.
-fn weathercock_setup(rt: *WasmRuntime) anyerror!void {
-    for ([_][]const u8{ "Crank", "Note" }) |name| _ = try entity(rt, name);
-    for ([_][]const u8{ "Carries", "SluiceOpened", "CustomsFlooded", "NoteDelivered", "KeystoneAtConvergence", "ConvergenceReady", "MemoryCarried", "KeystoneMaterialized" }) |name| {
-        _ = try rt.world.intern_relation(name, .set);
-    }
-    const attic = try entity(rt, "Wren's Attic");
-    const customs = try entity(rt, "The Customs House");
-    const hill = try entity(rt, "Beacon Hill");
-    const g = &rt.spatial.graph;
-    const route = [_]struct { room: EntityId, mark: []const u8 }{
-        .{ .room = attic, .mark = "CotMark" },        .{ .room = attic, .mark = "DeskMark" },
-        .{ .room = attic, .mark = "AtticStairs" },    .{ .room = customs, .mark = "LedgerMark" },
-        .{ .room = customs, .mark = "CountingFloor" }, .{ .room = customs, .mark = "SluiceMark" },
-        .{ .room = hill, .mark = "HillCrest" },       .{ .room = hill, .mark = "PostBoxMark" },
-        .{ .room = hill, .mark = "WhirlMark" },
-    };
-    var previous: ?bespoke.WaypointId = null;
-    for (route) |stop| {
-        const wp = g.find_waypoint_in_room(stop.room, stop.mark) orelse return error.UnknownMark;
-        if (previous) |p| try g.connect(p, wp, null);
-        previous = wp;
-    }
-    try bespoke.host.add_exit_marks(&rt.world, &rt.spatial, &weathercock.EXITS);
-    const places = [_]struct { who: []const u8, room: EntityId, mark: []const u8 }{
-        .{ .who = "Wren", .room = attic, .mark = "CotMark" },
-        .{ .who = "PilotAshe", .room = attic, .mark = "DeskMark" },
-        .{ .who = "Pell", .room = customs, .mark = "LedgerMark" },
-        .{ .who = "HesterQuill", .room = hill, .mark = "PostBoxMark" },
-        .{ .who = "WeathercockProp", .room = attic, .mark = "CotMark" },
-    };
-    for (places) |pl| try rt.spatial.register_entity(try entity(rt, pl.who), g.find_waypoint_in_room(pl.room, pl.mark).?, 8);
-    try rt.vm.transition_to_scene(attic);
-
-    const hv = try rt.attach_hypervisor();
-    _ = try hv.fork_branch(280, try entity(rt, "Wren"), try entity(rt, "WeathercockProp"));
-    hv.set_convergence_target(g.find_waypoint_in_room(hill, "WhirlMark").?);
-    try hv.add_dream_residue(.{ .subject = try entity(rt, "Wren"), .relation = try relation(rt, "MemoryCarried"), .object_or_value = 1 });
-    art.show_branch(rt.frame_bridge, hv);
-    rt.bind();
-}
-
-/// The desktop proof's tick: step the hypervisor after the VM, and when the loop resolves carry
-/// the flood and the note into the primary world before the branch is gone.
-fn weathercock_after_tick(rt: *WasmRuntime) anyerror!void {
-    const hv = rt.hypervisor orelse return;
-    defer art.show_branch(rt.frame_bridge, hv);
-    if (!hv.branch_active) return;
-    const branch = rt.active_world();
-    const wren = try entity(rt, "Wren");
-    const flood = try relation(rt, "CustomsFlooded");
-    const note = try relation(rt, "NoteDelivered");
-    const flooded = branch.has_fact(wren, flood, null);
-    const delivered = branch.has_fact(wren, note, null);
-    // A script cannot move a prop, so the host carries the weathercock to the whirl once the
-    // script says it went in; loop closure checks where the keystone stands.
-    const keystone = try entity(rt, "WeathercockProp");
-    if (branch.has_fact(wren, try relation(rt, "KeystoneAtConvergence"), keystone.to_int())) {
-        const hill = try entity(rt, "Beacon Hill");
-        const whirl = rt.spatial.graph.find_waypoint_in_room(hill, "WhirlMark") orelse return error.UnknownMark;
-        const here = if (rt.spatial.agents.get(keystone)) |a| a.current_wp else null;
-        if (here != whirl) _ = try rt.spatial.transition_actor(keystone, hill, whirl);
-    }
-    switch (try hv.step_tick(&rt.spatial)) {
-        .loop_resolved => {
-            if (flooded) try rt.world.remember(wren, flood, 1, 0);
-            if (delivered) try rt.world.remember(wren, note, (try entity(rt, "HesterQuill")).to_int(), 0);
-            rt.set_banner(if (weathercock.evaluate_weathercock_solved(&rt.world)) "The borrowed month folds back cleanly. The loop is closed." else "The borrowed month folds back.");
-        },
-        .budget_expired => rt.set_banner("The borrowed month tears away. Press [R] to rewind."),
-        else => {},
-    }
-    rt.bind();
-}
 
 /// The desktop proof's tower layout, with Maren at the doorway of the base.
 

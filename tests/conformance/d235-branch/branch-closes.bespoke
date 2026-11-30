@@ -1,0 +1,37 @@
+# A script opens a branch; placing the keystone on the convergence mark and ConvergenceReady
+# close it, the carry and keep facts reach the real world, and BranchResolves fires there.
+# pins: D-235
+# ticks: 6
+# input: 2 solve
+# expect fact: Opened(Hero, Door)
+# expect fact: Remembers(Hero, Trial)
+# expect line: Scene: "The trial closes."
+
+scene: Hall
+cast: Hero
+props: Key
+marks: Gate, Altar
+
+relation Opened(who, what)
+relation Remembers(who, what)
+relation ConvergenceReady(who, what)
+command Solves: "solve"
+player Hero
+
+branch Trial:
+  for Hero
+  keystone Key
+  converge at Hall Altar
+  lasts 20 ticks
+  carry Remembers(Hero, Trial)
+  keep Opened(Hero, _)
+
+open branch Trial
+
+on cue Solves(Hero):
+  remember Opened(Hero, Door)
+  place Key at Hall Altar
+  remember ConvergenceReady(Hero, 1)
+
+on cue BranchResolves(Trial):
+  say Scene: "The trial closes."

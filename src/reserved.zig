@@ -44,6 +44,9 @@ pub const AUTHOR_FACING = [_]AuthorRelation{
     .{ .name = "Watching", .since = .{ .major = 1, .minor = 3 } },
     // Where each actor stands at rest (D-229).
     .{ .name = "StandsAt", .since = .{ .major = 1, .minor = 3 } },
+    // A script's branch world: its countdown, and the mark of one that tore (D-235).
+    .{ .name = "BranchTicksLeft", .since = .{ .major = 1, .minor = 3 } },
+    .{ .name = "BranchExpired", .since = .{ .major = 1, .minor = 3 } },
 };
 
 /// The entry for `name` when it is newer than the language a script is written against.

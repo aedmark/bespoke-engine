@@ -1132,12 +1132,11 @@ async function run(pageUrl) {
     await evaluate("window.bespokeStudio.openExample('night_watch').then(() => true)");
     s = await state();
     if (s.requester || !s.result || !s.result.valid || s.project.main !== 'night_watch.bespoke') throw new Error(`night watch example: ${JSON.stringify({ req: s.requester, result: s.result, main: s.project && s.project.main })}`);
-    await evaluate("window.__ex = window.bespokeStudio.openExample('weathercock'); true");
-    await requester('The Copper Weathercock');
-    await click('.req-buttons .gad');
+    // Every demo plays from its script now (P50-13, D-235), so none opens with a Zig note.
+    if (manifest.some((e) => e.host.length > 0)) throw new Error(`examples with Zig hooks: ${manifest.filter((e) => e.host.length > 0).map((e) => e.id).join(', ')}`);
+    await evaluate("window.bespokeStudio.openExample('weathercock').then(() => true)");
     await noRequester();
     s = await state();
-    // An example whose showcase deck still runs Zig hooks opens with a note naming them.
     const exFiles = s.project.files.map((f) => f.path);
     if (exFiles.join(',') !== 'art/weathercock/beacon-hill.png,art/weathercock/crank.png,art/weathercock/fog-whirl.png,art/weathercock/note.png,art/weathercock/sluice.png,art/weathercock/the-customs-house.png,art/weathercock/weathercock.png,art/weathercock/wren-s-attic.png,weathercock.bespoke' || !s.result.valid || s.project.files.some((f) => f.dirty)) throw new Error(`weathercock example: ${JSON.stringify({ files: exFiles, result: s.result })}`);
     const exRun = await evaluate('window.bespokeStudio.play().then((p) => p && p.status)');
@@ -1158,7 +1157,7 @@ print(json.dumps({p: base64.b64encode(d).decode() for p, d in b.example_files(ex
     for (const [p, b] of Object.entries(want)) if (exSaved[p].b64 !== b) throw new Error(`saved example ${p} differs from build_examples.py`);
     s = await state();
     if (s.project.name !== 'project' || !s.project.writable || s.project.files.some((f) => f.dirty)) throw new Error(`after saving the example: ${JSON.stringify(s.project)}`);
-    console.log(`ok  examples: ${exList.length} demos listed; night_watch opens silently, weathercock with its Zig note and 8 art PNGs, checks and plays; Save wrote its ${gotNames.length} files into an empty folder byte for byte`);
+    console.log(`ok  examples: ${exList.length} demos listed; night_watch and weathercock (with its 8 art PNGs) open silently, no example has Zig hooks, weathercock checks and plays; Save wrote its ${gotNames.length} files into an empty folder byte for byte`);
 
     // 4. The compiler module fails to load.
     const hook = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {

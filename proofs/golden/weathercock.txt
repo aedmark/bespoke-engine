@@ -10,7 +10,7 @@
 
 [Step 1] Midnight: fork_branch(280 ticks) opens the borrowed month.
          Branch world active! Budget: 280 ticks (28 days).
-         Receiver: Wren | Keystone: Weathercock | Convergence waypoint: 8
+         Receiver: Wren | Keystone: Weathercock | Convergence waypoint: 10
          [D-027 Teleology] Backward-chaining Horn clause solver verified:
            SluiceOpened -> CustomsFlooded -> ConvergenceReady (JUSTIFIED)
 
@@ -35,7 +35,7 @@
            NoteDelivered(Wren, HesterQuill)
 
 [Step 6] Wren carries the weathercock (the keystone) to the fog whirl:
-         Weathercock placed at convergence waypoint 8!
+         Weathercock placed at convergence waypoint 10!
          Fact ConvergenceReady(Wren, 1) asserted.
 
 [Step 7] Loop closure check and merge into the primary world:
@@ -53,4 +53,4 @@
 ===================================================================
      VICTORY ACHIEVED: The borrowed month folds back cleanly!      
 ===================================================================
-final facts: 6, digest 704b6c0289a34189
+final facts: 6, digest e120c1b523b13139

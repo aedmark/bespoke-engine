@@ -2972,6 +2972,21 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** moving packaged decks out of `bespoke-proofs.wasm` or splitting per-proof Wasm modules, rejected as unnecessary complexity once gzipped proof pages sit under one third of their 2 MiB budget.
 
+## D-235 Scripts Declare and Open Branch Worlds; the Engine Runs Them (2026-11-29, status: accepted)
+
+**Context.** The Copper Weathercock's deck forked its borrowed month in Zig, stepped the hypervisor after every tick, moved the weathercock prop into the whirl (a script could not move a prop), copied the flood and the note back into the real world when the loop closed, and set its banners (P50-13). The Studio runs none of it. The maintainer chose the forms on 2026-11-29.
+
+**Decision.**
+1. `branch <Name>:` declares a branch world: `for <Receiver>`, `keystone <Thing>`, `converge at <Scene> <Mark>`, `lasts N ticks`, and up to eight `carry` facts (written to the real world when the loop closes, as dream residue) and eight `keep` patterns (copied back from the branch then). Optional `BRCH` package section.
+2. `open branch <Name>` (opcode 0x5F) queues it; `host.tick` forks it as the tick ends, steps it after everything else on later ticks, and when it collapses swaps `VM.world` back, hands the branch's clock to the real world, and fires `BranchResolves(<Branch>)` or writes `BranchExpired(<Branch>)` and fires `BranchExpires(<Branch>)` there. One branch is open at a time.
+3. The branch runs in `VM.hypervisor`: a host's, attached before the first tick (the browser runtime does this for any program that declares a branch), or one the VM creates and owns.
+4. The engine keeps `BranchTicksLeft(<Branch>, <N>)` in the open branch; it and `BranchExpired` are reserved from 1.3. The open branch is found from that fact, so the branch world (already snapshot state, D-048) is the only record.
+5. `place <Thing> at <Scene> <Mark>` (opcode 0x60) sets a person on a mark at once, or moves a prop's hotspot there; the convergence check accepts a keystone prop whose hotspot stands on the mark.
+
+**Consequences.** The Weathercock's script opens the month, places the weathercock, and says the closing lines; its room blocks join the scenes with exits and start the cast, so its deck keeps its intro and solve key, and with it every demo plays from its script alone. The theme reads the countdown from `BranchTicksLeft` rather than from the deck. The browser opens the branch on the opening tick, so its frames start at tick 1. The desktop proof still drives the hypervisor by hand as an API demonstration and never runs the script's opening statements, so the engine's branch code leaves it alone; its transcript prints the convergence waypoint's id, which the two new doorway marks shift. A desktop window running such a script reads the world from `VM.world`, which the stock runner's display does not yet follow during a branch. Pinned by three `d235-branch` conformance cases and the deck's tests.
+
+**Alternatives:** a block that opens itself at the start, not chosen, so a script can open a branch later; outcome facts only, not chosen, since the script says the closing lines from cues; the engine moving the keystone when `ConvergenceReady` holds, not chosen, as `place` is general.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

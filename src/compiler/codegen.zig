@@ -2,6 +2,7 @@ const std = @import("std");
 const Suggestions = @import("diagnostic.zig").Suggestions;
 const ListWriter = @import("../list_writer.zig").ListWriter;
 const parser_mod = @import("parser.zig");
+const hypervisor_mod = @import("../hypervisor.zig");
 const lexer_mod = @import("lexer.zig");
 const bytecode_mod = @import("../bytecode.zig");
 const world_mod = @import("../world.zig");
@@ -150,6 +151,9 @@ pub const CompiledProgram = struct {
     /// The spellbook's `at` prop (D-231), or none: USE or TALK on it opens the engine's word
     /// menu, and casts fire at it. Carried in the optional `SPAT` package section.
     spell_prop: EntityId = .none,
+    /// The script's `branch` blocks (P50-13, D-235), in source order. Carried in the optional
+    /// `BRCH` package section.
+    branches: std.ArrayListUnmanaged(hypervisor_mod.Branch) = .empty,
     /// Walking speeds the script sets; an actor without one walks at the host's standard.
     speeds: std.ArrayListUnmanaged(ActorSpeed) = .empty,
     /// The script's `button` lines (P50-24, D-221), in source order, carried in the optional
@@ -188,6 +192,7 @@ pub const CompiledProgram = struct {
         for (self.buttons.items) |*b| b.deinit_owned(self.chunk.allocator);
         self.buttons.deinit(self.chunk.allocator);
         self.party.deinit(self.chunk.allocator);
+        self.branches.deinit(self.chunk.allocator);
         for (self.scores.items) |*score| score.deinit_owned(self.chunk.allocator);
         self.scores.deinit();
         for (self.societies.items) |*society| society.deinit_owned(self.chunk.allocator);
@@ -1579,6 +1584,38 @@ pub const Codegen = struct {
             errdefer a.free(label);
             try mut_self.buttons.append(a, .{ .cue = cue, .label = label, .key = bd.key });
         }
+        var branches: std.ArrayListUnmanaged(hypervisor_mod.Branch) = .empty;
+        for (ast.branches.items) |bd| {
+            mut_self.error_line = bd.line;
+            mut_self.error_column = 1;
+            if (!mut_self.scene_has_mark(bd.scene, bd.mark)) {
+                mut_self.error_context = bd.mark;
+                return error.UnknownMark;
+            }
+            var b = hypervisor_mod.Branch{
+                .name = try mut_self.resolve_entity(bd.name),
+                .receiver = try mut_self.resolve_entity(bd.receiver),
+                .keystone = try mut_self.resolve_entity(bd.keystone),
+                .scene = try mut_self.resolve_entity(bd.scene),
+                .mark = try mut_self.resolve_entity(bd.mark),
+                .ticks = bd.ticks,
+            };
+            for ([_][]const parser_mod.FactPattern{ bd.carry, bd.keep }, 0..) |patterns, which| {
+                for (patterns, 0..) |pattern, i| {
+                    const relation = mut_self.world.lookup_relation(pattern.relation) orelse try mut_self.world.intern_relation(pattern.relation, .set);
+                    var fact = hypervisor_mod.BranchFact{ .relation = @intFromEnum(relation) };
+                    const subject = pattern.args[0];
+                    if (std.mem.eql(u8, subject, "_")) fact.any_subject = true else fact.subject = (try mut_self.resolve_entity(subject)).to_int();
+                    if (pattern.args.len > 1) {
+                        const object = pattern.args[1];
+                        if (std.mem.eql(u8, object, "_")) fact.any_object = true else fact.object = try mut_self.resolve_entity_or_value(object);
+                    } else fact.any_object = which == 1;
+                    if (which == 0) b.carry[i] = fact else b.keep[i] = fact;
+                }
+                if (which == 0) b.carry_len = @intCast(patterns.len) else b.keep_len = @intCast(patterns.len);
+            }
+            try branches.append(mut_self.chunk.allocator, b);
+        }
         var spell_prop: EntityId = .none;
         for (ast.spellbooks.items) |book| if (book.at) |prop| {
             spell_prop = mut_self.world.lookup_entity(prop) orelse try mut_self.intern_entity_checked(prop);
@@ -1587,6 +1624,7 @@ pub const Codegen = struct {
         return CompiledProgram{
             .player = player,
             .spell_prop = spell_prop,
+            .branches = branches,
             .speeds = mut_self.speeds,
             .buttons = mut_self.buttons,
             .party = mut_self.party,
@@ -2742,6 +2780,16 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 _ = try self.chunk.emit_op(.resume_routine);
             },
             .watch_scene => |scene| try self.chunk.emit_named(.watch, if (scene) |name| try self.resolve_entity(name) else .none),
+            .open_branch => |ob| try self.chunk.emit_named(.open_branch, try self.resolve_entity(ob.name)),
+            .place_thing => |pt| {
+                if (!self.scene_has_mark(pt.scene, pt.mark)) {
+                    self.error_context = pt.mark;
+                    self.error_line = pt.line;
+                    self.error_column = pt.col;
+                    return error.UnknownMark;
+                }
+                try self.chunk.emit_place(try self.resolve_entity(pt.thing), try self.resolve_entity(pt.scene), try self.resolve_entity(pt.mark));
+            },
             .start_duel => |sd| {
                 const player = try self.entity_arg(sd.player);
                 const foe = try self.entity_arg(sd.foe);

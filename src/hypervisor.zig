@@ -8,6 +8,36 @@ const RelationKind = world_mod.RelationKind;
 const WaypointId = spatial_mod.WaypointId;
 const SpatialSystem = spatial_mod.SpatialSystem;
 
+/// The most `carry` and `keep` lines a script's branch takes (D-235).
+pub const MAX_BRANCH_FACTS: usize = 8;
+
+/// One `carry` fact, or one `keep` pattern, of a script's branch (D-235). A `keep` argument
+/// written `_` matches anything.
+pub const BranchFact = struct {
+    subject: u32 = 0,
+    relation: u16 = 0,
+    object: u32 = 0,
+    any_subject: bool = false,
+    any_object: bool = false,
+};
+
+/// A script's `branch` block, compiled (P50-13, D-235): who lives through it, its keystone,
+/// the scene and mark (by name) it converges at, its tick budget, the facts written to the real
+/// world when the loop closes (`carry`), and the patterns copied back from the branch then
+/// (`keep`). Ids are the program's; the struct holds no pointers, so a package stores it whole.
+pub const Branch = struct {
+    name: EntityId,
+    receiver: EntityId,
+    keystone: EntityId,
+    scene: EntityId,
+    mark: EntityId,
+    ticks: u32,
+    carry: [MAX_BRANCH_FACTS]BranchFact = @as([MAX_BRANCH_FACTS]BranchFact, @splat(.{})),
+    carry_len: u8 = 0,
+    keep: [MAX_BRANCH_FACTS]BranchFact = @as([MAX_BRANCH_FACTS]BranchFact, @splat(.{})),
+    keep_len: u8 = 0,
+};
+
 /// Universe branch classification in the branching causal model (P31-01, P32-21, D-027, D-044).
 pub const UniverseBranchKind = enum {
     primary,
@@ -227,6 +257,9 @@ pub const TemporalHypervisor = struct {
                 if (spatial) |sp| {
                     if (sp.agents.get(keystone)) |agent| {
                         if (agent.current_wp != conv_wp) return false;
+                    } else if (hotspot_on(sp, keystone, conv_wp)) |on| {
+                        // A prop is on the mark when its hotspot stands there (D-235).
+                        if (!on) return false;
                     } else {
                         // Check if keystone has InRoom or AtWaypoint relational fact
                         if (bw.lookup_relation("AtWaypoint")) |at_rel| {
@@ -246,6 +279,17 @@ pub const TemporalHypervisor = struct {
             if (bw.has_fact(null, rel, null)) return true;
         }
         return false;
+    }
+
+    /// Whether a prop's hotspot stands on `wp` (its room and position), or null when the
+    /// thing has no hotspot (D-235).
+    fn hotspot_on(sp: *const SpatialSystem, thing: EntityId, wp_id: WaypointId) ?bool {
+        const wp = sp.graph.get_waypoint(wp_id) orelse return false;
+        for (sp.hotspots.items) |hs| {
+            if (hs.entity != thing) continue;
+            return hs.room == wp.room and hs.pos.x == wp.pos.x and hs.pos.y == wp.pos.y;
+        }
+        return null;
     }
 
     /// Records a dream residue fact to be committed to the Primary World upon loop resolution (P31-01, D-027).

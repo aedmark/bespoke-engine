@@ -1,0 +1,8 @@
+# open branch names a declared branch.
+# pins: D-235
+# expect error: UnexpectedToken 8:1
+
+scene: Hall
+cast: Hero
+marks: Gate
+open branch Nowhere

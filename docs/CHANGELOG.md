@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- Scripts open branch worlds (`D-235`): a `branch` block names who lives through it, its keystone, where the keystone must go, and how long it lasts; `open branch` starts it, `place` sets a thing on a mark at once, and `BranchResolves` or `BranchExpires` fires when it closes or tears. The Copper Weathercock's borrowed month is now its script's, so it plays in the Studio as in the showcase, and with it every demo plays from its script alone (`P50-13`).
+
 - The Cinder Table waits for you (`P50-21`): each round starts when you press Next round (or G), from its script, so its Studio example plays as the showcase does with no Zig hooks. The plays are the same as before.
 
 - BeSpoke Studio's Play window (`studio/play.js`) and exported stage pages (`src/scaffold/index.html.tmpl`) now run on the unified 1 Hz simulation clock with independent 60 Hz animation redraws (`D-028`, matching the showcase proof pages), and the stock Studio examples `The Night Watch` and `Guard Patrol` now include pixel art backdrops and animated sprites (`tools/draw_art.py`).

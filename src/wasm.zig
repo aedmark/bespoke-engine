@@ -705,6 +705,9 @@ pub const WasmRuntime = struct {
         self.vm = VM.init(self.allocator, &self.world, &program.chunk);
         self.vm.spatial = &self.spatial;
         self.vm.set_seed(self.seed);
+        // A script's branch worlds run in this runtime's hypervisor, so its snapshots, rewind,
+        // and the branch display all see the branch (D-235).
+        if (program.branches.items.len > 0) self.vm.hypervisor = try self.attach_hypervisor();
         try host_mod.initialize_subsystems(&self.world, program);
         try self.vm.load_compiled_rules(program);
         self.player_entity = try host_mod.start_script(&self.world, &self.spatial, &self.vm, program);

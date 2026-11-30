@@ -18,6 +18,7 @@ const decision_mod = @import("decision.zig");
 const value_mod = @import("value.zig");
 const dilemma_mod = @import("dilemma.zig");
 const image_mod = @import("image.zig");
+const hypervisor_mod = @import("hypervisor.zig");
 const qoi_mod = @import("qoi.zig");
 const command_mod = @import("command.zig");
 const mml = @import("mml.zig");
@@ -115,6 +116,9 @@ pub const Section = enum(u8) {
     /// The spellbook's `at` prop (P50-20, D-231). Optional: a reader without it opens no word
     /// menu, and the command bar's casts fire with no target.
     spell_prop,
+    /// The script's `branch` blocks (P50-13, D-235). Optional: a reader without it opens no
+    /// branch, and `open branch` does nothing.
+    branches,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -124,7 +128,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -139,7 +143,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "NAME".*, "PLAC".*, "CODE".*, "RULE".*, "DRFT".*, "SOCI".*, "DUEL".*, "DGRD".*,
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
-    "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*,
+    "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
 };
 
 comptime {
@@ -1913,6 +1917,24 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
         .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
+        .branches => {
+            if (compiled.branches.items.len == 0) return false;
+            try w.writeByte(@intCast(compiled.branches.items.len));
+            for (compiled.branches.items) |b| {
+                for ([_]EntityId{ b.name, b.receiver, b.keystone, b.scene, b.mark }) |e| try w.writeInt(u32, e.to_int(), .little);
+                try w.writeInt(u32, b.ticks, .little);
+                for ([_][]const hypervisor_mod.BranchFact{ b.carry[0..b.carry_len], b.keep[0..b.keep_len] }) |facts| {
+                    try w.writeByte(@intCast(facts.len));
+                    for (facts) |f| {
+                        try w.writeInt(u32, f.subject, .little);
+                        try w.writeInt(u16, f.relation, .little);
+                        try w.writeInt(u32, f.object, .little);
+                        try w.writeByte(@as(u8, @intFromBool(f.any_subject)) | (@as(u8, @intFromBool(f.any_object)) << 1));
+                    }
+                }
+            }
+            return true;
+        },
         .speeds => {
             if (compiled.speeds.items.len == 0) return false;
             try w.writeInt(u16, @intCast(compiled.speeds.items.len), .little);
@@ -2682,6 +2704,44 @@ pub fn load_package_linked(
         if (world.get_entity_name(spell_prop) == null) return error.InvalidSpellProp;
         try finish(&stream);
     };
+    var branches: std.ArrayListUnmanaged(hypervisor_mod.Branch) = .empty;
+    errdefer branches.deinit(allocator);
+    if (comptime linked.contains(.branches)) if (table.get(.branches)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        const count = try stream.takeByte();
+        // Untrusted: a script declares at most four branches, each naming entities the package
+        // named and relations it declared, with at most eight carry and eight keep lines.
+        if (count == 0 or count > parser_branch_cap) return error.InvalidBranch;
+        for (0..count) |_| {
+            var ids: [5]EntityId = undefined;
+            for (&ids) |*e| {
+                e.* = EntityId.from_int(try stream.takeInt(u32, .little));
+                if (world.get_entity_name(e.*) == null) return error.InvalidBranch;
+            }
+            var b = hypervisor_mod.Branch{ .name = ids[0], .receiver = ids[1], .keystone = ids[2], .scene = ids[3], .mark = ids[4], .ticks = try stream.takeInt(u32, .little) };
+            if (b.ticks == 0) return error.InvalidBranch;
+            for (0..2) |which| {
+                const n = try stream.takeByte();
+                if (n > hypervisor_mod.MAX_BRANCH_FACTS) return error.InvalidBranch;
+                for (0..n) |i| {
+                    var f = hypervisor_mod.BranchFact{
+                        .subject = try stream.takeInt(u32, .little),
+                        .relation = try stream.takeInt(u16, .little),
+                        .object = try stream.takeInt(u32, .little),
+                    };
+                    const flags = try stream.takeByte();
+                    if (flags > 3) return error.InvalidBranch;
+                    f.any_subject = flags & 1 != 0;
+                    f.any_object = flags & 2 != 0;
+                    if (world.get_relation_meta(@enumFromInt(f.relation)) == null) return error.InvalidBranch;
+                    if (which == 0) b.carry[i] = f else b.keep[i] = f;
+                }
+                if (which == 0) b.carry_len = n else b.keep_len = n;
+            }
+            try branches.append(allocator, b);
+        }
+        try finish(&stream);
+    };
     var party: std.ArrayListUnmanaged(EntityId) = .empty;
     errdefer party.deinit(allocator);
     if (comptime linked.contains(.party)) if (table.get(.party)) |bytes| {
@@ -2782,6 +2842,7 @@ pub fn load_package_linked(
         .exits = exits,
         .player = player,
         .spell_prop = spell_prop,
+        .branches = branches,
         .speeds = speeds,
         .buttons = buttons,
         .party = party,
@@ -2790,6 +2851,8 @@ pub fn load_package_linked(
 
 /// The fastest speed a package may hold: the most a script may write (D-215).
 const parser_speed_cap = @import("compiler/parser.zig").MAX_SPEED;
+/// The most branches a package may hold: the most a script may declare (D-235).
+const parser_branch_cap = @import("compiler/parser.zig").MAX_BRANCHES;
 /// The most party members a package may hold: the most a script may list (D-222).
 const parser_party_cap = @import("compiler/parser.zig").MAX_PARTY;
 

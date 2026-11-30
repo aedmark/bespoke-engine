@@ -167,14 +167,14 @@ clearance/three_tides/Gull Roost +branch_collapsed: 101
 three_tides/Gull Roost +countdown: 443cbd843b8f5044
 clearance/three_tides/Gull Roost +countdown: 101
 thumb/weathercock/Wren's Attic: 593cbd5023f9e234
-weathercock/Wren's Attic: a244cbf0fa63b7a7
+weathercock/Wren's Attic: 1aface8efc82476d
 clearance/weathercock/Wren's Attic: 95
-weathercock/Wren's Attic +branch_active: 4a4b1cfa973a7695
-clearance/weathercock/Wren's Attic +branch_active: 89
-weathercock/Wren's Attic +branch_collapsed: 84d5777c8bbcb3a3
+weathercock/Wren's Attic +branch_active: d8d136a51e6d6a04
+clearance/weathercock/Wren's Attic +branch_active: 95
+weathercock/Wren's Attic +branch_collapsed: 5947dbbdf3e32f5b
 clearance/weathercock/Wren's Attic +branch_collapsed: 95
-weathercock/Wren's Attic +countdown: 891ffc98f53a29f1
-clearance/weathercock/Wren's Attic +countdown: 89
+weathercock/Wren's Attic +countdown: c2d64339d10f6cf5
+clearance/weathercock/Wren's Attic +countdown: 95
 thumb/weathercock/The Customs House: 593cbd5023f9e234
 weathercock/The Customs House: 63656804c149a5b5
 clearance/weathercock/The Customs House: 105
