@@ -2,6 +2,13 @@
 
 Historical session log entries moved from `docs/HANDOFF.md` to keep the active log concise (max 10 entries).
 
+### Session 125 (2026-11-21)
+- **Work.** P45-06, Valerius and the Bread, on the maintainer's story (2026-11-21): Greyhold in a hard winter; Sergeant Brann catches Tam with a garrison loaf; his sister Hesper (renamed from Wren, the Fire Escape's heroine) pleads before Captain Valerius (Justice 4, Mercy 3, Loyalty 6; red lines at `Hang` and `TakeTheCoin`). The appeal to Mercy ends in a pardon and spring probation (Mercy drifts 3 to 4); the appeal to Loyalty, through D-150's `appeals 8 to Loyalty toward Mercy`, ends with the store opened and Tam enlisted (Mercy 3 to 5).
+- **Pieces.** Session 124 (cut short by the usage limit) wrote the script, headless run, golden, and window; this session added Greyhold backdrops in `proofs/art.zig`, the render staging, deck 13 with an `[S]` walk of the Mercy path, `site/valerius.html`, the gallery card, and the docs.
+- **Gotcha.** The separation lint reads proof entity names, so the proof's names (`Valerius`, `Hearth`) became forbidden in `src/`: the engine's Phase 45 tests now use `Oswin`, and the store's fireplace mark is `Chimney`.
+- **Open.** A human hand-play of the window and the page; the maintainer opens `site/valerius.html` from `file://`.
+- **Checks.** See the session 125 row under Verified.
+
 ### Session 123 (2026-11-21)
 - **Work.** P45-05, persuasion (D-149), on the maintainer's answers (2026-11-21): a typed `appeal to <value>` frame plus `host.appeal`; `appeals N to <Axis>` lines per dilemma whose modifier one weighing spends, with an appeal re-weighing a neutral dilemma; appeals to unlearned values refused; values learned by watching and by asking, held as `Knows(Player, "<Axis> of <Character>")`.
 - **Engine.** `value.declare` also interns the axis as an entity, and `host.interpret_command`/`command_words` add every axis to the typed scope. `dilemma.step` now takes the spatial system, for watching. `hint.query` reads an axis object about a character as that known value, so `met Appealed(Valerius, Mercy)` is Doylian until the player knows `Mercy of Valerius`. `.bspk` v23 appends appeal groups, with `tests/fixtures/compat/v0.3.1-package-v23.bspk`.

@@ -43,7 +43,7 @@ A repository is one Zone. Its rules apply here and nowhere else.
 ## Finishing a change
 
 1. Run the checks appropriate to the change, following `docs/TESTING.md`. Record failures and anything not run.
-2. Review the diff for unrelated edits, generated files, credentials, stale names, and documentation drift.
+2. Review the diff for unrelated edits, generated files, credentials, stale names, and documentation drift, and `git status` for new files the change needs: an untracked tool, image, or test is not in the commit.
 3. Update `docs/HANDOFF.md` if work will continue in another session or if the repository's current state changed.
 4. Update the roadmap item, decision record, architecture, security notes, and changelog only when their documented update trigger applies (see `docs/README.md`).
 5. Run `python3 tools/check_docs.py` and report the result.
@@ -150,3 +150,5 @@ Engine and language terms (fact, routine, expiry tick, branch world, proof, deck
 - Third-party name lint: `python3 tools/check_third_party.py` (run by `check_docs.py`). When a Phase 35 item removes borrowed names, lower the baseline with `--update-baseline`; never pass `--accept-increase` without maintainer approval. Add quoted lines to `tools/third_party_terms.json` as digests only, never as text (D-075).
 - Separation lint: `python3 tools/check_separation.py` (run by `check_docs.py`). If you remove proof content from `src/`, lower the baseline with `--update-baseline`; never pass `--accept-increase` without maintainer approval.
 - Boundary rule: engine code in `src/` never names a proof, a proof's entities, or its art. Proof-specific behaviour belongs in `proofs/` (D-031).
+- Game behaviour belongs in the script: a deck or proof hook doing what a script cannot is a language gap. Propose a general form and let the maintainer choose it, rather than adding a proof-shaped hook (Phase 50, D-213).
+- Pages: after an engine or proof change, run `zig build wasm wasm-proofs studio harbour` before `python3 tools/build_site.py` and `python3 tools/build_studio.py`. A plain `zig build` leaves the browser modules stale, and `--check` compares pages against those stale modules, so it still passes.
