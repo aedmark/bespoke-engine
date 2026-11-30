@@ -45,6 +45,7 @@ function createPlay(desk, screen, hooks) {
     tick: 0,
     runs: 0,
     sound: false,
+    muted: false,
     factsOpen: false,
     facts: [],
     filter: '',
@@ -152,6 +153,10 @@ function createPlay(desk, screen, hooks) {
     };
     draw();
     raf = requestAnimationFrame(anim);
+    if (!P.muted) {
+      if (audio) { clearAudio(); wakeAudio(); fillAudio(); }
+      else soundOn();
+    }
     render();
     return state();
   }
@@ -208,6 +213,7 @@ function createPlay(desk, screen, hooks) {
   function onKey(e) {
     if (!win || desk.activeWindow !== win || !x || P.status !== 'running') return;
     if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.veil')) return;
+    wakeAudio();
     // A typed-command bar, if the game has one, takes every key while it has the keyboard.
     if (guard((m) => m.wasm_command_bar_focused())) {
       e.preventDefault();
@@ -235,7 +241,10 @@ function createPlay(desk, screen, hooks) {
   // The engine's synthesizer, as the generated game page plays it: the module renders stereo
   // samples here and an AudioWorklet plays them a fifth of a second ahead.
   const PLAYER = `class P extends AudioWorkletProcessor {
-    constructor() { super(); this.q = []; this.o = 0; this.port.onmessage = (e) => this.q.push(e.data); }
+    constructor() {
+      super(); this.q = []; this.o = 0;
+      this.port.onmessage = (e) => { if (e.data === 'clear') { this.q.length = 0; this.o = 0; return; } this.q.push(e.data); };
+    }
     process(_, outs) {
       const l = outs[0][0], r = outs[0][1] || l; let i = 0;
       while (i < l.length) {
@@ -249,12 +258,44 @@ function createPlay(desk, screen, hooks) {
   }
   registerProcessor('bespoke-engine', P);`;
   let audio = null;
+  let node = null;
   let pump = null;
+  let audioT0 = 0;
+  let queued = 0;
+
+  function wakeAudio() {
+    if (audio && audio.state === 'suspended' && !P.muted) audio.resume().catch(() => {});
+  }
+
+  function clearAudio() {
+    if (node) node.port.postMessage('clear');
+    queued = 0;
+    audioT0 = audio ? audio.currentTime : 0;
+  }
+
+  function fillAudio() {
+    if (!audio || !node) return;
+    const played = (audio.currentTime - audioT0) * audio.sampleRate;
+    if (queued < played) queued = played;
+    while (x && queued - played < 0.2 * audio.sampleRate) {
+      const chunk = guard((m) => {
+        const pcm = new Int16Array(m.memory.buffer, m.wasm_audio_render(1024), 2048);
+        const l = new Float32Array(1024);
+        const r = new Float32Array(1024);
+        for (let i = 0; i < 1024; i += 1) { l[i] = pcm[2 * i] / 32768; r[i] = pcm[2 * i + 1] / 32768; }
+        return { l, r };
+      });
+      if (!chunk) return;
+      node.port.postMessage(chunk, [chunk.l.buffer, chunk.r.buffer]);
+      queued += 1024;
+    }
+  }
 
   function soundOff() {
     clearInterval(pump);
     pump = null;
-    if (audio) audio.close();
+    node = null;
+    if (audio) audio.close().catch(() => {});
     audio = null;
     P.sound = false;
   }
@@ -263,30 +304,28 @@ function createPlay(desk, screen, hooks) {
     if (!x || audio) return;
     const rate = guard((m) => m.wasm_audio_sample_rate());
     if (!rate) return;
-    audio = new AudioContext({ sampleRate: rate });
-    await audio.audioWorklet.addModule(`data:text/javascript;charset=utf-8,${encodeURIComponent(PLAYER)}`);
-    const node = new AudioWorkletNode(audio, 'bespoke-engine', { numberOfInputs: 0, outputChannelCount: [2] });
-    node.connect(audio.destination);
-    const t0 = audio.currentTime;
-    let queued = 0;
-    P.sound = true;
-    pump = setInterval(() => {
-      if (!audio) return;
-      const played = (audio.currentTime - t0) * audio.sampleRate;
-      if (queued < played) queued = played;
-      while (x && queued - played < 0.2 * audio.sampleRate) {
-        const chunk = guard((m) => {
-          const pcm = new Int16Array(m.memory.buffer, m.wasm_audio_render(1024), 2048);
-          const l = new Float32Array(1024);
-          const r = new Float32Array(1024);
-          for (let i = 0; i < 1024; i += 1) { l[i] = pcm[2 * i] / 32768; r[i] = pcm[2 * i + 1] / 32768; }
-          return { l, r };
-        });
-        if (!chunk) return;
-        node.port.postMessage(chunk, [chunk.l.buffer, chunk.r.buffer]);
-        queued += 1024;
-      }
-    }, 25);
+    let ac = null;
+    try {
+      ac = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: rate });
+      if (ac.state === 'suspended') await ac.resume().catch(() => {});
+      if (!ac.audioWorklet) throw new Error('this browser has no AudioWorklet');
+      await ac.audioWorklet.addModule(`data:text/javascript;charset=utf-8,${encodeURIComponent(PLAYER)}`);
+      if (!x || P.muted) { ac.close().catch(() => {}); return; }
+      const worklet = new AudioWorkletNode(ac, 'bespoke-engine', { numberOfInputs: 0, outputChannelCount: [2] });
+      worklet.connect(ac.destination);
+      audio = ac;
+      node = worklet;
+      audioT0 = audio.currentTime;
+      queued = 0;
+      P.sound = true;
+      fillAudio();
+      pump = setInterval(fillAudio, 25);
+      render();
+    } catch {
+      if (ac && ac !== audio) ac.close().catch(() => {});
+      soundOff();
+      render();
+    }
   }
 
   // ------------------------------------------------------------ the window
@@ -425,6 +464,7 @@ function createPlay(desk, screen, hooks) {
     // anywhere else on the screen.
     canvas.addEventListener('pointerdown', (e) => {
       if (!x || P.status !== 'running') return;
+      wakeAudio();
       if (e.button === 2) {
         e.stopPropagation();
         e.preventDefault();
@@ -450,7 +490,11 @@ function createPlay(desk, screen, hooks) {
           case 'play-hint': key(KEY.hint); return;
           case 'play-state': key(KEY.state); return;
           case 'play-verb': guard((m) => m.wasm_on_right_click(0, 0)); draw(); return;
-          case 'play-sound': if (P.sound) soundOff(); else await soundOn(); render(); return;
+          case 'play-sound':
+            if (P.sound) { P.muted = true; soundOff(); }
+            else { P.muted = false; await soundOn(); }
+            render();
+            return;
           case 'play-facts': P.factsOpen = !P.factsOpen; if (P.factsOpen) readFacts(); render(); return;
           case 'facts-refresh': readFacts(); render(); return;
           default:

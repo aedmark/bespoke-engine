@@ -15,4 +15,4 @@
   VERIFICATION COMPLETE: one room watched, another lived in.
 ===================================================================
 
-final facts: 2, digest 7526d99d7a478948
+final facts: 4, digest b50504f6aee761ed

@@ -297,3 +297,21 @@ on cue Signals(Watcher):
                       if Cleared(Breakwater):
                         remember PacketClear(Packet)
                         say Scene: "Two strokes answer from the channel. The dawn packet is clear."
+
+score Tide:
+  bass "t88 o3 l4 v5 @7 L a2 e r a > c < b a f2 a r g b a g a2 e a d f a2 f a g f e2 b r c e g2 g b a g a > c2 < a f2 e r d2 f a a g e2 e b g+ e a2 e r"
+  chords "o3 v3 @7 L e1 c1 c1 d1 e1 f1 c1 b1 e1 d1 e1 c1 f1 e1 b1 r1"
+  scene Quay
+  scene Market
+  scene SignalSteps
+  scene Breakwater
+
+score Inside:
+  bass "t76 o3 l4 v5 @7 L d2 r2 a2 g r f2 d r e1 d2 a r f2 e d c2 g r a2 r2 d2 f r a2 g f e2 c r d1 f2 e r d2 g r a2 c r d2 r2"
+  chords "o3 v3 @7 L a1 r1 a1 g1 f1 c1 e1 r1 a1 d1 g1 a1 c1 d1 e1 r1"
+  scene WatchOffice
+  scene Chandlery
+  scene NetLoft
+  scene Customs
+  scene PumpHouse
+  scene BeaconHouse

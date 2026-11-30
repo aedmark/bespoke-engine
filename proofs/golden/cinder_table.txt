@@ -45,4 +45,4 @@
   VERIFICATION COMPLETE: private hands, scored plays, one inference.
 ===================================================================
 
-final facts: 21, digest e6dc1c15c6d0757b
+final facts: 22, digest e260e83ad3b53107

@@ -228,3 +228,11 @@ on cue Weave(Maren, Douse, Beacon):
     Beacon is not lit
     remember Looks(Beacon, BeaconCold)
     say Maren: "The beacon gutters out."
+
+score BellTowerTheme:
+  lead "t72 @0 v15 l16 L r1 r1 r1 r1 > c8 d8 e8 c4. < a4 g8 a8 b8 g4. d4 > c8 d8 e8 c4. < g4 f8 g8 a8 f4. e4 d2 a2 e2 > e2 < a2 f2 g2 e2 > g8 a8 b8 g4. d4 e4 c4 d2 g8 a8 b8 g4. d4 e4 c4 < a4 > d4 c8 d8 e8 c4. < a4 g8 a8 b8 g4. d4 > c8 d8 e8 c4. < g4 f8 g8 a8 f4. e4 a8 b8 > c4 < a8 > c8 d4 e8 d8 c8 d8 < a4 g4 > f8 e8 d4 c8 < a8 > c4 < b4 > c4 d2 < d2 a2 e2 > e2 < a2 f2 g2 e2 > g8 a8 b8 g4. d4 e4 c4 d2 g8 a8 b8 g4. d4 e4 c4 < a4 > d4 c8 d8 e8 c4. < a4 g8 a8 b8 g4. d4 > c8 d8 e8 c4. < g4 f8 g8 a8 f4. e1 r1 r4 > f8 e8 d4 c8 < a8 > c4 < b4 > c4 d1 r1 r2 < a2 f2 g2 e2"
+  bass "@0 v15 l16 L o2 d2 c2 f2 g4 d4 d2 c2 f2 g4 d4 d2 c2 f2 g4 d4 d2 c2 < a+2 a2 > d1 < a1 > f1 c1 g2 d2 > c2 < g2 g2 d2 > c2 < a4 d4 d2 c2 f2 g4 d4 d2 c2 < a+2 a2 > d4 e4 f4 g4 a4 g4 f4 e4 d4 c4 < a+4 a4 g4 a4 > d4 d4 d1 < a1 > f1 c1 g2 d2 > c2 < g2 g2 d2 > c2 < a4 d4 d2 c2 f2 g4 d4 d2 c2 < a+2 a2 > d4 e4 f4 g4 a4 g4 f4 e4 d4 c4 < a+4 a4 g4 a4 > d4 d4 d1 < a1 > f1 c1"
+  chords "@0 v15 l16 L < d4 a4 c4 g4 f4 a4 g4 d4 d4 a4 c4 g4 f4 a4 g4 d4 d4 a4 c4 g4 f4 a4 g4 d4 d4 a4 c4 g4 < a+4 > f4 < a4 > e4 d4 f4 a4 f4 < a4 > c4 e4 c4 f4 a4 > c4 < a4 c4 e4 g4 e4 g4 b4 d4 a4 > c4 e4 < g4 b4 g4 b4 d4 a4 > c4 e4 < a4 d4 d4 a4 c4 g4 f4 a4 g4 d4 d4 a4 c4 g4 < a+4 > f4 < a4 > e4 f2 a2 > c2 < a2 a2 f2 g4 e4 d8 f8 a4 d4 f4 a4 f4 < a4 > c4 e4 c4 f4 a4 > c4 < a4 c4 e4 g4 e4 g4 b4 d4 a4 > c4 e4 < g4 b4 g4 b4 d4 a4 > c4 e4 < a4 d1 r1 r4 d4 a4 c4 g4 < a+4 > f4 < a4 > e4 f2 a2 > c2 < a2 a2 f2 g4 e4 d8 f8 a4 d4 f4 a4 f4 < a4 > c4 e4 c4 f4 a4 > c4 < a4 c4 e4 g4 e4"
+  drums "v15 l16 L r1 r1 k1 k2. h4 k1 k2. h4 k1 k2. h1 r1 r4 k1 k2. h4 k2 h2 k2 h2 k2 h2 k2 h4 k4 k1 k2. h4 k1 k2. h4 k4 h4 k4 h4 k4 h4 k4 h4 k4 h4 k4 h4 k4 h4 k2 k1 k1 k1 k2. h1 r1 r4 k2 h2 k2 h4 k4 k1 k2. h4 k1 k2. h4 k4 h4 k4 h4 k4 h4 k4 h4 k4 h4 k4 h4 k4 h4 k2 k1 k1 r1 r1"
+  scene "Bell Tower Base"
+  scene "Bell Tower Belfry"

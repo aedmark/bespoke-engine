@@ -1174,6 +1174,35 @@ async function run(pageUrl) {
     if (exFiles.join(',') !== 'art/weathercock/beacon-hill.png,art/weathercock/crank.png,art/weathercock/fog-whirl.png,art/weathercock/note.png,art/weathercock/sluice.png,art/weathercock/the-customs-house.png,art/weathercock/weathercock.png,art/weathercock/wren-s-attic.png,weathercock.bespoke' || !s.result.valid || s.project.files.some((f) => f.dirty)) throw new Error(`weathercock example: ${JSON.stringify({ files: exFiles, result: s.result })}`);
     const exRun = await evaluate('window.bespokeStudio.play().then((p) => p && p.status)');
     if (exRun !== 'running') throw new Error(`the example did not play: ${exRun}`);
+    const soundReady = await evaluate(`new Promise((resolve) => {
+      const deadline = Date.now() + 3000;
+      const poll = () => {
+        const b = document.querySelector('[data-gadget="play-sound"]');
+        if (b && b.textContent.trim() === 'Sound off') return resolve(true);
+        if (Date.now() > deadline) return resolve(false);
+        setTimeout(poll, 25);
+      };
+      poll();
+    })`);
+    if (!soundReady) throw new Error('play window sound did not turn on automatically');
+    await click('[data-gadget="play-sound"]');
+    const mutedLabel = await evaluate('document.querySelector(\'[data-gadget="play-sound"]\').textContent.trim()');
+    if (mutedLabel !== 'Sound on') throw new Error(`mute button label: ${mutedLabel}`);
+    await evaluate('window.bespokeStudio.play().then((p) => p && p.sound)');
+    const stayedMuted = await evaluate('document.querySelector(\'[data-gadget="play-sound"]\').textContent.trim()');
+    if (stayedMuted !== 'Sound on') throw new Error(`play again should stay muted: ${stayedMuted}`);
+    await click('[data-gadget="play-sound"]');
+    const unmuted = await evaluate(`new Promise((resolve) => {
+      const deadline = Date.now() + 3000;
+      const poll = () => {
+        const b = document.querySelector('[data-gadget="play-sound"]');
+        if (b && b.textContent.trim() === 'Sound off') return resolve(true);
+        if (Date.now() > deadline) return resolve(false);
+        setTimeout(poll, 25);
+      };
+      poll();
+    })`);
+    if (!unmuted) throw new Error('Sound on button did not restart sound');
     await evaluate("window.bespokeStudio.playGadget('play-pause')");
     await evaluate(WRITE_FIXTURE({}));
     await evaluate(`${PROJECT_DIR}.then((d) => { window.__exSave = window.bespokeStudio.save({ handle: d }); return true; })`);

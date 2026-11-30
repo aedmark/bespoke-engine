@@ -66,4 +66,4 @@
 
 [Time-Travel] Verifying deterministic rewind back to tick 0...
 SUCCESS: 100% deterministic time-travel and multi-character coordination verified.
-final facts: 20, digest b7e0f0cec2ff4601
+final facts: 20, digest e98f5316178b9b43

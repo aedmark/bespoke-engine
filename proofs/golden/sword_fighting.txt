@@ -82,4 +82,4 @@
    -> Tamsin DuelFumbles: 0
 
 >>> ALL BRACKWATER BARBS DUEL & REPETITION TESTS PASSED! <<<
-final facts: 79, digest 4dd04416128c1726
+final facts: 82, digest 15e24076c7ed469b

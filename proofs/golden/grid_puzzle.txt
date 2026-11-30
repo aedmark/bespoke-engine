@@ -38,4 +38,4 @@
   VERIFICATION COMPLETE: Wren is out. The keep burned as written.  
 ===================================================================
 
-final facts: 16, digest ec5bd3803e225e51
+final facts: 17, digest d69534f1551f661d

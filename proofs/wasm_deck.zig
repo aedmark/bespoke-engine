@@ -1076,7 +1076,7 @@ fn energy_over(rt: *WasmRuntime, buffers: usize) u64 {
 
 test "P30-01: decks play the engine synthesizer: the proof soundtrack and distaff notes" {
     {
-        // The Tavern script declares no scores, so the deck plays the desktop soundtrack.
+        // The Tavern script carries its own MML score and renders audio cleanly.
         const rt = try load(0);
         defer unload(rt);
         for (0..3) |_| try rt.step_tick();
@@ -1101,8 +1101,9 @@ test "each proof deck starts on its own unique arrangement" {
         defer unload(rt);
         _ = energy_over(rt, 1);
         if (rt.audio.soundtrack != &art.soundtrack) {
-            // Script-scored decks (such as The Tide Beacon) carry their own MML soundtrack.
+            // Script-scored decks carry their own MML soundtrack and play non-zero audio.
             try testing.expect(rt.script_music != null and rt.script_music.?.has_scores());
+            try testing.expect(energy_over(rt, 6) > 0);
             seen[i] = 255;
             continue;
         }

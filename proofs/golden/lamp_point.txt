@@ -6,7 +6,7 @@
 [Compiler] Compiling Lamp Point narrative script to bytecode...
 
 [Step 1] Initial Inspection: Tamsin arrives at Lamp Point.
-  -> Fact count: 1, Tamsin at PointPath, Cudgel at TetherCenter
+  -> Fact count: 3, Tamsin at PointPath, Cudgel at TetherCenter
 
 [Step 2] Threat Radius Exploration: Tamsin approaches CellarHatch.
   -> Cudgel charges! Tamsin knocked down to FallMark.
@@ -27,4 +27,4 @@
   VERIFICATION COMPLETE: Donkey of Lamp Point 100% Deterministic!   
 ===================================================================
 
-final facts: 1, digest cc11ea333b7a2ff0
+final facts: 3, digest f69d4d4f10185bb1
