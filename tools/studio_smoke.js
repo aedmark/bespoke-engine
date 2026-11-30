@@ -1129,7 +1129,40 @@ async function run(pageUrl) {
     const exList = await evaluate('window.bespokeStudio.examples()');
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'studio', 'examples.json'), 'utf8')).examples;
     if (exList.length !== manifest.length || exList.some((e, i) => e.id !== manifest[i].id)) throw new Error(`examples: ${exList.map((e) => e.id).join(', ')}`);
-    await evaluate("window.bespokeStudio.openExample('night_watch').then(() => true)");
+    await evaluate('window.bespokeStudio.openExamples()');
+    const beforeResize = await evaluate(`(() => {
+      const win = document.querySelector('[data-window="examples"]');
+      const body = win && win.querySelector('.body');
+      const list = win && win.querySelector('.list');
+      return {
+        winH: win ? win.clientHeight : 0,
+        bodyH: body ? body.clientHeight : 0,
+        listH: list ? list.clientHeight : 0,
+      };
+    })()`);
+    if (!(beforeResize.listH > 200) || beforeResize.bodyH - beforeResize.listH > 80) throw new Error(`examples list did not fill window: ${JSON.stringify(beforeResize)}`);
+    await click('[data-window="examples"] .g-zoom');
+    const afterResize = await evaluate(`(() => {
+      const win = document.querySelector('[data-window="examples"]');
+      const list = win && win.querySelector('.list');
+      const item = win && win.querySelector('[data-gadget="ex:harbour"]');
+      return {
+        listH: list ? list.clientHeight : 0,
+        harbour: item ? item.textContent.trim() : '',
+      };
+    })()`);
+    if (afterResize.listH <= beforeResize.listH + 50 || afterResize.harbour !== 'Lantern Watch: The Harbour') throw new Error(`examples resize failed: ${JSON.stringify({ beforeResize, afterResize })}`);
+    await click('[data-window="examples"] [data-gadget="ex:night_watch"]');
+    const examplesGone = await evaluate(`new Promise((resolve) => {
+      const deadline = Date.now() + 3000;
+      const poll = () => {
+        if (!document.querySelector('[data-window="examples"]')) return resolve(true);
+        if (Date.now() > deadline) return resolve(false);
+        setTimeout(poll, 25);
+      };
+      poll();
+    })`);
+    if (!examplesGone) throw new Error('examples window stayed open after picking an example');
     s = await state();
     if (s.requester || !s.result || !s.result.valid || s.project.main !== 'night_watch.bespoke') throw new Error(`night watch example: ${JSON.stringify({ req: s.requester, result: s.result, main: s.project && s.project.main })}`);
     // Every demo plays from its script now (P50-13, D-235), so none opens with a Zig note.

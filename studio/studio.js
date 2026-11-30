@@ -1405,7 +1405,7 @@
   // The demo games built into the page, unpacked once (gzip-compressed JSON).
   async function examples() {
     if (examplesCache) return examplesCache;
-    if (!STUDIO_BUILD.examples) return [];
+    if (!STUDIO_BUILD.examples) { examplesCache = []; return examplesCache; }
     const bytes = Uint8Array.from(atob(STUDIO_BUILD.examples), (c) => c.charCodeAt(0));
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
     examplesCache = JSON.parse(await new Response(stream).text());
@@ -1434,23 +1434,31 @@
   }
 
   let examplesWin = null;
+  function renderExamples() {
+    if (!examplesWin) return;
+    const list = examplesCache || [];
+    const n = cols(examplesWin);
+    const box = document.createElement('div');
+    box.className = 'list';
+    for (const ex of list) box.appendChild(desk.button(examplesWin, `ex:${ex.id}`, fit(ex.title, n - 2), { cls: 'item' }));
+    examplesWin.body.replaceChildren(line(fit('The demo games, to open and change. Save puts your copy in a folder.', n)), box);
+  }
   async function openExamples() {
-    const list = await examples();
+    await examples();
     if (!examplesWin) {
       const a = screen.area.getBoundingClientRect();
       examplesWin = desk.window(screen, {
         id: 'examples', title: 'Examples', x: Math.max(0, Math.min(200, a.width - 360)), y: 40, w: Math.min(360, a.width), h: Math.min(440, a.height - 40), minW: 200, minH: 140,
         onMessage: async (msg) => {
           if (msg.kind === 'close') { examplesWin.close(); examplesWin = null; return; }
-          if (msg.kind === 'gadget' && msg.id.startsWith('ex:')) await openExample(msg.id.slice(3));
+          if (msg.kind === 'resize') { renderExamples(); return; }
+          if (msg.kind === 'gadget' && msg.id.startsWith('ex:')) {
+            if (await openExample(msg.id.slice(3)) && examplesWin) { examplesWin.close(); examplesWin = null; }
+          }
         },
       });
     }
-    const n = cols(examplesWin);
-    const box = document.createElement('div');
-    box.className = 'list cast-list';
-    for (const ex of list) box.appendChild(desk.button(examplesWin, `ex:${ex.id}`, fit(ex.title, n - 2), { cls: 'item' }));
-    examplesWin.body.replaceChildren(line(fit('The demo games, to open and change. Save puts your copy in a folder.', n)), box);
+    renderExamples();
     examplesWin.toFront();
     examplesWin.activate();
     return examplesWin;
@@ -1676,6 +1684,7 @@
     play,
     exportPage,
     newProject,
+    openExamples: () => openExamples().then(() => true),
     openExample,
     examples: () => examples().then((l) => l.map((e) => ({ id: e.id, title: e.title, main: e.main, host: e.host, files: e.files.map((f) => f.path) }))),
     newScript,
