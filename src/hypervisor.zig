@@ -308,7 +308,27 @@ pub const TemporalHypervisor = struct {
 
         self.ticks_elapsed += 1;
         _ = self.branch_world.?.step_tick();
+        return self.settle(spatial);
+    }
 
+    /// Settles the branch after a tick whose world the VM already advanced (D-235). While a
+    /// script's branch is open, `VM.world` is the branch arena, so `VM.step_tick` has stepped it;
+    /// stepping it here as well would move its clock and expire its facts twice per host tick.
+    /// Counts the tick and checks closure and the budget exactly as `step_tick` does.
+    pub fn step_tick_after_world(
+        self: *TemporalHypervisor,
+        spatial: ?*const SpatialSystem,
+    ) !HypervisorStepResult {
+        if (!self.branch_active or self.branch_world == null) {
+            return .running;
+        }
+
+        self.ticks_elapsed += 1;
+        return self.settle(spatial);
+    }
+
+    /// Closes the branch when its loop holds, or tears it when the countdown runs out (D-044).
+    fn settle(self: *TemporalHypervisor, spatial: ?*const SpatialSystem) !HypervisorStepResult {
         // Check if loop closure invariants have been achieved
         if (self.check_loop_closure(spatial)) {
             try self.collapse_branch(true);

@@ -1433,6 +1433,10 @@ pub const WasmRuntime = struct {
         if (best_slot) |slot| {
             // A held action belongs to the timeline being left.
             self.approach = null;
+            // A failed read below leaves the VM where it was mid-restore; `read_temporal` can
+            // free the branch arena the VM is still bound to, so every exit rebinds it to the
+            // world that is current then (D-235).
+            defer self.bind();
             var fbs: std.Io.Reader = .fixed(self.snapshot_bufs[slot][0..self.snapshot_lens[slot]]);
             // `rewinds reroll` keeps the run's dice going through a scrub (D-184).
             const reroll = if (self.compiled_program()) |program| program.rewinds_reroll else false;
@@ -1451,7 +1455,6 @@ pub const WasmRuntime = struct {
                     if (live_branch_dice) |bd| hv.branch_dice = bd;
                 }
             }
-            self.bind();
             self.is_paused = true;
             var buf: [64]u8 = undefined;
             const msg = std.fmt.bufPrint(&buf, "Scrubbed timeline to Tick {d}.", .{self.clock()}) catch "Scrubbed timeline.";
@@ -3090,6 +3093,46 @@ test "D-094: the item tray keeps its order, fits the canvas, and uses items alon
         try testing.expect(slot.x >= renderer.INVENTORY_X and slot.x + slot.w <= CANVAS_WIDTH);
         try testing.expectEqual(slot.item, rt.tray_hit(slot.x + 1, slot.y + 1).?);
     }
+}
+
+test "D-235: a scrub whose tangent world cannot be read rebinds the VM to the real world" {
+    const testing = std.testing;
+    const script =
+        \\scene Quay:
+        \\  cast: Hero
+        \\  props: Key
+        \\  marks: Gate, Altar
+        \\  player Hero
+        \\branch Trial:
+        \\  for Hero
+        \\  keystone Key
+        \\  converge at Quay Altar
+        \\  lasts 50 ticks
+        \\open branch Trial
+    ;
+    const decks = [_]Deck{script_deck_with("QUAY", script, .{ .player = "Hero" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+    try testing.expect(rt.hypervisor.?.branch_active);
+
+    // A snapshot written before the branch opened, cut just after its "no branch" byte, so the
+    // tangent section is freed and then fails to read.
+    var writer: std.Io.Writer = .fixed(&rt.snapshot_bufs[0]);
+    rt.world.save_state(&writer) catch return error.TestUnexpectedResult;
+    save_mod.write_spatial_state(&writer, &rt.spatial) catch return error.TestUnexpectedResult;
+    save_mod.write_vm_state(&writer, &rt.vm) catch return error.TestUnexpectedResult;
+    writer.writeByte(0) catch return error.TestUnexpectedResult;
+    rt.snapshot_lens[0] = writer.end;
+    rt.snapshot_ticks[0] = 0;
+    rt.snapshot_count = 1;
+    rt.snapshot_head = 1;
+
+    rt.scrub_to_tick(0);
+    try testing.expect(rt.hypervisor.?.branch_world == null);
+    try testing.expect(rt.vm.world == rt.active_world());
 }
 
 test "P48-22: a turn game in the browser ticks once per resolved command and not on the page's timer" {

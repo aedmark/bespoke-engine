@@ -210,9 +210,40 @@ fn branch_hypervisor(vm: *VM) !*TemporalHypervisor {
     if (vm.hypervisor) |hv| return hv;
     const hv = try vm.allocator.create(TemporalHypervisor);
     hv.* = TemporalHypervisor.init(vm.allocator, vm.world);
+    // A branch's seed is mixed from the run's seed (D-184); a host that attached its own
+    // hypervisor set this when it seeded the run, and the run's generator is the truth here.
+    hv.run_seed = vm.dice.seed;
     vm.hypervisor = hv;
     vm.owns_hypervisor = true;
     return hv;
+}
+
+/// One `keep` match, with its names copied out of the branch: the branch arena is freed when
+/// the loop closes, so nothing may point into it after that moment (D-235).
+const KeptFact = struct {
+    relation: world_mod.RelationKind,
+    object_or_value: u32,
+    subject_at: usize,
+    subject_len: usize,
+    /// The object's name when the relation holds entities: an entity the branch interned since
+    /// the fork has an id the real world has never seen, so the name is what travels.
+    object_at: usize = 0,
+    object_len: usize = 0,
+};
+
+/// Writes a closed branch's `keep` matches into the real world, by name (D-235). The branch
+/// shares the primary's ids for everything that existed when it forked, but an entity it
+/// interned since (a line it said, a name it made) does not, so copying that id raw would
+/// write a fact about whatever the primary holds there instead.
+fn copy_kept_facts(primary: *World, names: []const u8, kept: []const KeptFact) !void {
+    for (kept) |f| {
+        const subject = try primary.intern_entity(names[f.subject_at..][0..f.subject_len]);
+        const object: u32 = if (f.object_len > 0)
+            (try primary.intern_entity(names[f.object_at..][0..f.object_len])).to_int()
+        else
+            f.object_or_value;
+        try primary.remember(subject, f.relation, object, 0);
+    }
 }
 
 /// The script branch now open: the one whose countdown the branch world keeps. The branch
@@ -241,36 +272,61 @@ fn step_branches(vm: *VM, compiled: *const CompiledProgram) !void {
     if (open_branch(vm, compiled)) |b| {
         const hv = vm.hypervisor.?;
         const branch_world = hv.active_world();
-        // The branch is gone once it collapses, so what `keep` matches is gathered first.
-        var kept: [MAX_KEPT_FACTS]hypervisor_mod.DreamFact = undefined;
+        // The branch is gone once it collapses, so what `keep` matches, and the names those
+        // matches need, are gathered first.
+        var names = std.array_list.Managed(u8).init(vm.allocator);
+        defer names.deinit();
+        var kept: [MAX_KEPT_FACTS]KeptFact = undefined;
         var kept_len: usize = 0;
         for (b.keep[0..b.keep_len]) |pattern| {
             const rel: world_mod.RelationKind = @enumFromInt(pattern.relation);
+            const entity_object = branch_world.object_kind(rel) == .entity;
             var q = branch_world.query(if (pattern.any_subject) null else EntityId.from_int(pattern.subject), rel, if (pattern.any_object) null else pattern.object);
             while (q.next()) |row| {
                 if (kept_len == kept.len) break;
-                kept[kept_len] = .{ .subject = row.subject, .relation = rel, .object_or_value = row.object_or_value };
+                const subject_name = branch_world.get_entity_name(row.subject) orelse continue;
+                var fact = KeptFact{
+                    .relation = rel,
+                    .object_or_value = row.object_or_value,
+                    .subject_at = names.items.len,
+                    .subject_len = subject_name.len,
+                };
+                try names.appendSlice(subject_name);
+                if (entity_object) if (branch_world.get_entity_name(EntityId.from_int(row.object_or_value))) |object_name| {
+                    fact.object_at = names.items.len;
+                    fact.object_len = object_name.len;
+                    try names.appendSlice(object_name);
+                };
+                kept[kept_len] = fact;
                 kept_len += 1;
             }
         }
         // The real world sat still while the branch ran; when the branch goes it takes up the
         // branch's clock, so a host's timeline never runs backwards (D-071).
         const branch_clock = branch_world.current_tick;
-        switch (try hv.step_tick(vm.spatial)) {
+        // `VM.step_tick` stepped the branch arena earlier in this tick; settling it here must
+        // not advance it again (D-235).
+        switch (try hv.step_tick_after_world(vm.spatial)) {
             .loop_resolved => {
                 vm.world = hv.primary_world;
+                vm.branch_dice = null;
                 vm.world.current_tick = @max(vm.world.current_tick, branch_clock);
-                for (kept[0..kept_len]) |f| try vm.world.remember(f.subject, f.relation, f.object_or_value, 0);
+                try copy_kept_facts(vm.world, names.items, kept[0..kept_len]);
                 _ = try vm.fire_cue(compiled, BRANCH_RESOLVES_CUE, b.name, null, null);
             },
             .budget_expired => {
                 vm.world = hv.primary_world;
+                vm.branch_dice = null;
                 vm.world.current_tick = @max(vm.world.current_tick, branch_clock);
                 const rel = try vm.world.intern_relation(BRANCH_EXPIRED_RELATION, .set);
                 try vm.world.remember(b.name, rel, 0, 0);
                 _ = try vm.fire_cue(compiled, BRANCH_EXPIRES_CUE, b.name, null, null);
             },
-            else => try set_ticks_left(hv.active_world(), b.name, hv.ticks_remaining()),
+            else => {
+                try set_ticks_left(hv.active_world(), b.name, hv.ticks_remaining());
+                // A branch's rolls never move the present's (D-184).
+                vm.branch_dice = hv.active_dice();
+            },
         }
     }
     const name = vm.pending_branch orelse return;
@@ -290,6 +346,7 @@ fn step_branches(vm: *VM, compiled: *const CompiledProgram) !void {
         if (vm.world.get_entity_name(b.mark)) |mark| if (sp.graph.find_waypoint_in_room(b.scene, mark)) |wp| hv.set_convergence_target(wp);
     }
     vm.world = hv.active_world();
+    vm.branch_dice = hv.active_dice();
     try set_ticks_left(vm.world, b.name, b.ticks);
 }
 
@@ -2138,6 +2195,86 @@ test "P31-04: Timeline restores the hypervisor branch and countdown with the wor
     defer plain.deinit();
     try plain.record(&world);
     try testing.expectError(error.MissingTemporalSnapshot, plain.restore_with_temporal(&world, &hypervisor, 0));
+}
+
+test "D-235: a script branch advances one tick per host tick from the run's dice" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Hall
+        \\cast: Hero
+        \\props: Key
+        \\marks: Gate, Altar
+        \\player Hero
+        \\branch Trial:
+        \\  for Hero
+        \\  keystone Key
+        \\  converge at Hall Altar
+        \\  lasts 50 ticks
+        \\open branch Trial
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    vm.set_seed(7);
+    // `start_script` ticks once to run the opening statements; `open branch` forks the branch as
+    // that tick ends.
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const hv = vm.hypervisor orelse return error.TestExpectedBranch;
+    try testing.expect(hv.branch_active);
+    const branch = &hv.branch_world.?;
+    try testing.expectEqual(@as(u64, 1), branch.current_tick);
+    // The branch's seed is the run's and the tick's, and the VM rolls from it while open.
+    try testing.expectEqual(dice_mod.branch_seed(7, 1), hv.branch_dice.?.seed);
+    try testing.expect(vm.branch_dice == hv.active_dice());
+
+    // One host tick advances the branch world once: `VM.step_tick` stepped it, and settling the
+    // branch must not step it a second time.
+    const before = vm.dice;
+    for (0..3) |_| _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(u64, 4), hv.branch_world.?.current_tick);
+    try testing.expectEqual(before.prng.s, vm.dice.prng.s);
+}
+
+test "D-235: a kept fact reaches the real world on the entity its name means there" {
+    var primary = try World.init(testing.allocator, 256 * 1024);
+    defer primary.deinit();
+    const hero = try primary.intern_entity("Hero");
+    const remark = try primary.intern_relation_kind("Remark", .set, .entity);
+    var hv = TemporalHypervisor.init(testing.allocator, &primary);
+    defer hv.deinit();
+    _ = try hv.fork_branch(10, hero, hero);
+    const branch = &hv.branch_world.?;
+
+    // The two worlds diverge after the fork: id 2 is a different entity in each.
+    const second = try primary.intern_entity("Second");
+    const branch_only = try branch.intern_entity("BranchOnly");
+    const speaker = try branch.intern_entity("BranchSpeaker");
+    try testing.expectEqual(second.to_int(), branch_only.to_int());
+    try branch.remember(speaker, remark, branch_only.to_int(), 0);
+
+    var names = std.array_list.Managed(u8).init(testing.allocator);
+    defer names.deinit();
+    try names.appendSlice("BranchSpeaker");
+    const object_at = names.items.len;
+    try names.appendSlice("BranchOnly");
+    var kept = [_]KeptFact{.{
+        .relation = remark,
+        .object_or_value = branch_only.to_int(),
+        .subject_at = 0,
+        .subject_len = "BranchSpeaker".len,
+        .object_at = object_at,
+        .object_len = "BranchOnly".len,
+    }};
+    try copy_kept_facts(&primary, names.items, &kept);
+
+    const here_speaker = primary.lookup_entity("BranchSpeaker") orelse return error.TestExpectedEntity;
+    const here_object = primary.lookup_entity("BranchOnly") orelse return error.TestExpectedEntity;
+    try testing.expect(primary.has_fact(here_speaker, remark, here_object.to_int()));
+    try testing.expect(!primary.has_fact(second, remark, second.to_int()));
 }
 
 test "P25-02: host lifecycle spreads a scripted fire to an actor and fires a hazard rule" {
