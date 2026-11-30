@@ -4,6 +4,9 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- Script branch worlds (`src/host.zig`, `src/hypervisor.zig`): a branch now advances one tick per host tick instead of two, rolls from its own generator while it is open (D-184), and copies a `keep` match back by name, so a fact about an entity the branch made lands on that entity in the real world rather than on whichever entity the real world happens to hold at the branch's id. The Copper Weathercock's browser frames record the branch's pace one tick at a time.
+- Browser runtime (`src/wasm.zig`): a timeline scrub whose branch section cannot be read rebinds the VM to the world that is current instead of leaving it on the branch arena the read freed.
+- BeSpoke Studio (`studio/studio.js`, `studio/play.js`, `studio/windows.js`): New script and Add image no longer throw in a project that has never been saved, and a New script the compiler refuses puts the project back; Play stops its animation loop when the window closes and before the next Run, and a sound start that loses its window or mute releases its audio context; a window closed twice no longer removes another window from the screen.
 - BeSpoke Studio workspace and Play polish (`studio/studio.js`, `studio/play.js`, `studio/windows.js`, `studio/page.html`):
   - Examples window fills vertical space on resize, truncates long rows safely, and closes automatically when picking a demo.
   - Play starts script sound automatically on Run (unless muted), resumes the browser audio context across restarts, clears stale buffered samples on re-run/rewind, and plays MML `score` tracks declared across all proof scripts and `guard_patrol` / `harbour`.
