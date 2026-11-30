@@ -70,6 +70,8 @@ pub const CANVAS_HEIGHT: i32 = 720;
 pub const FRAMEBUFFER_BYTES: usize = @intCast(CANVAS_WIDTH * CANVAS_HEIGHT * 4);
 /// The footer the browser shows in place of a proof's desktop keys (D-097).
 pub const BROWSER_FOOTER = "[Click]: Act | [Right-Click]: Verb | [S]: Solve | [I]: Inspect | [Space]: Pause | [N]: Step | [R]: Rewind";
+/// Footer for script decks with no catalyst (Studio Play and exported games).
+pub const BROWSER_FOOTER_NO_CATALYST = "[Click]: Act | [Right-Click]: Verb | [I]: Inspect | [Space]: Pause | [N]: Step | [R]: Rewind";
 pub const MAX_WASM_SNAPSHOTS: usize = 32;
 /// The ceiling on the browser runtime's heap (D-071). The previous fixed 2 MiB buffer could not
 /// reuse freed memory; a tangent world forked again after a rewind would have leaked 256 KiB.
@@ -1809,8 +1811,11 @@ pub const WasmRuntime = struct {
                         return try self.play_note(ev.key_code);
                     },
                     's', 'S' => {
-                        try self.trigger_catalyst();
-                        return .catalyst_triggered;
+                        if (self.decks.len > 0 and self.decks[self.deck_index].catalyst != null) {
+                            try self.trigger_catalyst();
+                            return .catalyst_triggered;
+                        }
+                        return .none;
                     },
                     '1'...'9' => {
                         const idx: u8 = ev.key_code - '1';
@@ -1903,7 +1908,8 @@ pub const WasmRuntime = struct {
         w.canvas = renderer.Canvas.init(self.framebuffer, CANVAS_WIDTH, CANVAS_HEIGHT);
         w.theme = if (self.decks.len > 0) self.decks[self.deck_index].theme else null;
         w.backdrop_color = if (self.decks.len > 0) self.decks[self.deck_index].background else NO_DECK_BACKGROUND;
-        w.footer_text = BROWSER_FOOTER;
+        const has_catalyst = self.decks.len > 0 and self.decks[self.deck_index].catalyst != null;
+        w.footer_text = if (has_catalyst) BROWSER_FOOTER else BROWSER_FOOTER_NO_CATALYST;
         w.active_verb = @enumFromInt(@intFromEnum(self.active_verb));
         w.selected_inventory_item = null;
         if (self.selected_item != .none) {
@@ -2404,10 +2410,14 @@ test "P32-04: the runtime loads, ticks, and switches host decks and runs their r
     const bg = rt.pixel(4, 300);
     try testing.expectEqual(@as(u8, 60), bg.g);
 
-    // Key [2] switches deck; a deck without a catalyst says so; keys past the table do nothing.
+    // Key [2] switches deck; a deck without a catalyst hides [S]: Solve and ignores S keys.
+    try testing.expectEqualStrings(BROWSER_FOOTER, rt.screen(rt.capture()).footer_text.?);
     try testing.expectEqual(BrowserActionTag.scenario_switched, try rt.dispatch_event(.{ .kind = .key_down, .key_code = '2' }));
     try testing.expectEqual(@as(u8, 1), rt.deck_index);
     try testing.expectEqual(@as(usize, 0), rt.world.fact_count());
+    try testing.expectEqualStrings(BROWSER_FOOTER_NO_CATALYST, rt.screen(rt.capture()).footer_text.?);
+    try testing.expectEqual(BrowserActionTag.none, try rt.dispatch_event(.{ .kind = .key_down, .key_code = 's' }));
+    try testing.expectEqualStrings("Empty deck", rt.get_banner());
     try rt.trigger_catalyst();
     try testing.expectEqualStrings("This deck has no catalyst.", rt.get_banner());
     try testing.expectEqual(BrowserActionTag.none, try rt.dispatch_event(.{ .kind = .key_down, .key_code = '9' }));
