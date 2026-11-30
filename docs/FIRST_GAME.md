@@ -50,7 +50,7 @@ grep -F 'The lantern still burns.' "$BESPOKE_TUTORIAL_DIR/story.log"
 
 ## 3. Set the pace and score
 
-At one tick per second, the Hero reaches the gallery in about ten seconds. Give the Tide and Storm scores sixteen bars each so the music has room to develop along with the scene. The soundtrack uses its own tempo in beats per minute; slowing the simulation does not slow the notes.
+At one tick per second, the Hero reaches the gallery in about ten seconds. Give the Tide and Storm scores sixteen bars each so the music has room to develop along with the scene. The soundtrack uses its own tempo in beats per minute; slowing the simulation does not slow the notes. The browser page your project builds already ticks once a second, as the window does (D-028), so only the scores change.
 
 <!-- tutorial:run -->
 
@@ -72,16 +72,6 @@ patch -p0 <<'PATCH'
 +score Storm:
 +  lead "t108 o4 l4 v9 @2 L d f a g a2 f e d e f a g2 e2 f a b a g f e d e g f e d2 r2 a a g f e2 a2 g f e d f2 a2 b a g f e g a e d2 a2 d2 r2"
 +  bass "o3 l4 v8 @7 L d a d a f c f c d a d a e b e b f c f c g d g d e b e b d2 a2 d a d a a e a e g d g d f c f c g d g d a e a e d a d a d1"
---- web/index.html
-+++ web/index.html
-@@ -18,5 +18,5 @@
- // Loads lantern_watch.wasm (the engine's browser runtime with the game's compiled script) and drives it:
--// 20 ticks a second, pointer and key events in, the RGBA framebuffer out. Serve this folder
-+// One tick a second, pointer and key events in, the RGBA framebuffer out. Serve this folder
- // over HTTP; browsers refuse to fetch a module from a file:// page.
--const TICK_MS = 50;
-+const TICK_MS = 1000;
- const canvas = document.getElementById('stage');
 PATCH
 zig build test -j2
 ```

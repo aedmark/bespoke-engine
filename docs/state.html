@@ -214,7 +214,7 @@
 <div class="dos-titlebar" aria-hidden="true"><span class="dos-close">[&#9632;]</span><span class="dos-title">&#9552; STATE.TXT &#9552;</span><span class="dos-zoom">[&#8593;]</span></div>
 <div class="hero">
 
-<p class="eyebrow">BeSpoke Engine 1.2.1 &middot; 28 November 2026</p>
+<p class="eyebrow">BeSpoke Engine 1.3.0 &middot; 29 November 2026</p>
 <h1>A game engine where the world keeps its own story</h1>
 <p class="lede">BeSpoke is a small, self-contained engine and writing language for story-driven games in which characters live their own lives, rules react to what happens, and puzzles can be solved in ways nobody scripted step by step. Every moment can be rewound and replayed exactly.</p>
 <p class="sub">Written for two readers at once: anyone curious about what the engine does, in plain words, and development teams who want the detail underneath. Each feature card ends with an "Under the hood" line for the second reader.</p>
@@ -279,7 +279,7 @@
   <div class="card"><h3>Characters with goals</h3><p>A character can decide to pursue someone, cut them off, and confront them, then stand down once the matter is settled.</p><p class="hood"><b>Under the hood:</b> <code>agenda</code> declarations with priority, cooldown, and <code>requires</code>/<code>unless</code> triggers; interception fires a cue.</p></div>
   <div class="card"><h3>Fire, smoke, and water</h3><p>A room can be laid out as a grid where fire spreads to flammable cells, smoke drifts, and water flows and puts fires out.</p><p class="hood"><b>Under the hood:</b> per-room grid overlays with burn, spread, dissipate, and flow rates; fire lifetimes are fact expiries.</p></div>
   <div class="card"><h3>Things that wear out</h3><p>A cup of acidic grog eats through its cup in stages; pour it into the next one in time, and spill a little on every step you take.</p><p class="hood"><b>Under the hood:</b> container profiles with damage stages, exposure deadlines, spill rates, and failure outcomes.</p></div>
-  <div class="card"><h3>Watch another room</h3><p>The player can look into a room they are not in and watch what happens there, live, while their own room carries on.</p><p class="hood"><b>Under the hood:</b> <code>DisplayBridge.capture_scene</code> draws any room without moving the simulation's focus.</p></div>
+  <div class="card"><h3>Watch another room</h3><p>The player can look into a room they are not in and watch what happens there, live, while their own room carries on.</p><p class="hood"><b>Under the hood:</b> <code>watch Locked Studio</code> and <code>stop watching</code> in a script, kept as a <code>Watching</code> fact so saves and rewinds keep the view; <code>DisplayBridge.capture_scene</code> draws any room without moving the simulation's focus.</p></div>
 </div>
 
 <h3>Characters who know things</h3>
@@ -288,7 +288,7 @@
   <div class="card"><h3>Conversations that adapt</h3><p>Dialogue options appear only when they make sense ("Show the ticket" only if you carry one). Answer by clicking, by a number key, or straight after typing "talk to the pilot".</p><p class="hood"><b>Under the hood:</b> <code>choice "..." if &lt;condition&gt;:</code> blocks; an open choice set is world state, so saving or rewinding mid-conversation restores it.</p></div>
   <div class="card"><h3>Present the evidence</h3><p>Show a clue to a suspect. What they reveal depends on what they already know, and their composure can crack as the evidence piles up.</p><p class="hood"><b>Under the hood:</b> "present X to Y" records one fact per thing shown and fires a cue the script answers.</p></div>
   <div class="card"><h3>Characters who decide</h3><p>A character weighs its options using only what it privately knows and picks one. In the card-game demo, each seat plays from its own hand and reacts to what the others reveal.</p><p class="hood"><b>Under the hood:</b> <code>decision</code> blocks score options with <code>picks</code>/<code>drops</code> lines; deterministic, with ties to the first option.</p></div>
-  <div class="card"><h3>Duels of wit</h3><p>Win an argument with the right comeback, learned by hearing it used against you. Opponents tire of being asked the same question.</p><p class="hood"><b>Under the hood:</b> data-declared challenge and reply pairs, opponent tiers, advantage, and staged mood decay.</p></div>
+  <div class="card"><h3>Duels of wit</h3><p>Win an argument with the right comeback, learned by hearing it used against you. Opponents tire of being asked the same question.</p><p class="hood"><b>Under the hood:</b> data-declared challenge and reply pairs, opponent tiers, advantage, and staged mood decay; <code>duel Tamsin with BosunPike</code> starts one from a script, and a <code>deal among</code> line shares out what each fighter knows from the game's dice.</p></div>
 </div>
 
 <h3>Characters with values</h3>
@@ -305,7 +305,7 @@
   <div class="card"><h3>Hints that know what you know</h3><p>Declare what the player must achieve, and the engine works out the nearest step they are missing. Hints come from inside the story while the character could reason it out, and from the author's side only when the player is truly stuck.</p><p class="hood"><b>Under the hood:</b> <code>goal</code> and <code>need</code> blocks with prerequisites and optional authored text per tier; three hint tiers generated when none is written, and as many more as the author writes.</p></div>
   <div class="card"><h3>Enough evidence, not all of it</h3><p>An investigation can move on when the player has found two of five clues, or enough weight of evidence, rather than every single one.</p><p class="hood"><b>Under the hood:</b> <code>2 of Clue(_)</code> and <code>6 points of Clue(_)</code> in any condition.</p></div>
   <div class="card"><h3>Several ways to solve it</h3><p>One puzzle, three approaches (by wits, by force, with a team). Choosing a path closes the others.</p><p class="hood"><b>Under the hood:</b> <code>path</code> blocks own their facts and routines; a locked route reroutes walkers.</p></div>
-  <div class="card"><h3>Words of power</h3><p>Spells built from discovered words (a power, an element, a form). Unlearned words do nothing; wrong combinations fizzle.</p><p class="hood"><b>Under the hood:</b> one <code>spellbook</code> per script; casting by name or by word triple, gated by what the caster knows.</p></div>
+  <div class="card"><h3>Words of power</h3><p>Spells built from discovered words (a power, an element, a form). Unlearned words do nothing; wrong combinations fizzle.</p><p class="hood"><b>Under the hood:</b> one <code>spellbook</code> per script; its <code>at Crucible</code> line makes using that prop open a menu of the words the caster knows, and the command bar reads <code>cast kindle</code> and <code>combine forge ember bolt</code>.</p></div>
   <div class="card"><h3>Magic played as music</h3><p>Play a four-note tune on a staff to cast a spell; play it backwards for the opposite effect.</p><p class="hood"><b>Under the hood:</b> <code>draft</code> declarations and <code>weave</code> handlers; the note staff is a built-in heads-up display.</p></div>
   <div class="card"><h3>Typed commands and clicks</h3><p>Play by pointing and clicking with verbs, by tapping on a phone, or by typing "take the slip" or "use match on lantern". Scripts add their own phrasings and synonyms.</p><p class="hood"><b>Under the hood:</b> built-in command frames plus <code>command</code> and <code>alias</code> lines; nouns in scope only; tab completion and history.</p></div>
 </div>
@@ -314,12 +314,13 @@
 <div class="cards">
   <div class="card"><h3>Rewind anything</h3><p>Rewind to the start or scrub backward and forward through recent history like a video. The world replays exactly, people, routines, and dice included, unless the game asks for fresh rolls.</p><p class="hood"><b>Under the hood:</b> each snapshot is a full-run state in memory; <code>rewinds reroll</code> keeps the dice going, while branch worlds roll their own.</p></div>
   <div class="card"><h3>Safe saves</h3><p>Save slots with a picture of the moment, quick save and load, automatic recovery from a damaged save file, and fact translation across patched builds of the same save version.</p><p class="hood"><b>Under the hood:</b> checksummed <code>BSV1</code> format-1 saves with a <code>.bak</code> fallback, atomic rollback on bad input, and <code>save version N</code> name remapping.</p></div>
-  <div class="card"><h3>Borrowed time</h3><p>Run a temporary copy of the world on a countdown. Close the loop in time and it folds back into reality; fail and it collapses, and you rewind.</p><p class="hood"><b>Under the hood:</b> copy-on-write branch worlds with tick budgets, goal checking, and atomic snapshots of the whole timeline.</p></div>
+  <div class="card"><h3>Borrowed time</h3><p>Run a temporary copy of the world on a countdown. Close the loop in time and it folds back into reality; fail and it collapses, and you rewind.</p><p class="hood"><b>Under the hood:</b> a script's <code>branch</code> block and <code>open branch</code>: copy-on-write branch worlds with tick budgets, a keystone to put back, facts carried home, and atomic snapshots of the whole timeline; <code>BranchResolves</code> or <code>BranchExpires</code> fires when it ends.</p></div>
   <div class="card"><h3>Three eras at once</h3><p>Characters in three different centuries pass objects to each other through a shared well, and a change in the past ripples forward.</p><p class="hood"><b>Under the hood:</b> forward-only causality between eras; a rewind restores every era together.</p></div>
 </div>
 
 <h3>Art, structure, and translation</h3>
 <div class="cards">
+  <div class="card"><h3>Whole games in the script</h3><p>Buttons beside the stage, a party of characters to switch between, events one handler sends another, lines that name values and count facts, and checks of who stands where. Every demo is one script the Studio opens and plays as the showcase does, with no game code outside it.</p><p class="hood"><b>Under the hood:</b> <code>button Spits: "Spit" key P</code>, <code>party Ossie, Nell, Juno</code>, <code>fire</code>, <code>choose path</code> and <code>start</code>, <code>{count Played(_, _)}</code> in a line, <code>StandsAt</code> and <code>is near</code>, and <code>place</code>.</p></div>
   <div class="card"><h3>True-colour pixel art</h3><p>Draw scenes, characters, and props in scripts or import PNG files with no outside image library. Characters and props switch appearances as facts change, carry attached parts, and animate water, fire, and lights via 60 Hz palette colour cycling.</p><p class="hood"><b>Under the hood:</b> 320x180 RGBA art scaled 4x, QOI-compressed in <code>BSP1</code> packages, <code>look</code> appearances (<code>Looks</code>), clickable <code>area</code>s, <code>part</code> offsets, and <code>cycle</code> declarations stored in an optional <code>CYCL</code> section.</p></div>
   <div class="card"><h3>Split scripts and clear names</h3><p>Keep large projects organized across files with <code>include</code>, give things readable player names, and replace every engine sentence for your own style or language. A game project rebuilds when any included script or picture changes.</p><p class="hood"><b>Under the hood:</b> canonical <code>include</code> expansion with per-file error maps, UTF-8 <code>name</code> lines, whole-sentence <code>phrase</code> templates, isolated <code>#</code> engine bookkeeping, and <code>bespoke compile --deps</code> dependency files.</p></div>
   <div class="card"><h3>Rooms and conversations as blocks</h3><p>Place a room's spots and props by their pixel position on the art, join spots with walkways, and add doorways to other rooms. Write a conversation once as a named block and run it from anywhere it is needed. When the script changes room, the player goes along; a thing dropped in one room is found there by typed commands.</p><p class="hood"><b>Under the hood:</b> <code>room &lt;Scene&gt;:</code> blocks with <code>mark</code>, <code>prop</code>, <code>walkway</code>, and <code>exit</code> lines (exits in an <code>EXIT</code> package section); <code>dialogue &lt;Name&gt;:</code> blocks run by <code>talk</code>, compiled to exactly the code of the same lines written inline.</p></div>
@@ -334,7 +335,7 @@
 <h3>Runs anywhere it is pointed</h3>
 <div class="cards">
   <div class="card"><h3>Desktop window</h3><p>A resizable window with verbs, an inventory, speech, a timeline, save slots, and a state inspector.</p><p class="hood"><b>Under the hood:</b> SDL2, a fixed 1280x720 frame letterboxed to any window size.</p></div>
-  <div class="card"><h3>One web page</h3><p>The same game in a single HTML file that works offline and on a phone, with touch-sized controls, as either a full stage canvas or a text-first transcript with an optional room picture.</p><p class="hood"><b>Under the hood:</b> a freestanding WebAssembly build (~650 KB for the stock engine, ~1,072 KB with all nineteen browser proof demos) embedded via the <code>stage</code> or <code>--template text</code> scaffold.</p></div>
+  <div class="card"><h3>One web page</h3><p>The same game in a single HTML file that works offline and on a phone, with touch-sized controls, as either a full stage canvas or a text-first transcript with an optional room picture.</p><p class="hood"><b>Under the hood:</b> a freestanding WebAssembly build (~760 KB for the stock engine, ~1,220 KB with all nineteen browser proof demos) embedded via the <code>stage</code> or <code>--template text</code> scaffold.</p></div>
   <div class="card"><h3>No screen at all</h3><p>Run a game as text to see exactly what happens, tick by tick, or feed scripted commands and assert final facts. Ideal for testing and for tools.</p><p class="hood"><b>Under the hood:</b> <code>bespoke run game.bespoke --headless --ticks N</code> (with <code>--input</code>, <code>--facts</code>, and <code>--seed N</code>).</p></div>
   <div class="card"><h3>See inside the world</h3><p>Pause and open the state inspector: a map of who relates to what, why each dialogue option is offered or hidden, and what is about to expire.</p><p class="hood"><b>Under the hood:</b> a fact graph with keyboard and mouse navigation and relation filters, in both window and browser.</p></div>
 </div>
@@ -473,9 +474,9 @@ routine Inspector(Moss):
 <h2 id="limits">What it does not do yet</h2>
 <div class="note">
 <ul>
-  <li><strong>Pixel art and code themes coexist.</strong> Scripts can carry true-colour RGBA art (QOI-compressed, from PNG files or inline text), <code>look</code> states, clickable <code>area</code>s, attached <code>part</code>s, and <code>cycle</code> colour cycling, while older demos still use code-drawn themes.</li>
+  <li><strong>Art lives in scripts.</strong> Every demo draws its scenes from pixel art its script names, so the desktop, the browser, and the Studio show one picture; the demos' people are still drawn as coloured discs, and the plain desktop runner (<code>bespoke run</code>) shows the real world rather than a branch while one is open.</li>
   <li><strong>Windows is deferred,</strong> and macOS is checked by automated builds only.</li>
-  <li><strong>Pre-1.0 files are retired.</strong> BeSpoke 1.1 reads <code>BSP1</code> format-1 packages (with optional <code>CYCL</code> sections skipped cleanly by 1.0 readers) and <code>BSV1</code> version-1 saves; packages and saves from before 1.0 must be rebuilt from their scripts.</li>
+  <li><strong>Pre-1.0 files are retired.</strong> BeSpoke 1.3 reads every 1.x package and save, though a package that uses 1.3's new statements needs a 1.3 reader. It reads <code>BSP1</code> format-1 packages (with optional <code>CYCL</code> sections skipped cleanly by 1.0 readers) and <code>BSV1</code> version-1 saves; packages and saves from before 1.0 must be rebuilt from their scripts.</li>
   <li><strong>Small writing gaps:</strong> a one-shot <code>when</code> rule body cannot read its trigger's variables yet (use <code>when each</code> or <code>on cue</code>); a chosen path in a multi-path puzzle cannot be switched; a choice offers at most nine options; and the built-in 5x7 canvas font covers ASCII, Latin-1 Supplement, and common Latin Extended-A letters and punctuation while unsupported scripts render as <code>?</code>.</li>
   <li><strong>The Studio is new.</strong> It shipped in 1.2.0 as a page to try. Its automated checks drive it in headless Chrome, and the maintainer's hand test passed well enough to release; a fuller pass is in its runbook. It edits routines and handlers as script text only, and a block it rewrites loses the comments inside it (it asks first).</li>
   <li><strong>Deliberately out of scope:</strong> 3D, physics, and networked multiplayer. BeSpoke is for narrative and systemic games.</li>
@@ -484,8 +485,8 @@ routine Inspector(Moss):
 
 <h2 id="next">What is next</h2>
 <ul>
-  <li><strong>Hand-testing the Studio,</strong> then releasing it.</li>
-  <li><strong>Feedback on the Studio,</strong> now that anyone can try it, and the fuller hand-test pass in its runbook.</li>
+  <li><strong>Hand-testing 1.3:</strong> the redrawn demos and the newest script forms, in the window, on the showcase, and in the Studio.</li>
+  <li><strong>Feedback on the Studio,</strong> now that every demo opens in it as a whole game.</li>
   <li><strong>Windows,</strong> once a contributor who uses Windows can maintain it.</li>
 </ul>
 
@@ -499,7 +500,7 @@ routine Inspector(Moss):
 </ol>
 <p>Found something odd? Write down the demo and roughly when it happened. Every run plays the same way, so a problem you can describe is a problem that can be reproduced and fixed.</p>
 
-<footer>BeSpoke Engine 1.2.1 &middot; status as of 28 November 2026 &middot; figures from the repository's own checks and <code>docs/BENCHMARKS.md</code>.</footer>
+<footer>BeSpoke Engine 1.3.0 &middot; status as of 29 November 2026 &middot; figures from the repository's own checks and <code>docs/BENCHMARKS.md</code>.</footer>
 <div class="dos-status" aria-hidden="true"><span><b>&#9658;</b> Ready</span><span><b>Mode</b> Read-only</span></div>
 </div>
 </main>

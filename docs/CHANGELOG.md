@@ -4,6 +4,10 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.3.0 - 2026-11-29
+
+Every demo now plays from its script alone and draws its own pixel art, so each opens in BeSpoke Studio and plays there as it does on the showcase (Phase 50). The language grows to say what the demos' Zig used to do: page buttons, parties, `fire`, `choose path` and `start`, duels started from scripts, values named in lines, watching another room, where actors stand, writable grid cells, spellbook menus, and branch worlds. Packages and saves stay `BSP1` / `BSV1` format 1, and 1.3 loads every 1.0 to 1.2 package and save. A package whose script uses the new statements carries new opcodes, so it needs a 1.3 reader; a 1.2 reader refuses it with `InvalidOpcode`. Projects made by `bespoke init` now build in CI against `v1.3.0`.
+
 - Scripts open branch worlds (`D-235`): a `branch` block names who lives through it, its keystone, where the keystone must go, and how long it lasts; `open branch` starts it, `place` sets a thing on a mark at once, and `BranchResolves` or `BranchExpires` fires when it closes or tears. The Copper Weathercock's borrowed month is now its script's, so it plays in the Studio as in the showcase, and with it every demo plays from its script alone (`P50-13`).
 
 - The Cinder Table waits for you (`P50-21`): each round starts when you press Next round (or G), from its script, so its Studio example plays as the showcase does with no Zig hooks. The plays are the same as before.
