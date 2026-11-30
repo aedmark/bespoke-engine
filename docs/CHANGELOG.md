@@ -4,6 +4,13 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- BeSpoke Studio workspace and Play polish (`studio/studio.js`, `studio/play.js`, `studio/windows.js`, `studio/page.html`):
+  - Examples window fills vertical space on resize, truncates long rows safely, and closes automatically when picking a demo.
+  - Play starts script sound automatically on Run (unless muted), resumes the browser audio context across restarts, clears stale buffered samples on re-run/rewind, and plays MML `score` tracks declared across all proof scripts and `guard_patrol` / `harbour`.
+  - Moved tool buttons out of the Project window into a dockable top toolbar (`.tbar`) with a `Float` / `Dock` toggle to pop out a floating `Tools` window.
+  - Added `Close project` (menu and Project window), `Save` / `Lose edits` / `Cancel` prompts before closing or switching projects, a `beforeunload` warning when disk edits are unsaved, quiet in-browser draft autosave (plus opt-in `Autosave to disk` in `Settings`), and last-project restore on page refresh (`Reopen <name>` when the browser requires permission re-grant).
+- Browser runtime (`src/wasm.zig`): script decks without a `.catalyst` handler (such as Studio Play and exported stage games) render `BROWSER_FOOTER_NO_CATALYST` without `[S]: Solve`, and ignore unhandled `S` presses instead of printing `"This deck has no catalyst."`.
+
 ## 1.3.1 - 2026-11-29
 
 A tooling and CI patch: no engine, language, package, or save change. Projects made by `bespoke init` now build in CI against `v1.3.1`.

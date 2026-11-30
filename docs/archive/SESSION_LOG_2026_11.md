@@ -2,6 +2,10 @@
 
 Historical session log entries moved from `docs/HANDOFF.md` to keep the active log concise (max 10 entries).
 
+### Session 126 (2026-11-21)
+- **Work.** Published 0.4.0 (P42-09) and corrected the state page's package range (`a500f11`, CI green). The maintainer chose the studio direction: pixel art, drawn or imported, stored in the package, before 1.0; then a browser studio after 1.0 (D-151). Phases 46 and 47 are drafted.
+- **Formats.** The maintainer answered Q-019 (D-152): one 256-colour palette per game, 320x180 at 4x, animation in 60 Hz display frames. P46-01 is unblocked.
+
 ### Session 125 (2026-11-21)
 - **Work.** P45-06, Valerius and the Bread, on the maintainer's story (2026-11-21): Greyhold in a hard winter; Sergeant Brann catches Tam with a garrison loaf; his sister Hesper (renamed from Wren, the Fire Escape's heroine) pleads before Captain Valerius (Justice 4, Mercy 3, Loyalty 6; red lines at `Hang` and `TakeTheCoin`). The appeal to Mercy ends in a pardon and spring probation (Mercy drifts 3 to 4); the appeal to Loyalty, through D-150's `appeals 8 to Loyalty toward Mercy`, ends with the store opened and Tam enlisted (Mercy 3 to 5).
 - **Pieces.** Session 124 (cut short by the usage limit) wrote the script, headless run, golden, and window; this session added Greyhold backdrops in `proofs/art.zig`, the render staging, deck 13 with an `[S]` walk of the Mercy path, `site/valerius.html`, the gallery card, and the docs.

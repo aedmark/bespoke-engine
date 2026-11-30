@@ -72,13 +72,14 @@ CHROME=/usr/bin/google-chrome-stable node tools/studio_smoke.js
 2. Drag a window by its title bar; use its close, zoom, and depth gadgets.
 3. Hold the right mouse button anywhere on the screen: the menu bar opens. Move to an item and release to pick it.
 4. Try the command keys: Ctrl+O (open folder), Ctrl+K (check), Ctrl+G (play), Ctrl+E (export), Ctrl+S (save). Esc closes a requester.
-5. Settings menu: switch the scale between 1x, 2x, and 3x, then reload.
-6. On a phone or tablet, or at a narrow window: open a menu, move a window, press a button.
+5. Settings menu: switch the scale between 1x, 2x, and 3x, then reload. Also toggle `Autosave to disk` in Settings.
+6. On the docked top toolbar: click Float to pop out the Tools window, then Dock to return tools to the bar; resize windows and verify tools enable only while a project is open.
+7. On a phone or tablet, or at a narrow window: open a menu, move a window, press a button.
 
 - [ ] The About window shows all its text without cutting off the last line.
 - [ ] Windows move, close, zoom, and change depth; nothing leaves the screen for good.
 - [ ] The held right-button menu picks items; each command key does what its item does.
-- [ ] The chosen scale survives a reload.
+- [ ] The chosen scale, toolbar dock mode, and Autosave setting survive a reload.
 - [ ] Touch: every control can be hit with a finger; menus and window drags work.
 
 ## 3. A new project and script text
@@ -96,23 +97,25 @@ CHROME=/usr/bin/google-chrome-stable node tools/studio_smoke.js
 
 ### 3b. Examples
 
-1. Project > Open example. Open The Sunken Vault, then The Donkey of Lamp Point.
+1. Project > Open example. Resize the Examples window taller and narrower, then open The Sunken Vault, then The Donkey of Lamp Point.
 2. In the Donkey, open Art and paint on a backdrop; Play.
 3. Save, and make a new empty folder for it in the picker.
 
-- [ ] Every demo is listed; one whose showcase version runs Zig code says so when it opens.
-- [ ] A proof with code-drawn art opens with its backdrops as PNGs, and Play shows them.
+- [ ] Every demo is listed, the list fills the resized window height and wraps without overflow, and choosing one closes Examples automatically; one whose showcase version runs Zig code says so when it opens.
+- [ ] A proof with code-drawn art opens with its backdrops as PNGs, and Play shows them and starts sound automatically.
 - [ ] Save writes the whole example into the new folder, and the Project window then names that folder.
 
 ## 4. Opening and saving
 
 1. Open folder (Ctrl+O), choose `~/studio-trial/vault`. Accept the browser's permission prompt when it asks.
-2. Without changing anything, Save (Ctrl+S).
-3. In a text editor, add a blank line at the end of `vault/main.bespoke` and save it there. Back in the Studio, make any edit (section 7 has one) and Save.
+2. Without changing anything, Save (Ctrl+S). Then reload the tab cleanly (`F5`).
+3. Make a small edit (section 7 has one), note `(draft saved)` in Project, then click Close project (test Cancel, Lose edits, and Save) and test closing/reloading with unsaved changes.
+4. In a text editor, add a blank line at the end of `vault/main.bespoke` and save it there. Back in the Studio, make any edit (section 7 has one) and Save.
 
 - [ ] The Project window lists the scripts; the main script is marked `>`, and Check reports it valid.
 - [ ] Clicking another script picks it: Edit opens it as text, and Make main makes it the main script (Check and Play use it).
-- [ ] Save with no edits writes nothing: `git status` is clean.
+- [ ] Save with no edits writes nothing: `git status` is clean. Reloading restores your last saved project (or shows Reopen if handle permission must be granted again), while closed projects stay closed.
+- [ ] Closing with unsaved edits offers Save, Lose edits, and Cancel; reloading restores saved browser drafts, and Settings > Autosave to disk flushes dirty edits without popups.
 - [ ] Save after another program changed a file writes nothing and says which file changed. Undo the outside edit with `git checkout -- .` and reopen the folder.
 
 ## 5. Check and the diagnostics
@@ -130,13 +133,13 @@ CHROME=/usr/bin/google-chrome-stable node tools/studio_smoke.js
 On the `vault` project:
 
 1. Play (Ctrl+G). Click into the Play window's command bar and type `look`, then `east` (into the guardhouse), then `take torch`, then `xyzzy`.
-2. Press Pause, Step, Rewind, Hint, Verb, and State. Turn Sound on, listen, and turn it off.
+2. Press Pause, Step, Rewind, Hint, Verb, and State. Verify sound starts on Run (for a script with a `score`), toggle Sound off and on, and check the canvas footer has no stale `[S]: Solve` shortcut.
 3. Open Facts. Pick a fact the script wrote (`At` or `Carries`) and press Show line.
 4. Close the Play window, then Play again.
 
 - [ ] The game draws its art and the window's title names the script.
 - [ ] Each typed command advances one turn; a mistyped one does not.
-- [ ] Every gadget does what its name says; Sound plays and stops.
+- [ ] Every gadget does what its name says; Sound starts cleanly, toggles, and clears buffered audio on restart.
 - [ ] Facts lists the live facts; Show line opens the line that wrote one (or lists the candidates).
 - [ ] Play after a close starts a fresh game.
 
