@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- BeSpoke Studio (`studio/windows.js`): a click anywhere on a window, or focus moving into it, brings it to the front and marks it active. Before, only the windows that raised themselves on open or refresh came forward, so the Play, Art, Rooms, Cast, Dialogue, and script windows could sit behind the one clicked (P51-01).
+
 - Script branch worlds (`src/host.zig`, `src/hypervisor.zig`): a branch now advances one tick per host tick instead of two, rolls from its own generator while it is open (D-184), and copies a `keep` match back by name, so a fact about an entity the branch made lands on that entity in the real world rather than on whichever entity the real world happens to hold at the branch's id. The Copper Weathercock's browser frames record the branch's pace one tick at a time.
 - Browser runtime (`src/wasm.zig`): a timeline scrub whose branch section cannot be read rebinds the VM to the world that is current instead of leaving it on the branch arena the read freed.
 - BeSpoke Studio (`studio/studio.js`): a folder with no `.bespoke` scripts or PNG images no longer replaces the open project before saying it holds nothing, and opening or checking another project closes the Play window that was running the old one.

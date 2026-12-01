@@ -270,10 +270,16 @@ function createDesk(root, fontTable) {
       }
 
       bar.addEventListener('pointerdown', (e) => this.dragMove(e));
-      el.addEventListener('pointerdown', () => this.activate(), true);
-      el.addEventListener('focusin', () => this.activate());
+      el.addEventListener('pointerdown', () => this.raise(), true);
+      el.addEventListener('focusin', () => this.raise());
 
       screen.area.appendChild(el);
+      // Stacking is a z-index, never a move: re-appending a window during pointerdown removes
+      // the node the pointer went down on, and the click that follows is lost, so a button in
+      // the window the click raises would do nothing. A new window starts in front.
+      screen.zTop = (screen.zTop || 0) + 1;
+      el.style.zIndex = String(screen.zTop);
+      screen.front = this;
       this.place(opts.x ?? 24, opts.y ?? 24, opts.w ?? 360, opts.h ?? 200);
       screen.windows.push(this);
       if (screen.narrow()) this.fill();
@@ -317,12 +323,31 @@ function createDesk(root, fontTable) {
       this.port.post({ kind: 'activate' });
     }
 
-    toFront() { this.screen.area.appendChild(this.el); }
-    toBack() { this.screen.area.insertBefore(this.el, this.screen.area.firstChild); }
+    toFront() {
+      this.screen.zTop = (this.screen.zTop || 0) + 1;
+      this.el.style.zIndex = String(this.screen.zTop);
+      this.screen.front = this;
+    }
+
+    toBack() {
+      this.screen.zBottom = (this.screen.zBottom || 0) - 1;
+      this.el.style.zIndex = String(this.screen.zBottom);
+      if (this.screen.front === this) this.screen.front = null;
+    }
+
+    // Every window raises the same way: a pointer anywhere on it, or focus moving into it,
+    // brings it to the front before marking it active. `activate` alone left the stacking to
+    // whichever window called `toFront` itself, so editors raised only when they were opened
+    // or refreshed. A window that is active but was sent back with the depth gadget still
+    // rises, because `toFront` runs before the active check.
+    raise() {
+      this.toFront();
+      this.activate();
+    }
 
     // The depth gadget: to the back when already in front, otherwise to the front.
     depth() {
-      if (this.screen.area.lastElementChild === this.el) this.toBack(); else this.toFront();
+      if (this.screen.front === this) this.toBack(); else this.toFront();
     }
 
     // The zoom gadget swaps between the window's place and a second remembered place, which

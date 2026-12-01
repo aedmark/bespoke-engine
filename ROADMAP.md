@@ -36,3 +36,15 @@ Goal: prepare the 0.2.0 release, then the 0.3.0 release and its 0.3.1 patch, the
 - [ ] P42-07 Windows as a release target, once a contributor who uses Windows maintains it (D-143). Restore the template's Windows CI job, make the engine's SDL2 translation find MSYS2 headers through `--search-prefix`, and add Windows to the release hand-test. Deferred 2026-11-21 by the maintainer.
 - [x] P42-08 Publish BeSpoke 0.3.1, the patch release P42-06 called for: the number key answers a dialogue from the empty command bar (D-142), the starter template's CI installs Zig from ziglang.org and drops Windows (D-143), the proof pages forward `[N]`, `[Space]`, and `[R]`, the Bell Tower distaff layout fix, and 44 px touch targets. Approved by the maintainer 2026-11-21; done 2026-11-21 (session 118).
 - [x] P42-09 Publish BeSpoke 0.4.0 with Phase 45 (characters with values: axes, red lines, dilemmas, drift, persuasion, and Valerius and the Bread). Approved by the maintainer 2026-11-21; done 2026-11-21. No release hand-test pass was run for 0.4.0.
+
+## Phase 51: Studio window management
+
+Goal (maintainer, 2026-12-01): every Studio window follows one rule for stacking and focus, and a wide screen can hold several windows side by side without dragging each one. P51-01 is done; the tiling items are the plan and are unstarted.
+
+- [x] P51-01 One rule for raising: a pointer anywhere on a window, or focus moving into it, brings it to the front as well as marking it active, so a window no longer needs to raise itself on open or refresh. Done 2026-12-01: `Win.raise` runs `toFront` then `activate`, and the window's `pointerdown` and `focusin` both call it; stacking is a z-index rather than a DOM move (a move during `pointerdown` loses the click that follows), `.area` is its own stacking context so a raised window cannot cover a held menu, and the Studio smoke clicks the project window's bar, the About window's body, and the About bar after Depth sent it back, checking the top window each time.
+- [ ] P51-02 Tile the active window into the left or right half of the area, with the window it covers taking the other half, from a menu command and a keyboard shortcut beside the existing Zoom and Depth gadgets.
+- [ ] P51-03 Tile four windows into a grid, and give a window back the floating place and size it had before it was tiled when it leaves the tile.
+- [ ] P51-04 Remember each window's place, size, and tile across a reload, in the same stored record that already restores the open project.
+- [ ] P51-05 Hand-test tiling on a 1280 and a 1920 wide screen with two windows of the same kind (two script windows), and on a narrow screen under 900 px, where a tiled window takes the whole area instead.
+
+Acceptance for the phase: the Studio smoke drives the tiling commands, and the hand-test results sit in [`docs/runbooks/studio-hand-test.md`](docs/runbooks/studio-hand-test.md) with a row per window kind.

@@ -263,6 +263,20 @@ async function run(pageUrl) {
     if (!aboutFits) throw new Error('the About window cuts its text off');
     console.log(`ok  workspace up, compiler ready, windows ${s.windows.join(', ')}, About shows all its text`);
 
+    // A click anywhere on a window raises it, not only on the windows that raise themselves:
+    // the bar and the body take the same path (P51-01).
+    const topWindow = () => evaluate("(() => { const ws = [...document.querySelectorAll('.area > .win')]; if (!ws.length) return null; return ws.map((w) => [w, Number(w.style.zIndex) || 0]).sort((a, b) => b[1] - a[1])[0][0].dataset.window; })()");
+    if ((await topWindow()) !== 'about') throw new Error(`start: About is not in front (${await topWindow()})`);
+    await click('[data-window="project"] .bar .title');
+    await waitFor('a click on the project bar raises it', async () => ((await topWindow()) === 'project' ? true : null));
+    await click('[data-window="about"] .body');
+    await waitFor('a click on the About body raises it', async () => ((await topWindow()) === 'about' ? true : null));
+    await click('[data-window="about"] .g-depth');
+    await waitFor('the Depth gadget sends About behind', async () => ((await topWindow()) === 'project' ? true : null));
+    await click('[data-window="about"] .bar .title');
+    await waitFor('a click after Depth raises About again', async () => ((await topWindow()) === 'about' ? true : null));
+    console.log('ok  a click on a window raises it: the project bar, the About body, and again after Depth');
+
     // 2. Open and save without edits.
     await evaluate(WRITE_FIXTURE(VALID));
     const before = await evaluate(SNAPSHOT);
