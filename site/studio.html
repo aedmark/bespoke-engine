@@ -1540,6 +1540,9 @@ function createPaint(desk, screen, hooks) {
       cycling: false, // the canvas is showing the range rotated (P52-07)
       cycleRate: 2, // steps a second while cycling, one of CYCLE_RATES
       cycleShift: 0, // how many entries the canvas shows the range moved on
+      stencil: null, // one byte a pixel, 1 where a write may land (P52-08)
+      lock: null, // the colour no write may paint over (P52-08)
+      matte: null, // the colour a picked-up brush drops while stamping (P52-08)
       grab: null, // the box the Grab tool is dragging, before it becomes a brush
       grid: img.frame_width < W || img.frame_height < H,
       undo: [],
@@ -1634,6 +1637,9 @@ function createPaint(desk, screen, hooks) {
       const cell = Math.max(4, z * 2);
       for (let y = 0; y < canvas.height; y += cell) for (let x = (y / cell) % 2 ? cell : 0; x < canvas.width; x += cell * 2) ctx.fillRect(x, y, cell, cell);
       ctx.drawImage(E.cycling ? cycledSheet() : sheet, 0, 0, W * z, H * z);
+      // Outside the stencil the picture is washed out, so the area a stroke may reach is visible.
+      const scrim = stencilScrim();
+      if (scrim) ctx.drawImage(scrim, 0, 0, W * z, H * z);
       if (E.grid && img.frame_width && img.frame_height) {
         ctx.fillStyle = 'rgba(58, 102, 144, 0.8)';
         for (let x = img.frame_width; x < W; x += img.frame_width) ctx.fillRect(x * z, 0, 1, canvas.height);
@@ -1674,9 +1680,19 @@ function createPaint(desk, screen, hooks) {
       return x >= 0 && y >= 0 && x < W && y < H ? [x, y] : null;
     }
 
+    // A stencil confines every write to the pixels it covers (P52-08). setPixel is the one write
+    // path, so modes, shapes, fills, stamps, and Remap all obey the mask by construction.
+    function stencilAllows(x, y) {
+      return !E.stencil || E.stencil[y * W + x] === 1;
+    }
+
+    // Writes one pixel of the sheet, or refuses: outside the stencil, or over the locked colour,
+    // which is the sheet's background when the author locks it (P52-08).
     function setPixel(x, y, c) {
       const i = (y * W + x) * 4;
       const d = E.pixels;
+      if (!stencilAllows(x, y)) return false;
+      if (E.lock && d[i + 3] === 255 && d[i] === E.lock[0] && d[i + 1] === E.lock[1] && d[i + 2] === E.lock[2]) return false;
       if (c[3] === 0) {
         if (d[i + 3] === 0) return false;
         d[i] = 0; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = 0;
@@ -1772,6 +1788,9 @@ function createPaint(desk, screen, hooks) {
             const k = (dy * box.w + dx) * 4;
             if (!cb.px[k + 3]) continue;
             const want = c[3] === 0 ? [0, 0, 0, 0] : [cb.px[k], cb.px[k + 1], cb.px[k + 2], 255];
+            // The matte makes one colour transparent while stamping (P52-08): a grabbed region
+            // drops the background it was picked up with instead of carrying it along.
+            if (E.matte && want[3] && want[0] === E.matte[0] && want[1] === E.matte[1] && want[2] === E.matte[2]) continue;
             if (setPixel(x, y, want)) changed = true;
             continue;
           }
@@ -1809,6 +1828,93 @@ function createPaint(desk, screen, hooks) {
       c.getContext('2d').putImageData(new ImageData(px, w, h), 0, 0);
       E.custom = { w, h, px, from: [x0, y0], url: c.toDataURL() };
       E.tool = 'pencil'; // picked up and ready to stamp, as Deluxe Paint leaves it
+      draw();
+      render();
+    }
+
+    // ------------------------------------------------------------ stencils and mattes (P52-08)
+
+    // The pixels a stencil leaves out are washed dark, so the confined area reads at a glance. The
+    // scrim is rebuilt only when the mask moves, because a freehand stencil would otherwise rebuild
+    // a whole image on every pointer move.
+    const scrimCanvas = document.createElement('canvas');
+    let scrimFor = null;
+
+    function stencilScrim() {
+      if (!E.stencil) return null;
+      if (scrimFor === E.stencil) return scrimCanvas;
+      if (scrimCanvas.width !== W || scrimCanvas.height !== H) { scrimCanvas.width = W; scrimCanvas.height = H; }
+      const c2 = scrimCanvas.getContext('2d');
+      const img = c2.createImageData(W, H);
+      const d = img.data;
+      for (let i = 0; i < W * H; i += 1) {
+        if (E.stencil[i]) continue;
+        d[i * 4] = 22;
+        d[i * 4 + 1] = 20;
+        d[i * 4 + 2] = 16;
+        d[i * 4 + 3] = 120;
+      }
+      c2.putImageData(img, 0, 0);
+      scrimFor = E.stencil;
+      return scrimCanvas;
+    }
+
+    // Marks the brush's footprint in the mask. The stencil is the brush's shape, so a freehand one
+    // is drawn at the current size and a grabbed brush does not change it.
+    function stencilMark(cx, cy) {
+      const box = footprintBox();
+      if (!E.stencil) E.stencil = new Uint8Array(W * H);
+      for (let dy = 0; dy < box.h; dy += 1) {
+        for (let dx = 0; dx < box.w; dx += 1) {
+          const x = cx + box.ox + dx;
+          const y = cy + box.oy + dy;
+          if (x < 0 || y < 0 || x >= W || y >= H) continue;
+          E.stencil[y * W + x] = 1;
+        }
+      }
+    }
+
+    function stencilStamp(cx, cy) {
+      stencilMark(cx, cy);
+      scrimFor = null;
+      draw();
+    }
+
+    // Bresenham between stroke samples, so a quick freehand stencil has no gaps.
+    function stencilLine(a, b) {
+      let [x0, y0] = a;
+      const [x1, y1] = b;
+      const dx = Math.abs(x1 - x0);
+      const dy = -Math.abs(y1 - y0);
+      const sx = x0 < x1 ? 1 : -1;
+      const sy = y0 < y1 ? 1 : -1;
+      let err = dx + dy;
+      for (;;) {
+        stencilMark(x0, y0);
+        if (x0 === x1 && y0 === y1) break;
+        const e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+      }
+      scrimFor = null;
+      draw();
+    }
+
+    // A stencil drag edits the mask, not the sheet (P52-08): no pixel changes, no undo step is
+    // taken, and the file is not marked. A box drag replaces the stencil; freehand adds to it.
+    function endStencil() {
+      const s = E.stroke;
+      E.stroke = null;
+      if (!s) return;
+      if (s.shape) {
+        const sh = s.shape;
+        const mask = new Uint8Array(W * H);
+        shapePixels(sh.kind, [sh.x0, sh.y0], [sh.x1, sh.y1], sh.shift, (x, y) => {
+          if (x >= 0 && y >= 0 && x < W && y < H) mask[y * W + x] = 1;
+        });
+        E.stencil = mask;
+        scrimFor = null;
+      }
       draw();
       render();
     }
@@ -2071,6 +2177,20 @@ function createPaint(desk, screen, hooks) {
       if (!p) return;
       e.preventDefault();
       placeCursor(p[0], p[1]);
+      if (E.tool === 'stencil-box') {
+        // A rectangular stencil drags its box like a shape and fills the mask on release (P52-08).
+        E.stroke = { stencil: true, shape: { kind: 'fbox', x0: p[0], y0: p[1], x1: p[0], y1: p[1], shift: Boolean(e.shiftKey), button: e.button } };
+        try { canvas.setPointerCapture(e.pointerId); } catch { /* no capture */ }
+        draw();
+        return;
+      }
+      if (E.tool === 'stencil-free') {
+        // Freehand, at the brush's footprint, added to whatever the stencil already covers.
+        E.stroke = { stencil: true, last: p };
+        stencilStamp(p[0], p[1]);
+        try { canvas.setPointerCapture(e.pointerId); } catch { /* no capture */ }
+        return;
+      }
       if (E.tool === 'grab') {
         // Deluxe Paint's Pick up: the box dragged from here becomes the brush (P52-03).
         E.grab = { x0: p[0], y0: p[1], x1: p[0], y1: p[1] };
@@ -2128,6 +2248,13 @@ function createPaint(desk, screen, hooks) {
         }
         return;
       }
+      if (E.stroke && E.stroke.stencil && E.stroke.last) {
+        if (p && (p[0] !== E.stroke.last[0] || p[1] !== E.stroke.last[1])) {
+          stencilLine(E.stroke.last, p);
+          E.stroke.last = p;
+        }
+        return;
+      }
       if (!E.stroke || !E.stroke.last || !p) return;
       if (line2(E.stroke.last, p, colourFor(E.stroke.button))) { E.stroke.changed = true; sync(); }
       E.stroke.last = p;
@@ -2135,6 +2262,7 @@ function createPaint(desk, screen, hooks) {
     canvas.addEventListener('pointerleave', hideCursor);
     const finish = () => {
       if (E.grab) endGrab();
+      else if (E.stroke && E.stroke.stencil) endStencil();
       else if (E.stroke && E.stroke.shape) endShape();
       else if (E.stroke) endStroke();
     };
@@ -2278,6 +2406,10 @@ function createPaint(desk, screen, hooks) {
     // the authored frame, which is why D-241 keeps cycling a preview.
     let cycleTimer = 0;
     const cycSheet = document.createElement('canvas');
+    // One pixel buffer and one ImageData for every step: a cycle at eight a second would otherwise
+    // make a new image each tick (P52-08).
+    let cycOut = null;
+    let cycImage = null;
 
     function cycledSheet() {
       const list = colours();
@@ -2285,7 +2417,12 @@ function createPaint(desk, screen, hooks) {
       const shift = E.cycleShift % r.len;
       const map = new Map();
       for (let k = 0; k < r.len; k += 1) map.set(list[r.start + k].join(','), list[r.start + ((k + shift) % r.len)]);
-      const out = new Uint8ClampedArray(E.pixels.length);
+      if (!cycOut || cycOut.length !== E.pixels.length) {
+        cycOut = new Uint8ClampedArray(E.pixels.length);
+        cycImage = null;
+      }
+      const out = cycOut;
+      out.fill(0);
       for (let i = 0; i < E.pixels.length; i += 4) {
         const a = E.pixels[i + 3];
         if (!a) continue; // a transparent pixel stays transparent: cycling moves colour, not shape
@@ -2296,7 +2433,8 @@ function createPaint(desk, screen, hooks) {
         out[i + 3] = a;
       }
       if (cycSheet.width !== W || cycSheet.height !== H) { cycSheet.width = W; cycSheet.height = H; }
-      cycSheet.getContext('2d').putImageData(new ImageData(out, W, H), 0, 0);
+      if (!cycImage) cycImage = new ImageData(out, W, H);
+      cycSheet.getContext('2d').putImageData(cycImage, 0, 0);
       return cycSheet;
     }
 
@@ -2331,6 +2469,7 @@ function createPaint(desk, screen, hooks) {
       let moved = 0;
       for (let i = 0; i < E.pixels.length; i += 4) {
         if (!E.pixels[i + 3]) continue;
+        if (!stencilAllows((i >> 2) % W, Math.floor(i / 4 / W))) continue;
         const want = map.get(`${E.pixels[i]},${E.pixels[i + 1]},${E.pixels[i + 2]}`);
         if (!want || (E.pixels[i] === want[0] && E.pixels[i + 1] === want[1] && E.pixels[i + 2] === want[2])) continue;
         E.pixels[i] = want[0];
@@ -2383,6 +2522,7 @@ function createPaint(desk, screen, hooks) {
       }
       for (let i = 0; i < E.pixels.length; i += 4) {
         if (!E.pixels[i + 3]) continue;
+        if (!stencilAllows((i >> 2) % W, Math.floor(i / 4 / W))) continue;
         const want = map.get(`${E.pixels[i]},${E.pixels[i + 1]},${E.pixels[i + 2]}`);
         if (!want) continue;
         E.pixels[i] = want[0];
@@ -2499,6 +2639,28 @@ function createPaint(desk, screen, hooks) {
       xyEl.textContent = hovered ? `${hovered[0]}, ${hovered[1]}` : NOT_ON_SHEET;
       xyEl.setAttribute('aria-label', 'Pointer position in the sheet');
       brush.appendChild(xyEl);
+      // Stencils, the locked colour, and the matte (P52-08): a stencil confines every write, the
+      // locked colour cannot be painted over, and the matte drops one colour of a grabbed brush.
+      const masks = document.createElement('div');
+      masks.className = 'row';
+      masks.appendChild(desk.label('Stencil'));
+      for (const [id, text] of [['stencil-box', 'Box'], ['stencil-free', 'Free']]) {
+        const b = desk.button(E.win, id, text);
+        if (E.tool === id) b.classList.add('selected');
+        b.setAttribute('aria-pressed', String(E.tool === id));
+        masks.appendChild(b);
+      }
+      const clearStencil = desk.button(E.win, 'stencil-clear', 'Clear');
+      clearStencil.disabled = !E.stencil;
+      const lockBtn = desk.button(E.win, 'lock', E.lock ? 'Unlock' : 'Lock');
+      if (E.lock) lockBtn.classList.add('selected');
+      lockBtn.setAttribute('aria-pressed', String(Boolean(E.lock)));
+      lockBtn.setAttribute('aria-label', E.lock ? `Unlock ${hex(E.lock)}` : `Lock ${hex(E.colour)}`);
+      const matteBtn = desk.button(E.win, 'matte', E.matte ? 'No matte' : 'Matte');
+      if (E.matte) matteBtn.classList.add('selected');
+      matteBtn.setAttribute('aria-pressed', String(Boolean(E.matte)));
+      matteBtn.setAttribute('aria-label', E.matte ? `Clear the matte on ${hex(E.matte)}` : `Matte ${hex(E.colour)}`);
+      masks.append(clearStencil, lockBtn, matteBtn);
       // The drawing modes (P52-05): every one picks its colours from the palette, or from the
       // sheet's own when it declares none, so a stroke cannot leave those colours behind.
       const modes = document.createElement('div');
@@ -2510,7 +2672,7 @@ function createPaint(desk, screen, hooks) {
         b.setAttribute('aria-pressed', String(E.mode === id));
         modes.appendChild(b);
       }
-      const out = [tools, actions, brush, modes, pair, pal, panel, view];
+      const out = [tools, actions, brush, masks, modes, pair, pal, panel, view];
       const list2 = anims();
       if (list2.length) {
         const row = document.createElement('div');
@@ -2545,6 +2707,12 @@ function createPaint(desk, screen, hooks) {
         if (id === 'remap+') { remap(1); return; }
         if (id === 'spread' || id === 'mix') { spreadOrMix(id); return; }
         if (id === 'range-all') { E.range = { start: 0, len: colours().length }; E.rangeAnchor = null; render(); return; }
+        if (id === 'stencil-box' || id === 'stencil-free') { E.tool = id; render(); return; }
+        if (id === 'stencil-clear') { E.stencil = null; scrimFor = null; E.tool = 'pencil'; draw(); render(); return; }
+        // The lock and the matte take the colour of the button that is set, so both are author-driven:
+        // lock the background you painted, or hide the colour a grabbed brush was picked up with.
+        if (id === 'lock') { E.lock = E.lock ? null : E.colour.slice(0, 3); render(); return; }
+        if (id === 'matte') { E.matte = E.matte ? null : E.colour.slice(0, 3); render(); return; }
         if (id === 'cycle') { if (E.cycling) cycleStop(); else cycleStart(); draw(); render(); return; }
         if (id === 'cycle-rate') {
           E.cycleRate = CYCLE_RATES[(CYCLE_RATES.indexOf(E.cycleRate) + 1) % CYCLE_RATES.length];
@@ -2588,7 +2756,7 @@ function createPaint(desk, screen, hooks) {
     render();
     sync();
     E.close = close;
-    E.state = () => ({ name: img.name, file: img.file, size: [W, H], tool: E.tool, mode: E.mode, range: { start: rangeNow().start, len: rangeNow().len }, cycle: { on: E.cycling, rate: E.cycleRate, shift: E.cycleShift }, panelColours: colours().map((c) => c.slice(0, 3)), shape: E.stroke && E.stroke.shape ? { kind: E.stroke.shape.kind, from: [E.stroke.shape.x0, E.stroke.shape.y0], to: [E.stroke.shape.x1, E.stroke.shape.y1] } : null, brush: { size: E.brush, dotted: E.dotted, custom: E.custom ? { w: E.custom.w, h: E.custom.h, from: E.custom.from } : null }, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
+    E.state = () => ({ name: img.name, file: img.file, size: [W, H], tool: E.tool, mode: E.mode, range: { start: rangeNow().start, len: rangeNow().len }, cycle: { on: E.cycling, rate: E.cycleRate, shift: E.cycleShift }, stencil: E.stencil ? E.stencil.reduce((n, v) => n + v, 0) : 0, lock: E.lock ? E.lock.slice() : null, matte: E.matte ? E.matte.slice() : null, panelColours: colours().map((c) => c.slice(0, 3)), shape: E.stroke && E.stroke.shape ? { kind: E.stroke.shape.kind, from: [E.stroke.shape.x0, E.stroke.shape.y0], to: [E.stroke.shape.x1, E.stroke.shape.y1] } : null, brush: { size: E.brush, dotted: E.dotted, custom: E.custom ? { w: E.custom.w, h: E.custom.h, from: E.custom.from } : null }, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
     E.paintAt = (x, y, tool, button = 0) => {
       // For tests: one click of `tool` at sheet pixel (x, y), through the same stroke path.
       const r = canvas.getBoundingClientRect();

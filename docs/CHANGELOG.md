@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- BeSpoke Studio (`studio/paint.js`): the Art window gains a stencil, a locked colour, and a matte (P52-08). A `Box` or `Free` stencil confines every stroke, shape, mode, and palette operation to its mask, with the pixels it leaves out washed dark and `Clear` to lift it; `Lock` protects the colour of the set button from being painted over, so a background survives the pencil and every mode; `Matte` drops one colour of a grabbed brush while stamping.
+
 - BeSpoke Studio (`studio/paint.js`): the Art window's palette panel can cycle its range on the canvas at 1, 2, 4, or 8 steps a second, a display preview that stops on the authored frame and writes nothing, so the sheet's pixels, the undo stack, and the file's edited marker never move (P52-07).
 
 - BeSpoke Studio (`studio/paint.js`): the palette panel's own colour list takes at most 64 of the sheet's colours, and a colour chosen in the picker joins it even past that, so a pick is never silently dropped; the picker also no longer throws on a project that declares `palette:`, whose panel is the declaration (P52-06, D-244).

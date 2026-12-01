@@ -1202,6 +1202,130 @@ async function run(pageUrl) {
     });
     console.log('ok  cycling rotates the range\'s three colours on the canvas while the sheet keeps its own, stops on the authored frame, and takes no undo step, no sheet pixel, and no edited marker');
 
+    // P52-08: a stencil confines every write, the locked colour cannot be painted over, and a matte
+    // drops one colour of a grabbed brush (D-246).
+    const maskEd = async () => (await state()).paint.editors.find((e) => e.name === sheet.name);
+    const dragOnCanvas = async (from, to) => {
+      await mouse('mousePressed', at3(from[0], from[1]), 'left', 1);
+      await mouse('mouseMoved', at3(to[0], to[1]), 'left', 1);
+      await mouse('mouseReleased', at3(to[0], to[1]), 'left', 0);
+    };
+    await click(`${paintWin} [data-gadget="stencil-box"]`);
+    await dragOnCanvas([62, 8], [66, 10]);
+    await waitFor('the box stencil', async () => {
+      const ed = await maskEd();
+      return ed && ed.stencil === 15 ? true : null;
+    });
+    const stencilDepth = await undoDepth();
+    const outsidePatch = await patchAt(70, 8, 3, 3);
+    await dragShape('fbox', [70, 8], [72, 10]);
+    if (!same(await patchAt(70, 8, 3, 3), outsidePatch)) throw new Error('a shape outside the stencil changed a pixel');
+    if (await undoDepth() !== stencilDepth) throw new Error('a shape outside the stencil took an undo step');
+    const insidePatch = await patchAt(62, 8, 5, 3);
+    await dragShape('fbox', [62, 8], [66, 10]);
+    const insideAfter = await patchAt(62, 8, 5, 3);
+    if (!insideAfter.some((row, j) => row.some((c, i) => !same(c, insidePatch[j][i])))) {
+      throw new Error('a filled box inside the stencil wrote nothing');
+    }
+    if (await undoDepth() !== stencilDepth + 1) throw new Error('a filled box inside the stencil did not take one undo step');
+    // Freehand adds to the stencil, and the mask follows the brush's footprint.
+    await click(`${paintWin} [data-gadget="stencil-free"]`);
+    await dragOnCanvas([70, 14], [74, 14]);
+    const grown = await waitFor('the freehand stencil', async () => {
+      const ed = await maskEd();
+      return ed && ed.stencil > 15 ? ed.stencil : null;
+    });
+    if (grown < 20) throw new Error(`the freehand stencil covers ${grown} pixels, wanted at least 20`);
+    const freeDepth = await undoDepth();
+    await dragShape('fbox', [72, 16], [72, 16]);
+    if (await undoDepth() !== freeDepth) throw new Error('a stroke outside the freehand stencil took an undo step');
+    await dragShape('fbox', [72, 14], [72, 14]);
+    if (await undoDepth() !== freeDepth + 1) throw new Error('a stroke inside the freehand stencil took no undo step');
+    // Clearing the stencil lets the same stroke land again.
+    await click(`${paintWin} [data-gadget="stencil-clear"]`);
+    await waitFor('the stencil cleared', async () => {
+      const ed = await maskEd();
+      return ed && ed.stencil === 0 ? true : null;
+    });
+    const clearDepth = await undoDepth();
+    await dragShape('fbox', [70, 8], [72, 10]);
+    if (await undoDepth() !== clearDepth + 1) throw new Error('the stroke outside the cleared stencil took no undo step');
+    await click(`${paintWin} [data-gadget="undo"]`);
+
+    // The locked colour is the sheet's background: nothing paints over it, under any mode.
+    await click(`${paintWin} [data-gadget="colour:1"]`);
+    await waitFor('entry 1 for the lock', async () => {
+      const ed = await maskEd();
+      return ed && same(ed.colour, A) ? true : null;
+    });
+    await click(`${paintWin} [data-gadget="lock"]`);
+    const locked = await waitFor('the locked colour', async () => {
+      const ed = await maskEd();
+      return ed && ed.lock ? ed : null;
+    });
+    if (!same(locked.lock, A)) throw new Error(`the lock took ${JSON.stringify(locked.lock)}`);
+    const lockPix = [rp, bandY];
+    if (!same(await here(lockPix[0], lockPix[1]), [...A, 255])) throw new Error(`the lock test needs entry 1 at ${lockPix}`);
+    await click(`${paintWin} [data-gadget="colour:2"]`);
+    const lockDepth = await undoDepth();
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${lockPix[0]}, ${lockPix[1]}, 'pencil')`);
+    if (!same(await here(lockPix[0], lockPix[1]), [...A, 255])) throw new Error('the locked colour was painted over');
+    if (await undoDepth() !== lockDepth) throw new Error('a stroke on the locked colour took an undo step');
+    await click(`${paintWin} [data-gadget="mode:dither"]`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${lockPix[0]}, ${lockPix[1]}, 'pencil')`);
+    if (!same(await here(lockPix[0], lockPix[1]), [...A, 255])) throw new Error('a mode painted over the locked colour');
+    await click(`${paintWin} [data-gadget="mode:color"]`);
+    await click(`${paintWin} [data-gadget="lock"]`);
+    await waitFor('the unlock', async () => {
+      const ed = await maskEd();
+      return ed && ed.lock === null ? true : null;
+    });
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${lockPix[0]}, ${lockPix[1]}, 'pencil')`);
+    await waitFor('the unlocked pixel painted', async () => (same(await here(lockPix[0], lockPix[1]), [...B, 255]) ? true : null));
+
+    // The matte drops one colour of a grabbed brush: a 3x3 of entry 1 with its centre in entry 2.
+    // The targets are painted in entry 3 first, so a centre that keeps its colour proves it was
+    // skipped rather than painted in something the brush also holds.
+    const mattePix = [96, 12];
+    const plainPix = [96, 16];
+    await click(`${paintWin} [data-gadget="colour:3"]`);
+    await dragShape('fbox', mattePix, mattePix);
+    await dragShape('fbox', plainPix, plainPix);
+    await click(`${paintWin} [data-gadget="brush:1"]`);
+    await click(`${paintWin} [data-gadget="colour:1"]`);
+    await dragShape('fbox', [90, 12], [92, 14]);
+    await click(`${paintWin} [data-gadget="colour:2"]`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, 91, 13, 'pencil')`);
+    await click(`${paintWin} [data-gadget="tool:grab"]`);
+    await dragOnCanvas([90, 12], [92, 14]);
+    await waitFor('the 3x3 grab', async () => {
+      const ed = await maskEd();
+      return ed && ed.brush.custom && ed.brush.custom.w === 3 ? true : null;
+    });
+    await click(`${paintWin} [data-gadget="matte"]`);
+    const matteState = await waitFor('the matte', async () => {
+      const ed = await maskEd();
+      return ed && ed.matte ? ed : null;
+    });
+    if (!same(matteState.matte, B)) throw new Error(`the matte took ${JSON.stringify(matteState.matte)}`);
+    if (!same(await here(mattePix[0], mattePix[1]), [...D, 255])) throw new Error(`the matte target is not entry 3: ${JSON.stringify(await here(mattePix[0], mattePix[1]))}`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${mattePix[0]}, ${mattePix[1]}, 'pencil')`);
+    if (!same(await here(mattePix[0], mattePix[1]), [...D, 255])) throw new Error('the matted colour was stamped');
+    if (!same(await here(mattePix[0] - 1, mattePix[1]), [...A, 255])) throw new Error('the matte dropped the whole brush instead of one colour');
+    await click(`${paintWin} [data-gadget="matte"]`);
+    await waitFor('the matte cleared', async () => {
+      const ed = await maskEd();
+      return ed && ed.matte === null ? true : null;
+    });
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${plainPix[0]}, ${plainPix[1]}, 'pencil')`);
+    if (!same(await here(plainPix[0], plainPix[1]), [...B, 255])) throw new Error('the stamp without a matte dropped its centre');
+    await click(`${paintWin} [data-gadget="brush:1"]`);
+    await waitFor('the square brush back', async () => {
+      const ed = await maskEd();
+      return ed && !ed.brush.custom ? true : null;
+    });
+    console.log('ok  a stencil confines a filled box to its mask and leaves the pixels outside it, the locked colour survives a pencil and a mode, and the matte drops one colour of a grabbed brush');
+
     const checked = await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)');
     if (!checked) throw new Error('the edited sheet does not check');
     const anim = await evaluate(`document.querySelector('${paintWin} [data-gadget="anim:0"]') !== null`);

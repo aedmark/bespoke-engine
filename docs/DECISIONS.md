@@ -3121,6 +3121,21 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** write a `cycle` declaration from the Studio, rejected in D-241; cycle only the animation preview thumbnail, rejected because an image outside an animation has none and the palette belongs to the whole sheet; rotate `E.pixels` on a timer and restore on stop, rejected because an undo, a save, or a crash mid-cycle would keep the rotation.
 
+## D-246 A Stencil Gates the One Write Path and the Lock Guards a Colour (2026-12-01, status: accepted; P52-08)
+
+**Context.** P52-08 asks for Deluxe Paint's confinement tools: a stencil that limits where a stroke may land, a locked background colour that no mode may paint, and a matte that makes one colour of a brush transparent. The editor has one write path (`setPixel`) but several callers, and a mask that only the pencil respected would be a trap.
+
+**Decision.**
+1. A stencil is one byte a pixel over the sheet, and `setPixel` refuses any write outside it. Every tool, mode, shape, fill, stamp, Remap, and Spread goes through that path or checks the mask itself, so confinement cannot be forgotten by a later tool.
+2. `Box` drags a filled rectangle on the shape machinery and replaces the mask; `Free` draws the mask at the brush's footprint along a Bresenham line and adds to it. A stencil drag edits the mask, never the sheet, so it takes no undo step and never marks a file. The tools stay armed so a stencil can be built up; `Clear` lifts it and returns to the pencil.
+3. The pixels the stencil excludes are washed dark by a scrim rebuilt only when the mask changes, so a freehand drag does not rebuild a whole image per pointer move.
+4. `Lock` takes the colour of the button that is set and refuses every write onto a pixel that already holds it: it protects the background that is there rather than the colour being painted. `Matte` takes the same way and drops brush pixels of that colour while a grabbed brush stamps.
+5. The stencil, the lock, and the matte live in the editor and are not written to the project: they are editing aids, and a saved sheet is only ever the pixels.
+
+**Consequences.** A confined stroke changes no pixel outside the mask and takes no undo step, and the locked colour survives every mode because the refusal sits under all of them. The lock's reading of "a locked background colour no mode may paint" is the pixels already holding that colour, not a ban on painting that colour elsewhere; a second reading would need a mask of its own.
+
+**Alternatives:** a separate mask check in every tool, rejected because a new tool would silently step outside the stencil; confine only the pencil and shapes, rejected because a fill or a mode would then breach the stencil the author drew; store the stencil in the project, rejected because it is a working aid with no place in the script and no byte the engine would read.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
