@@ -1073,6 +1073,84 @@ async function run(pageUrl) {
     if (strays.length) throw new Error(`the modes wrote ${JSON.stringify(strays)} outside the palette`);
     console.log(`ok  dither alternates two neighbouring palette entries in a checker, Shade steps one entry at a time, Smear carries the colour the brush moved off, Tint maps the secondary onto the primary colour, and the sheet holds only the palette's ${palSet.size} colours`);
 
+    // P52-06: the palette panel. The strip numbers its entries, Shift-click picks a range, Remap
+    // recolours pixels through the declared entries, and Spread and Mix are refused while the
+    // script declares palette: (D-241). The pixels it works on sit clear of the modes' row.
+    const panelCols = (await state()).paint.editors.find((e) => e.name === sheet.name).panelColours;
+    if (!same(panelCols, palCols)) throw new Error(`the panel lists ${JSON.stringify(panelCols.slice(0, 3))}, the declared palette ${JSON.stringify(palCols.slice(0, 3))}`);
+    const indices = await evaluate(`[...document.querySelectorAll('${paintWin} .swatch-cell .swatch-index')].map((s) => s.textContent)`);
+    if (!same(indices, panelCols.map((_, i) => String(i)))) throw new Error(`the index ruler reads ${JSON.stringify(indices.slice(0, 8))}`);
+    const shiftCell = async (win, i) => {
+      const at = await waitFor(`swatch ${i}`, () => centre(`${win} [data-gadget="colour:${i}"]`));
+      await mouse('mousePressed', at, 'left', 1, 8);
+      await mouse('mouseReleased', at, 'left', 0, 8);
+    };
+    const primaryBefore = (await state()).paint.editors.find((e) => e.name === sheet.name).colour;
+    await shiftCell(paintWin, 1);
+    await shiftCell(paintWin, 2);
+    const ranged = await waitFor('the panel range over entries 1-2', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && ed.range.start === 1 && ed.range.len === 2 ? ed : null;
+    });
+    if (!same(ranged.colour, primaryBefore)) throw new Error('a Shift-click changed the primary colour');
+    const rangeCells = await evaluate(`[...document.querySelectorAll('${paintWin} .swatch-cell')].map((c, i) => (c.classList.contains('in-range') ? i : null)).filter((i) => i !== null)`);
+    if (!same(rangeCells, [1, 2])) throw new Error(`the marked range is ${JSON.stringify(rangeCells)}`);
+
+    // Remap: entries 1 and 2 swap, entry 3 stays, and one undo puts both back.
+    const rp = bandX + 30;
+    const D = panelCols[3];
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${rp}, ${bandY}, 'pencil')`);
+    if (!same(await here(rp, bandY), [...A, 255])) throw new Error('the remap test did not paint entry 1');
+    await click(`${paintWin} [data-gadget="colour:2"]`);
+    await waitFor('entry 2 as the brush colour', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && same(ed.colour, B) ? ed : null;
+    });
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${rp + 1}, ${bandY}, 'pencil')`);
+    await click(`${paintWin} [data-gadget="colour:3"]`);
+    await waitFor('entry 3 as the brush colour', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && same(ed.colour, D) ? ed : null;
+    });
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${rp + 2}, ${bandY}, 'pencil')`);
+    const remapDepth = await undoDepth();
+    await click(`${paintWin} [data-gadget="remap+"]`);
+    await waitFor('the remap swap', async () => (same(await here(rp, bandY), [...B, 255]) && same(await here(rp + 1, bandY), [...A, 255]) ? true : null));
+    if (!same(await here(rp + 2, bandY), [...D, 255])) throw new Error('the remap recoloured a pixel outside its range');
+    if (await undoDepth() !== remapDepth + 1) throw new Error('the remap did not take one undo step');
+    const remapStrays = (await evaluate(`window.bespokeStudio.sheetColours(${JSON.stringify(sheet.name)})`))
+      .filter((c) => c[3] && !palSet.has(c.slice(0, 3).join(',')));
+    if (remapStrays.length) throw new Error(`the remap left ${JSON.stringify(remapStrays)} outside the palette`);
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the remap undone', async () => (same(await here(rp, bandY), [...A, 255]) && same(await here(rp + 1, bandY), [...B, 255]) ? true : null));
+
+    // Spread and Mix are refused here, name the declaration, and leave the sheet and the file alone.
+    const beforeRefusal = await rowAt(rp, bandY, 3);
+    const refusalDepth = await undoDepth();
+    const refusalDirty = (await state()).project.files.find((f) => f.path === sheet.file).dirty;
+    for (const [gadget, what] of [['spread', 'Spread'], ['mix', 'Mix']]) {
+      await click(`${paintWin} [data-gadget="${gadget}"]`);
+      await requester('Palette');
+      const text = await evaluate(`document.querySelector('${paintWin} .req .req-text').textContent`);
+      if (!new RegExp(`${what} writes`).test(text) || !/palette:/.test(text)) throw new Error(`the ${what} refusal reads ${JSON.stringify(text)}`);
+      await key('Escape', 'Escape', 27);
+      await noRequester();
+    }
+    if (!same(await rowAt(rp, bandY, 3), beforeRefusal)) throw new Error('a refused Spread or Mix touched the sheet');
+    if (await undoDepth() !== refusalDepth) throw new Error('a refused Spread or Mix took an undo step');
+    if ((await state()).project.files.find((f) => f.path === sheet.file).dirty !== refusalDirty) throw new Error('a refused Spread or Mix marked the file');
+    await click(`${paintWin} [data-gadget="range-all"]`);
+    await waitFor('the whole palette as the range', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && ed.range.start === 0 && ed.range.len === panelCols.length ? true : null;
+    });
+    await click(`${paintWin} [data-gadget="colour:1"]`);
+    await waitFor('entry 1 as the brush colour again', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && same(ed.colour, A) ? ed : null;
+    });
+    console.log(`ok  the palette panel numbers its ${panelCols.length} entries, Shift-click picks 1-2, Remap swaps their pixels and leaves entry 3, and Spread and Mix refuse with the palette: declaration named`);
+
     const checked = await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)');
     if (!checked) throw new Error('the edited sheet does not check');
     const anim = await evaluate(`document.querySelector('${paintWin} [data-gadget="anim:0"]') !== null`);
@@ -1159,6 +1237,88 @@ async function run(pageUrl) {
       return f && !f.dirty ? true : null;
     });
     console.log(`ok  with no palette declared, dither alternates two of LampSheet's own ${lampCols.length} colours, shade steps along them, and no mode writes a colour the sheet never held`);
+
+    // P52-06 without a declared palette: the panel's list is the sheet's own colours plus the
+    // picker's, so Spread rewrites the range's entries in place and only their pixels follow, Mix
+    // moves each entry halfway to the next, and both undo with the strip.
+    const lampEd = async () => (await state()).paint.editors.find((e) => e.name === 'LampSheet');
+    const lampList = (await lampEd()).panelColours;
+    if (lampList.length < 2) throw new Error(`LampSheet's panel lists ${lampList.length} colours, wanted at least 2`);
+    const lp = (x, y) => evaluate(`window.bespokeStudio.pixelAt('LampSheet', ${x}, ${y})`);
+    const findColour = (c) => evaluate(`(() => {
+      for (let y = 0; y < 8; y += 1) for (let x = 0; x < 12; x += 1) {
+        const p = window.bespokeStudio.pixelAt('LampSheet', x, y);
+        if (p[3] && p[0] === ${c[0]} && p[1] === ${c[1]} && p[2] === ${c[2]}) return [x, y];
+      }
+      return null;
+    })()`);
+    const pickColour = async (hex) => {
+      const want = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',');
+      const before = (await lampEd()).panelColours;
+      const had = before.length;
+      const probe = await evaluate(`(() => {
+        const el = document.querySelector('${lampWin} input[type="color"]');
+        if (!el) return 'no input';
+        el.value = '${hex}';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return el.value;
+      })()`);
+      const list = (await lampEd()).panelColours;
+      const last = list[list.length - 1].join(',');
+      if (list.length === had || last !== want) {
+        throw new Error(`the picker did not add ${hex}: input ${JSON.stringify(probe)}, had ${had} ${JSON.stringify(before)}, panel ${JSON.stringify(list)}, brush ${JSON.stringify((await lampEd()).colour)}`);
+      }
+      return list;
+    };
+    const withD = await pickColour('#123456');
+    const dIdx = withD.length - 1;
+    const D4 = withD[dIdx];
+    const withE = await pickColour('#fedcba');
+    const eIdx = withE.length - 1;
+    const E4 = withE[eIdx];
+    const dPix = [9, 6];
+    const ePix = [10, 6];
+    await click(`${lampWin} [data-gadget="colour:${dIdx}"]`);
+    await waitFor('the first picked colour as the brush', async () => (same((await lampEd()).colour.slice(0, 3), D4) ? true : null));
+    await evaluate(`window.bespokeStudio.paintAt('LampSheet', ${dPix[0]}, ${dPix[1]}, 'pencil')`);
+    await click(`${lampWin} [data-gadget="colour:${eIdx}"]`);
+    await waitFor('the second picked colour as the brush', async () => (same((await lampEd()).colour.slice(0, 3), E4) ? true : null));
+    await evaluate(`window.bespokeStudio.paintAt('LampSheet', ${ePix[0]}, ${ePix[1]}, 'pencil')`);
+    if (!same(await lp(ePix[0], ePix[1]), [...E4, 255])) throw new Error('the second picked colour did not paint');
+    const mid1 = await findColour(withE[1]);
+    const pix0 = await findColour(withE[0]);
+    if (!mid1 || !pix0) throw new Error('LampSheet does not hold both of its first two colours');
+    await shiftCell(lampWin, 0);
+    await shiftCell(lampWin, 2);
+    await waitFor('the LampSheet range over entries 0-2', async () => ((await lampEd()).range.start === 0 && (await lampEd()).range.len === 3 ? true : null));
+    const at2 = withE[2];
+    const mid = [0, 1, 2].map((k) => Math.round(withE[0][k] + (at2[k] - withE[0][k]) * 0.5));
+    await click(`${lampWin} [data-gadget="spread"]`);
+    await waitFor('the spread midpoint', async () => (same(await lp(mid1[0], mid1[1]), [...mid, 255]) ? true : null));
+    const spreadPanel = (await lampEd()).panelColours;
+    if (!same(spreadPanel[1], mid)) throw new Error(`the strip shows ${JSON.stringify(spreadPanel[1])}, wanted ${JSON.stringify(mid)}`);
+    if (!same(await lp(dPix[0], dPix[1]), [...D4, 255]) || !same(await lp(ePix[0], ePix[1]), [...E4, 255])) {
+      throw new Error('Spread recoloured a pixel outside its range');
+    }
+    if (!same(await lp(pix0[0], pix0[1]), [...withE[0], 255])) throw new Error('Spread moved an entry outside its range');
+    await click(`${lampWin} [data-gadget="undo"]`);
+    await waitFor('the spread undone with the strip', async () => {
+      const ed = await lampEd();
+      return same(ed.panelColours[1], withE[1]) && same(await lp(mid1[0], mid1[1]), [...withE[1], 255]) ? true : null;
+    });
+    const mixed = [0, 1, 2].map((k) => [0, 1, 2].map((n) => Math.round(withE[k][n] + (withE[(k + 1) % 3][n] - withE[k][n]) * 0.5)));
+    await click(`${lampWin} [data-gadget="mix"]`);
+    await waitFor('the mixed entries', async () => same((await lampEd()).panelColours.slice(0, 3), mixed) ? true : null);
+    if (!same(await lp(ePix[0], ePix[1]), [...E4, 255])) throw new Error('Mix recoloured a pixel outside its range');
+    await click(`${lampWin} [data-gadget="undo"]`);
+    await waitFor('the mix undone', async () => same((await lampEd()).panelColours.slice(0, 3), withE.slice(0, 3)) ? true : null);
+    await click(`${lampWin} [data-gadget="undo"]`);
+    await click(`${lampWin} [data-gadget="undo"]`);
+    await waitFor('LampSheet back to its own bytes', async () => {
+      const f = (await state()).project.files.find((q) => q.path === 'art/lamp.png');
+      return f && !f.dirty ? true : null;
+    });
+    console.log(`ok  with no palette declared, Spread rewrites the range's entries in place and Mix moves each halfway to the next, neither touching the entries the range leaves out, and both undo with the strip`);
 
     // 8. New images and import on the Vault.
     await evaluate(WRITE_FIXTURE(VAULT));

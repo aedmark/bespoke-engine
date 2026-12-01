@@ -3077,6 +3077,21 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** let a mode blend or interpolate between entries, rejected because it invents colours the declaration does not hold; apply the modes to shapes and Fill, deferred because Smear has no direction inside a shape and a fill has no brush footprint.
 
+## D-243 The Palette Panel Numbers a Stable List and Works in a Range (2026-12-01, status: accepted; P52-06)
+
+**Context.** P52-05 gave the drawing modes a colour list taken when a stroke begins, and D-242 left the whole declared palette as the range until a selector existed. Remap, Spread, and Mix need something finer, and Deluxe Paint II's panel is both the ruler and the selector: numbered entries, a range picked out of them, and operations over that range. A range is an index into a list, so the list has to be stable while the panel is open, and a mode that stepped by a different index than the panel's would make the range meaningless.
+
+**Decision.**
+1. One list is the panel's: the declared palette in the author's order, else the sheet's own colours in first-appearance order plus any the picker adds. It is built once and kept while the editor is open. `colours()` returns it, the strip draws it with an index under each swatch, and the drawing modes read it in place of D-242 item 1's per-stroke list, so a mode, the range, and Remap count in one index. D-242's guarantee, that no mode writes a colour the sheet cannot hold, is unchanged: without a declaration the panel's list is the palette.
+2. The range is a start and a length over that list, clamped when the list changes. Shift-clicking a swatch picks one end, a second Shift-click sets the other, and `All` returns the whole list. Shade steps within the range and stops at its end.
+3. Remap recolours the image through a one-to-one map of the range, each entry taking the next entry's colour or the previous one's, so every pixel stays inside the palette and the palette itself is unchanged. It is one undo step, and a Remap that moves no pixel takes none.
+4. Spread and Mix write new colours, so a declared `palette:` refuses them with a requester that names the declaration and changes no pixel, takes no undo step, and touches no file byte (D-241). Without a declaration the panel's list is the palette: Spread walks the range's first colour to its last by index, Mix steps each entry halfway to the one after it, wrapping at the range's end, and both rewrite the entries in place and recolour their pixels as one undo step.
+5. An undo step carries the pixels and, without a declared palette, the panel's colour list, so undoing a Spread or a Mix puts the strip back with the sheet.
+
+**Consequences.** Where a palette is declared the strip is read-only: it shows the author's declaration and the panel's tools move pixels rather than rewrite the script (D-241). A picked colour joins the list, so the picker stays the door to a new colour without a declaration (D-196 item 3). Because the modes share the panel's list, a colour the sheet no longer holds can remain listed after Spread or Mix; it is still a colour the author's project may paint.
+
+**Alternatives:** let Spread and Mix append their new colours without rewriting the range's entries, rejected because the range would grow with each operation and its indices would stop naming the colours the author picked; rewrite the `palette:` declaration, rejected in D-241; keep the modes' per-stroke list separate from the panel's, rejected because a Shade would then step by a different index than the range the author selected.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

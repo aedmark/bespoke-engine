@@ -140,7 +140,13 @@
   .dlg-indent { flex: none; width: calc(var(--depth) * 8 * var(--px)); }
   .field-row .field { flex: 1; min-width: 0; }
   .gad.selected { box-shadow: var(--in); background: var(--pen-fill); color: var(--pen-filltext); }
-  .swatches { gap: var(--px); }
+  .swatches { gap: var(--px); flex-wrap: wrap; align-items: flex-start; }
+  /* The palette panel (P52-06): each colour carries its index, and the range marks the cells it
+     covers, so the numbered strip is the ruler and the range selector at once. */
+  .swatch-cell { display: flex; flex-direction: column; align-items: center; gap: calc(1 * var(--px)); }
+  .swatch-cell.in-range { outline: calc(1 * var(--px)) solid var(--pen-mark); outline-offset: calc(1 * var(--px)); }
+  .swatch-index { font-size: calc(7 * var(--px)); line-height: 1; opacity: 0.75; }
+  .paint-range { margin-right: calc(4 * var(--px)); }
   .gad.swatch { width: var(--gad); padding: 0; background: var(--swatch); }
   .gad.swatch.selected { outline: calc(2 * var(--px)) solid var(--pen-mark); outline-offset: calc(-2 * var(--px)); background: var(--swatch); }
   /* The right button's colour carries a ring inside the swatch, so both colours show at once. */

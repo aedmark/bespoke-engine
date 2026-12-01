@@ -154,6 +154,9 @@ function createPaint(desk, screen, hooks) {
       dotted: false, // the dotted setting paints the checker's own pixels only
       mode: 'color', // how a stroke chooses colours: colour, dither, shade, smear, tint (P52-05)
       custom: null, // a picked-up bitmap standing in for the square brush (P52-03)
+      own: null, // the panel's colour list when no palette is declared (P52-06)
+      range: null, // the panel's range over that list: a start and a length (P52-06)
+      rangeAnchor: null, // the index a first Shift-click picked, waiting for the range's end (P52-06)
       grab: null, // the box the Grab tool is dragging, before it becomes a brush
       grid: img.frame_width < W || img.frame_height < H,
       undo: [],
@@ -228,6 +231,7 @@ function createPaint(desk, screen, hooks) {
       const v = colourInput.value;
       E.colour = [parseInt(v.slice(1, 3), 16), parseInt(v.slice(3, 5), 16), parseInt(v.slice(5, 7), 16), 255];
       if (E.tool === 'eraser' || E.tool === 'pick') E.tool = 'pencil';
+      addOwn(E.colour);
       render();
     });
 
@@ -310,26 +314,8 @@ function createPaint(desk, screen, hooks) {
       return { w, h, ox: -Math.floor((w - 1) / 2), oy: -Math.floor((h - 1) / 2) };
     }
 
-    // The colours a drawing mode may choose among (P52-05): the declared palette in the author's
-    // own order (art_sources leaves the transparent code out, D-166), else the colours the sheet
-    // held when the stroke began plus the two chosen ones, because the colour picker is the only
-    // door to a new colour when no palette is declared. Taken once per stroke, so a shade or a
-    // smear cannot widen its own choices as it writes.
-    function modeColours() {
-      if (art.palette.length) return art.palette;
-      const seen = new Set();
-      const out = [];
-      const add = (r, g, b) => {
-        const k = `${r},${g},${b}`;
-        if (seen.has(k)) return;
-        seen.add(k);
-        out.push([r, g, b]);
-      };
-      for (let i = 0; i < E.pixels.length; i += 4) if (E.pixels[i + 3]) add(E.pixels[i], E.pixels[i + 1], E.pixels[i + 2]);
-      if (E.colour[3]) add(E.colour[0], E.colour[1], E.colour[2]);
-      if (E.colour2[3]) add(E.colour2[0], E.colour2[1], E.colour2[2]);
-      return out;
-    }
+    // The colours a drawing mode may choose among are the panel's own list (P52-06), so a mode, the
+    // range selector, and Remap all count in the same indices (D-242, D-243).
 
     const indexOfColour = (list, c) => list.findIndex((p) => p[0] === c[0] && p[1] === c[1] && p[2] === c[2]);
 
@@ -350,7 +336,10 @@ function createPaint(desk, screen, hooks) {
         case 'shade': {
           if (!d[i + 3]) return null;
           const k = indexOfColour(list, [d[i], d[i + 1], d[i + 2]]);
-          return k < 0 || k + 1 >= list.length ? null : list[k + 1];
+          // One step along the panel's range (P52-06) and no further: a shade stops at its end.
+          const r = rangeNow();
+          const end = Math.min(list.length, r.start + r.len);
+          return k < r.start || k + 1 >= end ? null : list[k + 1];
         }
         case 'smear': {
           // Where the brush came from, pixel for pixel; a hole travels as a hole.
@@ -618,17 +607,32 @@ function createPaint(desk, screen, hooks) {
     }
 
     function beginStroke() {
-      E.stroke = { before: E.pixels.slice(), changed: false, last: null, colours: modeColours() };
+      E.stroke = { before: snapshot(), changed: false, last: null, colours: colours() };
     }
 
     function endStroke() {
       const s = E.stroke;
       E.stroke = null;
       if (!s || !s.changed) return;
-      E.undo.push(s.before);
+      pushUndo(s.before);
+      commit();
+    }
+
+    // An undo step is the pixels and, without a declared palette, the panel's colour list, because
+    // Spread and Mix rewrite both (P52-06): an undo has to put the strip back with the sheet.
+    function snapshot() {
+      return { pixels: E.pixels.slice(), own: E.own ? E.own.map((c) => c.slice()) : null };
+    }
+
+    function restore(entry) {
+      E.pixels = entry.pixels;
+      if (entry.own) E.own = entry.own;
+    }
+
+    function pushUndo(before) {
+      E.undo.push(before);
       if (E.undo.length > UNDO_DEPTH) E.undo.shift();
       E.redo = [];
-      commit();
     }
 
     // Hands the sheet to the project as PNG bytes. A refusal (which the checked encoder makes
@@ -646,7 +650,7 @@ function createPaint(desk, screen, hooks) {
       const out = hooks.encode(W, H, E.pixels);
       if (!out.ok) {
         E.error = out.error;
-        if (E.undo.length) E.pixels = E.undo.pop();
+        if (E.undo.length) restore(E.undo.pop());
         sync();
         render();
         desk.requester(E.win, { title: 'Paint', tone: 'fault', lines: ['The Studio could not write this sheet as a PNG:', out.error, 'The last stroke was undone.'] });
@@ -667,8 +671,8 @@ function createPaint(desk, screen, hooks) {
 
     function stepUndo(from, to) {
       if (!from.length) return;
-      to.push(E.pixels.slice());
-      E.pixels = from.pop();
+      to.push(snapshot());
+      restore(from.pop());
       sync();
       commit();
     }
@@ -829,19 +833,134 @@ function createPaint(desk, screen, hooks) {
       return b;
     }
 
+    // The panel's colour list (P52-06): the declared palette in the author's own order, else the
+    // sheet's own colours in first-appearance order, kept while the editor is open because a range
+    // is an index into it. A `colour:` gadget picks one of these, the picker adds one (D-166, D-196
+    // item 3), and Spread and Mix rewrite entries in place, so the strip and the indices agree after
+    // an edit. The cap only matters for a sheet painted in many colours.
     function colours() {
       if (art.palette.length) return art.palette;
-      // Without a declared palette, offer the sheet's own colours (most-used first, at most
-      // 32) and any colour through the picker (D-166, D-196 item 3).
-      const count = new Map();
+      if (!E.own) {
+        E.own = [];
+        const seen = new Set();
+        for (let i = 0; i < E.pixels.length; i += 4) {
+          if (!E.pixels[i + 3] || E.own.length >= 64) continue;
+          const k = `${E.pixels[i]},${E.pixels[i + 1]},${E.pixels[i + 2]}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          E.own.push([E.pixels[i], E.pixels[i + 1], E.pixels[i + 2]]);
+        }
+        addOwn(E.colour);
+        addOwn(E.colour2);
+      }
+      return E.own;
+    }
+
+    function addOwn(c) {
+      if (!c[3] || E.own.length >= 64) return;
+      if (E.own.some((p) => p[0] === c[0] && p[1] === c[1] && p[2] === c[2])) return;
+      E.own.push([c[0], c[1], c[2]]);
+    }
+
+    // The range the panel works in: a start and a length over the colour list, clamped whenever the
+    // list changes under an edit (P52-06).
+    function rangeNow() {
+      const n = colours().length;
+      if (!E.range) E.range = { start: 0, len: n };
+      if (E.range.start >= n) E.range.start = 0;
+      E.range.len = Math.max(1, Math.min(E.range.len, n - E.range.start));
+      return E.range;
+    }
+
+    // Shift-clicking a swatch picks the range: the first click anchors it, the second sets its end,
+    // so the numbered strip is the index ruler and the range selector at once (P52-06).
+    function pickRange(i) {
+      if (E.rangeAnchor === null) {
+        E.rangeAnchor = i;
+        E.range = { start: i, len: 1 };
+      } else {
+        E.range = { start: Math.min(E.rangeAnchor, i), len: Math.abs(E.rangeAnchor - i) + 1 };
+        E.rangeAnchor = null;
+      }
+      render();
+    }
+
+    // Remap recolours the image through a one-to-one map of the range: each entry takes the next
+    // entry's colour, or the one before, so every pixel moves between declared entries and the
+    // palette itself is unchanged (D-241).
+    function remap(dir) {
+      const list = colours();
+      const r = rangeNow();
+      if (r.len < 2) return;
+      const map = new Map();
+      for (let k = 0; k < r.len; k += 1) {
+        map.set(list[r.start + k].join(','), list[r.start + ((k + dir + r.len) % r.len)]);
+      }
+      const before = snapshot();
+      let moved = 0;
       for (let i = 0; i < E.pixels.length; i += 4) {
         if (!E.pixels[i + 3]) continue;
-        const k = (E.pixels[i] << 16) | (E.pixels[i + 1] << 8) | E.pixels[i + 2];
-        count.set(k, (count.get(k) || 0) + 1);
+        const want = map.get(`${E.pixels[i]},${E.pixels[i + 1]},${E.pixels[i + 2]}`);
+        if (!want || (E.pixels[i] === want[0] && E.pixels[i + 1] === want[1] && E.pixels[i + 2] === want[2])) continue;
+        E.pixels[i] = want[0];
+        E.pixels[i + 1] = want[1];
+        E.pixels[i + 2] = want[2];
+        moved += 1;
       }
-      const cur = (E.colour[0] << 16) | (E.colour[1] << 8) | E.colour[2];
-      if (!count.has(cur)) count.set(cur, Infinity);
-      return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 32).map(([k]) => [k >> 16, (k >> 8) & 255, k & 255]);
+      if (!moved) { render(); return; }
+      pushUndo(before);
+      sync();
+      commit();
+    }
+
+    // Spread and Mix write new colours, which only the author's palette may hold (D-241), so a
+    // declared palette refuses them and names the declaration. Without one the panel's list is the
+    // palette: the range's entries are replaced in place and the pixels follow, as one undo step.
+    function spreadOrMix(kind) {
+      const named = kind === 'spread' ? 'Spread' : 'Mix';
+      if (art.palette.length) {
+        desk.requester(E.win, {
+          title: 'Palette',
+          lines: [
+            `${named} writes new colours, and this script declares palette:.`,
+            'The declaration belongs to the author: change it in the script.',
+            'Remap moves pixels between the declared colours and always works.',
+          ],
+        });
+        return;
+      }
+      const list = colours();
+      const r = rangeNow();
+      if (r.len < 2) return;
+      // Spread walks the range's first colour to its last by index; Mix steps each entry halfway
+      // to the one after it, wrapping at the end. Both key the change on the entry's old colour.
+      const map = new Map();
+      for (let k = 0; k < r.len; k += 1) {
+        const from = list[r.start + k];
+        const to = kind === 'mix' ? list[r.start + ((k + 1) % r.len)] : list[r.start + r.len - 1];
+        const base = kind === 'mix' ? from : list[r.start];
+        const t = kind === 'mix' ? 0.5 : k / (r.len - 1);
+        const want = [0, 1, 2].map((n) => Math.round(base[n] + (to[n] - base[n]) * t));
+        if (want[0] === from[0] && want[1] === from[1] && want[2] === from[2]) continue;
+        map.set(from.join(','), want);
+      }
+      if (!map.size) { render(); return; }
+      const before = snapshot();
+      for (let i = 0; i < list.length; i += 1) {
+        const want = map.get(list[i].join(','));
+        if (want) list[i] = want;
+      }
+      for (let i = 0; i < E.pixels.length; i += 4) {
+        if (!E.pixels[i + 3]) continue;
+        const want = map.get(`${E.pixels[i]},${E.pixels[i + 1]},${E.pixels[i + 2]}`);
+        if (!want) continue;
+        E.pixels[i] = want[0];
+        E.pixels[i + 1] = want[1];
+        E.pixels[i + 2] = want[2];
+      }
+      pushUndo(before);
+      sync();
+      commit();
     }
 
     let shownColours = [];
@@ -870,8 +989,41 @@ function createPaint(desk, screen, hooks) {
       const pal = document.createElement('div');
       pal.className = 'row swatches';
       shownColours = colours();
-      shownColours.forEach((c, i) => pal.appendChild(swatch(c, i)));
+      const r = rangeNow();
+      shownColours.forEach((c, i) => {
+        // Each colour carries its index, and the cells the range covers are marked (P52-06).
+        const cell = document.createElement('div');
+        cell.className = i >= r.start && i < r.start + r.len ? 'swatch-cell in-range' : 'swatch-cell';
+        const idx = document.createElement('span');
+        idx.className = 'swatch-index';
+        idx.textContent = String(i);
+        idx.setAttribute('aria-hidden', 'true');
+        cell.append(swatch(c, i), idx);
+        // Shift-click picks the range: the first click anchors it, the second sets its end. The
+        // handler sits on the cell so it runs before the swatch's own click, which picks the colour.
+        cell.addEventListener('click', (e) => {
+          if (!e.shiftKey) return;
+          e.preventDefault();
+          e.stopPropagation();
+          pickRange(i);
+        }, true);
+        pal.appendChild(cell);
+      });
       if (!art.palette.length) pal.appendChild(desk.button(E.win, 'new-colour', 'Colour...'));
+      // The panel's actions (P52-06): the range readout, Remap along the declared entries, and
+      // Spread and Mix, which write new colours only when the author owns the palette (D-241).
+      const panel = document.createElement('div');
+      panel.className = 'row';
+      const rangeLine = desk.label(`Range ${r.start}-${r.start + r.len - 1} of ${shownColours.length}`);
+      rangeLine.classList.add('paint-range');
+      panel.append(
+        rangeLine,
+        desk.button(E.win, 'remap-', 'Remap -'),
+        desk.button(E.win, 'remap+', 'Remap +'),
+        desk.button(E.win, 'spread', 'Spread'),
+        desk.button(E.win, 'mix', 'Mix'),
+        desk.button(E.win, 'range-all', 'All'),
+      );
       const info = line(`${W}x${H}, frames ${img.frame_width}x${img.frame_height} | ${img.file}${hooks.isDirty(img.file) ? ' (edited)' : ''}`);
       const hex = (c) => (c[3] ? `#${[c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}` : 'transparent');
       const pair = line(`Left ${hex(E.colour)} | Right ${hex(E.colour2)}`);
@@ -917,7 +1069,7 @@ function createPaint(desk, screen, hooks) {
         b.setAttribute('aria-pressed', String(E.mode === id));
         modes.appendChild(b);
       }
-      const out = [tools, actions, brush, modes, pair, pal, view];
+      const out = [tools, actions, brush, modes, pair, pal, panel, view];
       const list2 = anims();
       if (list2.length) {
         const row = document.createElement('div');
@@ -948,6 +1100,10 @@ function createPaint(desk, screen, hooks) {
         if (id.startsWith('colour:')) { E.colour = [...shownColours[Number(id.slice(7))], 255]; if (E.tool === 'eraser' || E.tool === 'pick') E.tool = 'pencil'; render(); return; }
         if (id.startsWith('brush:')) { E.brush = Number(id.slice(6)); E.custom = null; draw(); render(); return; }
         if (id.startsWith('mode:')) { E.mode = id.slice(5); render(); return; }
+        if (id === 'remap-') { remap(-1); return; }
+        if (id === 'remap+') { remap(1); return; }
+        if (id === 'spread' || id === 'mix') { spreadOrMix(id); return; }
+        if (id === 'range-all') { E.range = { start: 0, len: colours().length }; E.rangeAnchor = null; render(); return; }
         if (id.startsWith('anim:')) {
           const i = Number(id.slice(5));
           E.preview = E.preview === i ? null : i;
@@ -983,7 +1139,7 @@ function createPaint(desk, screen, hooks) {
     render();
     sync();
     E.close = close;
-    E.state = () => ({ name: img.name, file: img.file, size: [W, H], tool: E.tool, mode: E.mode, shape: E.stroke && E.stroke.shape ? { kind: E.stroke.shape.kind, from: [E.stroke.shape.x0, E.stroke.shape.y0], to: [E.stroke.shape.x1, E.stroke.shape.y1] } : null, brush: { size: E.brush, dotted: E.dotted, custom: E.custom ? { w: E.custom.w, h: E.custom.h, from: E.custom.from } : null }, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
+    E.state = () => ({ name: img.name, file: img.file, size: [W, H], tool: E.tool, mode: E.mode, range: { start: rangeNow().start, len: rangeNow().len }, panelColours: colours().map((c) => c.slice(0, 3)), shape: E.stroke && E.stroke.shape ? { kind: E.stroke.shape.kind, from: [E.stroke.shape.x0, E.stroke.shape.y0], to: [E.stroke.shape.x1, E.stroke.shape.y1] } : null, brush: { size: E.brush, dotted: E.dotted, custom: E.custom ? { w: E.custom.w, h: E.custom.h, from: E.custom.from } : null }, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
     E.paintAt = (x, y, tool, button = 0) => {
       // For tests: one click of `tool` at sheet pixel (x, y), through the same stroke path.
       const r = canvas.getBoundingClientRect();
