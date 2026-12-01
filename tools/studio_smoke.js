@@ -1525,8 +1525,18 @@ async function run(pageUrl) {
     }
 
     // 17. New project, text editing, and New script.
-    // The export step left the tab on an exported page; the Studio loads again.
+    // The export step left the tab on an exported page; the Studio loads again, and brings back
+    // the project this section is about to rewrite. The restore must finish first: it reads the
+    // folder the fixture write empties, and a restore that loses that race asks "Open" about the
+    // folder it just found empty, which then hides the prompt New project needs. Any prompt a
+    // restore can still leave (files it skipped) is answered here.
     await load('new project');
+    await waitFor('the project the reload restores', async () => {
+      const s = await state();
+      if (s.requester) { await key('Escape', 'Escape', 27); return null; }
+      return s.project ? true : null;
+    }, 20000);
+    await noRequester();
     const starter = (kind) => fs.readFileSync(path.join(root, 'src', 'scaffold', kind === 'text' ? 'text_main.bespoke.tmpl' : 'main.bespoke.tmpl'), 'utf8').split('{{name}}').join('project');
     await evaluate(WRITE_FIXTURE({ 'notes.txt': b64('not empty') }));
     await evaluate(`${PROJECT_DIR}.then((d) => {
