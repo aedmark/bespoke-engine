@@ -2811,6 +2811,19 @@ function createRooms(desk, screen, hooks) {
     }
 
     E.close = close;
+    // The listing was made again after a script write or a main-script change: the scene may
+    // have gained or lost marks, props, walkways, a grid, or its backdrop.
+    E.refresh = () => {
+      const sc = sceneNamed(E.name);
+      if (!sc) { close(); return; }
+      const keep = E.selected && E.selected.name;
+      closeForm();
+      E.scene = sc;
+      E.model = modelOf(sc);
+      E.selected = keep ? (E.model.places.find((p) => p.name === keep) || null) : null;
+      loadBackdrop();
+      render();
+    };
     E.state = () => ({
       name: E.name, tool: E.tool, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, error: E.error,
       selected: E.selected, block: E.scene.block, chained: E.model.chained,
@@ -2842,12 +2855,14 @@ function createRooms(desk, screen, hooks) {
     if (listWin) renderList();
   }
 
-  // Lists the main script's scenes again for an open Rooms window.
+  // Lists the main script's scenes again, for the Rooms window and for every open scene
+  // editor: an editor left open while the list is closed would otherwise keep the layout the
+  // script had before the write.
   async function relist() {
-    if (!listWin) return;
     const r = hooks.listRooms();
     listing = r && r.valid ? r : null;
-    renderList();
+    if (listWin) renderList();
+    for (const ed of [...editors.values()]) ed.refresh();
   }
 
   return {
