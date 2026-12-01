@@ -44,6 +44,10 @@
   .tbar { flex: none; position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: calc(3 * var(--px)); padding: calc(2 * var(--px)) calc(3 * var(--px)); background: var(--pen-back); box-shadow: 0 var(--px) 0 var(--pen-shadow); }
   .tbar[hidden] { display: none; }
   .tbar .t-dock { margin-left: auto; }
+  .bbar { flex: none; position: relative; z-index: 5; display: flex; align-items: center; gap: calc(3 * var(--px)); padding: calc(2 * var(--px)) calc(3 * var(--px)); background: var(--pen-back); box-shadow: 0 calc(-1 * var(--px)) 0 var(--pen-shadow); }
+  .bbar-tabs { flex: 1; min-width: 0; display: flex; align-items: center; gap: calc(2 * var(--px)); overflow-x: auto; overflow-y: hidden; }
+  .bbar-tabs .gad { flex: none; min-height: max(calc(9 * var(--px)), var(--touch)); padding: calc(1 * var(--px)) calc(4 * var(--px)); font-size: calc(7 * var(--px)); }
+  .bbar-status { flex: none; font-size: calc(7 * var(--px)); padding-left: calc(4 * var(--px)); white-space: nowrap; }
   .sbar .stitle { flex: 1; overflow: hidden; }
   .sbar.menus-open .stitle { display: none; }
   /* An open strip needs the whole bar on a phone: the screen's depth gadget steps aside, and
@@ -157,6 +161,15 @@
   [data-window^="paint:"] .row { gap: calc(2 * var(--px)); }
   [data-window^="paint:"] .line { min-height: calc(7 * var(--px)); font-size: calc(7 * var(--px)); }
   [data-window^="paint:"] .paint-xy { min-width: calc(24 * var(--px)); }
+  [data-window^="paint:"] .paint-main { flex: 1; min-height: 0; display: flex; gap: calc(2 * var(--px)); }
+  [data-window^="paint:"] .paint-main .paint-view { flex: 1; min-width: 0; min-height: 0; }
+  [data-window^="paint:"] .paint-dock { flex: none; display: flex; flex-direction: column; gap: calc(2 * var(--px)); overflow-y: auto; }
+  [data-window^="paint:"] .paint-brushes { display: grid; grid-template-columns: repeat(3, max(calc(9 * var(--px)), var(--touch))); gap: var(--px); }
+  [data-window^="paint:"] .paint-grid { display: grid; grid-template-columns: repeat(2, max(calc(13 * var(--px)), var(--touch))); gap: var(--px); }
+  [data-window^="paint:"] .gad.icon-gad { display: inline-flex; align-items: center; justify-content: center; padding: var(--px); min-width: max(calc(11 * var(--px)), var(--touch)); min-height: max(calc(11 * var(--px)), var(--touch)); }
+  [data-window^="paint:"] .paint-brushes .gad.icon-gad { min-width: max(calc(9 * var(--px)), var(--touch)); min-height: max(calc(9 * var(--px)), var(--touch)); }
+  [data-window^="paint:"] .gad.icon-gad svg { width: calc(8 * var(--px)); height: calc(8 * var(--px)); display: block; pointer-events: none; }
+  [data-window^="paint:"] .gad.icon-gad.wide { grid-column: span 2; gap: calc(2 * var(--px)); }
   .gad.swatch { width: var(--gad); min-width: 0; padding: 0; background: var(--swatch); }
   [data-window^="paint:"] .gad.swatch { width: max(calc(8 * var(--px)), var(--touch)); min-height: max(calc(8 * var(--px)), var(--touch)); }
   .gad.swatch.selected { outline: calc(2 * var(--px)) solid var(--pen-mark); outline-offset: calc(-2 * var(--px)); background: var(--swatch); }
@@ -169,7 +182,7 @@
   .req-title { padding: var(--px) calc(3 * var(--px)); background: var(--pen-fill); color: var(--pen-filltext); }
   .req-fault .req-title { background: var(--pen-mark); color: var(--pen-shadow); }
   .req-text { padding: 0 calc(3 * var(--px)); }
-  .req-buttons { display: flex; justify-content: space-between; gap: calc(6 * var(--px)); }
+  .req-buttons { display: flex; flex-wrap: wrap; justify-content: space-between; gap: calc(6 * var(--px)); }
 
   /* The fault panel: a failed mode reports here, then the workspace takes over (item 5). */
   .fault { position: fixed; top: 0; left: 0; right: 0; z-index: 50; padding: calc(5 * var(--px)) calc(8 * var(--px)); background: var(--pen-shadow); color: var(--pen-mark); border: calc(3 * var(--px)) solid var(--pen-mark); display: flex; flex-direction: column; align-items: center; gap: calc(2 * var(--px)); animation: fault-blink 1.4s steps(1) infinite; outline: none; }

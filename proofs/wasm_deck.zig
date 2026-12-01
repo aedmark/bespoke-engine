@@ -854,7 +854,7 @@ fn holds(rt: *WasmRuntime, subject: []const u8, rel: []const u8, object: ?[]cons
 }
 
 test "P30-05: each deck runs its proof's script with its own player" {
-    const players = [_][]const u8{ "Cat", "Tamsin", "Tamsin", "Player", "Tamsin", "Nell", "Mara", "Tamsin", "Tamsin", "Wren", "Maren", "Wren", "Ines", "Hesper", "Nell", "Audra", "Maren", "Maren", "CoveKeeper" };
+    const players = [_][]const u8{ "Cat", "Tamsin", "Tamsin", "Sheriff", "Tamsin", "Nell", "Mara", "Tamsin", "Tamsin", "Wren", "Maren", "Wren", "Ines", "Hesper", "Nell", "Audra", "Maren", "Maren", "CoveKeeper" };
     for (0..decks.len) |i| {
         const rt = try load(@intCast(i));
         defer unload(rt);

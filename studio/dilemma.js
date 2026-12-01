@@ -121,8 +121,10 @@ function createDilemmas(desk, screen, hooks) {
     refresh();
     if (!win) {
       const a = screen.area.getBoundingClientRect();
+      const dw = Math.min(Math.max(700, Math.round(a.width * 0.56)), a.width - 24);
+      const dh = Math.min(Math.max(660, Math.round(a.height * 0.86)), a.height - 24);
       win = desk.window(screen, {
-        id: 'dilemmas', title: 'Dilemmas', x: Math.max(0, Math.min(140, a.width - 600)), y: 24, w: Math.min(600, a.width), h: Math.min(640, a.height - 24), minW: 240, minH: 220,
+        id: 'dilemmas', title: 'Dilemmas', x: Math.max(0, Math.min(100, a.width - dw)), y: 20, w: dw, h: dh, minW: 240, minH: 220,
         onMessage: (msg) => handle(msg),
       });
     }

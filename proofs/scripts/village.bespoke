@@ -36,6 +36,8 @@ room Living Village:
   start Gossip at TownSquare
   start Drifter at Cottages
 
+player Sheriff
+
 # The settlement's art (D-232), painted by tools/draw_art.py.
 image LivingVillageBackdrop from "art/village/living-village.png"
 area BakeryOven: 62 34 32 28

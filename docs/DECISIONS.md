@@ -3149,6 +3149,60 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** raise the window's default height, rejected because a short screen would still hide the sheet and the window's size is the author's to set; let the controls scroll in a fixed column, rejected because a hidden control is worse than a smaller one; drop controls into menus, rejected because Deluxe Paint's panel is the point of the item.
 
+## D-248 Symmetry Mirrors About Each Frame's Centre in the Stamp and Shape Paths (2026-12-01, status: accepted; P52-09)
+
+**Context.** P52-09 adds horizontal (`Sym X`), vertical (`Sym Y`), and four-way symmetry to the Art window for pencil strokes, shapes, and stamps. A sprite sheet can hold multiple animation frames (`frames WxH`), so mirroring about the whole sheet's centre would throw a stroke across into another frame.
+
+**Decision.**
+1. Symmetry mirrors about the centre of the frame (`img.frame_width` by `img.frame_height`) where the stroke or shape started (`frameOrigin`). On a single-frame image, that is the sheet's centre.
+2. `withSymmetry` runs inside `stamp` (covering pencil, eraser, dotted brushes, modes, and grabbed brush stamps), `endShape`, and the shape drag preview in `draw()`. Every write still goes through `setPixel`, so stencils and locked colours confine mirrored pixels automatically.
+3. `Sym X` and `Sym Y` sit on the existing actions row rather than adding a new toolbar row, preserving D-247's sheet fit at the default window size. Stencil drags (`Box` and `Free`) stay unmirrored.
+4. Thin axis guides mark each frame's active symmetry axes on the canvas without touching `E.pixels`.
+
+**Consequences.** One stroke, shape, or stamp writes all mirrored pixels together and takes one undo step. A stroke that crosses a frame boundary stays mirrored about the starting frame's centre and clips at the sheet's edges.
+
+**Alternatives:** mirror about the whole sheet's centre, rejected because multi-frame sprite sheets would mirror into adjacent frames; add a separate symmetry toolbar row, rejected because it breaks D-247's default window fit; call `stamp` four times per sample, rejected because `Mode` strokes like `Shade` and `Smear` need per-pixel mirrored direction vectors (`flipX`/`flipY`) and a single `beginStroke`/`endStroke`.
+
+## D-249 The Paint Window Uses a Side Icon Dock, Persistent Colour Picker, Pixel Grid, and PNG Export (2026-12-01, status: accepted; Phase 52)
+
+**Context.** Hand-testing the Art window after P52-09 turned up four usability gaps: the text tool and action rows wrapped unevenly and took vertical room, `Grid on` drew nothing on single-frame sheets, the `<input type="color">` lived inside `E.win.body` so `render()` detached it mid-pick, and there was no way to edit an existing swatch or export a single sheet as a standalone PNG.
+
+**Decision.**
+1. **Deluxe Paint II side dock.** Brush sizes sit in a 3x2 icon grid and drawing tools, grid, symmetry, zoom, undo/redo, and `PNG` export sit in a 2-column uniform icon grid (`.paint-dock`) beside `.paint-view`, keeping every `[data-gadget]` ID and `aria-label` intact.
+2. **Pixel cell grid.** When `E.grid` is on, `draw()` renders a subtle 1-pixel cell grid at `zoom >= 4` in addition to the stronger frame boundary lines on multi-frame sheets.
+3. **Persistent colour picker and swatch editing.** `colourInput` is mounted on `E.win.el` outside `E.win.body` so `render()` never closes the OS picker mid-selection. When no `palette:` is declared, `Edit` opens the picker on the active swatch, recolours matching pixels (respecting stencils) in one undo step, and `Colour...` updates one new swatch until `change` commits; declared palettes refuse `Edit` with the D-241 requester.
+4. **Standalone PNG export.** `Export PNG` (`exportPng`) encodes the current sheet through `hooks.encode` and offers `<filename>.png` as a browser download without modifying project files or dirty state.
+
+**Consequences.** Moving the tools and brushes to a side dock increased the default paint view height from 211 px to 309 px while keeping the 320x180 sheet whole with no scrollbar (D-247).
+
+**Alternatives:** keep top text toolbars in a fixed grid, rejected because they cost vertical view height; add a custom in-app colour modal, rejected because fixing the DOM mount lets the browser's native colour picker stay open cleanly.
+
+## D-250 Drawing Modes Separate Replace From Palette-Snapped Tint and Guard Multi-Pixel Shade and Smear (2026-12-01, status: accepted; amends D-242)
+
+**Context.** Hand-testing the Art window's drawing modes revealed three issues: dragging `Shade` over a pixel stepped it repeatedly on every move sample instead of once per stroke, `Smear` overwrote its own source pixels within a multi-pixel brush and copied transparent background air over painted art, and `Tint` was only a `Right -> Left` colour replacer.
+
+**Decision.**
+1. **Per-stroke visited set.** `beginStroke` records a `visited` pixel set so `Shade` and `Tint` apply at most once to any pixel during a single drag. Right-button `Shade` steps backward along the active range instead of erasing.
+2. **Non-destructive buffered Smear.** `Smear` skips transparent source pixels so dragging from empty air does not erase painted pixels, and `stamp` buffers all `Smear` writes for a stamp before applying them so multi-pixel brushes do not cascade over their own source pixels.
+3. **Separate `Replace` and `Tint`.** The `Right -> Left` colour-replacement mode is renamed `Replace` (with right-button `Left -> Right` swap), while `Tint` blends opaque pixels halfway toward the active colour and snaps to the nearest colour in the panel's list (`E.stroke.colours`), keeping every stroke inside the declared palette.
+
+**Consequences.** Dragging a multi-pixel `Shade` or `Smear` brush behaves predictably, `Replace` keeps its exact swap semantics, and `Tint` tints any opaque pixel on the sheet without inventing a colour.
+
+**Alternatives:** keep `Tint` as colour-replace without adding true tint, rejected because authors expect `Tint` to blend toward the active colour; allow `Tint` to write un-snapped RGB averages, rejected because it violates the declared-palette invariant (D-242).
+
+## D-251 Real Luminance Shading, Free-Colour Tinting, and On-Demand Reflowing About Window (2026-12-01, status: accepted; amends D-250)
+
+**Context.** On sheets without a declared `palette:`, stepping along the swatch strip (`k -> k + 1`) flipped between unrelated painted colours instead of shading, and snapping `Tint` back to a small strip produced little or no change. Separately, the About window opened automatically on every refresh and did not re-wrap its text when resized.
+
+**Decision.**
+1. **Free-colour `Shade` and `Tint`.** When no `palette:` is declared and no sub-range is selected, `Shade` darkens RGB by ~18% on left-drag and lightens ~18% toward 255 on right-drag, and `Tint` blends 30% toward the active colour in RGB. Neither adds entries to the swatch strip.
+2. **Declared-palette `Shade` and sub-ranges.** If the author explicitly Shift-clicked a sub-range on the strip (`r.len < list.length`), `Shade` walks that ramp (`k + 1` on left, `k - 1` on right). With a declared `palette:` and the full strip active, `Shade` picks the closest declared entry with strictly lower luminance on left-drag or strictly higher luminance on right-drag.
+3. **About window.** `about()` no longer opens automatically at Studio startup (remaining available from the Project menu and `openAbout()`), and its `resize` message re-wraps its lines to the window's new width.
+
+**Consequences.** `Shade` and `Tint` produce real shading and tinting on free-colour sheets without flooding the swatch strip, while declared-palette projects remain strictly inside their `palette:`.
+
+**Alternatives:** always append shaded colours to `E.own`, rejected because it floods the strip and moves indices; keep About open at startup, rejected as redundant once the Project window is open.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

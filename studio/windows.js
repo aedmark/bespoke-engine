@@ -226,6 +226,7 @@ function createDesk(root, fontTable) {
     constructor(screen, opts) {
       this.screen = screen;
       this.id = opts.id || `win${nextId++}`;
+      this.title = opts.title || '';
       this.onMessage = opts.onMessage || null;
       this.port = new Port(this);
       this.minW = opts.minW || 120;
@@ -284,12 +285,60 @@ function createDesk(root, fontTable) {
       screen.windows.push(this);
       if (screen.narrow()) this.fill();
       this.activate();
+      this.screen.renderTabs();
+    }
+
+    contentMin() {
+      let w = this.minW;
+      let h = this.minH;
+      if (!this.body || !this.el.isConnected) return { w, h };
+      const padX = Math.max(0, this.el.offsetWidth - this.body.clientWidth) || 10 * px();
+      const bodyStyle = getComputedStyle(this.body);
+      const padY = (parseFloat(bodyStyle.paddingTop) || 0) + (parseFloat(bodyStyle.paddingBottom) || 0);
+      const rowGap = parseFloat(bodyStyle.rowGap) || 0;
+      for (const row of this.body.querySelectorAll('.row:not(.swatches)')) {
+        for (const k of row.children) {
+          if (k.offsetParent === null) continue;
+          w = Math.max(w, Math.ceil(k.offsetWidth + padX + 4));
+        }
+      }
+      const req = this.el.querySelector('.req');
+      if (req) {
+        const btns = req.querySelector('.req-buttons');
+        if (btns) {
+          const kids = [...btns.children];
+          const gap = parseFloat(getComputedStyle(btns).columnGap) || 0;
+          let bw = 0;
+          for (const k of kids) bw += k.offsetWidth;
+          bw += gap * Math.max(0, kids.length - 1);
+          w = Math.max(w, Math.ceil(bw + 16 * px() + padX));
+        }
+        h = Math.max(h, Math.ceil(this.bar.offsetHeight + req.offsetHeight + 16 * px()));
+      }
+      const bodyKids = [...this.body.children].filter((c) => c.offsetParent !== null);
+      if (bodyKids.length) {
+        let fixedH = 0;
+        let hasFlex = false;
+        for (const k of bodyKids) {
+          const flexGrow = parseFloat(getComputedStyle(k).flexGrow) || 0;
+          if (flexGrow > 0) hasFlex = true;
+          else fixedH += k.offsetHeight;
+        }
+        const totalGaps = rowGap * Math.max(0, bodyKids.length - 1);
+        const flexMin = hasFlex ? 40 * px() : 0;
+        h = Math.max(h, Math.ceil(this.bar.offsetHeight + padY + fixedH + totalGaps + flexMin + 4));
+      }
+      return { w, h };
     }
 
     place(x, y, w, h) {
       const a = this.screen.area.getBoundingClientRect();
-      const W = Math.max(this.minW, Math.min(w, a.width));
-      const H = Math.max(this.minH, Math.min(h, a.height));
+      const hasContent = this.body && this.body.children.length;
+      const min = hasContent ? this.contentMin() : { w: this.minW, h: this.minH };
+      const W = Math.min(a.width, Math.max(min.w, w));
+      this.el.style.width = `${W}px`;
+      const minH = hasContent ? this.contentMin().h : this.minH;
+      const H = Math.min(a.height, Math.max(minH, h));
       this.rect = {
         x: Math.max(0, Math.min(x, a.width - W)),
         y: Math.max(0, Math.min(y, a.height - H)),
@@ -307,8 +356,10 @@ function createDesk(root, fontTable) {
     }
 
     setTitle(text) {
+      this.title = text || '';
       setLabel(this.titleLabel, text);
       this.el.setAttribute('aria-label', text);
+      this.screen.renderTabs();
     }
 
     activate() {
@@ -321,6 +372,7 @@ function createDesk(root, fontTable) {
       }
       this.el.classList.add('active');
       this.port.post({ kind: 'activate' });
+      this.screen.renderTabs();
     }
 
     toFront() {
@@ -372,6 +424,7 @@ function createDesk(root, fontTable) {
         const next = list[list.length - 1];
         if (next) next.activate();
       }
+      this.screen.renderTabs();
     }
 
     dragMove(e) {
@@ -452,6 +505,10 @@ function createDesk(root, fontTable) {
       win.requesters += 1;
       win.el.classList.add('blocked');
       win.el.appendChild(veil);
+      const min = win.contentMin();
+      if (win.rect.w < min.w || win.rect.h < min.h) {
+        win.place(win.rect.x, win.rect.y, Math.max(win.rect.w, min.w), Math.max(win.rect.h, min.h));
+      }
       win.activate();
       row.firstChild.focus();
     });
@@ -485,7 +542,16 @@ function createDesk(root, fontTable) {
       this.toolbar.hidden = true;
       this.area = document.createElement('div');
       this.area.className = 'area';
-      el.append(bar, this.toolbar, this.area);
+      this.statusbar = document.createElement('div');
+      this.statusbar.className = 'bbar';
+      this.statusbar.setAttribute('role', 'toolbar');
+      this.statusbar.setAttribute('aria-label', 'Open windows and status');
+      this.tabsEl = document.createElement('div');
+      this.tabsEl.className = 'bbar-tabs';
+      this.statusEl = label('', 'bbar-status');
+      this.statusEl.setAttribute('aria-live', 'polite');
+      this.statusbar.append(this.tabsEl, this.statusEl);
+      el.append(bar, this.toolbar, this.area, this.statusbar);
       root.appendChild(el);
       screens.push(this);
       this.offset = 0;
@@ -503,6 +569,25 @@ function createDesk(root, fontTable) {
     narrow() { return window.matchMedia('(max-width: 700px)').matches; }
 
     setTitle(text) { setLabel(this.titleLabel, text); }
+
+    setStatus(text) { if (this.statusEl) setLabel(this.statusEl, text); }
+
+    renderTabs() {
+      if (!this.tabsEl) return;
+      const out = [];
+      for (const w of this.windows) {
+        const b = gadget(w.title || w.id, {
+          onPick: () => w.raise(),
+        });
+        b.dataset.tab = w.id;
+        if (w === activeWin) {
+          b.classList.add('selected');
+          b.setAttribute('aria-current', 'true');
+        }
+        out.push(b);
+      }
+      this.tabsEl.replaceChildren(...out);
+    }
 
     // Screens slide down by their title bar to show what is behind them, and spring back to
     // the top on a double click.

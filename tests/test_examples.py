@@ -72,6 +72,21 @@ class ExampleTests(unittest.TestCase):
             self.skipTest("run `zig build` first")
         self.assertEqual(examples.check(cli), 0)
 
+    def test_every_deck_player_is_declared_in_its_script(self):
+        deck = (ROOT / "proofs" / "wasm_deck.zig").read_text(encoding="utf-8")
+        deck_players = {}
+        for m in re.finditer(r'(?:wasm\.script_deck_with|package_deck_with)\("([^"]+)", [\w.]+, \.\{(.*?)\n    \}\)', deck, re.S):
+            pm = re.search(r'\.player\s*=\s*"([^"]+)"', m.group(2))
+            if pm:
+                deck_players[m.group(1)] = pm.group(1)
+        for ex in examples.manifest():
+            want = deck_players.get(ex.get("deck") or "")
+            if not want:
+                continue
+            root = ROOT / ex["root"]
+            texts = [p.read_text(encoding="utf-8") for pat in ex["files"] if pat.endswith(".bespoke") for p in sorted(root.glob(pat))]
+            self.assertTrue(any(re.search(rf"^player\s+{re.escape(want)}\b", t, re.M) for t in texts), f'{ex["id"]}: missing `player {want}`')
+
 
 if __name__ == "__main__":
     unittest.main()

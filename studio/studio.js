@@ -1495,8 +1495,9 @@
 
   function projectWindow() {
     if (projectWin) return projectWin;
+    const a = screen.area.getBoundingClientRect();
     projectWin = desk.window(screen, {
-      id: 'project', title: 'Project', x: 16, y: 16, w: 460, h: 330, minW: 220, minH: 140,
+      id: 'project', title: 'Project', x: 16, y: 16, w: Math.min(Math.max(540, Math.round(a.width * 0.42)), a.width - 24), h: Math.min(Math.max(440, Math.round(a.height * 0.62)), a.height - 24), minW: 220, minH: 140,
       onMessage: async (msg) => {
         if (msg.kind === 'close') { projectWin.close(); projectWin = null; return; }
         if (msg.kind === 'resize') { renderProject(); return; }
@@ -1519,7 +1520,24 @@
     return chars.length <= n ? text : `${chars.slice(0, Math.max(1, n - 3)).join('')}...`;
   }
 
+  function syncStatus() {
+    const comp = S.compiler.state === 'ready' ? 'Ready' : S.compiler.state === 'loading' ? 'Starting' : 'No compiler';
+    if (!S.project) {
+      screen.setStatus(`No project | ${comp}`);
+      return;
+    }
+    const dirty = dirtyFiles().length;
+    let checkPart = comp;
+    if (S.result) {
+      checkPart = S.result.valid ? 'OK' : `Error line ${S.result.line || 1}`;
+    }
+    const parts = [S.project.name, checkPart];
+    if (dirty > 0) parts.push(`${dirty} edited`);
+    screen.setStatus(parts.join(' | '));
+  }
+
   function renderProject() {
+    syncStatus();
     const win = projectWin;
     if (!win) return;
     const n = cols(win);
@@ -1579,7 +1597,7 @@
     if (!diagWin) {
       const a = screen.area.getBoundingClientRect();
       diagWin = desk.window(screen, {
-        id: 'diagnostics', title: 'Diagnostics', x: Math.min(500, a.width * 0.4), y: 40, w: 520, h: 220, minW: 200, minH: 100,
+        id: 'diagnostics', title: 'Diagnostics', x: Math.min(500, a.width * 0.4), y: 40, w: Math.min(Math.max(600, Math.round(a.width * 0.48)), a.width - 24), h: Math.min(Math.max(300, Math.round(a.height * 0.4)), a.height - 32), minW: 200, minH: 100,
         onMessage: (msg) => {
           if (msg.kind === 'close') { diagWin.close(); diagWin = null; return; }
           if (msg.kind === 'resize') { renderDiagnostics(false); return; }
@@ -1756,7 +1774,7 @@
       }
       rows.addEventListener('wheel', (e) => { e.preventDefault(); prop.moveTo(state.top + Math.sign(e.deltaY) * 3); }, { passive: false });
       win = desk.window(screen, {
-        id, title: path, x: Math.min(120, a.width * 0.1), y: 90, w: Math.min(640, a.width), h: Math.min(360, a.height - 90), minW: 160, minH: 110,
+        id, title: path, x: Math.min(120, a.width * 0.1), y: 28, w: Math.min(Math.max(760, Math.round(a.width * 0.58)), a.width - 24), h: Math.min(Math.max(540, Math.round(a.height * 0.78)), a.height - 36), minW: 160, minH: 110,
         onMessage: async (msg) => {
           if (msg.kind === 'close') {
             if (state.editing && area.value !== textOf(current().bytes)) {
@@ -1940,7 +1958,7 @@
     if (!examplesWin) {
       const a = screen.area.getBoundingClientRect();
       examplesWin = desk.window(screen, {
-        id: 'examples', title: 'Examples', x: Math.max(0, Math.min(200, a.width - 360)), y: 40, w: Math.min(360, a.width), h: Math.min(440, a.height - 40), minW: 200, minH: 140,
+        id: 'examples', title: 'Examples', x: Math.max(0, Math.min(200, a.width - 480)), y: 40, w: Math.min(Math.max(480, Math.round(a.width * 0.38)), a.width - 24), h: Math.min(Math.max(560, Math.round(a.height * 0.78)), a.height - 36), minW: 200, minH: 140,
         onMessage: async (msg) => {
           if (msg.kind === 'close') { examplesWin.close(); examplesWin = null; return; }
           if (msg.kind === 'resize') { renderExamples(); return; }
@@ -2033,16 +2051,8 @@
 
   let aboutWin = null;
   function about() {
-    if (aboutWin) { aboutWin.toFront(); return aboutWin; }
+    if (aboutWin) { aboutWin.toFront(); aboutWin.activate(); return aboutWin; }
     const a = screen.area.getBoundingClientRect();
-    aboutWin = desk.window(screen, {
-      id: 'about', title: 'About the Studio', x: Math.max(0, a.width - 420), y: Math.max(0, a.height - 230), w: 400, h: 210, minW: 200, minH: 100,
-      onMessage: async (msg) => {
-        if (msg.kind === 'close' || (msg.kind === 'gadget' && msg.id === 'about-ok')) { aboutWin.close(); aboutWin = null; return; }
-        if (msg.kind === 'gadget') await command(msg.id);
-      },
-    });
-    const n = cols(aboutWin);
     const lines = [
       `BeSpoke Studio ${STUDIO_BUILD.version}`,
       'Start a New project, open one of the demo games from Open example, or open a project folder to check its scripts, Play to run the game, Art to paint its PNGs, Rooms to lay out its scenes, and Cast to name its people and values. A script window edits its text.',
@@ -2050,10 +2060,23 @@
       'Drag the screen down by its title bar.',
     ];
     if (!S.storage) lines.push('This browser will not keep settings.');
-    const out = [];
-    for (const l of lines) for (const part of desk.wrapText(l, n)) out.push(line(part));
-    out.push(buttons(aboutWin, [['open-folder', 'Open folder'], ['about-ok', 'OK']]));
-    aboutWin.body.replaceChildren(...out);
+    function renderAbout() {
+      if (!aboutWin) return;
+      const n = cols(aboutWin);
+      const out = [];
+      for (const l of lines) for (const part of desk.wrapText(l, n)) out.push(line(part));
+      out.push(buttons(aboutWin, [['open-folder', 'Open folder'], ['about-ok', 'OK']]));
+      aboutWin.body.replaceChildren(...out);
+    }
+    aboutWin = desk.window(screen, {
+      id: 'about', title: 'About the Studio', x: Math.max(0, a.width - 420), y: Math.max(0, a.height - 230), w: 400, h: 210, minW: 200, minH: 100,
+      onMessage: async (msg) => {
+        if (msg.kind === 'close' || (msg.kind === 'gadget' && msg.id === 'about-ok')) { aboutWin.close(); aboutWin = null; return; }
+        if (msg.kind === 'resize') { renderAbout(); return; }
+        if (msg.kind === 'gadget') await command(msg.id);
+      },
+    });
+    renderAbout();
     // The window grows (upward, so it stays in its corner) until every line shows; the text
     // grew with Play and Art, and a fixed height cut its last line off.
     const short = aboutWin.body.scrollHeight - aboutWin.body.clientHeight;
@@ -2061,6 +2084,8 @@
       const r = aboutWin.rect;
       aboutWin.place(r.x, r.y - short, r.w, r.h + short);
     }
+    aboutWin.toFront();
+    aboutWin.activate();
     return aboutWin;
   }
 
@@ -2182,7 +2207,6 @@
   screen.setMenus(menus());
   projectWindow();
   if (S.toolsDock === 'window') toolsWindow();
-  about();
   S.ready = true;
   startCompiler().then(() => restoreLastProject()).catch(() => {});
   window.addEventListener('beforeunload', (e) => {
@@ -2227,7 +2251,9 @@
     // test can show the Studio outlives it and Run starts a fresh module.
     playTrap: (msg) => player.guard(() => { throw new WebAssembly.RuntimeError(msg); }),
     openArt: () => painter.openArt(),
+    openAbout: () => { about(); return true; },
     openImage: (name) => painter.openImage(name),
+    exportPng: (name, opts) => { const e = painter.editor(name); return e ? e.exportPng(opts) : null; },
     // For tests: the New image and Import forms without the browser's file picker.
     newImageForm: () => { painter.openForm(null); return true; },
     openRooms: () => roomer.openRooms().then(() => true),

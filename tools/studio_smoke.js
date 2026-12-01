@@ -259,9 +259,25 @@ async function run(pageUrl) {
     let s = await load('start');
     if (s.compiler.state !== 'ready' || s.fault || s.faults.length) throw new Error(`start: ${JSON.stringify(s)}`);
     if (!s.windows.includes('project')) throw new Error('start: no Project window');
+    if (s.windows.includes('about')) throw new Error('start: About opened by default on startup');
+    await evaluate('window.bespokeStudio.openAbout()');
+    await waitFor('About window opened', async () => ((await state()).windows.includes('about') ? true : null));
     const aboutFits = await evaluate(`(() => { const b = document.querySelector('[data-window="about"] .body'); return b.scrollHeight <= b.clientHeight; })()`);
     if (!aboutFits) throw new Error('the About window cuts its text off');
-    console.log(`ok  workspace up, compiler ready, windows ${s.windows.join(', ')}, About shows all its text`);
+    // Resizing About wider dynamically re-wraps its lines into fewer rows.
+    const aboutLinesBefore = await evaluate(`document.querySelectorAll('[data-window="about"] .body .line').length`);
+    await evaluate(`(() => {
+      const w = document.querySelector('[data-window="about"]');
+      const s = w.querySelector('.g-size');
+      const r = s.getBoundingClientRect();
+      s.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, clientX: r.left + 2, clientY: r.top + 2 }));
+      s.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, button: 0, pointerId: 1, clientX: r.left + 200, clientY: r.top + 2 }));
+      s.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1, clientX: r.left + 200, clientY: r.top + 2 }));
+      return true;
+    })()`);
+    const aboutLinesAfter = await evaluate(`document.querySelectorAll('[data-window="about"] .body .line').length`);
+    if (aboutLinesAfter >= aboutLinesBefore) throw new Error(`About did not reflow on resize (${aboutLinesBefore} -> ${aboutLinesAfter})`);
+    console.log(`ok  workspace up, compiler ready, About stays closed at start, fits its text, and reflows on resize (${aboutLinesBefore} -> ${aboutLinesAfter} lines)`);
 
     // A click anywhere on a window raises it, not only on the windows that raise themselves:
     // the bar and the body take the same path (P51-01).
@@ -276,6 +292,40 @@ async function run(pageUrl) {
     await click('[data-window="about"] .bar .title');
     await waitFor('a click after Depth raises About again', async () => ((await topWindow()) === 'about' ? true : null));
     console.log('ok  a click on a window raises it: the project bar, the About body, and again after Depth');
+
+    // Bottom status bar and open-window tab tracker (.bbar): lists open windows, raises on click,
+    // and shows compiler/project status.
+    const tabsOpen = await evaluate("[...document.querySelectorAll('.bbar-tabs [data-tab]')].map((b) => b.dataset.tab)");
+    if (!tabsOpen.includes('project') || !tabsOpen.includes('about')) {
+      throw new Error(`bottom bar missing tabs: ${JSON.stringify(tabsOpen)}`);
+    }
+    await click('.bbar-tabs [data-tab="project"]');
+    await waitFor('tab click raises project', async () => ((await topWindow()) === 'project' ? true : null));
+    const projTabSelected = await evaluate("document.querySelector('.bbar-tabs [data-tab=\"project\"]').classList.contains('selected')");
+    if (!projTabSelected) throw new Error('active tab was not marked selected');
+    await click('.bbar-tabs [data-tab="about"]');
+    await waitFor('tab click raises about', async () => ((await topWindow()) === 'about' ? true : null));
+    const statusText = await evaluate("document.querySelector('.bbar-status').textContent.trim()");
+    if (!statusText) throw new Error('bottom status bar is empty');
+    console.log(`ok  bottom bar tracks open windows (${tabsOpen.join(', ')}) and shows status (${statusText})`);
+
+    // Windows cannot be resized smaller than the buttons they hold.
+    const projClip = await evaluate(`(() => {
+      const w = document.querySelector('[data-window="project"]');
+      const s = w.querySelector('.g-size');
+      const r = s.getBoundingClientRect();
+      s.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, clientX: r.left + 2, clientY: r.top + 2 }));
+      s.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, button: 0, pointerId: 1, clientX: r.left - 400, clientY: r.top - 400 }));
+      s.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1, clientX: r.left - 400, clientY: r.top - 400 }));
+      const wr = w.getBoundingClientRect();
+      const btns = [...w.querySelectorAll('.row .gad')];
+      return btns.filter((b) => {
+        const br = b.getBoundingClientRect();
+        return br.right > wr.right + 1 || br.bottom > wr.bottom + 1;
+      }).map((b) => b.textContent);
+    })()`);
+    if (projClip.length) throw new Error(`Project window shrank past its buttons: ${JSON.stringify(projClip)}`);
+    console.log('ok  windows clamp resize to keep their buttons inside');
 
     // 2. Open and save without edits.
     await evaluate(WRITE_FIXTURE(VALID));
@@ -354,6 +404,9 @@ async function run(pageUrl) {
     // item, release. The About window was open from the start; close it so the pick shows.
     await evaluate("document.querySelector('[data-window=\"about\"] .g-close').click(); true");
     await waitFor('About closed', async () => (!(await state()).windows.includes('about') ? true : null));
+    if (await evaluate("document.querySelector('.bbar-tabs [data-tab=\"about\"]') !== null")) {
+      throw new Error('closed About window still has a tab in .bbar-tabs');
+    }
     const desk = { x: 1000, y: 700 };
     await mouse('mouseMoved', desk);
     await mouse('mousePressed', desk, 'right', 2);
@@ -1005,10 +1058,42 @@ async function run(pageUrl) {
     await click(`${paintWin} [data-gadget="undo"]`);
     await waitFor('the dither undone', async () => (same(await rowAt(bandX, bandY, 8), ditherBefore) ? true : null));
 
-    // Shade: one step along the palette from the pixel's own colour, a second step on a second stroke.
+    // Shade: with full strip active on a declared palette, left darkens and right lightens by
+    // luminance; with a Shift-clicked sub-range, Shade walks that ramp (A -> B -> C).
     await pickMode('color');
     const shadeX = bandX + 10;
     const shadeBefore = await here(shadeX, bandY);
+    const luma = (c) => 299 * c[0] + 587 * c[1] + 114 * c[2];
+    const byLuma = palCols.map((c, idx) => ({ idx, c, l: luma(c) })).sort((a, b) => a.l - b.l);
+    const midLuma = byLuma[Math.floor(byLuma.length / 2)];
+    await click(`${paintWin} [data-gadget="colour:${midLuma.idx}"]`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${shadeX}, ${bandY}, 'pencil')`);
+    await pickMode('shade');
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${shadeX}, ${bandY}, 'pencil', 0)`);
+    const darkened = await here(shadeX, bandY);
+    if (luma(darkened) >= midLuma.l) throw new Error(`full-palette Shade left-click did not darken (${luma(darkened)} >= ${midLuma.l})`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${shadeX}, ${bandY}, 'pencil', 2)`);
+    const lightened = await here(shadeX, bandY);
+    if (luma(lightened) <= luma(darkened)) throw new Error(`full-palette Shade right-click did not lighten (${luma(lightened)} <= ${luma(darkened)})`);
+    for (let u = 0; u < 3; u += 1) await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('full-palette shade undone', async () => (same(await here(shadeX, bandY), shadeBefore) ? true : null));
+
+    // Sub-range Shade: Shift-click 1..3 steps A -> B -> C.
+    const shiftCellAt = async (idx) => {
+      const box = await evaluate(`(() => {
+        const c = document.querySelectorAll('${paintWin} .swatch-cell')[${idx}];
+        if (!c) return null;
+        const r = c.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`);
+      if (!box) throw new Error(`no swatch cell ${idx}`);
+      await mouse('mousePressed', box, 'left', 1, 8);
+      await mouse('mouseReleased', box, 'left', 0, 8);
+    };
+    await shiftCellAt(1);
+    await shiftCellAt(3);
+    await pickMode('color');
+    await click(`${paintWin} [data-gadget="colour:1"]`);
     await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${shadeX}, ${bandY}, 'pencil')`);
     if (!same(await here(shadeX, bandY), [...A, 255])) throw new Error(`the shade test painted ${JSON.stringify(await here(shadeX, bandY))}, wanted ${JSON.stringify(A)}`);
     await pickMode('shade');
@@ -1022,6 +1107,7 @@ async function run(pageUrl) {
     await waitFor('the first shade step undone', async () => (same(await here(shadeX, bandY), [...A, 255]) ? true : null));
     await click(`${paintWin} [data-gadget="undo"]`);
     await waitFor('the shade test undone', async () => (same(await here(shadeX, bandY), shadeBefore) ? true : null));
+    await click(`${paintWin} [data-gadget="range-all"]`);
 
     // Smear: a four-pixel band of the chosen colour drags out to nine, carrying the colour the
     // brush just moved off.
@@ -1048,8 +1134,8 @@ async function run(pageUrl) {
     await click(`${paintWin} [data-gadget="undo"]`);
     await waitFor('the smear band undone', async () => (same(await rowAt(smearX, bandY, 10), smearBefore) ? true : null));
 
-    // Tint: one entry onto another. The secondary colour is set to the next palette entry and painted
-    // with the right button, then the left button's Tint maps it onto the primary colour.
+    // Replace: one entry onto another. The secondary colour is set to the next palette entry and
+    // painted with the right button, then the left button's Replace maps it onto the primary colour.
     const sw2At = await evaluate(`(() => {
       const b = document.querySelectorAll('${paintWin} .swatch')[2];
       if (!b) return null;
@@ -1068,17 +1154,70 @@ async function run(pageUrl) {
     const tintNeighbour = await here(tintX + 1, bandY);
     await pickMode('color');
     await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${tintX}, ${bandY}, 'pencil', 2)`);
-    if (!same(await here(tintX, bandY), [...B, 255])) throw new Error('the tint test did not paint with the right button');
+    if (!same(await here(tintX, bandY), [...B, 255])) throw new Error('the replace test did not paint with the right button');
     const tintDepth = await undoDepth();
-    await pickMode('tint');
+    await pickMode('replace');
     await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${tintX}, ${bandY}, 'pencil')`);
-    if (!same(await here(tintX, bandY), [...A, 255])) throw new Error('Tint did not map the secondary colour onto the primary one');
-    if (!same(await here(tintX + 1, bandY), tintNeighbour)) throw new Error('Tint painted a pixel that did not hold the secondary colour');
-    if (await undoDepth() !== tintDepth + 1) throw new Error('the Tint stroke did not take one undo step');
+    if (!same(await here(tintX, bandY), [...A, 255])) throw new Error('Replace did not map the secondary colour onto the primary one');
+    if (!same(await here(tintX + 1, bandY), tintNeighbour)) throw new Error('Replace painted a pixel that did not hold the secondary colour');
+    if (await undoDepth() !== tintDepth + 1) throw new Error('the Replace stroke did not take one undo step');
     await click(`${paintWin} [data-gadget="undo"]`);
-    await waitFor('the tint undone', async () => (same(await here(tintX, bandY), [...B, 255]) ? true : null));
+    await waitFor('the replace undone', async () => (same(await here(tintX, bandY), [...B, 255]) ? true : null));
     await click(`${paintWin} [data-gadget="undo"]`);
-    await waitFor('the tint test undone', async () => (same(await here(tintX, bandY), tintBefore) ? true : null));
+    await waitFor('the replace test undone', async () => (same(await here(tintX, bandY), tintBefore) ? true : null));
+
+    // Shade with a 3x3 drag on a sub-range steps each pixel once per stroke, and right-button Shade steps back.
+    await shiftCellAt(1);
+    await shiftCellAt(3);
+    await pickMode('color');
+    await click(`${paintWin} [data-gadget="colour:1"]`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${shadeX}, ${bandY}, 'pencil')`);
+    await click(`${paintWin} [data-gadget="brush:3"]`);
+    await pickMode('shade');
+    await mouse('mousePressed', at3(shadeX - 1, bandY), 'left', 1);
+    await mouse('mouseMoved', at3(shadeX + 1, bandY), 'left', 1);
+    await mouse('mouseReleased', at3(shadeX + 1, bandY), 'left', 0);
+    if (!same(await here(shadeX, bandY), [...B, 255])) throw new Error(`3x3 Shade drag stepped to ${JSON.stringify(await here(shadeX, bandY))}, wanted B once`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${shadeX}, ${bandY}, 'pencil', 2)`);
+    if (!same(await here(shadeX, bandY), [...A, 255])) throw new Error('right-button Shade did not step back to A');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await click(`${paintWin} [data-gadget="range-all"]`);
+
+    // Smear with a 3x3 brush across a transparent edge does not erase opaque pixels.
+    await pickMode('color');
+    await click(`${paintWin} [data-gadget="brush:1"]`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${smearX}, ${bandY}, 'pencil')`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${smearX - 1}, ${bandY}, 'eraser')`);
+    await click(`${paintWin} [data-gadget="tool:pencil"]`);
+    await click(`${paintWin} [data-gadget="brush:3"]`);
+    await pickMode('smear');
+    await mouse('mousePressed', at3(smearX - 1, bandY), 'left', 1);
+    await mouse('mouseMoved', at3(smearX + 1, bandY), 'left', 1);
+    await mouse('mouseReleased', at3(smearX + 1, bandY), 'left', 0);
+    const smeared = await here(smearX, bandY);
+    if (smeared[3] !== 255) throw new Error('3x3 Smear from transparent air erased an opaque pixel');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await click(`${paintWin} [data-gadget="undo"]`);
+
+    // True Tint blends opaque pixels halfway toward the active colour and snaps to the palette.
+    await click(`${paintWin} [data-gadget="brush:1"]`);
+    await pickMode('color');
+    await click(`${paintWin} [data-gadget="colour:0"]`);
+    const tintTarget = [bandX + 32, bandY];
+    const tintOrig = await here(tintTarget[0], tintTarget[1]);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${tintTarget[0]}, ${tintTarget[1]}, 'pencil')`);
+    await click(`${paintWin} [data-gadget="colour:4"]`);
+    await pickMode('tint');
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${tintTarget[0]}, ${tintTarget[1]}, 'pencil')`);
+    const tinted = await here(tintTarget[0], tintTarget[1]);
+    if (same(tinted, [...palCols[0], 255])) throw new Error('Tint left the pixel unchanged');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('true Tint undone', async () => (same(await here(tintTarget[0], tintTarget[1]), tintOrig) ? true : null));
+    await click(`${paintWin} [data-gadget="colour:1"]`);
     await pickMode('color');
 
     // The acceptance: every colour the sheet holds is one the palette declares.
@@ -1112,12 +1251,13 @@ async function run(pageUrl) {
     if (!same(rangeCells, [1, 2])) throw new Error(`the marked range is ${JSON.stringify(rangeCells)}`);
     // The picker where the panel is the declaration: no list of its own to add to, so the pick must
     // not throw on a missing one (D-244). The readout is what a throw would leave unredrawn.
-    await evaluate(`(() => {
+    const pickerStayed = await evaluate(`(() => {
       const el = document.querySelector('${paintWin} input[type="color"]');
       el.value = '#abcdef';
       el.dispatchEvent(new Event('input', { bubbles: true }));
-      return true;
+      return el.isConnected;
     })()`);
+    if (!pickerStayed) throw new Error('the colour picker detached during render()');
     const leftLine = await evaluate(`[...document.querySelectorAll('${paintWin} .line')].map((l) => l.textContent).find((t) => t.startsWith('Left')) || ''`);
     if (!/^Left #abcdef/.test(leftLine)) throw new Error(`a pick on a declared palette left the readout as ${JSON.stringify(leftLine)}`);
     if (!same((await state()).paint.editors.find((e) => e.name === sheet.name).panelColours, palCols)) throw new Error('a pick changed a declared palette');
@@ -1341,6 +1481,116 @@ async function run(pageUrl) {
     });
     console.log('ok  a stencil confines a filled box to its mask and leaves the pixels outside it, the locked colour survives a pencil and a mode, and the matte drops one colour of a grabbed brush');
 
+    // P52-09: symmetry mirrors pencil, shapes, and stamps about the frame's centre (D-248).
+    const symEd = async () => (await state()).paint.editors.find((e) => e.name === sheet.name);
+    await click(`${paintWin} [data-gadget="sym-x"]`);
+    await waitFor('Sym X on', async () => {
+      const ed = await symEd();
+      return ed && ed.sym && ed.sym.x && !ed.sym.y ? true : null;
+    });
+    const symCornersBefore = [await here(10, 12), await here(309, 12), await here(10, 167), await here(309, 167)];
+    let symIdx = 1;
+    let symCol = A;
+    for (const [idx, col] of [[1, A], [2, B], [3, D]]) {
+      if (!symCornersBefore.some((p) => same(p, [...col, 255]))) { symIdx = idx; symCol = col; break; }
+    }
+    await click(`${paintWin} [data-gadget="colour:${symIdx}"]`);
+    const symDepth1 = await undoDepth();
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, 10, 12, 'pencil')`);
+    if (!same(await here(10, 12), [...symCol, 255]) || !same(await here(309, 12), [...symCol, 255])) {
+      throw new Error('Sym X pencil did not mirror horizontally');
+    }
+    if (await undoDepth() !== symDepth1 + 1) throw new Error('Sym X pencil did not take one undo step');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('Sym X pencil undone', async () => (
+      same(await here(10, 12), symCornersBefore[0]) && same(await here(309, 12), symCornersBefore[1]) ? true : null
+    ));
+    // Shapes mirror in one undo step too.
+    const boxLeftBefore = await patchAt(14, 16, 3, 3);
+    const boxRightBefore = await patchAt(303, 16, 3, 3);
+    const symBoxDepth = await undoDepth();
+    await dragShape('fbox', [14, 16], [16, 18]);
+    const boxLeftAfter = await patchAt(14, 16, 3, 3);
+    const boxRightAfter = await patchAt(303, 16, 3, 3);
+    if (!same(boxLeftAfter[0][0], [...symCol, 255]) || !same(boxRightAfter[0][0], [...symCol, 255])) {
+      throw new Error('Sym X filled box did not mirror');
+    }
+    if (await undoDepth() !== symBoxDepth + 1) throw new Error('Sym X filled box did not take one undo step');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('Sym X box undone', async () => (
+      same(await patchAt(14, 16, 3, 3), boxLeftBefore) && same(await patchAt(303, 16, 3, 3), boxRightBefore) ? true : null
+    ));
+    // A grabbed 2x2 asymmetric brush stamps mirrored across the frame's X axis.
+    await click(`${paintWin} [data-gadget="colour:1"]`);
+    await dragShape('fbox', [90, 12], [91, 13]);
+    await click(`${paintWin} [data-gadget="colour:2"]`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, 90, 12, 'pencil')`);
+    await click(`${paintWin} [data-gadget="tool:grab"]`);
+    await dragOnCanvas([90, 12], [91, 13]);
+    await waitFor('the 2x2 grab for symmetry', async () => {
+      const ed = await symEd();
+      return ed && ed.brush.custom && ed.brush.custom.w === 2 ? true : null;
+    });
+    const stampDepth = await undoDepth();
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, 20, 20, 'pencil')`);
+    if (!same(await here(20, 20), [...B, 255]) || !same(await here(21, 20), [...A, 255])
+        || !same(await here(299, 20), [...B, 255]) || !same(await here(298, 20), [...A, 255])) {
+      throw new Error('Sym X custom brush stamp did not mirror its asymmetric pixels');
+    }
+    if (await undoDepth() !== stampDepth + 1) throw new Error('Sym X stamp did not take one undo step');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await click(`${paintWin} [data-gadget="brush:1"]`);
+    await waitFor('the 1x1 brush restored after symmetry stamp', async () => {
+      const ed = await symEd();
+      return ed && !ed.brush.custom ? true : null;
+    });
+    // Both X and Y active mirrors into all four quadrants in one undo step.
+    await click(`${paintWin} [data-gadget="colour:${symIdx}"]`);
+    await click(`${paintWin} [data-gadget="sym-y"]`);
+    await waitFor('Sym X and Sym Y on', async () => {
+      const ed = await symEd();
+      return ed && ed.sym && ed.sym.x && ed.sym.y ? true : null;
+    });
+    const quadDepth = await undoDepth();
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, 10, 12, 'pencil')`);
+    for (const [qx, qy] of [[10, 12], [309, 12], [10, 167], [309, 167]]) {
+      if (!same(await here(qx, qy), [...symCol, 255])) throw new Error(`4-way symmetry missed (${qx}, ${qy})`);
+    }
+    if (await undoDepth() !== quadDepth + 1) throw new Error('4-way symmetry did not take one undo step');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('4-way symmetry undone', async () => (
+      same(await here(10, 12), symCornersBefore[0]) && same(await here(309, 167), symCornersBefore[3]) ? true : null
+    ));
+    // Sym Y alone mirrors vertically without touching the opposite X side.
+    await click(`${paintWin} [data-gadget="sym-x"]`);
+    await waitFor('Sym Y only', async () => {
+      const ed = await symEd();
+      return ed && ed.sym && !ed.sym.x && ed.sym.y ? true : null;
+    });
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, 10, 12, 'pencil')`);
+    if (!same(await here(10, 12), [...symCol, 255]) || !same(await here(10, 167), [...symCol, 255])) {
+      throw new Error('Sym Y pencil did not mirror vertically');
+    }
+    if (!same(await here(309, 12), symCornersBefore[1])) throw new Error('Sym Y mirrored horizontally when Sym X was off');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await click(`${paintWin} [data-gadget="sym-y"]`);
+    await waitFor('symmetry off', async () => {
+      const ed = await symEd();
+      return ed && ed.sym && !ed.sym.x && !ed.sym.y ? true : null;
+    });
+    console.log('ok  Sym X, Sym Y, and both mirror pencil, shapes, and stamps about the frame centre in one undo step');
+
+    // PNG export returns valid PNG bytes with the sheet's filename without touching project files.
+    const pngExp = await evaluate(`(() => {
+      const r = window.bespokeStudio.exportPng(${JSON.stringify(sheet.name)}, { download: false });
+      return r ? { ok: r.ok, filename: r.filename, sig: Array.from(r.bytes.slice(0, 8)), len: r.bytes.length } : null;
+    })()`);
+    if (!pngExp || !pngExp.ok || pngExp.filename !== 'courtyard.png'
+        || JSON.stringify(pngExp.sig) !== '[137,80,78,71,13,10,26,10]' || pngExp.len < 50) {
+      throw new Error(`exportPng failed: ${JSON.stringify(pngExp)}`);
+    }
+    console.log(`ok  exportPng builds ${pngExp.filename} (${pngExp.len} bytes)`);
+
     const checked = await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)');
     if (!checked) throw new Error('the edited sheet does not check');
     const anim = await evaluate(`document.querySelector('${paintWin} [data-gadget="anim:0"]') !== null`);
@@ -1411,14 +1661,42 @@ async function run(pageUrl) {
     await lampPaint(2, 3);
     const lampPair = [await lampPx(1, 3), await lampPx(2, 3)];
     if (same(lampPair[0], lampPair[1])) throw new Error('dither painted one colour with no palette declared');
-    await click(`${lampWin} [data-gadget="mode:shade"]`);
-    await lampPaint(4, 3);
-    await click(`${lampWin} [data-gadget="mode:color"]`);
     const lampAllowed = new Set(lampCols.map((c) => c.slice(0, 3).join(',')));
     for (const c of await evaluate("window.bespokeStudio.sheetColours('LampSheet')")) {
-      if (c[3] && !lampAllowed.has(c.slice(0, 3).join(','))) throw new Error(`a mode wrote ${JSON.stringify(c)}, a colour LampSheet never held`);
+      if (c[3] && !lampAllowed.has(c.slice(0, 3).join(','))) throw new Error(`dither wrote ${JSON.stringify(c)}, a colour LampSheet never held`);
     }
-    for (let k = 0; k < 3; k += 1) {
+    // On a free-colour sheet (no declared palette), Shade left-click darkens and right-click
+    // lightens directly, and Tint blends toward Left, without adding to the swatch strip.
+    const lampEd = async () => (await state()).paint.editors.find((e) => e.name === 'LampSheet');
+    const findColour = (c) => evaluate(`(() => {
+      for (let y = 0; y < 8; y += 1) for (let x = 0; x < 12; x += 1) {
+        const p = window.bespokeStudio.pixelAt('LampSheet', x, y);
+        if (p[3] && p[0] === ${c[0]} && p[1] === ${c[1]} && p[2] === ${c[2]}) return [x, y];
+      }
+      return null;
+    })()`);
+    const stripBeforeModes = (await lampEd()).panelColours.length;
+    const midLamp = await findColour(lampCols[1]);
+    if (!midLamp) throw new Error('LampSheet missing second colour for shade/tint test');
+    const lampOrig = await lampPx(midLamp[0], midLamp[1]);
+    await click(`${lampWin} [data-gadget="mode:shade"]`);
+    await evaluate(`window.bespokeStudio.paintAt('LampSheet', ${midLamp[0]}, ${midLamp[1]}, 'pencil', 0)`);
+    const lampDark = await lampPx(midLamp[0], midLamp[1]);
+    if ((299 * lampDark[0] + 587 * lampDark[1] + 114 * lampDark[2]) >= (299 * lampOrig[0] + 587 * lampOrig[1] + 114 * lampOrig[2])) {
+      throw new Error(`LampSheet Shade left-click did not darken: ${JSON.stringify(lampOrig)} -> ${JSON.stringify(lampDark)}`);
+    }
+    await evaluate(`window.bespokeStudio.paintAt('LampSheet', ${midLamp[0]}, ${midLamp[1]}, 'pencil', 2)`);
+    const lampLight = await lampPx(midLamp[0], midLamp[1]);
+    if ((299 * lampLight[0] + 587 * lampLight[1] + 114 * lampLight[2]) <= (299 * lampDark[0] + 587 * lampDark[1] + 114 * lampDark[2])) {
+      throw new Error(`LampSheet Shade right-click did not lighten: ${JSON.stringify(lampDark)} -> ${JSON.stringify(lampLight)}`);
+    }
+    await click(`${lampWin} [data-gadget="mode:tint"]`);
+    await lampPaint(midLamp[0], midLamp[1]);
+    if ((await lampEd()).panelColours.length !== stripBeforeModes) {
+      throw new Error('Shade/Tint on a free-colour sheet modified the swatch strip');
+    }
+    await click(`${lampWin} [data-gadget="mode:color"]`);
+    for (let k = 0; k < 5; k += 1) {
       await click(`${lampWin} [data-gadget="undo"]`);
       await delay(50);
     }
@@ -1431,17 +1709,9 @@ async function run(pageUrl) {
     // P52-06 without a declared palette: the panel's list is the sheet's own colours plus the
     // picker's, so Spread rewrites the range's entries in place and only their pixels follow, Mix
     // moves each entry halfway to the next, and both undo with the strip.
-    const lampEd = async () => (await state()).paint.editors.find((e) => e.name === 'LampSheet');
     const lampList = (await lampEd()).panelColours;
     if (lampList.length < 2) throw new Error(`LampSheet's panel lists ${lampList.length} colours, wanted at least 2`);
     const lp = (x, y) => evaluate(`window.bespokeStudio.pixelAt('LampSheet', ${x}, ${y})`);
-    const findColour = (c) => evaluate(`(() => {
-      for (let y = 0; y < 8; y += 1) for (let x = 0; x < 12; x += 1) {
-        const p = window.bespokeStudio.pixelAt('LampSheet', x, y);
-        if (p[3] && p[0] === ${c[0]} && p[1] === ${c[1]} && p[2] === ${c[2]}) return [x, y];
-      }
-      return null;
-    })()`);
     const pickColour = async (hex) => {
       const want = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',');
       const before = (await lampEd()).panelColours;
@@ -1538,6 +1808,61 @@ async function run(pageUrl) {
     if (!same(await cycAt('LampSheet', mid1[0], mid1[1]), [...withE[1], 255].join(','))) throw new Error('a reopened editor did not show the authored frame');
     if ((await state()).project.files.find((q) => q.path === 'art/lamp.png').dirty) throw new Error('cycling marked the file');
     console.log('ok  with no palette declared, cycling turns the sheet\'s own three colours on the canvas and stops when the window closes, reopening on the authored frame');
+
+    // P52-09 on a multi-frame sheet (12x8, frames 6x8): symmetry mirrors within the active frame.
+    const l00 = await lp(0, 0);
+    const l50 = await lp(5, 0);
+    const l110 = await lp(11, 0);
+    let lampSymIdx = 0;
+    for (let idx = 0; idx < withE.length; idx += 1) {
+      const cand = [...withE[idx], 255];
+      if (!same(cand, l00) && !same(cand, l50)) { lampSymIdx = idx; break; }
+    }
+    const lampSymCol = [...withE[lampSymIdx], 255];
+    await click(`${lampWin} [data-gadget="colour:${lampSymIdx}"]`);
+    await click(`${lampWin} [data-gadget="sym-x"]`);
+    await waitFor('LampSheet Sym X on', async () => ((await lampEd()).sym.x ? true : null));
+    await evaluate("window.bespokeStudio.paintAt('LampSheet', 0, 0, 'pencil')");
+    if (!same(await lp(0, 0), lampSymCol) || !same(await lp(5, 0), lampSymCol)) {
+      throw new Error('LampSheet Sym X did not mirror within the 6x8 frame');
+    }
+    if (!same(await lp(11, 0), l110)) throw new Error('LampSheet Sym X mirrored across into the second frame');
+    await click(`${lampWin} [data-gadget="undo"]`);
+    await waitFor('LampSheet symmetry undone', async () => {
+      const f = (await state()).project.files.find((q) => q.path === 'art/lamp.png');
+      return f && !f.dirty ? true : null;
+    });
+    await click(`${lampWin} [data-gadget="sym-x"]`);
+    console.log('ok  on a multi-frame sheet, Sym X mirrors about the active frame centre without crossing into the next frame');
+
+    // Grid toggle flips E.grid even on single-frame or zoomed sheets, and Edit updates an existing
+    // swatch and its pixels in one undo step when no palette is declared.
+    const gridWas = (await lampEd()).grid;
+    await click(`${lampWin} [data-gadget="grid"]`);
+    await waitFor('LampSheet grid toggled', async () => ((await lampEd()).grid === !gridWas ? true : null));
+    await click(`${lampWin} [data-gadget="grid"]`);
+    await waitFor('LampSheet grid restored', async () => ((await lampEd()).grid === gridWas ? true : null));
+
+    await click(`${lampWin} [data-gadget="colour:1"]`);
+    await click(`${lampWin} [data-gadget="edit-colour"]`);
+    await evaluate(`(() => {
+      const el = document.querySelector('${lampWin} input[type="color"]');
+      el.value = '#1188cc';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor('edited swatch and pixel', async () => {
+      const ed = await lampEd();
+      return ed && same(ed.panelColours[1], [17, 136, 204]) && same(await lp(mid1[0], mid1[1]), [17, 136, 204, 255]) ? true : null;
+    });
+    await click(`${lampWin} [data-gadget="undo"]`);
+    await waitFor('swatch edit undone', async () => {
+      const ed = await lampEd();
+      const f = (await state()).project.files.find((q) => q.path === 'art/lamp.png');
+      return ed && same(ed.panelColours[1], withE[1]) && f && !f.dirty ? true : null;
+    });
+    console.log('ok  grid toggles on zoomed sheets, the colour picker stays mounted, and Edit updates a swatch and its pixels in one undo step');
 
     // 8. New images and import on the Vault.
     await evaluate(WRITE_FIXTURE(VAULT));

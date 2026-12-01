@@ -48,6 +48,7 @@ Distracted is a state, which can be distracted or not distracted.
 Wind is a state, which can be blowing or not blowing. The wind is not blowing in the scene.
 Spit is a state, which can be thick or not. Spit is not thick in the scene.
 
+player Tamsin
 remember: Carries(Tamsin, Conch) ~ this is something that will have happened in another scene
 remember: Carries(Tamsin, TreacleCider)
 

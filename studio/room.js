@@ -81,7 +81,7 @@ function createRooms(desk, screen, hooks) {
     if (!listWin) {
       const a = screen.area.getBoundingClientRect();
       listWin = desk.window(screen, {
-        id: 'rooms', title: 'Rooms', x: 32, y: Math.min(140, a.height * 0.25), w: Math.min(380, a.width), h: Math.min(240, a.height - 40), minW: 200, minH: 110,
+        id: 'rooms', title: 'Rooms', x: 32, y: Math.min(140, a.height * 0.25), w: Math.min(Math.max(480, Math.round(a.width * 0.38)), a.width - 24), h: Math.min(Math.max(360, Math.round(a.height * 0.52)), a.height - 36), minW: 200, minH: 110,
         onMessage: async (msg) => {
           if (msg.kind === 'close') { listWin.close(); listWin = null; return; }
           if (msg.kind === 'resize') { renderList(); return; }
@@ -752,8 +752,10 @@ function createRooms(desk, screen, hooks) {
     }
 
     const a = screen.area.getBoundingClientRect();
+    const rw = Math.min(Math.max(840, Math.round(a.width * 0.68)), a.width - 24);
+    const rh = Math.min(Math.max(620, Math.round(a.height * 0.85)), a.height - 24);
     E.win = desk.window(screen, {
-      id: `room:${sc.name}`, title: `Room ${sc.name}`, x: Math.max(0, Math.min(120, a.width - 700)), y: 30, w: Math.min(700, a.width), h: Math.min(560, a.height - 30), minW: 220, minH: 220,
+      id: `room:${sc.name}`, title: `Room ${sc.name}`, x: Math.max(0, Math.min(100, a.width - rw)), y: 20, w: rw, h: rh, minW: 220, minH: 220,
       onMessage: async (msg) => {
         if (msg.kind === 'close') { close(); return; }
         if (msg.kind === 'resize') { render(); return; }

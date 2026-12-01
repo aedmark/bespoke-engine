@@ -487,9 +487,10 @@ function createPlay(desk, screen, hooks) {
     });
     canvas.addEventListener('pointermove', (e) => { if (x && P.status === 'running') guard((m) => m.wasm_on_pointer_move(...toFrame(e))); });
     const a = screen.area.getBoundingClientRect();
-    const w = Math.min(680, a.width);
+    const w = Math.min(Math.max(820, Math.round(a.width * 0.65)), a.width - 16);
+    const h = Math.min(Math.max(580, Math.round(a.height * 0.82)), a.height - 24);
     win = desk.window(screen, {
-      id: 'play', title: 'Play', x: Math.max(0, a.width - w - 8), y: 24, w, h: Math.min(470, a.height - 24), minW: 220, minH: 160,
+      id: 'play', title: 'Play', x: Math.max(0, a.width - w - 8), y: 20, w, h, minW: 220, minH: 160,
       onMessage: async (msg) => {
         if (msg.kind === 'close') { close(); return; }
         if (msg.kind !== 'gadget') return;

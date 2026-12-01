@@ -16,6 +16,7 @@ room Moonlit Cove:
   prop TidePool at 159 106
   prop Waterfall at 258 106
 
+player CoveKeeper
 name TidePool: "Tide Pool"
 
 palette:

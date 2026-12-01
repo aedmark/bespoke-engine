@@ -31,6 +31,45 @@ function createPaint(desk, screen, hooks) {
   const SHAPES = new Set(['line', 'curve', 'box', 'fbox', 'ellipse', 'fellipse']);
   const OUTLINE_OF = { fbox: 'box', fellipse: 'ellipse' }; // a filled shape previews as its outline
   const ANIM_LABEL = { idle: 'idle', walk_up: 'walk up', walk_down: 'walk down', walk_left: 'walk left', walk_right: 'walk right' };
+  const svg = (paths) => `<svg viewBox="0 0 16 16" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true">${paths}</svg>`;
+  const ICONS = {
+    pencil: svg('<path d="M11 1h2v1h1v1h1v2h-1v1h-1v1h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v1H2v-4h1v-1h1V9h1V8h1V7h1V6h1V5h1V4h1V3h1V1zM3 12v1h1v1h1v-1H4v-1H3z"/>'),
+    eraser: svg('<path d="M7 3h7v5h-1v1h-1v1h-1v1H9v1H8v1H2V9h1V8h1V7h1V6h1V5h1V3zM3 10v2h4v-1h1v-1H3z"/>'),
+    line: svg('<path d="M2 13h2v-2h2V9h2V7h2V5h2V3h2v2h-2v2h-2v2H8v2H6v2H4v1H2v-1z"/>'),
+    curve: svg('<path d="M2 12h1V9h1V7h1V5h2V4h4v1h2v2h1v4h-2V7h-1V6H7v1H6v2H5v3H2z"/>'),
+    fill: svg('<path d="M7 2h2v2h2v2h1v2h-1v2H9v2H7v1H5v-1H4v-2H3V8h1V6h1V4h2V2zM5 8v2h5V8H5zm8 2h1v3h-1v-3z"/>'),
+    pick: svg('<path d="M11 2h3v3h-1v1h-1v1h-2v1H9v1H8v1H7v1H6v1H4v1H2v-2h1v-1h1V9h1V8h1V7h1V5h2V4h1V3h1V2z"/>'),
+    box: svg('<path d="M2 3h12v10H2V3zm2 2v6h8V5H4z"/>'),
+    fbox: svg('<path d="M2 3h12v10H2V3z"/>'),
+    ellipse: svg('<path d="M5 3h6v1h2v2h1v4h-1v2h-2v1H5v-1H3v-2H2V6h1V4h2V3zm0 2v1H4v4h1v1h6v-1h1V6h-1V5H5z"/>'),
+    fellipse: svg('<path d="M5 3h6v1h2v2h1v4h-1v2h-2v1H5v-1H3v-2H2V6h1V4h2V3z"/>'),
+    grab: svg('<path d="M2 2h3v2H4v1H2V2zm5 0h2v2H7V2zm4 0h3v3h-2V4h-1V2zM2 7h2v2H2V7zm10 0h2v2h-2V7zM2 11h2v1h1v2H2v-3zm5 1h2v2H7v-2zm5-1h2v3h-3v-2h1v-1z"/>'),
+    grid: svg('<path d="M2 2h12v12H2V2zm1 1v3h3V3H3zm4 0v3h2V3H7zm3 0v3h3V3h-3zM3 7v2h3V7H3zm4 0v2h2V7H7zm3 0v2h3V7h-3zM3 10v3h3v-3H3zm4 0v3h2v-3H7zm3 0v3h3v-3h-3z"/>'),
+    'sym-x': svg('<path d="M7 1h2v2H7V1zm0 4h2v2H7V5zm0 4h2v2H7V9zm0 4h2v2H7v-2zM2 4l4 4-4 4V4zm12 0v8l-4-4 4-4z"/>'),
+    'sym-y': svg('<path d="M1 7h2v2H1V7zm4 0h2v2H5V7zm4 0h2v2H9V7zm4 0h2v2h-2V7zM4 2h8L8 6 4 2zm0 12l4-4 4 4H4z"/>'),
+    'zoom-out': svg('<path d="M3 4h7v1h1v6h-1v1H3v-1H2V5h1V4zm1 3v2h5V7H4zm7 4h2v1h1v2h-2v-1h-1v-2z"/>'),
+    'zoom-in': svg('<path d="M3 4h7v1h1v6h-1v1H3v-1H2V5h1V4zm3 1v2H4v2h2v2h2V9h2V7H8V5H6zm5 6h2v1h1v2h-2v-1h-1v-2z"/>'),
+    undo: svg('<path d="M6 3v3h5v1h2v2h1v3h-2v-2h-1V9H6v3L2 7.5 6 3z"/>'),
+    redo: svg('<path d="M10 3v3H5v1H3v2H2v3h2v-2h1V9h5v3l4-4.5L10 3z"/>'),
+    'export-png': svg('<path d="M7 2h2v6h2l-3 3-3-3h2V2zM2 12h12v2H2v-2z"/>'),
+    'brush:1': svg('<rect x="7" y="7" width="2" height="2"/>'),
+    'brush:2': svg('<rect x="6" y="6" width="4" height="4"/>'),
+    'brush:3': svg('<rect x="5" y="5" width="6" height="6"/>'),
+    'brush:5': svg('<rect x="4" y="4" width="8" height="8"/>'),
+    'brush:8': svg('<rect x="2" y="2" width="12" height="12"/>'),
+    'brush-dotted': svg('<path d="M3 3h2v2H3V3zm4 0h2v2H7V3zm4 0h2v2h-2V3zM5 5h2v2H5V5zm4 0h2v2H9V5zM3 7h2v2H3V7zm4 0h2v2H7V7zm4 0h2v2h-2V7zM5 9h2v2H5V9zm4 0h2v2H9V9zM3 11h2v2H3v-2zm4 0h2v2H7v-2zm4 0h2v2h-2v-2z"/>'),
+  };
+
+  function iconBtn(win, id, iconKey, label, opts = {}) {
+    const b = desk.button(win, id, '', { cls: `icon-gad${opts.wide ? ' wide' : ''}` });
+    b.innerHTML = opts.text ? `${ICONS[iconKey]}<span>${opts.text}</span>` : ICONS[iconKey];
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    if (opts.selected) b.classList.add('selected');
+    if (opts.pressed !== undefined) b.setAttribute('aria-pressed', String(opts.pressed));
+    if (opts.disabled) b.disabled = true;
+    return b;
+  }
 
   let art = null; // the last listing from the Studio module
   let artWin = null;
@@ -77,7 +116,7 @@ function createPaint(desk, screen, hooks) {
     if (!artWin) {
       const a = screen.area.getBoundingClientRect();
       artWin = desk.window(screen, {
-        id: 'art', title: 'Art', x: 24, y: Math.min(120, a.height * 0.2), w: Math.min(420, a.width), h: Math.min(260, a.height - 40), minW: 200, minH: 110,
+        id: 'art', title: 'Art', x: 24, y: Math.min(120, a.height * 0.2), w: Math.min(Math.max(520, Math.round(a.width * 0.42)), a.width - 24), h: Math.min(Math.max(380, Math.round(a.height * 0.55)), a.height - 36), minW: 200, minH: 110,
         onMessage: async (msg) => {
           if (msg.kind === 'close') { artWin.close(); artWin = null; return; }
           if (msg.kind === 'resize') { renderArt(); return; }
@@ -169,6 +208,8 @@ function createPaint(desk, screen, hooks) {
       stencil: null, // one byte a pixel, 1 where a write may land (P52-08)
       lock: null, // the colour no write may paint over (P52-08)
       matte: null, // the colour a picked-up brush drops while stamping (P52-08)
+      symX: false, // mirror horizontally about the frame's centre (P52-09)
+      symY: false, // mirror vertically about the frame's centre (P52-09)
       grab: null, // the box the Grab tool is dragging, before it becomes a brush
       grid: img.frame_width < W || img.frame_height < H,
       undo: [],
@@ -239,12 +280,60 @@ function createPaint(desk, screen, hooks) {
     colourInput.type = 'color';
     colourInput.className = 'sr';
     colourInput.tabIndex = -1;
+    let pickMode = 'add';
+    let addOpened = false;
+    let pendingAdd = null;
+    let editIdx = -1;
+    let editFrom = null;
+    let editBefore = null;
+    let editPushed = false;
     colourInput.addEventListener('input', () => {
       const v = colourInput.value;
-      E.colour = [parseInt(v.slice(1, 3), 16), parseInt(v.slice(3, 5), 16), parseInt(v.slice(5, 7), 16), 255];
+      const c = [parseInt(v.slice(1, 3), 16), parseInt(v.slice(3, 5), 16), parseInt(v.slice(5, 7), 16), 255];
+      if (pickMode === 'edit' && editIdx >= 0 && E.own && editIdx < E.own.length && editBefore) {
+        E.pixels.set(editBefore.pixels);
+        const src = editBefore.pixels;
+        for (let i = 0; i < src.length; i += 4) {
+          if (src[i + 3] === 255 && src[i] === editFrom[0] && src[i + 1] === editFrom[1] && src[i + 2] === editFrom[2]) {
+            if (stencilAllows((i >> 2) % W, Math.floor(i / 4 / W))) {
+              E.pixels[i] = c[0];
+              E.pixels[i + 1] = c[1];
+              E.pixels[i + 2] = c[2];
+            }
+          }
+        }
+        E.own[editIdx] = [c[0], c[1], c[2]];
+        E.colour = c;
+        if (!editPushed) { pushUndo(editBefore); editPushed = true; }
+        sync();
+        commit();
+        return;
+      }
+      E.colour = c;
       if (E.tool === 'eraser' || E.tool === 'pick') E.tool = 'pencil';
-      addOwn(E.colour);
+      if (!art.palette.length) {
+        colours();
+        if (addOpened) {
+          if (pendingAdd !== null && pendingAdd < E.own.length) {
+            E.own[pendingAdd] = [c[0], c[1], c[2]];
+          } else if (!E.own.some((p) => p[0] === c[0] && p[1] === c[1] && p[2] === c[2])) {
+            E.own.push([c[0], c[1], c[2]]);
+            pendingAdd = E.own.length - 1;
+          }
+        } else {
+          addOwn(E.colour);
+        }
+      }
       render();
+    });
+    colourInput.addEventListener('change', () => {
+      pickMode = 'add';
+      addOpened = false;
+      pendingAdd = null;
+      editIdx = -1;
+      editFrom = null;
+      editBefore = null;
+      editPushed = false;
     });
 
     function sync() {
@@ -252,24 +341,51 @@ function createPaint(desk, screen, hooks) {
       draw();
     }
 
+    let checkCell = 0;
+    let checkPat = null;
     function draw() {
       const z = E.zoom;
       if (canvas.width !== W * z || canvas.height !== H * z) { canvas.width = W * z; canvas.height = H * z; }
       ctx.imageSmoothingEnabled = false;
       // A two-tone check shows transparent pixels as transparent, not as a colour.
-      ctx.fillStyle = '#d8d4c8';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = '#bcb7aa';
       const cell = Math.max(4, z * 2);
-      for (let y = 0; y < canvas.height; y += cell) for (let x = (y / cell) % 2 ? cell : 0; x < canvas.width; x += cell * 2) ctx.fillRect(x, y, cell, cell);
+      if (cell !== checkCell || !checkPat) {
+        const tile = document.createElement('canvas');
+        tile.width = cell * 2;
+        tile.height = cell * 2;
+        const tc = tile.getContext('2d');
+        tc.fillStyle = '#d8d4c8';
+        tc.fillRect(0, 0, tile.width, tile.height);
+        tc.fillStyle = '#bcb7aa';
+        tc.fillRect(cell, 0, cell, cell);
+        tc.fillRect(0, cell, cell, cell);
+        checkPat = ctx.createPattern(tile, 'repeat');
+        checkCell = cell;
+      }
+      ctx.fillStyle = checkPat;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(E.cycling ? cycledSheet() : sheet, 0, 0, W * z, H * z);
       // Outside the stencil the picture is washed out, so the area a stroke may reach is visible.
       const scrim = stencilScrim();
       if (scrim) ctx.drawImage(scrim, 0, 0, W * z, H * z);
-      if (E.grid && img.frame_width && img.frame_height) {
-        ctx.fillStyle = 'rgba(58, 102, 144, 0.8)';
-        for (let x = img.frame_width; x < W; x += img.frame_width) ctx.fillRect(x * z, 0, 1, canvas.height);
-        for (let y = img.frame_height; y < H; y += img.frame_height) ctx.fillRect(0, y * z, canvas.width, 1);
+      if (E.grid) {
+        if (z >= 4) {
+          ctx.fillStyle = 'rgba(58, 102, 144, 0.25)';
+          for (let x = 1; x < W; x++) ctx.fillRect(x * z, 0, 1, canvas.height);
+          for (let y = 1; y < H; y++) ctx.fillRect(0, y * z, canvas.width, 1);
+        }
+        if (img.frame_width && img.frame_height && (img.frame_width < W || img.frame_height < H)) {
+          ctx.fillStyle = 'rgba(58, 102, 144, 0.8)';
+          for (let x = img.frame_width; x < W; x += img.frame_width) ctx.fillRect(x * z, 0, 1, canvas.height);
+          for (let y = img.frame_height; y < H; y += img.frame_height) ctx.fillRect(0, y * z, canvas.width, 1);
+        }
+      }
+      if (E.symX || E.symY) {
+        const fw = img.frame_width || W;
+        const fh = img.frame_height || H;
+        ctx.fillStyle = 'rgba(208, 96, 42, 0.55)';
+        if (E.symX) for (let fx = 0; fx < W; fx += fw) ctx.fillRect(Math.floor((fx + fw / 2) * z), 0, 1, canvas.height);
+        if (E.symY) for (let fy = 0; fy < H; fy += fh) ctx.fillRect(0, Math.floor((fy + fh / 2) * z), canvas.width, 1);
       }
       // A shape being dragged shows its outline where it would land, in the colour it will use,
       // so a filled shape's drag reads before its interior covers the sheet.
@@ -277,7 +393,14 @@ function createPaint(desk, screen, hooks) {
         const sh = E.stroke.shape;
         const c = sh.button === 2 ? E.colour2 : E.colour;
         ctx.fillStyle = c[3] ? `rgb(${c[0]}, ${c[1]}, ${c[2]})` : 'rgba(208, 96, 42, 0.9)';
+        const frame = !E.stroke.stencil && (E.symX || E.symY) ? frameOrigin(sh.x0, sh.y0) : null;
         shapePixels(OUTLINE_OF[sh.kind] || sh.kind, [sh.x0, sh.y0], [sh.x1, sh.y1], sh.shift, (x, y) => {
+          if (frame) {
+            withSymmetry(x, y, frame, (px, py) => {
+              if (px >= 0 && py >= 0 && px < W && py < H) ctx.fillRect(px * z, py * z, z, z);
+            });
+            return;
+          }
           if (x < 0 || y < 0 || x >= W || y >= H) return;
           ctx.fillRect(x * z, y * z, z, z);
         });
@@ -329,6 +452,22 @@ function createPaint(desk, screen, hooks) {
       return true;
     }
 
+    // Symmetry mirrors about the centre of the frame where the stroke started (P52-09).
+    function frameOrigin(cx, cy) {
+      const fw = img.frame_width || W;
+      const fh = img.frame_height || H;
+      return { fx: Math.floor(cx / fw) * fw, fy: Math.floor(cy / fh) * fh, fw, fh };
+    }
+
+    function withSymmetry(x, y, frame, visit) {
+      const mx = 2 * frame.fx + frame.fw - 1 - x;
+      const my = 2 * frame.fy + frame.fh - 1 - y;
+      visit(x, y, false, false);
+      if (E.symX && mx !== x) visit(mx, y, true, false);
+      if (E.symY && my !== y) visit(x, my, false, true);
+      if (E.symX && E.symY && mx !== x && my !== y) visit(mx, my, true, true);
+    }
+
     // The footprint the next click covers: the square brush, or a picked-up bitmap (P52-03). An
     // odd side centres on the pixel under the pointer, and an even one takes that pixel as the
     // block's top-left, as Deluxe Paint's 2-pixel brush does.
@@ -360,22 +499,88 @@ function createPaint(desk, screen, hooks) {
         }
         case 'shade': {
           if (!d[i + 3]) return null;
-          const k = indexOfColour(list, [d[i], d[i + 1], d[i + 2]]);
-          // One step along the panel's range (P52-06) and no further: a shade stops at its end.
+          const key = y * W + x;
+          if (E.stroke && E.stroke.visited && E.stroke.visited.has(key)) return null;
+          const right = Boolean(E.stroke && E.stroke.button === 2);
           const r = rangeNow();
-          const end = Math.min(list.length, r.start + r.len);
-          return k < r.start || k + 1 >= end ? null : list[k + 1];
+          // An explicit Shift-clicked sub-range walks that ramp (D-243); otherwise Shade darkens
+          // on left-drag and lightens on right-drag (directly on free-colour sheets, or snapped to
+          // a strictly darker/lighter entry on a declared palette).
+          if (r.len < list.length) {
+            const k = indexOfColour(list, [d[i], d[i + 1], d[i + 2]]);
+            const end = Math.min(list.length, r.start + r.len);
+            if (right) {
+              if (k <= r.start || k >= end) return null;
+              if (E.stroke && E.stroke.visited) E.stroke.visited.add(key);
+              return list[k - 1];
+            }
+            if (k < r.start || k + 1 >= end) return null;
+            if (E.stroke && E.stroke.visited) E.stroke.visited.add(key);
+            return list[k + 1];
+          }
+          const stepRgb = (v) => (right
+            ? (v === 255 ? 255 : Math.max(v + 1, Math.round(v + (255 - v) * 0.18)))
+            : (v === 0 ? 0 : Math.min(v - 1, Math.round(v * 0.82))));
+          const tr = stepRgb(d[i]);
+          const tg = stepRgb(d[i + 1]);
+          const tb = stepRgb(d[i + 2]);
+          if (!art.palette.length) {
+            if (tr === d[i] && tg === d[i + 1] && tb === d[i + 2]) return null;
+            if (E.stroke && E.stroke.visited) E.stroke.visited.add(key);
+            return [tr, tg, tb, 255];
+          }
+          const luma = (pr, pg, pb) => 299 * pr + 587 * pg + 114 * pb;
+          const curL = luma(d[i], d[i + 1], d[i + 2]);
+          let best = null;
+          let bestDist = Infinity;
+          for (let m = 0; m < list.length; m += 1) {
+            const p = list[m];
+            const pl = luma(p[0], p[1], p[2]);
+            if (right ? pl <= curL : pl >= curL) continue;
+            const dist = (p[0] - tr) ** 2 + (p[1] - tg) ** 2 + (p[2] - tb) ** 2;
+            if (dist < bestDist) { bestDist = dist; best = p; }
+          }
+          if (!best) return null;
+          if (E.stroke && E.stroke.visited) E.stroke.visited.add(key);
+          return [best[0], best[1], best[2], 255];
         }
         case 'smear': {
-          // Where the brush came from, pixel for pixel; a hole travels as a hole.
+          // Where the brush came from, pixel for pixel; empty air does not erase painted art.
           if (!sx && !sy) return null;
           const ux = x - sx;
           const uy = y - sy;
           if (ux < 0 || uy < 0 || ux >= W || uy >= H) return null;
           const j = (uy * W + ux) * 4;
-          return d[j + 3] ? [d[j], d[j + 1], d[j + 2], 255] : [0, 0, 0, 0];
+          if (!d[j + 3]) return null;
+          return [d[j], d[j + 1], d[j + 2], 255];
         }
         case 'tint': {
+          if (!d[i + 3] || !c[3]) return null;
+          const key = y * W + x;
+          if (E.stroke && E.stroke.visited && E.stroke.visited.has(key)) return null;
+          if (!art.palette.length) {
+            const nr = Math.round(d[i] + (c[0] - d[i]) * 0.3);
+            const ng = Math.round(d[i + 1] + (c[1] - d[i + 1]) * 0.3);
+            const nb = Math.round(d[i + 2] + (c[2] - d[i + 2]) * 0.3);
+            if (nr === d[i] && ng === d[i + 1] && nb === d[i + 2]) return null;
+            if (E.stroke && E.stroke.visited) E.stroke.visited.add(key);
+            return [nr, ng, nb, 255];
+          }
+          if (!list.length) return null;
+          const tr = (d[i] + c[0]) >> 1;
+          const tg = (d[i + 1] + c[1]) >> 1;
+          const tb = (d[i + 2] + c[2]) >> 1;
+          let best = list[0];
+          let bestDist = Infinity;
+          for (let m = 0; m < list.length; m += 1) {
+            const p = list[m];
+            const dist = (p[0] - tr) ** 2 + (p[1] - tg) ** 2 + (p[2] - tb) ** 2;
+            if (dist < bestDist) { bestDist = dist; best = p; }
+          }
+          if (E.stroke && E.stroke.visited) E.stroke.visited.add(key);
+          return [best[0], best[1], best[2], 255];
+        }
+        case 'replace': {
           const right = Boolean(E.stroke && E.stroke.button === 2);
           const from = right ? E.colour : E.colour2;
           const to = right ? E.colour2 : E.colour;
@@ -399,9 +604,16 @@ function createPaint(desk, screen, hooks) {
       const sx = prev ? cx - prev[0] : 0;
       const sy = prev ? cy - prev[1] : 0;
       // A mode changes only what an opaque pencil mark writes: the Eraser erases, and a transparent
-      // colour is an erase under every mode but Tint, whose two entries are the colours themselves.
-      const mode = E.tool === 'eraser' || (c[3] === 0 && E.mode !== 'tint') ? 'color' : E.mode;
+      // colour is an erase under every mode except Replace (whose two entries are the colours) and
+      // Shade (where the right button steps backward along the range).
+      const mode = E.tool === 'eraser' || (c[3] === 0 && E.mode !== 'replace' && E.mode !== 'shade') ? 'color' : E.mode;
+      const frame = (E.symX || E.symY) ? frameOrigin(cx, cy) : null;
       let changed = false;
+      const pending = mode === 'smear' && !cb ? [] : null;
+      const writeAt = (px, py, want) => {
+        if (px < 0 || py < 0 || px >= W || py >= H) return;
+        if (setPixel(px, py, want)) changed = true;
+      };
       for (let dy = 0; dy < box.h; dy++) {
         for (let dx = 0; dx < box.w; dx++) {
           const x = cx + box.ox + dx;
@@ -417,12 +629,31 @@ function createPaint(desk, screen, hooks) {
             // The matte makes one colour transparent while stamping (P52-08): a grabbed region
             // drops the background it was picked up with instead of carrying it along.
             if (E.matte && want[3] && want[0] === E.matte[0] && want[1] === E.matte[1] && want[2] === E.matte[2]) continue;
-            if (setPixel(x, y, want)) changed = true;
+            if (frame) withSymmetry(x, y, frame, (px, py) => writeAt(px, py, want));
+            else writeAt(x, y, want);
             continue;
           }
           if (E.dotted && box.w > 1 && ((x + y) & 1)) continue;
-          const want = mode === 'color' ? c : modePixel(mode, x, y, c, sx, sy);
-          if (want && setPixel(x, y, want)) changed = true;
+          if (frame) {
+            withSymmetry(x, y, frame, (px, py, flipX, flipY) => {
+              if (px < 0 || py < 0 || px >= W || py >= H) return;
+              const want = mode === 'color' ? c : modePixel(mode, px, py, c, flipX ? -sx : sx, flipY ? -sy : sy);
+              if (!want) return;
+              if (pending) pending.push([px, py, want]);
+              else if (setPixel(px, py, want)) changed = true;
+            });
+          } else {
+            const want = mode === 'color' ? c : modePixel(mode, x, y, c, sx, sy);
+            if (!want) continue;
+            if (pending) pending.push([x, y, want]);
+            else if (setPixel(x, y, want)) changed = true;
+          }
+        }
+      }
+      if (pending) {
+        for (let i = 0; i < pending.length; i += 1) {
+          const [px, py, want] = pending[i];
+          if (setPixel(px, py, want)) changed = true;
         }
       }
       return changed;
@@ -722,7 +953,7 @@ function createPaint(desk, screen, hooks) {
     }
 
     function beginStroke() {
-      E.stroke = { before: snapshot(), changed: false, last: null, colours: colours() };
+      E.stroke = { before: snapshot(), changed: false, last: null, colours: colours(), visited: new Set() };
     }
 
     function endStroke() {
@@ -908,7 +1139,14 @@ function createPaint(desk, screen, hooks) {
       // sheet is drawn again; otherwise the next redraw paints over the shape from a stale sheet
       // and only a preview would be left (a filled shape showed nothing but its outline).
       s.shape = null;
+      const frame = (E.symX || E.symY) ? frameOrigin(sh.x0, sh.y0) : null;
       shapePixels(sh.kind, [sh.x0, sh.y0], [sh.x1, sh.y1], sh.shift, (x, y) => {
+        if (frame) {
+          withSymmetry(x, y, frame, (px, py) => {
+            if (px >= 0 && py >= 0 && px < W && py < H && setPixel(px, py, c)) s.changed = true;
+          });
+          return;
+        }
         if (x < 0 || y < 0 || x >= W || y >= H) return;
         if (setPixel(x, y, c)) s.changed = true;
       });
@@ -1161,28 +1399,46 @@ function createPaint(desk, screen, hooks) {
     }
 
     let shownColours = [];
+    const hex = (c) => (c[3] ? `#${[c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}` : 'transparent');
     function render() {
-      const tools = document.createElement('div');
-      tools.className = 'row';
-      for (const [id, text] of [['pencil', 'Pencil'], ['eraser', 'Eraser'], ['fill', 'Fill'], ['pick', 'Pick'], ['grab', 'Grab'],
-        ['line', 'Line'], ['curve', 'Curve'], ['box', 'Box'], ['fbox', 'Box fill'], ['ellipse', 'Ellipse'], ['fellipse', 'Ellipse fill']]) {
-        const b = desk.button(E.win, `tool:${id}`, text);
-        if (E.tool === id) b.classList.add('selected');
-        b.setAttribute('aria-pressed', String(E.tool === id));
-        tools.appendChild(b);
+      const brushes = document.createElement('div');
+      brushes.className = 'paint-brushes';
+      for (const n of BRUSHES) {
+        const on = !E.custom && E.brush === n;
+        brushes.appendChild(iconBtn(E.win, `brush:${n}`, `brush:${n}`, `Brush ${n} by ${n}`, { selected: on, pressed: on }));
       }
-      const actions = document.createElement('div');
-      actions.className = 'row';
-      const act = (id, text, on) => {
-        const b = desk.button(E.win, id, text);
-        if (!on) { b.disabled = true; }
-        actions.appendChild(b);
-      };
-      act('undo', 'Undo', E.undo.length > 0);
-      act('redo', 'Redo', E.redo.length > 0);
-      act('zoom-out', 'Zoom -', E.zoom > ZOOMS[0]);
-      act('zoom-in', 'Zoom +', E.zoom < ZOOMS[ZOOMS.length - 1]);
-      act('grid', E.grid ? 'Grid off' : 'Grid on', true);
+      brushes.appendChild(iconBtn(E.win, 'brush-dotted', 'brush-dotted', 'Dotted brush', { selected: E.dotted, pressed: E.dotted, disabled: Boolean(E.custom) }));
+
+      const toolGrid = document.createElement('div');
+      toolGrid.className = 'paint-grid';
+      for (const [id, label] of [
+        ['pencil', 'Pencil'], ['eraser', 'Eraser'],
+        ['line', 'Line'], ['curve', 'Curve'],
+        ['fill', 'Fill'], ['pick', 'Pick'],
+        ['box', 'Box'], ['fbox', 'Box fill'],
+        ['ellipse', 'Ellipse'], ['fellipse', 'Ellipse fill'],
+        ['grab', 'Grab'],
+      ]) {
+        const on = E.tool === id;
+        toolGrid.appendChild(iconBtn(E.win, `tool:${id}`, id, label, { selected: on, pressed: on }));
+      }
+      toolGrid.appendChild(iconBtn(E.win, 'grid', 'grid', E.grid ? 'Grid off' : 'Grid on', { selected: E.grid, pressed: E.grid }));
+      toolGrid.appendChild(iconBtn(E.win, 'sym-x', 'sym-x', 'Mirror horizontally about the frame centre', { selected: E.symX, pressed: E.symX }));
+      toolGrid.appendChild(iconBtn(E.win, 'sym-y', 'sym-y', 'Mirror vertically about the frame centre', { selected: E.symY, pressed: E.symY }));
+      toolGrid.appendChild(iconBtn(E.win, 'zoom-out', 'zoom-out', 'Zoom out', { disabled: E.zoom <= ZOOMS[0] }));
+      toolGrid.appendChild(iconBtn(E.win, 'zoom-in', 'zoom-in', 'Zoom in', { disabled: E.zoom >= ZOOMS[ZOOMS.length - 1] }));
+      toolGrid.appendChild(iconBtn(E.win, 'undo', 'undo', 'Undo', { disabled: E.undo.length === 0 }));
+      toolGrid.appendChild(iconBtn(E.win, 'redo', 'redo', 'Redo', { disabled: E.redo.length === 0 }));
+      toolGrid.appendChild(iconBtn(E.win, 'export-png', 'export-png', 'Export PNG', { wide: true, text: 'PNG' }));
+
+      const dock = document.createElement('div');
+      dock.className = 'paint-dock';
+      dock.append(brushes, toolGrid);
+
+      const main = document.createElement('div');
+      main.className = 'paint-main';
+      main.append(view, dock);
+
       const pal = document.createElement('div');
       pal.className = 'row swatches';
       shownColours = colours();
@@ -1206,7 +1462,9 @@ function createPaint(desk, screen, hooks) {
         }, true);
         pal.appendChild(cell);
       });
-      if (!art.palette.length) pal.appendChild(desk.button(E.win, 'new-colour', 'Colour...'));
+      if (!art.palette.length) {
+        pal.append(desk.button(E.win, 'new-colour', 'Colour...'), desk.button(E.win, 'edit-colour', 'Edit'));
+      }
       // The panel's actions (P52-06): the range readout, Remap along the declared entries, and
       // Spread and Mix, which write new colours only when the author owns the palette (D-241).
       const panel = document.createElement('div');
@@ -1235,39 +1493,32 @@ function createPaint(desk, screen, hooks) {
         rateBtn,
       );
       const info = line(`${W}x${H}, frames ${img.frame_width}x${img.frame_height} | ${img.file}${hooks.isDirty(img.file) ? ' (edited)' : ''}`);
-      const hex = (c) => (c[3] ? `#${[c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}` : 'transparent');
       const pair = line(`Left ${hex(E.colour)} | Right ${hex(E.colour2)}`);
-      const brush = document.createElement('div');
-      brush.className = 'row';
-      brush.appendChild(desk.label('Brush'));
-      for (const n of BRUSHES) {
-        const b = desk.button(E.win, `brush:${n}`, String(n));
-        // A picked-up brush is the brush, so no size shows as chosen beside it (P52-03): the strip
-        // never names two brushes at once. The size still shows the square one a click would restore.
-        const on = !E.custom && E.brush === n;
-        if (on) b.classList.add('selected');
-        b.setAttribute('aria-pressed', String(on));
-        b.setAttribute('aria-label', `Brush ${n} by ${n}`);
-        brush.appendChild(b);
-      }
-      const dotted = desk.button(E.win, 'brush-dotted', 'Dotted');
-      if (E.dotted) dotted.classList.add('selected');
-      dotted.setAttribute('aria-pressed', String(E.dotted));
-      // The dotted setting belongs to the square brush; a picked-up one carries its own pixels.
-      dotted.disabled = Boolean(E.custom);
-      brush.appendChild(dotted);
-      if (E.custom) {
-        const picked = document.createElement('div');
-        picked.className = 'line';
-        picked.appendChild(desk.label(`Picked up ${E.custom.w}x${E.custom.h}`));
-        brush.appendChild(picked);
+      // The drawing modes (P52-05): every one picks its colours from the palette, or from the
+      // sheet's own when it declares none, so a stroke cannot leave those colours behind.
+      const modes = document.createElement('div');
+      modes.className = 'row';
+      modes.appendChild(desk.label('Mode'));
+      for (const [id, text, tip] of [
+        ['color', 'Colour', 'Paint with the active colour'],
+        ['dither', 'Dither', 'Alternate the active colour with the next palette entry'],
+        ['shade', 'Shade', 'Darken pixels on left-drag, lighten on right-drag (or step along a Shift-clicked range)'],
+        ['smear', 'Smear', 'Drag existing paint along the stroke'],
+        ['tint', 'Tint', 'Blend opaque pixels toward the active colour'],
+        ['replace', 'Replace', 'Replace Right colour with Left colour (right button swaps back)'],
+      ]) {
+        const b = desk.button(E.win, `mode:${id}`, text);
+        b.title = tip;
+        if (E.mode === id) b.classList.add('selected');
+        b.setAttribute('aria-pressed', String(E.mode === id));
+        modes.appendChild(b);
       }
       // The pointer's sheet pixel, so a click's landing place can be read before it lands.
       xyEl = document.createElement('div');
       xyEl.className = 'line paint-xy';
       xyEl.textContent = hovered ? `${hovered[0]}, ${hovered[1]}` : NOT_ON_SHEET;
       xyEl.setAttribute('aria-label', 'Pointer position in the sheet');
-      brush.appendChild(xyEl);
+      modes.appendChild(xyEl);
       // Stencils, the locked colour, and the matte (P52-08): a stencil confines every write, the
       // locked colour cannot be painted over, and the matte drops one colour of a grabbed brush.
       const masks = document.createElement('div');
@@ -1290,18 +1541,13 @@ function createPaint(desk, screen, hooks) {
       matteBtn.setAttribute('aria-pressed', String(Boolean(E.matte)));
       matteBtn.setAttribute('aria-label', E.matte ? `Clear the matte on ${hex(E.matte)}` : `Matte ${hex(E.colour)}`);
       masks.append(clearStencil, lockBtn, matteBtn);
-      // The drawing modes (P52-05): every one picks its colours from the palette, or from the
-      // sheet's own when it declares none, so a stroke cannot leave those colours behind.
-      const modes = document.createElement('div');
-      modes.className = 'row';
-      modes.appendChild(desk.label('Mode'));
-      for (const [id, text] of [['color', 'Colour'], ['dither', 'Dither'], ['shade', 'Shade'], ['smear', 'Smear'], ['tint', 'Tint']]) {
-        const b = desk.button(E.win, `mode:${id}`, text);
-        if (E.mode === id) b.classList.add('selected');
-        b.setAttribute('aria-pressed', String(E.mode === id));
-        modes.appendChild(b);
+      if (E.custom) {
+        const picked = document.createElement('div');
+        picked.className = 'line';
+        picked.appendChild(desk.label(`Picked up ${E.custom.w}x${E.custom.h}`));
+        masks.appendChild(picked);
       }
-      const out = [tools, actions, brush, masks, modes, pair, pal, panel, view];
+      const out = [modes, masks, main, pair, pal, panel];
       const list2 = anims();
       if (list2.length) {
         const row = document.createElement('div');
@@ -1314,15 +1560,17 @@ function createPaint(desk, screen, hooks) {
         row.appendChild(prevCanvas);
         out.push(row);
       }
-      out.push(info, colourInput);
+      out.push(info);
       E.win.body.replaceChildren(...out);
       prevCanvas.style.setProperty('--fw', img.frame_width);
       prevCanvas.style.setProperty('--fh', img.frame_height);
     }
 
     const a = screen.area.getBoundingClientRect();
+    const pw = Math.min(Math.max(760, Math.round(a.width * 0.65)), a.width - 24);
+    const ph = Math.min(Math.max(620, Math.round(a.height * 0.85)), a.height - 24);
     E.win = desk.window(screen, {
-      id: `paint:${img.name}`, title: `Paint ${img.name}`, x: Math.max(0, Math.min(160, a.width - 560)), y: 36, w: Math.min(560, a.width), h: Math.min(520, a.height - 36), minW: 220, minH: 200,
+      id: `paint:${img.name}`, title: `Paint ${img.name}`, x: Math.max(0, Math.min(120, a.width - pw)), y: 20, w: pw, h: ph, minW: 220, minH: 200,
       onMessage: async (msg) => {
         if (msg.kind === 'close') { close(); return; }
         if (msg.kind === 'resize') { render(); return; }
@@ -1364,12 +1612,66 @@ function createPaint(desk, screen, hooks) {
           case 'zoom-in': E.zoom = ZOOMS.find((z) => z > E.zoom) || E.zoom; draw(); render(); return;
           case 'zoom-out': E.zoom = [...ZOOMS].reverse().find((z) => z < E.zoom) || E.zoom; draw(); render(); return;
           case 'grid': E.grid = !E.grid; draw(); render(); return;
+          case 'sym-x': E.symX = !E.symX; draw(); render(); return;
+          case 'sym-y': E.symY = !E.symY; draw(); render(); return;
           case 'brush-dotted': E.dotted = !E.dotted; draw(); render(); return;
-          case 'new-colour': colourInput.click(); return;
+          case 'export-png': E.exportPng(); return;
+          case 'new-colour': {
+            pickMode = 'add';
+            addOpened = true;
+            pendingAdd = null;
+            colourInput.value = E.colour[3] ? hex(E.colour) : '#000000';
+            colourInput.click();
+            return;
+          }
+          case 'edit-colour': {
+            if (art.palette.length) {
+              desk.requester(E.win, {
+                title: 'Palette',
+                lines: [
+                  'Edit writes a new colour, and this script declares palette:.',
+                  'The declaration belongs to the author: change it in the script.',
+                  'Remap moves pixels between the declared colours and always works.',
+                ],
+              });
+              return;
+            }
+            const idx = E.colour[3] ? indexOfColour(colours(), E.colour) : -1;
+            if (idx < 0) return;
+            pickMode = 'edit';
+            addOpened = false;
+            editIdx = idx;
+            editFrom = E.own[idx].slice();
+            editBefore = snapshot();
+            editPushed = false;
+            colourInput.value = hex(E.colour);
+            colourInput.click();
+            return;
+          }
           default:
         }
       },
     });
+    // Mount outside E.win.body so render() never detaches the colour input while the OS picker is open.
+    E.win.el.appendChild(colourInput);
+
+    function exportPng(opts = {}) {
+      const out = hooks.encode(W, H, E.pixels);
+      if (!out.ok) {
+        desk.requester(E.win, { title: 'Export PNG', tone: 'fault', lines: ['The Studio could not write this sheet as a PNG:', out.error] });
+        return { ok: false, error: out.error };
+      }
+      const filename = (img.file || `${img.name}.png`).split('/').pop();
+      if (opts.download !== false) {
+        const a = document.createElement('a');
+        const url = URL.createObjectURL(new Blob([out.bytes], { type: 'image/png' }));
+        a.href = url;
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      return { ok: true, filename, bytes: out.bytes };
+    }
 
     function close() {
       cycleStop(); // the cycle never outlives its window (P52-07)
@@ -1385,7 +1687,8 @@ function createPaint(desk, screen, hooks) {
     render();
     sync();
     E.close = close;
-    E.state = () => ({ name: img.name, file: img.file, size: [W, H], tool: E.tool, mode: E.mode, range: { start: rangeNow().start, len: rangeNow().len }, cycle: { on: E.cycling, rate: E.cycleRate, shift: E.cycleShift }, stencil: E.stencil ? E.stencil.reduce((n, v) => n + v, 0) : 0, lock: E.lock ? E.lock.slice() : null, matte: E.matte ? E.matte.slice() : null, panelColours: colours().map((c) => c.slice(0, 3)), shape: E.stroke && E.stroke.shape ? { kind: E.stroke.shape.kind, from: [E.stroke.shape.x0, E.stroke.shape.y0], to: [E.stroke.shape.x1, E.stroke.shape.y1] } : null, brush: { size: E.brush, dotted: E.dotted, custom: E.custom ? { w: E.custom.w, h: E.custom.h, from: E.custom.from } : null }, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
+    E.exportPng = exportPng;
+    E.state = () => ({ name: img.name, file: img.file, size: [W, H], tool: E.tool, mode: E.mode, range: { start: rangeNow().start, len: rangeNow().len }, cycle: { on: E.cycling, rate: E.cycleRate, shift: E.cycleShift }, stencil: E.stencil ? E.stencil.reduce((n, v) => n + v, 0) : 0, lock: E.lock ? E.lock.slice() : null, matte: E.matte ? E.matte.slice() : null, sym: { x: E.symX, y: E.symY }, grid: E.grid, panelColours: colours().map((c) => c.slice(0, 3)), shape: E.stroke && E.stroke.shape ? { kind: E.stroke.shape.kind, from: [E.stroke.shape.x0, E.stroke.shape.y0], to: [E.stroke.shape.x1, E.stroke.shape.y1] } : null, brush: { size: E.brush, dotted: E.dotted, custom: E.custom ? { w: E.custom.w, h: E.custom.h, from: E.custom.from } : null }, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
     E.paintAt = (x, y, tool, button = 0) => {
       // For tests: one click of `tool` at sheet pixel (x, y), through the same stroke path.
       const r = canvas.getBoundingClientRect();
@@ -1488,7 +1791,7 @@ function createPaint(desk, screen, hooks) {
     const startName = imported ? nameFrom(imported.name) : 'NewImage';
     const fileFor = (n) => (imported ? `art/${imported.name}` : `art/${n.toLowerCase()}.png`);
     formWin = desk.window(screen, {
-      id: 'new-image', title: imported ? `Import ${imported.name}` : 'New image', x: Math.max(0, Math.min(200, a.width - 420)), y: 60, w: Math.min(420, a.width), h: Math.min(420, a.height - 60), minW: 220, minH: 200,
+      id: 'new-image', title: imported ? `Import ${imported.name}` : 'New image', x: Math.max(0, Math.min(200, a.width - 480)), y: 60, w: Math.min(Math.max(480, Math.round(a.width * 0.38)), a.width - 24), h: Math.min(Math.max(480, Math.round(a.height * 0.68)), a.height - 36), minW: 220, minH: 200,
       onMessage: async (msg) => {
         if (msg.kind === 'close' || (msg.kind === 'gadget' && msg.id === 'form-cancel')) { formWin.close(); formWin = null; return; }
         if (msg.kind !== 'gadget') return;

@@ -160,8 +160,10 @@ function createTalk(desk, screen, hooks) {
     if (!T.listing || T.index >= T.listing.conversations.length) T.index = 0;
     if (!win) {
       const a = screen.area.getBoundingClientRect();
+      const tw = Math.min(Math.max(820, Math.round(a.width * 0.65)), a.width - 24);
+      const th = Math.min(Math.max(620, Math.round(a.height * 0.85)), a.height - 24);
       win = desk.window(screen, {
-        id: 'dialogue', title: 'Dialogue', x: Math.max(0, Math.min(100, a.width - 680)), y: 28, w: Math.min(680, a.width), h: Math.min(560, a.height - 28), minW: 220, minH: 200,
+        id: 'dialogue', title: 'Dialogue', x: Math.max(0, Math.min(80, a.width - tw)), y: 20, w: tw, h: th, minW: 220, minH: 200,
         onMessage: async (msg) => {
           if (msg.kind === 'close') {
             // A preview that is still scheduled would redraw a closed window.

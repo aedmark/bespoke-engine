@@ -17,6 +17,7 @@ relation CharmedBy(listener, musician)
 
 entity Cheese
 
+player Cat
 remember Carries(Guard, Cheese)
 
 routine Patrol(Guard):

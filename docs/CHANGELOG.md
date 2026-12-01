@@ -4,6 +4,22 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- BeSpoke Studio (`studio/windows.js`, `studio/studio.js`, `studio/page.html`): added a bottom status bar and open-window tab tracker (`.bbar`) showing clickable tabs for every open window (raising on click, highlighting the active window) alongside live compiler, project, and dirty-file status.
+
+- BeSpoke Studio (`studio/*.js`): Studio windows (`Project`, `Diagnostics`, `Script`, `Examples`, `Art`, `Paint`, `New image`, `Play`, `Rooms`, `Room`, `Cast`, `Dilemmas`, `Dialogue`) now open at larger proportional default sizes scaled to the workspace.
+
+- Demo scripts (`proofs/scripts/spitting_contest.bespoke`, `proofs/scripts/grog_puzzle.bespoke`, `scenarios/tavern_heist.bespoke`, `proofs/scripts/village.bespoke`, `proofs/art/tide_beacon/tide_beacon.bespoke`): added explicit `player` declarations (`Tamsin`, `Mara`, `Cat`, `Sheriff`, `CoveKeeper`) so every demo starts as its intended player character inside BeSpoke Studio and in `deck/3` (`proofs/wasm_deck.zig`, `proofs/golden/wasm.txt`), pinned by `test_every_deck_player_is_declared_in_its_script` in `tests/test_examples.py`.
+
+- BeSpoke Studio (`studio/windows.js`, `studio/page.html`): windows clamp resize drags to fit their widest button and wrapped button rows (`contentMin` / `place`), and opening a requester grows the parent window if needed so requester buttons never overflow.
+
+- BeSpoke Studio (`studio/paint.js`, `studio/studio.js`): on sheets without a declared `palette:`, `Shade` now darkens RGB on left-drag and lightens on right-drag and `Tint` blends 30% toward the active colour without adding swatches to the strip; on declared palettes, `Shade` steps to a strictly darker or lighter declared colour unless a Shift-clicked sub-range is active (D-251). The About window no longer opens automatically on refresh and dynamically re-wraps its text when resized.
+
+- BeSpoke Studio (`studio/paint.js`): drawing modes now separate `Replace` (`Right -> Left` swap) from palette-snapped `Tint` (halfway blend toward the active colour); `Shade` steps each pixel at most once per stroke (with right-button stepping backward); and `Smear` buffers multi-pixel stamps and ignores transparent air so it no longer erases painted pixels (D-250).
+
+- BeSpoke Studio (`studio/paint.js`, `studio/page.html`, `studio/studio.js`): the Art window now arranges its brushes (3x2) and tools/actions (2-column uniform icon grid) in a Deluxe Paint II-style right-hand dock beside the canvas; `Grid` draws a pixel cell grid at zoom >= 4 as well as frame boundaries; the colour picker stays mounted across redraws; `Edit` recolours an existing swatch and its matching pixels in one undo step when no `palette:` is declared; and `Export PNG` downloads the active sheet as a standalone PNG (D-249).
+
+- BeSpoke Studio (`studio/paint.js`): the Art window gains `Sym X` and `Sym Y` toggles on its actions row, mirroring pencil strokes, shapes (including drag previews), and grabbed brush stamps about the active frame's centre in one undo step, with axis guides on the canvas (P52-09, D-248).
+
 - BeSpoke Studio (`studio/page.html`): the Art window's controls sit a step smaller than the rest of the Studio and its palette strip scrolls sideways, so the whole sheet is visible while painting at the window's default size; the range readout reads `a-b/n` (P52-08).
 
 - BeSpoke Studio (`studio/paint.js`): the Art window gains a stencil, a locked colour, and a matte (P52-08). A `Box` or `Free` stencil confines every stroke, shape, mode, and palette operation to its mask, with the pixels it leaves out washed dark and `Clear` to lift it; `Lock` protects the colour of the set button from being painted over, so a background survives the pencil and every mode; `Matte` drops one colour of a grabbed brush while stamping.

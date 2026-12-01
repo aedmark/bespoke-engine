@@ -98,8 +98,10 @@ function createCast(desk, screen, hooks) {
     await refresh();
     if (!win) {
       const a = screen.area.getBoundingClientRect();
+      const cw = Math.min(Math.max(640, Math.round(a.width * 0.52)), a.width - 24);
+      const ch = Math.min(Math.max(640, Math.round(a.height * 0.84)), a.height - 24);
       win = desk.window(screen, {
-        id: 'cast', title: 'Cast', x: Math.max(0, Math.min(80, a.width - 520)), y: 30, w: Math.min(520, a.width), h: Math.min(600, a.height - 30), minW: 220, minH: 200,
+        id: 'cast', title: 'Cast', x: Math.max(0, Math.min(80, a.width - cw)), y: 20, w: cw, h: ch, minW: 220, minH: 200,
         onMessage: (msg) => handle(msg),
       });
     }
