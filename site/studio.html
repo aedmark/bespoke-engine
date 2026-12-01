@@ -3095,6 +3095,9 @@ function createCast(desk, screen, hooks) {
     if (!step) return;
     to.push(step.map((s) => ({ path: s.path, bytes: hooks.fileBytes(s.path) })));
     for (const s of step) hooks.setScript(s.path, s.bytes);
+    // A step that adds or removes a mark changes what the room editor and the dilemmas show,
+    // so an undone edit announces itself as a written one does.
+    hooks.castChanged();
     await reload();
   }
 
