@@ -19,6 +19,7 @@
   const SCALE_KEY = 'bespoke.studio.scale';
   const TOOLS_KEY = 'bespoke.studio.tools';
   const AUTOSAVE_KEY = 'bespoke.studio.autosave';
+  const AUTOSAVE_NEEDS_SAVE = 'Autosave to disk waits for Save: the browser asks for permission on a click.';
   const SNAPSHOT_LS_KEY = 'bespoke.studio.lastSnapshot';
   const DRAFT_LS_KEY = 'bespoke.studio.draft';
   const DB_NAME = 'bespoke.studio';
@@ -42,6 +43,7 @@
     scale: DEFAULT_SCALE,
     toolsDock: 'bar',
     autosave: false,
+    autosaveNote: '', // why the last quiet write to disk did not happen
     draftSaved: false,
     pendingReopen: null,
     storage: true,
@@ -124,6 +126,7 @@
 
   function toggleAutosave() {
     S.autosave = !S.autosave;
+    S.autosaveNote = '';
     try { window.localStorage.setItem(AUTOSAVE_KEY, S.autosave ? '1' : '0'); } catch { S.storage = false; }
     screen.setMenus(menus());
     renderProject();
@@ -327,8 +330,27 @@
     draftTimer = setTimeout(() => { persistDraftNow().catch(() => {}); }, 150);
     clearTimeout(diskTimer);
     if (S.autosave && S.project.writable && S.project.handle && !S.project.example && dirtyFiles().length > 0) {
-      diskTimer = setTimeout(() => { save({ quiet: true }).catch(() => {}); }, 800);
+      diskTimer = setTimeout(() => { autosaveToDisk().catch(desk.onHandlerError); }, 800);
     }
+  }
+
+  // A browser grants write permission only from a click, so this timer cannot ask. A folder
+  // that is not writable yet says so in the Project window and waits for Save, rather than
+  // trying, failing, and saying nothing.
+  async function autosaveToDisk() {
+    if (!S.autosave || !S.project || !S.project.handle || !S.project.writable || S.project.example) return;
+    let perm = 'granted';
+    try {
+      perm = S.project.handle.queryPermission ? await S.project.handle.queryPermission({ mode: 'readwrite' }) : 'granted';
+    } catch { perm = 'denied'; }
+    if (perm !== 'granted') {
+      if (S.autosaveNote !== AUTOSAVE_NEEDS_SAVE) { S.autosaveNote = AUTOSAVE_NEEDS_SAVE; renderProject(); }
+      return;
+    }
+    const r = await save({ quiet: true });
+    const missed = r.failed.length + r.changed.length;
+    const note = missed ? `${missed} file(s) were not written; Save says why.` : '';
+    if (S.autosaveNote !== note) { S.autosaveNote = note; renderProject(); }
   }
 
   // ------------------------------------------------------------ the compiler
@@ -565,7 +587,7 @@
 
   async function finishOpen(meta, acc, opts = {}) {
     if (opts.expectedEpoch !== undefined && opts.expectedEpoch !== projectEpoch) return false;
-    // A folder the Studio cannot use replaces nothing: the open project stays open (D-193).
+    // A folder the Studio cannot use replaces nothing: the open project stays open.
     if (!acc.files.length) {
       await desk.requester(projectWindow(), { title: 'Open', lines: [`"${meta.name}" holds no .bespoke scripts or .png images.`] });
       return false;
@@ -579,7 +601,8 @@
     S.result = null;
     S.draftSaved = dirtyFiles().length > 0;
     S.pendingReopen = null;
-    // The play window runs the project that is being replaced (D-193).
+    S.autosaveNote = '';
+    // The play window runs the project that is being replaced.
     player.close();
     painter.reset();
     roomer.reset();
@@ -669,6 +692,7 @@
     S.result = null;
     S.draftSaved = false;
     S.pendingReopen = null;
+    S.autosaveNote = '';
     painter.reset();
     roomer.reset();
     caster.reset();
@@ -1074,6 +1098,7 @@
         f.dirty = false;
       }
     }
+    if (!failed.length && !changed.length) S.autosaveNote = '';
     if (written.length || downloaded) {
       await persistProjectRecord();
       await persistDraftNow();
@@ -1538,7 +1563,7 @@
       }
       const edited = dirtyFiles().length;
       if (edited) out.push(line(fit(`${edited} not saved${S.draftSaved ? ' (draft saved)' : ''}`, n), 'err'));
-      if (S.autosave) out.push(line('Autosave to disk: on'));
+      if (S.autosave) out.push(line(fit(S.autosaveNote || 'Autosave to disk: on', n), S.autosaveNote ? 'err' : ''));
     }
     win.body.replaceChildren(...out);
     renderTools();
@@ -2231,6 +2256,7 @@
       ready: S.ready,
       scale: S.scale,
       autosave: S.autosave,
+      autosaveNote: S.autosaveNote,
       draftSaved: S.draftSaved,
       pendingReopen: S.pendingReopen ? S.pendingReopen.name : null,
       compiler: { ...S.compiler },
