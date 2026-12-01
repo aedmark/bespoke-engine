@@ -2277,6 +2277,78 @@ test "D-235: a kept fact reaches the real world on the entity its name means the
     try testing.expect(!primary.has_fact(second, remark, second.to_int()));
 }
 
+const START_SCRIPT =
+    \\scene: Hall
+    \\cast: Hero
+    \\marks: Gate
+    \\routine Pace(Hero):
+    \\  wait 50 ticks
+    \\on cue Go(Hero):
+    \\  start Pace
+;
+
+/// Fibers still running the routine entered at `entry`, as `dispatch_pending_runs` counts them.
+fn running_routine_fibers(vm: *const VM, entry: usize) usize {
+    var n: usize = 0;
+    for (vm.fibers.items) |f| {
+        if (f.routine_entry == entry and f.state != .halted) n += 1;
+    }
+    return n;
+}
+
+test "D-236: a save and load keep `start` from beginning a routine twice" {
+    const compiler = @import("compiler.zig");
+
+    var world = try World.init(testing.allocator, 512 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, START_SCRIPT);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+
+    const entry = compiled.routine_entries.get("Pace").?;
+    try testing.expectEqual(@as(usize, 1), running_routine_fibers(&vm, entry));
+
+    // `on cue Go` says `start Pace`; the routine is already running, so the cue adds nothing.
+    const hero = world.lookup_entity("Hero").?;
+    _ = try vm.fire_cue(&compiled, "Go", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(usize, 1), running_routine_fibers(&vm, entry));
+
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    var lw = ListWriter.init(&bytes);
+    _ = try save_mod.write_save_state(testing.allocator, &lw.writer, &world, &spatial, &vm, .{});
+
+    // A second build of the same script, loaded from the save, is where a lost `routine_entry`
+    // used to show: the restored fiber looked new, and `start` began the routine again.
+    var world2 = try World.init(testing.allocator, 512 * 1024);
+    defer world2.deinit();
+    var spatial2 = SpatialSystem.init(testing.allocator);
+    defer spatial2.deinit();
+    var compiled2 = try compiler.compile_source(testing.allocator, &world2, &spatial2, START_SCRIPT);
+    defer compiled2.deinit();
+    var vm2 = try init_vm(testing.allocator, &world2, &spatial2, &compiled2);
+    defer vm2.deinit();
+    _ = try start_script(&world2, &spatial2, &vm2, &compiled2);
+    var reader: std.Io.Reader = .fixed(bytes.items);
+    _ = try save_mod.read_save_state(testing.allocator, &reader, &world2, &spatial2, &vm2);
+
+    const entry2 = compiled2.routine_entries.get("Pace").?;
+    try testing.expectEqual(@as(usize, 1), running_routine_fibers(&vm2, entry2));
+    // The restored fiber is the same paused routine, not a fresh one at its first line.
+    try testing.expect(vm2.fibers.items[0].state == .waiting_ticks);
+    try testing.expectEqual(vm.fibers.items[0].pc, vm2.fibers.items[0].pc);
+
+    const hero2 = world2.lookup_entity("Hero").?;
+    _ = try vm2.fire_cue(&compiled2, "Go", hero2, null, null);
+    _ = try tick(&vm2, &compiled2);
+    try testing.expectEqual(@as(usize, 1), running_routine_fibers(&vm2, entry2));
+}
+
 test "P25-02: host lifecycle spreads a scripted fire to an actor and fires a hazard rule" {
     const compiler = @import("compiler.zig");
     var world = try World.init(testing.allocator, 1024 * 1024);

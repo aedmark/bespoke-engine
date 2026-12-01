@@ -106,6 +106,8 @@ _Last updated: 2026-12-01, session 138 (script branch pacing, branch dice and ke
 - **Studio persistence (D-237, answers `Q-032`).** D-151 item 6, the `docs/ARCHITECTURE.md` Studio row, and the `studio/studio.js` header now describe the workspace the Studio keeps in browser storage; the `Claims vs. code` row is removed.
 - **Docs.** `COMPATIBILITY.md` (writer 2, reader 1 and 2, new fixture), `SECURITY.md` (version check and the save restore counts), `API.md` (the three ceilings), `ARCHITECTURE.md`, `DECISIONS.md` (D-236 to D-238, `Q-031`/`Q-032` answered), and `CHANGELOG.md`.
 
+- **Save/load `start` test.** `src/host.zig` saves a run whose routine is already paused, loads it into a second build of the same script, fires the cue that says `start`, and asserts one fiber is still running and still paused at its saved line; with the version 2 fiber fields unwritten, the load spawns a second fiber (confirmed by mutation).
+
 ### Session 137 (2026-11-30)
 - **Mature-release read-only code review of `src/` (63,971 lines) and `studio/` (9,145 lines) at `4fdb748`.** Verified every finding against source lines; no code edits landed.
 - **Engine findings queued for next session:**
