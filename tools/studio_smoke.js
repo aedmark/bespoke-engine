@@ -1109,8 +1109,29 @@ async function run(pageUrl) {
     await load('new project');
     const starter = (kind) => fs.readFileSync(path.join(root, 'src', 'scaffold', kind === 'text' ? 'text_main.bespoke.tmpl' : 'main.bespoke.tmpl'), 'utf8').split('{{name}}').join('project');
     await evaluate(WRITE_FIXTURE({ 'notes.txt': b64('not empty') }));
-    await evaluate(`${PROJECT_DIR}.then((d) => { window.__np = window.bespokeStudio.newProject({ kind: 'stage', handle: d }); return true; })`);
-    await requester('New project');
+    await evaluate(`${PROJECT_DIR}.then((d) => {
+      window.__npError = null;
+      window.__np = window.bespokeStudio.newProject({ kind: 'stage', handle: d }).then((v) => v, (err) => {
+        window.__npError = String((err && err.message) || err);
+        return false;
+      });
+      return true;
+    })`);
+    // The call is fire-and-forget and the page was just reloaded, so the wait reads the call's
+    // own outcome too: a stalled reload or a throw before the prompt then names itself rather
+    // than reporting a requester that never came.
+    {
+      const deadline = Date.now() + 15000;
+      for (;;) {
+        const s = await state();
+        if (s.requester === 'New project') break;
+        const failure = await evaluate('window.__npError');
+        if (failure) throw new Error(`New project threw before asking: ${failure}`);
+        if (s.fault) throw new Error(`New project faulted before asking: ${s.fault}`);
+        if (Date.now() >= deadline) throw new Error(`New project asked for nothing in 15 s (ready ${s.ready}, compiler ${s.compiler && s.compiler.state}, requester ${JSON.stringify(s.requester)})`);
+        await delay(50);
+      }
+    }
     await click('.req-buttons .gad');
     await noRequester();
     if (await evaluate('window.__np')) throw new Error('New project wrote into a folder that was not empty');
