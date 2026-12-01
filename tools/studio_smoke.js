@@ -240,8 +240,8 @@ async function run(pageUrl) {
       const b = el.getBoundingClientRect();
       return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
     })()`);
-    const mouse = (type, at, button = 'left', buttons = 0) => cdp.send('Input.dispatchMouseEvent', {
-      type, x: at.x, y: at.y, button, buttons, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse',
+    const mouse = (type, at, button = 'left', buttons = 0, modifiers = 0) => cdp.send('Input.dispatchMouseEvent', {
+      type, x: at.x, y: at.y, button, buttons, modifiers, clickCount: type === 'mouseMoved' ? 0 : 1, pointerType: 'mouse',
     });
     const click = async (selector) => {
       const at = await waitFor(`${selector} on screen`, () => centre(selector));
@@ -779,6 +779,157 @@ async function run(pageUrl) {
     const oneSize = await markedSizes();
     if (JSON.stringify(oneSize) !== JSON.stringify(['brush:5'])) throw new Error(`the strip marks ${JSON.stringify(oneSize)} after a size, wanted brush:5`);
     console.log('ok  a brush size drops the picked-up brush and the 5-pixel square cursor comes back, and the strip marks one brush at a time');
+
+    // P52-04: line, curve, box, filled box, ellipse, and filled ellipse, each dragged with a live
+    // outline and written as one undo step on release; Escape abandons one, and Shift squares a box
+    // and locks a line to 45 degrees. The box is the acceptance: its outline, pixel for pixel.
+    const shapeRect = { x0: bx - 4, y0: by - 3, x1: bx + 4, y1: by + 3 };
+    const paint = [...colour, 255];
+    const here = (x, y) => evaluate(`window.bespokeStudio.pixelAt(${JSON.stringify(sheet.name)}, ${x}, ${y})`);
+    const pickTool = async (tool) => {
+      await click(`${paintWin} [data-gadget="tool:${tool}"]`);
+      await waitFor(`the ${tool} tool`, async () => {
+        const e = (await state()).paint.editors.find((q) => q.name === sheet.name);
+        return e && e.tool === tool ? e : null;
+      });
+    };
+    const dragShape = async (tool, from, to, shift = false) => {
+      await pickTool(tool);
+      const mods = shift ? 8 : 0;
+      await mouse('mousePressed', at3(from[0], from[1]), 'left', 1, mods);
+      await mouse('mouseMoved', at3(to[0], to[1]), 'left', 1, mods);
+      await mouse('mouseReleased', at3(to[0], to[1]), 'left', 0, mods);
+    };
+    const frame = () => patchAt(shapeRect.x0 - 1, shapeRect.y0 - 1, 11, 9);
+    const frameBefore = await frame();
+    const shapeDepth = await undoDepth();
+    // The box: the drag previews, writes nothing until release, and lands on its outline itself.
+    await pickTool('box');
+    await mouse('mousePressed', at3(shapeRect.x0, shapeRect.y0), 'left', 1);
+    await mouse('mouseMoved', at3(shapeRect.x1, shapeRect.y1), 'left', 1);
+    const live = await waitFor('the shape being dragged', async () => {
+      const e = (await state()).paint.editors.find((q) => q.name === sheet.name);
+      return e && e.shape ? e.shape : null;
+    });
+    if (live.kind !== 'box' || JSON.stringify(live.to) !== JSON.stringify([shapeRect.x1, shapeRect.y1])) throw new Error(`the drag is ${JSON.stringify(live)}`);
+    if (!same(await frame(), frameBefore)) throw new Error('a dragged shape wrote into the sheet before its release');
+    if (await undoDepth() !== shapeDepth) throw new Error('a dragged shape took an undo step before its release');
+    await mouse('mouseReleased', at3(shapeRect.x1, shapeRect.y1), 'left', 0);
+    const boxAfter = await frame();
+    for (let j = 0; j < 9; j += 1) {
+      for (let i = 0; i < 11; i += 1) {
+        const x = shapeRect.x0 - 1 + i;
+        const y = shapeRect.y0 - 1 + j;
+        const edge = (y === shapeRect.y0 || y === shapeRect.y1) && x >= shapeRect.x0 && x <= shapeRect.x1;
+        const side = (x === shapeRect.x0 || x === shapeRect.x1) && y >= shapeRect.y0 && y <= shapeRect.y1;
+        const want = edge || side ? paint : frameBefore[j][i];
+        if (!same(boxAfter[j][i], want)) throw new Error(`the box at ${x},${y} is ${JSON.stringify(boxAfter[j][i])}, wanted ${JSON.stringify(want)}`);
+      }
+    }
+    if (await undoDepth() !== shapeDepth + 1) throw new Error('the box did not take exactly one undo step');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the box undone', async () => (same(await frame(), frameBefore) ? true : null));
+    console.log('ok  a box previews for its whole drag, lands on its outline pixel for pixel, and one undo takes it back');
+
+    // Escape: the drag is abandoned, so no pixel is written and no undo step is taken.
+    await pickTool('fellipse');
+    await mouse('mousePressed', at3(shapeRect.x0, shapeRect.y0), 'left', 1);
+    await mouse('mouseMoved', at3(shapeRect.x1, shapeRect.y1), 'left', 1);
+    await waitFor('a shape under the pointer', async () => {
+      const e = (await state()).paint.editors.find((q) => q.name === sheet.name);
+      return e && e.shape ? true : null;
+    });
+    await key('Escape', 'Escape', 27);
+    await waitFor('the shape abandoned', async () => {
+      const e = (await state()).paint.editors.find((q) => q.name === sheet.name);
+      return e && !e.shape ? true : null;
+    });
+    await mouse('mouseReleased', at3(shapeRect.x1, shapeRect.y1), 'left', 0);
+    if (!same(await frame(), frameBefore)) throw new Error('Escape left pixels in the sheet');
+    if (await undoDepth() !== shapeDepth) throw new Error('Escape left an undo step');
+    console.log('ok  Escape abandons a dragged shape: no pixel, no undo step, the sheet where it was');
+
+    // Shift: an 8x2 box drag lands as an 8x8 square, and a 4x3 line drag as 45 degrees.
+    const corners = [[shapeRect.x0 + 8, shapeRect.y0], [shapeRect.x0, shapeRect.y0 + 8], [shapeRect.x0 + 8, shapeRect.y0 + 8]];
+    const cornersBefore = [];
+    for (const [x, y] of corners) cornersBefore.push(await here(x, y));
+    await dragShape('box', [shapeRect.x0, shapeRect.y0], [shapeRect.x0 + 8, shapeRect.y0 + 2], true);
+    for (const [x, y] of corners) {
+      if (!same(await here(x, y), paint)) throw new Error(`the Shift box has no corner at ${x},${y}`);
+    }
+    if (same(await here(shapeRect.x0 + 4, shapeRect.y0 + 4), paint)) throw new Error('the Shift box is filled');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the Shift box undone', async () => {
+      for (let i = 0; i < corners.length; i += 1) if (!same(await here(corners[i][0], corners[i][1]), cornersBefore[i])) return null;
+      return true;
+    });
+    const lineSpot = [shapeRect.x0 + 4, shapeRect.y0 + 3];
+    const lineSpotBefore = await here(lineSpot[0], lineSpot[1]);
+    const diagBefore = await here(shapeRect.x0 + 4, shapeRect.y0 + 4);
+    await dragShape('line', [shapeRect.x0, shapeRect.y0], lineSpot, true);
+    for (let k = 0; k <= 4; k += 1) {
+      if (!same(await here(shapeRect.x0 + k, shapeRect.y0 + k), paint)) throw new Error(`the 45-degree line is missing its step at ${k}`);
+    }
+    if (same(await here(lineSpot[0], lineSpot[1]), paint)) throw new Error('the Shift line did not snap to 45 degrees');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the Shift line undone', async () => (same(await here(shapeRect.x0 + 4, shapeRect.y0 + 4), diagBefore) ? true : null));
+    console.log('ok  Shift squares a box and locks a line to a 45-degree step');
+
+    // Filled shapes cover their interior; the outline ones leave it alone.
+    await dragShape('fbox', [shapeRect.x0, shapeRect.y0], [shapeRect.x1, shapeRect.y1]);
+    if (!same(await here(bx, by), paint)) throw new Error('the filled box left its centre');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the filled box undone', async () => (same(await frame(), frameBefore) ? true : null));
+    await dragShape('ellipse', [shapeRect.x0, shapeRect.y0], [shapeRect.x1, shapeRect.y1]);
+    if (same(await here(bx, by), paint)) throw new Error('the ellipse filled its centre');
+    for (const [x, y] of [[shapeRect.x0, by], [shapeRect.x1, by], [bx, shapeRect.y0], [bx, shapeRect.y1]]) {
+      if (!same(await here(x, y), paint)) throw new Error(`the ellipse misses its rim at ${x},${y}`);
+    }
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the ellipse undone', async () => (same(await frame(), frameBefore) ? true : null));
+    await dragShape('fellipse', [shapeRect.x0, shapeRect.y0], [shapeRect.x1, shapeRect.y1]);
+    if (!same(await here(bx, by), paint)) throw new Error('the filled ellipse left its centre');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the filled ellipse undone', async () => (same(await frame(), frameBefore) ? true : null));
+    console.log('ok  a filled box and a filled ellipse cover their interiors, and the ellipse outline leaves its centre alone');
+
+    // The curve bends away from the straight line between its corners.
+    await dragShape('curve', [shapeRect.x0, shapeRect.y0], [shapeRect.x1, shapeRect.y1]);
+    const curvePatch = await frame();
+    const curveSet = new Set();
+    for (let j = 0; j < 9; j += 1) {
+      for (let i = 0; i < 11; i += 1) {
+        // Only pixels the stroke wrote: the art underneath may hold the same colour already.
+        if (!same(curvePatch[j][i], paint) || same(curvePatch[j][i], frameBefore[j][i])) continue;
+        curveSet.add(`${shapeRect.x0 - 1 + i},${shapeRect.y0 - 1 + j}`);
+      }
+    }
+    const lineSet = new Set();
+    {
+      let x0 = shapeRect.x0;
+      let y0 = shapeRect.y0;
+      const x1 = shapeRect.x1;
+      const y1 = shapeRect.y1;
+      const dx = Math.abs(x1 - x0);
+      const dy = -Math.abs(y1 - y0);
+      const sx = x0 < x1 ? 1 : -1;
+      const sy = y0 < y1 ? 1 : -1;
+      let err = dx + dy;
+      for (;;) {
+        lineSet.add(`${x0},${y0}`);
+        if (x0 === x1 && y0 === y1) break;
+        const e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+      }
+    }
+    let offLine = 0;
+    for (const p of curveSet) if (!lineSet.has(p)) offLine += 1;
+    if (offLine < 3) throw new Error(`the curve wrote ${curveSet.size} pixels, only ${offLine} off the straight line`);
+    if (!same(await here(shapeRect.x0, shapeRect.y0), paint) || !same(await here(shapeRect.x1, shapeRect.y1), paint)) throw new Error('the curve misses one of its ends');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the curve undone', async () => (same(await frame(), frameBefore) ? true : null));
+    console.log(`ok  a curve bends off the straight line between its corners (${offLine} pixels off) and lands as one undo step`);
 
     const checked = await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)');
     if (!checked) throw new Error('the edited sheet does not check');

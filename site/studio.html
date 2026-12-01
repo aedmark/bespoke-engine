@@ -1388,6 +1388,10 @@ function createPaint(desk, screen, hooks) {
   // painting tool. Fill floods a region and Pick samples a pixel, so neither takes a footprint.
   const BRUSHES = [1, 2, 3, 5, 8];
   const NOT_ON_SHEET = '--, --'; // what the coordinate readout says when the pointer is elsewhere
+  // The shape tools (P52-04): dragged from one corner to the other, previewed while they drag,
+  // and written in one step on release.
+  const SHAPES = new Set(['line', 'curve', 'box', 'fbox', 'ellipse', 'fellipse']);
+  const OUTLINE_OF = { fbox: 'box', fellipse: 'ellipse' }; // a filled shape previews as its outline
   const ANIM_LABEL = { idle: 'idle', walk_up: 'walk up', walk_down: 'walk down', walk_left: 'walk left', walk_right: 'walk right' };
 
   let art = null; // the last listing from the Studio module
@@ -1615,6 +1619,17 @@ function createPaint(desk, screen, hooks) {
         for (let x = img.frame_width; x < W; x += img.frame_width) ctx.fillRect(x * z, 0, 1, canvas.height);
         for (let y = img.frame_height; y < H; y += img.frame_height) ctx.fillRect(0, y * z, canvas.width, 1);
       }
+      // A shape being dragged shows its outline where it would land, in the colour it will use,
+      // so a filled shape's drag reads before its interior covers the sheet.
+      if (E.stroke && E.stroke.shape) {
+        const sh = E.stroke.shape;
+        const c = sh.button === 2 ? E.colour2 : E.colour;
+        ctx.fillStyle = c[3] ? `rgb(${c[0]}, ${c[1]}, ${c[2]})` : 'rgba(208, 96, 42, 0.9)';
+        shapePixels(OUTLINE_OF[sh.kind] || sh.kind, [sh.x0, sh.y0], [sh.x1, sh.y1], sh.shift, (x, y) => {
+          if (x < 0 || y < 0 || x >= W || y >= H) return;
+          ctx.fillRect(x * z, y * z, z, z);
+        });
+      }
       // While the Grab tool drags a box, its outline shows what the brush will be.
       if (E.grab) {
         const g = E.grab;
@@ -1765,6 +1780,132 @@ function createPaint(desk, screen, hooks) {
       return changed;
     }
 
+    // ------------------------------------------------------------ shapes (P52-04)
+
+    // Where a drag ends once Shift has had its say: a line locks to the nearest 45-degree step, and
+    // a box or ellipse takes the drag's longer side on both axes, so a square and a circle. The
+    // curve keeps its control corner, because its bend is the point of the drag.
+    function shapeEnd(kind, a, b, shift) {
+      if (!shift || kind === 'curve') return b;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const ax = Math.abs(dx);
+      const ay = Math.abs(dy);
+      const sx = dx < 0 ? -1 : 1;
+      const sy = dy < 0 ? -1 : 1;
+      if (kind === 'line') {
+        if (ax > ay * 2) return [b[0], a[1]];
+        if (ay > ax * 2) return [a[0], b[1]];
+        const m = Math.max(ax, ay);
+        return [a[0] + sx * m, a[1] + sy * m];
+      }
+      const m = Math.max(ax, ay);
+      return [a[0] + sx * m, a[1] + sy * m];
+    }
+
+    // Bresenham over a reported pixel, the walk the strokes use, for a line and for the segments
+    // that join a curve's and an ellipse's samples.
+    function lineWalk(a, b, visit) {
+      let [x0, y0] = a;
+      const [x1, y1] = b;
+      const dx = Math.abs(x1 - x0);
+      const dy = -Math.abs(y1 - y0);
+      const sx = x0 < x1 ? 1 : -1;
+      const sy = y0 < y1 ? 1 : -1;
+      let err = dx + dy;
+      for (;;) {
+        visit(x0, y0);
+        if (x0 === x1 && y0 === y1) break;
+        const e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+      }
+    }
+
+    // A quadratic curve from the drag's start to its end, bending through the box's opposite
+    // corner, so one drag aims the bulge the way a two-click curve would.
+    function curveWalk(a, b, visit) {
+      const c = [b[0], a[1]];
+      const n = Math.max(8, 2 * (Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1])));
+      let prev = null;
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const u = 1 - t;
+        const p = [
+          Math.round(u * u * a[0] + 2 * u * t * c[0] + t * t * b[0]),
+          Math.round(u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]),
+        ];
+        if (prev) lineWalk(prev, p, visit);
+        prev = p;
+      }
+    }
+
+    function boxWalk(x0, y0, x1, y1, filled, visit) {
+      if (filled) {
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) visit(x, y);
+        return;
+      }
+      for (let x = x0; x <= x1; x++) { visit(x, y0); visit(x, y1); }
+      for (let y = y0; y <= y1; y++) { visit(x0, y); visit(x1, y); }
+    }
+
+    // An ellipse in the drag's box, sampled round the rim and joined with the Line tool's walk, so
+    // the outline closes at any size; a filled one runs each row between the rim's leftmost and
+    // rightmost pixel. Sampling beats a midpoint loop here because the box is inclusive and small
+    // ellipses have to come out whole.
+    function ellipseWalk(a, b, filled, visit) {
+      const x0 = Math.min(a[0], b[0]);
+      const x1 = Math.max(a[0], b[0]);
+      const y0 = Math.min(a[1], b[1]);
+      const y1 = Math.max(a[1], b[1]);
+      if (x0 === x1 || y0 === y1) { lineWalk([x0, y0], [x1, y1], visit); return; }
+      const cx = (x0 + x1) / 2;
+      const cy = (y0 + y1) / 2;
+      const rx = (x1 - x0) / 2;
+      const ry = (y1 - y0) / 2;
+      const steps = Math.max(24, Math.ceil(8 * Math.max(rx, ry)));
+      const rim = [];
+      const put = (x, y) => rim.push([x, y]);
+      let prev = null;
+      for (let i = 0; i <= steps; i++) {
+        const t = (i / steps) * Math.PI * 2;
+        const p = [Math.round(cx + rx * Math.cos(t)), Math.round(cy + ry * Math.sin(t))];
+        if (prev) lineWalk(prev, p, put);
+        prev = p;
+      }
+      if (!filled) {
+        for (const [x, y] of rim) visit(x, y);
+        return;
+      }
+      const spans = new Map();
+      for (const [x, y] of rim) {
+        const span = spans.get(y);
+        if (!span) spans.set(y, [x, x]);
+        else if (x < span[0]) span[0] = x;
+        else if (x > span[1]) span[1] = x;
+      }
+      for (const [y, [lo, hi]] of spans) for (let x = lo; x <= hi; x++) visit(x, y);
+    }
+
+    // Every pixel a shape writes, and the one walk that draws its drag's preview, so the outline
+    // shown and the pixels written cannot disagree.
+    function shapePixels(kind, a, b, shift, visit) {
+      const e = shapeEnd(kind, a, b, shift);
+      const x0 = Math.min(a[0], e[0]);
+      const x1 = Math.max(a[0], e[0]);
+      const y0 = Math.min(a[1], e[1]);
+      const y1 = Math.max(a[1], e[1]);
+      switch (kind) {
+        case 'line': lineWalk(a, e, visit); return;
+        case 'curve': curveWalk(a, e, visit); return;
+        case 'box': boxWalk(x0, y0, x1, y1, false, visit); return;
+        case 'fbox': boxWalk(x0, y0, x1, y1, true, visit); return;
+        case 'ellipse': ellipseWalk(a, e, false, visit); return;
+        case 'fellipse': ellipseWalk(a, e, true, visit); return;
+        default:
+      }
+    }
+
     function beginStroke() {
       E.stroke = { before: E.pixels.slice(), changed: false, last: null };
     }
@@ -1839,6 +1980,14 @@ function createPaint(desk, screen, hooks) {
         draw();
         return;
       }
+      if (SHAPES.has(E.tool)) {
+        // A shape is dragged from this corner; nothing is written until the button comes up.
+        beginStroke();
+        E.stroke.shape = { kind: E.tool, x0: p[0], y0: p[1], x1: p[0], y1: p[1], shift: Boolean(e.shiftKey), button: e.button };
+        try { canvas.setPointerCapture(e.pointerId); } catch { /* no capture */ }
+        draw();
+        return;
+      }
       if (E.tool === 'pick') {
         const i = (p[1] * W + p[0]) * 4;
         const picked = E.pixels[i + 3] ? [E.pixels[i], E.pixels[i + 1], E.pixels[i + 2], 255] : [0, 0, 0, 0];
@@ -1870,6 +2019,17 @@ function createPaint(desk, screen, hooks) {
         if (p && (p[0] !== E.grab.x1 || p[1] !== E.grab.y1)) { E.grab.x1 = p[0]; E.grab.y1 = p[1]; draw(); }
         return;
       }
+      if (E.stroke && E.stroke.shape) {
+        // The shape grows to the pointer, and Shift can be pressed mid-drag to lock it.
+        const sh = E.stroke.shape;
+        if (p && (p[0] !== sh.x1 || p[1] !== sh.y1 || Boolean(e.shiftKey) !== sh.shift)) {
+          sh.x1 = p[0];
+          sh.y1 = p[1];
+          sh.shift = Boolean(e.shiftKey);
+          draw();
+        }
+        return;
+      }
       if (!E.stroke || !E.stroke.last || !p) return;
       if (line2(E.stroke.last, p, colourFor(E.stroke.button))) { E.stroke.changed = true; sync(); }
       E.stroke.last = p;
@@ -1877,11 +2037,36 @@ function createPaint(desk, screen, hooks) {
     canvas.addEventListener('pointerleave', hideCursor);
     const finish = () => {
       if (E.grab) endGrab();
+      else if (E.stroke && E.stroke.shape) endShape();
       else if (E.stroke) endStroke();
     };
     canvas.addEventListener('pointerup', finish);
     canvas.addEventListener('pointercancel', finish);
     canvas.addEventListener('lostpointercapture', finish);
+
+    // Writes the dragged shape in one go, in the colour of the button that pressed it, then hands
+    // the stroke its undo step: the snapshot was taken on the press, so the whole shape is one
+    // step, and a shape that changes no pixel (the colour already there) takes none.
+    function endShape() {
+      const s = E.stroke;
+      const sh = s && s.shape;
+      if (!sh) return;
+      const c = colourFor(sh.button);
+      shapePixels(sh.kind, [sh.x0, sh.y0], [sh.x1, sh.y1], sh.shift, (x, y) => {
+        if (x < 0 || y < 0 || x >= W || y >= H) return;
+        if (setPixel(x, y, c)) s.changed = true;
+      });
+      endStroke();
+    }
+
+    // Escape abandons a shape before it lands. The pixels were never touched, so nothing is
+    // written, no undo step is taken, and the file's bytes stay where they were.
+    function onKey(e) {
+      if (e.key !== 'Escape' || !E.stroke || !E.stroke.shape) return;
+      E.stroke = null;
+      draw();
+    }
+    document.addEventListener('keydown', onKey);
 
     // ---------------------------------------------- animation preview
 
@@ -1947,7 +2132,8 @@ function createPaint(desk, screen, hooks) {
     function render() {
       const tools = document.createElement('div');
       tools.className = 'row';
-      for (const [id, text] of [['pencil', 'Pencil'], ['eraser', 'Eraser'], ['fill', 'Fill'], ['pick', 'Pick'], ['grab', 'Grab']]) {
+      for (const [id, text] of [['pencil', 'Pencil'], ['eraser', 'Eraser'], ['fill', 'Fill'], ['pick', 'Pick'], ['grab', 'Grab'],
+        ['line', 'Line'], ['curve', 'Curve'], ['box', 'Box'], ['fbox', 'Box fill'], ['ellipse', 'Ellipse'], ['fellipse', 'Ellipse fill']]) {
         const b = desk.button(E.win, `tool:${id}`, text);
         if (E.tool === id) b.classList.add('selected');
         b.setAttribute('aria-pressed', String(E.tool === id));
@@ -2059,6 +2245,7 @@ function createPaint(desk, screen, hooks) {
     function close() {
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
+      document.removeEventListener('keydown', onKey);
       E.grab = null;
       E.win.close();
       E.win = null;
@@ -2068,7 +2255,7 @@ function createPaint(desk, screen, hooks) {
     render();
     sync();
     E.close = close;
-    E.state = () => ({ name: img.name, file: img.file, size: [W, H], tool: E.tool, brush: { size: E.brush, dotted: E.dotted, custom: E.custom ? { w: E.custom.w, h: E.custom.h, from: E.custom.from } : null }, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
+    E.state = () => ({ name: img.name, file: img.file, size: [W, H], tool: E.tool, shape: E.stroke && E.stroke.shape ? { kind: E.stroke.shape.kind, from: [E.stroke.shape.x0, E.stroke.shape.y0], to: [E.stroke.shape.x1, E.stroke.shape.y1] } : null, brush: { size: E.brush, dotted: E.dotted, custom: E.custom ? { w: E.custom.w, h: E.custom.h, from: E.custom.from } : null }, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
     E.paintAt = (x, y, tool, button = 0) => {
       // For tests: one click of `tool` at sheet pixel (x, y), through the same stroke path.
       const r = canvas.getBoundingClientRect();
