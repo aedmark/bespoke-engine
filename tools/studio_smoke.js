@@ -697,6 +697,80 @@ async function run(pageUrl) {
     await waitFor('the dense setting again', async () => ((await brushNow()).dotted ? null : true));
     console.log('ok  the Eraser paints the same 3x3 footprint, the footprint cursor covers the 5 pixels the next click paints, and its readout names that pixel, clears off the sheet, and shows the checker when dotted');
 
+    // P52-03: the Grab tool takes a box of the sheet as the brush, stamps it where it lands, and a
+    // brush size restores the square brush. The source is a 3x3 of at least two colours, with one
+    // pixel erased first, so a stamp of it can be told from a square of one colour and the grab's
+    // transparency has something to keep.
+    const src3 = await evaluate(`(() => {
+      for (let y = 6; y <= ${bh} - 7; y += 1) {
+        for (let x = 6; x <= ${bw} - 7; x += 1) {
+          if (Math.abs(x + 1 - ${bx}) <= 4 && Math.abs(y + 1 - ${by}) <= 4) continue;
+          let ok = true;
+          const seen = new Set();
+          for (let j = 0; j < 3 && ok; j += 1) {
+            for (let i = 0; i < 3 && ok; i += 1) {
+              const p = window.bespokeStudio.pixelAt(${JSON.stringify(sheet.name)}, x + i, y + j);
+              if (!p || p[3] === 0) ok = false;
+              else seen.add(p.join(','));
+            }
+          }
+          if (ok && seen.size >= 2) return [x, y];
+        }
+      }
+      return null;
+    })()`);
+    if (!src3) throw new Error(`${sheet.name} has no 3x3 of two opaque colours to pick up`);
+    const [gx, gy] = src3;
+    const at3 = (x, y) => ({ x: canvasBox.l + (x + 0.5) * per, y: canvasBox.t + (y + 0.5) * per });
+    const sourceBefore = await patchAt(gx, gy, 3, 3);
+    const targetBefore = await patchAt(bx - 1, by - 1, 3, 3);
+    await click(`${paintWin} [data-gadget="brush:1"]`);
+    await waitFor('brush 1', async () => ((await brushNow()).size === 1 ? true : null));
+    await click(`${paintWin} [data-gadget="tool:eraser"]`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${gx + 1}, ${gy + 1}, 'eraser')`);
+    // Drag the box: press on its first pixel, over to its last, release.
+    await click(`${paintWin} [data-gadget="tool:grab"]`);
+    await mouse('mousePressed', at3(gx, gy), 'left', 1);
+    await mouse('mouseMoved', at3(gx + 1, gy + 1), 'left', 1);
+    await mouse('mouseMoved', at3(gx + 2, gy + 2), 'left', 1);
+    await mouse('mouseReleased', at3(gx + 2, gy + 2), 'left', 0);
+    const picked = await waitFor('the picked-up brush', async () => {
+      const e = (await state()).paint.editors.find((q) => q.name === sheet.name);
+      return e && e.brush.custom ? e : null;
+    });
+    if (picked.brush.custom.w !== 3 || picked.brush.custom.h !== 3) throw new Error(`picked up ${picked.brush.custom.w}x${picked.brush.custom.h}`);
+    if (JSON.stringify(picked.brush.custom.from) !== JSON.stringify([gx, gy])) throw new Error(`picked up from ${JSON.stringify(picked.brush.custom.from)}, wanted ${gx},${gy}`);
+    if (picked.tool !== 'pencil') throw new Error(`the grab left the ${picked.tool} tool`);
+    // The brush's own pixels, hole and all, as the sheet holds them now.
+    const grabbed = await patchAt(gx, gy, 3, 3);
+    const markDepth = await undoDepth();
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${bx}, ${by})`);
+    if (await undoDepth() !== markDepth + 1) throw new Error('a picked-up stamp took no undo step');
+    const stamped = await patchAt(bx - 1, by - 1, 3, 3);
+    for (let j = 0; j < 3; j += 1) {
+      for (let i = 0; i < 3; i += 1) {
+        // The erased pixel of the grab paints nothing, so its target keeps what it held.
+        const want = i === 1 && j === 1 ? targetBefore[j][i] : grabbed[j][i];
+        if (!same(stamped[j][i], want)) throw new Error(`the stamp at ${bx - 1 + i},${by - 1 + j} is ${JSON.stringify(stamped[j][i])}, wanted ${JSON.stringify(want)}`);
+      }
+    }
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the stamp undone', async () => (same(await patchAt(bx - 1, by - 1, 3, 3), targetBefore) ? true : null));
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the grab hole undone', async () => (same(await patchAt(gx, gy, 3, 3), sourceBefore) ? true : null));
+    console.log('ok  a 3x3 grab stamps its own pixels identically, its erased pixel paints nothing, and one undo removes the stamp');
+
+    // A brush size drops the picked-up brush, and the footprint cursor is the square again.
+    await click(`${paintWin} [data-gadget="brush:5"]`);
+    await waitFor('the square brush back', async () => {
+      const e = (await state()).paint.editors.find((q) => q.name === sheet.name);
+      return e && e.brush.size === 5 && !e.brush.custom ? e : null;
+    });
+    await mouse('mouseMoved', at3(bx, by));
+    const squareCur = await waitFor('the square cursor again', async () => { const c = await cursorBox(); return c.hidden ? null : c; });
+    near(squareCur.w, 5 * per, 'the square cursor is five pixels wide again');
+    console.log('ok  a brush size drops the picked-up brush and the 5-pixel square cursor comes back');
+
     const checked = await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)');
     if (!checked) throw new Error('the edited sheet does not check');
     const anim = await evaluate(`document.querySelector('${paintWin} [data-gadget="anim:0"]') !== null`);
