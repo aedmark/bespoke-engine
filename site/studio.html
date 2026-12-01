@@ -2007,11 +2007,18 @@ function createPaint(desk, screen, hooks) {
     if (artWin) renderArt();
   }
 
+  // Save wrote this file: its bytes are these pixels now, so painting back to them means the
+  // file is its own bytes again, not the ones it held when the editor was opened.
+  function fileSaved(path) {
+    for (const e of editors.values()) if (e.img.file === path) e.opened = e.pixels.slice();
+  }
+
   return {
     openArt,
     openImage,
     openForm,
     relist,
+    fileSaved,
     form: () => formWin,
     reset,
     state: () => ({ art: Boolean(art), images: art ? art.images.map((i) => ({ name: i.name, file: i.file })) : [], palette: art ? art.palette.length : 0, editors: [...editors.values()].map((e) => e.state()) }),
@@ -5017,6 +5024,7 @@ function createTalk(desk, screen, hooks) {
           f.isNew = false;
           f.dirty = false;
           f.lastModified = (await fh.getFile()).lastModified;
+          painter.fileSaved(f.path);
           written.push(f.path);
         } catch (err) {
           failed.push(`${f.path} (${errText(err)})`);
@@ -5036,6 +5044,7 @@ function createTalk(desk, screen, hooks) {
           f.original = f.bytes;
           f.dirty = false;
           f.lastModified = (await f.handle.getFile()).lastModified;
+          painter.fileSaved(f.path);
           written.push(f.path);
         } catch (err) {
           failed.push(`${f.path} (${errText(err)})`);
@@ -5053,6 +5062,7 @@ function createTalk(desk, screen, hooks) {
         // edited marker clears and the close prompt stops asking for it (D-239).
         f.original = f.bytes;
         f.dirty = false;
+        painter.fileSaved(f.path);
       }
     }
     if (!failed.length && !changed.length) S.autosaveNote = '';

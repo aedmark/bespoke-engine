@@ -1060,6 +1060,7 @@
           f.isNew = false;
           f.dirty = false;
           f.lastModified = (await fh.getFile()).lastModified;
+          painter.fileSaved(f.path);
           written.push(f.path);
         } catch (err) {
           failed.push(`${f.path} (${errText(err)})`);
@@ -1079,6 +1080,7 @@
           f.original = f.bytes;
           f.dirty = false;
           f.lastModified = (await f.handle.getFile()).lastModified;
+          painter.fileSaved(f.path);
           written.push(f.path);
         } catch (err) {
           failed.push(`${f.path} (${errText(err)})`);
@@ -1096,6 +1098,7 @@
         // edited marker clears and the close prompt stops asking for it (D-239).
         f.original = f.bytes;
         f.dirty = false;
+        painter.fileSaved(f.path);
       }
     }
     if (!failed.length && !changed.length) S.autosaveNote = '';

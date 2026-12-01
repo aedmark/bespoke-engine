@@ -676,11 +676,18 @@ function createPaint(desk, screen, hooks) {
     if (artWin) renderArt();
   }
 
+  // Save wrote this file: its bytes are these pixels now, so painting back to them means the
+  // file is its own bytes again, not the ones it held when the editor was opened.
+  function fileSaved(path) {
+    for (const e of editors.values()) if (e.img.file === path) e.opened = e.pixels.slice();
+  }
+
   return {
     openArt,
     openImage,
     openForm,
     relist,
+    fileSaved,
     form: () => formWin,
     reset,
     state: () => ({ art: Boolean(art), images: art ? art.images.map((i) => ({ name: i.name, file: i.file })) : [], palette: art ? art.palette.length : 0, editors: [...editors.values()].map((e) => e.state()) }),
