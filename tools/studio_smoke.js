@@ -941,6 +941,138 @@ async function run(pageUrl) {
     await waitFor('the curve undone', async () => (same(await frame(), frameBefore) ? true : null));
     console.log(`ok  a curve bends off the straight line between its corners (${offLine} pixels off) and lands as one undo step`);
 
+    // P52-05: the drawing modes choose their colours from the declared palette, so a stroke stays
+    // inside it. The row is clear of the pixels the brush and shape sections used.
+    if (bw < 60 || bh < 6) throw new Error(`the modes need a bigger sheet than ${bw}x${bh}`);
+    const palCols = (await state()).paint.paletteColours;
+    if (palCols.length < 5) throw new Error(`the palette lists ${palCols.length} colours, too few to step Shade twice`);
+    const bandY = 2;
+    const bandX = 20;
+    const A = palCols[1];
+    const B = palCols[2];
+    const C = palCols[3];
+    await click(`${paintWin} [data-gadget="colour:1"]`);
+    await waitFor('the palette colour for the modes', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && same(ed.colour, A) ? ed : null;
+    });
+    const modeNow = async () => (await state()).paint.editors.find((e) => e.name === sheet.name).mode;
+    const pickMode = async (m) => {
+      await click(`${paintWin} [data-gadget="mode:${m}"]`);
+      await waitFor(`the ${m} mode`, async () => ((await modeNow()) === m ? true : null));
+    };
+    await click(`${paintWin} [data-gadget="brush:1"]`);
+    await waitFor('brush 1 for the modes', async () => ((await brushNow()).size === 1 ? true : null));
+    // The shapes left the Curve tool chosen; the modes are the freehand brush's.
+    await click(`${paintWin} [data-gadget="tool:pencil"]`);
+    await waitFor('the pencil for the modes', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && ed.tool === 'pencil' ? true : null;
+    });
+    const rowAt = (x, y, n) => patchAt(x, y, n, 1);
+
+    // Dither: two neighbouring palette entries in a checker, anchored to the sheet.
+    await pickMode('dither');
+    const ditherBefore = await rowAt(bandX, bandY, 8);
+    const ditherDepth = await undoDepth();
+    await mouse('mousePressed', at3(bandX, bandY), 'left', 1);
+    await mouse('mouseMoved', at3(bandX + 7, bandY), 'left', 1);
+    await mouse('mouseReleased', at3(bandX + 7, bandY), 'left', 0);
+    const pairSeen = new Set();
+    for (let k = 0; k < 8; k += 1) {
+      const want = ((bandX + k + bandY) & 1) ? B : A;
+      const got = await here(bandX + k, bandY);
+      if (!same(got, [...want, 255])) throw new Error(`the dither at ${bandX + k},${bandY} is ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`);
+      pairSeen.add(got.slice(0, 3).join(','));
+    }
+    if (pairSeen.size !== 2) throw new Error(`the dither wrote ${pairSeen.size} colours instead of two neighbours`);
+    if (await undoDepth() !== ditherDepth + 1) throw new Error('the dither stroke did not take one undo step');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the dither undone', async () => (same(await rowAt(bandX, bandY, 8), ditherBefore) ? true : null));
+
+    // Shade: one step along the palette from the pixel's own colour, a second step on a second stroke.
+    await pickMode('color');
+    const shadeX = bandX + 10;
+    const shadeBefore = await here(shadeX, bandY);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${shadeX}, ${bandY}, 'pencil')`);
+    if (!same(await here(shadeX, bandY), [...A, 255])) throw new Error(`the shade test painted ${JSON.stringify(await here(shadeX, bandY))}, wanted ${JSON.stringify(A)}`);
+    await pickMode('shade');
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${shadeX}, ${bandY}, 'pencil')`);
+    if (!same(await here(shadeX, bandY), [...B, 255])) throw new Error('Shade did not step one entry along the palette');
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${shadeX}, ${bandY}, 'pencil')`);
+    if (!same(await here(shadeX, bandY), [...C, 255])) throw new Error('Shade did not take a second step along the palette');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the second shade step undone', async () => (same(await here(shadeX, bandY), [...B, 255]) ? true : null));
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the first shade step undone', async () => (same(await here(shadeX, bandY), [...A, 255]) ? true : null));
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the shade test undone', async () => (same(await here(shadeX, bandY), shadeBefore) ? true : null));
+
+    // Smear: a four-pixel band of the chosen colour drags out to nine, carrying the colour the
+    // brush just moved off.
+    await pickMode('color');
+    const smearX = bandX + 14;
+    const smearBefore = await rowAt(smearX, bandY, 10);
+    await mouse('mousePressed', at3(smearX, bandY), 'left', 1);
+    await mouse('mouseMoved', at3(smearX + 3, bandY), 'left', 1);
+    await mouse('mouseReleased', at3(smearX + 3, bandY), 'left', 0);
+    await pickMode('smear');
+    await mouse('mousePressed', at3(smearX + 3, bandY), 'left', 1);
+    await mouse('mouseMoved', at3(smearX + 9, bandY), 'left', 1);
+    await mouse('mouseReleased', at3(smearX + 9, bandY), 'left', 0);
+    for (let k = 4; k <= 9; k += 1) {
+      const got = await here(smearX + k, bandY);
+      if (!same(got, [...A, 255])) throw new Error(`the smear left ${JSON.stringify(got)} at ${smearX + k},${bandY}`);
+    }
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the smear undone', async () => {
+      const row = await rowAt(smearX, bandY, 10);
+      for (let k = 4; k < 10; k += 1) if (!same(row[0][k], smearBefore[0][k])) return null;
+      return true;
+    });
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the smear band undone', async () => (same(await rowAt(smearX, bandY, 10), smearBefore) ? true : null));
+
+    // Tint: one entry onto another. The secondary colour is set to the next palette entry and painted
+    // with the right button, then the left button's Tint maps it onto the primary colour.
+    const sw2At = await evaluate(`(() => {
+      const b = document.querySelectorAll('${paintWin} .swatch')[2];
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    if (!sw2At) throw new Error('no third swatch to set the secondary colour with');
+    await mouse('mousePressed', sw2At, 'right', 2);
+    await mouse('mouseReleased', sw2At, 'right', 0);
+    await waitFor('the secondary colour at the next entry', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && same(ed.colour2, B) ? ed : null;
+    });
+    const tintX = bandX + 26;
+    const tintBefore = await here(tintX, bandY);
+    const tintNeighbour = await here(tintX + 1, bandY);
+    await pickMode('color');
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${tintX}, ${bandY}, 'pencil', 2)`);
+    if (!same(await here(tintX, bandY), [...B, 255])) throw new Error('the tint test did not paint with the right button');
+    const tintDepth = await undoDepth();
+    await pickMode('tint');
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${tintX}, ${bandY}, 'pencil')`);
+    if (!same(await here(tintX, bandY), [...A, 255])) throw new Error('Tint did not map the secondary colour onto the primary one');
+    if (!same(await here(tintX + 1, bandY), tintNeighbour)) throw new Error('Tint painted a pixel that did not hold the secondary colour');
+    if (await undoDepth() !== tintDepth + 1) throw new Error('the Tint stroke did not take one undo step');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the tint undone', async () => (same(await here(tintX, bandY), [...B, 255]) ? true : null));
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the tint test undone', async () => (same(await here(tintX, bandY), tintBefore) ? true : null));
+    await pickMode('color');
+
+    // The acceptance: every colour the sheet holds is one the palette declares.
+    const palSet = new Set(palCols.map((c) => c.slice(0, 3).join(',')));
+    const strays = (await evaluate(`window.bespokeStudio.sheetColours(${JSON.stringify(sheet.name)})`))
+      .filter((c) => c[3] && !palSet.has(c.slice(0, 3).join(',')));
+    if (strays.length) throw new Error(`the modes wrote ${JSON.stringify(strays)} outside the palette`);
+    console.log(`ok  dither alternates two neighbouring palette entries in a checker, Shade steps one entry at a time, Smear carries the colour the brush moved off, Tint maps the secondary onto the primary colour, and the sheet holds only the palette's ${palSet.size} colours`);
+
     const checked = await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)');
     if (!checked) throw new Error('the edited sheet does not check');
     const anim = await evaluate(`document.querySelector('${paintWin} [data-gadget="anim:0"]') !== null`);
@@ -996,6 +1128,37 @@ async function run(pageUrl) {
       return seen.size === 2 ? true : null;
     });
     console.log(`ok  pixel editor: painted ${sheet.file} (0,0) in a palette colour, undo/redo, Check uses it, Save wrote 1 file and touched no other; ${cliNote}; the preview plays frames 0 and 1`);
+
+    // P52-05 with no declared palette: the modes choose among the colours the sheet itself held, so
+    // a dither alternates two of them and the sheet's colour set does not grow.
+    const lampWin = '[data-window="paint:LampSheet"]';
+    const lampCols = await evaluate("window.bespokeStudio.sheetColours('LampSheet')");
+    if ((await state()).paint.palette !== 0) throw new Error('LampSheet should declare no palette');
+    if (lampCols.length < 2) throw new Error(`LampSheet holds ${lampCols.length} colour(s), too few to dither`);
+    await click(`${lampWin} [data-gadget="brush:1"]`);
+    await click(`${lampWin} [data-gadget="mode:dither"]`);
+    const lampPx = (x, y) => evaluate(`window.bespokeStudio.pixelAt('LampSheet', ${x}, ${y})`);
+    const lampPaint = (x, y) => evaluate(`window.bespokeStudio.paintAt('LampSheet', ${x}, ${y}, 'pencil')`);
+    await lampPaint(1, 3);
+    await lampPaint(2, 3);
+    const lampPair = [await lampPx(1, 3), await lampPx(2, 3)];
+    if (same(lampPair[0], lampPair[1])) throw new Error('dither painted one colour with no palette declared');
+    await click(`${lampWin} [data-gadget="mode:shade"]`);
+    await lampPaint(4, 3);
+    await click(`${lampWin} [data-gadget="mode:color"]`);
+    const lampAllowed = new Set(lampCols.map((c) => c.slice(0, 3).join(',')));
+    for (const c of await evaluate("window.bespokeStudio.sheetColours('LampSheet')")) {
+      if (c[3] && !lampAllowed.has(c.slice(0, 3).join(','))) throw new Error(`a mode wrote ${JSON.stringify(c)}, a colour LampSheet never held`);
+    }
+    for (let k = 0; k < 3; k += 1) {
+      await click(`${lampWin} [data-gadget="undo"]`);
+      await delay(50);
+    }
+    await waitFor('LampSheet back to its own bytes', async () => {
+      const f = (await state()).project.files.find((q) => q.path === 'art/lamp.png');
+      return f && !f.dirty ? true : null;
+    });
+    console.log(`ok  with no palette declared, dither alternates two of LampSheet's own ${lampCols.length} colours, shade steps along them, and no mode writes a colour the sheet never held`);
 
     // 8. New images and import on the Vault.
     await evaluate(WRITE_FIXTURE(VAULT));

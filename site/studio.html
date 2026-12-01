@@ -1520,6 +1520,7 @@ function createPaint(desk, screen, hooks) {
       zoom: Math.max(1, Math.min(16, Math.floor(480 / Math.max(W, H)) || 1)),
       brush: 1, // the square brush's side, one of BRUSHES (P52-02)
       dotted: false, // the dotted setting paints the checker's own pixels only
+      mode: 'color', // how a stroke chooses colours: colour, dither, shade, smear, tint (P52-05)
       custom: null, // a picked-up bitmap standing in for the square brush (P52-03)
       grab: null, // the box the Grab tool is dragging, before it becomes a brush
       grid: img.frame_width < W || img.frame_height < H,
@@ -1677,12 +1678,83 @@ function createPaint(desk, screen, hooks) {
       return { w, h, ox: -Math.floor((w - 1) / 2), oy: -Math.floor((h - 1) / 2) };
     }
 
-    // Stamps the footprint at (cx, cy). The dotted setting keeps the checker's own pixels, anchored
-    // to the sheet rather than to the brush, so a dragged dotted brush dithers instead of filling
-    // in. Pixels past the sheet's edge are dropped, so a stroke at the border is clipped, not wrapped.
-    function stamp(cx, cy, c) {
+    // The colours a drawing mode may choose among (P52-05): the declared palette in the author's
+    // own order (art_sources leaves the transparent code out, D-166), else the colours the sheet
+    // held when the stroke began plus the two chosen ones, because the colour picker is the only
+    // door to a new colour when no palette is declared. Taken once per stroke, so a shade or a
+    // smear cannot widen its own choices as it writes.
+    function modeColours() {
+      if (art.palette.length) return art.palette;
+      const seen = new Set();
+      const out = [];
+      const add = (r, g, b) => {
+        const k = `${r},${g},${b}`;
+        if (seen.has(k)) return;
+        seen.add(k);
+        out.push([r, g, b]);
+      };
+      for (let i = 0; i < E.pixels.length; i += 4) if (E.pixels[i + 3]) add(E.pixels[i], E.pixels[i + 1], E.pixels[i + 2]);
+      if (E.colour[3]) add(E.colour[0], E.colour[1], E.colour[2]);
+      if (E.colour2[3]) add(E.colour2[0], E.colour2[1], E.colour2[2]);
+      return out;
+    }
+
+    const indexOfColour = (list, c) => list.findIndex((p) => p[0] === c[0] && p[1] === c[1] && p[2] === c[2]);
+
+    // What one pixel of a stroke takes under a drawing mode (P52-05), or null to leave it as it is.
+    // Every mode picks from the stroke's own colour list, so no mode writes a colour the sheet had
+    // no right to: Dither alternates with the entry after the chosen one, Shade steps one entry on
+    // from the pixel's own colour, Smear carries the colour the brush just moved off, and Tint maps
+    // the secondary colour onto the primary (and back under the right button).
+    function modePixel(mode, x, y, c, sx, sy) {
+      const list = E.stroke ? E.stroke.colours : [];
+      const i = (y * W + x) * 4;
+      const d = E.pixels;
+      switch (mode) {
+        case 'dither': {
+          const k = indexOfColour(list, c);
+          return k < 0 ? c : ((x + y) & 1 ? list[(k + 1) % list.length] : list[k]);
+        }
+        case 'shade': {
+          if (!d[i + 3]) return null;
+          const k = indexOfColour(list, [d[i], d[i + 1], d[i + 2]]);
+          return k < 0 || k + 1 >= list.length ? null : list[k + 1];
+        }
+        case 'smear': {
+          // Where the brush came from, pixel for pixel; a hole travels as a hole.
+          if (!sx && !sy) return null;
+          const ux = x - sx;
+          const uy = y - sy;
+          if (ux < 0 || uy < 0 || ux >= W || uy >= H) return null;
+          const j = (uy * W + ux) * 4;
+          return d[j + 3] ? [d[j], d[j + 1], d[j + 2], 255] : [0, 0, 0, 0];
+        }
+        case 'tint': {
+          const right = Boolean(E.stroke && E.stroke.button === 2);
+          const from = right ? E.colour : E.colour2;
+          const to = right ? E.colour2 : E.colour;
+          const match = from[3] === 0
+            ? !d[i + 3]
+            : (d[i + 3] === 255 && d[i] === from[0] && d[i + 1] === from[1] && d[i + 2] === from[2]);
+          return match ? to : null;
+        }
+        default:
+          return c;
+      }
+    }
+
+    // Stamps the footprint at (cx, cy), having come from `prev` so Smear knows which way the brush
+    // is going. The dotted setting keeps the checker's own pixels, anchored to the sheet rather
+    // than to the brush, so a dragged dotted brush dithers instead of filling in. Pixels past the
+    // sheet's edge are dropped, so a stroke at the border is clipped, not wrapped.
+    function stamp(cx, cy, c, prev) {
       const box = footprintBox();
       const cb = E.custom;
+      const sx = prev ? cx - prev[0] : 0;
+      const sy = prev ? cy - prev[1] : 0;
+      // A mode changes only what an opaque pencil mark writes: the Eraser erases, and a transparent
+      // colour is an erase under every mode but Tint, whose two entries are the colours themselves.
+      const mode = E.tool === 'eraser' || (c[3] === 0 && E.mode !== 'tint') ? 'color' : E.mode;
       let changed = false;
       for (let dy = 0; dy < box.h; dy++) {
         for (let dx = 0; dx < box.w; dx++) {
@@ -1700,7 +1772,8 @@ function createPaint(desk, screen, hooks) {
             continue;
           }
           if (E.dotted && box.w > 1 && ((x + y) & 1)) continue;
-          if (setPixel(x, y, c)) changed = true;
+          const want = mode === 'color' ? c : modePixel(mode, x, y, c, sx, sy);
+          if (want && setPixel(x, y, want)) changed = true;
         }
       }
       return changed;
@@ -1761,7 +1834,9 @@ function createPaint(desk, screen, hooks) {
 
     function line2(a, b, c) {
       // Bresenham between stroke samples, so a fast drag leaves no gaps; every step stamps the
-      // brush, so a stroke at any size paints its footprint the whole way.
+      // brush, so a stroke at any size paints its footprint the whole way. The sample the stroke
+      // already stamped is not stamped again: Shade is not idempotent, so repeating it would step
+      // the first pixel twice.
       let [x0, y0] = a;
       const [x1, y1] = b;
       const dx = Math.abs(x1 - x0);
@@ -1769,13 +1844,17 @@ function createPaint(desk, screen, hooks) {
       const sx = x0 < x1 ? 1 : -1;
       const sy = y0 < y1 ? 1 : -1;
       let err = dx + dy;
+      let px = x0;
+      let py = y0;
       let changed = false;
       for (;;) {
-        changed = stamp(x0, y0, c) || changed;
         if (x0 === x1 && y0 === y1) break;
         const e2 = 2 * err;
         if (e2 >= dy) { err += dy; x0 += sx; }
         if (e2 <= dx) { err += dx; y0 += sy; }
+        changed = stamp(x0, y0, c, [px, py]) || changed;
+        px = x0;
+        py = y0;
       }
       return changed;
     }
@@ -1907,7 +1986,7 @@ function createPaint(desk, screen, hooks) {
     }
 
     function beginStroke() {
-      E.stroke = { before: E.pixels.slice(), changed: false, last: null };
+      E.stroke = { before: E.pixels.slice(), changed: false, last: null, colours: modeColours() };
     }
 
     function endStroke() {
@@ -2195,7 +2274,18 @@ function createPaint(desk, screen, hooks) {
       xyEl.textContent = hovered ? `${hovered[0]}, ${hovered[1]}` : NOT_ON_SHEET;
       xyEl.setAttribute('aria-label', 'Pointer position in the sheet');
       brush.appendChild(xyEl);
-      const out = [tools, actions, brush, pair, pal, view];
+      // The drawing modes (P52-05): every one picks its colours from the palette, or from the
+      // sheet's own when it declares none, so a stroke cannot leave those colours behind.
+      const modes = document.createElement('div');
+      modes.className = 'row';
+      modes.appendChild(desk.label('Mode'));
+      for (const [id, text] of [['color', 'Colour'], ['dither', 'Dither'], ['shade', 'Shade'], ['smear', 'Smear'], ['tint', 'Tint']]) {
+        const b = desk.button(E.win, `mode:${id}`, text);
+        if (E.mode === id) b.classList.add('selected');
+        b.setAttribute('aria-pressed', String(E.mode === id));
+        modes.appendChild(b);
+      }
+      const out = [tools, actions, brush, modes, pair, pal, view];
       const list2 = anims();
       if (list2.length) {
         const row = document.createElement('div');
@@ -2225,6 +2315,7 @@ function createPaint(desk, screen, hooks) {
         if (id.startsWith('tool:')) { E.tool = id.slice(5); render(); return; }
         if (id.startsWith('colour:')) { E.colour = [...shownColours[Number(id.slice(7))], 255]; if (E.tool === 'eraser' || E.tool === 'pick') E.tool = 'pencil'; render(); return; }
         if (id.startsWith('brush:')) { E.brush = Number(id.slice(6)); E.custom = null; draw(); render(); return; }
+        if (id.startsWith('mode:')) { E.mode = id.slice(5); render(); return; }
         if (id.startsWith('anim:')) {
           const i = Number(id.slice(5));
           E.preview = E.preview === i ? null : i;
@@ -2260,7 +2351,7 @@ function createPaint(desk, screen, hooks) {
     render();
     sync();
     E.close = close;
-    E.state = () => ({ name: img.name, file: img.file, size: [W, H], tool: E.tool, shape: E.stroke && E.stroke.shape ? { kind: E.stroke.shape.kind, from: [E.stroke.shape.x0, E.stroke.shape.y0], to: [E.stroke.shape.x1, E.stroke.shape.y1] } : null, brush: { size: E.brush, dotted: E.dotted, custom: E.custom ? { w: E.custom.w, h: E.custom.h, from: E.custom.from } : null }, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
+    E.state = () => ({ name: img.name, file: img.file, size: [W, H], tool: E.tool, mode: E.mode, shape: E.stroke && E.stroke.shape ? { kind: E.stroke.shape.kind, from: [E.stroke.shape.x0, E.stroke.shape.y0], to: [E.stroke.shape.x1, E.stroke.shape.y1] } : null, brush: { size: E.brush, dotted: E.dotted, custom: E.custom ? { w: E.custom.w, h: E.custom.h, from: E.custom.from } : null }, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
     E.paintAt = (x, y, tool, button = 0) => {
       // For tests: one click of `tool` at sheet pixel (x, y), through the same stroke path.
       const r = canvas.getBoundingClientRect();
@@ -2276,6 +2367,20 @@ function createPaint(desk, screen, hooks) {
       const z = E.zoom;
       const d = ctx.getImageData(x * z + (z >> 1), y * z + (z >> 1), 1, 1).data;
       return [d[0], d[1], d[2], d[3]];
+    };
+    E.distinct = () => {
+      // For tests: every colour the sheet holds, in first-appearance order, transparency included
+      // as alpha 0. The modes' palette rule is checked against this, whole sheet and all.
+      const seen = new Set();
+      const out = [];
+      for (let i = 0; i < E.pixels.length; i += 4) {
+        const c = [E.pixels[i], E.pixels[i + 1], E.pixels[i + 2], E.pixels[i + 3]];
+        const k = c.join(',');
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(c);
+      }
+      return out;
     };
     E.patch = (x0, y0, w, h) => {
       // For tests: a rectangle of the sheet, row by row, clipped to the sheet.
@@ -2468,7 +2573,7 @@ function createPaint(desk, screen, hooks) {
     fileSaved,
     form: () => formWin,
     reset,
-    state: () => ({ art: Boolean(art), images: art ? art.images.map((i) => ({ name: i.name, file: i.file })) : [], palette: art ? art.palette.length : 0, editors: [...editors.values()].map((e) => e.state()) }),
+    state: () => ({ art: Boolean(art), images: art ? art.images.map((i) => ({ name: i.name, file: i.file })) : [], palette: art ? art.palette.length : 0, paletteColours: art ? art.palette.map((c) => c.slice(0, 3)) : [], editors: [...editors.values()].map((e) => e.state()) }),
     editor: (name) => editors.get(name) || null,
   };
 }
@@ -6663,6 +6768,7 @@ function createTalk(desk, screen, hooks) {
     pixelAt: (name, x, y) => { const e = painter.editor(name); return e ? e.pixel(x, y) : null; },
     pixelsAt: (name, x, y, w, h) => { const e = painter.editor(name); return e ? e.patch(x, y, w, h) : null; },
     shownAt: (name, x, y) => { const e = painter.editor(name); return e ? e.shown(x, y) : null; },
+    sheetColours: (name) => { const e = painter.editor(name); return e ? e.distinct() : null; },
     save,
     closeProject,
     restoreLastProject,

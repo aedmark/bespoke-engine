@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- BeSpoke Studio (`studio/paint.js`): the Art window gains five drawing modes that stay inside the declared palette (P52-05). Colour paints the chosen colour, Dither alternates it with the next palette entry in a checker, Shade steps one entry along the palette from each pixel's own colour, Smear carries the colour the brush moves off, and Tint maps the secondary colour onto the primary one; without a `palette:` declaration the modes choose among the sheet's own colours, so none of them invents a colour.
+
 - BeSpoke Studio (`studio/paint.js`): six shape tools (Line, Curve, Box, Box fill, Ellipse, Ellipse fill) drag a live outline and write on release as one undo step, and the sheet is drawn again from those pixels so the shape stays on screen (a filled shape used to leave only its drag's outline); Escape abandons a drag, and Shift squares a box or circle and locks a line to a 45-degree step (P52-04).
 
 - BeSpoke Studio (`studio/paint.js`): a Grab tool picks up a box of the sheet as the brush and the Pencil stamps it, its transparency and colours as the sheet held them, until a brush size restores the square brush (P52-03).

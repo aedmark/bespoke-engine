@@ -2252,6 +2252,7 @@
     pixelAt: (name, x, y) => { const e = painter.editor(name); return e ? e.pixel(x, y) : null; },
     pixelsAt: (name, x, y, w, h) => { const e = painter.editor(name); return e ? e.patch(x, y, w, h) : null; },
     shownAt: (name, x, y) => { const e = painter.editor(name); return e ? e.shown(x, y) : null; },
+    sheetColours: (name) => { const e = painter.editor(name); return e ? e.distinct() : null; },
     save,
     closeProject,
     restoreLastProject,

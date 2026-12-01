@@ -3063,6 +3063,20 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** write the palette back into the script, rejected because one edit would silently change every image sharing the declaration and the Studio would become a general script rewriter with no stated scope (D-151 item 6); keep a per-visit palette override that only the preview sees, rejected because the saved PNG would not match the colours the author approved.
 
+## D-242 Drawing Modes Draw Only from the Palette and the Sheet (2026-12-01, status: accepted; P52-05)
+
+**Context.** Phase 52's drawing modes each choose colours: Dither wants two neighbours, Shade a step along a range, Tint one entry onto another. A script's `palette:` is a style rule the compiler enforces on art (D-166), and D-241 keeps the declaration the author's, so a mode that blended or invented a shade would write a sheet `bespoke check` refuses and leave art the author cannot keep.
+
+**Decision.**
+1. A stroke takes one ordered list of colours when it begins: the declared palette in the author's order, else the colours the sheet held plus the two chosen ones, which the colour picker is the only door to when no palette is declared (D-196 item 3).
+2. Every mode picks only from that list. Dither alternates the chosen entry with the next one; Shade steps one entry on from the pixel's own colour; Smear carries a colour the sheet already holds; Tint maps the secondary colour onto the primary one. A pixel whose colour is not in the list, or the last entry under Shade, is left alone rather than given a colour the sheet has no right to.
+3. The whole declared palette is the range until P52-06 adds ranges and a selector. A declared `cycle` is not read by a mode.
+4. Modes apply to the freehand brush. Shapes and Fill write the plain colour, the Eraser and a transparent colour erase (Tint excepted, because its two entries are the two colours), and a picked-up brush keeps its own pixels (P52-03).
+
+**Consequences.** No mode can write a colour the compiler's palette rule refuses, so a mode stroke always leaves a checkable sheet. Tint's two entries are the two buttons, which is one reading of "map one range entry onto another"; P52-06 names ranges explicitly and can revisit it.
+
+**Alternatives:** let a mode blend or interpolate between entries, rejected because it invents colours the declaration does not hold; apply the modes to shapes and Fill, deferred because Smear has no direction inside a shape and a fill has no brush footprint.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
