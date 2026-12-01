@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- BeSpoke Studio (`studio/paint.js`): the Art window paints with two buttons (P52-01). The right button paints a second colour, a right-click on a swatch sets it, the Eraser erases under either button, and the secondary colour starts transparent so a right drag with the pencil erases; both colours show above the strip.
+
 - BeSpoke Studio (`studio/windows.js`): a click anywhere on a window, or focus moving into it, brings it to the front and marks it active. Before, only the windows that raised themselves on open or refresh came forward, so the Play, Art, Rooms, Cast, Dialogue, and script windows could sit behind the one clicked (P51-01).
 
 - Script branch worlds (`src/host.zig`, `src/hypervisor.zig`): a branch now advances one tick per host tick instead of two, rolls from its own generator while it is open (D-184), and copies a `keep` match back by name, so a fact about an entity the branch made lands on that entity in the real world rather than on whichever entity the real world happens to hold at the branch's id. The Copper Weathercock's browser frames record the branch's pace one tick at a time.

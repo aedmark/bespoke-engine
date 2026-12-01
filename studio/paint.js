@@ -140,6 +140,7 @@ function createPaint(desk, screen, hooks) {
       opened: px.rgba.slice(), // as read; back to these pixels means back to the file's own bytes
       tool: 'pencil',
       colour: [0, 0, 0, 255],
+      colour2: [0, 0, 0, 0], // the secondary button's colour; transparent is Deluxe Paint's background
       zoom: Math.max(1, Math.min(16, Math.floor(480 / Math.max(W, H)) || 1)),
       grid: img.frame_width < W || img.frame_height < H,
       undo: [],
@@ -322,28 +323,35 @@ function createPaint(desk, screen, hooks) {
       commit();
     }
 
+    // Deluxe Paint's two buttons (P52-01): the left paints the primary colour and the right
+    // the secondary, which starts transparent so a right drag erases. The Eraser erases under
+    // either button, and Pick takes the pixel's colour for the button that pressed it.
+    const colourFor = (button) => (E.tool === 'eraser' ? [0, 0, 0, 0] : button === 2 ? E.colour2 : E.colour);
+
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 && e.button !== 2) return;
       const p = at(e);
       if (!p) return;
       e.preventDefault();
       if (E.tool === 'pick') {
         const i = (p[1] * W + p[0]) * 4;
-        if (E.pixels[i + 3]) { E.colour = [E.pixels[i], E.pixels[i + 1], E.pixels[i + 2], 255]; E.tool = 'pencil'; }
+        const picked = E.pixels[i + 3] ? [E.pixels[i], E.pixels[i + 1], E.pixels[i + 2], 255] : [0, 0, 0, 0];
+        if (e.button === 2) E.colour2 = picked; else E.colour = picked;
+        E.tool = 'pencil';
         render();
         return;
       }
       beginStroke();
+      E.stroke.button = e.button;
       if (E.tool === 'fill') {
-        E.stroke.changed = fill(p[0], p[1], E.colour);
+        E.stroke.changed = fill(p[0], p[1], colourFor(e.button));
         sync();
         endStroke();
         return;
       }
       // A synthetic event (a test's) has no pointer to capture; strokes still work without it.
       try { canvas.setPointerCapture(e.pointerId); } catch { /* no capture */ }
-      const c = E.tool === 'eraser' ? [0, 0, 0, 0] : E.colour;
-      E.stroke.changed = setPixel(p[0], p[1], c);
+      E.stroke.changed = setPixel(p[0], p[1], colourFor(e.button));
       E.stroke.last = p;
       sync();
     });
@@ -351,8 +359,7 @@ function createPaint(desk, screen, hooks) {
       if (!E.stroke || !E.stroke.last) return;
       const p = at(e);
       if (!p) return;
-      const c = E.tool === 'eraser' ? [0, 0, 0, 0] : E.colour;
-      if (line2(E.stroke.last, p, c)) { E.stroke.changed = true; sync(); }
+      if (line2(E.stroke.last, p, colourFor(E.stroke.button))) { E.stroke.changed = true; sync(); }
       E.stroke.last = p;
     });
     const finish = () => { if (E.stroke) endStroke(); };
@@ -391,7 +398,17 @@ function createPaint(desk, screen, hooks) {
       const b = desk.button(E.win, `colour:${i}`, ' ', { cls: 'swatch' });
       b.style.setProperty('--swatch', `rgb(${c[0]}, ${c[1]}, ${c[2]})`);
       b.setAttribute('aria-label', `Colour ${c[0]} ${c[1]} ${c[2]}`);
-      if (c[0] === E.colour[0] && c[1] === E.colour[1] && c[2] === E.colour[2] && E.tool !== 'eraser') b.classList.add('selected');
+      const same = (a) => a[3] && a[0] === c[0] && a[1] === c[1] && a[2] === c[2];
+      if (same(E.colour) && E.tool !== 'eraser') b.classList.add('selected');
+      if (same(E.colour2)) b.classList.add('secondary');
+      // The secondary button sets the second colour instead of opening the screen's held menu.
+      b.addEventListener('pointerdown', (e) => {
+        if (e.button !== 2) return;
+        e.preventDefault();
+        e.stopPropagation();
+        E.colour2 = [...c, 255];
+        render();
+      }, true);
       return b;
     }
 
@@ -438,7 +455,9 @@ function createPaint(desk, screen, hooks) {
       shownColours.forEach((c, i) => pal.appendChild(swatch(c, i)));
       if (!art.palette.length) pal.appendChild(desk.button(E.win, 'new-colour', 'Colour...'));
       const info = line(`${W}x${H}, frames ${img.frame_width}x${img.frame_height} | ${img.file}${hooks.isDirty(img.file) ? ' (edited)' : ''}`);
-      const out = [tools, actions, pal, view];
+      const hex = (c) => (c[3] ? `#${[c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}` : 'transparent');
+      const pair = line(`Left ${hex(E.colour)} | Right ${hex(E.colour2)}`);
+      const out = [tools, actions, pair, pal, view];
       const list2 = anims();
       if (list2.length) {
         const row = document.createElement('div');
@@ -499,11 +518,11 @@ function createPaint(desk, screen, hooks) {
     render();
     sync();
     E.close = close;
-    E.state = () => ({ name: img.name, file: img.file, tool: E.tool, colour: E.colour.slice(0, 3), zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
-    E.paintAt = (x, y, tool) => {
+    E.state = () => ({ name: img.name, file: img.file, tool: E.tool, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
+    E.paintAt = (x, y, tool, button = 0) => {
       // For tests: one click of `tool` at sheet pixel (x, y), through the same stroke path.
       const r = canvas.getBoundingClientRect();
-      const ev = (type) => new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: r.left + (x + 0.5) * r.width / W, clientY: r.top + (y + 0.5) * r.height / H });
+      const ev = (type) => new PointerEvent(type, { bubbles: true, button, buttons: button === 2 ? 2 : 1, pointerId: 1, clientX: r.left + (x + 0.5) * r.width / W, clientY: r.top + (y + 0.5) * r.height / H });
       if (tool) E.tool = tool;
       canvas.dispatchEvent(ev('pointerdown'));
       canvas.dispatchEvent(ev('pointerup'));

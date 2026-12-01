@@ -2248,7 +2248,7 @@
     dialogueField: (id, value) => talker.field(id, value),
     importForm: (name, bytes) => { painter.openForm({ name, bytes: Uint8Array.from(bytes) }); return true; },
     // For tests: one click of a tool on a sheet pixel, through the editor's own stroke path.
-    paintAt: (name, x, y, tool) => { const e = painter.editor(name); if (!e) return false; e.paintAt(x, y, tool); return true; },
+    paintAt: (name, x, y, tool, button) => { const e = painter.editor(name); if (!e) return false; e.paintAt(x, y, tool, button); return true; },
     pixelAt: (name, x, y) => { const e = painter.editor(name); return e ? e.pixel(x, y) : null; },
     save,
     closeProject,

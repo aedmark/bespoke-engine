@@ -525,6 +525,30 @@ async function run(pageUrl) {
     if (s.project.files.find((f) => f.path === sheet.file).dirty) throw new Error('undo to the opened pixels left the file marked edited');
     await click(`${paintWin} [data-gadget="redo"]`);
     await waitFor('redo', async () => ((await state()).project.files.find((f) => f.path === sheet.file).dirty ? true : null));
+    // P52-01: the right button paints the second colour, which a right-click on a swatch sets,
+    // and the left button keeps the colour it had.
+    const sw2 = await evaluate(`(() => {
+      const list = [...document.querySelectorAll('${paintWin} .swatch')];
+      const i = list.findIndex((b) => !b.classList.contains('selected'));
+      if (i < 0) return null;
+      const r = list[i].getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    if (!sw2) throw new Error('no second palette colour for the right button');
+    await mouse('mousePressed', sw2, 'right', 2);
+    await mouse('mouseReleased', sw2, 'right', 0);
+    const two = await waitFor('the right colour set by a right-click', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && ed.colour2 ? ed : null;
+    });
+    if (JSON.stringify(two.colour) !== JSON.stringify(colour)) throw new Error(`the right-click moved the left colour: ${JSON.stringify(two.colour)}`);
+    const beforeRight = await evaluate(`window.bespokeStudio.pixelAt(${JSON.stringify(sheet.name)}, 1, 0)`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, 1, 0, 'pencil', 2)`);
+    const rightPainted = await evaluate(`window.bespokeStudio.pixelAt(${JSON.stringify(sheet.name)}, 1, 0)`);
+    if (JSON.stringify(rightPainted) !== JSON.stringify([...two.colour2, 255])) throw new Error(`the right button painted ${JSON.stringify(rightPainted)}, wanted ${JSON.stringify(two.colour2)}`);
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the right-button stroke undone', async () => (JSON.stringify(await evaluate(`window.bespokeStudio.pixelAt(${JSON.stringify(sheet.name)}, 1, 0)`)) === JSON.stringify(beforeRight) ? true : null));
+    console.log('ok  two buttons: a right-click on a swatch sets the second colour, and the right button paints it while the left keeps its own');
     const checked = await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)');
     if (!checked) throw new Error('the edited sheet does not check');
     const anim = await evaluate(`document.querySelector('${paintWin} [data-gadget="anim:0"]') !== null`);
