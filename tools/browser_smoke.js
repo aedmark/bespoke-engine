@@ -248,7 +248,24 @@ async function smoke(pageUrl, starter, layout = false, touchTargets = false, tou
       return;
     }
     if (starter) {
-      const hasIntro = await evaluate("document.querySelector('#start-watch') !== null");
+      // The tab's target exists before its document does. Read against the page navigation is still
+      // replacing, `#start-watch` looks absent, the text UI's checks are skipped in silence, and the
+      // frame wait then times out on a page that draws only once Start opens the map (the red at
+      // `022c243`). Wait for the document, then name the page's shape, so a wrong page says so.
+      await waitFor('starter page document', () =>
+        evaluate("document.readyState === 'complete' && document.body !== null")
+      );
+      const shape = await evaluate(`(() => ({
+        url: location.href,
+        title: document.title,
+        start: Boolean(document.querySelector('#start-watch')),
+        form: Boolean(document.querySelector('#command-form')),
+        stage: Boolean(document.querySelector('#stage')),
+      }))()`);
+      if (!shape.stage) {
+        throw new Error(`the starter page ${JSON.stringify(shape.title)} at ${shape.url} has no #stage canvas`);
+      }
+      const hasIntro = shape.start;
       if (hasIntro) {
         await waitFor('Start watch button', () =>
           evaluate("!document.querySelector('#start-watch').disabled")
@@ -276,7 +293,7 @@ async function smoke(pageUrl, starter, layout = false, touchTargets = false, tou
         }
         console.log('ok  opening prose stays in the transcript; clock waits for Start');
       }
-      if (await evaluate("document.querySelector('#command-form') !== null")) {
+      if (shape.form) {
         if (!await evaluate("document.querySelector('#watch-map').hidden && document.activeElement.id === 'command'")) {
           throw new Error('the command field should be focused and the map hidden at start');
         }
@@ -315,6 +332,8 @@ async function smoke(pageUrl, starter, layout = false, touchTargets = false, tou
       }
       // Read pixels back from the actual canvas. A fetched page or a successful
       // WebAssembly instantiation alone would miss a broken renderer bootstrap.
+      // A packed page instantiates its engine and draws its first frame while the runner is busy, so
+      // this wait gets the same 30 s budget the layout check gives a page to be ready.
       const colours = await waitFor('starter game frame', async () => {
         const count = await evaluate(`(() => {
           const canvas = document.querySelector('#stage');
@@ -327,6 +346,26 @@ async function smoke(pageUrl, starter, layout = false, touchTargets = false, tou
           return colours.size;
         })()`);
         return count > 3 ? count : null;
+      }, 30000).catch(async (error) => {
+        // A page that never draws has an account of itself: the gate it is still waiting on.
+        const stuck = await evaluate(`(() => {
+          const map = document.querySelector('#watch-map');
+          const start = document.querySelector('#start-watch');
+          const canvas = document.querySelector('#stage');
+          const seen = new Set();
+          if (canvas) {
+            const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+            for (let i = 0; i < pixels.length; i += 4 * 101) if (pixels[i + 3]) seen.add((pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]);
+          }
+          return {
+            title: document.title,
+            mapHidden: map ? map.hidden : null,
+            startReady: start ? !start.disabled : null,
+            tick: canvas ? canvas.dataset.tick || null : null,
+            colours: seen.size,
+          };
+        })()`);
+        throw new Error(`${error.message}; the page reports ${JSON.stringify(stuck)}`);
       });
       console.log(`ok  packed starter page over HTTP: ${colours} canvas colours`);
       if (await evaluate("document.querySelector('#volume') !== null")) {
