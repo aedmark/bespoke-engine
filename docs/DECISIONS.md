@@ -3022,6 +3022,17 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 **Consequences:** the proof module's fixed memory grows by about 800 KiB, which stays far below the page budget, and `tools/check_web_budgets.py` is unchanged. A game larger than 32 KiB per moment now loses only the moments that do not fit, and says so. A test drives every proof deck for sixty ticks, its whole solve key, and sixty ticks after it, and fails if any recorded moment outgrows its slot (`proofs/wasm_deck.zig`).
 
 
+## D-239 A File the Studio Offered as a Download Counts as Saved (2026-12-01, status: accepted; closes a session 137 Studio review item)
+
+**Context.** A browser without the file system access API opens a project read-only; Save offers each edited file as a download. The Studio kept `dirty` set and left `original` where it was, so every file kept its edited marker, the close prompt counted them as unsaved, and its Save button could never clear them: `confirmDiscard` proceeds only when nothing is dirty, so the author who took the download route could not close the project through the prompt at all, and the drafts kept re-offering the files.
+
+**Decision.** A file whose bytes the Studio handed to the browser as a download has `original` set to those bytes and `dirty` cleared, as a write to a handle does. The requester still says the browser opened the folder read-only and that the files were offered as downloads.
+
+**Alternatives:** keep the file marked edited and track a separate `downloaded` flag, rejected because nothing in the page could ever clear the marker, so both the list and the close prompt would stay wrong; keep `dirty` until the author reopens the folder, rejected because a read-only folder offers nothing to reload against.
+
+**Consequences:** the Studio treats "offered" as "saved", which it cannot verify: a download the author dismissed leaves the marker clear. The alternative is a marker no action can clear; an honest one needs the file system access API.
+
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

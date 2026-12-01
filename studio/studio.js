@@ -1048,6 +1048,10 @@
         a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 10000);
         downloaded += 1;
+        // The page cannot see where a download goes, so a file it offered counts as saved: the
+        // edited marker clears and the close prompt stops asking for it (D-239).
+        f.original = f.bytes;
+        f.dirty = false;
       }
     }
     if (written.length || downloaded) {
