@@ -288,6 +288,18 @@ async function run(pageUrl) {
     if (Object.keys(after).length !== Object.keys(before).length) throw new Error('save added or removed files');
     console.log(`ok  open and save without edits: ${Object.keys(before).length} files byte-identical and unwritten`);
 
+    // A folder with nothing the Studio reads replaces nothing: the open project stays, and the
+    // author is told why (D-193).
+    await evaluate(WRITE_FIXTURE({ 'README.md': b64('# nothing here\n') }));
+    // Not awaited: the open ends in a requester, so the evaluate would never settle.
+    await evaluate(`${PROJECT_DIR}.then((d) => { window.bespokeStudio.openDirectory(d); return true; })`);
+    await requester('Open');
+    s = await state();
+    if (!s.project || s.project.main !== 'scripts/main.bespoke') throw new Error(`an empty folder replaced the project: ${JSON.stringify(s.project)}`);
+    await key('Escape', 'Escape', 27);
+    await noRequester();
+    console.log('ok  a folder with no scripts leaves the open project in place');
+
     // 3. A project that does not compile.
     await evaluate(WRITE_FIXTURE({ ...VALID, 'scripts/rooms/yard.bespoke': b64('scene Yard:\n  cast: Walker\n\nroutine Stroll(Walker):\n  walk Walker to\n') }));
     await evaluate(`${PROJECT_DIR}.then((d) => { window.bespokeStudio.openDirectory(d); return true; })`);

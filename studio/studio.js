@@ -565,6 +565,11 @@
 
   async function finishOpen(meta, acc, opts = {}) {
     if (opts.expectedEpoch !== undefined && opts.expectedEpoch !== projectEpoch) return false;
+    // A folder the Studio cannot use replaces nothing: the open project stays open (D-193).
+    if (!acc.files.length) {
+      await desk.requester(projectWindow(), { title: 'Open', lines: [`"${meta.name}" holds no .bespoke scripts or .png images.`] });
+      return false;
+    }
     projectEpoch += 1;
     clearTimeout(draftTimer);
     clearTimeout(diskTimer);
@@ -573,6 +578,8 @@
     S.result = null;
     S.draftSaved = dirtyFiles().length > 0;
     S.pendingReopen = null;
+    // The play window runs the project that is being replaced (D-193).
+    player.close();
     painter.reset();
     roomer.reset();
     caster.reset();
@@ -587,10 +594,6 @@
         title: 'Open',
         lines: [`${acc.skipped.length} file(s) were not opened:`, ...acc.skipped.slice(0, 6).map((s) => `${s.path}: ${s.why}`)],
       });
-    }
-    if (!acc.files.length) {
-      await desk.requester(projectWindow(), { title: 'Open', lines: [`"${meta.name}" holds no .bespoke scripts or .png images.`] });
-      return false;
     }
     await persistProjectRecord();
     if (dirtyFiles().length > 0) persistDraftNow().catch(() => {});
