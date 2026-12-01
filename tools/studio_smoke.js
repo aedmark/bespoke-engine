@@ -676,10 +676,15 @@ async function run(pageUrl) {
     near(cur.l, canvasBox.l + (bx - 2) * per, 'the cursor starts two pixels left of the pointer');
     near(cur.t, canvasBox.t + (by - 2) * per, 'the cursor starts two pixels above the pointer');
     if (cur.dotted) throw new Error('the dense cursor shows as dotted');
+    // The readout names the pixel the pointer is over, and clears off the sheet.
+    const readout = () => evaluate(`document.querySelector('${paintWin} .paint-xy').textContent`);
+    const shown = await readout();
+    if (shown !== `${bx}, ${by}`) throw new Error(`the readout says ${JSON.stringify(shown)}, wanted "${bx}, ${by}"`);
     // Off the sheet the cursor goes, and back over it, it returns.
     const over = { x: canvasBox.l + (bx + 0.5) * per, y: canvasBox.t + (by + 0.5) * per };
     await mouse('mouseMoved', desk);
     await waitFor('the cursor hidden off the sheet', async () => ((await cursorBox()).hidden ? true : null));
+    if (await readout() !== '--, --') throw new Error(`the readout off the sheet says ${JSON.stringify(await readout())}`);
     await mouse('mouseMoved', over);
     await waitFor('the cursor back on the sheet', async () => { const c = await cursorBox(); return c.hidden ? null : c; });
     // A dotted brush shows the checker it paints, at the same footprint.
@@ -690,7 +695,7 @@ async function run(pageUrl) {
     near(dottedCur.w, 5 * per, 'the dotted cursor is still five pixels wide');
     await click(`${paintWin} [data-gadget="brush-dotted"]`);
     await waitFor('the dense setting again', async () => ((await brushNow()).dotted ? null : true));
-    console.log('ok  the Eraser paints the same 3x3 footprint, and the footprint cursor covers the 5 pixels the next click paints, hides off the sheet, and shows the checker when dotted');
+    console.log('ok  the Eraser paints the same 3x3 footprint, the footprint cursor covers the 5 pixels the next click paints, and its readout names that pixel, clears off the sheet, and shows the checker when dotted');
 
     const checked = await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)');
     if (!checked) throw new Error('the edited sheet does not check');

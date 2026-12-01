@@ -118,8 +118,10 @@
   .paint-sheet { position: relative; display: inline-block; line-height: 0; }
   /* The brush footprint (P52-02): the pixels the next click covers, shown in the sheet's own
      pixels before anything is painted. A dotted brush shows the checker it skips. */
-  .paint-cursor { position: absolute; pointer-events: none; background: rgba(58, 102, 144, 0.25); box-shadow: inset 0 0 0 var(--px) var(--pen-mark); }
+  .paint-cursor { position: absolute; pointer-events: none; background: rgba(58, 102, 144, 0.25); box-shadow: inset 0 0 0 var(--px) var(--pen-mark); image-rendering: pixelated; }
   .paint-cursor.dotted { background: repeating-conic-gradient(var(--pen-mark) 0 25%, transparent 0 50%); }
+  /* The pointer's sheet pixel (P52-02): a fixed number of digits, so the strip does not shift. */
+  .paint-xy { flex: none; margin-left: auto; min-width: calc(30 * var(--px)); justify-content: flex-end; }
   .paint-preview { width: calc(var(--fw) * 2 * var(--px)); height: calc(var(--fh) * 2 * var(--px)); max-height: 30vh; object-fit: contain; image-rendering: pixelated; background: var(--pen-shine); box-shadow: var(--in); }
   /* String gadgets (P47-10): the browser's own text input, recessed like a gadget. */
   .field { gap: calc(4 * var(--px)); overflow: visible; }

@@ -19,6 +19,7 @@ function createPaint(desk, screen, hooks) {
   // Deluxe Paint's brush sizes (P52-02): one square brush, chosen once and used by every
   // painting tool. Fill floods a region and Pick samples a pixel, so neither takes a footprint.
   const BRUSHES = [1, 2, 3, 5, 8];
+  const NOT_ON_SHEET = '--, --'; // what the coordinate readout says when the pointer is elsewhere
   const ANIM_LABEL = { idle: 'idle', walk_up: 'walk up', walk_down: 'walk down', walk_left: 'walk left', walk_right: 'walk right' };
 
   let art = null; // the last listing from the Studio module
@@ -180,6 +181,7 @@ function createPaint(desk, screen, hooks) {
     view.appendChild(sheetEl);
     const ctx = canvas.getContext('2d');
     let hovered = null; // the sheet pixel the pointer is over, so a zoom redraw can place the cursor
+    let xyEl = null; // the readout of that pixel, rebuilt by every render() (P52-02)
 
     function placeCursor(x, y) {
       hovered = [x, y];
@@ -195,11 +197,13 @@ function createPaint(desk, screen, hooks) {
       cursorEl.style.backgroundSize = dotted ? `${2 * z}px ${2 * z}px` : '';
       cursorEl.classList.toggle('dotted', dotted);
       cursorEl.hidden = false;
+      if (xyEl) xyEl.textContent = `${x}, ${y}`;
     }
 
     function hideCursor() {
       hovered = null;
       cursorEl.hidden = true;
+      if (xyEl) xyEl.textContent = NOT_ON_SHEET;
     }
     const prevCanvas = document.createElement('canvas');
     prevCanvas.className = 'paint-preview';
@@ -536,6 +540,12 @@ function createPaint(desk, screen, hooks) {
       if (E.dotted) dotted.classList.add('selected');
       dotted.setAttribute('aria-pressed', String(E.dotted));
       brush.appendChild(dotted);
+      // The pointer's sheet pixel, so a click's landing place can be read before it lands.
+      xyEl = document.createElement('div');
+      xyEl.className = 'line paint-xy';
+      xyEl.textContent = hovered ? `${hovered[0]}, ${hovered[1]}` : NOT_ON_SHEET;
+      xyEl.setAttribute('aria-label', 'Pointer position in the sheet');
+      brush.appendChild(xyEl);
       const out = [tools, actions, brush, pair, pal, view];
       const list2 = anims();
       if (list2.length) {
