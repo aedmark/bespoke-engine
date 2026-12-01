@@ -451,6 +451,9 @@ pub const WasmRuntime = struct {
     snapshot_scratch: [SNAPSHOT_SLOT_BYTES]u8 = undefined,
     snapshot_lens: [MAX_WASM_SNAPSHOTS]usize = @as([MAX_WASM_SNAPSHOTS]usize, @splat(0)),
     snapshot_ticks: [MAX_WASM_SNAPSHOTS]u64 = @as([MAX_WASM_SNAPSHOTS]u64, @splat(0)),
+    /// Set when a moment did not fit its slot (D-238). The banner carries it to the player, and
+    /// the proof-deck test fails on it, so a deck cannot ship with a silently short history.
+    snapshot_overflowed: bool = false,
     snapshot_head: usize = 0,
     snapshot_count: usize = 0,
 
@@ -1388,6 +1391,7 @@ pub const WasmRuntime = struct {
         if (!recorded) {
             // A moment too large for its slot is not kept, and the player is told, so the
             // timeline never looks complete when it has a gap (D-238).
+            self.snapshot_overflowed = true;
             self.set_banner("This moment is too large to keep for rewinding.");
             return;
         }

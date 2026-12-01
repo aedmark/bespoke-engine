@@ -864,6 +864,19 @@ test "P30-05: each deck runs its proof's script with its own player" {
     }
 }
 
+test "D-238: every proof deck's moment fits its rewinding slot" {
+    for (decks, 0..) |deck, i| {
+        const rt = try load(@intCast(i));
+        defer unload(rt);
+        for (0..60) |_| try rt.step_tick();
+        if (rt.snapshot_overflowed) {
+            std.debug.print("deck {d} ({s}) outgrew its {d}-byte rewinding slot\n", .{ i, deck.title, wasm.SNAPSHOT_SLOT_BYTES });
+            return error.SnapshotOutgrewSlot;
+        }
+        try testing.expect(rt.snapshot_count > 0);
+    }
+}
+
 test "P30-05: the solve key plays each puzzle proof to its ending" {
     {
         const rt = try load(0);
