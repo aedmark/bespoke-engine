@@ -4494,6 +4494,7 @@ function createTalk(desk, screen, hooks) {
       await desk.requester(projectWindow(), { title: 'Open', lines: [`"${meta.name}" holds no .bespoke scripts or .png images.`] });
       return false;
     }
+    if (!await confirmUnapplied('Open', 'Opening another project loses it.')) return false;
     projectEpoch += 1;
     clearTimeout(draftTimer);
     clearTimeout(diskTimer);
@@ -4559,8 +4560,27 @@ function createTalk(desk, screen, hooks) {
     return pick === 'discard';
   }
 
+  // Text typed in a script window reaches the project only when Apply is pressed, so opening
+  // or closing a project would drop it without a word; the author is asked first.
+  function unappliedScripts() {
+    return screen.windows.filter((w) => w.id.startsWith('script:') && w.scriptUnapplied && w.scriptUnapplied());
+  }
+
+  async function confirmUnapplied(title, question) {
+    const wins = unappliedScripts();
+    if (!wins.length) return true;
+    const paths = wins.map((w) => w.id.slice('script:'.length));
+    const pick = await desk.requester(projectWindow(), {
+      title,
+      lines: [`${paths.length} script window(s) have text that was not applied:`, ...paths.slice(0, 4), question],
+      buttons: [{ id: 'lose', label: 'Lose it' }, { id: 'cancel', label: 'Cancel' }],
+    });
+    return pick === 'lose';
+  }
+
   async function closeProject(opts = {}) {
     if (!S.project) return false;
+    if (!opts.force && !await confirmUnapplied('Close project', 'Closing the project loses it.')) return false;
     if (!opts.force && !await confirmDiscard('Close project', 'Close this project and lose them?')) return false;
     projectEpoch += 1;
     clearTimeout(draftTimer);
@@ -5657,6 +5677,7 @@ function createTalk(desk, screen, hooks) {
       });
       win.scriptText = (text) => { area.value = text; return true; };
       win.scriptState = () => ({ editing: state.editing, error: state.error, text: state.editing ? area.value : null });
+      win.scriptUnapplied = () => { const f = current(); return state.editing && Boolean(f) && area.value !== textOf(f.bytes); };
       layout();
     }
     win.toFront();

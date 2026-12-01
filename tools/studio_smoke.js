@@ -300,6 +300,26 @@ async function run(pageUrl) {
     await noRequester();
     console.log('ok  a folder with no scripts leaves the open project in place');
 
+    // Text typed in a script window and not applied is not thrown away by opening another
+    // project: the Studio asks first, and Cancel keeps the project and the text.
+    await evaluate(WRITE_FIXTURE(VALID));
+    await evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d))`);
+    await evaluate("window.bespokeStudio.openScript('scripts/rooms/yard.bespoke', 1, 0, { edit: true }); true");
+    await evaluate("window.bespokeStudio.scriptText('scripts/rooms/yard.bespoke', 'scene Yard:\\n'); true");
+    await evaluate(`${PROJECT_DIR}.then((d) => { window.bespokeStudio.openDirectory(d); return true; })`);
+    await requester('Open');
+    await key('Escape', 'Escape', 27);
+    await noRequester();
+    if (!(await state()).windows.includes('script:scripts/rooms/yard.bespoke')) throw new Error('Cancel closed the script window');
+    const keptText = await evaluate("window.bespokeStudio.scriptState('scripts/rooms/yard.bespoke').text");
+    if (!String(keptText).startsWith('scene Yard:')) throw new Error(`Cancel lost the unapplied text: ${JSON.stringify(keptText)}`);
+    // The window's own close prompt still offers to lose the text, so the fixture can move on.
+    await evaluate("document.querySelector('[data-window=\"script:scripts/rooms/yard.bespoke\"] .g-close').click(); true");
+    await requester('scripts/rooms/yard.bespoke');
+    await click('.req-buttons .gad');
+    await noRequester();
+    console.log('ok  unapplied script text survives a cancelled open, and closing the window asks');
+
     // 3. A project that does not compile.
     await evaluate(WRITE_FIXTURE({ ...VALID, 'scripts/rooms/yard.bespoke': b64('scene Yard:\n  cast: Walker\n\nroutine Stroll(Walker):\n  walk Walker to\n') }));
     await evaluate(`${PROJECT_DIR}.then((d) => { window.bespokeStudio.openDirectory(d); return true; })`);
