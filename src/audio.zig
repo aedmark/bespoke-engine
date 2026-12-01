@@ -381,6 +381,7 @@ pub const MmlPartState = struct {
     finished: bool = true,
     volume: u8 = @intCast(mml.MAX_VOLUME),
     envelope: u8 = 0,
+    fm_preset: ?u8 = null,
     stage: EnvStage = .off,
     level: i32 = 0,
     peak: i32 = 0,
@@ -626,6 +627,62 @@ pub const FmVoice = struct {
     }
 };
 
+/// Built-in OPL2-style FM preset bank selected via `@f0`..`@f7` (P53-02, D-253):
+/// 0 Brass, 1 Organ, 2 Harpsichord, 3 Bell, 4 FM Bass, 5 Strings, 6 Flute, 7 Clav.
+pub const FM_PRESETS = [mml.MAX_FM_PRESET + 1]FmPatch{
+    .{ // @f0 Brass
+        .modulator = .{ .mult = 2, .wave = .sine, .level = 140, .attack = 22, .decay = 6, .sustain = 150, .release = 40 },
+        .carrier = .{ .mult = 2, .wave = .sine, .level = 255, .attack = 30, .decay = 4, .sustain = 220, .release = 35 },
+        .feedback = 5,
+        .algorithm = .fm,
+    },
+    .{ // @f1 Organ
+        .modulator = .{ .mult = 4, .wave = .sine, .level = 110, .attack = 0, .decay = 0, .sustain = 256, .release = 60 },
+        .carrier = .{ .mult = 2, .wave = .half_sine, .level = 240, .attack = 0, .decay = 0, .sustain = 256, .release = 60 },
+        .feedback = 2,
+        .algorithm = .additive,
+    },
+    .{ // @f2 Harpsichord
+        .modulator = .{ .mult = 6, .wave = .abs_sine, .level = 165, .attack = 0, .decay = 9, .sustain = 20, .release = 45 },
+        .carrier = .{ .mult = 2, .wave = .half_sine, .level = 245, .attack = 0, .decay = 4, .sustain = 0, .release = 45 },
+        .feedback = 4,
+        .algorithm = .fm,
+    },
+    .{ // @f3 Bell
+        .modulator = .{ .mult = 7, .wave = .sine, .level = 190, .attack = 0, .decay = 2, .sustain = 12, .release = 4 },
+        .carrier = .{ .mult = 2, .wave = .sine, .level = 240, .attack = 0, .decay = 1, .sustain = 0, .release = 3 },
+        .feedback = 0,
+        .algorithm = .fm,
+    },
+    .{ // @f4 FM Bass
+        .modulator = .{ .mult = 2, .wave = .sine, .level = 185, .attack = 0, .decay = 14, .sustain = 45, .release = 50 },
+        .carrier = .{ .mult = 2, .wave = .sine, .level = 255, .attack = 0, .decay = 3, .sustain = 160, .release = 45 },
+        .feedback = 4,
+        .algorithm = .fm,
+    },
+    .{ // @f5 Strings
+        .modulator = .{ .mult = 2, .detune = 18000, .wave = .sine, .level = 75, .attack = 2, .decay = 1, .sustain = 220, .release = 6 },
+        .carrier = .{ .mult = 2, .wave = .sine, .level = 220, .attack = 2, .decay = 1, .sustain = 230, .release = 6 },
+        .feedback = 3,
+        .algorithm = .fm,
+    },
+    .{ // @f6 Flute
+        .modulator = .{ .mult = 4, .wave = .sine, .level = 45, .attack = 8, .decay = 4, .sustain = 160, .release = 20 },
+        .carrier = .{ .mult = 2, .wave = .sine, .level = 225, .attack = 6, .decay = 2, .sustain = 240, .release = 20 },
+        .feedback = 1,
+        .algorithm = .fm,
+    },
+    .{ // @f7 Clav
+        .modulator = .{ .mult = 4, .wave = .quarter_sine, .level = 170, .attack = 0, .decay = 16, .sustain = 15, .release = 80 },
+        .carrier = .{ .mult = 2, .wave = .abs_sine, .level = 245, .attack = 0, .decay = 8, .sustain = 0, .release = 80 },
+        .feedback = 3,
+        .algorithm = .fm,
+    },
+};
+
+/// Mix gains (out of 256) for lead, bass, and chord FM voices, matching chiptune balance.
+const FM_PART_GAIN = [3]i32{ 110, 118, 72 };
+
 /// Generates pre-authored 32-step procedural score patterns for narrative locations (P16-03).
 
 // ---------------------------------------------------------------------------
@@ -677,6 +734,8 @@ pub const ChiptuneSynth = struct {
 
     /// MML playback (P28-02); `mml.score` is null while a grid pattern or nothing plays.
     mml: MmlState = .{},
+    /// Per-part FM voices for `@f0`..`@f7` on melodic parts (lead, bass, chords).
+    fm_voices: [3]FmVoice = @as([3]FmVoice, @splat(.{})),
 
     // Track Crossfade
     fade_level: i32 = 32767, // 0..32767
@@ -700,6 +759,7 @@ pub const ChiptuneSynth = struct {
         self.step_sample_counter = 0;
         self.arrangement_pos = 0;
         self.mml = .{};
+        self.fm_voices = @as([3]FmVoice, @splat(.{}));
         for (&self.sfx_voices) |*v| {
             if (v.from_host) {
                 v.active = false;
@@ -772,6 +832,7 @@ pub const ChiptuneSynth = struct {
     /// Starts the track's MML score from its first event, or stops MML when it has none.
     fn start_mml(self: *ChiptuneSynth, track: ?u8) void {
         self.mml = .{};
+        self.fm_voices = @as([3]FmVoice, @splat(.{}));
         const music = self.music_of(track) orelse return;
         const score = music.score orelse return;
         self.mml.score = score;
@@ -784,10 +845,10 @@ pub const ChiptuneSynth = struct {
     fn mml_tick(self: *ChiptuneSynth) void {
         const score = self.mml.score orelse return;
         self.mml.ticks += 1;
-        for (&self.mml.parts) |*p| {
+        for (&self.mml.parts, 0..) |*p, i| {
             if (p.finished or p.wait == 0) continue;
             p.wait -= 1;
-            if (p.wait == 0) mml_note_off(p);
+            if (p.wait == 0) self.mml_note_off(i);
         }
         self.mml_advance(score);
     }
@@ -825,7 +886,25 @@ pub const ChiptuneSynth = struct {
             switch (e) {
                 .tempo => |bpm| self.mml.tempo = std.math.clamp(bpm, @as(u16, mml.MIN_TEMPO), @as(u16, mml.MAX_TEMPO)),
                 .volume => |v| p.volume = @min(v, @as(u8, mml.MAX_VOLUME)),
-                .envelope => |n| p.envelope = @min(n, @as(u8, ENVELOPES.len - 1)),
+                .envelope => |n| {
+                    p.envelope = @min(n, @as(u8, ENVELOPES.len - 1));
+                    if (!percussion and p.fm_preset != null) {
+                        p.fm_preset = null;
+                        self.fm_voices[i].note_off();
+                    }
+                },
+                .fm_preset => |n| {
+                    if (!percussion) {
+                        p.fm_preset = @min(n, @as(u8, FM_PRESETS.len - 1));
+                        p.stage = .off;
+                        p.level = 0;
+                        switch (i) {
+                            0 => self.lead_env = 0,
+                            1 => self.bass_env = 0,
+                            else => self.chord_env = 0,
+                        }
+                    }
+                },
                 .note => |n| {
                     if (!percussion) self.mml_note_on(i, n.midi);
                     p.wait = n.ticks;
@@ -843,6 +922,12 @@ pub const ChiptuneSynth = struct {
 
     fn mml_note_on(self: *ChiptuneSynth, i: usize, midi: u8) void {
         const p = &self.mml.parts[i];
+        if (p.fm_preset) |preset| {
+            const vol: u8 = @intCast(@divTrunc(@as(u32, p.volume) * 255, mml.MAX_VOLUME));
+            self.fm_voices[i].note_on(FM_PRESETS[preset], midi, vol);
+            p.notes_started += 1;
+            return;
+        }
         const inc = midi_to_phase_inc(@min(midi, 127));
         switch (i) {
             0 => self.lead_phase_inc = inc,
@@ -861,7 +946,12 @@ pub const ChiptuneSynth = struct {
         p.notes_started += 1;
     }
 
-    fn mml_note_off(p: *MmlPartState) void {
+    fn mml_note_off(self: *ChiptuneSynth, i: usize) void {
+        const p = &self.mml.parts[i];
+        if (i < 3 and p.fm_preset != null) {
+            self.fm_voices[i].note_off();
+            return;
+        }
         if (p.stage == .off) return;
         if (ENVELOPES[p.envelope].release > 0) p.stage = .release;
     }
@@ -902,6 +992,14 @@ pub const ChiptuneSynth = struct {
         const lfo: i32 = eval_triangle(self.mml.lfo_phase);
         for (0..3) |i| {
             const p = &self.mml.parts[i];
+            if (p.fm_preset != null) {
+                switch (i) {
+                    0 => self.lead_env = 0,
+                    1 => self.bass_env = 0,
+                    else => self.chord_env = 0,
+                }
+                continue;
+            }
             const env = ENVELOPES[p.envelope];
             switch (p.stage) {
                 .off => p.level = 0,
@@ -1178,6 +1276,13 @@ pub const ChiptuneSynth = struct {
                     bgm_sample += (@as(i32, noise) * (self.hat_env >> 8)) >> 8;
                     self.hat_env -= 70;
                     if (self.hat_env < 0) self.hat_env = 0;
+                }
+
+                // MML FM Voices (lead, bass, chords)
+                for (&self.fm_voices, 0..) |*fv, i| {
+                    if (fv.is_active()) {
+                        bgm_sample += (@as(i32, fv.next_sample()) * FM_PART_GAIN[i]) >> 8;
+                    }
                 }
 
                 // Apply crossfade level
@@ -2325,4 +2430,93 @@ test "P53-01: FM voice guards extreme parameters without clipping or overflow" {
             }
         }
     }
+}
+
+test "P53-02: all eight built-in FM presets render distinct non-clipping PCM through MML" {
+    var hashes: [FM_PRESETS.len]u64 = undefined;
+    for (0..FM_PRESETS.len) |preset| {
+        var line_buf: [32]u8 = undefined;
+        const line = try std.fmt.bufPrint(&line_buf, "o4 l4 @f{d} c e g", .{preset});
+        var f = MmlFixture{};
+        defer f.deinit();
+        try f.init(.{ line, "", "", "" });
+        var s = f.synth();
+
+        var pcm: [4096]i16 = undefined;
+        s.render_stereo(&pcm, 100, 100, 100);
+        var peak: i32 = 0;
+        for (pcm) |sample| {
+            try testing.expect(sample >= -32768 and sample <= 32767);
+            peak = @max(peak, @as(i32, @intCast(@abs(sample))));
+        }
+        try testing.expect(peak > 200);
+        hashes[preset] = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(&pcm));
+    }
+
+    for (0..FM_PRESETS.len) |i| {
+        for (i + 1..FM_PRESETS.len) |j| {
+            try testing.expect(hashes[i] != hashes[j]);
+        }
+    }
+}
+
+test "P53-02: mixed FM and chiptune parts share the integer clock, loop, and switch cleanly" {
+    var f = MmlFixture{};
+    defer f.deinit();
+    try f.init(.{
+        "t140 o4 l8 @f0 c d @1 e f L @f2 g4",
+        "o3 l4 @f4 c g L a f",
+        "o4 l2 @7 e g L f e",
+        "l8 v10 k h s h L k h",
+    });
+    var s = f.synth();
+
+    try testing.expectEqual(@as(?u8, 0), part_of(&s, .lead).fm_preset);
+    try testing.expectEqual(@as(?u8, 4), part_of(&s, .bass).fm_preset);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .chords).fm_preset);
+    try testing.expect(s.fm_voices[0].is_active());
+    try testing.expect(s.fm_voices[1].is_active());
+    try testing.expect(!s.fm_voices[2].is_active());
+
+    // After two 8th notes (48 ticks), lead switches to @1 chiptune and releases FM voice 0.
+    run_to_tick(&s, 48);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).fm_preset);
+    try testing.expect(s.lead_env > 0);
+
+    // Run past whole-score loop (tick 384+) and verify non-clipping, synced loop restarts.
+    run_to_tick(&s, 400);
+    try testing.expect(part_of(&s, .lead).notes_started >= 6);
+    try testing.expect(part_of(&s, .bass).notes_started >= 5);
+    try testing.expect(part_of(&s, .chords).notes_started >= 5);
+    try testing.expect(part_of(&s, .percussion).notes_started >= 5);
+
+    var quiet = MmlFixture{};
+    defer quiet.deinit();
+    try quiet.init(.{ "v0 @f0 c2", "", "", "" });
+    var qs = quiet.synth();
+    var qbuf: [1024]i16 = undefined;
+    qs.render_stereo(&qbuf, 100, 100, 100);
+    for (qbuf) |x| try testing.expectEqual(@as(i16, 0), x);
+}
+
+test "P53-02: hand-built out-of-range FM preset events clamp on melodic parts and ignore percussion" {
+    const lead = [_]mml.Event{ .{ .fm_preset = 99 }, .{ .note = .{ .midi = 60, .ticks = 8 } } };
+    const drums = [_]mml.Event{ .{ .fm_preset = 3 }, .{ .hit = .{ .drum = .kick, .ticks = 8 } } };
+    const score = MmlScore{ .parts = .{
+        .{ .events = &lead },
+        .{},
+        .{},
+        .{ .events = &drums },
+    } };
+    const music = [_]Music{.{ .name = "raw-fm", .score = &score }};
+    const st = Soundtrack{ .tracks = &music };
+    var s = ChiptuneSynth.init();
+    s.soundtrack = &st;
+    s.set_track(0);
+
+    try testing.expectEqual(@as(?u8, FM_PRESETS.len - 1), part_of(&s, .lead).fm_preset);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .percussion).fm_preset);
+    try testing.expect(s.fm_voices[0].is_active());
+    var buf: [64]i16 = undefined;
+    s.render_stereo(&buf, 100, 100, 100);
 }

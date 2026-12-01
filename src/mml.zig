@@ -23,6 +23,8 @@ pub const MAX_TEMPO: u32 = 255;
 pub const MAX_VOLUME: u32 = 15;
 /// `@n` selects one of the envelope presets P28-02 defines.
 pub const MAX_ENVELOPE: u32 = 7;
+/// `@fn` selects one of the built-in FM presets P53-02 defines.
+pub const MAX_FM_PRESET: u32 = 7;
 pub const MAX_OCTAVE: u8 = 8;
 
 pub const DEFAULT_TEMPO: u16 = 120;
@@ -47,6 +49,8 @@ pub const Event = union(enum) {
     volume: u8,
     /// Envelope preset index, 0 to `MAX_ENVELOPE`.
     envelope: u8,
+    /// Built-in FM preset index, 0 to `MAX_FM_PRESET` (P53-02, D-253).
+    fm_preset: u8,
 
     /// How long the event holds its track; state changes take no time.
     pub fn ticks(self: Event) u32 {
@@ -380,8 +384,15 @@ const Parser = struct {
                 },
                 '@' => {
                     self.pos += 1;
-                    const preset = try self.required(at, 0, MAX_ENVELOPE, "envelope must be @0 to @7");
-                    try self.emit(at, .{ .envelope = @intCast(preset) });
+                    if (self.peek() == 'f') {
+                        if (self.kind == .percussion) return self.fail(at, "FM presets belong on melodic tracks");
+                        self.pos += 1;
+                        const preset = try self.required(at, 0, MAX_FM_PRESET, "FM preset must be @f0 to @f7");
+                        try self.emit(at, .{ .fm_preset = @intCast(preset) });
+                    } else {
+                        const preset = try self.required(at, 0, MAX_ENVELOPE, "envelope must be @0 to @7");
+                        try self.emit(at, .{ .envelope = @intCast(preset) });
+                    }
                 },
                 'l' => {
                     self.pos += 1;
@@ -563,4 +574,17 @@ test "P28-01: nesting, event count, and repeat work are bounded" {
     var empty = try parse_ok("", .melodic);
     defer empty.deinit();
     try testing.expectEqual(@as(usize, 0), empty.events.len);
+}
+
+test "P53-02: FM preset selector @f0..@f7 parses on melodic tracks and rejects invalid forms" {
+    var score = try parse_ok("@f0 c4 @f7 d4 @1 e4", .melodic);
+    defer score.deinit();
+    try testing.expectEqual(Event{ .fm_preset = 0 }, score.events[0]);
+    try testing.expectEqual(Event{ .fm_preset = 7 }, score.events[2]);
+    try testing.expectEqual(Event{ .envelope = 1 }, score.events[4]);
+
+    try expect_error("@f8 c", .melodic, 1, "FM preset must be @f0 to @f7");
+    try expect_error("@f c", .melodic, 1, "FM preset must be @f0 to @f7");
+    try expect_error("@f0 k4", .percussion, 1, "FM presets belong on melodic tracks");
+    try expect_error("@8 c", .melodic, 1, "envelope must be @0 to @7");
 }

@@ -352,7 +352,7 @@ when Warden forgets Alarm:
   stop score
 ```
 
-`play score <Name>` overrides scene music in every scene until `stop score` or another `play score`. Parts loop together from their `L` once every part has ended (D-061). The choice is World state (`#SceneScore` facts and the `#PlayingScore` property of `Music`), so saves and rewinds restore it.
+`play score <Name>` overrides scene music in every scene until `stop score` or another `play score`. Parts loop together from their `L` once every part has ended (D-061). Melodic parts (`lead`, `bass`, `chords`) use chiptune envelopes `@0` to `@7` by default and may select built-in 2-operator FM presets `@f0` to `@f7` (Brass, Organ, Harpsichord, Bell, FM Bass, Strings, Flute, Clav; D-253). The choice is World state (`#SceneScore` facts and the `#PlayingScore` property of `Music`), so saves and rewinds restore it.
 
 ### Typed commands (P26-01, D-057)
 

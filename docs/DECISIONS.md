@@ -3217,6 +3217,19 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** commit paste immediately at `(0, 0)`, rejected because placement and flipping before landing is the point of a floating selection; keep clipboard per-editor, rejected because sharing `copyBuffer` lets authors move sprites between sheets.
 
+## D-253 Built-In OPL2-Style FM Preset Bank and @f0..@f7 MML Selection (2026-12-01, status: accepted; P53-02)
+
+**Context.** `P53-01` added a pure-integer 2-operator FM voice (`FmPatch`, `FmVoice`) to `src/audio.zig`. `P53-02` exposes an 8-preset OPL2-style bank to `score` declarations in `.bespoke` scripts without breaking existing MML `@0`..`@7` envelopes, grid tracks, `proofs/golden/audio.txt`, or `.bspk` 1.0 compatibility.
+
+**Decision.**
+1. **MML selector syntax:** `@f0`..`@f7` selects built-in FM preset `0..7` on melodic parts (`lead`, `bass`, `chords`). Plain `@0`..`@7` selects chiptune envelope `0..7` and returns the part to chiptune mode. `@f` on a percussion track is rejected (`"FM presets belong on melodic tracks"`); out-of-range `@f` values are rejected (`"FM preset must be @f0 to @f7"`); plain `@8` remains rejected as `"envelope must be @0 to @7"`. `@s0`..`@s7` is reserved for Phase 54 SID presets.
+2. **Built-in preset bank (`FM_PRESETS`):** Eight OPL2-style `FmPatch` entries in `src/audio.zig`: `@f0` Brass, `@f1` Organ, `@f2` Harpsichord, `@f3` Bell, `@f4` FM Bass, `@f5` Strings, `@f6` Flute, `@f7` Clav.
+3. **Mixed playback and compatibility:** Each melodic part in `ChiptuneSynth` can switch between chiptune and FM mid-track while sharing the integer MML clock (`MmlState.clock`) and whole-score loop (`L`). Existing MML scripts without `@f`, grid tracks, `proofs/golden/audio.txt`, and `.bspk` 1.0 remain unchanged.
+
+**Consequences.** Authors can mix FM and chiptune parts in any `score` block using existing `.bspk` string storage (`ScoreDecl`), with no format bump.
+
+**Alternatives:** extend `@8`..`@15` for FM presets, rejected because mixing chiptune envelope indices and synth families in one flat number range blurs `@0`..`@7` envelope switching and crowds Phase 54's SID presets.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
