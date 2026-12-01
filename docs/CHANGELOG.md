@@ -4,6 +4,18 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- BeSpoke Studio (`studio/paint.js`, `studio/page.html`): the Art window partitions its controls into six toggleable, dockable/undockable toolbars (`Modes`, `Stencils`, `Anim`, `Layers`, `Cycle`, `Tools`) controlled from a top `.paint-menu` strip alongside the pointer coordinate readout. `Stencils`, `Anim`, `Layers`, and `Cycle` start hidden by default to keep the workspace uncluttered, and each toolbar carries a right-aligned pop-out/dock icon button (`undock:<key>` / `dock:<key>`) to float or re-dock as a live Studio window.
+
+- BeSpoke Studio (`studio/paint.js`): the Art window adds `Layers` (P52-14), providing session-only opaque pixel layers (`Add`, `Dup`, `Del`, `Up`, `Down`, `Merge`, `Flatten`, and per-layer `On`/`Off` visibility) composited into the flat PNG on every edit while keeping declared palettes and the PNG encoder's no-partial-alpha rule intact.
+
+- BeSpoke Studio (`studio/paint.js`): the Art window adds `Warp` (P52-13) for floating selections (and active `Select` marquees), supporting arbitrary-angle rotation, X/Y scale, X/Y shear, and perspective with live preview, nearest-neighbour sampling into declared colours, and single-step commit/undo.
+
+- BeSpoke Studio (`studio/paint.js`, `studio/studio.js`): the Art window adds a `Text` tool (`tool:text`, P52-12) that stamps the engine's built-in 5x7 face (`src/display/font.zig`) or a built-in 8x8 bitmap font at 1x or 2x scale in the active Left colour as a floating placement committed in one undo step.
+
+- BeSpoke Studio (`studio/paint.js`, `studio/project.zig`, `studio/wasm.zig`, `studio/studio.js`): the Art window adds frame animation aids (`Prev`, `Next`, `Onion` preview-only overlay, `Ins`, `Dup`, `Del`) that re-slice the sheet without changing its pixel size and rewrite only the declaring `image` line's `frames WxH` values as one compiler-checked edit (P52-11, D-240), plus `Ctrl+Z`, `Ctrl+Y`, and `Ctrl+Shift+Z` undo/redo shortcuts.
+
+- BeSpoke Studio (`studio/paint.js`): the Art window adds `Select`, `Cut`, `Copy`, `Paste` (`Ctrl+X`/`C`/`V`), and `Flip H` / `Flip V` (P52-10, D-252). A paste floats under the pointer, cancels on `Escape`, and commits once on click or `Enter` as a single undo step; flips work on the floating paste, selection, grabbed brush, or whole sheet.
+
 - BeSpoke Studio (`studio/windows.js`, `studio/studio.js`, `studio/page.html`): added a bottom status bar and open-window tab tracker (`.bbar`) showing clickable tabs for every open window (raising on click, highlighting the active window) alongside live compiler, project, and dirty-file status.
 
 - BeSpoke Studio (`studio/*.js`): Studio windows (`Project`, `Diagnostics`, `Script`, `Examples`, `Art`, `Paint`, `New image`, `Play`, `Rooms`, `Room`, `Cast`, `Dilemmas`, `Dialogue`) now open at larger proportional default sizes scaled to the workspace.

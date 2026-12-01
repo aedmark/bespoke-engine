@@ -3203,6 +3203,20 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** always append shaded colours to `E.own`, rejected because it floods the strip and moves indices; keep About open at startup, rejected as redundant once the Project window is open.
 
+## D-252 Copy Buffer Uses a Shared Clipboard and Floating Paste Before Commit (2026-12-01, status: accepted; P52-10)
+
+**Context.** P52-10 adds `Cut`, `Copy`, `Paste`, and horizontal/vertical flips (`Flip H`, `Flip V`) to the Art window. A paste needs to float over the sheet under the pointer before landing so the author can position and flip it without creating intermediate undo steps or marking the file dirty.
+
+**Decision.**
+1. `copyBuffer` lives in `createPaint` so `Copy` and `Cut` in one Paint window can `Paste` into another.
+2. `Select` drags a normalized rectangular marquee `E.sel`. `Paste` creates `E.floating` (pixels + offscreen preview canvas) that follows pointer movement in `draw()` without modifying `E.pixels`, `undo`, or project dirty state.
+3. Left-click or `Enter` commits `E.floating` once through `setPixel` (honouring stencils, locked colours, mattes, and symmetry) as a single undo step; `Escape` drops the float cleanly.
+4. `Flip H` and `Flip V` operate on `E.floating` if active, else `E.sel`, else a grabbed brush `E.custom`, else the full sheet.
+
+**Consequences.** Positioning and flipping a floating paste takes zero undo steps and leaves the file's bytes untouched until committed, and one undo restores both the pixels and the file's clean state.
+
+**Alternatives:** commit paste immediately at `(0, 0)`, rejected because placement and flipping before landing is the point of a floating selection; keep clipboard per-editor, rejected because sharing `copyBuffer` lets authors move sprites between sheets.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

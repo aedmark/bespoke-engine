@@ -201,6 +201,22 @@ On the `vault` project:
 - [ ] The matte drops only that colour of the grabbed brush, and without it the same stamp carries its centre.
 - [ ] None of the three is written to the script: after Save, `git diff` still shows only the PNG.
 
+### 7e. Symmetry, copy buffer, frames, text, warps, layers, and toolbars
+
+1. Toggle `Sym X` and `Sym Y` in the Tools dock and paint a stroke and a box on a multi-frame sheet.
+2. With `Select`, drag a marquee, press `Copy` (`Ctrl+C`), press `Paste` (`Ctrl+V`), move the pointer, press `Flip H` or `Flip V`, click to stamp, then press `Ctrl+Z` and `Ctrl+Y`.
+3. Toggle `Anim` in the top toolbar strip: step `Prev`/`Next`, toggle `Onion`, and test `Ins`, `Dup`, and `Del` (including a compiler-refused `Del` when an animation references that frame).
+4. Pick `Text` in the Tools dock, type a word, choose `5x7` or `8x8` and `1x` or `2x`, press `Stamp`, and click to place it.
+5. Select a region, press `Warp`, adjust `Angle`, `Scale X`/`Y`, `Shear X`/`Y`, and `Persp`, then press `Stamp`.
+6. Toggle `Layers` in the top toolbar strip: `Add` a layer, paint on it, toggle `On`/`Off`, reorder with `Down`/`Up`, `Dup`, `Merge`, and `Flatten`.
+7. Toggle toolbars on and off from the top strip (`Modes`, `Stencils`, `Anim`, `Layers`, `Cycle`, `Tools`), float one with its pop-out icon button, act on the sheet from the floating window, and re-dock it.
+
+- [ ] Symmetry mirrors within the active frame in one undo step without crossing into neighbouring frames.
+- [ ] Floating pastes and warps follow the pointer, stamp into the declared palette, and undo in one step with `Ctrl+Z` / `Ctrl+Y`.
+- [ ] Onion skinning is preview only; frame `Ins`/`Dup`/`Del` rewrites only `frames WxH` on the declaring `image` line and rolls back both PNG and script on refusal.
+- [ ] Text (`5x7` and `8x8`) and layers (`Add`, `On`/`Off`, `Up`/`Down`, `Merge`, `Flatten`) produce valid PNGs that pass `bespoke check`.
+- [ ] Floating toolbars control the active Paint window and re-dock cleanly.
+
 ## 8. Rooms and grids
 
 On the `yard` project:
@@ -278,7 +294,7 @@ Copy this table into HANDOFF's session log, fill it in, and date it.
 | 4. Opening and saving | | |
 | 5. Check and diagnostics | | |
 | 6. Play | | |
-| 7. Paint (brushes, modes, palette range, cycling, stencils, fit) | | |
+| 7. Paint (brushes, modes, palette, cycling, stencils, symmetry, copy, frames, text, warps, layers, toolbars, fit) | | |
 | 8. Rooms and grids | | |
 | 9. Cast, values, and dilemmas | | |
 | 10. Dialogue | | |

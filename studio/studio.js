@@ -1253,6 +1253,7 @@
     isDirty: (path) => Boolean(findFile(path) && findFile(path).dirty),
     listArt: () => listArt(),
     readPixels: (path) => readPixels(path),
+    font: STUDIO_FONT,
     encode: (w, h, pixels) => withCompiler((x) => {
       const d = put(x, pixels);
       const ok = x.studio_encode(w, h, d.ptr, d.used);
@@ -1291,6 +1292,31 @@
       renderProject();
       return { added: true, script: r.script, file: r.file, line: r.line };
     }),
+    setImageFrames: (req) => withCompiler((x) => {
+      const m = put(x, enc.encode(S.project.main));
+      const nm = put(x, enc.encode(req.name));
+      const pn = put(x, req.png);
+      const status = x.studio_set_image_frames(m.ptr, m.used, nm.ptr, nm.used, req.fw, req.fh, pn.ptr, pn.used);
+      for (const b of [m, nm, pn]) x.studio_free(b.ptr, b.len);
+      if (status < 0) throw new Error('the compiler ran out of memory');
+      const r = decodeJson(x);
+      if (status === 0) return r.written === false ? { written: false, refused: r.refused } : { written: false, result: r };
+      const scriptBytes = moduleFile(r.script);
+      const sf = findFile(r.script);
+      if (sf && scriptBytes) {
+        sf.bytes = scriptBytes;
+        sf.dirty = sf.original ? !sameBytes(scriptBytes, sf.original) : true;
+      }
+      const pf = findFile(r.file);
+      if (pf) {
+        pf.bytes = req.png;
+        pf.dirty = pf.original ? !sameBytes(req.png, pf.original) : true;
+      }
+      S.result = null;
+      scheduleAutosave();
+      renderProject();
+      return { written: true, script: r.script, file: r.file, fw: r.frame_width, fh: r.frame_height };
+    }),
     fileChanged: (path, bytes) => painterFileChanged(path, bytes),
   });
   // An edit becomes the file's bytes in the page and in the compiler's table, so Check and Play
@@ -1318,6 +1344,7 @@
     showResult: (r) => showResult(r),
     listArt: () => listArt(),
     readPixels: (path) => readPixels(path),
+    font: STUDIO_FONT,
     listRooms: () => withCompiler((x) => {
       const p = put(x, enc.encode(S.project.main));
       const status = x.studio_rooms(p.ptr, p.used);
@@ -2240,6 +2267,7 @@
     openScript: (path, l, c, opts) => Boolean(openScript(path, l || 1, c || 0, opts)),
     // For tests: the script window's text area and gadgets.
     scriptText: (path, text) => { const w = screen.windows.find((x) => x.id === `script:${path}`); return w ? w.scriptText(text) : false; },
+    fileText: (path) => { const f = findFile(path); return f ? new TextDecoder().decode(f.bytes) : null; },
     scriptGadget: (path, gid) => { const w = screen.windows.find((x) => x.id === `script:${path}`); if (!w) return false; w.port.post({ kind: 'gadget', id: gid }); return true; },
     scriptState: (path) => { const w = screen.windows.find((x) => x.id === `script:${path}`); return w ? w.scriptState() : null; },
     // Hands raw bytes to the play window as if they were a built package, so a test can show
@@ -2254,6 +2282,7 @@
     openAbout: () => { about(); return true; },
     openImage: (name) => painter.openImage(name),
     exportPng: (name, opts) => { const e = painter.editor(name); return e ? e.exportPng(opts) : null; },
+    fontGlyph: (kind, ch) => painter.fontGlyph(kind, ch),
     // For tests: the New image and Import forms without the browser's file picker.
     newImageForm: () => { painter.openForm(null); return true; },
     openRooms: () => roomer.openRooms().then(() => true),

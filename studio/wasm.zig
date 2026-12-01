@@ -111,6 +111,28 @@ export fn studio_add_image(
     return if (ok) 1 else 0;
 }
 
+/// Re-slices an existing PNG-backed image and rewrites only the `frames WxH` values on its
+/// declaring `image` line, checked with the compiler (P52-11, D-240). 1 written, 0 refused
+/// (JSON in the result buffer says why), -1 out of memory.
+export fn studio_set_image_frames(
+    main_ptr: [*]const u8,
+    main_len: usize,
+    name_ptr: [*]const u8,
+    name_len: usize,
+    frame_width: u32,
+    frame_height: u32,
+    png_ptr: [*]const u8,
+    png_len: usize,
+) i32 {
+    const ok = project.set_image_frames(main_ptr[0..main_len], .{
+        .name = name_ptr[0..name_len],
+        .frame_width = frame_width,
+        .frame_height = frame_height,
+        .png = png_ptr[0..png_len],
+    }) catch return -1;
+    return if (ok) 1 else 0;
+}
+
 /// Lists the main script's scenes and room blocks as JSON in the result buffer (P47-03,
 /// D-200). 1 listed, 0 the script does not parse (the check's JSON instead), -1 out of memory.
 export fn studio_rooms(main_ptr: [*]const u8, main_len: usize) i32 {

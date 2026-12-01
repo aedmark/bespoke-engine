@@ -156,20 +156,43 @@
   /* The paint window's controls sit a step smaller than the rest of the Studio (P52-08): the sheet
      has to fill the view at the window's default size, so nine rows of gadgets and a long strip are
      held to a smaller type, a tighter gap, and a swatch of its own size. Touch keeps its 44 px. */
-  [data-window^="paint:"] .body { gap: var(--px); padding-bottom: calc(2 * var(--px)); }
-  [data-window^="paint:"] .gad { min-height: max(calc(8 * var(--px)), var(--touch)); padding: calc(2 * var(--px)) calc(3 * var(--px)); font-size: calc(7 * var(--px)); }
-  [data-window^="paint:"] .row { gap: calc(2 * var(--px)); }
-  [data-window^="paint:"] .line { min-height: calc(7 * var(--px)); font-size: calc(7 * var(--px)); }
-  [data-window^="paint:"] .paint-xy { min-width: calc(24 * var(--px)); }
+  [data-window^="paint:"] .body,
+  [data-window^="paint-bar:"] .body,
+  [data-window^="paint-layers:"] .body { gap: var(--px); padding-bottom: calc(2 * var(--px)); }
+  [data-window^="paint:"] .gad,
+  [data-window^="paint-bar:"] .gad,
+  [data-window^="paint-layers:"] .gad { min-height: max(calc(8 * var(--px)), var(--touch)); padding: calc(2 * var(--px)) calc(3 * var(--px)); font-size: calc(7 * var(--px)); }
+  [data-window^="paint:"] .row,
+  [data-window^="paint-bar:"] .row,
+  [data-window^="paint-layers:"] .row { gap: calc(2 * var(--px)); }
+  [data-window^="paint:"] .line,
+  [data-window^="paint-bar:"] .line,
+  [data-window^="paint-layers:"] .line { min-height: calc(7 * var(--px)); font-size: calc(7 * var(--px)); }
+  [data-window^="paint:"] .paint-xy,
+  [data-window^="paint-bar:"] .paint-xy { min-width: calc(24 * var(--px)); }
+  .paint-tb-row { display: flex; flex-wrap: wrap; align-items: center; gap: calc(2 * var(--px)); }
+  .paint-menu { display: flex; flex-wrap: wrap; align-items: center; gap: var(--px); padding: var(--px) calc(2 * var(--px)); box-shadow: var(--in); background: var(--pen-back); }
+  .paint-menu .paint-xy { margin-left: auto; text-align: right; }
+  .paint-tb { display: flex; flex-wrap: wrap; align-items: center; gap: var(--px); padding: var(--px) calc(2 * var(--px)); box-shadow: var(--in); background: var(--pen-back); }
+  .paint-tb.paint-dock { flex-direction: column; align-items: stretch; flex: none; overflow-y: auto; }
+  .paint-tb-float { margin-left: auto; }
+  .paint-dock-head { display: flex; justify-content: flex-end; }
   [data-window^="paint:"] .paint-main { flex: 1; min-height: 0; display: flex; gap: calc(2 * var(--px)); }
   [data-window^="paint:"] .paint-main .paint-view { flex: 1; min-width: 0; min-height: 0; }
-  [data-window^="paint:"] .paint-dock { flex: none; display: flex; flex-direction: column; gap: calc(2 * var(--px)); overflow-y: auto; }
-  [data-window^="paint:"] .paint-brushes { display: grid; grid-template-columns: repeat(3, max(calc(9 * var(--px)), var(--touch))); gap: var(--px); }
-  [data-window^="paint:"] .paint-grid { display: grid; grid-template-columns: repeat(2, max(calc(13 * var(--px)), var(--touch))); gap: var(--px); }
-  [data-window^="paint:"] .gad.icon-gad { display: inline-flex; align-items: center; justify-content: center; padding: var(--px); min-width: max(calc(11 * var(--px)), var(--touch)); min-height: max(calc(11 * var(--px)), var(--touch)); }
-  [data-window^="paint:"] .paint-brushes .gad.icon-gad { min-width: max(calc(9 * var(--px)), var(--touch)); min-height: max(calc(9 * var(--px)), var(--touch)); }
-  [data-window^="paint:"] .gad.icon-gad svg { width: calc(8 * var(--px)); height: calc(8 * var(--px)); display: block; pointer-events: none; }
-  [data-window^="paint:"] .gad.icon-gad.wide { grid-column: span 2; gap: calc(2 * var(--px)); }
+  [data-window^="paint:"] .paint-dock,
+  [data-window^="paint-bar:"] .paint-dock { flex: none; display: flex; flex-direction: column; gap: calc(2 * var(--px)); overflow-y: auto; }
+  [data-window^="paint:"] .paint-brushes,
+  [data-window^="paint-bar:"] .paint-brushes { display: grid; grid-template-columns: repeat(3, max(calc(9 * var(--px)), var(--touch))); gap: var(--px); }
+  [data-window^="paint:"] .paint-grid,
+  [data-window^="paint-bar:"] .paint-grid { display: grid; grid-template-columns: repeat(2, max(calc(13 * var(--px)), var(--touch))); gap: var(--px); }
+  [data-window^="paint:"] .gad.icon-gad,
+  [data-window^="paint-bar:"] .gad.icon-gad { display: inline-flex; align-items: center; justify-content: center; padding: var(--px); min-width: max(calc(11 * var(--px)), var(--touch)); min-height: max(calc(11 * var(--px)), var(--touch)); }
+  [data-window^="paint:"] .paint-brushes .gad.icon-gad,
+  [data-window^="paint-bar:"] .paint-brushes .gad.icon-gad { min-width: max(calc(9 * var(--px)), var(--touch)); min-height: max(calc(9 * var(--px)), var(--touch)); }
+  [data-window^="paint:"] .gad.icon-gad svg,
+  [data-window^="paint-bar:"] .gad.icon-gad svg { width: calc(8 * var(--px)); height: calc(8 * var(--px)); display: block; pointer-events: none; }
+  [data-window^="paint:"] .gad.icon-gad.wide,
+  [data-window^="paint-bar:"] .gad.icon-gad.wide { grid-column: span 2; gap: calc(2 * var(--px)); }
   .gad.swatch { width: var(--gad); min-width: 0; padding: 0; background: var(--swatch); }
   [data-window^="paint:"] .gad.swatch { width: max(calc(8 * var(--px)), var(--touch)); min-height: max(calc(8 * var(--px)), var(--touch)); }
   .gad.swatch.selected { outline: calc(2 * var(--px)) solid var(--pen-mark); outline-offset: calc(-2 * var(--px)); background: var(--swatch); }

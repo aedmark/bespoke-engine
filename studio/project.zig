@@ -302,6 +302,86 @@ pub const Project = struct {
         return true;
     }
 
+    pub const FrameEdit = struct {
+        name: []const u8,
+        frame_width: u32,
+        frame_height: u32,
+        png: []const u8,
+    };
+
+    /// Re-slices an existing PNG-backed image (P52-11, D-240): updates the PNG's bytes and rewrites
+    /// only the `frames WxH` values on the declaring `image` line, preserving every other byte of
+    /// the script and never changing the sheet's pixel size. Both are checked by the compiler; a
+    /// refusal restores both and leaves `result` with the refusal or diagnostic.
+    pub fn set_image_frames(self: *Project, main_path: []const u8, req: FrameEdit) !bool {
+        self.result.clearRetainingCapacity();
+        if (req.frame_width == 0 or req.frame_height == 0 or req.frame_width > bespoke.image.MAX_SHEET_SIDE or req.frame_height > bespoke.image.MAX_SHEET_SIDE) {
+            return self.refuse_room("frames need a width and height from 1 to 2048");
+        }
+        const source = self.find(main_path) orelse {
+            try self.write_missing(main_path);
+            return false;
+        };
+        var arena = std.heap.ArenaAllocator.init(self.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const dir = parent_of(main_path);
+        var reader = Reader{ .project = self, .dir = dir };
+        const found = compiler.art_sources(a, source, reader.source()) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            return self.check(main_path);
+        };
+        var path_buf: [1024]u8 = undefined;
+        const existing = for (found.images) |item| {
+            if (std.mem.eql(u8, item.name, req.name)) break item;
+        } else return self.refuse_room("the script declares no image with that name");
+        if (existing.file.len == 0) return self.refuse_room("inline images have no PNG sheet to re-slice");
+        const script_path = if (existing.script.len == 0) main_path else try a.dupe(u8, join_clean(&path_buf, dir, existing.script) orelse return self.refuse_room("the script's path is too long"));
+        const png_path = try a.dupe(u8, join_clean(&path_buf, dir, existing.file) orelse return self.refuse_room("the file's path is too long"));
+        if (existing.width > bespoke.image.MAX_SHEET_SIDE or existing.height > bespoke.image.MAX_SHEET_SIDE) {
+            return self.refuse_room("the sheet is larger than 2048 pixels on a side");
+        }
+        if (existing.width % req.frame_width != 0 or existing.height % req.frame_height != 0) {
+            return self.refuse_room("those frame dimensions do not tile the sheet");
+        }
+        const decoded = bespoke.png.decode(a, req.png) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            return self.refuse_room("the re-sliced PNG is not readable");
+        };
+        if (decoded.width != existing.width or decoded.height != existing.height) {
+            return self.refuse_room("a frame edit cannot change the sheet's pixel size");
+        }
+        const old_script = try self.allocator.dupe(u8, self.find(script_path) orelse return self.refuse_room("the project has no such script"));
+        defer self.allocator.free(old_script);
+        const old_png = try self.allocator.dupe(u8, self.find(png_path) orelse return self.refuse_room("the project has no such PNG"));
+        defer self.allocator.free(old_png);
+        const rewritten = rewrite_image_frames_line(a, old_script, existing.line, req.frame_width, req.frame_height) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => return self.refuse_room("could not locate the image declaration's frames clause"),
+        };
+        try self.add(png_path, req.png);
+        try self.add(script_path, rewritten);
+        if (!try self.check(main_path)) {
+            try self.add(png_path, old_png);
+            try self.add(script_path, old_script);
+            return false;
+        }
+        self.result.clearRetainingCapacity();
+        var w = Json{ .list = &self.result, .allocator = self.allocator };
+        try w.raw("{\"written\":true,\"script\":");
+        try w.string(script_path);
+        try w.raw(",\"file\":");
+        try w.string(png_path);
+        try w.raw(",\"line\":");
+        try w.number(existing.line);
+        try w.raw(",\"frame_width\":");
+        try w.number(req.frame_width);
+        try w.raw(",\"frame_height\":");
+        try w.number(req.frame_height);
+        try w.raw("}");
+        return true;
+    }
+
     /// Lists the scenes of the script at `main_path` for the room editor (P47-03, D-200), as
     /// JSON in `result`: each scene's file and lines, backdrop image, marks and props with their
     /// written and drawn art positions, walkways, exits, areas, grids, and room block, with
@@ -1773,6 +1853,74 @@ fn insert_line(allocator: Allocator, text: []const u8, after: u32, line: []const
     return .{ .bytes = try out.toOwnedSlice(allocator), .line = lines };
 }
 
+/// Rewrites only the `frames WxH` values on 1-based line `line_no` of `text` (or appends
+/// ` frames WxH` before any trailing whitespace or `#` comment if absent), preserving every
+/// other byte of the script (D-240).
+fn rewrite_image_frames_line(a: Allocator, text: []const u8, line_no: u32, fw: u32, fh: u32) ![]u8 {
+    if (line_no == 0) return error.InvalidLine;
+    const start = line_start(text, line_no);
+    if (start >= text.len) return error.InvalidLine;
+    const raw_end = std.mem.indexOfScalarPos(u8, text, start, '\n') orelse text.len;
+    const line_end = if (raw_end > start and text[raw_end - 1] == '\r') raw_end - 1 else raw_end;
+    const line = text[start..line_end];
+
+    var code_end: usize = line.len;
+    var in_quote = false;
+    for (line, 0..) |c, idx| {
+        if (c == '"') {
+            in_quote = !in_quote;
+        } else if (c == '#' and !in_quote) {
+            code_end = idx;
+            break;
+        }
+    }
+
+    const code = line[0..code_end];
+    var i: usize = 0;
+    while (i < code.len) {
+        while (i < code.len and (code[i] == ' ' or code[i] == '\t')) : (i += 1) {}
+        if (i >= code.len) break;
+        if (code[i] == '"') {
+            i += 1;
+            while (i < code.len and code[i] != '"') : (i += 1) {}
+            if (i < code.len) i += 1;
+            continue;
+        }
+        const tok_start = i;
+        while (i < code.len and code[i] != ' ' and code[i] != '\t' and code[i] != '"') : (i += 1) {}
+        if (std.mem.eql(u8, code[tok_start..i], "frames")) {
+            var p = i;
+            while (p < code.len and (code[p] == ' ' or code[p] == '\t')) : (p += 1) {}
+            const val_start = p;
+            while (p < code.len and std.ascii.isDigit(code[p])) : (p += 1) {}
+            if (p == val_start) return error.InvalidLine;
+            while (p < code.len and (code[p] == ' ' or code[p] == '\t')) : (p += 1) {}
+            if (p >= code.len or code[p] != 'x') return error.InvalidLine;
+            p += 1;
+            while (p < code.len and (code[p] == ' ' or code[p] == '\t')) : (p += 1) {}
+            const h_start = p;
+            while (p < code.len and std.ascii.isDigit(code[p])) : (p += 1) {}
+            if (p == h_start) return error.InvalidLine;
+            const val_end = p;
+            return std.fmt.allocPrint(a, "{s}{d}x{d}{s}", .{
+                text[0 .. start + val_start],
+                fw,
+                fh,
+                text[start + val_end ..],
+            });
+        }
+    }
+
+    var trim_end = code_end;
+    while (trim_end > 0 and (line[trim_end - 1] == ' ' or line[trim_end - 1] == '\t')) : (trim_end -= 1) {}
+    return std.fmt.allocPrint(a, "{s} frames {d}x{d}{s}", .{
+        text[0 .. start + trim_end],
+        fw,
+        fh,
+        text[start + trim_end ..],
+    });
+}
+
 fn beside_script(path: []const u8) bool {
     if (path.len == 0 or path[0] == '/' or std.mem.indexOfScalar(u8, path, '\\') != null) return false;
     var parts = std.mem.splitScalar(u8, path, '/');
@@ -2316,4 +2464,97 @@ test "the dialogue editor lists a block's lines with depths, writes one, and pre
     try std.testing.expect(!try p.write_dialogue("main.bespoke", "dialogue\tAskGuide\nline\t0\tspeaker Guide\nline\t2\tsay \"x\"\n"));
     try std.testing.expect(!try p.write_dialogue("main.bespoke", "dialogue\tFarewell\nline\t0\tspeaker Nobody\nline\t0\ttalk Nowhere\n"));
     try std.testing.expect(result_has(&p, "no dialogue 'Nowhere'"));
+}
+
+test "set_image_frames rewrites only frames WxH, checks with the compiler, and rolls back on refusal" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+
+    const w: u32 = 12;
+    const h: u32 = 8;
+    const pixels = try std.testing.allocator.alloc(u8, w * h * 4);
+    defer std.testing.allocator.free(pixels);
+    @memset(pixels, 255);
+    const png_bytes = try png_write.encode_checked(std.testing.allocator, w, h, pixels);
+    defer std.testing.allocator.free(png_bytes);
+
+    // UTF-8 BOM, CRLF endings, trailing comment, and no final newline must all survive unchanged.
+    const bom = "\xEF\xBB\xBF";
+    const before = bom ++
+        "scene Quay:\r\n  cast: Hero\r\n  props: Lamp\r\n\r\n" ++
+        "image LampSheet from \"art/lamp.png\" frames 6x8 # two frames\r\n\r\n" ++
+        "sprite Lamp: LampSheet\r\n  idle: 0 for 12, 1 for 12";
+    try p.add("main.bespoke", before);
+    try p.add("art/lamp.png", png_bytes);
+
+    // Accepted rewrite: 6x8 -> 4x8 (3 frames).
+    try std.testing.expect(try p.set_image_frames("main.bespoke", .{
+        .name = "LampSheet",
+        .frame_width = 4,
+        .frame_height = 8,
+        .png = png_bytes,
+    }));
+    const want_after = bom ++
+        "scene Quay:\r\n  cast: Hero\r\n  props: Lamp\r\n\r\n" ++
+        "image LampSheet from \"art/lamp.png\" frames 4x8 # two frames\r\n\r\n" ++
+        "sprite Lamp: LampSheet\r\n  idle: 0 for 12, 1 for 12";
+    try std.testing.expectEqualStrings(want_after, p.find("main.bespoke").?);
+    try std.testing.expectEqualStrings(png_bytes, p.find("art/lamp.png").?);
+
+    // Compiler refusal: 12x8 (1 frame) leaves idle referencing frame 1, so both files roll back.
+    const alt_pixels = try std.testing.allocator.alloc(u8, w * h * 4);
+    defer std.testing.allocator.free(alt_pixels);
+    @memset(alt_pixels, 0);
+    const alt_png = try png_write.encode_checked(std.testing.allocator, w, h, alt_pixels);
+    defer std.testing.allocator.free(alt_png);
+    try std.testing.expect(!try p.set_image_frames("main.bespoke", .{
+        .name = "LampSheet",
+        .frame_width = 12,
+        .frame_height = 8,
+        .png = alt_png,
+    }));
+    try std.testing.expectEqualStrings(want_after, p.find("main.bespoke").?);
+    try std.testing.expectEqualStrings(png_bytes, p.find("art/lamp.png").?);
+
+    // Refused before edit: side > 2048 and non-dividing frame width.
+    try std.testing.expect(!try p.set_image_frames("main.bespoke", .{
+        .name = "LampSheet",
+        .frame_width = 2049,
+        .frame_height = 8,
+        .png = alt_png,
+    }));
+    try std.testing.expect(result_has(&p, "\"written\":false"));
+    try std.testing.expect(!try p.set_image_frames("main.bespoke", .{
+        .name = "LampSheet",
+        .frame_width = 5,
+        .frame_height = 8,
+        .png = alt_png,
+    }));
+    try std.testing.expectEqualStrings(want_after, p.find("main.bespoke").?);
+    try std.testing.expectEqualStrings(png_bytes, p.find("art/lamp.png").?);
+
+    // Refused: changing sheet pixel size (D-240 item 4).
+    const big_pixels = try std.testing.allocator.alloc(u8, 16 * 8 * 4);
+    defer std.testing.allocator.free(big_pixels);
+    @memset(big_pixels, 255);
+    const big_png = try png_write.encode_checked(std.testing.allocator, 16, 8, big_pixels);
+    defer std.testing.allocator.free(big_png);
+    try std.testing.expect(!try p.set_image_frames("main.bespoke", .{
+        .name = "LampSheet",
+        .frame_width = 4,
+        .frame_height = 8,
+        .png = big_png,
+    }));
+    try std.testing.expectEqualStrings(want_after, p.find("main.bespoke").?);
+
+    // Appending `frames WxH` when the line had none.
+    const no_frames = "scene Quay:\n  cast: Hero\n\nimage LampSheet from \"art/lamp.png\" # single\n";
+    try p.add("main.bespoke", no_frames);
+    try std.testing.expect(try p.set_image_frames("main.bespoke", .{
+        .name = "LampSheet",
+        .frame_width = 6,
+        .frame_height = 8,
+        .png = png_bytes,
+    }));
+    try std.testing.expectEqualStrings("scene Quay:\n  cast: Hero\n\nimage LampSheet from \"art/lamp.png\" frames 6x8 # single\n", p.find("main.bespoke").?);
 }

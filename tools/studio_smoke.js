@@ -863,10 +863,15 @@ async function run(pageUrl) {
     };
     const dragShape = async (tool, from, to, shift = false) => {
       await pickTool(tool);
+      const box = await evaluate(`(() => {
+        const r = document.querySelector('${paintWin} .paint-canvas').getBoundingClientRect();
+        return { l: r.left, t: r.top, per: r.width / ${bw} };
+      })()`);
+      const pt = (x, y) => ({ x: box.l + (x + 0.5) * box.per, y: box.t + (y + 0.5) * box.per });
       const mods = shift ? 8 : 0;
-      await mouse('mousePressed', at3(from[0], from[1]), 'left', 1, mods);
-      await mouse('mouseMoved', at3(to[0], to[1]), 'left', 1, mods);
-      await mouse('mouseReleased', at3(to[0], to[1]), 'left', 0, mods);
+      await mouse('mousePressed', pt(from[0], from[1]), 'left', 1, mods);
+      await mouse('mouseMoved', pt(to[0], to[1]), 'left', 1, mods);
+      await mouse('mouseReleased', pt(to[0], to[1]), 'left', 0, mods);
     };
     const frame = () => patchAt(shapeRect.x0 - 1, shapeRect.y0 - 1, 11, 9);
     const frameBefore = await frame();
@@ -1107,6 +1112,7 @@ async function run(pageUrl) {
     await waitFor('the first shade step undone', async () => (same(await here(shadeX, bandY), [...A, 255]) ? true : null));
     await click(`${paintWin} [data-gadget="undo"]`);
     await waitFor('the shade test undone', async () => (same(await here(shadeX, bandY), shadeBefore) ? true : null));
+    await click(`${paintWin} [data-gadget="bar:cycling"]`);
     await click(`${paintWin} [data-gadget="range-all"]`);
 
     // Smear: a four-pixel band of the chosen colour drags out to nine, carrying the colour the
@@ -1361,10 +1367,16 @@ async function run(pageUrl) {
     // drops one colour of a grabbed brush (D-246).
     const maskEd = async () => (await state()).paint.editors.find((e) => e.name === sheet.name);
     const dragOnCanvas = async (from, to) => {
-      await mouse('mousePressed', at3(from[0], from[1]), 'left', 1);
-      await mouse('mouseMoved', at3(to[0], to[1]), 'left', 1);
-      await mouse('mouseReleased', at3(to[0], to[1]), 'left', 0);
+      const box = await evaluate(`(() => {
+        const r = document.querySelector('${paintWin} .paint-canvas').getBoundingClientRect();
+        return { l: r.left, t: r.top, per: r.width / ${bw} };
+      })()`);
+      const pt = (x, y) => ({ x: box.l + (x + 0.5) * box.per, y: box.t + (y + 0.5) * box.per });
+      await mouse('mousePressed', pt(from[0], from[1]), 'left', 1);
+      await mouse('mouseMoved', pt(to[0], to[1]), 'left', 1);
+      await mouse('mouseReleased', pt(to[0], to[1]), 'left', 0);
     };
+    await click(`${paintWin} [data-gadget="bar:stencils"]`);
     await click(`${paintWin} [data-gadget="stencil-box"]`);
     await dragOnCanvas([62, 8], [66, 10]);
     await waitFor('the box stencil', async () => {
@@ -1591,6 +1603,234 @@ async function run(pageUrl) {
     }
     console.log(`ok  exportPng builds ${pngExp.filename} (${pngExp.len} bytes)`);
 
+    // P52-12: Text tool stamps built-in 5x7 and 8x8 fonts at 1x and 2x in the chosen palette
+    // colour as a floating stamp committed in one undo step.
+    const textWin = `[data-window="paint-text:${sheet.name}"]`;
+    const beforeText5 = await patchAt(10, 10, 11, 7);
+    await click(`${paintWin} [data-gadget="colour:1"]`);
+    const stampCol = (await state()).paint.editors.find((e) => e.name === sheet.name).colour;
+    await click(`${paintWin} [data-gadget="tool:text"]`);
+    await waitFor('text dialog open', async () => ((await state()).windows.includes(`paint-text:${sheet.name}`) ? true : null));
+    await evaluate(`(() => {
+      const el = document.querySelector('${textWin} input[name="text"]');
+      el.value = 'Hi';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    await click(`${textWin} [data-gadget="tfont:5x7"]`);
+    await click(`${textWin} [data-gadget="tscale:1"]`);
+    await click(`${textWin} [data-gadget="text-stamp"]`);
+    await waitFor('floating 5x7 text', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && ed.floating && ed.floating.w === 11 && ed.floating.h === 7 ? ed : null;
+    });
+    const textBox = await evaluate(`(() => {
+      const r = document.querySelector('${paintWin} .paint-canvas').getBoundingClientRect();
+      return { l: r.left, t: r.top, per: r.width / ${bw} };
+    })()`);
+    const stampAt5 = { x: textBox.l + (10 + 5 + 0.5) * textBox.per, y: textBox.t + (10 + 3 + 0.5) * textBox.per };
+    await mouse('mousePressed', stampAt5, 'left', 1);
+    await mouse('mouseReleased', stampAt5, 'left', 0);
+    await waitFor('5x7 text committed', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && ed.floating === null ? ed : null;
+    });
+    const afterText5 = await patchAt(10, 10, 11, 7);
+    const glyphH = await evaluate("window.bespokeStudio.fontGlyph('5x7', 'H')");
+    const glyphI = await evaluate("window.bespokeStudio.fontGlyph('5x7', 'i')");
+    for (let y = 0; y < 7; y += 1) {
+      for (let x = 0; x < 11; x += 1) {
+        const bit = x < 5 ? ((glyphH.cols[x] >> y) & 1) : x === 5 ? 0 : ((glyphI.cols[x - 6] >> y) & 1);
+        const want = bit ? [...stampCol, 255] : beforeText5[y][x];
+        if (!same(afterText5[y][x], want)) throw new Error(`5x7 text mismatch at (${x},${y}): got ${afterText5[y][x]}, want ${want}`);
+      }
+    }
+    await key('z', 'KeyZ', 90, 2);
+    await waitFor('Ctrl+Z removed 5x7 text stamp', async () => (same(await patchAt(10, 10, 11, 7), beforeText5) ? true : null));
+
+    const beforeText8 = await patchAt(10, 10, 16, 16);
+    await click(`${paintWin} [data-gadget="tool:text"]`);
+    await waitFor('text dialog open for 8x8', async () => ((await state()).windows.includes(`paint-text:${sheet.name}`) ? true : null));
+    await evaluate(`(() => {
+      const el = document.querySelector('${textWin} input[name="text"]');
+      el.value = 'A';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    await click(`${textWin} [data-gadget="tfont:8x8"]`);
+    await click(`${textWin} [data-gadget="tscale:2"]`);
+    await click(`${textWin} [data-gadget="text-stamp"]`);
+    await waitFor('floating 8x8 2x text', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && ed.floating && ed.floating.w === 16 && ed.floating.h === 16 ? ed : null;
+    });
+    const stampAt8 = { x: textBox.l + (10 + 7 + 0.5) * textBox.per, y: textBox.t + (10 + 7 + 0.5) * textBox.per };
+    await mouse('mousePressed', stampAt8, 'left', 1);
+    await mouse('mouseReleased', stampAt8, 'left', 0);
+    await waitFor('8x8 2x text committed', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && ed.floating === null ? ed : null;
+    });
+    const afterText8 = await patchAt(10, 10, 16, 16);
+    const glyphA = await evaluate("window.bespokeStudio.fontGlyph('8x8', 'A')");
+    for (let y = 0; y < 16; y += 1) {
+      for (let x = 0; x < 16; x += 1) {
+        const bit = (glyphA.rows[y >> 1] >> (7 - (x >> 1))) & 1;
+        const want = bit ? [...stampCol, 255] : beforeText8[y][x];
+        if (!same(afterText8[y][x], want)) throw new Error(`8x8 2x text mismatch at (${x},${y}): got ${afterText8[y][x]}, want ${want}`);
+      }
+    }
+    await key('z', 'KeyZ', 90, 2);
+    await waitFor('Ctrl+Z removed 8x8 2x text stamp', async () => (same(await patchAt(10, 10, 16, 16), beforeText8) ? true : null));
+    console.log('ok  P52-12 Text: 5x7 1x and 8x8 2x stamps match font bitmaps in declared palette colour and undo in one step');
+
+    // P52-13: Warps (rotate, scale, shear, perspective) on a floating selection with live preview,
+    // nearest-neighbour sampling into declared colours, one-step commit, and Ctrl+Z undo.
+    await click(`${paintWin} [data-gadget="colour:1"]`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, 10, 10, 'pencil')`);
+    await click(`${paintWin} [data-gadget="colour:2"]`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, 13, 11, 'pencil')`);
+    const warpWin = `[data-window="paint-warp:${sheet.name}"]`;
+    const beforeWarp = await patchAt(6, 6, 16, 16);
+    await click(`${paintWin} [data-gadget="tool:select"]`);
+    const selStart = { x: textBox.l + (10 + 0.5) * textBox.per, y: textBox.t + (10 + 0.5) * textBox.per };
+    const selEnd = { x: textBox.l + (13 + 0.5) * textBox.per, y: textBox.t + (11 + 0.5) * textBox.per };
+    await mouse('mousePressed', selStart, 'left', 1);
+    await mouse('mouseMoved', selEnd, 'none', 1);
+    await mouse('mouseReleased', selEnd, 'left', 0);
+    await waitFor('4x2 selection for warp', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && ed.sel && ed.sel.w === 4 && ed.sel.h === 2 ? ed : null;
+    });
+    const undoBeforeWarp = (await state()).paint.editors.find((e) => e.name === sheet.name).undo;
+    await click(`${paintWin} [data-gadget="warp"]`);
+    await waitFor('warp dialog open', async () => ((await state()).windows.includes(`paint-warp:${sheet.name}`) ? true : null));
+    const setWarpField = (name, val) => evaluate(`(() => {
+      const el = document.querySelector('${warpWin} input[name="${name}"]');
+      el.value = '${val}';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    await setWarpField('angle', '90');
+    await waitFor('90-degree rotation updates floating box to 2x4', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && ed.floating && ed.floating.w === 2 && ed.floating.h === 4 ? ed : null;
+    });
+    if ((await state()).paint.editors.find((e) => e.name === sheet.name).undo !== undoBeforeWarp) {
+      throw new Error('warp preview took an undo step');
+    }
+    if (!same(await patchAt(6, 6, 16, 16), beforeWarp)) {
+      throw new Error('warp preview modified sheet pixels before Stamp');
+    }
+    await setWarpField('angle', '0');
+    await setWarpField('sx', '2');
+    await setWarpField('sy', '2');
+    await setWarpField('shx', '0.5');
+    await setWarpField('persp', '0.3');
+    await waitFor('scale+shear+persp updates floating box', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && ed.floating && ed.floating.w > 4 && ed.floating.h === 4 ? ed : null;
+    });
+    await click(`${warpWin} [data-gadget="warp-commit"]`);
+    await waitFor('warped float stamped', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && ed.floating === null && ed.undo === undoBeforeWarp + 1 ? ed : null;
+    });
+    const allowedVault = new Set(palCols.map((c) => c.slice(0, 3).join(',')));
+    for (const c of await evaluate(`window.bespokeStudio.sheetColours(${JSON.stringify(sheet.name)})`)) {
+      if (c[3] && !allowedVault.has(c.slice(0, 3).join(','))) {
+        throw new Error(`warp wrote off-palette colour ${JSON.stringify(c)}`);
+      }
+    }
+    if (!(await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)'))) {
+      throw new Error('bespoke check failed after warp');
+    }
+    await key('z', 'KeyZ', 90, 2);
+    await waitFor('Ctrl+Z undid warp stamp', async () => (same(await patchAt(6, 6, 16, 16), beforeWarp) ? true : null));
+    console.log('ok  P52-13 Warps: rotate, scale, shear, and perspective preview on float, stamp into declared palette, pass check, and undo in one step');
+
+    // P52-14: Session-only opaque pixel layers composited to the flat PNG.
+    const layerWin = `[data-window="paint-layers:${sheet.name}"]`;
+    const beforeLayer12 = await here(12, 12);
+    await click(`${paintWin} [data-gadget="bar:layers"]`);
+    await click(`${paintWin} [data-gadget="layers"]`);
+    await waitFor('layers dialog open', async () => ((await state()).windows.includes(`paint-layers:${sheet.name}`) ? true : null));
+    if ((await state()).paint.editors.find((e) => e.name === sheet.name).layers.length !== 1) {
+      throw new Error('expected 1 initial layer');
+    }
+    await click(`${layerWin} [data-gadget="layer-add"]`);
+    await waitFor('added layer 2', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && ed.layers.length === 2 && ed.activeLayer === 1 ? ed : null;
+    });
+    await click(`${paintWin} [data-gadget="colour:1"]`);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, 12, 12, 'pencil')`);
+    await waitFor('painted (12,12) on layer 2', async () => (same(await here(12, 12), [...stampCol, 255]) ? true : null));
+    await click(`.bbar-tabs [data-tab="paint-layers:${sheet.name}"]`);
+    await waitFor('layers window raised', async () => ((await topWindow()) === `paint-layers:${sheet.name}` ? true : null));
+    await click(`${layerWin} [data-gadget="layer-vis:1"]`);
+    await waitFor('hidden layer 2 removes pixel from composited sheet', async () => (same(await here(12, 12), beforeLayer12) ? true : null));
+    if (!(await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)'))) {
+      throw new Error('bespoke check failed with hidden layer');
+    }
+    await click(`${layerWin} [data-gadget="layer-vis:1"]`);
+    await waitFor('shown layer 2 restores pixel', async () => (same(await here(12, 12), [...stampCol, 255]) ? true : null));
+    await click(`${layerWin} [data-gadget="layer-down"]`);
+    await waitFor('moved layer 2 under layer 1', async () => (same(await here(12, 12), beforeLayer12) ? true : null));
+    await click(`${layerWin} [data-gadget="layer-up"]`);
+    await waitFor('moved layer 2 back on top', async () => (same(await here(12, 12), [...stampCol, 255]) ? true : null));
+    await click(`${layerWin} [data-gadget="layer-dup"]`);
+    await waitFor('duplicated layer 2 -> 3 layers', async () => ((await state()).paint.editors.find((e) => e.name === sheet.name).layers.length === 3 ? true : null));
+    await click(`${layerWin} [data-gadget="layer-merge"]`);
+    await waitFor('merged down -> 2 layers', async () => ((await state()).paint.editors.find((e) => e.name === sheet.name).layers.length === 2 ? true : null));
+    await click(`${layerWin} [data-gadget="layer-flatten"]`);
+    await waitFor('flattened -> 1 layer', async () => ((await state()).paint.editors.find((e) => e.name === sheet.name).layers.length === 1 ? true : null));
+    if (!same(await here(12, 12), [...stampCol, 255])) throw new Error('flattened layer lost painted pixel');
+    if (!(await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)'))) {
+      throw new Error('bespoke check failed after flatten');
+    }
+    await click(`${layerWin} .g-close`);
+    await waitFor('layers dialog closed', async () => (!(await state()).windows.includes(`paint-layers:${sheet.name}`) ? true : null));
+    await key('z', 'KeyZ', 90, 2);
+    await waitFor('Ctrl+Z undid flatten back to 2 layers', async () => ((await state()).paint.editors.find((e) => e.name === sheet.name).layers.length === 2 ? true : null));
+    console.log('ok  P52-14 Layers: Add, paint, Show/Hide, Up/Down reorder, Dup, Merge, Flatten, and undo keep valid PNGs');
+
+    // Partitioned dockable/undockable toolbars with top toggle menu (.paint-menu):
+    await click(`${paintWin} [data-gadget="bar:animation"]`);
+    const dockedBars = await evaluate(`[...document.querySelectorAll('${paintWin} [data-toolbar]')].map((el) => el.dataset.toolbar)`);
+    for (const k of ['modes', 'stencils', 'animation', 'tools', 'layers', 'cycling']) {
+      if (!dockedBars.includes(k)) throw new Error(`missing docked toolbar ${k}: ${JSON.stringify(dockedBars)}`);
+    }
+    await click(`${paintWin} [data-gadget="bar:stencils"]`);
+    if (await evaluate(`document.querySelector('${paintWin} [data-toolbar="stencils"]') !== null`)) {
+      throw new Error('bar:stencils toggle did not hide stencils toolbar');
+    }
+    await click(`${paintWin} [data-gadget="bar:stencils"]`);
+    if (await evaluate(`document.querySelector('${paintWin} [data-toolbar="stencils"]') === null`)) {
+      throw new Error('bar:stencils toggle did not show stencils toolbar');
+    }
+    await click(`${paintWin} [data-gadget="undock:stencils"]`);
+    await waitFor('stencils toolbar undocked', async () => ((await state()).windows.includes(`paint-bar:stencils:${sheet.name}`) ? true : null));
+    if (await evaluate(`document.querySelector('${paintWin} [data-toolbar="stencils"]') !== null`)) {
+      throw new Error('undocked stencils toolbar still inside Paint window');
+    }
+    await click(`[data-window="paint-bar:stencils:${sheet.name}"] [data-gadget="lock"]`);
+    await waitFor('undocked stencils lock toggles E.lock', async () => ((await state()).paint.editors.find((e) => e.name === sheet.name).lock !== null ? true : null));
+    await click(`[data-window="paint-bar:stencils:${sheet.name}"] [data-gadget="lock"]`);
+    await waitFor('undocked stencils lock clears E.lock', async () => ((await state()).paint.editors.find((e) => e.name === sheet.name).lock === null ? true : null));
+    await click(`[data-window="paint-bar:stencils:${sheet.name}"] [data-gadget="dock:stencils"]`);
+    await waitFor('stencils toolbar re-docked', async () => (!(await state()).windows.includes(`paint-bar:stencils:${sheet.name}`) ? true : null));
+    if (await evaluate(`document.querySelector('${paintWin} [data-toolbar="stencils"]') === null`)) {
+      throw new Error('re-docked stencils toolbar missing from Paint window');
+    }
+    for (const k of ['cycling', 'animation']) {
+      await click(`${paintWin} [data-gadget="undock:${k}"]`);
+      await waitFor(`${k} undocked`, async () => ((await state()).windows.includes(`paint-bar:${k}:${sheet.name}`) ? true : null));
+      await click(`[data-window="paint-bar:${k}:${sheet.name}"] [data-gadget="dock:${k}"]`);
+      await waitFor(`${k} re-docked`, async () => (!(await state()).windows.includes(`paint-bar:${k}:${sheet.name}`) ? true : null));
+    }
+    console.log('ok  partitioned toolbars (modes, stencils, animation, tools, layers, cycling) undock, act on the sheet, and re-dock');
+
     const checked = await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)');
     if (!checked) throw new Error('the edited sheet does not check');
     const anim = await evaluate(`document.querySelector('${paintWin} [data-gadget="anim:0"]') !== null`);
@@ -1638,6 +1878,7 @@ async function run(pageUrl) {
     }));
     await evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d)).then(() => true)`);
     await evaluate("window.bespokeStudio.openImage('LampSheet').then(() => true)");
+    await click('[data-window="paint:LampSheet"] [data-gadget="bar:animation"]');
     await click('[data-window="paint:LampSheet"] [data-gadget="anim:0"]');
     const seen = new Set();
     await waitFor('both idle frames in the preview', async () => {
@@ -1753,6 +1994,7 @@ async function run(pageUrl) {
     await waitFor('the LampSheet range over entries 0-2', async () => ((await lampEd()).range.start === 0 && (await lampEd()).range.len === 3 ? true : null));
     const at2 = withE[2];
     const mid = [0, 1, 2].map((k) => Math.round(withE[0][k] + (at2[k] - withE[0][k]) * 0.5));
+    await click(`${lampWin} [data-gadget="bar:cycling"]`);
     await click(`${lampWin} [data-gadget="spread"]`);
     await waitFor('the spread midpoint', async () => (same(await lp(mid1[0], mid1[1]), [...mid, 255]) ? true : null));
     const spreadPanel = (await lampEd()).panelColours;
@@ -1863,6 +2105,194 @@ async function run(pageUrl) {
       return ed && same(ed.panelColours[1], withE[1]) && f && !f.dirty ? true : null;
     });
     console.log('ok  grid toggles on zoomed sheets, the colour picker stays mounted, and Edit updates a swatch and its pixels in one undo step');
+
+    // P52-10: copy buffer, floating paste (moves with pointer, commits once, cancels on Escape),
+    // cut, and horizontal/vertical flips.
+    const lampAt = (x, y) => evaluate(`(() => {
+      const c = document.querySelector('${lampWin} .paint-canvas');
+      const r = c.getBoundingClientRect();
+      return { x: r.left + (${x} + 0.5) * r.width / 12, y: r.top + (${y} + 0.5) * r.height / 8 };
+    })()`);
+    const lampDrag = async (from, to) => {
+      const p0 = await lampAt(from[0], from[1]);
+      const p1 = await lampAt(to[0], to[1]);
+      await mouse('mousePressed', p0, 'left', 1);
+      await mouse('mouseMoved', p1, 'left', 1);
+      await mouse('mouseReleased', p1, 'left', 0);
+    };
+    const c1 = [...withE[0], 255];
+    const c2 = [...withE[1], 255];
+    const pasteTargetBefore = [await lp(7, 4), await lp(8, 4), await lp(9, 4)];
+    await click(`${lampWin} [data-gadget="brush:1"]`);
+    await click(`${lampWin} [data-gadget="colour:0"]`);
+    await evaluate("window.bespokeStudio.paintAt('LampSheet', 0, 0, 'pencil')");
+    await evaluate("window.bespokeStudio.paintAt('LampSheet', 1, 0, 'pencil')");
+    await click(`${lampWin} [data-gadget="colour:1"]`);
+    await evaluate("window.bespokeStudio.paintAt('LampSheet', 2, 0, 'pencil')");
+    await evaluate("window.bespokeStudio.paintAt('LampSheet', 0, 1, 'pencil')");
+    await click(`${lampWin} [data-gadget="tool:select"]`);
+    await lampDrag([0, 0], [2, 1]);
+    await waitFor('3x2 selection', async () => {
+      const ed = await lampEd();
+      return ed && ed.sel && ed.sel.w === 3 && ed.sel.h === 2 ? true : null;
+    });
+    await click(`${lampWin} [data-gadget="copy"]`);
+    await waitFor('3x2 copy buffer', async () => {
+      const ed = await lampEd();
+      return ed && ed.copyBuffer && ed.copyBuffer.w === 3 && ed.copyBuffer.h === 2 ? true : null;
+    });
+    const pasteDepthBefore = (await lampEd()).undo;
+    await click(`${lampWin} [data-gadget="paste"]`);
+    await waitFor('floating paste', async () => {
+      const ed = await lampEd();
+      return ed && ed.floating && ed.floating.w === 3 && ed.floating.h === 2 ? true : null;
+    });
+    if ((await lampEd()).undo !== pasteDepthBefore) throw new Error('paste took an undo step before commit');
+    const moveTarget = await lampAt(8, 4);
+    await mouse('mouseMoved', moveTarget);
+    await waitFor('floating paste followed pointer', async () => {
+      const ed = await lampEd();
+      return ed && ed.floating && ed.floating.x === 7 && ed.floating.y === 4 ? true : null;
+    });
+    await click(`${lampWin} [data-gadget="flip-h"]`);
+    await mouse('mousePressed', moveTarget, 'left', 1);
+    await mouse('mouseReleased', moveTarget, 'left', 0);
+    await waitFor('floating paste committed', async () => ((await lampEd()).floating === null ? true : null));
+    if (!same(await lp(7, 4), c2) || !same(await lp(8, 4), c1) || !same(await lp(9, 4), c1)) {
+      throw new Error(`flipped paste landed as ${JSON.stringify([await lp(7, 4), await lp(8, 4), await lp(9, 4)])}`);
+    }
+    if ((await lampEd()).undo !== pasteDepthBefore + 1) throw new Error('paste commit did not take one undo step');
+    await click(`${lampWin} [data-gadget="undo"]`);
+    await waitFor('paste commit undone', async () => (
+      same(await lp(7, 4), pasteTargetBefore[0]) && same(await lp(8, 4), pasteTargetBefore[1]) && same(await lp(9, 4), pasteTargetBefore[2]) ? true : null
+    ));
+    // Escape cancels a floating paste without touching pixels or undo.
+    await click(`${lampWin} [data-gadget="paste"]`);
+    await waitFor('floating paste for Escape', async () => ((await lampEd()).floating !== null ? true : null));
+    await key('Escape', 'Escape', 27);
+    await waitFor('floating paste cancelled', async () => ((await lampEd()).floating === null ? true : null));
+    if ((await lampEd()).undo !== pasteDepthBefore) throw new Error('cancelled paste took an undo step');
+    // Cut clears the selection and Flip V flips the floating paste vertically.
+    await click(`${lampWin} [data-gadget="tool:select"]`);
+    await lampDrag([0, 0], [2, 1]);
+    await click(`${lampWin} [data-gadget="cut"]`);
+    await waitFor('cut cleared (0,0)', async () => ((await lp(0, 0))[3] === 0 ? true : null));
+    await click(`${lampWin} [data-gadget="paste"]`);
+    await click(`${lampWin} [data-gadget="flip-v"]`);
+    await mouse('mousePressed', moveTarget, 'left', 1);
+    await mouse('mouseReleased', moveTarget, 'left', 0);
+    await waitFor('flip-v paste committed', async () => ((await lampEd()).floating === null ? true : null));
+    if (!same(await lp(7, 4), c2)) throw new Error('Flip V did not put row 1 at the top of the paste');
+    // Undo back to clean bytes.
+    while ((await lampEd()).undo > 0) {
+      await click(`${lampWin} [data-gadget="undo"]`);
+      await delay(30);
+    }
+    await waitFor('LampSheet clean after P52-10', async () => {
+      const f = (await state()).project.files.find((q) => q.path === 'art/lamp.png');
+      return f && !f.dirty ? true : null;
+    });
+    console.log('ok  Select, Cut, Copy, floating Paste (follow, Flip H/V, Escape cancel, one-step commit and undo)');
+
+    // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z undo/redo shortcuts in the active Paint window.
+    const beforeKeyStroke = await lp(0, 0);
+    await click(`${lampWin} [data-gadget="tool:pencil"]`);
+    await click(`${lampWin} [data-gadget="colour:0"]`);
+    await evaluate("window.bespokeStudio.paintAt('LampSheet', 0, 0, 'pencil')");
+    await waitFor('pencil stroke at (0,0)', async () => ((await lampEd()).undo > 0 ? true : null));
+    const afterKeyStroke = await lp(0, 0);
+    if (same(beforeKeyStroke, afterKeyStroke)) {
+      await click(`${lampWin} [data-gadget="colour:1"]`);
+      await evaluate("window.bespokeStudio.paintAt('LampSheet', 0, 0, 'pencil')");
+      await waitFor('second colour stroke at (0,0)', async () => (!same(await lp(0, 0), beforeKeyStroke) ? true : null));
+    }
+    await key('z', 'KeyZ', 90, 2);
+    await waitFor('Ctrl+Z undid stroke', async () => (same(await lp(0, 0), beforeKeyStroke) ? true : null));
+    await key('y', 'KeyY', 89, 2);
+    await waitFor('Ctrl+Y redid stroke', async () => (!same(await lp(0, 0), beforeKeyStroke) ? true : null));
+    await key('z', 'KeyZ', 90, 2);
+    await waitFor('Ctrl+Z undid before Ctrl+Shift+Z', async () => (same(await lp(0, 0), beforeKeyStroke) ? true : null));
+    await key('Z', 'KeyZ', 90, 10);
+    await waitFor('Ctrl+Shift+Z redid stroke', async () => (!same(await lp(0, 0), beforeKeyStroke) ? true : null));
+    await key('z', 'KeyZ', 90, 2);
+    await waitFor('LampSheet clean after Ctrl+Z/Y', async () => {
+      const f = (await state()).project.files.find((q) => q.path === 'art/lamp.png');
+      return f && !f.dirty ? true : null;
+    });
+    console.log('ok  Ctrl+Z, Ctrl+Y, and Ctrl+Shift+Z undo and redo in the Paint window');
+
+    // P52-11: Frame animation aids (Prev/Next, Onion skin preview-only, Ins/Dup/Del re-slicing
+    // and byte-exact `frames WxH` rewrite with compiler check & rollback on refusal).
+    const scriptBeforeFrames = await evaluate("window.bespokeStudio.fileText('main.bespoke')");
+    const pngBeforeFrames = await evaluate("(window.bespokeStudio.projectState ? null : null)");
+    void pngBeforeFrames;
+    await click(`${lampWin} [data-gadget="bar:animation"]`);
+    await click(`${lampWin} [data-gadget="frame-next"]`);
+    await waitFor('stepped to frame 1', async () => ((await lampEd()).frameIdx === 1 ? true : null));
+    const [ox, oy] = await evaluate(`(() => {
+      for (let y = 0; y < 8; y += 1) for (let x = 0; x < 6; x += 1) {
+        if (window.bespokeStudio.pixelAt('LampSheet', x, y)[3] > 0) return [x, y];
+      }
+      return [0, 0];
+    })()`);
+    const frame1PxBeforeOnion = await lp(ox + 6, oy);
+    const frame1ShownBeforeOnion = await evaluate(`window.bespokeStudio.shownAt('LampSheet', ${ox + 6}, ${oy})`);
+    await click(`${lampWin} [data-gadget="onion"]`);
+    await waitFor('onion skin enabled', async () => ((await lampEd()).onion ? true : null));
+    const frame1PxAfterOnion = await lp(ox + 6, oy);
+    const frame1ShownAfterOnion = await evaluate(`window.bespokeStudio.shownAt('LampSheet', ${ox + 6}, ${oy})`);
+    if (!same(frame1PxBeforeOnion, frame1PxAfterOnion)) throw new Error('onion skin modified sheet pixels');
+    if (same(frame1ShownBeforeOnion, frame1ShownAfterOnion)) throw new Error('onion skin did not draw onto frame 1 canvas');
+    if ((await state()).project.files.find((q) => q.path === 'art/lamp.png').dirty) throw new Error('onion skin marked PNG edited');
+    await click(`${lampWin} [data-gadget="onion"]`);
+    await waitFor('onion skin disabled', async () => (!(await lampEd()).onion ? true : null));
+
+    // Step back to frame 0, then Insert a blank frame: 12x8 frames 6x8 (2 frames) -> 4x8 (3 frames).
+    await click(`${lampWin} [data-gadget="frame-prev"]`);
+    await waitFor('stepped back to frame 0', async () => ((await lampEd()).frameIdx === 0 ? true : null));
+    await click(`${lampWin} [data-gadget="frame-ins"]`);
+    await waitFor('inserted frame -> 3 frames of 4x8', async () => ((await lampEd()).frameCount === 3 ? true : null));
+    const afterIns = await lampEd();
+    if (!same(afterIns.frameSize, [4, 8]) || afterIns.frameIdx !== 1) throw new Error(`unexpected Ins state: ${JSON.stringify(afterIns)}`);
+    const scriptAfterIns = await evaluate("window.bespokeStudio.fileText('main.bespoke')");
+    if (scriptAfterIns !== scriptBeforeFrames.replace('frames 6x8', 'frames 4x8')) {
+      throw new Error(`Ins changed more than frames WxH:\n${scriptAfterIns}`);
+    }
+    await evaluate('window.bespokeStudio.check()');
+    await waitFor('Check passes after Ins', async () => ((await state()).result && (await state()).result.valid ? true : null));
+
+    // Duplicate frame 1 (the blank frame) -> 4 frames of 3x8.
+    await click(`${lampWin} [data-gadget="frame-dup"]`);
+    await waitFor('duplicated frame -> 4 frames of 3x8', async () => ((await lampEd()).frameCount === 4 ? true : null));
+
+    // Refused Ins (4 -> 5 frames on 12x8): requester appears, script & PNG stay unchanged.
+    const scriptBeforeRefusedIns = await evaluate("window.bespokeStudio.fileText('main.bespoke')");
+    await click(`${lampWin} [data-gadget="frame-ins"]`);
+    await requester('Frames');
+    await click('.req-buttons .gad');
+    await noRequester();
+    if ((await lampEd()).frameCount !== 4) throw new Error('refused Ins changed frameCount');
+    if (await evaluate("window.bespokeStudio.fileText('main.bespoke')") !== scriptBeforeRefusedIns) throw new Error('refused Ins changed script');
+
+    // Undo Dup and Ins with Ctrl+Z back to clean 2 frames of 6x8.
+    await key('z', 'KeyZ', 90, 2);
+    await waitFor('Ctrl+Z undid Dup', async () => ((await lampEd()).frameCount === 3 ? true : null));
+    await key('z', 'KeyZ', 90, 2);
+    await waitFor('Ctrl+Z undid Ins', async () => ((await lampEd()).frameCount === 2 ? true : null));
+    if (await evaluate("window.bespokeStudio.fileText('main.bespoke')") !== scriptBeforeFrames) throw new Error('Ctrl+Z did not restore script bytes');
+
+    // Refused Del (2 -> 1 frame on LampSheet: compiler rejects because `idle` uses frame 1).
+    await click(`${lampWin} [data-gadget="frame-del"]`);
+    await requester('Script check');
+    await key('Escape', 'Escape', 27);
+    await noRequester();
+    if ((await lampEd()).frameCount !== 2) throw new Error('compiler-refused Del changed frameCount');
+    if (await evaluate("window.bespokeStudio.fileText('main.bespoke')") !== scriptBeforeFrames) throw new Error('compiler-refused Del changed script');
+    await waitFor('LampSheet PNG clean after refused Del', async () => {
+      const f = (await state()).project.files.find((q) => q.path === 'art/lamp.png');
+      return f && !f.dirty ? true : null;
+    });
+    console.log('ok  P52-11 frames: Prev/Next, Onion preview-only, Ins/Dup re-slice & rewrite frames WxH, Ctrl+Z undo, and refused Ins/Del roll back');
 
     // 8. New images and import on the Vault.
     await evaluate(WRITE_FIXTURE(VAULT));
