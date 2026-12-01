@@ -400,6 +400,232 @@ pub const MmlState = struct {
     lfo_phase: u32 = 0,
 };
 
+// ---------------------------------------------------------------------------
+// 5c. Two-Operator FM Voice (P53-01)
+// ---------------------------------------------------------------------------
+
+pub const FM_SINE_BITS: u5 = 10;
+pub const FM_SINE_LEN: usize = 1 << FM_SINE_BITS;
+const FM_SINE_SHIFT: u5 = @intCast(32 - @as(u6, FM_SINE_BITS));
+
+/// Quarter-degree-resolution integer sine table (Q15: -32767..32767), built at comptime
+/// so runtime FM synthesis uses zero floating-point arithmetic.
+pub const FM_SINE_TABLE: [FM_SINE_LEN]i16 = blk: {
+    @setEvalBranchQuota(10000);
+    var table: [FM_SINE_LEN]i16 = undefined;
+    for (0..FM_SINE_LEN) |i| {
+        const angle = 2.0 * std.math.pi * @as(f64, @floatFromInt(i)) / @as(f64, FM_SINE_LEN);
+        table[i] = @intFromFloat(@round(@sin(angle) * 32767.0));
+    }
+    break :blk table;
+};
+
+/// The four OPL2-style waveforms derived from the sine lookup table.
+pub const FmWave = enum(u8) { sine, half_sine, abs_sine, quarter_sine };
+
+pub inline fn eval_fm_wave(wave: FmWave, phase: u32) i16 {
+    const idx: usize = @intCast(phase >> FM_SINE_SHIFT);
+    return switch (wave) {
+        .sine => FM_SINE_TABLE[idx],
+        .half_sine => if (idx < FM_SINE_LEN / 2) FM_SINE_TABLE[idx] else 0,
+        .abs_sine => FM_SINE_TABLE[idx & (FM_SINE_LEN / 2 - 1)],
+        .quarter_sine => if ((idx & (FM_SINE_LEN / 4)) == 0) FM_SINE_TABLE[idx & (FM_SINE_LEN / 4 - 1)] else 0,
+    };
+}
+
+/// 2-operator routing: serial phase modulation (`fm`) or parallel sum (`additive`).
+pub const FmAlgorithm = enum(u8) { fm, additive };
+
+/// Data-only configuration for one FM operator.
+pub const FmOp = struct {
+    /// Frequency ratio in half-steps: 1 = 0.5x, 2 = 1.0x, 3 = 1.5x, 4 = 2.0x, etc.
+    mult: u8 = 2,
+    /// Signed fine detune in 32-bit phase-increment units.
+    detune: i32 = 0,
+    wave: FmWave = .sine,
+    /// Output level (0..255).
+    level: u8 = 255,
+    /// Q15 per-sample attack step; 0 jumps straight to peak.
+    attack: u16 = 0,
+    /// Q15 per-sample decay step; 0 jumps straight to sustain.
+    decay: u16 = 0,
+    /// Sustain floor in 256ths of peak (0..256).
+    sustain: u16 = 256,
+    /// Q15 per-sample release step; 0 silences immediately on note-off.
+    release: u16 = 40,
+};
+
+/// Data-only 2-operator FM instrument patch.
+pub const FmPatch = struct {
+    modulator: FmOp = .{},
+    carrier: FmOp = .{},
+    /// Modulator self-feedback depth (0 = off, 1..7 = increasing 2-sample averaged feedback).
+    feedback: u3 = 0,
+    algorithm: FmAlgorithm = .fm,
+};
+
+/// Runtime phase and ADSR envelope state for one FM operator.
+pub const FmOpState = struct {
+    phase: u32 = 0,
+    phase_inc: u32 = 0,
+    stage: EnvStage = .off,
+    env: i32 = 0,
+    peak: i32 = 0,
+
+    fn step_env(self: *FmOpState, op: FmOp) void {
+        switch (self.stage) {
+            .off => self.env = 0,
+            .attack => {
+                self.env += op.attack;
+                if (self.env >= self.peak) {
+                    self.env = self.peak;
+                    self.stage = .decay;
+                }
+            },
+            .decay => {
+                const floor = @divTrunc(self.peak * @min(@as(i32, op.sustain), 256), 256);
+                if (op.decay == 0) {
+                    self.env = floor;
+                    self.stage = if (floor > 0) .sustain else .off;
+                } else {
+                    self.env -= op.decay;
+                    if (self.env <= floor) {
+                        self.env = floor;
+                        self.stage = if (floor > 0) .sustain else .off;
+                    }
+                }
+            },
+            .sustain => {},
+            .release => {
+                if (op.release == 0) {
+                    self.env = 0;
+                    self.stage = .off;
+                } else {
+                    self.env -= op.release;
+                    if (self.env <= 0) {
+                        self.env = 0;
+                        self.stage = .off;
+                    }
+                }
+            },
+        }
+    }
+};
+
+/// Pure-integer 2-operator FM voice with carrier/modulator phase accumulators,
+/// modulator self-feedback, and per-operator ADSR envelopes.
+pub const FmVoice = struct {
+    patch: FmPatch = .{},
+    mod: FmOpState = .{},
+    car: FmOpState = .{},
+    fb_prev1: i16 = 0,
+    fb_prev2: i16 = 0,
+
+    fn op_phase_inc(base_inc: u32, op: FmOp) u32 {
+        const mult: u64 = @max(op.mult, 1);
+        const scaled: i64 = @intCast((@as(u64, base_inc) * mult) >> 1);
+        return @intCast(std.math.clamp(scaled + @as(i64, op.detune), 0, std.math.maxInt(u32)));
+    }
+
+    fn init_op_state(op: FmOp, phase_inc: u32, peak: i32) FmOpState {
+        if (peak <= 0) {
+            return .{ .phase_inc = phase_inc, .stage = .off, .env = 0, .peak = 0 };
+        }
+        if (op.attack > 0) {
+            return .{ .phase_inc = phase_inc, .stage = .attack, .env = 0, .peak = peak };
+        }
+        return .{ .phase_inc = phase_inc, .stage = .decay, .env = peak, .peak = peak };
+    }
+
+    /// Starts a note with `patch` at MIDI pitch `midi` and `volume` (0..255).
+    pub fn note_on(self: *FmVoice, patch: FmPatch, midi: u8, volume: u8) void {
+        self.patch = patch;
+        self.fb_prev1 = 0;
+        self.fb_prev2 = 0;
+
+        const base_inc = midi_to_phase_inc(midi);
+        const mod_inc = op_phase_inc(base_inc, patch.modulator);
+        const car_inc = op_phase_inc(base_inc, patch.carrier);
+
+        const car_peak: i32 = @intCast(@divTrunc(@as(i64, patch.carrier.level) * @as(i64, volume) * 32767, 255 * 255));
+        const mod_peak: i32 = switch (patch.algorithm) {
+            .fm => @intCast(@divTrunc(@as(i64, patch.modulator.level) * 32767, 255)),
+            .additive => @intCast(@divTrunc(@as(i64, patch.modulator.level) * @as(i64, volume) * 32767, 255 * 255)),
+        };
+
+        self.mod = init_op_state(patch.modulator, mod_inc, mod_peak);
+        self.car = init_op_state(patch.carrier, car_inc, car_peak);
+    }
+
+    /// Transitions active operators into their release stage.
+    pub fn note_off(self: *FmVoice) void {
+        if (self.mod.stage != .off) {
+            if (self.patch.modulator.release == 0) {
+                self.mod.env = 0;
+                self.mod.stage = .off;
+            } else {
+                self.mod.stage = .release;
+            }
+        }
+        if (self.car.stage != .off) {
+            if (self.patch.carrier.release == 0) {
+                self.car.env = 0;
+                self.car.stage = .off;
+            } else {
+                self.car.stage = .release;
+            }
+        }
+    }
+
+    pub fn is_active(self: *const FmVoice) bool {
+        return switch (self.patch.algorithm) {
+            .fm => self.car.stage != .off,
+            .additive => self.car.stage != .off or self.mod.stage != .off,
+        };
+    }
+
+    /// Synthesizes one 16-bit PCM sample and advances phases and envelopes.
+    pub fn next_sample(self: *FmVoice) i16 {
+        if (!self.is_active()) return 0;
+
+        self.mod.step_env(self.patch.modulator);
+        self.car.step_env(self.patch.carrier);
+
+        const fb_phase: u32 = if (self.patch.feedback > 0) blk: {
+            const fb_avg: i32 = (@as(i32, self.fb_prev1) + @as(i32, self.fb_prev2)) >> 1;
+            const shift: u6 = @as(u6, self.patch.feedback) + 10;
+            break :blk @bitCast(@as(i32, @truncate(@as(i64, fb_avg) << shift)));
+        } else 0;
+
+        const mod_raw = eval_fm_wave(self.patch.modulator.wave, self.mod.phase +% fb_phase);
+        const mod_out: i16 = @intCast((@as(i32, mod_raw) * self.mod.env) >> 15);
+        self.fb_prev2 = self.fb_prev1;
+        self.fb_prev1 = mod_out;
+
+        const out: i32 = switch (self.patch.algorithm) {
+            .fm => blk: {
+                const mod_phase: u32 = @bitCast(@as(i32, @truncate(@as(i64, mod_out) << 18)));
+                const car_raw = eval_fm_wave(self.patch.carrier.wave, self.car.phase +% mod_phase);
+                break :blk (@as(i32, car_raw) * self.car.env) >> 15;
+            },
+            .additive => blk: {
+                const car_raw = eval_fm_wave(self.patch.carrier.wave, self.car.phase);
+                const car_out = (@as(i32, car_raw) * self.car.env) >> 15;
+                break :blk (@as(i32, mod_out) + car_out) >> 1;
+            },
+        };
+
+        self.mod.phase +%= self.mod.phase_inc;
+        self.car.phase +%= self.car.phase_inc;
+
+        return @intCast(std.math.clamp(out, -32768, 32767));
+    }
+
+    pub fn render(self: *FmVoice, buffer: []i16) void {
+        for (buffer) |*sample| sample.* = self.next_sample();
+    }
+};
+
 /// Generates pre-authored 32-step procedural score patterns for narrative locations (P16-03).
 
 // ---------------------------------------------------------------------------
@@ -1937,4 +2163,166 @@ test "synth guards zero or oversized step_count, u32 phase_inc overflow, and zer
     synth.current_step = 31;
     synth.render_stereo(&buf, 100, 100, 100);
     try testing.expectEqual(@as(usize, 0), synth.current_step);
+}
+
+// ---------------------------------------------------------------------------
+// Two-operator FM voice tests (P53-01)
+// ---------------------------------------------------------------------------
+
+test "P53-01: OPL2 sine lookup waveforms honor quarter-wave bounds and periodicity" {
+    try testing.expectEqual(@as(i16, 0), eval_fm_wave(.sine, 0));
+    try testing.expectEqual(@as(i16, 32767), eval_fm_wave(.sine, 0x40000000));
+    try testing.expectEqual(@as(i16, 0), eval_fm_wave(.sine, 0x80000000));
+    try testing.expectEqual(@as(i16, -32767), eval_fm_wave(.sine, 0xC0000000));
+
+    // half_sine zeroes negative half
+    try testing.expectEqual(@as(i16, 32767), eval_fm_wave(.half_sine, 0x40000000));
+    try testing.expectEqual(@as(i16, 0), eval_fm_wave(.half_sine, 0x80000000));
+    try testing.expectEqual(@as(i16, 0), eval_fm_wave(.half_sine, 0xC0000000));
+
+    // abs_sine rectifies negative half
+    try testing.expectEqual(@as(i16, 32767), eval_fm_wave(.abs_sine, 0x40000000));
+    try testing.expectEqual(@as(i16, 32767), eval_fm_wave(.abs_sine, 0xC0000000));
+
+    // quarter_sine keeps first and third quarters positive and zeroes second and fourth
+    try testing.expect(eval_fm_wave(.quarter_sine, 0x20000000) > 20000);
+    try testing.expectEqual(@as(i16, 0), eval_fm_wave(.quarter_sine, 0x40000000));
+    try testing.expect(eval_fm_wave(.quarter_sine, 0xA0000000) > 20000);
+    try testing.expectEqual(@as(i16, 0), eval_fm_wave(.quarter_sine, 0xC0000000));
+}
+
+test "P53-01: FM voice produces deterministic PCM affected by modulation, feedback, and algorithm" {
+    const base_patch = FmPatch{
+        .modulator = .{ .mult = 4, .level = 0 },
+        .carrier = .{ .mult = 2, .level = 255 },
+        .feedback = 0,
+        .algorithm = .fm,
+    };
+    const mod_patch = FmPatch{
+        .modulator = .{ .mult = 4, .level = 160 },
+        .carrier = .{ .mult = 2, .level = 255 },
+        .feedback = 0,
+        .algorithm = .fm,
+    };
+    const fb_patch = FmPatch{
+        .modulator = .{ .mult = 4, .level = 160 },
+        .carrier = .{ .mult = 2, .level = 255 },
+        .feedback = 5,
+        .algorithm = .fm,
+    };
+    const add_patch = FmPatch{
+        .modulator = .{ .mult = 4, .level = 160 },
+        .carrier = .{ .mult = 2, .level = 255 },
+        .feedback = 0,
+        .algorithm = .additive,
+    };
+
+    var v1 = FmVoice{};
+    var v2 = FmVoice{};
+    v1.note_on(mod_patch, 69, 255);
+    v2.note_on(mod_patch, 69, 255);
+
+    var buf1: [512]i16 = undefined;
+    var buf2: [512]i16 = undefined;
+    v1.render(&buf1);
+    v2.render(&buf2);
+    try testing.expectEqualSlices(i16, &buf1, &buf2);
+
+    var v_base = FmVoice{};
+    v_base.note_on(base_patch, 69, 255);
+    var buf_base: [512]i16 = undefined;
+    v_base.render(&buf_base);
+    try testing.expect(!std.mem.eql(i16, &buf1, &buf_base));
+
+    var v_fb = FmVoice{};
+    v_fb.note_on(fb_patch, 69, 255);
+    var buf_fb: [512]i16 = undefined;
+    v_fb.render(&buf_fb);
+    try testing.expect(!std.mem.eql(i16, &buf1, &buf_fb));
+
+    var v_add = FmVoice{};
+    v_add.note_on(add_patch, 69, 255);
+    var buf_add: [512]i16 = undefined;
+    v_add.render(&buf_add);
+    try testing.expect(!std.mem.eql(i16, &buf1, &buf_add));
+}
+
+test "P53-01: per-operator ADSR attacks, sustains independently, and releases to exact silence" {
+    const patch = FmPatch{
+        .modulator = .{ .mult = 2, .level = 200, .attack = 0, .decay = 200, .sustain = 0, .release = 100 },
+        .carrier = .{ .mult = 2, .level = 255, .attack = 500, .decay = 100, .sustain = 128, .release = 150 },
+        .algorithm = .fm,
+    };
+
+    var v = FmVoice{};
+    v.note_on(patch, 60, 255);
+    try testing.expect(v.is_active());
+    try testing.expectEqual(EnvStage.attack, v.car.stage);
+    try testing.expectEqual(EnvStage.decay, v.mod.stage);
+
+    // Attack ramps carrier up to peak, then enters decay.
+    var prev_env: i32 = 0;
+    for (0..66) |_| {
+        _ = v.next_sample();
+        if (v.car.stage == .attack) {
+            try testing.expect(v.car.env >= prev_env);
+        }
+        prev_env = v.car.env;
+    }
+    try testing.expect(v.car.stage == .decay or v.car.stage == .sustain);
+
+    // Run until modulator reaches off (sustain = 0) while carrier holds sustain.
+    for (0..400) |_| _ = v.next_sample();
+    try testing.expectEqual(EnvStage.off, v.mod.stage);
+    try testing.expectEqual(@as(i32, 0), v.mod.env);
+    try testing.expectEqual(EnvStage.sustain, v.car.stage);
+    try testing.expect(v.car.env > 15000);
+    try testing.expect(v.is_active());
+
+    // Note off releases carrier to exact silence.
+    v.note_off();
+    try testing.expectEqual(EnvStage.release, v.car.stage);
+    for (0..300) |_| _ = v.next_sample();
+    try testing.expect(!v.is_active());
+    try testing.expectEqual(EnvStage.off, v.car.stage);
+
+    var silence: [128]i16 = undefined;
+    v.render(&silence);
+    for (silence) |s| try testing.expectEqual(@as(i16, 0), s);
+}
+
+test "P53-01: FM voice guards extreme parameters without clipping or overflow" {
+    const extreme_waves = [_]FmWave{ .sine, .half_sine, .abs_sine, .quarter_sine };
+    const extreme_algos = [_]FmAlgorithm{ .fm, .additive };
+    const extreme_midis = [_]u8{ 0, 60, 127, 255 };
+    const extreme_mults = [_]u8{ 0, 1, 255 };
+    const extreme_detunes = [_]i32{ -1_000_000, 0, 1_000_000 };
+    const extreme_vols = [_]u8{ 0, 255 };
+
+    for (extreme_algos) |algo| {
+        for (extreme_waves) |wave| {
+            for (extreme_midis) |midi| {
+                for (extreme_mults) |mult| {
+                    for (extreme_detunes) |detune| {
+                        for (extreme_vols) |vol| {
+                            const patch = FmPatch{
+                                .modulator = .{ .mult = mult, .detune = detune, .wave = wave, .level = 255, .sustain = 500 },
+                                .carrier = .{ .mult = mult, .detune = detune, .wave = wave, .level = 255, .sustain = 500 },
+                                .feedback = 7,
+                                .algorithm = algo,
+                            };
+                            var v = FmVoice{};
+                            v.note_on(patch, midi, vol);
+                            var buf: [64]i16 = undefined;
+                            v.render(&buf);
+                            for (buf) |s| {
+                                try testing.expect(s >= -32768 and s <= 32767);
+                                if (vol == 0) try testing.expectEqual(@as(i16, 0), s);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
