@@ -741,6 +741,13 @@ async function run(pageUrl) {
     if (picked.brush.custom.w !== 3 || picked.brush.custom.h !== 3) throw new Error(`picked up ${picked.brush.custom.w}x${picked.brush.custom.h}`);
     if (JSON.stringify(picked.brush.custom.from) !== JSON.stringify([gx, gy])) throw new Error(`picked up from ${JSON.stringify(picked.brush.custom.from)}, wanted ${gx},${gy}`);
     if (picked.tool !== 'pencil') throw new Error(`the grab left the ${picked.tool} tool`);
+    // The strip names one brush at a time: no size claims to be the chosen brush while one is
+    // picked up.
+    const markedSizes = () => evaluate(`[...document.querySelectorAll('${paintWin} [data-gadget^="brush:"]')]
+      .filter((b) => b.classList.contains('selected') || b.getAttribute('aria-pressed') === 'true')
+      .map((b) => b.dataset.gadget)`);
+    const stillMarked = await markedSizes();
+    if (stillMarked.length) throw new Error(`a picked-up brush still shows ${stillMarked.join(', ')} as chosen`);
     // The brush's own pixels, hole and all, as the sheet holds them now.
     const grabbed = await patchAt(gx, gy, 3, 3);
     const markDepth = await undoDepth();
@@ -769,7 +776,9 @@ async function run(pageUrl) {
     await mouse('mouseMoved', at3(bx, by));
     const squareCur = await waitFor('the square cursor again', async () => { const c = await cursorBox(); return c.hidden ? null : c; });
     near(squareCur.w, 5 * per, 'the square cursor is five pixels wide again');
-    console.log('ok  a brush size drops the picked-up brush and the 5-pixel square cursor comes back');
+    const oneSize = await markedSizes();
+    if (JSON.stringify(oneSize) !== JSON.stringify(['brush:5'])) throw new Error(`the strip marks ${JSON.stringify(oneSize)} after a size, wanted brush:5`);
+    console.log('ok  a brush size drops the picked-up brush and the 5-pixel square cursor comes back, and the strip marks one brush at a time');
 
     const checked = await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)');
     if (!checked) throw new Error('the edited sheet does not check');

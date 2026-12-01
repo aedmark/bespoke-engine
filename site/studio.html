@@ -1978,8 +1978,11 @@ function createPaint(desk, screen, hooks) {
       brush.appendChild(desk.label('Brush'));
       for (const n of BRUSHES) {
         const b = desk.button(E.win, `brush:${n}`, String(n));
-        if (E.brush === n) b.classList.add('selected');
-        b.setAttribute('aria-pressed', String(E.brush === n));
+        // A picked-up brush is the brush, so no size shows as chosen beside it (P52-03): the strip
+        // never names two brushes at once. The size still shows the square one a click would restore.
+        const on = !E.custom && E.brush === n;
+        if (on) b.classList.add('selected');
+        b.setAttribute('aria-pressed', String(on));
         b.setAttribute('aria-label', `Brush ${n} by ${n}`);
         brush.appendChild(b);
       }
