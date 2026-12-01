@@ -74,7 +74,8 @@ pub fn main(init: std.process.Init) !void {
             const text = args.next() orelse return fail(stdout, "'--template' needs 'stage' or 'text'");
             template = std.meta.stringToEnum(scaffold.Template, text) orelse return fail(stdout, "'--template' must be 'stage' or 'text'");
         } else if (std.mem.eql(u8, arg, "--ticks")) {
-            if (args.next()) |t| ticks = std.fmt.parseInt(usize, t, 10) catch 20;
+            const text = args.next() orelse return fail(stdout, "'--ticks' needs a whole number");
+            ticks = std.fmt.parseInt(usize, text, 10) catch return fail(stdout, "'--ticks' needs a whole number");
         } else if (std.mem.eql(u8, arg, "--headless")) {
             headless = true;
         } else if (std.mem.eql(u8, arg, "--input")) {

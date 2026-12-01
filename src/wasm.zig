@@ -122,7 +122,11 @@ pub const CappedAllocator = struct {
 
 /// The most stereo frames one `wasm_audio_render` call fills (D-071).
 pub const AUDIO_MAX_FRAMES: usize = 4096;
-pub const SNAPSHOT_SLOT_BYTES: usize = 8192;
+/// The most bytes one rewinding slot holds. The slot was 8,192 for 1.0, and the largest of the
+/// nineteen proof decks (the Copper Weathercock, with its branch) already recorded 8,185, so the
+/// next fact a game added silently cost every rewind. 32 KiB keeps four times that headroom; a
+/// runtime that still overflows says so instead of dropping the moment (D-238).
+pub const SNAPSHOT_SLOT_BYTES: usize = 32 * 1024;
 
 /// The shared canvas colour (P36-02); the browser's former names live on it.
 pub const RgbaColor = canvas_mod.Color;
@@ -1374,10 +1378,19 @@ pub const WasmRuntime = struct {
     /// routines and rolls as they were.
     pub fn record_snapshot(self: *WasmRuntime) void {
         var writer: std.Io.Writer = .fixed(&self.snapshot_scratch);
-        self.world.save_state(&writer) catch return;
-        save_mod.write_spatial_state(&writer, &self.spatial) catch return;
-        save_mod.write_vm_state(&writer, &self.vm) catch return;
-        if (self.hypervisor) |hv| write_temporal(hv, &writer) catch return;
+        const recorded = blk: {
+            self.world.save_state(&writer) catch break :blk false;
+            save_mod.write_spatial_state(&writer, &self.spatial) catch break :blk false;
+            save_mod.write_vm_state(&writer, &self.vm, save_mod.SAVE_VERSION) catch break :blk false;
+            if (self.hypervisor) |hv| write_temporal(hv, &writer) catch break :blk false;
+            break :blk true;
+        };
+        if (!recorded) {
+            // A moment too large for its slot is not kept, and the player is told, so the
+            // timeline never looks complete when it has a gap (D-238).
+            self.set_banner("This moment is too large to keep for rewinding.");
+            return;
+        }
         const slot = self.snapshot_head;
         @memcpy(self.snapshot_bufs[slot][0..writer.end], self.snapshot_scratch[0..writer.end]);
         self.snapshot_lens[slot] = writer.end;
@@ -1444,7 +1457,7 @@ pub const WasmRuntime = struct {
             const live_branch_dice = if (self.hypervisor) |hv| hv.branch_dice else null;
             self.world.restore_state(&fbs) catch return;
             save_mod.read_spatial_state(&fbs, &self.spatial) catch return;
-            save_mod.read_vm_state(&fbs, &self.vm) catch return;
+            save_mod.read_vm_state(&fbs, &self.vm, save_mod.SAVE_VERSION) catch return;
             if (reroll) self.vm.dice = dice;
             if (self.hypervisor) |hv| {
                 self.read_temporal(hv, &fbs) catch {
@@ -3123,7 +3136,7 @@ test "D-235: a scrub whose tangent world cannot be read rebinds the VM to the re
     var writer: std.Io.Writer = .fixed(&rt.snapshot_bufs[0]);
     rt.world.save_state(&writer) catch return error.TestUnexpectedResult;
     save_mod.write_spatial_state(&writer, &rt.spatial) catch return error.TestUnexpectedResult;
-    save_mod.write_vm_state(&writer, &rt.vm) catch return error.TestUnexpectedResult;
+    save_mod.write_vm_state(&writer, &rt.vm, save_mod.SAVE_VERSION) catch return error.TestUnexpectedResult;
     writer.writeByte(0) catch return error.TestUnexpectedResult;
     rt.snapshot_lens[0] = writer.end;
     rt.snapshot_ticks[0] = 0;

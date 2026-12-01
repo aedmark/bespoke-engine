@@ -228,14 +228,18 @@ pub const SpatialGraph = struct {
         allocator: std.mem.Allocator,
         blocked: []const WaypointId,
     ) !?[]WaypointId {
+        // A caller can name an id this graph does not hold: a mark from another build, or a
+        // route built before the scene changed. No id outside 1..len is a waypoint, so no such
+        // route exists; checking here keeps the score arrays indexed by id in range (D-236).
+        const goal_wp = self.get_waypoint(goal) orelse return null;
         if (std.mem.indexOfScalar(WaypointId, blocked, goal) != null) return null;
+        if (self.get_waypoint(start) == null) return null;
         if (start == goal) {
             const result = try allocator.alloc(WaypointId, 1);
             result[0] = start;
             return result;
         }
 
-        const goal_wp = self.get_waypoint(goal) orelse return null;
         const max_id = self.waypoints.items.len + 1;
 
         var open_set = std.AutoHashMap(WaypointId, void).init(allocator);
@@ -290,13 +294,20 @@ pub const SpatialGraph = struct {
             for (self.edges.items) |edge| {
                 if (edge.from == current) {
                     const neighbor = edge.to;
+                    // An edge can name a waypoint that is no longer present; the id indexes
+                    // `g_score`, so it must be in range before it is used (D-236).
+                    if (neighbor == 0 or neighbor >= max_id) continue;
                     if (std.mem.indexOfScalar(WaypointId, blocked, neighbor) != null) continue;
-                    const tentative_g = g_score[current] + edge.cost;
+                    // Edge costs are distances within the stage, so this cannot overflow for a
+                    // graph the compiler built; a package-fed or hand-built graph can still
+                    // hand in costs near u32's end, and saturating reads that route as
+                    // unreachable instead of wrapping to a cheap one (D-236).
+                    const tentative_g = g_score[current] +| edge.cost;
                     if (tentative_g < g_score[neighbor]) {
                         came_from[neighbor] = current;
                         g_score[neighbor] = tentative_g;
                         const neighbor_wp = self.get_waypoint(neighbor) orelse continue;
-                        f_score[neighbor] = tentative_g + neighbor_wp.pos.distance_to(goal_wp.pos);
+                        f_score[neighbor] = tentative_g +| neighbor_wp.pos.distance_to(goal_wp.pos);
                         try open_set.put(neighbor, {});
                     }
                 }
@@ -306,6 +317,32 @@ pub const SpatialGraph = struct {
         return null; // No path found
     }
 };
+
+test "D-236: find_path_avoiding refuses ids off the graph and saturates an overflowing cost" {
+    const testing = std.testing;
+    var graph = SpatialGraph.init(testing.allocator);
+    defer graph.deinit();
+    const a = try graph.add_waypoint(.none, 0, 0, "A");
+    const b = try graph.add_waypoint(.none, 10, 0, "B");
+    const c = try graph.add_waypoint(.none, 20, 0, "C");
+
+    // 0 and the id past the end are not waypoints, in either position.
+    try testing.expect((try graph.find_path(0, b, testing.allocator)) == null);
+    try testing.expect((try graph.find_path(a, 0, testing.allocator)) == null);
+    try testing.expect((try graph.find_path(a, c + 1, testing.allocator)) == null);
+    try testing.expect((try graph.find_path(c + 1, a, testing.allocator)) == null);
+    try testing.expect((try graph.find_path(c + 1, c + 1, testing.allocator)) == null);
+
+    // Two edges that sum past u32 read as no route, rather than wrapping to a cheap one; the
+    // first step alone still fits, so the graph itself is sound.
+    const half: u32 = std.math.maxInt(u32) / 2 + 1;
+    try graph.connect(a, b, half);
+    try graph.connect(b, c, half);
+    try testing.expect((try graph.find_path(a, c, testing.allocator)) == null);
+    const one = (try graph.find_path(a, b, testing.allocator)).?;
+    defer testing.allocator.free(one);
+    try testing.expectEqualSlices(WaypointId, &.{ a, b }, one);
+}
 
 /// Tracks active movement along a waypoint path for an entity (P3-02).
 pub const MotorAgent = struct {

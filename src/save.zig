@@ -22,12 +22,13 @@ pub const InterruptFrame = vm_mod.InterruptFrame;
 /// The 1.0 save format (P48-17, D-174, D-187): `BSV1`, format 1, a CRC32, and the payload: the
 /// metadata and the program identity (D-162), the temporal flag and envelope, the world, the
 /// walking agents, and the VM with its fibers, rule edges, dice (D-168), and `when each` rows
-/// (D-186). A later 1.x adds versions and reads every earlier one; 1.0 reads no save written
-/// before it.
+/// (D-186). The u32 after the magic is the layout version: version 1 is the 1.0 layout, and
+/// version 2 adds each fiber's hyper-temporal flag and routine entry (D-236). A later 1.x adds
+/// versions and reads every earlier one; 1.0 reads no save written before it.
 pub const SAVE_MAGIC = [4]u8{ 'B', 'S', 'V', '1' };
 /// The magic of saves written before 1.0, which 1.0 does not read (D-174).
 pub const PRE_1_0_SAVE_MAGIC = [4]u8{ 'B', 'S', 'A', 'V' };
-pub const SAVE_VERSION: u32 = 1;
+pub const SAVE_VERSION: u32 = 2;
 pub const MIN_SAVE_VERSION: u32 = 1;
 
 /// Number of user-addressable save slots (1..8), plus slot 0 reserved for Quick-Save (P17-02, D-020).
@@ -41,6 +42,16 @@ pub const THUMB_SIZE: usize = THUMB_WIDTH * THUMB_HEIGHT;
 
 /// Upper bound on save payload allocation at untrusted disk boundary (SECURITY.md).
 pub const MAX_SAVE_PAYLOAD_SIZE: u32 = 32 * 1024 * 1024;
+
+/// The most fibers a save may restore (D-236). Spawning stops at `MAX_FIBERS` (P39-02), but D-106
+/// keeps a save that holds more readable, so this ceiling is generous rather than the spawn cap:
+/// a fiber writes its whole stack into the payload, which bounds a real save far below it.
+pub const MAX_RESTORE_FIBERS: u32 = 8 * @as(u32, @intCast(vm_mod.MAX_FIBERS));
+/// The most rules a save may restore. Each is one payload byte, but the reader stages a table per
+/// rule, so an untrusted count would multiply into memory many times over (D-236).
+pub const MAX_RESTORE_RULES: u32 = 65_536;
+/// The most walking agents a save may restore. Each brings a path of up to 65,535 waypoints.
+pub const MAX_RESTORE_AGENTS: u32 = 65_536;
 
 /// Which compiled program wrote a save (P48-08, D-162): a fingerprint of its build and the
 /// script's declared `save version`. A zero fingerprint means unknown, as in saves written
@@ -480,7 +491,7 @@ fn write_save_state_versioned(
 
     // 4. Spatial motor agents, then 5. VM execution state
     try write_spatial_state(pw, spatial);
-    try write_vm_state(pw, vm);
+    try write_vm_state(pw, vm, version);
 
     // Compute CRC32 integrity checksum over the entire payload
     if (payload.items.len > MAX_SAVE_PAYLOAD_SIZE) return SaveError.SavePayloadTooLarge;
@@ -541,8 +552,9 @@ fn find_rule_index(rules: []const vm_mod.ReactiveRule, slot: u32) ?usize {
 }
 
 /// The VM's execution state, as a save and a browser snapshot hold it: the scene, every fiber
-/// with its stack and interrupt frames, the rule edges, and (version 4) the run's dice.
-pub fn write_vm_state(pw: anytype, vm: ?*const VM) !void {
+/// with its stack and interrupt frames, the rule edges, and the run's dice. Version 2 adds each
+/// fiber's hyper-temporal flag and routine entry (D-236).
+pub fn write_vm_state(pw: anytype, vm: ?*const VM, version: u32) !void {
     if (vm) |v| {
         // Queued weaves are not part of the save format. They exist only between `step_tick`
         // and the host's `dispatch_pending_weaves`; saving inside that window would drop them,
@@ -566,6 +578,12 @@ pub fn write_vm_state(pw: anytype, vm: ?*const VM) !void {
             }
             try write_fiber_state(pw, f.state);
             try pw.writeInt(u16, @intCast(f.local_base), .little);
+            if (version >= 2) {
+                // What makes `start` see the routine already running after a load (D-225, D-236).
+                try pw.writeByte(@intFromBool(f.is_hyper_temporal));
+                try pw.writeByte(@intFromBool(f.routine_entry != null));
+                if (f.routine_entry) |entry| try pw.writeInt(u32, @intCast(entry), .little);
+            }
 
             const int_depth: u16 = @intCast(f.interrupt_stack.items.len);
             try pw.writeInt(u16, int_depth, .little);
@@ -614,6 +632,7 @@ pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem) !void {
     const has_spatial = try pr.takeByte();
     if (has_spatial != 0) {
         const agent_count = try pr.takeInt(u32, .little);
+        if (agent_count > MAX_RESTORE_AGENTS) return SaveError.SavePayloadTooLarge;
         if (spatial) |sp| {
             var staged = std.array_list.Managed(MotorAgent).init(sp.allocator);
             defer {
@@ -631,6 +650,8 @@ pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem) !void {
                 const speed = try pr.takeInt(u32, .little);
                 const is_moving = (try pr.takeByte()) != 0;
                 const arrived = (try pr.takeByte()) != 0;
+                // `transition_actor` frees a route and leaves the index where the walk reached, so
+                // an index past an empty route is a state the engine produces and is kept (D-236).
                 const path_index = try pr.takeInt(u16, .little);
                 const path_len = try pr.takeInt(u16, .little);
 
@@ -687,7 +708,7 @@ pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem) !void {
                 _ = try pr.takeInt(u32, .little);
                 _ = try pr.takeByte();
                 _ = try pr.takeByte();
-                _ = try pr.takeInt(u16, .little);
+                _ = try pr.takeInt(u16, .little); // path index, which may pass a cleared route
                 const path_len = try pr.takeInt(u16, .little);
                 var pi: u16 = 0;
                 while (pi < path_len) : (pi += 1) {
@@ -699,12 +720,13 @@ pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem) !void {
 }
 
 /// Reads what `write_vm_state` wrote into `vm` for a save of `version`.
-pub fn read_vm_state(pr: anytype, vm: ?*VM) !void {
+pub fn read_vm_state(pr: anytype, vm: ?*VM, version: u32) !void {
     const has_vm = try pr.takeByte();
     if (has_vm != 0) {
         const cur_scene_raw = try pr.takeInt(u32, .little);
         const next_fib_id = try pr.takeInt(u32, .little);
         const fiber_count = try pr.takeInt(u32, .little);
+        if (fiber_count > MAX_RESTORE_FIBERS) return SaveError.SavePayloadTooLarge;
 
         if (vm) |v| {
             var staged_fibers = std.array_list.Managed(Fiber).init(v.allocator);
@@ -739,6 +761,14 @@ pub fn read_vm_state(pr: anytype, vm: ?*VM) !void {
                 }
                 fib.local_base = try pr.takeInt(u16, .little);
                 if (fib.local_base > fib.sp) return SaveError.InvalidTemporalState;
+                if (version >= 2) {
+                    fib.is_hyper_temporal = (try pr.takeByte()) != 0;
+                    if ((try pr.takeByte()) != 0) {
+                        const entry = try pr.takeInt(u32, .little);
+                        if (code_len > 0 and entry > code_len) return SaveError.InvalidTemporalState;
+                        fib.routine_entry = entry;
+                    }
+                }
 
                 const int_depth = try pr.takeInt(u16, .little);
                 var ii: u16 = 0;
@@ -767,6 +797,7 @@ pub fn read_vm_state(pr: anytype, vm: ?*VM) !void {
             }
 
             const rule_count = try pr.takeInt(u32, .little);
+            if (rule_count > MAX_RESTORE_RULES) return SaveError.SavePayloadTooLarge;
             var staged_active = std.array_list.Managed(bool).init(v.allocator);
             defer staged_active.deinit();
             var ri: u32 = 0;
@@ -807,6 +838,14 @@ pub fn read_vm_state(pr: anytype, vm: ?*VM) !void {
             v.next_fiber_id = next_fib_id;
             v.emitted_cues.clearRetainingCapacity();
             v.pending_weaves.clearRetainingCapacity();
+            // A tick's queues belong to the state that built them (D-236): they would act on a
+            // world and a scene that are no longer there, so a load drops them.
+            v.pending_fires.clearRetainingCapacity();
+            v.pending_runs.clearRetainingCapacity();
+            v.pending_branch = null;
+            v.script_transition = null;
+            v.script_transition_mark = null;
+            v.scene_changed = false;
 
             for (v.fibers.items) |*f| f.deinit();
             v.fibers.clearRetainingCapacity();
@@ -837,6 +876,10 @@ pub fn read_vm_state(pr: anytype, vm: ?*VM) !void {
                 _ = try read_fiber_state(pr);
                 const local_base = try pr.takeInt(u16, .little);
                 if (local_base > sp_val) return SaveError.InvalidTemporalState;
+                if (version >= 2) {
+                    _ = try pr.takeByte();
+                    if ((try pr.takeByte()) != 0) _ = try pr.takeInt(u32, .little);
+                }
                 const int_depth = try pr.takeInt(u16, .little);
                 var ii: u16 = 0;
                 while (ii < int_depth) : (ii += 1) {
@@ -850,6 +893,7 @@ pub fn read_vm_state(pr: anytype, vm: ?*VM) !void {
                 }
             }
             const rule_count = try pr.takeInt(u32, .little);
+            if (rule_count > MAX_RESTORE_RULES) return SaveError.SavePayloadTooLarge;
             var ri: u32 = 0;
             while (ri < rule_count) : (ri += 1) _ = try pr.takeByte();
             _ = try dice_mod.Dice.read(pr);
@@ -906,6 +950,129 @@ test "P39-02: an older save can restore more fibers than a new spawn permits" {
     _ = try read_save_state(testing.allocator, &reader, &world, null, &vm);
     try testing.expectEqual(vm_mod.MAX_FIBERS + 1, vm.fibers.items.len);
     try testing.expectError(error.FiberLimitExceeded, vm.spawn_routine(owner, 0));
+}
+
+const FIBER_SCRIPT =
+    \\scene: Hall
+    \\cast: Hero
+    \\marks: Gate
+    \\routine Pace(Hero):
+    \\  wait 2 ticks
+;
+
+test "D-236: a version 2 save keeps a fiber's routine entry and hyper-temporal flag" {
+    const testing = std.testing;
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, null, FIBER_SCRIPT);
+    defer compiled.deinit();
+    const hero = world.lookup_entity("Hero").?;
+    var vm = VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    _ = try vm.spawn_routine(hero, 0);
+    _ = try vm.spawn_hyper_temporal_routine(hero, 0);
+
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    var lw = ListWriter.init(&bytes);
+    _ = try write_save_state(testing.allocator, &lw.writer, &world, null, &vm, .{});
+
+    // A version 2 save names its layout, and a fresh VM over the same code gets both fibers back.
+    try testing.expectEqual(@as(u32, 2), version_from_bytes(bytes.items).?);
+    var world2 = try World.init(testing.allocator, 256 * 1024);
+    defer world2.deinit();
+    var vm2 = VM.init(testing.allocator, &world2, &compiled.chunk);
+    defer vm2.deinit();
+    var reader: std.Io.Reader = .fixed(bytes.items);
+    _ = try read_save_state(testing.allocator, &reader, &world2, null, &vm2);
+    try testing.expectEqual(@as(usize, 2), vm2.fibers.items.len);
+    try testing.expectEqual(@as(?usize, 0), vm2.fibers.items[0].routine_entry);
+    try testing.expect(!vm2.fibers.items[0].is_hyper_temporal);
+    try testing.expect(vm2.fibers.items[1].routine_entry == null);
+    try testing.expect(vm2.fibers.items[1].is_hyper_temporal);
+}
+
+test "D-236: a load drops the queues its replaced state was building" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    const hero = try world.intern_entity("Hero");
+    var chunk = @import("bytecode.zig").BytecodeChunk.init(testing.allocator);
+    defer chunk.deinit();
+    var vm = VM.init(testing.allocator, &world, &chunk);
+    defer vm.deinit();
+
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    var lw = ListWriter.init(&bytes);
+    _ = try write_save_state(testing.allocator, &lw.writer, &world, null, &vm, .{});
+
+    // The live VM holds work for the world it is about to lose.
+    try vm.pending_fires.append(testing.allocator, .{ .cue = hero, .args = .{ hero, .none, .none }, .count = 1 });
+    try vm.pending_runs.append(testing.allocator, .{ .kind = .routine, .name = hero });
+    vm.pending_branch = hero;
+    vm.script_transition = hero;
+    vm.script_transition_mark = hero;
+    vm.scene_changed = true;
+
+    var reader: std.Io.Reader = .fixed(bytes.items);
+    _ = try read_save_state(testing.allocator, &reader, &world, null, &vm);
+    try testing.expectEqual(@as(usize, 0), vm.pending_fires.items.len);
+    try testing.expectEqual(@as(usize, 0), vm.pending_runs.items.len);
+    try testing.expect(vm.pending_branch == null);
+    try testing.expect(vm.script_transition == null);
+    try testing.expect(vm.script_transition_mark == null);
+    try testing.expect(!vm.scene_changed);
+}
+
+test "D-236: a save's fiber, rule, and agent counts are refused past their ceilings" {
+    const testing = std.testing;
+    var buf: [64]u8 = undefined;
+
+    // A fiber count is refused before one Fiber (with its stack) is allocated.
+    var fw: std.Io.Writer = .fixed(&buf);
+    try fw.writeByte(1);
+    try fw.writeInt(u32, 0, .little);
+    try fw.writeInt(u32, 1, .little);
+    try fw.writeInt(u32, MAX_RESTORE_FIBERS + 1, .little);
+    var fr: std.Io.Reader = .fixed(fw.buffered());
+    try testing.expectError(SaveError.SavePayloadTooLarge, read_vm_state(&fr, null, SAVE_VERSION));
+
+    // A rule count is refused before the reader stages one table per rule.
+    var rw: std.Io.Writer = .fixed(&buf);
+    try rw.writeByte(1);
+    try rw.writeInt(u32, 0, .little);
+    try rw.writeInt(u32, 1, .little);
+    try rw.writeInt(u32, 0, .little);
+    try rw.writeInt(u32, MAX_RESTORE_RULES + 1, .little);
+    var rr: std.Io.Reader = .fixed(rw.buffered());
+    try testing.expectError(SaveError.SavePayloadTooLarge, read_vm_state(&rr, null, SAVE_VERSION));
+
+    // An agent count is refused before any agent or path is allocated.
+    var aw: std.Io.Writer = .fixed(&buf);
+    try aw.writeByte(1);
+    try aw.writeInt(u32, MAX_RESTORE_AGENTS + 1, .little);
+    var ar: std.Io.Reader = .fixed(aw.buffered());
+    try testing.expectError(SaveError.SavePayloadTooLarge, read_spatial_state(&ar, null));
+
+    // A route that a scene transition cleared keeps the index the walk had reached, and that is
+    // a state the engine produces, so it reads back rather than being refused (D-236).
+    var pw: std.Io.Writer = .fixed(&buf);
+    try pw.writeByte(1);
+    try pw.writeInt(u32, 1, .little);
+    try pw.writeInt(u32, 1, .little);
+    try pw.writeInt(i32, 0, .little);
+    try pw.writeInt(i32, 0, .little);
+    try pw.writeInt(u16, 1, .little);
+    try pw.writeInt(u16, 0, .little);
+    try pw.writeInt(u32, 1, .little);
+    try pw.writeByte(0);
+    try pw.writeByte(1);
+    try pw.writeInt(u16, 2, .little);
+    try pw.writeInt(u16, 0, .little);
+    var pr: std.Io.Reader = .fixed(pw.buffered());
+    try read_spatial_state(&pr, null);
 }
 
 test "P48-02: a cue handler saved while it waits still reads its arguments after a load" {
@@ -1341,7 +1508,7 @@ fn read_save_state_versioned(
         const saved_weaves = v.pending_weaves;
         v.pending_weaves = .init(v.allocator);
         var vlw = ListWriter.init(&vm_rollback);
-        write_vm_state(&vlw.writer, v) catch |err| {
+        write_vm_state(&vlw.writer, v, SAVE_VERSION) catch |err| {
             v.pending_weaves = saved_weaves;
             return err;
         };
@@ -1358,7 +1525,7 @@ fn read_save_state_versioned(
         }
         if (vm != null) {
             var vrb: std.Io.Reader = .fixed(vm_rollback.items);
-            read_vm_state(&vrb, vm) catch {};
+            read_vm_state(&vrb, vm, SAVE_VERSION) catch {};
         }
     }
 
@@ -1369,7 +1536,7 @@ fn read_save_state_versioned(
 
     // 3. Spatial motor agents, then 4. VM execution state
     try read_spatial_state(pr, spatial);
-    try read_vm_state(pr, vm);
+    try read_vm_state(pr, vm, verified.version);
     if (pr.seek != pr.end) return SaveError.InvalidTemporalState;
 
     if (pending_temporal) |*snapshot| {
@@ -2169,7 +2336,7 @@ test "P17-01: .sav rejects corrupted CRC32, invalid magic, and unsupported versi
 
     var message_buf: [128]u8 = undefined;
     try testing.expectEqualStrings(
-        "unsupported .sav format version 99; this engine reads version 1",
+        "unsupported .sav format version 99; this engine supports versions 1 through 2",
         format_unsupported_version(&message_buf, version_from_bytes(bad_ver).?),
     );
 }
@@ -2463,15 +2630,15 @@ test "P48-24: save loader rejects bad stack depths, bad motor ids, trailing byte
     var vm_buf = std.array_list.Managed(u8).init(testing.allocator);
     defer vm_buf.deinit();
     var vw = ListWriter.init(&vm_buf);
-    try write_vm_state(&vw.writer, &vm);
+    try write_vm_state(&vw.writer, &vm, SAVE_VERSION);
     // Offset in write_vm_state: has_vm(1) + cur_scene(4) + next_fib_id(4) + fiber_count(4) + fid(4) + owner(4) + pc(4) = 25 -> sp_val(u16).
     const bad_sp = try testing.allocator.dupe(u8, vm_buf.items);
     defer testing.allocator.free(bad_sp);
     std.mem.writeInt(u16, bad_sp[25..27], vm_mod.MAX_STACK + 1, .little);
     var sp_reader: std.Io.Reader = .fixed(bad_sp);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&sp_reader, &vm));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&sp_reader, &vm, SAVE_VERSION));
     sp_reader = .fixed(bad_sp);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&sp_reader, null));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&sp_reader, null, SAVE_VERSION));
     try testing.expectEqual(@as(u32, 888), vm.fibers.items[0].stack[0]);
 
     // Offset to interrupt[0].isp: sp_val=1 -> sp_val_end(27) + active_prio(2) + stack(4) + fiber_state(9) + local_base(2) + int_depth(2) + ipc(4) = 50.
@@ -2479,9 +2646,9 @@ test "P48-24: save loader rejects bad stack depths, bad motor ids, trailing byte
     defer testing.allocator.free(bad_isp);
     std.mem.writeInt(u16, bad_isp[50..52], vm_mod.MAX_STACK + 1, .little);
     var isp_reader: std.Io.Reader = .fixed(bad_isp);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&isp_reader, &vm));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&isp_reader, &vm, SAVE_VERSION));
     isp_reader = .fixed(bad_isp);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&isp_reader, null));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&isp_reader, null, SAVE_VERSION));
 }
 
 test "P48-25: load_from_other_build syncs spatial room/position and deduplicates when-each rows" {
@@ -2602,28 +2769,28 @@ test "read_fiber_state caps waiting_cond to u16 and read_vm_state rejects out-of
     var vm_buf = std.array_list.Managed(u8).init(testing.allocator);
     defer vm_buf.deinit();
     var vw = ListWriter.init(&vm_buf);
-    try write_vm_state(&vw.writer, &vm);
+    try write_vm_state(&vw.writer, &vm, SAVE_VERSION);
 
     // Offset to fiber[0].pc: has_vm(1) + cur_scene(4) + next_fib_id(4) + fiber_count(4) + fid(4) + owner(4) = 21.
     const bad_pc = try testing.allocator.dupe(u8, vm_buf.items);
     defer testing.allocator.free(bad_pc);
     std.mem.writeInt(u32, bad_pc[21..25], 2, .little);
     var r_pc: std.Io.Reader = .fixed(bad_pc);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&r_pc, &vm));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&r_pc, &vm, SAVE_VERSION));
 
     // Offset to fiber[0].state waiting_cond value: 21 + pc(4) + sp(2) + prio(2) + tag(1) = 30.
     const bad_wcond = try testing.allocator.dupe(u8, vm_buf.items);
     defer testing.allocator.free(bad_wcond);
     std.mem.writeInt(u64, bad_wcond[30..38], 1, .little);
     var r_wc: std.Io.Reader = .fixed(bad_wcond);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&r_wc, &vm));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&r_wc, &vm, SAVE_VERSION));
 
     // Offset to interrupt[0].ipc: 38 + local_base(2) + int_depth(2) = 42.
     const bad_ipc = try testing.allocator.dupe(u8, vm_buf.items);
     defer testing.allocator.free(bad_ipc);
     std.mem.writeInt(u32, bad_ipc[42..46], 2, .little);
     var r_ipc: std.Io.Reader = .fixed(bad_ipc);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&r_ipc, &vm));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&r_ipc, &vm, SAVE_VERSION));
 }
 
 test "SaveManager preserves existing slot on failed write and handles paths longer than 256 bytes" {
@@ -2672,4 +2839,29 @@ test "SaveManager preserves existing slot on failed write and handles paths long
     const loaded = try sm.load_slot(1, &world, null, &vm);
     try testing.expect(!loaded.recovered_from_backup);
     try testing.expectEqual(@as(?u32, 42), world.get_property(hero, gold));
+}
+
+test "D-236: the checked-in version 2 save restores its fibers' bookkeeping" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-2-fibers.sav", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expectEqual(@as(u32, 2), version_from_bytes(fixture).?);
+
+    // The fixture was written from FIBER_SCRIPT with a plain and a hyper-temporal fiber; it is
+    // read into an empty chunk, so its recorded entry points are not validated against this
+    // build's code (a later compiler may lay the same script out differently).
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var chunk = @import("bytecode.zig").BytecodeChunk.init(testing.allocator);
+    defer chunk.deinit();
+    var vm = VM.init(testing.allocator, &world, &chunk);
+    defer vm.deinit();
+    var reader: std.Io.Reader = .fixed(fixture);
+    const meta = try read_save_state(testing.allocator, &reader, &world, null, &vm);
+    try testing.expectEqualStrings("D-236 compatibility fixture", meta.get_description());
+    try testing.expectEqual(@as(usize, 2), vm.fibers.items.len);
+    try testing.expectEqual(@as(?usize, 0), vm.fibers.items[0].routine_entry);
+    try testing.expect(!vm.fibers.items[0].is_hyper_temporal);
+    try testing.expect(vm.fibers.items[1].routine_entry == null);
+    try testing.expect(vm.fibers.items[1].is_hyper_temporal);
 }
