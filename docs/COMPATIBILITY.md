@@ -7,7 +7,7 @@ BeSpoke reads two kinds of file: packages (`.bspk`, a compiled program) and save
 | File | Magic | Writer emits | Reader accepts | Refused with |
 | --- | --- | ---: | ---: | --- |
 | `.bspk` package | `BSP1` | format 1 | format 1 | `UnsupportedPackageVersion` (another format), `PackageFromBeforeOne` (`BSPB`, before 1.0) |
-| `.sav` save | `BSV1` | version 1 | version 1 | `UnsupportedSaveVersion` (another version), `SaveFromBeforeOne` (`BSAV`, before 1.0) |
+| `.sav` save | `BSV1` | version 2 | versions 1 and 2 | `UnsupportedSaveVersion` (another version), `SaveFromBeforeOne` (`BSAV`, before 1.0) |
 
 The command line turns these into a sentence: an unsupported format names the format it found and the one it reads, and a file from before 1.0 says to rebuild the package from its script.
 
@@ -43,7 +43,7 @@ A package is a 16-byte header (magic, format, a CRC32 of the payload, and the pa
 
 ## Saves
 
-A 1.0 save holds its metadata and program identity (D-162), the temporal envelope when a branch is involved, the world, the walking agents, and the VM: fibers with their local bases, rule edges, the run's dice (D-168), and each `when each` rule's rows (D-186). A save is tied to the build that wrote it: a different build refuses it unless both declare the same `save version`, and then its facts load by name and its routines restart (D-162). A later 1.x that changes the save layout adds a version and still reads every earlier 1.x version.
+A 1.0 save holds its metadata and program identity (D-162), the temporal envelope when a branch is involved, the world, the walking agents, and the VM: fibers with their local bases, rule edges, the run's dice (D-168), and each `when each` rule's rows (D-186). Version 2 adds each fiber's hyper-temporal flag and routine entry, so a restored routine stays running across a `start` (D-225, D-236); version 1 saves read with both absent. A save is tied to the build that wrote it: a different build refuses it unless both declare the same `save version`, and then its facts load by name and its routines restart (D-162). A later 1.x that changes the save layout adds a version and still reads every earlier 1.x version.
 
 ## Changing a format
 
@@ -57,6 +57,6 @@ Readers reject a file they cannot read before allocating for or changing decoded
 
 ## Compatibility fixtures
 
-The 1.0 files live in `tests/fixtures/compat/` (`format-1-package.bspk` with its script `format-1.bespoke`, `format-1-save-dice.sav`, and `format-1-save-each.sav`), joined in 1.x by `format-1-cycles.bspk` (`format-1-cycles.bespoke`, `CYCL`, P49-01) and, in 1.2, `format-1-exits.bspk` (`format-1-exits.bespoke`, `EXIT`, P47-11). Tests and the fuzzer load them without rewriting them. When a 1.x release adds a section or a save version, add a fixture that uses it, and keep every earlier one. The fixtures from before 1.0 were retired with their readers (D-174); git history keeps them.
+The 1.0 files live in `tests/fixtures/compat/` (`format-1-package.bspk` with its script `format-1.bespoke`, `format-1-save-dice.sav`, and `format-1-save-each.sav`), joined in 1.x by `format-1-cycles.bspk` (`format-1-cycles.bespoke`, `CYCL`, P49-01), in 1.2 by `format-1-exits.bspk` (`format-1-exits.bespoke`, `EXIT`, P47-11), and by `format-2-fibers.sav`, a version 2 save holding one plain and one hyper-temporal fiber (D-236). Tests and the fuzzer load them without rewriting them. When a 1.x release adds a section or a save version, add a fixture that uses it, and keep every earlier one. The fixtures from before 1.0 were retired with their readers (D-174); git history keeps them.
 
 Decisions D-172, D-174, and D-187 own the policy. `src/package.zig` and `src/save.zig` own the executable checks.
