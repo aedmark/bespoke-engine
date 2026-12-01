@@ -3019,7 +3019,7 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** 16 KiB, rejected as only 2x the measured worst for a game that will grow; grow every slot on demand, rejected because the slots are fixed state in a freestanding runtime and the heap cap already bounds it; report overflow through a new browser export, rejected as a public API addition for a diagnostic the banner already carries.
 
-**Consequences:** the proof module's fixed memory grows by about 800 KiB, which stays far below the page budget, and `tools/check_web_budgets.py` is unchanged. A game larger than 32 KiB per moment now loses only the moments that do not fit, and says so. A test drives every proof deck for sixty ticks and fails if any recorded moment outgrows its slot (`proofs/wasm_deck.zig`).
+**Consequences:** the proof module's fixed memory grows by about 800 KiB, which stays far below the page budget, and `tools/check_web_budgets.py` is unchanged. A game larger than 32 KiB per moment now loses only the moments that do not fit, and says so. A test drives every proof deck for sixty ticks, its whole solve key, and sixty ticks after it, and fails if any recorded moment outgrows its slot (`proofs/wasm_deck.zig`).
 
 
 ## Open questions

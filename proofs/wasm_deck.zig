@@ -864,15 +864,26 @@ test "P30-05: each deck runs its proof's script with its own player" {
     }
 }
 
+/// Fails, naming the deck and its slot, when a moment did not fit (D-238). `phase` says which
+/// part of the play produced it.
+fn expectMomentsFit(rt: *WasmRuntime, index: usize, title: []const u8, phase: []const u8) !void {
+    if (!rt.snapshot_overflowed) return;
+    std.debug.print("deck {d} ({s}) outgrew its {d}-byte rewinding slot during {s}\n", .{ index, title, wasm.SNAPSHOT_SLOT_BYTES, phase });
+    return error.SnapshotOutgrewSlot;
+}
+
 test "D-238: every proof deck's moment fits its rewinding slot" {
     for (decks, 0..) |deck, i| {
         const rt = try load(@intCast(i));
         defer unload(rt);
+        // The opening minute alone missed the largest moments: they came from deeper play, after
+        // the solve key had run. So play the deck's own [S] solution and keep ticking past it.
         for (0..60) |_| try rt.step_tick();
-        if (rt.snapshot_overflowed) {
-            std.debug.print("deck {d} ({s}) outgrew its {d}-byte rewinding slot\n", .{ i, deck.title, wasm.SNAPSHOT_SLOT_BYTES });
-            return error.SnapshotOutgrewSlot;
-        }
+        try expectMomentsFit(rt, i, deck.title, "sixty ticks");
+        for (0..16) |_| try rt.trigger_catalyst();
+        try expectMomentsFit(rt, i, deck.title, "its solve key");
+        for (0..60) |_| try rt.step_tick();
+        try expectMomentsFit(rt, i, deck.title, "sixty ticks after its solve key");
         try testing.expect(rt.snapshot_count > 0);
     }
 }
