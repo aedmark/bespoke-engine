@@ -37,6 +37,7 @@ A repository is one Zone. Its rules apply here and nowhere else.
 - Update documentation in the same change when behaviour, interfaces, commands, risks, or project structure change.
 - Distinguish observed facts from inference. Include the command, date, environment, or source behind volatile claims.
 - Prefer enforcement to prose: important invariants should have a test, type, or runtime check.
+- Prefer the command line to a browser: `gh` (logged in as the maintainer, with `workflow` scope) reads runs, logs, and releases. A preview browser is a separate profile that holds no credentials, so a signed-in-only page there is anonymous; never treat it as the way in.
 - Treat external script input as untrusted at boundary layers. Never expose secrets in logs, fixtures, prompts, or commits.
 - Add newly discovered work to `ROADMAP.md` only when it is genuinely out of scope for the current change.
 
