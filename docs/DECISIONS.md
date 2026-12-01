@@ -3092,6 +3092,20 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** let Spread and Mix append their new colours without rewriting the range's entries, rejected because the range would grow with each operation and its indices would stop naming the colours the author picked; rewrite the `palette:` declaration, rejected in D-241; keep the modes' per-stroke list separate from the panel's, rejected because a Shade would then step by a different index than the range the author selected.
 
+## D-244 The Panel's Own Colour List Stops at 64 Sheet Colours (2026-12-01, status: accepted; P52-06, P52-07)
+
+**Context.** With no `palette:` declared, D-243's panel lists the colours the sheet holds, in first-appearance order, plus those the picker adds. The first implementation stopped at 64 entries without recording why, and the same limit turned a pick past the cap into a silent refusal; where a script does declare `palette:` the list is the declaration and was never built, so a pick there dereferenced a null list.
+
+**Decision.**
+1. The sheet's own colours contribute at most 64 entries, taken in first-appearance order. The cap bounds what one sheet can do to the panel's height, because the strip wraps and a photographic sheet would otherwise fill the window; it says nothing about the engine's palette size.
+2. A colour the author picks always joins the list, even past the cap, because a pick is the author asking for that colour (D-196 item 3). The strip wraps to show it.
+3. A pixel whose colour is not in the list is left alone by every drawing mode and by Remap, which D-242 item 2 and D-243 item 3 already require; past the cap the plain Colour mode and the picker remain the way to paint a colour the panel cannot list.
+4. Adding a colour builds the list if it does not exist yet and does nothing where the script declares a palette, so the picker cannot throw on a project whose panel is the declaration.
+
+**Consequences.** A sheet painted in more than 64 colours shows its first 64 in the panel with no marker for the rest, and a mode over those colours leaves their pixels alone. The strip's height stays bounded however photographic the sheet is.
+
+**Alternatives:** list every colour, rejected because hundreds of swatches make the range unreadable and push the sheet out of the window; drop the least-used entry when full, rejected because D-243 keeps the list stable so a range's indices keep naming the same colours; refuse the picker past the cap, rejected because that is the silent refusal this record removes.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

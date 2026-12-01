@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- BeSpoke Studio (`studio/paint.js`): the palette panel's own colour list takes at most 64 of the sheet's colours, and a colour chosen in the picker joins it even past that, so a pick is never silently dropped; the picker also no longer throws on a project that declares `palette:`, whose panel is the declaration (P52-06, D-244).
+
 - BeSpoke Studio (`studio/paint.js`, `studio/page.html`): the Art window's palette strip numbers each entry and works in a range picked with Shift-click, with a readout and an `All` that takes the whole list; Remap moves the pixels of the range one entry along a one-to-one map as one undo step, and Spread and Mix write new colours only where the project declares no palette, being refused with a requester that names the declaration otherwise (P52-06).
 
 - BeSpoke Studio (`studio/paint.js`): the Art window gains five drawing modes that stay inside the declared palette (P52-05). Colour paints the chosen colour, Dither alternates it with the next palette entry in a checker, Shade steps one entry along the palette from each pixel's own colour, Smear carries the colour the brush moves off, and Tint maps the secondary colour onto the primary one; without a `palette:` declaration the modes choose among the sheet's own colours, so none of them invents a colour.

@@ -1095,6 +1095,22 @@ async function run(pageUrl) {
     if (!same(ranged.colour, primaryBefore)) throw new Error('a Shift-click changed the primary colour');
     const rangeCells = await evaluate(`[...document.querySelectorAll('${paintWin} .swatch-cell')].map((c, i) => (c.classList.contains('in-range') ? i : null)).filter((i) => i !== null)`);
     if (!same(rangeCells, [1, 2])) throw new Error(`the marked range is ${JSON.stringify(rangeCells)}`);
+    // The picker where the panel is the declaration: no list of its own to add to, so the pick must
+    // not throw on a missing one (D-244). The readout is what a throw would leave unredrawn.
+    await evaluate(`(() => {
+      const el = document.querySelector('${paintWin} input[type="color"]');
+      el.value = '#abcdef';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    const leftLine = await evaluate(`[...document.querySelectorAll('${paintWin} .line')].map((l) => l.textContent).find((t) => t.startsWith('Left')) || ''`);
+    if (!/^Left #abcdef/.test(leftLine)) throw new Error(`a pick on a declared palette left the readout as ${JSON.stringify(leftLine)}`);
+    if (!same((await state()).paint.editors.find((e) => e.name === sheet.name).panelColours, palCols)) throw new Error('a pick changed a declared palette');
+    await click(`${paintWin} [data-gadget="colour:1"]`);
+    await waitFor('entry 1 as the brush colour again', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === sheet.name);
+      return ed && same(ed.colour, A) ? ed : null;
+    });
 
     // Remap: entries 1 and 2 swap, entry 3 stays, and one undo puts both back.
     const rp = bandX + 30;

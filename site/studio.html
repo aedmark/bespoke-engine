@@ -1393,6 +1393,10 @@ function createPaint(desk, screen, hooks) {
   // Deluxe Paint's brush sizes (P52-02): one square brush, chosen once and used by every
   // painting tool. Fill floods a region and Pick samples a pixel, so neither takes a footprint.
   const BRUSHES = [1, 2, 3, 5, 8];
+  // The most of the sheet's own colours the panel lists when the script declares no palette (P52-06,
+  // D-244). The strip wraps, so an unbounded list would fill the window on a photographic sheet; a
+  // colour the author picks joins past the cap, because a pick is the author asking for it.
+  const COLOURS_MAX = 64;
   const NOT_ON_SHEET = '--, --'; // what the coordinate readout says when the pointer is elsewhere
   // The shape tools (P52-04): dragged from one corner to the other, previewed while they drag,
   // and written in one step on release.
@@ -2217,8 +2221,8 @@ function createPaint(desk, screen, hooks) {
       if (!E.own) {
         E.own = [];
         const seen = new Set();
-        for (let i = 0; i < E.pixels.length; i += 4) {
-          if (!E.pixels[i + 3] || E.own.length >= 64) continue;
+        for (let i = 0; i < E.pixels.length && E.own.length < COLOURS_MAX; i += 4) {
+          if (!E.pixels[i + 3]) continue;
           const k = `${E.pixels[i]},${E.pixels[i + 1]},${E.pixels[i + 2]}`;
           if (seen.has(k)) continue;
           seen.add(k);
@@ -2230,8 +2234,12 @@ function createPaint(desk, screen, hooks) {
       return E.own;
     }
 
+    // A colour the picker hands over joins the panel's list, which only exists where the script
+    // declares no palette: where it does, `colours()` returns the declaration and there is nothing
+    // to add, so this returns rather than throwing on a list that was never built (D-244).
     function addOwn(c) {
-      if (!c[3] || E.own.length >= 64) return;
+      if (!c[3] || art.palette.length) return;
+      if (!E.own) colours(); // a pick before the first draw still finds the list built (D-244)
       if (E.own.some((p) => p[0] === c[0] && p[1] === c[1] && p[2] === c[2])) return;
       E.own.push([c[0], c[1], c[2]]);
     }
