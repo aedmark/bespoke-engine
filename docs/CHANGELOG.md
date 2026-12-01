@@ -4,7 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
-- BeSpoke Studio (`studio/paint.js`): six shape tools (Line, Curve, Box, Box fill, Ellipse, Ellipse fill) drag a live outline and write on release as one undo step; Escape abandons a drag, and Shift squares a box or circle and locks a line to a 45-degree step (P52-04).
+- BeSpoke Studio (`studio/paint.js`): six shape tools (Line, Curve, Box, Box fill, Ellipse, Ellipse fill) drag a live outline and write on release as one undo step, and the sheet is drawn again from those pixels so the shape stays on screen (a filled shape used to leave only its drag's outline); Escape abandons a drag, and Shift squares a box or circle and locks a line to a 45-degree step (P52-04).
 
 - BeSpoke Studio (`studio/paint.js`): a Grab tool picks up a box of the sheet as the brush and the Pencil stamps it, its transparency and colours as the sheet held them, until a brush size restores the square brush (P52-03).
 

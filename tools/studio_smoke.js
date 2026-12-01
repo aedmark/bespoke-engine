@@ -878,6 +878,16 @@ async function run(pageUrl) {
     // Filled shapes cover their interior; the outline ones leave it alone.
     await dragShape('fbox', [shapeRect.x0, shapeRect.y0], [shapeRect.x1, shapeRect.y1]);
     if (!same(await here(bx, by), paint)) throw new Error('the filled box left its centre');
+    // The canvas, not just the sheet: the release draws the pixels it wrote, so the shape is still
+    // there when the canvas is drawn again and a fill shows as a fill, not as its drag's outline.
+    const onCanvas = async (x, y) => {
+      const c = await evaluate(`window.bespokeStudio.shownAt(${JSON.stringify(sheet.name)}, ${x}, ${y})`);
+      return Boolean(c) && c[0] === paint[0] && c[1] === paint[1] && c[2] === paint[2] && c[3] === 255;
+    };
+    if (!await onCanvas(bx, by)) throw new Error('the filled box is in the sheet but the canvas still shows its drag preview');
+    await click(`${paintWin} [data-gadget="grid"]`);
+    await click(`${paintWin} [data-gadget="grid"]`);
+    if (!await onCanvas(bx, by)) throw new Error('the filled box left the canvas when it was drawn again');
     await click(`${paintWin} [data-gadget="undo"]`);
     await waitFor('the filled box undone', async () => (same(await frame(), frameBefore) ? true : null));
     await dragShape('ellipse', [shapeRect.x0, shapeRect.y0], [shapeRect.x1, shapeRect.y1]);
@@ -891,7 +901,7 @@ async function run(pageUrl) {
     if (!same(await here(bx, by), paint)) throw new Error('the filled ellipse left its centre');
     await click(`${paintWin} [data-gadget="undo"]`);
     await waitFor('the filled ellipse undone', async () => (same(await frame(), frameBefore) ? true : null));
-    console.log('ok  a filled box and a filled ellipse cover their interiors, and the ellipse outline leaves its centre alone');
+    console.log('ok  a filled box and a filled ellipse cover their interiors, the canvas shows the fill after a redraw, and the ellipse outline leaves its centre alone');
 
     // The curve bends away from the straight line between its corners.
     await dragShape('curve', [shapeRect.x0, shapeRect.y0], [shapeRect.x1, shapeRect.y1]);

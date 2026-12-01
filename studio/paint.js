@@ -684,10 +684,15 @@ function createPaint(desk, screen, hooks) {
       const sh = s && s.shape;
       if (!sh) return;
       const c = colourFor(sh.button);
+      // The drag's preview was painted on the canvas, not in the sheet, so it is dropped before the
+      // sheet is drawn again; otherwise the next redraw paints over the shape from a stale sheet
+      // and only a preview would be left (a filled shape showed nothing but its outline).
+      s.shape = null;
       shapePixels(sh.kind, [sh.x0, sh.y0], [sh.x1, sh.y1], sh.shift, (x, y) => {
         if (x < 0 || y < 0 || x >= W || y >= H) return;
         if (setPixel(x, y, c)) s.changed = true;
       });
+      sync();
       endStroke();
     }
 
@@ -897,6 +902,13 @@ function createPaint(desk, screen, hooks) {
       canvas.dispatchEvent(ev('pointerup'));
     };
     E.pixel = (x, y) => Array.from(E.pixels.slice((y * W + x) * 4, (y * W + x) * 4 + 4));
+    E.shown = (x, y) => {
+      // For tests: the colour the canvas itself shows at a sheet pixel, so a check can tell pixels
+      // that were written and drawn from a drag's preview that was only ever painted.
+      const z = E.zoom;
+      const d = ctx.getImageData(x * z + (z >> 1), y * z + (z >> 1), 1, 1).data;
+      return [d[0], d[1], d[2], d[3]];
+    };
     E.patch = (x0, y0, w, h) => {
       // For tests: a rectangle of the sheet, row by row, clipped to the sheet.
       const rows = [];
