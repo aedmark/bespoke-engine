@@ -3662,14 +3662,25 @@ function createTalk(desk, screen, hooks) {
     if (!await hooks.ready('Dialogue')) return null;
     const r = hooks.listDialogue();
     if (r && !r.valid) { await hooks.showResult(r); return null; }
-    T.listing = r;
-    if (T.index >= T.listing.conversations.length) T.index = 0;
+    // A listing the module did not give (a script that did not check returns null) leaves an
+    // empty map and a window that says so, never a throw on `T.listing.conversations`.
+    T.listing = r || null;
+    if (!T.listing || T.index >= T.listing.conversations.length) T.index = 0;
     if (!win) {
       const a = screen.area.getBoundingClientRect();
       win = desk.window(screen, {
         id: 'dialogue', title: 'Dialogue', x: Math.max(0, Math.min(100, a.width - 680)), y: 28, w: Math.min(680, a.width), h: Math.min(560, a.height - 28), minW: 220, minH: 200,
         onMessage: async (msg) => {
-          if (msg.kind === 'close') { win.close(); win = null; T.edit = null; return; }
+          if (msg.kind === 'close') {
+            // A preview that is still scheduled would redraw a closed window.
+            clearTimeout(previewTimer);
+            previewTimer = 0;
+            T.preview = null;
+            win.close();
+            win = null;
+            T.edit = null;
+            return;
+          }
           if (msg.kind === 'resize') { render(); return; }
           if (msg.kind !== 'gadget') return;
           if (msg.id.startsWith('conv:')) { T.index = Number(msg.id.slice(5)); render(); return; }
@@ -3783,7 +3794,8 @@ function createTalk(desk, screen, hooks) {
     r.className = 'row';
     r.append(desk.button(win, 'dlg-add', 'Add line'), desk.button(win, 'dlg-apply', 'Apply'), desk.button(win, 'dlg-cancel', 'Close editor'));
     out.push(r);
-    if (T.error) out.push(line(fit(T.error, cols()), 'err'));
+    // The class lets redrawMap replace this line in place instead of adding a second one.
+    if (T.error) out.push(line(fit(T.error, cols()), 'err dlg-error'));
     return out;
   }
 
@@ -3876,8 +3888,9 @@ function createTalk(desk, screen, hooks) {
         return;
       }
       const name = T.edit.name;
-      T.listing = hooks.listDialogue();
-      const i = T.listing.conversations.findIndex((x) => x.dialogue === name);
+      const listed = hooks.listDialogue();
+      if (listed && listed.valid) T.listing = listed;
+      const i = T.listing ? T.listing.conversations.findIndex((x) => x.dialogue === name) : -1;
       if (i >= 0) T.index = i;
       const c2 = current();
       startEdit(name, (c2 && c2.lines) || T.edit.lines);
@@ -3885,6 +3898,8 @@ function createTalk(desk, screen, hooks) {
   }
 
   function reset() {
+    clearTimeout(previewTimer);
+    previewTimer = 0;
     T.listing = null;
     T.index = 0;
     T.edit = null;
