@@ -1167,6 +1167,41 @@ async function run(pageUrl) {
     });
     console.log(`ok  the palette panel numbers its ${panelCols.length} entries, Shift-click picks 1-2, Remap swaps their pixels and leaves entry 3, and Spread and Mix refuse with the palette: declaration named`);
 
+    // P52-07: colour cycling is a display rotation of the range. The canvas shows the range's colours
+    // moving on, the sheet keeps the author's, and nothing is written, undone, or marked (D-245).
+    const cycleEd = async () => (await state()).paint.editors.find((e) => e.name === sheet.name);
+    const cycAt = async (name, x, y) => (await evaluate(`window.bespokeStudio.shownAt(${JSON.stringify(name)}, ${x}, ${y})`)).join(',');
+    await shiftCell(paintWin, 1);
+    await shiftCell(paintWin, 3);
+    await waitFor('the cycling range over entries 1-3', async () => {
+      const ed = await cycleEd();
+      return ed && ed.range.start === 1 && ed.range.len === 3 ? true : null;
+    });
+    const cycDepth = await undoDepth();
+    const cycDirty = (await state()).project.files.find((f) => f.path === sheet.file).dirty;
+    await click(`${paintWin} [data-gadget="cycle"]`);
+    await waitFor('the cycle running', async () => ((await cycleEd()).cycle.on ? true : null));
+    const seenCyc = new Set();
+    for (let i = 0; i < 24; i += 1) {
+      seenCyc.add(await cycAt(sheet.name, rp, bandY));
+      await delay(60);
+    }
+    const cycAllowed = new Set([A, B, D].map((c) => [...c, 255].join(',')));
+    for (const c of seenCyc) if (!cycAllowed.has(c)) throw new Error(`the cycle showed ${c}, outside the range`);
+    if (seenCyc.size < 2) throw new Error(`the cycle never moved the canvas off ${[...seenCyc][0]}`);
+    if (!same(await here(rp, bandY), [...A, 255])) throw new Error('cycling changed the sheet');
+    if (await undoDepth() !== cycDepth) throw new Error('cycling took an undo step');
+    if ((await state()).project.files.find((f) => f.path === sheet.file).dirty !== cycDirty) throw new Error('cycling marked the file');
+    await click(`${paintWin} [data-gadget="cycle"]`);
+    await waitFor('the cycle stopped on the authored frame', async () => (same(await cycAt(sheet.name, rp, bandY), [...A, 255].join(',')) ? true : null));
+    const rateWas = (await cycleEd()).cycle.rate;
+    await click(`${paintWin} [data-gadget="cycle-rate"]`);
+    await waitFor('the next cycle rate', async () => {
+      const ed = await cycleEd();
+      return ed && ed.cycle.rate !== rateWas ? ed.cycle.rate : null;
+    });
+    console.log('ok  cycling rotates the range\'s three colours on the canvas while the sheet keeps its own, stops on the authored frame, and takes no undo step, no sheet pixel, and no edited marker');
+
     const checked = await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)');
     if (!checked) throw new Error('the edited sheet does not check');
     const anim = await evaluate(`document.querySelector('${paintWin} [data-gadget="anim:0"]') !== null`);
@@ -1335,6 +1370,35 @@ async function run(pageUrl) {
       return f && !f.dirty ? true : null;
     });
     console.log(`ok  with no palette declared, Spread rewrites the range's entries in place and Mix moves each halfway to the next, neither touching the entries the range leaves out, and both undo with the strip`);
+
+    // P52-07 on a sheet with no declared palette: the cycle turns its own colours, and closing the
+    // window stops it, so no timer outlives the editor that started it.
+    await shiftCell(lampWin, 0);
+    await shiftCell(lampWin, 2);
+    await waitFor('the LampSheet cycling range', async () => {
+      const ed = await lampEd();
+      return ed && ed.range.start === 0 && ed.range.len === 3 ? true : null;
+    });
+    await click(`${lampWin} [data-gadget="cycle"]`);
+    await waitFor('the LampSheet cycle running', async () => ((await lampEd()).cycle.on ? true : null));
+    const seenLamp = new Set();
+    for (let i = 0; i < 16; i += 1) {
+      seenLamp.add(await cycAt('LampSheet', mid1[0], mid1[1]));
+      await delay(60);
+    }
+    const lampCycAllowed = new Set([withE[0], withE[1], withE[2]].map((c) => [...c, 255].join(',')));
+    for (const c of seenLamp) if (!lampCycAllowed.has(c)) throw new Error(`the LampSheet cycle showed ${c}, outside the range`);
+    if (seenLamp.size < 2) throw new Error(`the LampSheet cycle never moved the canvas off ${[...seenLamp][0]}`);
+    if (!same(await lp(mid1[0], mid1[1]), [...withE[1], 255])) throw new Error('cycling changed the LampSheet pixels');
+    await click(`${lampWin} .g-close`);
+    await waitFor('the Art window to close', async () => ((await state()).windows.includes('paint:LampSheet') ? null : true));
+    await delay(700);
+    await evaluate("window.bespokeStudio.openImage('LampSheet').then(() => true)");
+    await waitFor('Paint LampSheet to reopen', async () => ((await state()).windows.includes('paint:LampSheet') ? true : null));
+    if ((await lampEd()).cycle.on) throw new Error('a reopened editor was still cycling');
+    if (!same(await cycAt('LampSheet', mid1[0], mid1[1]), [...withE[1], 255].join(','))) throw new Error('a reopened editor did not show the authored frame');
+    if ((await state()).project.files.find((q) => q.path === 'art/lamp.png').dirty) throw new Error('cycling marked the file');
+    console.log('ok  with no palette declared, cycling turns the sheet\'s own three colours on the canvas and stops when the window closes, reopening on the authored frame');
 
     // 8. New images and import on the Vault.
     await evaluate(WRITE_FIXTURE(VAULT));

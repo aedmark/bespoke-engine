@@ -3106,6 +3106,21 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** list every colour, rejected because hundreds of swatches make the range unreadable and push the sheet out of the window; drop the least-used entry when full, rejected because D-243 keeps the list stable so a range's indices keep naming the same colours; refuse the picker past the cap, rejected because that is the silent refusal this record removes.
 
+## D-245 Colour Cycling Is a Display Rotation of the Range (2026-12-01, status: accepted; P52-07)
+
+**Context.** D-241 kept a `cycle` a preview: the engine has no cycle form, and a declaration the Studio wrote back would be a script rewrite it has no scope for. P52-07 asks for Deluxe Paint's signature effect, a selected range turning over at a chosen rate, with the file's bytes and edited marker unchanged.
+
+**Decision.**
+1. Cycling draws the canvas from a rotation of the range's entries, built for the display from the sheet on every step. `E.pixels` keeps the author's colours, so painting during a cycle is safe and what Save writes is always the authored frame.
+2. The panel row carries one toggle, `Cycle`/`Stop`, and one rate button that steps through 1, 2, 4, and 8 steps a second. Starting and stopping both reset the rotation to the authored frame, so the still image is never left turned.
+3. Transparent pixels stay transparent: the rotation moves colour, not shape.
+4. No step takes an undo entry, calls `commit`, or marks a file edited, and the interval is cleared when the window closes, so cycling runs only while the Art window is open.
+5. The rotation is computed per draw, so a range changed while cycling is followed rather than frozen at the start.
+
+**Consequences.** The effect is visible and saves nothing, which is the honest limit of an engine without a cycle form: an author judges a cycle in the editor, and a game-visible cycle waits for a language item. The cost is one image copy per step, bounded by the sheet's size and the eight-a-second ceiling.
+
+**Alternatives:** write a `cycle` declaration from the Studio, rejected in D-241; cycle only the animation preview thumbnail, rejected because an image outside an animation has none and the palette belongs to the whole sheet; rotate `E.pixels` on a timer and restore on stop, rejected because an undo, a save, or a crash mid-cycle would keep the rotation.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

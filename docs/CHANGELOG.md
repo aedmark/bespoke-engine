@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- BeSpoke Studio (`studio/paint.js`): the Art window's palette panel can cycle its range on the canvas at 1, 2, 4, or 8 steps a second, a display preview that stops on the authored frame and writes nothing, so the sheet's pixels, the undo stack, and the file's edited marker never move (P52-07).
+
 - BeSpoke Studio (`studio/paint.js`): the palette panel's own colour list takes at most 64 of the sheet's colours, and a colour chosen in the picker joins it even past that, so a pick is never silently dropped; the picker also no longer throws on a project that declares `palette:`, whose panel is the declaration (P52-06, D-244).
 
 - BeSpoke Studio (`studio/paint.js`, `studio/page.html`): the Art window's palette strip numbers each entry and works in a range picked with Shift-click, with a readout and an `All` that takes the whole list; Remap moves the pixels of the range one entry along a one-to-one map as one undo step, and Spread and Mix write new colours only where the project declares no palette, being refused with a requester that names the declaration otherwise (P52-06).

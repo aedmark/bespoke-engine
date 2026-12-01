@@ -23,6 +23,8 @@ function createPaint(desk, screen, hooks) {
   // D-244). The strip wraps, so an unbounded list would fill the window on a photographic sheet; a
   // colour the author picks joins past the cap, because a pick is the author asking for it.
   const COLOURS_MAX = 64;
+  // The rates a colour cycle runs at, in steps a second (P52-07).
+  const CYCLE_RATES = [1, 2, 4, 8];
   const NOT_ON_SHEET = '--, --'; // what the coordinate readout says when the pointer is elsewhere
   // The shape tools (P52-04): dragged from one corner to the other, previewed while they drag,
   // and written in one step on release.
@@ -161,6 +163,9 @@ function createPaint(desk, screen, hooks) {
       own: null, // the panel's colour list when no palette is declared (P52-06)
       range: null, // the panel's range over that list: a start and a length (P52-06)
       rangeAnchor: null, // the index a first Shift-click picked, waiting for the range's end (P52-06)
+      cycling: false, // the canvas is showing the range rotated (P52-07)
+      cycleRate: 2, // steps a second while cycling, one of CYCLE_RATES
+      cycleShift: 0, // how many entries the canvas shows the range moved on
       grab: null, // the box the Grab tool is dragging, before it becomes a brush
       grid: img.frame_width < W || img.frame_height < H,
       undo: [],
@@ -254,7 +259,7 @@ function createPaint(desk, screen, hooks) {
       ctx.fillStyle = '#bcb7aa';
       const cell = Math.max(4, z * 2);
       for (let y = 0; y < canvas.height; y += cell) for (let x = (y / cell) % 2 ? cell : 0; x < canvas.width; x += cell * 2) ctx.fillRect(x, y, cell, cell);
-      ctx.drawImage(sheet, 0, 0, W * z, H * z);
+      ctx.drawImage(E.cycling ? cycledSheet() : sheet, 0, 0, W * z, H * z);
       if (E.grid && img.frame_width && img.frame_height) {
         ctx.fillStyle = 'rgba(58, 102, 144, 0.8)';
         for (let x = img.frame_width; x < W; x += img.frame_width) ctx.fillRect(x * z, 0, 1, canvas.height);
@@ -893,6 +898,50 @@ function createPaint(desk, screen, hooks) {
       render();
     }
 
+    // Colour cycling (P52-07, D-245) is a display rotation of the range: the canvas draws the sheet
+    // as if the range's entries moved on one place per step, while E.pixels keeps the author's
+    // colour for every pixel. Nothing reaches the undo stack or the file, so what is saved is always
+    // the authored frame, which is why D-241 keeps cycling a preview.
+    let cycleTimer = 0;
+    const cycSheet = document.createElement('canvas');
+
+    function cycledSheet() {
+      const list = colours();
+      const r = rangeNow();
+      const shift = E.cycleShift % r.len;
+      const map = new Map();
+      for (let k = 0; k < r.len; k += 1) map.set(list[r.start + k].join(','), list[r.start + ((k + shift) % r.len)]);
+      const out = new Uint8ClampedArray(E.pixels.length);
+      for (let i = 0; i < E.pixels.length; i += 4) {
+        const a = E.pixels[i + 3];
+        if (!a) continue; // a transparent pixel stays transparent: cycling moves colour, not shape
+        const to = map.get(`${E.pixels[i]},${E.pixels[i + 1]},${E.pixels[i + 2]}`) || [E.pixels[i], E.pixels[i + 1], E.pixels[i + 2]];
+        out[i] = to[0];
+        out[i + 1] = to[1];
+        out[i + 2] = to[2];
+        out[i + 3] = a;
+      }
+      if (cycSheet.width !== W || cycSheet.height !== H) { cycSheet.width = W; cycSheet.height = H; }
+      cycSheet.getContext('2d').putImageData(new ImageData(out, W, H), 0, 0);
+      return cycSheet;
+    }
+
+    function cycleStart() {
+      cycleStop();
+      E.cycling = true;
+      E.cycleShift = 0;
+      cycleTimer = setInterval(() => { E.cycleShift += 1; draw(); }, 1000 / E.cycleRate);
+      draw();
+    }
+
+    // Stopping returns the canvas to the authored frame, because a zero offset is the sheet itself.
+    function cycleStop() {
+      if (cycleTimer) clearInterval(cycleTimer);
+      cycleTimer = 0;
+      E.cycling = false;
+      E.cycleShift = 0;
+    }
+
     // Remap recolours the image through a one-to-one map of the range: each entry takes the next
     // entry's colour, or the one before, so every pixel moves between declared entries and the
     // palette itself is unchanged (D-241).
@@ -1024,6 +1073,14 @@ function createPaint(desk, screen, hooks) {
       panel.className = 'row';
       const rangeLine = desk.label(`Range ${r.start}-${r.start + r.len - 1} of ${shownColours.length}`);
       rangeLine.classList.add('paint-range');
+      // Cycling turns the range over on the canvas; its rate is one button that steps through them,
+      // so the panel row stays one line (P52-07).
+      const cycleBtn = desk.button(E.win, 'cycle', E.cycling ? 'Stop' : 'Cycle');
+      if (E.cycling) cycleBtn.classList.add('selected');
+      cycleBtn.setAttribute('aria-pressed', String(E.cycling));
+      cycleBtn.setAttribute('aria-label', E.cycling ? 'Stop the colour cycle' : 'Cycle the range on the canvas');
+      const rateBtn = desk.button(E.win, 'cycle-rate', `Rate ${E.cycleRate}/s`);
+      rateBtn.setAttribute('aria-label', `Colour cycle rate, ${E.cycleRate} steps a second`);
       panel.append(
         rangeLine,
         desk.button(E.win, 'remap-', 'Remap -'),
@@ -1031,6 +1088,8 @@ function createPaint(desk, screen, hooks) {
         desk.button(E.win, 'spread', 'Spread'),
         desk.button(E.win, 'mix', 'Mix'),
         desk.button(E.win, 'range-all', 'All'),
+        cycleBtn,
+        rateBtn,
       );
       const info = line(`${W}x${H}, frames ${img.frame_width}x${img.frame_height} | ${img.file}${hooks.isDirty(img.file) ? ' (edited)' : ''}`);
       const hex = (c) => (c[3] ? `#${[c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}` : 'transparent');
@@ -1112,6 +1171,13 @@ function createPaint(desk, screen, hooks) {
         if (id === 'remap+') { remap(1); return; }
         if (id === 'spread' || id === 'mix') { spreadOrMix(id); return; }
         if (id === 'range-all') { E.range = { start: 0, len: colours().length }; E.rangeAnchor = null; render(); return; }
+        if (id === 'cycle') { if (E.cycling) cycleStop(); else cycleStart(); draw(); render(); return; }
+        if (id === 'cycle-rate') {
+          E.cycleRate = CYCLE_RATES[(CYCLE_RATES.indexOf(E.cycleRate) + 1) % CYCLE_RATES.length];
+          if (E.cycling) cycleStart();
+          render();
+          return;
+        }
         if (id.startsWith('anim:')) {
           const i = Number(id.slice(5));
           E.preview = E.preview === i ? null : i;
@@ -1135,6 +1201,7 @@ function createPaint(desk, screen, hooks) {
     });
 
     function close() {
+      cycleStop(); // the cycle never outlives its window (P52-07)
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
       document.removeEventListener('keydown', onKey);
@@ -1147,7 +1214,7 @@ function createPaint(desk, screen, hooks) {
     render();
     sync();
     E.close = close;
-    E.state = () => ({ name: img.name, file: img.file, size: [W, H], tool: E.tool, mode: E.mode, range: { start: rangeNow().start, len: rangeNow().len }, panelColours: colours().map((c) => c.slice(0, 3)), shape: E.stroke && E.stroke.shape ? { kind: E.stroke.shape.kind, from: [E.stroke.shape.x0, E.stroke.shape.y0], to: [E.stroke.shape.x1, E.stroke.shape.y1] } : null, brush: { size: E.brush, dotted: E.dotted, custom: E.custom ? { w: E.custom.w, h: E.custom.h, from: E.custom.from } : null }, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
+    E.state = () => ({ name: img.name, file: img.file, size: [W, H], tool: E.tool, mode: E.mode, range: { start: rangeNow().start, len: rangeNow().len }, cycle: { on: E.cycling, rate: E.cycleRate, shift: E.cycleShift }, panelColours: colours().map((c) => c.slice(0, 3)), shape: E.stroke && E.stroke.shape ? { kind: E.stroke.shape.kind, from: [E.stroke.shape.x0, E.stroke.shape.y0], to: [E.stroke.shape.x1, E.stroke.shape.y1] } : null, brush: { size: E.brush, dotted: E.dotted, custom: E.custom ? { w: E.custom.w, h: E.custom.h, from: E.custom.from } : null }, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
     E.paintAt = (x, y, tool, button = 0) => {
       // For tests: one click of `tool` at sheet pixel (x, y), through the same stroke path.
       const r = canvas.getBoundingClientRect();
