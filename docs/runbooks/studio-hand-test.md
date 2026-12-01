@@ -4,7 +4,7 @@ A hand test of BeSpoke Studio (`site/studio.html`, Phase 47) in real browsers, b
 
 Work through the sections in order. Each step says what to do and what you should see. Tick the box, or write the failure in the results table at the end. A failure does not stop the pass: note it and move on, unless it blocks the steps after it.
 
-Time: about two hours for everything, or forty minutes for sections 1 to 6 and 11.
+Time: about two and a half hours for everything, or forty minutes for sections 1 to 6 and 11. Section 7 is the longest.
 
 ## 0. Before you start
 
@@ -151,13 +151,55 @@ On the `vault` project:
 2. Undo and Redo a few times; zoom in and out; step through the frames if the image has them.
 3. New image: a small sheet with two frames. Import PNG: one PNG drawn in the game's palette, and one in other colours.
 4. Play before saving, then Save.
+5. Look over the window at its default size: the sheet, the strip, and every row of controls. Then make the window narrower and taller, and smaller than the sheet.
 
 - [ ] Strokes land where the pointer is, at every zoom; a drag paints a continuous line.
+- [ ] At the default size the whole sheet is visible with no scrollbar, and the palette strip is one row that scrolls sideways rather than wrapping; a smaller window scrolls the sheet and leaves every control reachable, and a narrower one keeps the strip on one row.
 - [ ] Undo back to the start leaves the file unchanged (`git diff` empty for it).
 - [ ] The off-palette import is refused with the pixel that is wrong; nothing is added.
 - [ ] Play shows the painted pixels before Save.
 - [ ] After Save, `git diff` shows only the painted PNG, the two new PNGs, and two new `image` lines after the script's last image.
 - [ ] `zig-out/bin/bespoke check ~/studio-trial/vault/main.bespoke` passes.
+
+### 7b. Brushes, shapes, and modes
+
+1. Paint a short stroke at each brush size (1, 2, 3, 5, 8). Turn Dotted on at size 8 and paint again, watching the footprint cursor before each click.
+2. Grab a 3x3 box that has a transparent or erased pixel in it, then stamp it somewhere; press a brush size to get the square brush back.
+3. Drag each shape in turn: Line, Curve, Box, Box fill, Ellipse, Ellipse fill. Press Escape mid-drag on one of them. Hold Shift on a box and on a line.
+4. With the `vault` (a declared palette), drag a stroke in each mode: Dither, Shade, Smear, Tint, then Colour again. Undo back to the start. Repeat Dither and Shade on a project that declares no palette, an example's backdrop for instance.
+5. Watch the coordinate readout and the footprint cursor as the pointer crosses the sheet's edge and leaves it.
+
+- [ ] Each size paints exactly its square footprint and nothing around it, and the cursor shows that footprint before the click; Dotted leaves the checker's pixels alone.
+- [ ] The grabbed box stamps its own pixels, its empty ones leaving the sheet untouched; a brush size drops the grab and brings the square cursor back.
+- [ ] A shape previews for the whole drag and lands on release as one undo step; Escape leaves no pixel and no undo step; Shift squares a box and locks a line to 45-degree steps.
+- [ ] Every mode writes only colours the sheet already holds, so Check still passes after Save; Shade steps one entry along the selected range and stops at its end; Tint recolours only the secondary colour under the left button and back under the right.
+- [ ] The readout names the pixel under the pointer and reads `--, --` off the sheet.
+
+### 7c. The palette panel and cycling
+
+1. Read the strip: every swatch carries its index, and the readout left of `Remap-` names the range (`0-28/29` on the Vault).
+2. Shift-click a swatch, then a second one to set the end; Shift-click a third to start a new range; press All.
+3. With a range of three or more entries, press `Remap-` and `Remap+` a few times, then undo once.
+4. On the `vault`, press Spread and Mix. Then open an image in a project with no palette and press them there.
+5. Press Cycle and watch the canvas; press the rate button to change the speed, then Stop. Close the Art window while it runs, and reopen the image.
+
+- [ ] The strip is one row that scrolls sideways, and its indices run in order from 0.
+- [ ] Shift-click marks the cells the range covers and the readout follows; All takes the whole list back.
+- [ ] Remap moves the image's pixels between the range's own colours, leaves pixels of other colours alone, and one undo puts the pixels and the strip back.
+- [ ] On a project that declares `palette:`, Spread and Mix open a requester that names the declaration and changes nothing (`git status` clean); without a declaration they rewrite the range's entries in place and undo with the strip.
+- [ ] Cycling turns the canvas over at the chosen rate, stops on the authored picture, and leaves the sheet, the undo stack, and the file's edited marker alone; closing the window stops it and reopening starts with it off.
+
+### 7d. Stencils, the locked colour, and the matte
+
+1. Press Box and drag a rectangle. Paint outside it, then inside it. Press Free and draw a line, then paint on and off that line. Press Clear and paint outside again.
+2. Press Pick on a background pixel, press Lock, then try to paint over that colour with the pencil and with Dither. Press Unlock and paint over it.
+3. Grab a 3x3 box whose centre is one colour, set the primary colour to that colour, press Matte, and stamp onto another part of the sheet. Press No matte and stamp again.
+4. Press Box and start a drag, then press Escape before releasing.
+
+- [ ] A stroke outside the stencil changes no pixel and takes no undo step, the excluded area is washed dark, and Escape drops a box drag before it lands.
+- [ ] The locked colour survives the pencil and every mode; Unlock lets it be painted over again.
+- [ ] The matte drops only that colour of the grabbed brush, and without it the same stamp carries its centre.
+- [ ] None of the three is written to the script: after Save, `git diff` still shows only the PNG.
 
 ## 8. Rooms and grids
 
@@ -236,7 +278,7 @@ Copy this table into HANDOFF's session log, fill it in, and date it.
 | 4. Opening and saving | | |
 | 5. Check and diagnostics | | |
 | 6. Play | | |
-| 7. Paint | | |
+| 7. Paint (brushes, modes, palette range, cycling, stencils, fit) | | |
 | 8. Rooms and grids | | |
 | 9. Cast, values, and dilemmas | | |
 | 10. Dialogue | | |
