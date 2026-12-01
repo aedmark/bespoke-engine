@@ -140,14 +140,25 @@
   .dlg-indent { flex: none; width: calc(var(--depth) * 8 * var(--px)); }
   .field-row .field { flex: 1; min-width: 0; }
   .gad.selected { box-shadow: var(--in); background: var(--pen-fill); color: var(--pen-filltext); }
-  .swatches { gap: var(--px); flex-wrap: wrap; align-items: flex-start; }
   /* The palette panel (P52-06): each colour carries its index, and the range marks the cells it
-     covers, so the numbered strip is the ruler and the range selector at once. */
-  .swatch-cell { display: flex; flex-direction: column; align-items: center; gap: calc(1 * var(--px)); }
+     covers, so the numbered strip is the ruler and the range selector at once. The strip is one
+     row that scrolls rather than wraps, because a long palette that wrapped would take the sheet's
+     room (P52-08). */
+  .swatches { gap: var(--px); flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; align-items: flex-start; }
+  .swatch-cell { flex: none; display: flex; flex-direction: column; align-items: center; gap: 0; }
   .swatch-cell.in-range { outline: calc(1 * var(--px)) solid var(--pen-mark); outline-offset: calc(1 * var(--px)); }
-  .swatch-index { font-size: calc(7 * var(--px)); line-height: 1; opacity: 0.75; }
+  .swatch-index { font-size: calc(6 * var(--px)); line-height: 1; opacity: 0.75; }
   .paint-range { margin-right: calc(4 * var(--px)); }
-  .gad.swatch { width: var(--gad); padding: 0; background: var(--swatch); }
+  /* The paint window's controls sit a step smaller than the rest of the Studio (P52-08): the sheet
+     has to fill the view at the window's default size, so nine rows of gadgets and a long strip are
+     held to a smaller type, a tighter gap, and a swatch of its own size. Touch keeps its 44 px. */
+  [data-window^="paint:"] .body { gap: var(--px); padding-bottom: calc(2 * var(--px)); }
+  [data-window^="paint:"] .gad { min-height: max(calc(8 * var(--px)), var(--touch)); padding: calc(2 * var(--px)) calc(3 * var(--px)); font-size: calc(7 * var(--px)); }
+  [data-window^="paint:"] .row { gap: calc(2 * var(--px)); }
+  [data-window^="paint:"] .line { min-height: calc(7 * var(--px)); font-size: calc(7 * var(--px)); }
+  [data-window^="paint:"] .paint-xy { min-width: calc(24 * var(--px)); }
+  .gad.swatch { width: var(--gad); min-width: 0; padding: 0; background: var(--swatch); }
+  [data-window^="paint:"] .gad.swatch { width: max(calc(8 * var(--px)), var(--touch)); min-height: max(calc(8 * var(--px)), var(--touch)); }
   .gad.swatch.selected { outline: calc(2 * var(--px)) solid var(--pen-mark); outline-offset: calc(-2 * var(--px)); background: var(--swatch); }
   /* The right button's colour carries a ring inside the swatch, so both colours show at once. */
   .gad.swatch.secondary { box-shadow: inset 0 0 0 calc(2 * var(--px)) var(--pen-shadow); }

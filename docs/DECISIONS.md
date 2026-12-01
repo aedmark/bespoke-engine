@@ -3136,6 +3136,19 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** a separate mask check in every tool, rejected because a new tool would silently step outside the stencil; confine only the pencil and shapes, rejected because a fill or a mode would then breach the stencil the author drew; store the stencil in the project, rejected because it is a working aid with no place in the script and no byte the engine would read.
 
+## D-247 The Paint Window's Controls Are a Step Smaller Than the Studio's (2026-12-01, status: accepted; P52-08)
+
+**Context.** The Art window grew row by row through Phase 52 (brushes, modes, the palette panel, cycling, stencils), and each row came out of the sheet's view. At the window's default 560x520 the 320x180 sheet was left with 96 pixels of view: reachable only by scrolling, and invisible as a whole picture while painting.
+
+**Decision.**
+1. The paint window is the one window whose controls are a step smaller than the Studio's: a 14-pixel gadget font, an 8-pixel gadget and swatch, a 2-pixel row gap, and a 2-pixel body gap, all scoped to `[data-window^="paint:"]`. The touch rule wins where it applies: a coarse pointer still lifts every gadget to 44 pixels.
+2. The palette strip is one row that scrolls sideways rather than wrapping, so a long palette cannot take the view's height. The range readout is `a-b/n` with the long form as its accessible name.
+3. The sheet must fit the view at the window's default size, and the smoke holds that: it measures the paint view and its canvas as the Vault's editor opens and fails with every row's height when the sheet overflows.
+
+**Consequences.** The sheet is visible whole while painting at the default size, and the fit is enforced rather than remembered, so a later row that pushes the sheet out fails a check instead of quietly shrinking the picture. The cost is a denser panel than the Studio's other windows, and a palette that scrolls on a palette long enough to overflow the row.
+
+**Alternatives:** raise the window's default height, rejected because a short screen would still hide the sheet and the window's size is the author's to set; let the controls scroll in a fixed column, rejected because a hidden control is worse than a smaller one; drop controls into menus, rejected because Deluxe Paint's panel is the point of the item.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -1211,8 +1211,11 @@ function createPaint(desk, screen, hooks) {
       // Spread and Mix, which write new colours only when the author owns the palette (D-241).
       const panel = document.createElement('div');
       panel.className = 'row';
-      const rangeLine = desk.label(`Range ${r.start}-${r.start + r.len - 1} of ${shownColours.length}`);
+      // The readout is short because the row is the sheet's room (P52-08): the long form is its
+      // accessible name, and the strip beside it carries the indices it names.
+      const rangeLine = desk.label(`${r.start}-${r.start + r.len - 1}/${shownColours.length}`);
       rangeLine.classList.add('paint-range');
+      rangeLine.setAttribute('aria-label', `Palette range, entries ${r.start} to ${r.start + r.len - 1} of ${shownColours.length}`);
       // Cycling turns the range over on the canvas; its rate is one button that steps through them,
       // so the panel row stays one line (P52-07).
       const cycleBtn = desk.button(E.win, 'cycle', E.cycling ? 'Stop' : 'Cycle');
@@ -1223,8 +1226,8 @@ function createPaint(desk, screen, hooks) {
       rateBtn.setAttribute('aria-label', `Colour cycle rate, ${E.cycleRate} steps a second`);
       panel.append(
         rangeLine,
-        desk.button(E.win, 'remap-', 'Remap -'),
-        desk.button(E.win, 'remap+', 'Remap +'),
+        desk.button(E.win, 'remap-', 'Remap-'),
+        desk.button(E.win, 'remap+', 'Remap+'),
         desk.button(E.win, 'spread', 'Spread'),
         desk.button(E.win, 'mix', 'Mix'),
         desk.button(E.win, 'range-all', 'All'),

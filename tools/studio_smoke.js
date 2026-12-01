@@ -505,6 +505,21 @@ async function run(pageUrl) {
     const sheet = s.paint.images.find((i) => i.file);
     await evaluate(`window.bespokeStudio.openImage(${JSON.stringify(sheet.name)}).then(() => true)`);
     const paintWin = `[data-window="paint:${sheet.name}"]`;
+    // The sheet must fit the paint view at the window's default size: an editor whose rows grow
+    // past the window hides the picture behind a scrollbar, so the panel is held to it here.
+    const fit = await evaluate(`(() => {
+      const v = document.querySelector('${paintWin} .paint-view');
+      const c = document.querySelector('${paintWin} .paint-canvas');
+      const r = c.getBoundingClientRect();
+      const rows = [...v.parentElement.children].map((e) => String(e.className || e.tagName).split(' ')[0] + ':' + Math.round(e.getBoundingClientRect().height)).join(' ');
+      const panel = [...v.parentElement.children].find((e) => e.querySelector && e.querySelector('[data-gadget="remap-"]'));
+      const kids = panel ? [...panel.children].map((e) => (e.textContent || '?').slice(0, 12) + ':' + Math.round(e.getBoundingClientRect().width)).join(' ') : '';
+      return { vw: v.clientWidth, vh: v.clientHeight, sw: v.scrollWidth, sh: v.scrollHeight, cw: Math.round(r.width), ch: Math.round(r.height), rows, kids };
+    })()`);
+    if (fit.sw > fit.vw + 1 || fit.sh > fit.vh + 1) {
+      throw new Error(`the ${fit.cw}x${fit.ch} sheet overflows the ${fit.vw}x${fit.vh} paint view (content ${fit.sw}x${fit.sh}); rows ${fit.rows}); panel ${fit.kids}`);
+    }
+    console.log(`ok  the ${fit.cw}x${fit.ch} sheet fits the ${fit.vw}x${fit.vh} paint view at the window's default size, ${fit.sh <= fit.vh ? 'with no' : 'with a'} scrollbar`);
     const was = await evaluate(`window.bespokeStudio.pixelAt(${JSON.stringify(sheet.name)}, 0, 0)`);
     // A palette colour other than the pixel's own.
     const swatchIndex = await evaluate(`(() => {

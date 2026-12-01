@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- BeSpoke Studio (`studio/page.html`): the Art window's controls sit a step smaller than the rest of the Studio and its palette strip scrolls sideways, so the whole sheet is visible while painting at the window's default size; the range readout reads `a-b/n` (P52-08).
+
 - BeSpoke Studio (`studio/paint.js`): the Art window gains a stencil, a locked colour, and a matte (P52-08). A `Box` or `Free` stencil confines every stroke, shape, mode, and palette operation to its mask, with the pixels it leaves out washed dark and `Clear` to lift it; `Lock` protects the colour of the set button from being painted over, so a background survives the pencil and every mode; `Matte` drops one colour of a grabbed brush while stamping.
 
 - BeSpoke Studio (`studio/paint.js`): the Art window's palette panel can cycle its range on the canvas at 1, 2, 4, or 8 steps a second, a display preview that stops on the authored frame and writes nothing, so the sheet's pixels, the undo stack, and the file's edited marker never move (P52-07).
