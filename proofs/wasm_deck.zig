@@ -877,10 +877,10 @@ test "D-238: every proof deck's moment fits its rewinding slot" {
         const rt = try load(@intCast(i));
         defer unload(rt);
         // The opening minute alone missed the largest moments: they came from deeper play, after
-        // the solve key had run. So play the deck's own [S] solution and keep ticking past it.
+        // the solve key had run. So play the deck's solve key and keep ticking past it.
         for (0..60) |_| try rt.step_tick();
         try expectMomentsFit(rt, i, deck.title, "sixty ticks");
-        for (0..16) |_| try rt.trigger_catalyst();
+        try solve(rt);
         try expectMomentsFit(rt, i, deck.title, "its solve key");
         for (0..60) |_| try rt.step_tick();
         try expectMomentsFit(rt, i, deck.title, "sixty ticks after its solve key");
