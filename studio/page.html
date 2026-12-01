@@ -110,10 +110,16 @@
   /* The play window's frame (P47-06): the runtime's 1280x720 picture, kept 16:9 and sharp. */
   .stage { flex: 1; min-height: 0; width: 100%; object-fit: contain; image-rendering: pixelated; background: var(--pen-shadow); box-shadow: var(--in); touch-action: none; }
 
-  /* The pixel editor (P47-02): the sheet at a whole-number zoom in a scrolling view, colour
-     swatches as gadgets, and the animation preview at 4x like the game's art. */
+  /* The pixel editor (P47-02): the sheet at a whole-number zoom in a scrolling view, one square
+     brush (P52-02) with its footprint cursor, colour swatches as gadgets, and the animation
+     preview at 4x like the game's art. */
   .paint-view { flex: 1; min-height: 0; overflow: auto; background: var(--pen-shine); box-shadow: var(--in); padding: var(--px); touch-action: none; }
   .paint-canvas { display: block; image-rendering: pixelated; cursor: crosshair; touch-action: none; }
+  .paint-sheet { position: relative; display: inline-block; line-height: 0; }
+  /* The brush footprint (P52-02): the pixels the next click covers, shown in the sheet's own
+     pixels before anything is painted. A dotted brush shows the checker it skips. */
+  .paint-cursor { position: absolute; pointer-events: none; background: rgba(58, 102, 144, 0.25); box-shadow: inset 0 0 0 var(--px) var(--pen-mark); }
+  .paint-cursor.dotted { background: repeating-conic-gradient(var(--pen-mark) 0 25%, transparent 0 50%); }
   .paint-preview { width: calc(var(--fw) * 2 * var(--px)); height: calc(var(--fh) * 2 * var(--px)); max-height: 30vh; object-fit: contain; image-rendering: pixelated; background: var(--pen-shine); box-shadow: var(--in); }
   /* String gadgets (P47-10): the browser's own text input, recessed like a gadget. */
   .field { gap: calc(4 * var(--px)); overflow: visible; }

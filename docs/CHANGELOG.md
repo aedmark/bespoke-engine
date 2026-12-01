@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- BeSpoke Studio (`studio/paint.js`): the Art window's brush is a square of 1, 2, 3, 5, or 8 pixels with a dense or dotted setting, and a footprint cursor over the sheet shows the pixels the next click covers; the Pencil and the Eraser both paint the whole footprint, one undo takes it back, and a dotted brush keeps the checker's own pixels (P52-02).
+
 - BeSpoke Studio (`studio/paint.js`): the Art window paints with two buttons (P52-01). The right button paints a second colour, a right-click on a swatch sets it, the Eraser erases under either button, and the secondary colour starts transparent so a right drag with the pencil erases; both colours show above the strip.
 
 - BeSpoke Studio (`studio/windows.js`): a click anywhere on a window, or focus moving into it, brings it to the front and marks it active. Before, only the windows that raised themselves on open or refresh came forward, so the Play, Art, Rooms, Cast, Dialogue, and script windows could sit behind the one clicked (P51-01).

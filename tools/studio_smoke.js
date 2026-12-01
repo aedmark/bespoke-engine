@@ -549,6 +549,149 @@ async function run(pageUrl) {
     await click(`${paintWin} [data-gadget="undo"]`);
     await waitFor('the right-button stroke undone', async () => (JSON.stringify(await evaluate(`window.bespokeStudio.pixelAt(${JSON.stringify(sheet.name)}, 1, 0)`)) === JSON.stringify(beforeRight) ? true : null));
     console.log('ok  two buttons: a right-click on a swatch sets the second colour, and the right button paints it while the left keeps its own');
+
+    // P52-02: brush sizes 1, 2, 3, 5, and 8, a dotted setting, and a footprint cursor that shows
+    // what the next click covers. A stroke at each size paints exactly its footprint.
+    const sheetEd = (await state()).paint.editors.find((e) => e.name === sheet.name);
+    const [bw, bh] = sheetEd.size;
+    // A pixel that does not already hold the brush's colour, with room for the largest footprint
+    // and its ring: painting the colour that is already there would take no undo step at size 1.
+    const blankAt = await evaluate(`(() => {
+      const want = ${JSON.stringify([...colour, 255])};
+      for (let y = 6; y <= ${bh} - 7; y += 1) {
+        for (let x = 6; x <= ${bw} - 7; x += 1) {
+          const p = window.bespokeStudio.pixelAt(${JSON.stringify(sheet.name)}, x, y);
+          if (p && (p[3] !== want[3] || p[0] !== want[0] || p[1] !== want[1] || p[2] !== want[2])) return [x, y];
+        }
+      }
+      return null;
+    })()`);
+    if (!blankAt) throw new Error(`${sheet.name} is already the brush's colour everywhere`);
+    const [bx, by] = blankAt;
+    const origin = (n) => -Math.floor((n - 1) / 2);
+    const patchAt = (x, y, w, h) => evaluate(`window.bespokeStudio.pixelsAt(${JSON.stringify(sheet.name)}, ${x}, ${y}, ${w}, ${h})`);
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const brushNow = async () => {
+      const e = (await state()).paint.editors.find((q) => q.name === sheet.name);
+      if (!e) throw new Error('the editor closed');
+      return e.brush;
+    };
+    const undoDepth = async () => (await state()).paint.editors.find((e) => e.name === sheet.name).undo;
+    for (const n of [1, 2, 3, 5, 8]) {
+      await click(`${paintWin} [data-gadget="brush:${n}"]`);
+      const brush = await waitFor(`brush ${n}`, async () => ((await brushNow()).size === n ? true : null));
+      if (brush && (await brushNow()).dotted) throw new Error(`brush ${n} started dotted`);
+      const o = origin(n);
+      const x0 = bx + o;
+      const y0 = by + o;
+      const before = await patchAt(x0 - 1, y0 - 1, n + 2, n + 2);
+      const depth = await undoDepth();
+      await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${bx}, ${by}, 'pencil')`);
+      // A stroke that wrote nothing would take no undo step, and the undo below would then pop
+      // an earlier edit instead; the step count catches that here, by size.
+      const grew = await undoDepth();
+      if (grew !== depth + 1) throw new Error(`brush ${n} added ${grew - depth} undo steps`);
+      const after = await patchAt(x0 - 1, y0 - 1, n + 2, n + 2);
+      for (let j = 0; j < after.length; j += 1) {
+        for (let i = 0; i < after[j].length; i += 1) {
+          // The footprint is the square; the 9-pixel ring around it is untouched.
+          const inside = i >= 1 && i <= n && j >= 1 && j <= n;
+          const want = inside ? [...colour, 255] : before[j][i];
+          if (!same(after[j][i], want)) throw new Error(`brush ${n}: pixel ${x0 - 1 + i},${y0 - 1 + j} is ${JSON.stringify(after[j][i])}, wanted ${JSON.stringify(want)}`);
+        }
+      }
+      await click(`${paintWin} [data-gadget="undo"]`);
+      await waitFor(`brush ${n} undone`, async () => (same(await patchAt(x0 - 1, y0 - 1, n + 2, n + 2), before) ? true : null));
+    }
+    console.log('ok  brush sizes 1, 2, 3, 5, and 8 each paint exactly their square footprint and nothing around it, and one undo takes the footprint back');
+
+    // Dotted keeps the checker's own pixels, anchored to the sheet, so an 8-pixel brush dithers.
+    await click(`${paintWin} [data-gadget="brush:8"]`);
+    await waitFor('brush 8', async () => ((await brushNow()).size === 8 ? true : null));
+    await click(`${paintWin} [data-gadget="brush-dotted"]`);
+    await waitFor('the dotted setting', async () => ((await brushNow()).dotted ? true : null));
+    const o8 = origin(8);
+    const dx0 = bx + o8;
+    const dy0 = by + o8;
+    const dotBefore = await patchAt(dx0, dy0, 8, 8);
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${bx}, ${by}, 'pencil')`);
+    const dotAfter = await patchAt(dx0, dy0, 8, 8);
+    let written = 0;
+    for (let j = 0; j < 8; j += 1) {
+      for (let i = 0; i < 8; i += 1) {
+        const skip = ((dx0 + i) + (dy0 + j)) & 1;
+        const want = skip ? dotBefore[j][i] : [...colour, 255];
+        if (!same(dotAfter[j][i], want)) throw new Error(`dotted: ${dx0 + i},${dy0 + j} is ${JSON.stringify(dotAfter[j][i])}, wanted ${JSON.stringify(want)}`);
+        if (!skip && !same(dotAfter[j][i], dotBefore[j][i])) written += 1;
+      }
+    }
+    // Some of the checker's pixels already held the colour, so only that it wrote something is
+    // fixed here; the loop above fixes which pixels may change and that the other 32 may not.
+    if (!written) throw new Error('the dotted brush painted nothing');
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the dotted stroke undone', async () => (same(await patchAt(dx0, dy0, 8, 8), dotBefore) ? true : null));
+    await click(`${paintWin} [data-gadget="brush-dotted"]`);
+    await waitFor('the dense setting', async () => ((await brushNow()).dotted ? null : true));
+    console.log(`ok  the dotted setting paints only the checker's pixels of an 8-pixel footprint (${written} wrote), leaves the other 32 as they were, and one undo takes them back`);
+
+    // Every painting tool uses the same brush: the Eraser takes a 3x3 footprint too, and the
+    // footprint cursor over the sheet covers exactly the pixels the next click would paint.
+    await click(`${paintWin} [data-gadget="brush:3"]`);
+    await waitFor('brush 3', async () => ((await brushNow()).size === 3 ? true : null));
+    // A block of colour first, so the Eraser has something to erase: an eraser stroke over
+    // transparent pixels writes nothing, and so takes no undo step.
+    const solid = await patchAt(bx - 1, by - 1, 3, 3);
+    const depth3 = await undoDepth();
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${bx}, ${by}, 'pencil')`);
+    if (await undoDepth() !== depth3 + 1) throw new Error('the 3x3 block took no undo step');
+    const painted3 = await patchAt(bx - 1, by - 1, 3, 3);
+    for (const row of painted3) for (const p of row) if (!same(p, [...colour, 255])) throw new Error(`a 3x3 brush painted ${JSON.stringify(p)}`);
+    await click(`${paintWin} [data-gadget="tool:eraser"]`);
+    const depthE = await undoDepth();
+    await evaluate(`window.bespokeStudio.paintAt(${JSON.stringify(sheet.name)}, ${bx}, ${by}, 'eraser')`);
+    if (await undoDepth() !== depthE + 1) throw new Error('the Eraser took no undo step');
+    const erased = await patchAt(bx - 1, by - 1, 3, 3);
+    for (const row of erased) for (const p of row) if (p[3] !== 0) throw new Error(`the Eraser left ${JSON.stringify(p)} in its 3x3 footprint`);
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await click(`${paintWin} [data-gadget="undo"]`);
+    await waitFor('the erased block and the block back', async () => (same(await patchAt(bx - 1, by - 1, 3, 3), solid) ? true : null));
+    await click(`${paintWin} [data-gadget="tool:pencil"]`);
+    await click(`${paintWin} [data-gadget="brush:5"]`);
+    await waitFor('brush 5', async () => ((await brushNow()).size === 5 ? true : null));
+    const canvasBox = await evaluate(`(() => {
+      const r = document.querySelector('${paintWin} .paint-canvas').getBoundingClientRect();
+      return { l: r.left, t: r.top, w: r.width, h: r.height };
+    })()`);
+    const cursorBox = () => evaluate(`(() => {
+      const k = document.querySelector('${paintWin} .paint-cursor');
+      const r = k.getBoundingClientRect();
+      return { l: r.left, t: r.top, w: r.width, h: r.height, hidden: k.hidden, dotted: k.classList.contains('dotted') };
+    })()`);
+    const per = canvasBox.w / bw;
+    const near = (got, want, what) => { if (Math.abs(got - want) > 1.5) throw new Error(`${what}: ${got}, wanted ${want}`); };
+    await mouse('mouseMoved', { x: canvasBox.l + (bx + 0.5) * per, y: canvasBox.t + (by + 0.5) * per });
+    const cur = await waitFor('the footprint cursor', async () => { const c = await cursorBox(); return c.hidden ? null : c; });
+    near(cur.w, 5 * per, 'the cursor is five pixels wide');
+    near(cur.h, 5 * per, 'the cursor is five pixels tall');
+    near(cur.l, canvasBox.l + (bx - 2) * per, 'the cursor starts two pixels left of the pointer');
+    near(cur.t, canvasBox.t + (by - 2) * per, 'the cursor starts two pixels above the pointer');
+    if (cur.dotted) throw new Error('the dense cursor shows as dotted');
+    // Off the sheet the cursor goes, and back over it, it returns.
+    const over = { x: canvasBox.l + (bx + 0.5) * per, y: canvasBox.t + (by + 0.5) * per };
+    await mouse('mouseMoved', desk);
+    await waitFor('the cursor hidden off the sheet', async () => ((await cursorBox()).hidden ? true : null));
+    await mouse('mouseMoved', over);
+    await waitFor('the cursor back on the sheet', async () => { const c = await cursorBox(); return c.hidden ? null : c; });
+    // A dotted brush shows the checker it paints, at the same footprint.
+    await click(`${paintWin} [data-gadget="brush-dotted"]`);
+    await waitFor('the dotted setting', async () => ((await brushNow()).dotted ? true : null));
+    await mouse('mouseMoved', over);
+    const dottedCur = await waitFor('the dotted footprint cursor', async () => { const c = await cursorBox(); return c.dotted && !c.hidden ? c : null; });
+    near(dottedCur.w, 5 * per, 'the dotted cursor is still five pixels wide');
+    await click(`${paintWin} [data-gadget="brush-dotted"]`);
+    await waitFor('the dense setting again', async () => ((await brushNow()).dotted ? null : true));
+    console.log('ok  the Eraser paints the same 3x3 footprint, and the footprint cursor covers the 5 pixels the next click paints, hides off the sheet, and shows the checker when dotted');
+
     const checked = await evaluate('window.bespokeStudio.check().then((r) => r && r.valid)');
     if (!checked) throw new Error('the edited sheet does not check');
     const anim = await evaluate(`document.querySelector('${paintWin} [data-gadget="anim:0"]') !== null`);

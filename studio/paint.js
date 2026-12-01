@@ -16,6 +16,9 @@
 function createPaint(desk, screen, hooks) {
   const UNDO_DEPTH = 24;
   const ZOOMS = [1, 2, 3, 4, 6, 8, 12, 16, 24];
+  // Deluxe Paint's brush sizes (P52-02): one square brush, chosen once and used by every
+  // painting tool. Fill floods a region and Pick samples a pixel, so neither takes a footprint.
+  const BRUSHES = [1, 2, 3, 5, 8];
   const ANIM_LABEL = { idle: 'idle', walk_up: 'walk up', walk_down: 'walk down', walk_left: 'walk left', walk_right: 'walk right' };
 
   let art = null; // the last listing from the Studio module
@@ -142,6 +145,8 @@ function createPaint(desk, screen, hooks) {
       colour: [0, 0, 0, 255],
       colour2: [0, 0, 0, 0], // the secondary button's colour; transparent is Deluxe Paint's background
       zoom: Math.max(1, Math.min(16, Math.floor(480 / Math.max(W, H)) || 1)),
+      brush: 1, // the square brush's side, one of BRUSHES (P52-02)
+      dotted: false, // the dotted setting paints the checker's own pixels only
       grid: img.frame_width < W || img.frame_height < H,
       undo: [],
       redo: [],
@@ -163,8 +168,39 @@ function createPaint(desk, screen, hooks) {
     const canvas = document.createElement('canvas');
     canvas.className = 'paint-canvas';
     canvas.setAttribute('aria-label', `${img.name} pixels`);
-    view.appendChild(canvas);
+    // The footprint cursor (P52-02) sits over the canvas and shows, in the sheet's own pixels,
+    // what the next click covers before anything is painted.
+    const cursorEl = document.createElement('div');
+    cursorEl.className = 'paint-cursor';
+    cursorEl.setAttribute('aria-hidden', 'true');
+    cursorEl.hidden = true;
+    const sheetEl = document.createElement('div');
+    sheetEl.className = 'paint-sheet';
+    sheetEl.append(canvas, cursorEl);
+    view.appendChild(sheetEl);
     const ctx = canvas.getContext('2d');
+    let hovered = null; // the sheet pixel the pointer is over, so a zoom redraw can place the cursor
+
+    function placeCursor(x, y) {
+      hovered = [x, y];
+      const z = E.zoom;
+      const n = E.brush;
+      const o = brushOrigin(n);
+      cursorEl.style.left = `${(x + o) * z}px`;
+      cursorEl.style.top = `${(y + o) * z}px`;
+      cursorEl.style.width = `${n * z}px`;
+      cursorEl.style.height = `${n * z}px`;
+      // A dotted brush skips every other pixel, so the cursor shows the checker it will paint.
+      const dotted = E.dotted && n > 1;
+      cursorEl.style.backgroundSize = dotted ? `${2 * z}px ${2 * z}px` : '';
+      cursorEl.classList.toggle('dotted', dotted);
+      cursorEl.hidden = false;
+    }
+
+    function hideCursor() {
+      hovered = null;
+      cursorEl.hidden = true;
+    }
     const prevCanvas = document.createElement('canvas');
     prevCanvas.className = 'paint-preview';
     prevCanvas.width = img.frame_width;
@@ -202,6 +238,8 @@ function createPaint(desk, screen, hooks) {
         for (let x = img.frame_width; x < W; x += img.frame_width) ctx.fillRect(x * z, 0, 1, canvas.height);
         for (let y = img.frame_height; y < H; y += img.frame_height) ctx.fillRect(0, y * z, canvas.width, 1);
       }
+      // The cursor is placed in sheet pixels, so a zoom change or a new brush size moves it too.
+      if (hovered) placeCursor(hovered[0], hovered[1]);
     }
 
     function at(e) {
@@ -222,6 +260,29 @@ function createPaint(desk, screen, hooks) {
       if (d[i] === c[0] && d[i + 1] === c[1] && d[i + 2] === c[2] && d[i + 3] === 255) return false;
       d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
       return true;
+    }
+
+    // The brush is an n-by-n square: an odd size centres on the pixel under the pointer, and an
+    // even one takes that pixel as the block's top-left, as Deluxe Paint's 2-pixel brush does.
+    const brushOrigin = (n) => -Math.floor((n - 1) / 2);
+
+    // Stamps the brush at (cx, cy). The dotted setting keeps the checker's own pixels, anchored
+    // to the sheet rather than to the brush, so a dragged dotted brush dithers instead of filling
+    // in. Pixels past the sheet's edge are dropped, so a stroke at the border is clipped, not wrapped.
+    function stamp(cx, cy, c) {
+      const n = E.brush;
+      const o = brushOrigin(n);
+      let changed = false;
+      for (let dy = 0; dy < n; dy++) {
+        for (let dx = 0; dx < n; dx++) {
+          const x = cx + o + dx;
+          const y = cy + o + dy;
+          if (x < 0 || y < 0 || x >= W || y >= H) continue;
+          if (E.dotted && n > 1 && ((x + y) & 1)) continue;
+          if (setPixel(x, y, c)) changed = true;
+        }
+      }
+      return changed;
     }
 
     // Same-colour 4-connected fill; transparent pixels match each other whatever their bytes.
@@ -248,7 +309,8 @@ function createPaint(desk, screen, hooks) {
     }
 
     function line2(a, b, c) {
-      // Bresenham between stroke samples, so a fast drag leaves no gaps.
+      // Bresenham between stroke samples, so a fast drag leaves no gaps; every step stamps the
+      // brush, so a stroke at any size paints its footprint the whole way.
       let [x0, y0] = a;
       const [x1, y1] = b;
       const dx = Math.abs(x1 - x0);
@@ -258,7 +320,7 @@ function createPaint(desk, screen, hooks) {
       let err = dx + dy;
       let changed = false;
       for (;;) {
-        changed = setPixel(x0, y0, c) || changed;
+        changed = stamp(x0, y0, c) || changed;
         if (x0 === x1 && y0 === y1) break;
         const e2 = 2 * err;
         if (e2 >= dy) { err += dy; x0 += sx; }
@@ -333,6 +395,7 @@ function createPaint(desk, screen, hooks) {
       const p = at(e);
       if (!p) return;
       e.preventDefault();
+      placeCursor(p[0], p[1]);
       if (E.tool === 'pick') {
         const i = (p[1] * W + p[0]) * 4;
         const picked = E.pixels[i + 3] ? [E.pixels[i], E.pixels[i + 1], E.pixels[i + 2], 255] : [0, 0, 0, 0];
@@ -351,17 +414,19 @@ function createPaint(desk, screen, hooks) {
       }
       // A synthetic event (a test's) has no pointer to capture; strokes still work without it.
       try { canvas.setPointerCapture(e.pointerId); } catch { /* no capture */ }
-      E.stroke.changed = setPixel(p[0], p[1], colourFor(e.button));
+      E.stroke.changed = stamp(p[0], p[1], colourFor(e.button));
       E.stroke.last = p;
       sync();
     });
     canvas.addEventListener('pointermove', (e) => {
-      if (!E.stroke || !E.stroke.last) return;
       const p = at(e);
-      if (!p) return;
+      if (p) placeCursor(p[0], p[1]);
+      else hideCursor();
+      if (!E.stroke || !E.stroke.last || !p) return;
       if (line2(E.stroke.last, p, colourFor(E.stroke.button))) { E.stroke.changed = true; sync(); }
       E.stroke.last = p;
     });
+    canvas.addEventListener('pointerleave', hideCursor);
     const finish = () => { if (E.stroke) endStroke(); };
     canvas.addEventListener('pointerup', finish);
     canvas.addEventListener('pointercancel', finish);
@@ -457,7 +522,21 @@ function createPaint(desk, screen, hooks) {
       const info = line(`${W}x${H}, frames ${img.frame_width}x${img.frame_height} | ${img.file}${hooks.isDirty(img.file) ? ' (edited)' : ''}`);
       const hex = (c) => (c[3] ? `#${[c[0], c[1], c[2]].map((v) => v.toString(16).padStart(2, '0')).join('')}` : 'transparent');
       const pair = line(`Left ${hex(E.colour)} | Right ${hex(E.colour2)}`);
-      const out = [tools, actions, pair, pal, view];
+      const brush = document.createElement('div');
+      brush.className = 'row';
+      brush.appendChild(desk.label('Brush'));
+      for (const n of BRUSHES) {
+        const b = desk.button(E.win, `brush:${n}`, String(n));
+        if (E.brush === n) b.classList.add('selected');
+        b.setAttribute('aria-pressed', String(E.brush === n));
+        b.setAttribute('aria-label', `Brush ${n} by ${n}`);
+        brush.appendChild(b);
+      }
+      const dotted = desk.button(E.win, 'brush-dotted', 'Dotted');
+      if (E.dotted) dotted.classList.add('selected');
+      dotted.setAttribute('aria-pressed', String(E.dotted));
+      brush.appendChild(dotted);
+      const out = [tools, actions, brush, pair, pal, view];
       const list2 = anims();
       if (list2.length) {
         const row = document.createElement('div');
@@ -486,6 +565,7 @@ function createPaint(desk, screen, hooks) {
         const id = msg.id;
         if (id.startsWith('tool:')) { E.tool = id.slice(5); render(); return; }
         if (id.startsWith('colour:')) { E.colour = [...shownColours[Number(id.slice(7))], 255]; if (E.tool === 'eraser' || E.tool === 'pick') E.tool = 'pencil'; render(); return; }
+        if (id.startsWith('brush:')) { E.brush = Number(id.slice(6)); draw(); render(); return; }
         if (id.startsWith('anim:')) {
           const i = Number(id.slice(5));
           E.preview = E.preview === i ? null : i;
@@ -501,6 +581,7 @@ function createPaint(desk, screen, hooks) {
           case 'zoom-in': E.zoom = ZOOMS.find((z) => z > E.zoom) || E.zoom; draw(); render(); return;
           case 'zoom-out': E.zoom = [...ZOOMS].reverse().find((z) => z < E.zoom) || E.zoom; draw(); render(); return;
           case 'grid': E.grid = !E.grid; draw(); render(); return;
+          case 'brush-dotted': E.dotted = !E.dotted; draw(); render(); return;
           case 'new-colour': colourInput.click(); return;
           default:
         }
@@ -518,7 +599,7 @@ function createPaint(desk, screen, hooks) {
     render();
     sync();
     E.close = close;
-    E.state = () => ({ name: img.name, file: img.file, tool: E.tool, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
+    E.state = () => ({ name: img.name, file: img.file, size: [W, H], tool: E.tool, brush: { size: E.brush, dotted: E.dotted }, colour: E.colour.slice(0, 3), colour2: E.colour2[3] ? E.colour2.slice(0, 3) : null, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, preview: E.preview, frame: prevCanvas.dataset.frame || null, error: E.error });
     E.paintAt = (x, y, tool, button = 0) => {
       // For tests: one click of `tool` at sheet pixel (x, y), through the same stroke path.
       const r = canvas.getBoundingClientRect();
@@ -528,6 +609,16 @@ function createPaint(desk, screen, hooks) {
       canvas.dispatchEvent(ev('pointerup'));
     };
     E.pixel = (x, y) => Array.from(E.pixels.slice((y * W + x) * 4, (y * W + x) * 4 + 4));
+    E.patch = (x0, y0, w, h) => {
+      // For tests: a rectangle of the sheet, row by row, clipped to the sheet.
+      const rows = [];
+      for (let y = Math.max(0, y0); y < Math.min(H, y0 + h); y++) {
+        const row = [];
+        for (let x = Math.max(0, x0); x < Math.min(W, x0 + w); x++) row.push(E.pixel(x, y));
+        rows.push(row);
+      }
+      return rows;
+    };
     return E;
   }
 
