@@ -37,6 +37,10 @@ jobs:
           python3 tools/package_linux_release.py
       - name: Test engine and proofs
         run: zig build test
+      # `zig build test` runs these tests too. The named step keeps a Studio failure from being
+      # read as an engine failure in the job summary (P47-01).
+      - name: Test BeSpoke Studio's project module (P47-01)
+        run: zig build test-studio
       - name: Fuzz engine input boundaries
         run: zig build test-fuzz --test-timeout 10s
       - name: Run the language conformance suite (P48-18)
@@ -63,15 +67,19 @@ jobs:
           zig build wasm wasm-proofs
           node tools/wasm_smoke.js
           python3 tools/package_browser_release.py
-      - name: Check and smoke-test BeSpoke Studio (P47-01)
+      # Split so a failure names the command: a Studio step that failed after forty seconds
+      # could not be told from a page check, a module check, or the browser smoke.
+      - name: Build BeSpoke Studio (P47-01)
+        run: zig build studio
+      - name: Check the Studio module (P47-01)
+        run: node studio/check_wasm.js zig-out/bin/bespoke-studio.wasm
+      - name: Check the built Studio page (P47-01)
+        run: python3 tools/build_studio.py --check
+      - name: Smoke-test BeSpoke Studio in Chrome (P47-01)
         timeout-minutes: 5
         env:
           CHROME: google-chrome
-        run: |
-          zig build studio
-          node studio/check_wasm.js zig-out/bin/bespoke-studio.wasm
-          python3 tools/build_studio.py --check
-          node tools/studio_smoke.js
+        run: node tools/studio_smoke.js
       - name: Check browser size budgets (P41-01)
         run: python3 tools/check_web_budgets.py --lantern-page "$RUNNER_TEMP/lantern-watch/index.html"
       - name: Measure simulation on Linux and in Chrome (P41-01)
