@@ -3929,8 +3929,9 @@ function createTalk(desk, screen, hooks) {
 // the room editor (P47-03, D-200, room.js), which lays out a scene as its room block; and the
 // cast editor (P47-05, D-202, cast.js), which adds names to scenes and sets display names,
 // axes, starting values, and red lines; the dilemma editor (P47-13, D-203, dilemma.js); and
-// the read-only dialogue map (P47-04, D-204, talk.js). An edited file's new bytes stay in the page until Save writes them. The Studio keeps no project state of its own (D-151 item 6): files are
-// held as the bytes read from disk and nothing is written back unless an editor changed it.
+// the read-only dialogue map (P47-04, D-204, talk.js). An edited file's new bytes stay in the page until Save writes them. The Studio keeps a recoverable workspace of its own in browser storage
+// (the last project's handles and bytes, drafts, open tools, autosave, the last run's snapshot; D-151 item 6, D-237): files on disk stay the source of truth, and nothing is written back unless an
+// editor changed it and the author saved.
 //
 // Failed modes fall back to a working screen (D-192 item 5): the workspace and its windows
 // depend only on this page's script and the baked font table. The compiler module, a saved
