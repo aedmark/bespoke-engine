@@ -233,6 +233,20 @@ export fn studio_preview_dialogue(edit_ptr: [*]const u8, edit_len: usize) i32 {
     return if (ok) 1 else 0;
 }
 
+/// Lists every `score` block in the open project, decoding 16th-note grid scores into row cells
+/// or marking free-form MML `editable: false` (P55-01, D-255). 1 listed, 0 check error, -1 OOM.
+export fn studio_scores(main_ptr: [*]const u8, main_len: usize) i32 {
+    const ok = project.scores(main_ptr[0..main_len]) catch return -1;
+    return if (ok) 1 else 0;
+}
+
+/// Rewrites one `score` block from JSON tracker grid data and checks the project (P55-01, D-255).
+/// 1 written, 0 refused (JSON says why), -1 out of memory.
+export fn studio_write_score(main_ptr: [*]const u8, main_len: usize, edit_ptr: [*]const u8, edit_len: usize) i32 {
+    const ok = project.write_score(main_ptr[0..main_len], edit_ptr[0..edit_len]) catch return -1;
+    return if (ok) 1 else 0;
+}
+
 /// Copies the table's bytes for `path` into the blob, so the page reads back a script the
 /// module edited. 1 found, 0 not in the table.
 export fn studio_file(path_ptr: [*]const u8, path_len: usize) i32 {

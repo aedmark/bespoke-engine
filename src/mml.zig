@@ -135,6 +135,8 @@ pub const ScoreDecl = struct {
     name: []const u8,
     scenes: []const []const u8 = &.{},
     parts: [PART_COUNT][]const u8 = .{ "", "", "", "" },
+    line: u32 = 0,
+    end_line: u32 = 0,
 
     /// Checks every part; on failure `diag` holds the first error and `part` its index.
     pub fn validate(self: *const ScoreDecl, allocator: std.mem.Allocator, diag: *Diagnostic, part: *usize) ParseError!void {
@@ -154,7 +156,11 @@ pub const ScoreDecl = struct {
 
     /// Copies a declaration whose strings are borrowed (from the parser) into owned memory.
     pub fn dupe(allocator: std.mem.Allocator, src: ScoreDecl) !ScoreDecl {
-        var out = ScoreDecl{ .name = try allocator.dupe(u8, src.name) };
+        var out = ScoreDecl{
+            .name = try allocator.dupe(u8, src.name),
+            .line = src.line,
+            .end_line = src.end_line,
+        };
         errdefer allocator.free(out.name);
         const scenes = try allocator.alloc([]const u8, src.scenes.len);
         var made: usize = 0;

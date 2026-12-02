@@ -2670,22 +2670,26 @@ pub const Parser = struct {
     /// with MML strings and `scene <Scene>` lines (P28-03, D-062). Each part is parsed here, so
     /// an MML error reports its script line and column.
     fn parse_score_decl(self: *Parser) !mml.ScoreDecl {
+        const start_line = self.current.line;
         try self.advance(); // score
         const name = (try self.expect(.identifier)).slice;
         _ = try self.expect(.colon);
-        var decl = mml.ScoreDecl{ .name = name };
+        var decl = mml.ScoreDecl{ .name = name, .line = start_line, .end_line = start_line };
         if (self.current.tag == .string_literal) {
             const tok = self.current;
             try self.advance();
             decl.parts[0] = tok.slice;
+            decl.end_line = tok.line;
             try self.check_score_part(name, 0, tok);
             return decl;
         }
         _ = try self.expect(.indent);
+        var end_line = start_line;
         var scenes = std.array_list.Managed([]const u8).init(self.allocator);
         var seen = @as([mml.PART_COUNT]bool, @splat(false));
         while (self.current.tag != .dedent and self.current.tag != .eof) {
             if (self.current.tag == .kw_scene) {
+                end_line = @max(end_line, self.current.line);
                 try self.advance();
                 const scene = try self.parse_name();
                 for (scenes.items) |prior| {
@@ -2704,12 +2708,14 @@ pub const Parser = struct {
             try self.advance();
             if (self.current.tag != .string_literal) return self.set_error("score '{s}' {s} needs an MML string", .{ name, directive });
             const tok = self.current;
+            end_line = @max(end_line, tok.line);
             try self.advance();
             decl.parts[index] = tok.slice;
             try self.check_score_part(name, index, tok);
         }
         _ = try self.expect(.dedent);
         decl.scenes = try scenes.toOwnedSlice();
+        decl.end_line = end_line;
         return decl;
     }
 

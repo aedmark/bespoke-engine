@@ -1387,6 +1387,201 @@ pub const Project = struct {
         return self.apply_edits(a, main_path, edits.items);
     }
 
+    /// Lists every `score Name:` block in the open project for the music tracker (P55-01, D-255),
+    /// decoding 16th-note grid scores into sparse row cells or marking free-form MML `editable: false`.
+    pub fn scores(self: *Project, main_path: []const u8) !bool {
+        self.result.clearRetainingCapacity();
+        const source = self.find(main_path) orelse {
+            try self.write_missing(main_path);
+            return false;
+        };
+        var arena = std.heap.ArenaAllocator.init(self.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const dir = parent_of(main_path);
+        var reader = Reader{ .project = self, .dir = dir };
+        const list = compiler.score_sources(a, source, reader.source()) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            return self.check(main_path);
+        };
+        var w = Json{ .list = &self.result, .allocator = self.allocator };
+        var buf: [1024]u8 = undefined;
+        try w.raw("{\"scores\":[");
+        for (list, 0..) |sc, idx| {
+            if (idx > 0) try w.raw(",");
+            const dec = try decode_score_grid(a, sc);
+            try w.raw("{\"name\":");
+            try w.string(sc.name);
+            try w.raw(",\"block\":");
+            try self.json_lines(&w, &buf, main_path, dir, sc.block);
+            try w.raw("},\"scenes\":[");
+            for (sc.scenes, 0..) |scene_name, si| {
+                if (si > 0) try w.raw(",");
+                try w.string(scene_name);
+            }
+            try w.raw("],\"editable\":");
+            try w.raw(if (dec.editable) "true" else "false");
+            try w.raw(",\"reason\":");
+            try w.string(dec.reason);
+            try w.raw(",\"rows\":");
+            try w.number(dec.rows);
+            try w.raw(",\"tempo\":");
+            try w.number(dec.tempo);
+            try w.raw(",\"loop_row\":");
+            if (dec.loop_row) |lr| try w.number(lr) else try w.raw("null");
+            try w.raw(",\"parts\":[");
+            if (dec.editable) {
+                for (dec.parts, 0..) |part_cells, pi| {
+                    if (pi > 0) try w.raw(",");
+                    try w.raw("[");
+                    var wrote_any = false;
+                    for (part_cells, 0..) |c, r| {
+                        if (c.kind == .rest and c.tempo == null) continue;
+                        if (wrote_any) try w.raw(",");
+                        wrote_any = true;
+                        try w.raw("{\"row\":");
+                        try w.number(r);
+                        try w.raw(",\"kind\":");
+                        try w.string(@tagName(c.kind));
+                        if (c.kind == .note) {
+                            try w.raw(",\"midi\":");
+                            try w.number(c.midi);
+                        } else if (c.kind == .drum) {
+                            try w.raw(",\"drum\":");
+                            try w.string(@tagName(c.drum));
+                        }
+                        if (c.vol) |v| {
+                            try w.raw(",\"vol\":");
+                            try w.number(v);
+                        }
+                        if (c.voice) |vs| {
+                            try w.raw(",\"voice\":");
+                            var vbuf: [4]u8 = undefined;
+                            const vstr = switch (vs.kind) {
+                                .chip => std.fmt.bufPrint(&vbuf, "@{d}", .{vs.index}) catch "@0",
+                                .fm => std.fmt.bufPrint(&vbuf, "@f{d}", .{vs.index}) catch "@f0",
+                                .sid => std.fmt.bufPrint(&vbuf, "@s{d}", .{vs.index}) catch "@s0",
+                            };
+                            try w.string(vstr);
+                        }
+                        if (c.arp) |arp| {
+                            try w.raw(",\"arp\":[");
+                            try w.number(arp.len);
+                            try w.raw(",");
+                            try w.number(arp.offsets[1]);
+                            try w.raw(",");
+                            try w.number(arp.offsets[2]);
+                            try w.raw("]");
+                        }
+                        if (c.tempo) |t| {
+                            try w.raw(",\"tempo\":");
+                            try w.number(t);
+                        }
+                        try w.raw("}");
+                    }
+                    try w.raw("]");
+                }
+            } else {
+                try w.raw("[],[],[],[]");
+            }
+            try w.raw("]}");
+        }
+        try w.raw("]}");
+        return true;
+    }
+
+    /// Rewrites an existing `score Name:` block from JSON tracker grid data (P55-01, D-255),
+    /// validates with the compiler, and rolls back on any refusal.
+    pub fn write_score(self: *Project, main_path: []const u8, request: []const u8) !bool {
+        self.result.clearRetainingCapacity();
+        var arena = std.heap.ArenaAllocator.init(self.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const source = self.find(main_path) orelse return self.refuse_room("the project has no main script");
+        const parsed_req = std.json.parseFromSlice(ScoreWriteReq, a, request, .{ .ignore_unknown_fields = true }) catch
+            return self.refuse_room("the score edit is not valid JSON");
+        const req = parsed_req.value;
+        if (req.name.len == 0 or req.rows == 0 or req.rows > MAX_TRACKER_ROWS) {
+            return self.refuse_room("score rows must be between 1 and 1024");
+        }
+        if (req.loop_row) |lr| {
+            if (lr >= req.rows) return self.refuse_room("loop row must be inside the score");
+        }
+
+        const dir = parent_of(main_path);
+        var reader = Reader{ .project = self, .dir = dir };
+        const existing_scores = compiler.score_sources(a, source, reader.source()) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            return self.check(main_path);
+        };
+        const target = for (existing_scores) |sc| {
+            if (std.mem.eql(u8, sc.name, req.name)) break sc;
+        } else return self.refuse_room("score not found in script");
+
+        var grid: [bespoke.mml.PART_COUNT][]GridCell = undefined;
+        for (0..bespoke.mml.PART_COUNT) |pi| {
+            grid[pi] = try a.alloc(GridCell, req.rows);
+            @memset(grid[pi], GridCell{});
+            for (req.parts[pi]) |cr| {
+                if (cr.row >= req.rows) return self.refuse_room("cell row out of bounds");
+                var cell = GridCell{};
+                if (std.mem.eql(u8, cr.kind, "note")) {
+                    cell.kind = .note;
+                    cell.midi = cr.midi orelse return self.refuse_room("note cell missing midi");
+                } else if (std.mem.eql(u8, cr.kind, "drum")) {
+                    cell.kind = .drum;
+                    const dname = cr.drum orelse return self.refuse_room("drum cell missing drum");
+                    cell.drum = std.meta.stringToEnum(bespoke.mml.Drum, dname) orelse return self.refuse_room("unknown drum");
+                } else if (std.mem.eql(u8, cr.kind, "hold")) {
+                    cell.kind = .hold;
+                } else if (std.mem.eql(u8, cr.kind, "rest")) {
+                    cell.kind = .rest;
+                } else {
+                    return self.refuse_room("unknown cell kind");
+                }
+                cell.vol = cr.vol;
+                cell.tempo = cr.tempo;
+                if (cr.voice) |vstr| {
+                    cell.voice = parse_voice_spec(vstr) orelse return self.refuse_room("invalid voice preset");
+                }
+                if (cr.arp) |arr| {
+                    if (arr.len != 3) return self.refuse_room("arp must have 3 elements");
+                    cell.arp = .{ .offsets = .{ arr[0], arr[1], arr[2] }, .len = 3 };
+                }
+                grid[pi][cr.row] = cell;
+            }
+        }
+
+        var lines: std.ArrayList([]const u8) = .empty;
+        try lines.append(a, try std.fmt.allocPrint(a, "score {s}:", .{req.name}));
+        var wrote_part = false;
+        for (0..bespoke.mml.PART_COUNT) |pi| {
+            const base_tempo: ?u16 = if (pi == 0) req.tempo else null;
+            const mml_text = try serialize_grid_to_mml(a, grid[pi], req.rows, req.loop_row, pi == 3, base_tempo);
+            if (mml_text.len > 0) {
+                try lines.append(a, try std.fmt.allocPrint(a, "  {s} \"{s}\"", .{ bespoke.mml.PART_NAMES[pi], mml_text }));
+                wrote_part = true;
+            }
+        }
+        if (!wrote_part) {
+            try lines.append(a, try std.fmt.allocPrint(a, "  lead \"t{d} r1\"", .{req.tempo}));
+        }
+        for (req.scenes) |scene_name| {
+            try lines.append(a, try std.fmt.allocPrint(a, "  scene {s}", .{scene_name}));
+        }
+
+        var buf: [1024]u8 = undefined;
+        const path = try a.dupe(u8, table_script(&buf, main_path, dir, target.block.script));
+        var edits = [_]Edit{.{
+            .path = path,
+            .from = target.block.line,
+            .to = target.block.end_line,
+            .insert = false,
+            .lines = lines.items,
+        }};
+        return self.apply_edits(a, main_path, &edits);
+    }
+
     /// The tree a dialogue's typed lines would make, before they are written (P47-14): the
     /// block alone is read with the engine's parser and its nodes put in `result` as
     /// `{"nodes":[...]}`, or `{"error":"..","line":N}` (N counted within the block) when it does
@@ -1963,6 +2158,321 @@ fn join_clean(buf: []u8, dir: []const u8, path: []const u8) ?[]const u8 {
     }
     return buf[0..len];
 }
+
+pub const TRACKER_STEP_TICKS: u32 = bespoke.mml.TICKS_PER_WHOLE / 16;
+pub const MAX_TRACKER_ROWS: usize = 1024;
+
+const VoiceKind = enum { chip, fm, sid };
+const VoiceSpec = struct {
+    kind: VoiceKind = .chip,
+    index: u8 = 0,
+};
+
+const CellKind = enum { rest, note, drum, hold };
+const GridCell = struct {
+    kind: CellKind = .rest,
+    midi: u8 = 0,
+    drum: bespoke.mml.Drum = .kick,
+    vol: ?u8 = null,
+    voice: ?VoiceSpec = null,
+    arp: ?bespoke.mml.Arp = null,
+    tempo: ?u16 = null,
+};
+
+const DecodedScore = struct {
+    editable: bool = true,
+    reason: []const u8 = "",
+    rows: usize = 0,
+    loop_row: ?usize = null,
+    tempo: u16 = bespoke.mml.DEFAULT_TEMPO,
+    parts: [bespoke.mml.PART_COUNT][]GridCell = .{ &.{}, &.{}, &.{}, &.{} },
+};
+
+fn decode_score_grid(a: Allocator, sc: compiler.ScoreInfo) !DecodedScore {
+    var out = DecodedScore{};
+    var part_lens: [bespoke.mml.PART_COUNT]usize = .{ 0, 0, 0, 0 };
+    var part_bufs: [bespoke.mml.PART_COUNT][]GridCell = undefined;
+    for (0..bespoke.mml.PART_COUNT) |i| {
+        part_bufs[i] = try a.alloc(GridCell, MAX_TRACKER_ROWS);
+        @memset(part_bufs[i], GridCell{});
+    }
+
+    var first_tempo: ?u16 = null;
+    for (0..bespoke.mml.PART_COUNT) |i| {
+        var diag = bespoke.mml.Diagnostic{};
+        var parsed = bespoke.mml.parse(a, sc.parts[i], bespoke.mml.part_kind(i), &diag) catch {
+            return .{ .editable = false, .reason = diag.message };
+        };
+        defer parsed.deinit();
+
+        var row: usize = 0;
+        var pending_vol: ?u8 = null;
+        var pending_voice: ?VoiceSpec = null;
+        var pending_arp: ?bespoke.mml.Arp = null;
+        var pending_tempo: ?u16 = null;
+
+        for (parsed.events, 0..) |ev, idx| {
+            if (parsed.loop_start) |ls| {
+                if (ls == idx) {
+                    if (out.loop_row) |prior| {
+                        if (prior != row) {
+                            return .{ .editable = false, .reason = "parts have different loop L positions" };
+                        }
+                    } else {
+                        out.loop_row = row;
+                    }
+                }
+            }
+            switch (ev) {
+                .tempo => |bpm| {
+                    if (first_tempo == null) first_tempo = bpm;
+                    pending_tempo = bpm;
+                },
+                .volume => |v| pending_vol = v,
+                .envelope => |n| pending_voice = .{ .kind = .chip, .index = n },
+                .fm_preset => |n| pending_voice = .{ .kind = .fm, .index = n },
+                .sid_preset => |n| pending_voice = .{ .kind = .sid, .index = n },
+                .arp => |arp| pending_arp = arp,
+                .note, .rest, .hit => {
+                    const ticks = ev.ticks();
+                    if (ticks == 0 or ticks % TRACKER_STEP_TICKS != 0) {
+                        return .{ .editable = false, .reason = "score uses note lengths finer than 16th notes (12 ticks)" };
+                    }
+                    const steps: usize = @intCast(ticks / TRACKER_STEP_TICKS);
+                    if (row + steps > MAX_TRACKER_ROWS) {
+                        return .{ .editable = false, .reason = "score exceeds 1024 tracker rows" };
+                    }
+                    switch (ev) {
+                        .note => |n| {
+                            part_bufs[i][row] = .{
+                                .kind = .note,
+                                .midi = n.midi,
+                                .vol = pending_vol,
+                                .voice = pending_voice,
+                                .arp = pending_arp,
+                                .tempo = pending_tempo,
+                            };
+                            for (1..steps) |s| part_bufs[i][row + s].kind = .hold;
+                            pending_vol = null;
+                            pending_voice = null;
+                            pending_arp = null;
+                            pending_tempo = null;
+                        },
+                        .hit => |h| {
+                            part_bufs[i][row] = .{
+                                .kind = .drum,
+                                .drum = h.drum,
+                                .vol = pending_vol,
+                                .tempo = pending_tempo,
+                            };
+                            for (1..steps) |s| part_bufs[i][row + s].kind = .hold;
+                            pending_vol = null;
+                            pending_tempo = null;
+                        },
+                        .rest => {
+                            if (pending_tempo) |t| {
+                                part_bufs[i][row].tempo = t;
+                                pending_tempo = null;
+                            }
+                        },
+                        else => unreachable,
+                    }
+                    row += steps;
+                },
+            }
+        }
+        part_lens[i] = row;
+        if (row > out.rows) out.rows = row;
+    }
+
+    if (first_tempo) |t| out.tempo = t;
+    for (0..bespoke.mml.PART_COUNT) |i| {
+        out.parts[i] = part_bufs[i][0..part_lens[i]];
+    }
+    return out;
+}
+
+fn parse_voice_spec(text: []const u8) ?VoiceSpec {
+    if (text.len < 2 or text[0] != '@') return null;
+    if (text[1] == 'f') {
+        if (text.len != 3 or text[2] < '0' or text[2] > '7') return null;
+        return .{ .kind = .fm, .index = text[2] - '0' };
+    }
+    if (text[1] == 's') {
+        if (text.len != 3 or text[2] < '0' or text[2] > '7') return null;
+        return .{ .kind = .sid, .index = text[2] - '0' };
+    }
+    if (text.len != 2 or text[1] < '0' or text[1] > '7') return null;
+    return .{ .kind = .chip, .index = text[1] - '0' };
+}
+
+fn emit_steps_mml(out: *std.ArrayList(u8), a: Allocator, symbol: []const u8, total_steps: usize) !void {
+    const Durations = [_]struct { steps: usize, suffix: []const u8 }{
+        .{ .steps = 16, .suffix = "1" },
+        .{ .steps = 12, .suffix = "2." },
+        .{ .steps = 8, .suffix = "2" },
+        .{ .steps = 6, .suffix = "4." },
+        .{ .steps = 4, .suffix = "4" },
+        .{ .steps = 3, .suffix = "8." },
+        .{ .steps = 2, .suffix = "8" },
+        .{ .steps = 1, .suffix = "16" },
+    };
+    var rem = total_steps;
+    var first = true;
+    while (rem > 0) {
+        for (Durations) |d| {
+            if (rem >= d.steps) {
+                if (!first) try out.append(a, '&');
+                try out.appendSlice(a, symbol);
+                try out.appendSlice(a, d.suffix);
+                rem -= d.steps;
+                first = false;
+                break;
+            }
+        }
+    }
+}
+
+fn serialize_grid_to_mml(
+    a: Allocator,
+    cells: []const GridCell,
+    rows: usize,
+    loop_row: ?usize,
+    is_percussion: bool,
+    base_tempo: ?u16,
+) ![]const u8 {
+    var has_content = loop_row != null or base_tempo != null;
+    if (!has_content) {
+        for (cells[0..rows]) |c| {
+            if (c.kind != .rest or c.vol != null or c.voice != null or c.arp != null or c.tempo != null) {
+                has_content = true;
+                break;
+            }
+        }
+    }
+    if (!has_content or rows == 0) return "";
+
+    var out: std.ArrayList(u8) = .empty;
+    var cur_oct: i32 = @intCast(bespoke.mml.DEFAULT_OCTAVE);
+    var started_tokens = false;
+
+    const note_names = [12][]const u8{ "c", "c+", "d", "d+", "e", "f", "f+", "g", "g+", "a", "a+", "b" };
+
+    var r: usize = 0;
+    while (r < rows) {
+        if (loop_row) |lr| {
+            if (lr == r) {
+                if (started_tokens) try out.append(a, ' ');
+                try out.append(a, 'L');
+                started_tokens = true;
+            }
+        }
+        const c = cells[r];
+        const t_val: ?u16 = if (r == 0 and c.tempo == null) base_tempo else c.tempo;
+        if (t_val) |bpm| {
+            if (started_tokens) try out.append(a, ' ');
+            try out.print(a, "t{d}", .{bpm});
+            started_tokens = true;
+        }
+        if (c.vol) |v| {
+            if (started_tokens) try out.append(a, ' ');
+            try out.print(a, "v{d}", .{v});
+            started_tokens = true;
+        }
+        if (!is_percussion) {
+            if (c.voice) |vs| {
+                if (started_tokens) try out.append(a, ' ');
+                switch (vs.kind) {
+                    .chip => try out.print(a, "@{d}", .{vs.index}),
+                    .fm => try out.print(a, "@f{d}", .{vs.index}),
+                    .sid => try out.print(a, "@s{d}", .{vs.index}),
+                }
+                started_tokens = true;
+            }
+            if (c.arp) |arp| {
+                if (started_tokens) try out.append(a, ' ');
+                if (arp.len <= 1) {
+                    try out.appendSlice(a, "A0");
+                } else {
+                    try out.print(a, "A{d},{d}", .{ arp.offsets[1], arp.offsets[2] });
+                }
+                started_tokens = true;
+            }
+        }
+
+        if (c.kind == .note and !is_percussion) {
+            var steps: usize = 1;
+            while (r + steps < rows and cells[r + steps].kind == .hold) : (steps += 1) {
+                if (loop_row) |lr| {
+                    if (r + steps == lr) break;
+                }
+            }
+            const oct: i32 = @divFloor(@as(i32, c.midi), 12) - 1;
+            const semi: usize = @intCast(@mod(@as(i32, c.midi), 12));
+            if (oct != cur_oct) {
+                if (started_tokens) try out.append(a, ' ');
+                try out.print(a, "o{d}", .{oct});
+                cur_oct = oct;
+                started_tokens = true;
+            }
+            if (started_tokens) try out.append(a, ' ');
+            try emit_steps_mml(&out, a, note_names[semi], steps);
+            started_tokens = true;
+            r += steps;
+        } else if (c.kind == .drum and is_percussion) {
+            var steps: usize = 1;
+            while (r + steps < rows and cells[r + steps].kind == .hold) : (steps += 1) {
+                if (loop_row) |lr| {
+                    if (r + steps == lr) break;
+                }
+            }
+            const sym = switch (c.drum) {
+                .kick => "k",
+                .snare => "s",
+                .hat => "h",
+            };
+            if (started_tokens) try out.append(a, ' ');
+            try emit_steps_mml(&out, a, sym, steps);
+            started_tokens = true;
+            r += steps;
+        } else {
+            var steps: usize = 1;
+            while (r + steps < rows) : (steps += 1) {
+                if (loop_row) |lr| {
+                    if (r + steps == lr) break;
+                }
+                const next = cells[r + steps];
+                if (next.kind != .rest and next.kind != .hold) break;
+                if (next.vol != null or next.voice != null or next.arp != null or next.tempo != null) break;
+            }
+            if (started_tokens) try out.append(a, ' ');
+            try emit_steps_mml(&out, a, "r", steps);
+            started_tokens = true;
+            r += steps;
+        }
+    }
+    return out.toOwnedSlice(a);
+}
+
+const ScoreCellReq = struct {
+    row: usize,
+    kind: []const u8,
+    midi: ?u8 = null,
+    drum: ?[]const u8 = null,
+    vol: ?u8 = null,
+    voice: ?[]const u8 = null,
+    arp: ?[]const i8 = null,
+    tempo: ?u16 = null,
+};
+
+const ScoreWriteReq = struct {
+    name: []const u8,
+    scenes: []const []const u8 = &.{},
+    rows: usize,
+    tempo: u16 = bespoke.mml.DEFAULT_TEMPO,
+    loop_row: ?usize = null,
+    parts: [bespoke.mml.PART_COUNT][]const ScoreCellReq = .{ &.{}, &.{}, &.{}, &.{} },
+};
 
 const Json = struct {
     list: *std.ArrayList(u8),
@@ -2557,4 +3067,67 @@ test "set_image_frames rewrites only frames WxH, checks with the compiler, and r
         .png = png_bytes,
     }));
     try std.testing.expectEqualStrings("scene Quay:\n  cast: Hero\n\nimage LampSheet from \"art/lamp.png\" frames 6x8 # single\n", p.find("main.bespoke").?);
+}
+
+test "P55-01: scores decodes 16th-note scores, refuses free-form MML, and write_score round-trips cleanly" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+
+    const before =
+        \\# header comment
+        \\scene Hall:
+        \\  cast: Bard
+        \\  marks: Stage
+        \\
+        \\score Theme:
+        \\  lead "t124 o4 l16 v10 @f0 c4 e8 L @s2 A4,7 g4"
+        \\  bass "o3 l8 v9 @s1 c r c L g r"
+        \\  drums "l16 v8 k8 s8 h8 L h8 k8"
+        \\  scene Hall
+        \\
+        \\score Freeform: "t120 o4 l3 c d e"
+        \\
+        \\routine Sing(Bard):
+        \\  say Bard: "Unchanged!"
+        \\
+    ;
+    try p.add("main.bespoke", before);
+
+    try std.testing.expect(try p.scores("main.bespoke"));
+    try std.testing.expect(result_has(&p, "\"name\":\"Theme\""));
+    try std.testing.expect(result_has(&p, "\"editable\":true"));
+    try std.testing.expect(result_has(&p, "\"loop_row\":6"));
+    try std.testing.expect(result_has(&p, "\"voice\":\"@f0\""));
+    try std.testing.expect(result_has(&p, "\"voice\":\"@s2\""));
+    try std.testing.expect(result_has(&p, "\"arp\":[3,4,7]"));
+    try std.testing.expect(result_has(&p, "\"name\":\"Freeform\""));
+    try std.testing.expect(result_has(&p, "\"editable\":false"));
+    try std.testing.expect(result_has(&p, "12 ticks"));
+
+    // Write back an edited Theme: preserves header, Freeform, Sing routine, and scene Hall.
+    const edit_req =
+        \\{"name":"Theme","scenes":["Hall"],"rows":8,"tempo":132,"loop_row":4,"parts":[
+        \\  [{"row":0,"kind":"note","midi":60,"vol":11,"voice":"@f0"},{"row":1,"kind":"hold"},{"row":4,"kind":"note","midi":67,"vol":12,"voice":"@s2","arp":[3,4,7]},{"row":5,"kind":"hold"}],
+        \\  [{"row":0,"kind":"note","midi":48,"vol":9,"voice":"@s1"},{"row":4,"kind":"note","midi":55}],
+        \\  [],
+        \\  [{"row":0,"kind":"drum","drum":"kick","vol":8},{"row":4,"kind":"drum","drum":"snare"}]
+        \\]}
+    ;
+    try std.testing.expect(try p.write_score("main.bespoke", edit_req));
+    try std.testing.expect(result_has(&p, "\"written\":true"));
+    try std.testing.expect(try p.check("main.bespoke"));
+
+    const after = try std.testing.allocator.dupe(u8, p.find("main.bespoke").?);
+    defer std.testing.allocator.free(after);
+    try std.testing.expect(std.mem.startsWith(u8, after, "# header comment\nscene Hall:\n"));
+    try std.testing.expect(std.mem.indexOf(u8, after, "score Freeform: \"t120 o4 l3 c d e\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "routine Sing(Bard):\n  say Bard: \"Unchanged!\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "  scene Hall\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "@f0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "@s2 A4,7") != null);
+
+    // Refused write (compiler rejects t999) leaves script bytes untouched.
+    const bad_req = "{\"name\":\"Theme\",\"scenes\":[\"Hall\"],\"rows\":4,\"tempo\":999,\"loop_row\":null,\"parts\":[[{\"row\":0,\"kind\":\"note\",\"midi\":60}],[],[],[]]}";
+    try std.testing.expect(!try p.write_score("main.bespoke", bad_req));
+    try std.testing.expectEqualStrings(after, p.find("main.bespoke").?);
 }

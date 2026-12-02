@@ -15,6 +15,7 @@ const reserved_mod = @import("reserved.zig");
 const image_mod = @import("image.zig");
 const spatial_mod = @import("spatial.zig");
 const dilemma_mod = @import("dilemma.zig");
+const mml_mod = @import("mml.zig");
 const World = world_mod.World;
 const SpatialSystem = spatial_mod.SpatialSystem;
 
@@ -578,6 +579,36 @@ pub fn dilemma_sources(arena: std.mem.Allocator, source: []const u8, files: ?Fil
     const red = try arena.alloc(RedLineInfo, ast.red_lines.items.len);
     for (ast.red_lines.items, red) |r, *out| out.* = .{ .actor = r.actor, .options = r.options, .at = lines(expanded, r.line, r.line) };
     return .{ .dilemmas = dilemmas, .decisions = decisions, .red_lines = red };
+}
+
+pub const ScoreInfo = struct {
+    name: []const u8,
+    scenes: []const []const u8,
+    parts: [mml_mod.PART_COUNT][]const u8,
+    block: ScriptLines,
+};
+
+/// Parses `source` far enough to list its `score` declarations with their source line ranges
+/// for the Studio's music tracker (P55-01).
+pub fn score_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSource) ![]const ScoreInfo {
+    var failure = includes.Failure{};
+    const expanded = try includes.expand(arena, source, files, &failure);
+    var lex = Lexer.init(arena, expanded.text);
+    var parse = try Parser.init(arena, &lex);
+    parse.files = files;
+    const ast = try parse.parse_program();
+    const out = try arena.alloc(ScoreInfo, ast.scores.items.len);
+    for (ast.scores.items, out) |sc, *info| {
+        const a = expanded.locate(sc.line);
+        const b = expanded.locate(sc.end_line);
+        info.* = .{
+            .name = sc.name,
+            .scenes = sc.scenes,
+            .parts = sc.parts,
+            .block = .{ .script = a.file, .line = a.line, .end_line = b.line },
+        };
+    }
+    return out;
 }
 
 /// One line of a conversation for the dialogue map (P47-04, D-204): a `say` (`choice` false,
@@ -2611,6 +2642,35 @@ test "D-203: dilemma_sources lists dilemmas, decisions, and red lines with their
     try testing.expectEqual(@as(u32, 17), d.decisions[0].block.end_line);
     try testing.expectEqual(@as(usize, 2), d.decisions[0].options.len);
     try testing.expectEqual(@as(u32, 19), d.red_lines[0].at.line);
+}
+
+test "P55-01: score_sources lists one-line and block scores with their line ranges" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const src =
+        \\scene Hall:
+        \\  cast: Bard
+        \\  marks: Stage
+        \\
+        \\score Theme:
+        \\  lead "t120 o4 l4 c d e f"
+        \\  bass "o3 l2 c g"
+        \\  scene Hall
+        \\
+        \\score Fanfare: "t140 o5 l8 c e g"
+        \\
+    ;
+    const scores = try score_sources(arena.allocator(), src, null);
+    try testing.expectEqual(@as(usize, 2), scores.len);
+    try testing.expectEqualStrings("Theme", scores[0].name);
+    try testing.expectEqual(@as(u32, 5), scores[0].block.line);
+    try testing.expectEqual(@as(u32, 8), scores[0].block.end_line);
+    try testing.expectEqual(@as(usize, 1), scores[0].scenes.len);
+    try testing.expectEqualStrings("Hall", scores[0].scenes[0]);
+    try testing.expectEqualStrings("Fanfare", scores[1].name);
+    try testing.expectEqual(@as(u32, 10), scores[1].block.line);
+    try testing.expectEqual(@as(u32, 10), scores[1].block.end_line);
 }
 
 test "D-202: cast_sources lists scenes, display names, axes, starting values, and code with their lines" {

@@ -3244,6 +3244,19 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** lowercase `a` for arpeggio, rejected because `a` is already the note A; extending `@8`..`@23`, rejected for the same family-separation reason as D-253.
 
+## D-255 Tracker Grid Quantization, Free-Form MML Refusal, and Checked Score Writer (2026-12-01, status: accepted; P55-01)
+
+**Context.** Phase 55 adds a ProTracker-style pattern editor (`studio/tracker.js`) to BeSpoke Studio that edits `score Name:` blocks in `.bespoke` scripts without inventing a separate binary or sample format (D-151). Existing hand-written MML scores may use triplets, 32nds, 64ths, or staggered `L` loop points that do not fit a fixed-step tracker grid.
+
+**Decision.**
+1. **Fixed 16th-note grid:** Each tracker row is `STEP_TICKS = 12` (`TICKS_PER_WHOLE / 16`), giving 4 rows per beat and 16 rows per 4/4 bar, capped at `MAX_TRACKER_ROWS = 1024` rows (64 bars).
+2. **Free-form MML refusal (no silent reformat):** Any `score` with an event whose tick length is not a multiple of 12, exceeding 1024 rows, or with mismatched `L` loop rows across looping parts is reported by `studio_scores` as `editable: false` with a human-readable `reason`. The tracker never silently quantizes or reformats free-form MML.
+3. **Minimal checked writes:** `studio_write_score` serializes edited grid rows to canonical `l16` MML (preserving `scene` bindings, voices `@0..@7`/`@f0..@f7`/`@s0..@s7`, arpeggios `A`, volumes `v`, tempo `t`, and loop `L`), replaces only the declaring `score` block's line range via `Project.apply_edits`, validates with the compiler, and rolls back on any refusal, leaving all other bytes of the script untouched.
+
+**Consequences.** Tracker-authored scores round-trip cleanly and pass `bespoke check`, while hand-authored free-form MML scores are protected from accidental data loss.
+
+**Alternatives:** silently round triplets/32nds to 16ths on load, rejected because it destroys authored rhythms without consent.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
