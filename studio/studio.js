@@ -888,12 +888,6 @@
     return n || 'game';
   }
 
-  function base64(bytes) {
-    let bin = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    return btoa(bin);
-  }
-
   // As Python's html.escape, which the packer uses for the license.
   function escapeHtml(text) {
     return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
@@ -912,8 +906,8 @@
     const deck = kind === 'text' ? 1 : 0;
     const bytes = (b) => `Uint8Array.from(atob('${b}'), c => c.charCodeAt(0))`;
     // The exported page inlines the play module as plain base64, inflated here (D-224).
-    const swapped = `WebAssembly.instantiate(${bytes(base64(play))}, {}).then(({ instance }) => { `
-      + `const e = instance.exports; const pkg = ${bytes(base64(pkg))}; `
+    const swapped = `WebAssembly.instantiate(${bytes(toB64(play))}, {}).then(({ instance }) => { `
+      + `const e = instance.exports; const pkg = ${bytes(toB64(pkg))}; `
       + 'const p = e.play_alloc(Math.max(1, pkg.length)); if (!p) throw new Error(\'the game does not fit in memory\'); '
       + 'new Uint8Array(e.memory.buffer, p, pkg.length).set(pkg); '
       + `return { instance: { exports: Object.assign({}, e, { wasm_init: (d, a, b) => e.wasm_init(${deck}, a, b) }) } }; })`;
@@ -1218,15 +1212,29 @@
   function decodeJson(x) {
     return JSON.parse(new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.studio_result_ptr(), x.studio_result_len())));
   }
-  function listArt() {
+  function callMainJson(fnName, okOnly = false) {
     return withCompiler((x) => {
       const p = put(x, enc.encode(S.project.main));
-      const status = x.studio_art(p.ptr, p.used);
+      const status = x[fnName](p.ptr, p.used);
       x.studio_free(p.ptr, p.len);
       if (status < 0) throw new Error('the compiler ran out of memory');
-      return decodeJson(x);
+      return okOnly ? (status === 1 ? decodeJson(x) : null) : decodeJson(x);
     });
   }
+  function writeMainJson(fnName, payload) {
+    return withCompiler((x) => {
+      const m = put(x, enc.encode(S.project.main));
+      const r = put(x, enc.encode(payload));
+      const status = x[fnName](m.ptr, m.used, r.ptr, r.used);
+      x.studio_free(m.ptr, m.len);
+      x.studio_free(r.ptr, r.len);
+      if (status < 0) throw new Error('the compiler ran out of memory');
+      const j = decodeJson(x);
+      if (status === 1) return j;
+      return j.written === false ? { written: false, refused: j.refused } : { written: false, result: j };
+    });
+  }
+  function listArt() { return callMainJson('studio_art'); }
 
   function readPixels(path) {
     return withCompiler((x) => {
@@ -1350,26 +1358,10 @@
     listArt: () => listArt(),
     readPixels: (path) => readPixels(path),
     font: STUDIO_FONT,
-    listRooms: () => withCompiler((x) => {
-      const p = put(x, enc.encode(S.project.main));
-      const status = x.studio_rooms(p.ptr, p.used);
-      x.studio_free(p.ptr, p.len);
-      if (status < 0) throw new Error('the compiler ran out of memory');
-      return decodeJson(x);
-    }),
+    listRooms: () => callMainJson('studio_rooms'),
     // One room block written and checked by the module (D-200); the page then takes the
     // script's new bytes as an edit waiting for Save.
-    writeRoom: (records) => withCompiler((x) => {
-      const m = put(x, enc.encode(S.project.main));
-      const r = put(x, enc.encode(records));
-      const status = x.studio_write_room(m.ptr, m.used, r.ptr, r.used);
-      x.studio_free(m.ptr, m.len);
-      x.studio_free(r.ptr, r.len);
-      if (status < 0) throw new Error('the compiler ran out of memory');
-      const j = decodeJson(x);
-      if (status === 1) return j;
-      return j.written === false ? { written: false, refused: j.refused } : { written: false, result: j };
-    }),
+    writeRoom: (records) => writeMainJson('studio_write_room', records),
     fileBytes: (path) => { const f = findFile(path); return f ? f.bytes : null; },
     scriptBytes: () => Object.fromEntries(S.project.files.filter((f) => /\.bespoke$/i.test(f.path)).map((f) => [f.path, f.bytes])),
     scriptWritten: (path) => { const bytes = moduleFile(path); if (bytes) painterFileChanged(path, bytes); },
@@ -1377,51 +1369,19 @@
   });
 
   function writeDilemmaRecords(records) {
-    return withCompiler((x) => {
-      const m = put(x, enc.encode(S.project.main));
-      const r = put(x, enc.encode(records));
-      const status = x.studio_write_dilemma(m.ptr, m.used, r.ptr, r.used);
-      x.studio_free(m.ptr, m.len);
-      x.studio_free(r.ptr, r.len);
-      if (status < 0) throw new Error('the compiler ran out of memory');
-      const j = decodeJson(x);
-      if (status === 1) return j;
-      return j.written === false ? { written: false, refused: j.refused } : { written: false, result: j };
-    });
+    return writeMainJson('studio_write_dilemma', records);
   }
 
   function listDilemmas() {
-    return withCompiler((x) => {
-      const p = put(x, enc.encode(S.project.main));
-      const status = x.studio_dilemmas(p.ptr, p.used);
-      x.studio_free(p.ptr, p.len);
-      if (status < 0) throw new Error('the compiler ran out of memory');
-      return decodeJson(x);
-    });
+    return callMainJson('studio_dilemmas');
   }
 
   const caster = createCast(desk, screen, {
     ready: (title) => readyToBuild(title, () => caster.open()),
     showResult: (r) => showResult(r),
     openScript: (path, l, c) => openScript(path, l, c),
-    listCast: () => withCompiler((x) => {
-      const p = put(x, enc.encode(S.project.main));
-      const status = x.studio_cast(p.ptr, p.used);
-      x.studio_free(p.ptr, p.len);
-      if (status < 0) throw new Error('the compiler ran out of memory');
-      return decodeJson(x);
-    }),
-    writeCast: (record) => withCompiler((x) => {
-      const m = put(x, enc.encode(S.project.main));
-      const r = put(x, enc.encode(record));
-      const status = x.studio_write_cast(m.ptr, m.used, r.ptr, r.used);
-      x.studio_free(m.ptr, m.len);
-      x.studio_free(r.ptr, r.len);
-      if (status < 0) throw new Error('the compiler ran out of memory');
-      const j = decodeJson(x);
-      if (status === 1) return j;
-      return j.written === false ? { written: false, refused: j.refused } : { written: false, result: j };
-    }),
+    listCast: () => callMainJson('studio_cast'),
+    writeCast: (record) => writeMainJson('studio_write_cast', record),
     fileBytes: (path) => { const f = findFile(path); return f ? f.bytes : null; },
     scriptBytes: () => Object.fromEntries(S.project.files.filter((f) => /\.bespoke$/i.test(f.path)).map((f) => [f.path, f.bytes])),
     scriptWritten: (path) => { const bytes = moduleFile(path); if (bytes) painterFileChanged(path, bytes); },
@@ -1436,13 +1396,7 @@
     ready: (title) => readyToBuild(title, () => dilemmer.open()),
     showResult: (r) => showResult(r),
     listDilemmas: () => listDilemmas(),
-    listCast: () => withCompiler((x) => {
-      const p = put(x, enc.encode(S.project.main));
-      const status = x.studio_cast(p.ptr, p.used);
-      x.studio_free(p.ptr, p.len);
-      if (status < 0) throw new Error('the compiler ran out of memory');
-      return decodeJson(x);
-    }),
+    listCast: () => callMainJson('studio_cast'),
     // A dilemma block written and checked by the module (D-203); the page takes the script's
     // new bytes as an edit waiting for Save, and the Cast window lists again.
     writeDilemma: (records) => {
@@ -1465,17 +1419,13 @@
   });
 
   function dialogueCall(fn, ...args) {
+    if (fn === 'write') return writeMainJson('studio_write_dialogue', args[0]);
     return withCompiler((x) => {
-      const m = put(x, enc.encode(S.project.main));
       const r = put(x, enc.encode(args[0]));
-      const status = fn === 'write' ? x.studio_write_dialogue(m.ptr, m.used, r.ptr, r.used) : x.studio_preview_dialogue(r.ptr, r.used);
-      x.studio_free(m.ptr, m.len);
+      const status = x.studio_preview_dialogue(r.ptr, r.used);
       x.studio_free(r.ptr, r.len);
       if (status < 0) throw new Error('the compiler ran out of memory');
-      const j = decodeJson(x);
-      if (fn !== 'write') return j;
-      if (status === 1) return j;
-      return j.written === false ? { written: false, refused: j.refused } : { written: false, result: j };
+      return decodeJson(x);
     });
   }
 
@@ -1490,41 +1440,19 @@
       return r;
     },
     firstCast: () => {
-      const c = withCompiler((x) => {
-        const p = put(x, enc.encode(S.project.main));
-        const status = x.studio_cast(p.ptr, p.used);
-        x.studio_free(p.ptr, p.len);
-        return status === 1 ? decodeJson(x) : null;
-      });
+      const c = callMainJson('studio_cast', true);
       return c && c.scenes.flatMap((sc) => sc.cast)[0];
     },
     showResult: (r) => showResult(r),
     openScript: (path, l, c) => openScript(path, l, c),
-    listDialogue: () => withCompiler((x) => {
-      const p = put(x, enc.encode(S.project.main));
-      const status = x.studio_dialogue(p.ptr, p.used);
-      x.studio_free(p.ptr, p.len);
-      if (status < 0) throw new Error('the compiler ran out of memory');
-      return decodeJson(x);
-    }),
+    listDialogue: () => callMainJson('studio_dialogue'),
   });
 
   const tracker = createTracker(desk, screen, {
     ready: (title) => readyToBuild(title, () => tracker.open()),
-    listScores: () => withCompiler((x) => {
-      const p = put(x, enc.encode(S.project.main));
-      const status = x.studio_scores(p.ptr, p.used);
-      x.studio_free(p.ptr, p.len);
-      if (status < 0) throw new Error('the compiler ran out of memory');
-      return decodeJson(x);
-    }),
+    listScores: () => callMainJson('studio_scores'),
     listScenes: () => {
-      const c = withCompiler((x) => {
-        const p = put(x, enc.encode(S.project.main));
-        const status = x.studio_cast(p.ptr, p.used);
-        x.studio_free(p.ptr, p.len);
-        return status === 1 ? decodeJson(x) : null;
-      });
+      const c = callMainJson('studio_cast', true);
       return c && Array.isArray(c.scenes) ? c.scenes.map((sc) => sc.name) : [];
     },
     writeScore: (jsonReq) => withCompiler((x) => {
@@ -1569,8 +1497,6 @@
       isPlaying: () => Boolean(withCompiler((x) => x.studio_tracker_playing())),
     },
   });
-
-  window.addEventListener('beforeunload', (e) => { if (dirtyFiles().length) { e.preventDefault(); e.returnValue = ''; } });
 
   function line(text, cls) {
     const row = document.createElement('div');
@@ -2009,7 +1935,7 @@
   async function examples() {
     if (examplesCache) return examplesCache;
     if (!STUDIO_BUILD.examples) { examplesCache = []; return examplesCache; }
-    const bytes = Uint8Array.from(atob(STUDIO_BUILD.examples), (c) => c.charCodeAt(0));
+    const bytes = fromB64(STUDIO_BUILD.examples);
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
     examplesCache = JSON.parse(await new Response(stream).text());
     return examplesCache;
@@ -2022,7 +1948,7 @@
     const ex = (await examples()).find((e) => e.id === id);
     if (!ex) { await desk.requester(projectWindow(), { title: 'Open example', lines: [`There is no example "${id}".`] }); return false; }
     const files = ex.files.map((f) => {
-      const bytes = f.text !== undefined ? enc.encode(f.text) : Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0));
+      const bytes = f.text !== undefined ? enc.encode(f.text) : fromB64(f.b64);
       return { path: f.path, bytes, original: bytes, dirty: false, handle: null, isNew: true };
     }).sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
     const total = files.reduce((n, f) => n + f.bytes.length, 0);

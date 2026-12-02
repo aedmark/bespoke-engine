@@ -329,7 +329,6 @@ function createRooms(desk, screen, hooks) {
       }
       ctx.setLineDash([]);
       // Walkways.
-      const marks = E.model.places.filter((p) => !p.prop);
       const links = E.model.chained ? chainOf(E.model) : E.model.walkways;
       ctx.strokeStyle = E.model.chained ? 'rgba(244,240,228,0.45)' : '#f4f0e4';
       ctx.lineWidth = Math.max(1, z);

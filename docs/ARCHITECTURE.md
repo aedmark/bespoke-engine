@@ -281,7 +281,6 @@ Places where a doc, a name or a comment says more than the code does, so nobody 
 
 | Claim | Where | What the code does | Raised |
 | --- | --- | --- | --- |
-| Requester `Return` answers the first gadget | `studio/windows.js:380` | `box` `keydown` (`studio/windows.js:417-419`) handles `Escape` only; `Enter`/`Return` is not bound. | 2026-11-30 (session 137) |
 
 
 

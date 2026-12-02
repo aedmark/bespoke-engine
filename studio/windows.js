@@ -500,6 +500,7 @@ function createDesk(root, fontTable) {
       box.appendChild(row);
       box.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(buttons[buttons.length - 1].id); }
+        else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(buttons[0].id); }
       });
       veil.appendChild(box);
       win.requesters += 1;
