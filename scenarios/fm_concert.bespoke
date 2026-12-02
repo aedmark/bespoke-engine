@@ -1,0 +1,24 @@
+# BeSpoke Sample Scenario: OPL2-Style FM Concert (P53-03, D-253)
+# Exercises all eight built-in FM presets (@f0..@f7) alongside chiptune (@7) and drums.
+
+scene Hall:
+  cast: Player
+  marks: Stage
+
+room Hall:
+  mark Stage at 160 100
+  start Player at Stage
+
+score Concert:
+  lead "t132 o4 l8 v12 @f0 c e g > c < @f2 g e @f3 c4 L @f6 d f a f @f7 e4 @f1 c4"
+  bass "o3 l4 v12 @f4 c g L a f g c"
+  chords "o4 l2 v9 @f5 e g L @7 f e"
+  drums "l8 v10 k h s h L k h s h"
+  scene Hall
+
+transition to scene Hall
+
+routine Perform(Player):
+  say Player: "Tuning the two-operator FM ensemble."
+  wait 10 ticks
+  say Player: "Encore!"

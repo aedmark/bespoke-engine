@@ -101,6 +101,64 @@ async function main() {
   const after = x.memory.buffer.byteLength;
   if (after > before + 16 * 1024 * 1024) fail(`memory grew from ${before} to ${after} over 40 checks`);
   console.log(`ok  40 checks hold memory at ${Math.round(after / 1048576)} MiB`);
+
+  // P53-03: build scenarios/fm_concert.bespoke and verify deterministic FM audio in bespoke-play.wasm.
+  const playWasmPath = path.join(path.dirname(wasmPath), 'bespoke-play.wasm');
+  const playBytes = fs.readFileSync(playWasmPath);
+  const playMod = new WebAssembly.Module(playBytes);
+  const fmSource = fs.readFileSync(path.join(__dirname, '..', 'scenarios', 'fm_concert.bespoke'), 'utf8');
+
+  function buildPkg(source) {
+    x.studio_reset();
+    add('main.bespoke', source);
+    const p = put(enc.encode('main.bespoke'));
+    const status = x.studio_build(p[0], p[2]);
+    x.studio_free(p[0], p[1]);
+    if (status !== 1) {
+      const errBytes = new Uint8Array(x.memory.buffer, x.studio_result_ptr(), x.studio_result_len());
+      fail(`studio_build failed: ${new TextDecoder().decode(errBytes)}`);
+    }
+    return new Uint8Array(x.memory.buffer, x.studio_package_ptr(), x.studio_package_len()).slice();
+  }
+
+  function renderPlayAudio(pkgBytes) {
+    const px = new WebAssembly.Instance(playMod, {}).exports;
+    const ptr = px.play_alloc(pkgBytes.length);
+    if (!ptr) fail('play_alloc returned null');
+    new Uint8Array(px.memory.buffer, ptr, pkgBytes.length).set(pkgBytes);
+    px.wasm_init(0, 42, 0);
+    px.wasm_step_tick();
+    if (px.wasm_audio_sample_rate() !== 44100) {
+      fail(`unexpected wasm_audio_sample_rate: ${px.wasm_audio_sample_rate()}`);
+    }
+    const framesPerBuf = 4096;
+    const out = new Int16Array(4 * 2 * framesPerBuf);
+    for (let b = 0; b < 4; b += 1) {
+      const aPtr = px.wasm_audio_render(framesPerBuf);
+      const chunk = new Int16Array(px.memory.buffer, aPtr, 2 * framesPerBuf);
+      out.set(chunk, b * 2 * framesPerBuf);
+    }
+    return out;
+  }
+
+  const fmPkg = buildPkg(fmSource);
+  const pcmA = renderPlayAudio(fmPkg);
+  const pcmB = renderPlayAudio(fmPkg);
+  let energy = 0;
+  for (let i = 0; i < pcmA.length; i += 1) {
+    if (pcmA[i] !== pcmB[i]) fail(`FM Wasm audio non-deterministic at sample ${i}: ${pcmA[i]} !== ${pcmB[i]}`);
+    energy += Math.abs(pcmA[i]);
+  }
+  if (energy === 0) fail('FM Wasm audio rendered silence');
+
+  const chipPkg = buildPkg(fmSource.replace(/@f[0-7]/g, '@1'));
+  const pcmChip = renderPlayAudio(chipPkg);
+  let diffs = 0;
+  for (let i = 0; i < pcmA.length; i += 1) {
+    if (pcmA[i] !== pcmChip[i]) diffs += 1;
+  }
+  if (diffs === 0) fail('FM Wasm audio matched chiptune-only control');
+  console.log(`ok  bespoke-play.wasm FM audio deterministic (energy ${energy}, ${diffs} samples distinct from @1)`);
 }
 
 main().catch((err) => fail(err.stack || err.message));
