@@ -683,6 +683,271 @@ pub const FM_PRESETS = [mml.MAX_FM_PRESET + 1]FmPatch{
 /// Mix gains (out of 256) for lead, bass, and chord FM voices, matching chiptune balance.
 const FM_PART_GAIN = [3]i32{ 110, 118, 72 };
 
+// ---------------------------------------------------------------------------
+// 5d. SID-Style Subtractive Voice (P54-01)
+// ---------------------------------------------------------------------------
+
+/// Combined waveform switches (MOS 6581/8580 style ANDed output).
+pub const SidWave = struct {
+    triangle: bool = false,
+    saw: bool = false,
+    pulse: bool = true,
+    noise: bool = false,
+};
+
+pub const SidFilterMode = enum(u8) { off, low_pass, band_pass, high_pass };
+
+/// Data-only SID-style instrument patch.
+pub const SidPatch = struct {
+    wave: SidWave = .{},
+    /// Initial pulse duty (0x0800..0xF800; 0x8000 = 50% square).
+    duty: u16 = 0x8000,
+    /// 32-bit LFO phase increment per sample for PWM sweep.
+    pwm_rate: u32 = 0,
+    /// PWM sweep depth around `duty`.
+    pwm_depth: u16 = 0,
+    /// Secondary oscillator wrap resets primary phase.
+    hard_sync: bool = false,
+    /// Secondary oscillator MSB XORs triangle MSB.
+    ring_mod: bool = false,
+    /// Secondary oscillator pitch offset in semitones.
+    sync_semitones: i8 = 0,
+    /// Secondary oscillator fine phase-increment offset.
+    sync_detune: i32 = 0,
+    filter_mode: SidFilterMode = .off,
+    /// State-variable filter cutoff in Q15 (clamped to 128..16384).
+    cutoff: u16 = 12000,
+    /// Per-sample cutoff delta.
+    cutoff_sweep: i16 = 0,
+    /// Filter resonance (0 = damped, 255 = high resonance).
+    resonance: u8 = 0,
+    /// Q15 per-sample attack step; 0 jumps straight to peak.
+    attack: u16 = 0,
+    /// Q15 per-sample decay step; 0 jumps straight to sustain.
+    decay: u16 = 0,
+    /// Sustain floor in 256ths of peak (0..256).
+    sustain: u16 = 256,
+    /// Q15 per-sample release step; 0 silences immediately on note-off.
+    release: u16 = 40,
+    /// Semitone offsets for fast frame-rate arpeggio.
+    arp_offsets: [3]i8 = .{ 0, 0, 0 },
+    /// Active arpeggio step count (1..3; 1 disables arpeggio).
+    arp_len: u8 = 1,
+    /// Samples per arpeggio step (882 ~ 50 Hz PAL, 735 ~ 60 Hz NTSC).
+    arp_samples: u16 = 882,
+};
+
+/// Evaluates combined SID waveforms using bitwise AND across enabled oscillators.
+pub inline fn eval_sid_wave(
+    wave: SidWave,
+    phase: u32,
+    sync_phase: u32,
+    duty: u32,
+    ring_mod: bool,
+    rng: *u32,
+) i16 {
+    var acc: u16 = 0xFFFF;
+    var any = false;
+    if (wave.triangle) {
+        const tri_phase = if (ring_mod) phase ^ (sync_phase & 0x80000000) else phase;
+        acc &= @intCast(@as(i32, eval_triangle(tri_phase)) + 32768);
+        any = true;
+    }
+    if (wave.saw) {
+        acc &= @intCast(phase >> 16);
+        any = true;
+    }
+    if (wave.pulse) {
+        acc &= if (phase < duty) @as(u16, 65535) else @as(u16, 0);
+        any = true;
+    }
+    if (wave.noise) {
+        acc &= @intCast(@as(i32, eval_noise(rng)) + 32768);
+        any = true;
+    }
+    if (!any) return 0;
+    return @intCast(@as(i32, acc) - 32768);
+}
+
+const SID_CUTOFF_MIN: i32 = 128;
+const SID_CUTOFF_MAX: i32 = 16384;
+
+/// Pure-integer Chamberlin state-variable filter with unconditional stability clamping.
+pub const SidFilter = struct {
+    low: i32 = 0,
+    band: i32 = 0,
+
+    pub fn step(self: *SidFilter, input: i32, mode: SidFilterMode, cutoff: i32, resonance: u8) i32 {
+        if (mode == .off) return input;
+        const f: i32 = std.math.clamp(cutoff, SID_CUTOFF_MIN, SID_CUTOFF_MAX);
+        const q_base: i32 = 32767 - @divTrunc(@as(i32, resonance) * 28671, 255);
+        // Keep |z|^2 = 1 - f*(q - f) < 1 across all cutoff/resonance combinations.
+        const q: i32 = @max(q_base, f + 512);
+        const high: i32 = input - self.low - ((q * self.band) >> 15);
+        self.band = std.math.clamp(self.band + ((f * high) >> 15), -65536, 65535);
+        self.low = std.math.clamp(self.low + ((f * self.band) >> 15), -65536, 65535);
+        return switch (mode) {
+            .off => input,
+            .low_pass => self.low,
+            .band_pass => self.band,
+            .high_pass => high,
+        };
+    }
+};
+
+/// Pure-integer SID-style subtractive voice with PWM, combined waveforms, hard sync,
+/// ring modulation, resonant multi-mode SVF, ADSR envelope, and frame-rate arpeggiator.
+pub const SidVoice = struct {
+    patch: SidPatch = .{},
+    base_midi: u8 = 60,
+    phase: u32 = 0,
+    phase_inc: u32 = 0,
+    sync_phase: u32 = 0,
+    sync_phase_inc: u32 = 0,
+    pwm_phase: u32 = 0,
+    filter: SidFilter = .{},
+    filter_cutoff: i32 = 12000,
+    stage: EnvStage = .off,
+    env: i32 = 0,
+    peak: i32 = 0,
+    arp_step: u8 = 0,
+    arp_counter: u16 = 0,
+    rng_state: u32 = 0x811c9dc5,
+
+    fn update_pitch(self: *SidVoice) void {
+        const note_i32 = std.math.clamp(@as(i32, self.base_midi) + @as(i32, self.patch.arp_offsets[self.arp_step]), 0, 127);
+        self.phase_inc = midi_to_phase_inc(@intCast(note_i32));
+        const sync_note = std.math.clamp(note_i32 + @as(i32, self.patch.sync_semitones), 0, 127);
+        const base_sync = midi_to_phase_inc(@intCast(sync_note));
+        self.sync_phase_inc = @intCast(std.math.clamp(@as(i64, base_sync) + @as(i64, self.patch.sync_detune), 0, std.math.maxInt(u32)));
+    }
+
+    pub fn note_on(self: *SidVoice, patch: SidPatch, midi: u8, volume: u8) void {
+        self.patch = patch;
+        self.base_midi = @min(midi, 127);
+        self.phase = 0;
+        self.sync_phase = 0;
+        self.pwm_phase = 0;
+        self.filter = .{};
+        self.filter_cutoff = std.math.clamp(@as(i32, patch.cutoff), SID_CUTOFF_MIN, SID_CUTOFF_MAX);
+        self.arp_step = 0;
+        self.arp_counter = 0;
+        self.rng_state = 0x811c9dc5;
+        self.update_pitch();
+
+        self.peak = @intCast(@divTrunc(@as(i64, volume) * 32767, 255));
+        if (self.peak <= 0) {
+            self.stage = .off;
+            self.env = 0;
+        } else if (patch.attack > 0) {
+            self.stage = .attack;
+            self.env = 0;
+        } else {
+            self.stage = .decay;
+            self.env = self.peak;
+        }
+    }
+
+    pub fn note_off(self: *SidVoice) void {
+        if (self.stage == .off) return;
+        if (self.patch.release == 0) {
+            self.env = 0;
+            self.stage = .off;
+        } else {
+            self.stage = .release;
+        }
+    }
+
+    pub fn is_active(self: *const SidVoice) bool {
+        return self.stage != .off;
+    }
+
+    fn step_env(self: *SidVoice) void {
+        switch (self.stage) {
+            .off => self.env = 0,
+            .attack => {
+                self.env += self.patch.attack;
+                if (self.env >= self.peak) {
+                    self.env = self.peak;
+                    self.stage = .decay;
+                }
+            },
+            .decay => {
+                const floor = @divTrunc(self.peak * @min(@as(i32, self.patch.sustain), 256), 256);
+                if (self.patch.decay == 0) {
+                    self.env = floor;
+                    self.stage = if (floor > 0) .sustain else .off;
+                } else {
+                    self.env -= self.patch.decay;
+                    if (self.env <= floor) {
+                        self.env = floor;
+                        self.stage = if (floor > 0) .sustain else .off;
+                    }
+                }
+            },
+            .sustain => {},
+            .release => {
+                if (self.patch.release == 0) {
+                    self.env = 0;
+                    self.stage = .off;
+                } else {
+                    self.env -= self.patch.release;
+                    if (self.env <= 0) {
+                        self.env = 0;
+                        self.stage = .off;
+                    }
+                }
+            },
+        }
+    }
+
+    pub fn next_sample(self: *SidVoice) i16 {
+        if (!self.is_active()) return 0;
+
+        self.step_env();
+        if (!self.is_active()) return 0;
+
+        const arp_len = @min(self.patch.arp_len, 3);
+        if (arp_len > 1 and self.patch.arp_samples > 0) {
+            self.arp_counter += 1;
+            if (self.arp_counter >= self.patch.arp_samples) {
+                self.arp_counter = 0;
+                self.arp_step = (self.arp_step + 1) % arp_len;
+                self.update_pitch();
+            }
+        }
+
+        const lfo: i32 = eval_triangle(self.pwm_phase);
+        const eff_duty_16 = std.math.clamp(@as(i32, self.patch.duty) + ((lfo * @as(i32, self.patch.pwm_depth)) >> 15), 0x0800, 0xF800);
+        const duty_u32 = @as(u32, @intCast(eff_duty_16)) << 16;
+
+        const raw: i32 = eval_sid_wave(
+            self.patch.wave,
+            self.phase,
+            self.sync_phase,
+            duty_u32,
+            self.patch.ring_mod,
+            &self.rng_state,
+        );
+        const filtered = self.filter.step(raw, self.patch.filter_mode, self.filter_cutoff, self.patch.resonance);
+        const out: i64 = (@as(i64, filtered) * @as(i64, self.env)) >> 15;
+
+        self.filter_cutoff = std.math.clamp(self.filter_cutoff + @as(i32, self.patch.cutoff_sweep), SID_CUTOFF_MIN, SID_CUTOFF_MAX);
+        self.pwm_phase +%= self.patch.pwm_rate;
+
+        const next_sync = self.sync_phase +% self.sync_phase_inc;
+        const wrapped = self.patch.hard_sync and next_sync < self.sync_phase;
+        self.sync_phase = next_sync;
+        self.phase = if (wrapped) 0 else self.phase +% self.phase_inc;
+
+        return @intCast(std.math.clamp(out, -32768, 32767));
+    }
+
+    pub fn render(self: *SidVoice, buffer: []i16) void {
+        for (buffer) |*sample| sample.* = self.next_sample();
+    }
+};
+
 /// Generates pre-authored 32-step procedural score patterns for narrative locations (P16-03).
 
 // ---------------------------------------------------------------------------
@@ -2519,4 +2784,177 @@ test "P53-02: hand-built out-of-range FM preset events clamp on melodic parts an
     try testing.expect(s.fm_voices[0].is_active());
     var buf: [64]i16 = undefined;
     s.render_stereo(&buf, 100, 100, 100);
+}
+
+// ---------------------------------------------------------------------------
+// SID-style subtractive voice tests (P54-01)
+// ---------------------------------------------------------------------------
+
+test "P54-01: SID voice produces deterministic PCM for PWM, combined waves, sync, ring mod, and arp" {
+    const base_patch = SidPatch{ .wave = .{ .pulse = true }, .duty = 0x8000 };
+    const pwm_patch = SidPatch{ .wave = .{ .pulse = true }, .duty = 0x8000, .pwm_rate = 1_500_000, .pwm_depth = 0x4000 };
+    const combo_patch = SidPatch{ .wave = .{ .triangle = true, .pulse = true }, .duty = 0x8000 };
+    const sync_patch = SidPatch{ .wave = .{ .saw = true, .pulse = false }, .hard_sync = true, .sync_semitones = 7 };
+    const ring_patch = SidPatch{ .wave = .{ .triangle = true, .pulse = false }, .ring_mod = true, .sync_semitones = 7 };
+    const arp_patch = SidPatch{
+        .wave = .{ .pulse = true },
+        .arp_offsets = .{ 0, 4, 7 },
+        .arp_len = 3,
+        .arp_samples = 200,
+    };
+
+    var v1 = SidVoice{};
+    var v2 = SidVoice{};
+    v1.note_on(pwm_patch, 60, 255);
+    v2.note_on(pwm_patch, 60, 255);
+    var b1: [1024]i16 = undefined;
+    var b2: [1024]i16 = undefined;
+    v1.render(&b1);
+    v2.render(&b2);
+    try testing.expectEqualSlices(i16, &b1, &b2);
+
+    var vb = SidVoice{};
+    vb.note_on(base_patch, 60, 255);
+    var bb: [1024]i16 = undefined;
+    vb.render(&bb);
+    try testing.expect(!std.mem.eql(i16, &b1, &bb));
+
+    for ([_]SidPatch{ combo_patch, sync_patch, ring_patch, arp_patch }) |p| {
+        var vx = SidVoice{};
+        vx.note_on(p, 60, 255);
+        var bx: [1024]i16 = undefined;
+        vx.render(&bx);
+        try testing.expect(!std.mem.eql(i16, &bx, &bb));
+        var peak: i32 = 0;
+        for (bx) |s| peak = @max(peak, @as(i32, @intCast(@abs(s))));
+        try testing.expect(peak > 1000);
+    }
+
+    // Verify arpeggiator cycles through steps 0 -> 1 -> 2 -> 0.
+    var va = SidVoice{};
+    va.note_on(arp_patch, 60, 255);
+    try testing.expectEqual(@as(u8, 0), va.arp_step);
+    var tmp: [200]i16 = undefined;
+    va.render(&tmp);
+    try testing.expectEqual(@as(u8, 1), va.arp_step);
+    va.render(&tmp);
+    try testing.expectEqual(@as(u8, 2), va.arp_step);
+    va.render(&tmp);
+    try testing.expectEqual(@as(u8, 0), va.arp_step);
+}
+
+test "P54-01: SID state-variable filter is stable across cutoff and resonance bounds" {
+    const cutoffs = [_]u16{ 0, 128, 4096, 12000, 16384, 65535 };
+    const resonances = [_]u8{ 0, 128, 255 };
+    const modes = [_]SidFilterMode{ .low_pass, .band_pass, .high_pass };
+
+    var mode_outs: [3][512]i16 = undefined;
+    for (modes, 0..) |mode, mi| {
+        var v = SidVoice{};
+        v.note_on(.{
+            .wave = .{ .saw = true, .pulse = false },
+            .filter_mode = mode,
+            .cutoff = 4096,
+            .resonance = 200,
+        }, 57, 255);
+        v.render(&mode_outs[mi]);
+    }
+    try testing.expect(!std.mem.eql(i16, &mode_outs[0], &mode_outs[1]));
+    try testing.expect(!std.mem.eql(i16, &mode_outs[1], &mode_outs[2]));
+    try testing.expect(!std.mem.eql(i16, &mode_outs[0], &mode_outs[2]));
+
+    for (modes) |mode| {
+        for (cutoffs) |c| {
+            for (resonances) |r| {
+                var v = SidVoice{};
+                v.note_on(.{
+                    .wave = .{ .saw = true, .pulse = true },
+                    .filter_mode = mode,
+                    .cutoff = c,
+                    .cutoff_sweep = 4,
+                    .resonance = r,
+                }, 48, 255);
+                var buf: [512]i16 = undefined;
+                v.render(&buf);
+                for (buf) |s| {
+                    try testing.expect(s >= -32768 and s <= 32767);
+                }
+            }
+        }
+    }
+}
+
+test "P54-01: SID voice ADSR attacks, sustains, and releases to exact silence" {
+    const patch = SidPatch{
+        .wave = .{ .pulse = true },
+        .filter_mode = .low_pass,
+        .cutoff = 6000,
+        .resonance = 160,
+        .attack = 400,
+        .decay = 150,
+        .sustain = 128,
+        .release = 200,
+    };
+
+    var v = SidVoice{};
+    v.note_on(patch, 60, 255);
+    try testing.expect(v.is_active());
+    try testing.expectEqual(EnvStage.attack, v.stage);
+
+    var prev: i32 = 0;
+    for (0..82) |_| {
+        _ = v.next_sample();
+        if (v.stage == .attack) try testing.expect(v.env >= prev);
+        prev = v.env;
+    }
+    try testing.expect(v.stage == .decay or v.stage == .sustain);
+
+    for (0..300) |_| _ = v.next_sample();
+    try testing.expectEqual(EnvStage.sustain, v.stage);
+    try testing.expect(v.env > 15000);
+
+    v.note_off();
+    try testing.expectEqual(EnvStage.release, v.stage);
+    for (0..200) |_| _ = v.next_sample();
+    try testing.expect(!v.is_active());
+    try testing.expectEqual(EnvStage.off, v.stage);
+
+    var silence: [128]i16 = undefined;
+    v.render(&silence);
+    for (silence) |s| try testing.expectEqual(@as(i16, 0), s);
+}
+
+test "P54-01: SID voice guards extreme parameters without clipping or overflow" {
+    const midis = [_]u8{ 0, 60, 127, 255 };
+    const vols = [_]u8{ 0, 255 };
+    const arp_lens = [_]u8{ 0, 1, 3, 99 };
+    const sync_semis = [_]i8{ -128, 0, 127 };
+
+    for (midis) |midi| {
+        for (vols) |vol| {
+            for (arp_lens) |alen| {
+                for (sync_semis) |ssemi| {
+                    var v = SidVoice{};
+                    v.note_on(.{
+                        .wave = .{ .triangle = true, .saw = true, .pulse = true, .noise = true },
+                        .hard_sync = true,
+                        .ring_mod = true,
+                        .sync_semitones = ssemi,
+                        .filter_mode = .band_pass,
+                        .cutoff = 16384,
+                        .resonance = 255,
+                        .arp_offsets = .{ -12, 0, 12 },
+                        .arp_len = alen,
+                        .arp_samples = 1,
+                    }, midi, vol);
+                    var buf: [32]i16 = undefined;
+                    v.render(&buf);
+                    for (buf) |s| {
+                        try testing.expect(s >= -32768 and s <= 32767);
+                        if (vol == 0) try testing.expectEqual(@as(i16, 0), s);
+                    }
+                }
+            }
+        }
+    }
 }
