@@ -4,6 +4,10 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.4.1 - 2026-12-02
+
+A Studio reliability patch: no engine, language, package, or save change. Projects made by `bespoke init` now build in CI against `v1.4.1`.
+
 - BeSpoke Studio (`studio/studio.js`): serialized `lastProject`/`draft` writes and clears (clearing `layoutTimer` and waiting for IndexedDB deletion before marking a project closed in `closeProject`), and sequenced `restoreLastProject` after any startup `Settings` requester so restored window layouts cannot race startup prompts.
 
 ## 1.4.0 - 2026-12-02
