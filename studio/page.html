@@ -226,7 +226,15 @@
   .trk-loop { box-shadow: inset 0 1px 0 var(--pen-mark); }
   .trk-rnum { opacity: 0.75; user-select: none; }
   .trk-ch, .trk-cell { padding: 2px calc(2 * var(--px)); white-space: pre; }
+  .trk-ch-hdr { display: flex; align-items: center; gap: calc(2 * var(--px)); justify-content: space-between; }
+  .trk-ch-ctrl { display: flex; gap: var(--px); }
+  .trk-ch-ctrl .g-btn { padding: 1px calc(2 * var(--px)); min-width: 0; }
+  .trk-order, .trk-scenes { display: flex; flex-wrap: wrap; align-items: center; gap: calc(2 * var(--px)); }
+  .trk-ord-slot { font: inherit; background: var(--pen-back); color: var(--pen-text); border: none; box-shadow: var(--out); padding: 1px calc(3 * var(--px)); min-height: max(calc(10 * var(--px)), var(--touch)); cursor: pointer; }
+  .trk-ord-slot.is-active { background: var(--pen-fill); color: var(--pen-filltext); }
+  .trk-ord-slot.is-loop { outline: calc(1 * var(--px)) solid var(--pen-mark); }
   .trk-cell { cursor: pointer; user-select: none; }
+  .trk-cell.is-muted { opacity: 0.42; }
   .trk-cell.is-sel { background: rgba(0, 85, 170, 0.22); }
   .trk-cell.is-cursor { background: var(--pen-fill); color: var(--pen-filltext); outline: calc(1 * var(--px)) solid var(--pen-mark); }
 </style>

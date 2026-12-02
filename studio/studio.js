@@ -1518,6 +1518,15 @@
       if (status < 0) throw new Error('the compiler ran out of memory');
       return decodeJson(x);
     }),
+    listScenes: () => {
+      const c = withCompiler((x) => {
+        const p = put(x, enc.encode(S.project.main));
+        const status = x.studio_cast(p.ptr, p.used);
+        x.studio_free(p.ptr, p.len);
+        return status === 1 ? decodeJson(x) : null;
+      });
+      return c && Array.isArray(c.scenes) ? c.scenes.map((sc) => sc.name) : [];
+    },
     writeScore: (jsonReq) => withCompiler((x) => {
       const m = put(x, enc.encode(S.project.main));
       const r = put(x, enc.encode(jsonReq));
@@ -2341,6 +2350,8 @@
     dialogueGadget: (id) => talker.gadget(id),
     dialogueField: (id, value) => talker.field(id, value),
     openTracker: () => tracker.open().then(() => true),
+    trackerNew: (name) => tracker.newScore(name),
+    trackerState: () => tracker.state(),
     trackerGadget: (id) => tracker.gadget(id),
     trackerSelect: (r, c) => tracker.selectCell(r, c),
     trackerKey: (k, opts) => tracker.pressKey(k, opts),

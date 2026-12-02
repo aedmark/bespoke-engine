@@ -35,20 +35,47 @@ function createTracker(desk, screen, hooks) {
   let dirty = false;
   let statusLine = '';
   let gridHost = null;
+  let muted = [false, false, false, false];
+  let solo = null; // 0..3 or null
+  let creatingScore = false;
+  let newNameDraft = 'Theme';
+
+  function isChannelMuted(ch) {
+    return solo !== null ? solo !== ch : muted[ch];
+  }
+
+  function cloneParts(parts) {
+    return parts.map((arr) => arr.map((c) => (c ? { ...c, arp: c.arp ? c.arp.slice() : null } : undefined)));
+  }
 
   function cloneDoc(d) {
     if (!d) return null;
+    const patterns = d.patterns.map((p) => ({ parts: cloneParts(p.parts) }));
+    const order = d.order.slice();
+    const curOrder = Math.max(0, Math.min(order.length - 1, d.curOrder));
     return {
       name: d.name,
       scenes: d.scenes.slice(),
-      rows: d.rows,
+      patRows: d.patRows,
+      rows: d.patRows,
       tempo: d.tempo,
       loop_row: d.loop_row,
+      loopOrder: d.loopOrder,
+      curOrder,
+      order,
+      patterns,
       editable: d.editable,
       reason: d.reason,
       block: d.block ? { ...d.block } : null,
-      parts: d.parts.map((arr) => arr.map((c) => ({ ...c, arp: c.arp ? c.arp.slice() : null }))),
+      parts: patterns[order[curOrder]].parts,
     };
+  }
+
+  function syncDocParts() {
+    if (!doc) return;
+    doc.curOrder = Math.max(0, Math.min(doc.order.length - 1, doc.curOrder));
+    doc.rows = doc.patRows;
+    doc.parts = doc.patterns[doc.order[doc.curOrder]].parts;
   }
 
   function pushUndo() {
@@ -59,27 +86,70 @@ function createTracker(desk, screen, hooks) {
     dirty = true;
   }
 
+  function sliceKey(parts, patRows) {
+    const out = [];
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < patRows; r++) {
+        const cell = parts[c][r];
+        if (!cell) continue;
+        out.push(`${c}:${r}:${cell.kind}:${cell.midi ?? ''}:${cell.drum ?? ''}:${cell.vol ?? ''}:${cell.voice ?? ''}:${cell.arp ? cell.arp.join(',') : ''}:${cell.tempo ?? ''}`);
+      }
+    }
+    return out.join('|');
+  }
+
   function makeGridDoc(raw) {
-    const rows = Math.max(16, raw.rows || 16);
-    const parts = [[], [], [], []];
+    const totalRows = Math.max(16, raw.rows || 16);
+    const patRows = (totalRows >= 16 && totalRows % 16 === 0) ? 16 : (totalRows >= 8 && totalRows % 8 === 0 ? 8 : totalRows);
+    const numSlices = Math.max(1, Math.ceil(totalRows / patRows));
+    const fullParts = [[], [], [], []];
     for (let ch = 0; ch < 4; ch++) {
       for (const cell of (raw.parts && raw.parts[ch]) || []) {
-        if (cell.row >= 0 && cell.row < rows) {
-          parts[ch][cell.row] = { ...cell, arp: cell.arp ? cell.arp.slice() : null };
+        if (cell.row >= 0 && cell.row < totalRows) {
+          fullParts[ch][cell.row] = { ...cell, arp: cell.arp ? cell.arp.slice() : null };
         }
       }
     }
-    return {
+    const patterns = [];
+    const order = [];
+    const seen = new Map();
+    for (let s = 0; s < numSlices; s++) {
+      const start = s * patRows;
+      const pParts = [[], [], [], []];
+      for (let ch = 0; ch < 4; ch++) {
+        for (let r = 0; r < patRows; r++) {
+          const cell = fullParts[ch][start + r];
+          if (cell) pParts[ch][r] = { ...cell, row: r, arp: cell.arp ? cell.arp.slice() : null };
+        }
+      }
+      const key = sliceKey(pParts, patRows);
+      let idx = seen.get(key);
+      if (idx === undefined) {
+        idx = patterns.length;
+        seen.set(key, idx);
+        patterns.push({ parts: pParts });
+      }
+      order.push(idx);
+    }
+    const rawLoop = raw.loop_row ?? null;
+    const loopOrder = rawLoop != null ? Math.floor(rawLoop / patRows) : null;
+    const d = {
       name: raw.name,
       scenes: (raw.scenes || []).slice(),
-      rows,
+      patRows,
+      rows: patRows,
       tempo: raw.tempo || 120,
-      loop_row: raw.loop_row ?? null,
+      loop_row: rawLoop != null ? (rawLoop % patRows) : null,
+      loopOrder: (loopOrder != null && loopOrder < order.length) ? loopOrder : null,
+      curOrder: 0,
+      order,
+      patterns,
       editable: !!raw.editable,
       reason: raw.reason || '',
       block: raw.block ? { ...raw.block } : null,
-      parts,
+      parts: patterns[order[0]].parts,
     };
+    return d;
   }
 
   function loadListing(listing) {
@@ -270,36 +340,82 @@ function createTracker(desk, screen, hooks) {
     render();
   }
 
-  function setRows(nextRows) {
+  function setPatRows(nextPatRows) {
     if (!doc || !doc.editable) return;
     pushUndo();
-    doc.rows = nextRows;
-    if (doc.loop_row != null && doc.loop_row >= doc.rows) doc.loop_row = null;
-    for (let c = 0; c < 4; c++) {
-      for (let r = doc.rows; r < doc.parts[c].length; r++) delete doc.parts[c][r];
-      doc.parts[c].length = Math.min(doc.parts[c].length, doc.rows);
+    doc.patRows = nextPatRows;
+    doc.rows = nextPatRows;
+    if (doc.loop_row != null && doc.loop_row >= nextPatRows) doc.loop_row = null;
+    for (const pat of doc.patterns) {
+      for (let c = 0; c < 4; c++) {
+        for (let r = nextPatRows; r < pat.parts[c].length; r++) delete pat.parts[c][r];
+        pat.parts[c].length = Math.min(pat.parts[c].length, nextPatRows);
+      }
     }
     cursor.row = Math.min(cursor.row, doc.rows - 1);
     render();
   }
 
   function serializeRequest() {
+    const totalRows = doc.order.length * doc.patRows;
     const parts = [[], [], [], []];
-    for (let c = 0; c < 4; c++) {
-      for (let r = 0; r < doc.rows; r++) {
-        const cell = doc.parts[c][r];
-        if (!cell) continue;
-        parts[c].push({ ...cell, row: r });
+    for (let oi = 0; oi < doc.order.length; oi++) {
+      const pat = doc.patterns[doc.order[oi]];
+      const base = oi * doc.patRows;
+      for (let c = 0; c < 4; c++) {
+        for (let r = 0; r < doc.patRows; r++) {
+          const cell = pat.parts[c][r];
+          if (!cell) continue;
+          parts[c].push({ ...cell, row: base + r });
+        }
       }
     }
+    const loopRow = doc.loopOrder != null
+      ? (doc.loopOrder * doc.patRows + (doc.loop_row ?? 0))
+      : null;
     return JSON.stringify({
       name: doc.name,
       scenes: doc.scenes,
-      rows: doc.rows,
+      rows: totalRows,
+      pat_rows: doc.patRows,
       tempo: doc.tempo,
-      loop_row: doc.loop_row,
+      loop_row: loopRow != null && loopRow < totalRows ? loopRow : null,
       parts,
     });
+  }
+
+  async function newScore(nameArg) {
+    const rawName = (nameArg != null ? String(nameArg) : newNameDraft).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(rawName)) {
+      statusLine = 'Score name must start with a letter or _ and use letters, digits, or _.';
+      render();
+      return false;
+    }
+    const req = JSON.stringify({
+      name: rawName,
+      create: true,
+      scenes: [],
+      rows: 16,
+      pat_rows: 16,
+      tempo: 120,
+      loop_row: null,
+      parts: [[], [], [], []],
+    });
+    const res = hooks.writeScore(req);
+    if (res && res.written) {
+      creatingScore = false;
+      selectedName = rawName;
+      dirty = false;
+      undoStack = [];
+      redoStack = [];
+      statusLine = `Created score ${rawName} in ${res.script}.`;
+      await relist();
+      return true;
+    }
+    if (res && res.valid === false) hooks.showResult(res);
+    statusLine = (res && (res.refused || res.message)) || 'Could not create score.';
+    render();
+    return false;
   }
 
   async function applyScore() {
@@ -366,10 +482,17 @@ function createTracker(desk, screen, hooks) {
     r0.className = 'trk-rnum';
     r0.textContent = 'Row';
     hdr.appendChild(r0);
-    for (const name of PARTS) {
-      const sp = document.createElement('span');
-      sp.className = 'trk-ch';
-      sp.textContent = name;
+    for (let ch = 0; ch < PARTS.length; ch++) {
+      const sp = document.createElement('div');
+      sp.className = 'trk-ch trk-ch-hdr';
+      const lbl = document.createElement('span');
+      lbl.textContent = PARTS[ch];
+      sp.appendChild(lbl);
+      const ctrls = document.createElement('span');
+      ctrls.className = 'trk-ch-ctrl';
+      ctrls.appendChild(desk.button(win, `mute:${ch}`, muted[ch] ? 'M*' : 'M'));
+      ctrls.appendChild(desk.button(win, `solo:${ch}`, solo === ch ? 'S*' : 'S'));
+      sp.appendChild(ctrls);
       hdr.appendChild(sp);
     }
     table.appendChild(hdr);
@@ -379,16 +502,18 @@ function createTracker(desk, screen, hooks) {
       rowEl.className = 'trk-row';
       if (r % 16 === 0) rowEl.classList.add('trk-bar');
       else if (r % 4 === 0) rowEl.classList.add('trk-beat');
-      if (doc.loop_row === r) rowEl.classList.add('trk-loop');
+      const isLoopRow = doc.loopOrder === doc.curOrder && (doc.loop_row ?? 0) === r;
+      if (isLoopRow) rowEl.classList.add('trk-loop');
 
       const num = document.createElement('span');
       num.className = 'trk-rnum';
-      num.textContent = `${doc.loop_row === r ? 'L' : ' '}${String(r).padStart(2, '0')}`;
+      num.textContent = `${isLoopRow ? 'L' : ' '}${String(r).padStart(2, '0')}`;
       rowEl.appendChild(num);
 
       for (let c = 0; c < 4; c++) {
         const cellEl = document.createElement('span');
         cellEl.className = 'trk-cell';
+        if (isChannelMuted(c)) cellEl.classList.add('is-muted');
         if (cursor.row === r && cursor.ch === c) cellEl.classList.add('is-cursor');
         if (inSelection(r, c)) cellEl.classList.add('is-sel');
         cellEl.dataset.row = String(r);
@@ -407,16 +532,48 @@ function createTracker(desk, screen, hooks) {
     gridHost.appendChild(table);
   }
 
+  function renderNewScoreBar() {
+    if (!creatingScore) return;
+    const row = document.createElement('div');
+    row.className = 'row trk-bar-ctrl';
+    row.appendChild(desk.label('Name:'));
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.className = 'trk-select';
+    inp.value = newNameDraft;
+    inp.setAttribute('aria-label', 'New score name');
+    inp.addEventListener('input', () => { newNameDraft = inp.value; });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); newScore(inp.value); }
+      else if (e.key === 'Escape') { e.preventDefault(); creatingScore = false; render(); }
+    });
+    row.appendChild(inp);
+    row.appendChild(desk.button(win, 'create-confirm', 'Create'));
+    row.appendChild(desk.button(win, 'create-cancel', 'Cancel'));
+    win.body.appendChild(row);
+  }
+
   function render() {
     if (!win) return;
     win.body.textContent = '';
     gridHost = null;
 
     if (!scores.length || !doc) {
+      const bar = document.createElement('div');
+      bar.className = 'row trk-bar-ctrl';
+      bar.appendChild(desk.button(win, 'new-score', 'New'));
+      win.body.appendChild(bar);
+      renderNewScoreBar();
       const empty = document.createElement('div');
       empty.className = 'line';
-      empty.appendChild(desk.label('No score blocks in this project yet. Add a `score Name:` block in a script.'));
+      empty.appendChild(desk.label('No score blocks in this project yet. Click New to create one.'));
       win.body.appendChild(empty);
+      if (statusLine) {
+        const st = document.createElement('div');
+        st.className = 'line trk-status';
+        st.appendChild(desk.label(statusLine));
+        win.body.appendChild(st);
+      }
       return;
     }
 
@@ -439,12 +596,14 @@ function createTracker(desk, screen, hooks) {
       render();
     });
     bar.appendChild(sel);
+    bar.appendChild(desk.button(win, 'new-score', 'New'));
     if (doc.editable) {
       bar.appendChild(desk.button(win, 'apply', dirty ? 'Apply*' : 'Apply'));
       bar.appendChild(desk.button(win, 'undo', 'Undo'));
       bar.appendChild(desk.button(win, 'redo', 'Redo'));
     }
     win.body.appendChild(bar);
+    renderNewScoreBar();
 
     if (!doc.editable) {
       const msg = document.createElement('div');
@@ -468,8 +627,10 @@ function createTracker(desk, screen, hooks) {
     ctrl.appendChild(desk.button(win, 'step-dn', 'Step -'));
     ctrl.appendChild(desk.label(`Step ${editStep}`));
     ctrl.appendChild(desk.button(win, 'step-up', 'Step +'));
-    ctrl.appendChild(desk.button(win, 'rows', `Rows ${doc.rows}`));
-    ctrl.appendChild(desk.button(win, 'loop', doc.loop_row != null ? `L:${doc.loop_row}` : 'Set L'));
+    ctrl.appendChild(desk.button(win, 'pat-dn', 'Pat -'));
+    ctrl.appendChild(desk.label(`Pat ${doc.patRows}`));
+    ctrl.appendChild(desk.button(win, 'pat-up', 'Pat +'));
+    ctrl.appendChild(desk.button(win, 'loop-ord', doc.loopOrder != null ? `L:O${doc.loopOrder}` : 'Set L'));
 
     const bpm = document.createElement('input');
     bpm.type = 'number';
@@ -524,6 +685,39 @@ function createTracker(desk, screen, hooks) {
     instRow.appendChild(desk.button(win, 'clear', 'Clear'));
     win.body.appendChild(instRow);
 
+    const ordRow = document.createElement('div');
+    ordRow.className = 'row trk-order';
+    ordRow.appendChild(desk.label('Order:'));
+    ordRow.appendChild(desk.button(win, 'ord-left', '<'));
+    for (let oi = 0; oi < doc.order.length; oi++) {
+      const slot = document.createElement('button');
+      slot.type = 'button';
+      slot.className = 'trk-ord-slot';
+      if (oi === doc.curOrder) slot.classList.add('is-active');
+      if (doc.loopOrder === oi) slot.classList.add('is-loop');
+      slot.textContent = `${doc.loopOrder === oi ? 'L:' : ''}P${doc.order[oi]}`;
+      slot.addEventListener('click', () => onMessage({ kind: 'gadget', id: `ord:${oi}` }));
+      ordRow.appendChild(slot);
+    }
+    ordRow.appendChild(desk.button(win, 'ord-right', '>'));
+    ordRow.appendChild(desk.button(win, 'ord-add', '+Dup'));
+    ordRow.appendChild(desk.button(win, 'pat-new', '+NewPat'));
+    ordRow.appendChild(desk.button(win, 'ord-del', '-Ord'));
+    win.body.appendChild(ordRow);
+
+    const knownScenes = (hooks.listScenes && hooks.listScenes()) || [];
+    const sceneList = [...new Set([...knownScenes, ...doc.scenes])];
+    if (sceneList.length) {
+      const scRow = document.createElement('div');
+      scRow.className = 'row trk-scenes';
+      scRow.appendChild(desk.label('Scenes:'));
+      for (const sc of sceneList) {
+        const bound = doc.scenes.includes(sc);
+        scRow.appendChild(desk.button(win, `scene:${sc}`, `${bound ? '[x]' : '[ ]'} ${sc}`));
+      }
+      win.body.appendChild(scRow);
+    }
+
     if (statusLine) {
       const st = document.createElement('div');
       st.className = 'line trk-status';
@@ -541,7 +735,39 @@ function createTracker(desk, screen, hooks) {
     if (msg.kind === 'close') { win.close(); win = null; gridHost = null; return; }
     if (msg.kind === 'resize') { render(); return; }
     if (msg.kind !== 'gadget') return;
+    if (msg.id.startsWith('mute:')) {
+      const ch = Number(msg.id.slice(5));
+      if (ch >= 0 && ch < 4) { muted[ch] = !muted[ch]; renderGrid(); }
+      return;
+    }
+    if (msg.id.startsWith('solo:')) {
+      const ch = Number(msg.id.slice(5));
+      if (ch >= 0 && ch < 4) { solo = solo === ch ? null : ch; renderGrid(); }
+      return;
+    }
+    if (msg.id.startsWith('ord:')) {
+      const oi = Number(msg.id.slice(4));
+      if (doc && oi >= 0 && oi < doc.order.length) {
+        doc.curOrder = oi;
+        syncDocParts();
+        render();
+      }
+      return;
+    }
+    if (msg.id.startsWith('scene:')) {
+      if (!doc || !doc.editable) return;
+      const sc = msg.id.slice(6);
+      pushUndo();
+      const idx = doc.scenes.indexOf(sc);
+      if (idx >= 0) doc.scenes.splice(idx, 1);
+      else doc.scenes.push(sc);
+      render();
+      return;
+    }
     switch (msg.id) {
+      case 'new-score': creatingScore = !creatingScore; render(); break;
+      case 'create-confirm': await newScore(); break;
+      case 'create-cancel': creatingScore = false; render(); break;
       case 'apply': await applyScore(); break;
       case 'undo': stepUndo(); break;
       case 'redo': stepRedo(); break;
@@ -550,16 +776,61 @@ function createTracker(desk, screen, hooks) {
       case 'oct-up': octave = Math.min(8, octave + 1); render(); break;
       case 'step-dn': editStep = Math.max(0, editStep - 1); render(); break;
       case 'step-up': editStep = Math.min(8, editStep + 1); render(); break;
-      case 'rows': {
-        const sizes = [16, 32, 64, 128];
-        const next = sizes[(sizes.indexOf(doc.rows) + 1) % sizes.length];
-        setRows(next);
+      case 'pat-dn': {
+        const sizes = [8, 16, 32, 64];
+        const i = sizes.indexOf(doc.patRows);
+        setPatRows(sizes[Math.max(0, (i >= 0 ? i : 1) - 1)]);
         break;
       }
-      case 'loop':
-        pushUndo();
-        doc.loop_row = doc.loop_row === cursor.row ? null : cursor.row;
-        render();
+      case 'pat-up': {
+        const sizes = [8, 16, 32, 64];
+        const i = sizes.indexOf(doc.patRows);
+        setPatRows(sizes[Math.min(sizes.length - 1, (i >= 0 ? i : 1) + 1)]);
+        break;
+      }
+      case 'ord-left':
+        if (doc && doc.curOrder > 0) { doc.curOrder--; syncDocParts(); render(); }
+        break;
+      case 'ord-right':
+        if (doc && doc.curOrder + 1 < doc.order.length) { doc.curOrder++; syncDocParts(); render(); }
+        break;
+      case 'ord-add':
+        if (doc && doc.editable) {
+          pushUndo();
+          doc.order.splice(doc.curOrder + 1, 0, doc.order[doc.curOrder]);
+          doc.curOrder++;
+          syncDocParts();
+          render();
+        }
+        break;
+      case 'pat-new':
+        if (doc && doc.editable) {
+          pushUndo();
+          const patIdx = doc.patterns.length;
+          doc.patterns.push({ parts: [[], [], [], []] });
+          doc.order.splice(doc.curOrder + 1, 0, patIdx);
+          doc.curOrder++;
+          syncDocParts();
+          render();
+        }
+        break;
+      case 'ord-del':
+        if (doc && doc.editable && doc.order.length > 1) {
+          pushUndo();
+          doc.order.splice(doc.curOrder, 1);
+          if (doc.loopOrder === doc.curOrder) doc.loopOrder = null;
+          else if (doc.loopOrder != null && doc.loopOrder > doc.curOrder) doc.loopOrder--;
+          syncDocParts();
+          render();
+        }
+        break;
+      case 'loop-ord':
+        if (doc && doc.editable) {
+          pushUndo();
+          if (doc.loopOrder === doc.curOrder) { doc.loopOrder = null; doc.loop_row = null; }
+          else { doc.loopOrder = doc.curOrder; doc.loop_row = 0; }
+          render();
+        }
         break;
       case 'mark':
         if (markAnchor) { markAnchor = null; blockSel = null; }
@@ -613,12 +884,16 @@ function createTracker(desk, screen, hooks) {
     redoStack = [];
     dirty = false;
     statusLine = '';
+    muted = [false, false, false, false];
+    solo = null;
+    creatingScore = false;
   }
 
   return {
     open,
     reset,
     relist,
+    newScore,
     selectCell: (r, c) => {
       if (!doc || !doc.editable) return false;
       cursor = { row: Math.max(0, Math.min(doc.rows - 1, r)), ch: Math.max(0, Math.min(3, c)) };
@@ -633,6 +908,13 @@ function createTracker(desk, screen, hooks) {
       score: doc ? doc.name : null,
       editable: doc ? doc.editable : false,
       rows: doc ? doc.rows : 0,
+      patRows: doc ? doc.patRows : 0,
+      order: doc ? doc.order.slice() : [],
+      curOrder: doc ? doc.curOrder : 0,
+      loopOrder: doc ? doc.loopOrder : null,
+      scenes: doc ? doc.scenes.slice() : [],
+      muted: muted.slice(),
+      solo,
       tempo: doc ? doc.tempo : 0,
       cursor: { ...cursor },
       dirty,

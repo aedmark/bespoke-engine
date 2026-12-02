@@ -2790,6 +2790,50 @@ async function run(pageUrl) {
     await waitFor('tracker script valid', async () => ((await state()).result && (await state()).result.valid ? true : null));
     await click('[data-window="tracker"] .g-close');
     console.log('ok  P55-02 tracker enters notes across channels, copies a bar, undoes, applies, and passes bespoke check');
+
+    // Save P55-02's dirty project before opening a fresh fixture for P55-03.
+    await evaluate('window.__save = window.bespokeStudio.save(); true');
+    await requester('Save');
+    await click('.req-buttons .gad');
+    await noRequester();
+
+    // P55-03: New score creation, pattern order repeats ([ ]2), mute/solo, and scene binding.
+    const TRK3_SRC = 'scene Quay:\n  cast: Hero\n  marks: Pier\n';
+    await evaluate(WRITE_FIXTURE({ 'main.bespoke': b64(TRK3_SRC) }));
+    await evaluate(`window.__open3Done = false; ${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d)).then((ok) => { window.__open3Done = ok; }); true`);
+    await waitFor('P55-03 openDirectory', async () => {
+      const st = await state();
+      if (st.requester) throw new Error(`unexpected requester during openDirectory: ${JSON.stringify(st.requester)}`);
+      return (await evaluate('window.__open3Done')) ? true : null;
+    });
+    await evaluate('window.bespokeStudio.openTracker()');
+    await waitFor('tracker open scoreless', async () => ((await trk()).open && (await trk()).score === null ? true : null));
+    await evaluate('window.bespokeStudio.trackerNew("Fanfare")');
+    await waitFor('Fanfare score created', async () => ((await trk()).score === 'Fanfare' ? true : null));
+    await evaluate('window.bespokeStudio.trackerSelect(0, 0); window.bespokeStudio.trackerKey("z");');
+    await evaluate('window.bespokeStudio.trackerGadget("ord-add");');
+    await evaluate('window.bespokeStudio.trackerGadget("scene:Quay");');
+    await evaluate('window.bespokeStudio.trackerGadget("mute:1");');
+    await evaluate('window.bespokeStudio.trackerGadget("solo:0");');
+    const st3 = await trk();
+    if (st3.order.length !== 2 || !st3.scenes.includes('Quay') || !st3.muted[1] || st3.solo !== 0) {
+      throw new Error(`P55-03 tracker state mismatch: ${JSON.stringify(st3)}`);
+    }
+    await evaluate('window.bespokeStudio.trackerGadget("apply");');
+    await waitFor('P55-03 apply saved', async () => (!(await trk()).dirty ? true : null));
+    await evaluate('window.bespokeStudio.check()');
+    await waitFor('P55-03 script valid', async () => ((await state()).result && (await state()).result.valid ? true : null));
+    await evaluate('window.__save = window.bespokeStudio.save(); true');
+    await requester('Save');
+    await click('.req-buttons .gad');
+    await noRequester();
+    const trk3Snap = await evaluate(SNAPSHOT);
+    const trk3Text = Buffer.from(trk3Snap['main.bespoke'].b64, 'base64').toString('latin1');
+    if (!trk3Text.includes('score Fanfare:') || !trk3Text.includes(']2') || !trk3Text.includes('scene Quay')) {
+      throw new Error(`P55-03 saved script missing expected score/repeat/scene:\n${trk3Text}`);
+    }
+    await click('[data-window="tracker"] .g-close');
+    console.log('ok  P55-03 tracker creates new score, serializes pattern order repeats, mute/solo, and scene binding');
     const dlgText = Buffer.from(dlgAfter['main.bespoke'].b64, 'base64').toString('latin1');
     const dlgWant = DLG_SRC.replace('say "Well, traveller?"', 'say "Well met, traveller."').replace('    say "Come back soon."\n\n', '    say "Come back soon."\n\ndialogue Farewell:\n  speaker Guide\n  say "Off you go."\n  choice "Wait.":\n    say "No."\n\n');
     if (dlgText !== dlgWant) throw new Error(`dialogue save:\n${JSON.stringify(dlgText)}\nwanted:\n${JSON.stringify(dlgWant)}`);

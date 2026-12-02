@@ -1507,6 +1507,11 @@ pub const Project = struct {
         if (req.loop_row) |lr| {
             if (lr >= req.rows) return self.refuse_room("loop row must be inside the score");
         }
+        if (req.pat_rows) |pr| {
+            if (pr == 0 or pr > MAX_TRACKER_ROWS or req.rows % pr != 0) {
+                return self.refuse_room("score rows must be a multiple of pattern rows");
+            }
+        }
 
         const dir = parent_of(main_path);
         var reader = Reader{ .project = self, .dir = dir };
@@ -1514,9 +1519,18 @@ pub const Project = struct {
             if (err == error.OutOfMemory) return err;
             return self.check(main_path);
         };
-        const target = for (existing_scores) |sc| {
-            if (std.mem.eql(u8, sc.name, req.name)) break sc;
-        } else return self.refuse_room("score not found in script");
+        var found_idx: ?usize = null;
+        for (existing_scores, 0..) |sc, idx| {
+            if (std.mem.eql(u8, sc.name, req.name)) {
+                found_idx = idx;
+                break;
+            }
+        }
+        if (req.create) {
+            if (found_idx != null) return self.refuse_room("score already exists in script");
+        } else if (found_idx == null) {
+            return self.refuse_room("score not found in script");
+        }
 
         var grid: [bespoke.mml.PART_COUNT][]GridCell = undefined;
         for (0..bespoke.mml.PART_COUNT) |pi| {
@@ -1557,7 +1571,10 @@ pub const Project = struct {
         var wrote_part = false;
         for (0..bespoke.mml.PART_COUNT) |pi| {
             const base_tempo: ?u16 = if (pi == 0) req.tempo else null;
-            const mml_text = try serialize_grid_to_mml(a, grid[pi], req.rows, req.loop_row, pi == 3, base_tempo);
+            const mml_text = if (req.pat_rows) |pr|
+                try serialize_score_with_patterns(a, grid[pi], req.rows, pr, req.loop_row, pi == 3, base_tempo)
+            else
+                try serialize_grid_to_mml(a, grid[pi], req.rows, req.loop_row, pi == 3, base_tempo);
             if (mml_text.len > 0) {
                 try lines.append(a, try std.fmt.allocPrint(a, "  {s} \"{s}\"", .{ bespoke.mml.PART_NAMES[pi], mml_text }));
                 wrote_part = true;
@@ -1570,6 +1587,20 @@ pub const Project = struct {
             try lines.append(a, try std.fmt.allocPrint(a, "  scene {s}", .{scene_name}));
         }
 
+        if (req.create) {
+            const end_line = line_count(source);
+            var edits = [_]Edit{.{
+                .path = main_path,
+                .from = end_line,
+                .to = end_line,
+                .insert = true,
+                .blank = true,
+                .lines = lines.items,
+            }};
+            return self.apply_edits(a, main_path, &edits);
+        }
+
+        const target = existing_scores[found_idx.?];
         var buf: [1024]u8 = undefined;
         const path = try a.dupe(u8, table_script(&buf, main_path, dir, target.block.script));
         var edits = [_]Edit{.{
@@ -2341,7 +2372,20 @@ fn serialize_grid_to_mml(
     is_percussion: bool,
     base_tempo: ?u16,
 ) ![]const u8 {
-    var has_content = loop_row != null or base_tempo != null;
+    return serialize_grid_to_mml_opts(a, cells, rows, loop_row, is_percussion, base_tempo, false, false);
+}
+
+fn serialize_grid_to_mml_opts(
+    a: Allocator,
+    cells: []const GridCell,
+    rows: usize,
+    loop_row: ?usize,
+    is_percussion: bool,
+    base_tempo: ?u16,
+    force_first_oct: bool,
+    emit_empty_rests: bool,
+) ![]const u8 {
+    var has_content = emit_empty_rests or loop_row != null or base_tempo != null;
     if (!has_content) {
         for (cells[0..rows]) |c| {
             if (c.kind != .rest or c.vol != null or c.voice != null or c.arp != null or c.tempo != null) {
@@ -2354,6 +2398,7 @@ fn serialize_grid_to_mml(
 
     var out: std.ArrayList(u8) = .empty;
     var cur_oct: i32 = @intCast(bespoke.mml.DEFAULT_OCTAVE);
+    var first_note = force_first_oct;
     var started_tokens = false;
 
     const note_names = [12][]const u8{ "c", "c+", "d", "d+", "e", "f", "f+", "g", "g+", "a", "a+", "b" };
@@ -2409,12 +2454,13 @@ fn serialize_grid_to_mml(
             }
             const oct: i32 = @divFloor(@as(i32, c.midi), 12) - 1;
             const semi: usize = @intCast(@mod(@as(i32, c.midi), 12));
-            if (oct != cur_oct) {
+            if (oct != cur_oct or first_note) {
                 if (started_tokens) try out.append(a, ' ');
                 try out.print(a, "o{d}", .{oct});
                 cur_oct = oct;
                 started_tokens = true;
             }
+            first_note = false;
             if (started_tokens) try out.append(a, ' ');
             try emit_steps_mml(&out, a, note_names[semi], steps);
             started_tokens = true;
@@ -2454,6 +2500,74 @@ fn serialize_grid_to_mml(
     return out.toOwnedSlice(a);
 }
 
+fn serialize_score_with_patterns(
+    a: Allocator,
+    cells: []const GridCell,
+    rows: usize,
+    pat_rows: usize,
+    loop_row: ?usize,
+    is_percussion: bool,
+    base_tempo: ?u16,
+) ![]const u8 {
+    var has_content = loop_row != null or base_tempo != null;
+    if (!has_content) {
+        for (cells[0..rows]) |c| {
+            if (c.kind != .rest or c.vol != null or c.voice != null or c.arp != null or c.tempo != null) {
+                has_content = true;
+                break;
+            }
+        }
+    }
+    if (!has_content or rows == 0) return "";
+
+    const num_pats = rows / pat_rows;
+    const segs = try a.alloc([]const u8, num_pats);
+    const seg_has_inner_loop = try a.alloc(bool, num_pats);
+    const seg_loop_before = try a.alloc(bool, num_pats);
+
+    for (0..num_pats) |k| {
+        const start = k * pat_rows;
+        const end = start + pat_rows;
+        const loop_before = if (loop_row) |lr| lr == start else false;
+        const local_lr: ?usize = if (loop_row) |lr| (if (lr > start and lr < end) lr - start else null) else null;
+        seg_loop_before[k] = loop_before;
+        seg_has_inner_loop[k] = local_lr != null;
+        segs[k] = try serialize_grid_to_mml_opts(a, cells[start..end], pat_rows, local_lr, is_percussion, null, true, true);
+    }
+
+    var out: std.ArrayList(u8) = .empty;
+    var started = false;
+    if (base_tempo) |bpm| {
+        try out.print(a, "t{d}", .{bpm});
+        started = true;
+    }
+
+    var k: usize = 0;
+    while (k < num_pats) {
+        if (seg_loop_before[k]) {
+            if (started) try out.append(a, ' ');
+            try out.append(a, 'L');
+            started = true;
+        }
+        var count: usize = 1;
+        if (!seg_has_inner_loop[k]) {
+            while (k + count < num_pats) : (count += 1) {
+                if (seg_loop_before[k + count] or seg_has_inner_loop[k + count]) break;
+                if (!std.mem.eql(u8, segs[k + count], segs[k])) break;
+            }
+        }
+        if (started) try out.append(a, ' ');
+        if (count >= 2) {
+            try out.print(a, "[ {s} ]{d}", .{ segs[k], count });
+        } else {
+            try out.appendSlice(a, segs[k]);
+        }
+        started = true;
+        k += count;
+    }
+    return out.toOwnedSlice(a);
+}
+
 const ScoreCellReq = struct {
     row: usize,
     kind: []const u8,
@@ -2467,8 +2581,10 @@ const ScoreCellReq = struct {
 
 const ScoreWriteReq = struct {
     name: []const u8,
+    create: bool = false,
     scenes: []const []const u8 = &.{},
     rows: usize,
+    pat_rows: ?usize = null,
     tempo: u16 = bespoke.mml.DEFAULT_TEMPO,
     loop_row: ?usize = null,
     parts: [bespoke.mml.PART_COUNT][]const ScoreCellReq = .{ &.{}, &.{}, &.{}, &.{} },
@@ -3129,5 +3245,41 @@ test "P55-01: scores decodes 16th-note scores, refuses free-form MML, and write_
     // Refused write (compiler rejects t999) leaves script bytes untouched.
     const bad_req = "{\"name\":\"Theme\",\"scenes\":[\"Hall\"],\"rows\":4,\"tempo\":999,\"loop_row\":null,\"parts\":[[{\"row\":0,\"kind\":\"note\",\"midi\":60}],[],[],[]]}";
     try std.testing.expect(!try p.write_score("main.bespoke", bad_req));
+    try std.testing.expectEqualStrings(after, p.find("main.bespoke").?);
+}
+
+test "P55-03: write_score creates a new score, refuses duplicates, and serializes [ ]n pattern repeats" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+
+    const before =
+        \\scene Quay:
+        \\  cast: Sailor
+        \\  marks: Pier
+        \\
+        \\routine Greet(Sailor):
+        \\  say Sailor: "Ahoy."
+        \\
+    ;
+    try p.add("main.bespoke", before);
+
+    const create_req =
+        \\{"name":"Fanfare","create":true,"scenes":["Quay"],"rows":16,"pat_rows":8,"tempo":128,"loop_row":0,"parts":[
+        \\  [{"row":0,"kind":"note","midi":60},{"row":8,"kind":"note","midi":60}],
+        \\  [],[],[]
+        \\]}
+    ;
+    try std.testing.expect(try p.write_score("main.bespoke", create_req));
+    try std.testing.expect(result_has(&p, "\"written\":true"));
+    try std.testing.expect(try p.check("main.bespoke"));
+
+    const after = p.find("main.bespoke").?;
+    try std.testing.expect(std.mem.indexOf(u8, after, "score Fanfare:") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "t128 L [ o4 c16 r4.&r16 ]2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "  scene Quay\n") != null);
+
+    // Duplicate create is refused without modifying script.
+    try std.testing.expect(!try p.write_score("main.bespoke", create_req));
+    try std.testing.expect(result_has(&p, "score already exists"));
     try std.testing.expectEqualStrings(after, p.find("main.bespoke").?);
 }
