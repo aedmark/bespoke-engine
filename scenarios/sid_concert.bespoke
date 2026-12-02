@@ -1,0 +1,183 @@
+# BeSpoke Sample Scenario: 6581/8580 SID Concert (P54-03, D-254)
+# 16-bar 4-section C-minor / Eb-major C64 showcase plus 8 solo preset audition scores.
+
+scene StudioHall:
+  cast: Player
+  props: Ensemble, PwmLead, ResBass, FastArp, SyncLead, RingBell, FiltPad, AcidLead, Snappy
+  marks: Stage
+
+room StudioHall:
+  mark Stage at 160 112
+  prop Ensemble at 44 52
+  prop PwmLead at 102 52
+  prop ResBass at 160 52
+  prop FastArp at 218 52
+  prop SyncLead at 276 52
+  prop RingBell at 73 88
+  prop FiltPad at 131 88
+  prop AcidLead at 189 88
+  prop Snappy at 247 88
+  start Player at Stage
+
+# 16-bar C-minor / Eb-major C64/SID showcase
+score SidConcert:
+  lead "t134 o4 l8 v12 L @s0 c4. e-8 g4 > c4 < b-8 a-8 g8 f8 e-4 d4 @s3 c4. e-8 g4 f4 d4. < b8 > c2 @s2 A4,7 e-4. g8 b-4 a-8 g8 f4. d8 c4 < b-4 @s4 > c4 g4 e-4 < b-4 @s6 c8 e-8 g8 c8 b-8 g8 e-8 c8 @s7 d8 r8 d8 f8 g8 r8 g8 b8 > c4 < g4 e-4 d4 @s0 c4. e-8 g4 > c4 < b-8 a-8 g8 f8 e-4 d4 @s4 c4 g4 e-4 d4 c1"
+  bass "o2 l8 v13 L @s1 [c c > c < c]4 [b- b- > b- < b-]2 [a- a- > a- < a-]2 [g g > g < g]2 [e- e- > e- < e-]4 [b- b- > b- < b-]2 [f f > f < f]2 [g g > g < g]2 [c c > c < c]2 [a- a- > a- < a-]2 [g g > g < g]2 [c c > c < c]4 [g g > g < g]2 [c c > c < c]2"
+  chords "o3 l2 v9 L @s5 [c1 b-1 a-2 g2]1 @s2 [A3,7 c1 A4,7 e-1 b-2 f2 g1]1 @s5 [c2 a-2 g1 c1 b-2 g2 c1]"
+  drums "l8 v11 L [k h s h k k s h]15 k h s h k s k4"
+  scene StudioHall
+
+# Individual preset audition scores
+score SoloPwm:
+  lead "t130 o4 l8 v13 L @s0 c4. e-8 g4 > c4 < b-8 a-8 g8 f8 e-4 d4 c4. e-8 g4 f4 d4. < b8 > c2"
+  chords "o3 l1 v8 @s5 L c b- a- g"
+  drums "l8 v10 L [k h s h k k s h]4"
+
+score SoloResBass:
+  lead "t134 o2 l8 v14 L @s1 c c > c < c e- c > c < c < b- b- > b- < b- d b- > b- < b- a- a- > a- < a- g g > g < g c4 r4"
+  drums "l8 v10 L [k h s h k k s h]4"
+
+score SoloArp:
+  lead "t132 o4 l2 v13 L @s2 A3,7 c e- A4,7 e- b- A5,7 f A4,7 g A3,7 c1"
+  bass "o2 l4 v12 @s1 L c g e- b- f c g c"
+  drums "l8 v10 L [k h s h k k s h]4"
+
+score SoloSync:
+  lead "t128 o4 l8 v13 L @s3 c4 e-4 g4 > c4 < b-4 a-4 g4 f4 e-4 g4 > c4 < b-4 a-4 g4 f2"
+  bass "o2 l2 v11 @s1 L c b- a- g c b- f g"
+
+score SoloRing:
+  lead "t116 o5 l4 v13 L @s4 c g > c < g e- b- f > c < d g b > d c2 r2"
+  chords "o3 l1 v7 @s5 L c b- g2 c2"
+
+score SoloPad:
+  lead "t98 o4 l2 v12 L @s5 c e- d b- c g f d e- g f a- g b > c1"
+  bass "o2 l1 v10 @s1 L c b- c b- e- f g c"
+
+score SoloAcid:
+  lead "t136 o3 l16 v13 L @s6 [c e- g c > c < g e- c]2 [b- d f b- > b- < f d b-]2 [a- c e- a- g b > d g c4 r4]"
+  drums "l8 v11 L [k h s h k k s h]4"
+
+score SoloSnappy:
+  lead "t132 o4 l16 v13 L @s7 c8 r8 c e- r e- f8 r8 f a- r a- g8 r8 g b- r g f8 r8 f a- r f e-8 r8 e- g r e- d8 r8 d f r d c4 r4 g4 r4"
+  bass "o2 l4 v12 @s1 L c > c < f > f < e- > e- < b- > b- < c > c < b- > b- < c > c < g > g <"
+  drums "l8 v10 L [k h s h k k s h]4"
+
+transition to scene StudioHall
+
+button PlayEnsemble: "Ensemble" key E
+button PlayPwm: "PWM Lead" key W
+button PlayResBass: "Res Bass" key B
+button PlayArp: "Fast Arp" key A
+button PlaySync: "Sync Lead" key Y
+button PlayRing: "Ring Bell" key G
+button PlayPad: "Filt Pad" key T
+button PlayAcid: "Acid Lead" key C
+
+on cue PlayEnsemble(Player):
+  stop score
+  say Player: "Playing full 16-bar 6581/8580 SID Ensemble (SidConcert)."
+
+on cue PlayPwm(Player):
+  play score SoloPwm
+  say Player: "Auditioning @s0 PWM Lead."
+
+on cue PlayResBass(Player):
+  play score SoloResBass
+  say Player: "Auditioning @s1 Resonant Bass."
+
+on cue PlayArp(Player):
+  play score SoloArp
+  say Player: "Auditioning @s2 Fast Arp Chord."
+
+on cue PlaySync(Player):
+  play score SoloSync
+  say Player: "Auditioning @s3 Sync Lead."
+
+on cue PlayRing(Player):
+  play score SoloRing
+  say Player: "Auditioning @s4 Ring Bell."
+
+on cue PlayPad(Player):
+  play score SoloPad
+  say Player: "Auditioning @s5 Filtered Pad."
+
+on cue PlayAcid(Player):
+  play score SoloAcid
+  say Player: "Auditioning @s6 Acid Lead."
+
+on cue Uses(Player, Ensemble):
+  stop score
+  say Player: "Playing full 16-bar 6581/8580 SID Ensemble (SidConcert)."
+
+on cue LooksAt(Player, Ensemble):
+  stop score
+  say Player: "Playing full 16-bar 6581/8580 SID Ensemble (SidConcert)."
+
+on cue Uses(Player, PwmLead):
+  play score SoloPwm
+  say Player: "Auditioning @s0 PWM Lead."
+
+on cue LooksAt(Player, PwmLead):
+  play score SoloPwm
+  say Player: "Auditioning @s0 PWM Lead."
+
+on cue Uses(Player, ResBass):
+  play score SoloResBass
+  say Player: "Auditioning @s1 Resonant Bass."
+
+on cue LooksAt(Player, ResBass):
+  play score SoloResBass
+  say Player: "Auditioning @s1 Resonant Bass."
+
+on cue Uses(Player, FastArp):
+  play score SoloArp
+  say Player: "Auditioning @s2 Fast Arp Chord."
+
+on cue LooksAt(Player, FastArp):
+  play score SoloArp
+  say Player: "Auditioning @s2 Fast Arp Chord."
+
+on cue Uses(Player, SyncLead):
+  play score SoloSync
+  say Player: "Auditioning @s3 Sync Lead."
+
+on cue LooksAt(Player, SyncLead):
+  play score SoloSync
+  say Player: "Auditioning @s3 Sync Lead."
+
+on cue Uses(Player, RingBell):
+  play score SoloRing
+  say Player: "Auditioning @s4 Ring Bell."
+
+on cue LooksAt(Player, RingBell):
+  play score SoloRing
+  say Player: "Auditioning @s4 Ring Bell."
+
+on cue Uses(Player, FiltPad):
+  play score SoloPad
+  say Player: "Auditioning @s5 Filtered Pad."
+
+on cue LooksAt(Player, FiltPad):
+  play score SoloPad
+  say Player: "Auditioning @s5 Filtered Pad."
+
+on cue Uses(Player, AcidLead):
+  play score SoloAcid
+  say Player: "Auditioning @s6 Acid Lead."
+
+on cue LooksAt(Player, AcidLead):
+  play score SoloAcid
+  say Player: "Auditioning @s6 Acid Lead."
+
+on cue Uses(Player, Snappy):
+  play score SoloSnappy
+  say Player: "Auditioning @s7 Snappy Synth."
+
+on cue LooksAt(Player, Snappy):
+  play score SoloSnappy
+  say Player: "Auditioning @s7 Snappy Synth."
+
+routine Perform(Player):
+  say Player: "Click any SID preset prop or press E/W/B/A/Y/G/T/C to audition."
+  wait 10 ticks

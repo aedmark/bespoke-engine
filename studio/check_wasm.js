@@ -159,6 +159,27 @@ async function main() {
   }
   if (diffs === 0) fail('FM Wasm audio matched chiptune-only control');
   console.log(`ok  bespoke-play.wasm FM audio deterministic (energy ${energy}, ${diffs} samples distinct from @1)`);
+
+  // P54-03: build scenarios/sid_concert.bespoke and verify deterministic SID audio in bespoke-play.wasm.
+  const sidSource = fs.readFileSync(path.join(__dirname, '..', 'scenarios', 'sid_concert.bespoke'), 'utf8');
+  const sidPkg = buildPkg(sidSource);
+  const sidA = renderPlayAudio(sidPkg);
+  const sidB = renderPlayAudio(sidPkg);
+  let sidEnergy = 0;
+  for (let i = 0; i < sidA.length; i += 1) {
+    if (sidA[i] !== sidB[i]) fail(`SID Wasm audio non-deterministic at sample ${i}: ${sidA[i]} !== ${sidB[i]}`);
+    sidEnergy += Math.abs(sidA[i]);
+  }
+  if (sidEnergy === 0) fail('SID Wasm audio rendered silence');
+
+  const sidChipPkg = buildPkg(sidSource.replace(/@s[0-7]/g, '@1').replace(/A-?\d+(?:,-?\d+)?/g, ''));
+  const sidChipPcm = renderPlayAudio(sidChipPkg);
+  let sidDiffs = 0;
+  for (let i = 0; i < sidA.length; i += 1) {
+    if (sidA[i] !== sidChipPcm[i]) sidDiffs += 1;
+  }
+  if (sidDiffs === 0) fail('SID Wasm audio matched chiptune-only control');
+  console.log(`ok  bespoke-play.wasm SID audio deterministic (energy ${sidEnergy}, ${sidDiffs} samples distinct from @1)`);
 }
 
 main().catch((err) => fail(err.stack || err.message));
