@@ -68,8 +68,11 @@
   .gad:disabled { opacity: 0.45; }
   .gad:disabled:active { box-shadow: var(--out); background: var(--pen-back); color: var(--pen-text); }
   .gad:focus-visible { outline: var(--px) dashed currentColor; outline-offset: calc(-3 * var(--px)); }
-  .g-close, .g-zoom, .g-depth { width: var(--gad); padding: 0; position: relative; }
+  .g-close, .g-zoom, .g-depth, .g-tile-l, .g-tile-r { width: var(--gad); padding: 0; position: relative; }
   .g-close::before { content: ""; width: calc(3 * var(--px)); height: calc(3 * var(--px)); background: currentColor; box-shadow: 0 0 0 var(--px) var(--pen-shine); }
+  .g-tile-l::before, .g-tile-r::before { content: ""; width: calc(6 * var(--px)); height: calc(5 * var(--px)); border: var(--px) solid currentColor; }
+  .g-tile-l::before { background: linear-gradient(currentColor, currentColor) 0 0 / 50% 100% no-repeat; }
+  .g-tile-r::before { background: linear-gradient(currentColor, currentColor) 100% 0 / 50% 100% no-repeat; }
   .g-depth::before, .g-depth::after { content: ""; position: absolute; width: calc(5 * var(--px)); height: calc(4 * var(--px)); border: var(--px) solid currentColor; }
   .g-depth::before { transform: translate(calc(-1 * var(--px)), calc(-1 * var(--px))); }
   .g-depth::after { transform: translate(var(--px), var(--px)); background: var(--pen-shine); }

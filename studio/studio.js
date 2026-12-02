@@ -56,7 +56,7 @@
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
   const root = document.getElementById('studio');
   const desk = createDesk(root, STUDIO_FONT);
-  desk.keyName = (item) => `${isMac ? 'Cmd' : 'Ctrl'} ${item.key}`;
+  desk.keyName = (item) => (item.alt ? `Alt ${item.alt}` : `${isMac ? 'Cmd' : 'Ctrl'} ${item.key}`);
 
   // ------------------------------------------------------------ faults
 
@@ -206,12 +206,34 @@
     return Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
   }
 
+  let layoutTimer = null;
+  let restoringLayout = false;
+
+  function captureWindowLayout() {
+    return screen.windows.filter((w) => !w.closed)
+      .sort((a, b) => (Number(a.el.style.zIndex) || 0) - (Number(b.el.style.zIndex) || 0))
+      .map((w) => ({
+        id: w.id,
+        rect: { ...w.rect },
+        tile: w.tile || null,
+        floatRect: w.floatRect ? { ...w.floatRect } : null,
+        active: desk.activeWindow === w,
+      }));
+  }
+
+  function scheduleLayoutSave() {
+    if (restoringLayout || !S.project || !S.project.files.length) return;
+    clearTimeout(layoutTimer);
+    layoutTimer = setTimeout(() => { persistProjectRecord().catch(() => {}); }, 150);
+  }
+
   function serializeProject(p) {
     return {
       kind: 'snapshot',
       name: p.name,
       example: p.example || null,
       main: p.main || null,
+      windows: captureWindowLayout(),
       files: p.files.map((f) => ({
         path: f.path,
         bytes: f.bytes,
@@ -264,7 +286,7 @@
     const p = S.project;
     if (!p || !p.files.length) return;
     if (p.handle && !p.example) {
-      const stored = await dbSet('lastProject', { kind: 'handle', name: p.name, main: p.main || null, handle: p.handle });
+      const stored = await dbSet('lastProject', { kind: 'handle', name: p.name, main: p.main || null, windows: captureWindowLayout(), handle: p.handle });
       if (stored) {
         try { window.localStorage.removeItem(SNAPSHOT_LS_KEY); } catch {}
         return;
@@ -622,7 +644,7 @@
         lines: [`${acc.skipped.length} file(s) were not opened:`, ...acc.skipped.slice(0, 6).map((s) => `${s.path}: ${s.why}`)],
       });
     }
-    await persistProjectRecord();
+    if (!opts.skipPersist) await persistProjectRecord();
     if (dirtyFiles().length > 0) persistDraftNow().catch(() => {});
     else { await dbDel('draft'); try { window.localStorage.removeItem(DRAFT_LS_KEY); } catch {} }
     if (loadIntoCompiler() === null) return true;
@@ -717,7 +739,65 @@
       const perm = await rec.handle.requestPermission({ mode: 'read' });
       if (perm !== 'granted') return false;
     }
-    return openDirectory(rec.handle, { main: rec.main, restoreDraft: true });
+    const ok = await openDirectory(rec.handle, { main: rec.main, restoreDraft: true, skipPersist: true });
+    if (ok && rec.windows) await restoreWindowLayout(rec.windows);
+    if (ok) await persistProjectRecord();
+    return ok;
+  }
+
+  async function openWindowById(id) {
+    switch (id) {
+      case 'project': return projectWindow();
+      case 'tools': { if (S.toolsDock !== 'window') setToolsDock('window'); return toolsWindow(); }
+      case 'diagnostics': renderDiagnostics(true); return diagWin;
+      case 'about': return about();
+      case 'play': return player.open();
+      case 'art': return painter.openArt();
+      case 'rooms': return roomer.openRooms();
+      case 'cast': return caster.open();
+      case 'dilemmas': return dilemmer.open();
+      case 'dialogue': return talker.open();
+      case 'tracker': return tracker.open();
+      default:
+        if (id.startsWith('script:')) return openScript(id.slice(7), 1, 0);
+        if (id.startsWith('paint:')) return painter.openImage(id.slice(6));
+        if (id.startsWith('room:')) return roomer.openScene(id.slice(5));
+        return null;
+    }
+  }
+
+  async function restoreWindowLayout(windows) {
+    if (!Array.isArray(windows) || !windows.length) return;
+    restoringLayout = true;
+    try {
+      let activeWinId = null;
+      const keep = new Set(windows.map((w) => w.id));
+      for (const existing of [...screen.windows]) {
+        if (!keep.has(existing.id) && existing.id !== 'project') existing.close();
+      }
+      for (const entry of windows) {
+        if (!entry || !entry.id) continue;
+        await openWindowById(entry.id);
+        const w = screen.windows.find((x) => x.id === entry.id);
+        if (!w || w.closed) continue;
+        w.raise();
+        if (entry.rect) w.place(entry.rect.x, entry.rect.y, entry.rect.w, entry.rect.h);
+        if (entry.tile) {
+          if (entry.floatRect) w.floatRect = { ...entry.floatRect };
+          w.applyTile(entry.tile, { quiet: true });
+        } else {
+          w.clearTileState();
+          w.port.post({ kind: 'resize', w: w.rect.w, h: w.rect.h });
+        }
+        if (entry.active) activeWinId = entry.id;
+      }
+      if (activeWinId) {
+        const aw = screen.windows.find((x) => x.id === activeWinId);
+        if (aw && !aw.closed) aw.raise();
+      }
+    } finally {
+      restoringLayout = false;
+    }
   }
 
   async function restoreLastProject() {
@@ -731,7 +811,12 @@
         try { perm = await rec.handle.queryPermission({ mode: 'read' }); } catch { perm = 'prompt'; }
       }
       if (S.project || projectEpoch !== epoch) return false;
-      if (perm === 'granted') return openDirectory(rec.handle, { main: rec.main, restoreDraft: true, expectedEpoch: epoch });
+      if (perm === 'granted') {
+        const ok = await openDirectory(rec.handle, { main: rec.main, restoreDraft: true, expectedEpoch: epoch, skipPersist: true });
+        if (ok && rec.windows) await restoreWindowLayout(rec.windows);
+        if (ok) await persistProjectRecord();
+        return ok;
+      }
       S.pendingReopen = rec;
       renderProject();
       return false;
@@ -754,7 +839,10 @@
         });
       }
       if (!acc.files.length || S.project || projectEpoch !== epoch) return false;
-      return finishOpen({ name: rec.name || 'Restored project', handle: null, writable: false, example: rec.example || null, main: rec.main }, acc, { expectedEpoch: epoch });
+      const ok = await finishOpen({ name: rec.name || 'Restored project', handle: null, writable: false, example: rec.example || null, main: rec.main }, acc, { expectedEpoch: epoch, skipPersist: true });
+      if (ok && rec.windows) await restoreWindowLayout(rec.windows);
+      if (ok) await persistProjectRecord();
+      return ok;
     }
     return false;
   }
@@ -2148,6 +2236,10 @@
           { id: 'win-dilemmas', label: 'Dilemmas' },
           { id: 'win-dialogue', label: 'Dialogue' },
           { id: 'win-tracker', label: 'Tracker' },
+          { id: 'tile-left', label: 'Tile left', alt: 'Left' },
+          { id: 'tile-right', label: 'Tile right', alt: 'Right' },
+          { id: 'tile-grid', label: 'Tile 2x2 grid', alt: 'G' },
+          { id: 'tile-float', label: 'Float window', alt: 'F' },
         ],
       },
       {
@@ -2199,6 +2291,10 @@
       case 'win-tools': { if (S.toolsDock !== 'window') setToolsDock('window'); const w = toolsWindow(); w.toFront(); w.activate(); return w; }
       case 'tools-dock': setToolsDock(S.toolsDock === 'bar' ? 'window' : 'bar'); return null;
       case 'win-diagnostics': renderDiagnostics(true); diagWin.toFront(); return diagWin;
+      case 'tile-left': screen.tileHalf(desk.activeWindow, 'left'); return null;
+      case 'tile-right': screen.tileHalf(desk.activeWindow, 'right'); return null;
+      case 'tile-grid': screen.tileGrid(); return null;
+      case 'tile-float': screen.untileActive(); return null;
       default:
         if (id.startsWith('scale-')) { saveScale(Number(id.slice(6))); return null; }
         return null;
@@ -2208,8 +2304,16 @@
   desk.pickMenu = (item) => { command(item.id).catch(desk.onHandlerError); };
 
   document.addEventListener('keydown', (e) => {
-    if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
     if (document.querySelector('.veil')) return;
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      let id = null;
+      if (e.key === 'ArrowLeft') id = 'tile-left';
+      else if (e.key === 'ArrowRight') id = 'tile-right';
+      else if (e.key.toUpperCase() === 'G') id = 'tile-grid';
+      else if (e.key.toUpperCase() === 'F') id = 'tile-float';
+      if (id) { e.preventDefault(); e.stopPropagation(); command(id).catch(desk.onHandlerError); return; }
+    }
+    if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
     const key = e.key.toUpperCase();
     for (const menu of menus()) {
       for (const item of menu.items) {
@@ -2226,6 +2330,7 @@
   loadToolsDock();
   loadAutosave();
   screen.setMenus(menus());
+  screen.onLayoutChange = scheduleLayoutSave;
   projectWindow();
   if (S.toolsDock === 'window') toolsWindow();
   S.ready = true;
@@ -2313,6 +2418,14 @@
     save,
     closeProject,
     restoreLastProject,
+    flushLayout: () => persistProjectRecord(),
+    windowRects: () => screen.orderedWindows().map((w) => ({
+      id: w.id,
+      rect: { ...w.rect },
+      tile: w.tile,
+      floatRect: w.floatRect ? { ...w.floatRect } : null,
+      active: desk.activeWindow === w,
+    })),
     command,
     compilerReady: () => S.compiler.state !== 'loading',
     state: () => ({

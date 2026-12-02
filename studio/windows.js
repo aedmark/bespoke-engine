@@ -232,6 +232,8 @@ function createDesk(root, fontTable) {
       this.minW = opts.minW || 120;
       this.minH = opts.minH || 60;
       this.zoomed = null;
+      this.tile = null;
+      this.floatRect = null;
       this.requesters = 0;
       // A window may be closed by its own close gadget and again by its owner; the second
       // close must not remove a different window from the screen's list.
@@ -253,7 +255,11 @@ function createDesk(root, fontTable) {
       bar.appendChild(this.titleLabel);
       const right = document.createElement('span');
       right.className = 'bar-right';
-      if (opts.zoomable !== false) right.appendChild(gadget(null, { cls: 'g-zoom', title: `Zoom ${opts.title}`, onPick: () => this.zoom() }));
+      if (opts.zoomable !== false) {
+        right.appendChild(gadget(null, { cls: 'g-tile-l', title: `Tile left ${opts.title} (Alt+Left)`, onPick: () => this.screen.tileHalf(this, 'left') }));
+        right.appendChild(gadget(null, { cls: 'g-tile-r', title: `Tile right ${opts.title} (Alt+Right)`, onPick: () => this.screen.tileHalf(this, 'right') }));
+        right.appendChild(gadget(null, { cls: 'g-zoom', title: `Zoom ${opts.title}`, onPick: () => this.zoom() }));
+      }
       right.appendChild(gadget(null, { cls: 'g-depth', title: `Depth ${opts.title}`, onPick: () => this.depth() }));
       bar.appendChild(right);
       el.appendChild(bar);
@@ -286,6 +292,7 @@ function createDesk(root, fontTable) {
       if (screen.narrow()) this.fill();
       this.activate();
       this.screen.renderTabs();
+      this.screen.notifyLayout();
     }
 
     contentMin() {
@@ -331,13 +338,13 @@ function createDesk(root, fontTable) {
       return { w, h };
     }
 
-    place(x, y, w, h) {
+    place(x, y, w, h, opts = {}) {
       const a = this.screen.area.getBoundingClientRect();
-      const hasContent = this.body && this.body.children.length;
-      const min = hasContent ? this.contentMin() : { w: this.minW, h: this.minH };
+      const hasContent = !opts.force && this.body && this.body.children.length;
+      const min = hasContent ? this.contentMin() : { w: opts.force ? 40 : this.minW, h: opts.force ? 40 : this.minH };
       const W = Math.min(a.width, Math.max(min.w, w));
       this.el.style.width = `${W}px`;
-      const minH = hasContent ? this.contentMin().h : this.minH;
+      const minH = hasContent ? this.contentMin().h : (opts.force ? 40 : this.minH);
       const H = Math.min(a.height, Math.max(minH, h));
       this.rect = {
         x: Math.max(0, Math.min(x, a.width - W)),
@@ -348,6 +355,53 @@ function createDesk(root, fontTable) {
       Object.assign(this.el.style, {
         left: `${this.rect.x}px`, top: `${this.rect.y}px`, width: `${this.rect.w}px`, height: `${this.rect.h}px`,
       });
+    }
+
+    tileRectFor(slot, a) {
+      if (a.width < 900) return { x: 0, y: 0, w: Math.round(a.width), h: Math.round(a.height) };
+      const wL = Math.floor(a.width / 2);
+      const wR = Math.round(a.width) - wL;
+      const hT = Math.floor(a.height / 2);
+      const hB = Math.round(a.height) - hT;
+      switch (slot) {
+        case 'left': return { x: 0, y: 0, w: wL, h: Math.round(a.height) };
+        case 'right': return { x: wL, y: 0, w: wR, h: Math.round(a.height) };
+        case 'tl': return { x: 0, y: 0, w: wL, h: hT };
+        case 'tr': return { x: wL, y: 0, w: wR, h: hT };
+        case 'bl': return { x: 0, y: hT, w: wL, h: hB };
+        case 'br': return { x: wL, y: hT, w: wR, h: hB };
+        default: return { x: 0, y: 0, w: Math.round(a.width), h: Math.round(a.height) };
+      }
+    }
+
+    applyTile(slot, opts = {}) {
+      if (!this.tile && !this.floatRect) this.floatRect = { ...this.rect };
+      this.tile = slot;
+      this.el.dataset.tile = slot;
+      const a = this.screen.area.getBoundingClientRect();
+      const r = this.tileRectFor(slot, a);
+      this.place(r.x, r.y, r.w, r.h, { force: true });
+      this.port.post({ kind: 'resize', w: this.rect.w, h: this.rect.h });
+      if (!opts.quiet) this.screen.notifyLayout();
+    }
+
+    untile(opts = {}) {
+      if (!this.tile) return false;
+      const r = this.floatRect || { ...this.rect };
+      this.tile = null;
+      this.el.dataset.tile = '';
+      this.floatRect = null;
+      this.place(r.x, r.y, r.w, r.h);
+      this.port.post({ kind: 'resize', w: this.rect.w, h: this.rect.h });
+      if (!opts.quiet) this.screen.notifyLayout();
+      return true;
+    }
+
+    clearTileState() {
+      if (!this.tile) return;
+      this.tile = null;
+      this.el.dataset.tile = '';
+      this.floatRect = null;
     }
 
     fill() {
@@ -405,11 +459,13 @@ function createDesk(root, fontTable) {
     // The zoom gadget swaps between the window's place and a second remembered place, which
     // starts as the whole screen.
     zoom() {
+      this.clearTileState();
       const a = this.screen.area.getBoundingClientRect();
       const other = this.zoomed || { x: 0, y: 0, w: a.width, h: a.height };
       this.zoomed = { ...this.rect };
       this.place(other.x, other.y, other.w, other.h);
       this.port.post({ kind: 'resize', w: this.rect.w, h: this.rect.h });
+      this.screen.notifyLayout();
     }
 
     close() {
@@ -425,6 +481,7 @@ function createDesk(root, fontTable) {
         if (next) next.activate();
       }
       this.screen.renderTabs();
+      this.screen.notifyLayout();
     }
 
     dragMove(e) {
@@ -433,8 +490,19 @@ function createDesk(root, fontTable) {
       this.bar.setPointerCapture(e.pointerId);
       const sx = e.clientX - this.rect.x;
       const sy = e.clientY - this.rect.y;
-      const move = (ev) => this.place(ev.clientX - sx, ev.clientY - sy, this.rect.w, this.rect.h);
-      const up = () => { this.bar.removeEventListener('pointermove', move); this.bar.removeEventListener('pointerup', up); };
+      let moved = false;
+      const move = (ev) => {
+        if (!moved && (Math.abs(ev.clientX - sx - this.rect.x) > 2 || Math.abs(ev.clientY - sy - this.rect.y) > 2)) {
+          moved = true;
+          this.clearTileState();
+        }
+        if (moved) this.place(ev.clientX - sx, ev.clientY - sy, this.rect.w, this.rect.h);
+      };
+      const up = () => {
+        this.bar.removeEventListener('pointermove', move);
+        this.bar.removeEventListener('pointerup', up);
+        if (moved) this.screen.notifyLayout();
+      };
       this.bar.addEventListener('pointermove', move);
       this.bar.addEventListener('pointerup', up);
     }
@@ -447,11 +515,13 @@ function createDesk(root, fontTable) {
       g.setPointerCapture(e.pointerId);
       const sx = e.clientX - this.rect.w;
       const sy = e.clientY - this.rect.h;
+      this.clearTileState();
       const move = (ev) => this.place(this.rect.x, this.rect.y, ev.clientX - sx, ev.clientY - sy);
       const up = () => {
         g.removeEventListener('pointermove', move);
         g.removeEventListener('pointerup', up);
         this.port.post({ kind: 'resize', w: this.rect.w, h: this.rect.h });
+        this.screen.notifyLayout();
       };
       g.addEventListener('pointermove', move);
       g.addEventListener('pointerup', up);
@@ -565,6 +635,61 @@ function createDesk(root, fontTable) {
       });
       bar.addEventListener('pointerdown', (e) => this.dragScreen(e));
       bar.addEventListener('dblclick', (e) => { if (!e.target.closest('.gad')) this.slide(0); });
+      this.onLayoutChange = null;
+      window.addEventListener('resize', () => this.relayoutTiled());
+    }
+
+    notifyLayout() { if (this.onLayoutChange) this.onLayoutChange(); }
+
+    orderedWindows() {
+      return this.windows.filter((w) => !w.closed)
+        .sort((a, b) => (Number(b.el.style.zIndex) || 0) - (Number(a.el.style.zIndex) || 0));
+    }
+
+    tileHalf(win, side) {
+      const target = win || activeWin;
+      if (!target || target.closed) return false;
+      const a = this.area.getBoundingClientRect();
+      const cand = this.orderedWindows().filter((w) => w !== target);
+      const r = target.rect;
+      const covered = cand.find((w) => !(w.rect.x + w.rect.w <= r.x || r.x + r.w <= w.rect.x || w.rect.y + w.rect.h <= r.y || r.y + r.h <= w.rect.y));
+      const other = covered || cand[0] || null;
+      target.applyTile(side, { quiet: true });
+      if (other && a.width >= 900) {
+        other.applyTile(side === 'left' ? 'right' : 'left', { quiet: true });
+      }
+      target.raise();
+      this.notifyLayout();
+      return true;
+    }
+
+    tileGrid() {
+      const list = this.orderedWindows().slice(0, 4);
+      if (!list.length) return false;
+      const slots = ['tl', 'tr', 'bl', 'br'];
+      const top = activeWin && list.includes(activeWin) ? activeWin : list[0];
+      for (let i = 0; i < list.length; i += 1) {
+        list[i].applyTile(slots[i], { quiet: true });
+      }
+      if (top) top.raise();
+      this.notifyLayout();
+      return true;
+    }
+
+    untileActive() {
+      if (activeWin && activeWin.tile) return activeWin.untile();
+      let changed = false;
+      for (const w of this.windows) {
+        if (w.tile && w.untile({ quiet: true })) changed = true;
+      }
+      if (changed) this.notifyLayout();
+      return changed;
+    }
+
+    relayoutTiled() {
+      for (const w of this.windows) {
+        if (w.tile && !w.closed) w.applyTile(w.tile, { quiet: true });
+      }
     }
 
     narrow() { return window.matchMedia('(max-width: 700px)').matches; }
@@ -650,7 +775,7 @@ function createDesk(root, fontTable) {
         const it = gadget(null, { cls: 'm-item', id: item.id });
         it.setAttribute('role', 'menuitem');
         it.appendChild(label(item.label, 'm-label'));
-        if (item.key) it.appendChild(label(desk.keyName(item), 'm-key'));
+        if (item.key || item.alt) it.appendChild(label(desk.keyName(item), 'm-key'));
         if (item.checked) it.classList.add('checked');
         if (item.disabled) it.classList.add('disabled');
         items.set(it, item);

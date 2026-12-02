@@ -82,6 +82,34 @@ CHROME=/usr/bin/google-chrome-stable node tools/studio_smoke.js
 - [ ] The chosen scale, toolbar dock mode, and Autosave setting survive a reload.
 - [ ] Touch: every control can be hit with a finger; menus and window drags work.
 
+## 2b. Window tiling
+
+1. On a 1280 px screen, open two script windows (e.g. `scripts/main.bespoke` and `scripts/rooms/yard.bespoke`) plus `About` and `Project`.
+2. Press `Alt+Left` (or click the left-tile titlebar gadget beside Zoom/Depth) and `Alt+Right` (and Window menu `Tile left` / `Tile right`).
+3. Press `Alt+G` (Tile 2x2 grid), then `Alt+F` (Float window) and confirm the untiled window returns to its floating position and size.
+4. Reload the page (`F5`) and verify open windows, positions, and tiles restore.
+5. Resize to 1920 px wide and verify two tiled script windows split cleanly; resize below 900 px wide and verify a tiled window fills the full area.
+
+- [ ] `Alt+Left` / `Alt+Right` and the titlebar tile gadgets snap the active window and the covered window into clean 50/50 halves.
+- [ ] `Alt+G` arranges four windows into a 2x2 grid; `Alt+F` restores pre-tile floating bounds.
+- [ ] Tiled layout, floating window bounds, and active window survive a browser refresh.
+- [ ] At 1920 px wide two script windows split cleanly (`960 px` each); under 900 px wide tiled windows take the full workspace area.
+
+| Window kind | 1280 px | 1920 px | <900 px | Notes |
+| --- | --- | --- | --- | --- |
+| Project | pass (smoke 2026-12-01) | | | Covered in `studio_smoke.js` (`Alt+G` 2x2 grid and reload persistence) |
+| Script (two windows) | pass (smoke 2026-12-01) | pass (smoke 2026-12-01) | pass (smoke 2026-12-01) | `scripts/main.bespoke` + `scripts/rooms/yard.bespoke` in `studio_smoke.js` (`640px`, `960px`, `800px`) |
+| Tools | | | | Float toolbar first (`Float`) before testing tiling |
+| Diagnostics | | | | |
+| Play | | | | Check stage canvas resize and toolbar fit |
+| Art / Paint | | | | Check canvas viewport and palette/toolbar layout |
+| Rooms | | | | |
+| Cast | | | | |
+| Dilemmas | | | | |
+| Dialogue | | | | |
+| Tracker | | | | Check order sidebar and channel columns in half-width tile |
+| About | pass (smoke 2026-12-01) | | | Included in `Alt+G` 2x2 grid in `studio_smoke.js` |
+
 ## 3. A new project and script text
 
 1. New project from the Project menu, choose Text, and in the folder picker make a new folder `~/studio-trial/fresh`. Then do it again with a folder that already holds a file.
@@ -303,6 +331,7 @@ Copy this table into HANDOFF's session log, fill it in, and date it.
 | Commit tested | | |
 | 1. Automated baseline | | |
 | 2. Workspace (mouse / touch) | | |
+| 2b. Window tiling (Project, two Scripts, Tools, Diagnostics, Play, Art, Rooms, Cast, Dilemmas, Dialogue, Tracker, About at 1280 / 1920 / <900 px) | | |
 | 3. New project and script text | | |
 | 4. Opening and saving | | |
 | 5. Check and diagnostics | | |

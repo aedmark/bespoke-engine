@@ -319,10 +319,16 @@ async function run(pageUrl) {
       s.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1, clientX: r.left - 400, clientY: r.top - 400 }));
       const wr = w.getBoundingClientRect();
       const btns = [...w.querySelectorAll('.row .gad')];
-      return btns.filter((b) => {
+      const clipped = btns.filter((b) => {
         const br = b.getBoundingClientRect();
         return br.right > wr.right + 1 || br.bottom > wr.bottom + 1;
       }).map((b) => b.textContent);
+      // Restore the Project window back to its starting size so later layout-persistence checks start unshrunk.
+      const r2 = s.getBoundingClientRect();
+      s.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, clientX: r2.left + 2, clientY: r2.top + 2 }));
+      s.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, button: 0, pointerId: 1, clientX: r.left + 2, clientY: r.top + 2 }));
+      s.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1, clientX: r.left + 2, clientY: r.top + 2 }));
+      return clipped;
     })()`);
     if (projClip.length) throw new Error(`Project window shrank past its buttons: ${JSON.stringify(projClip)}`);
     console.log('ok  windows clamp resize to keep their buttons inside');
@@ -3188,12 +3194,14 @@ print(json.dumps({p: base64.b64encode(d).decode() for p, d in b.example_files(ex
       const mf = cur.project && cur.project.files.find((f) => f.path === 'scripts/main.bespoke');
       return cur.project && cur.project.files.length === 4 && mf && mf.dirty && cur.draftSaved && cur.result && cur.result.valid ? cur : null;
     });
+    await click('.bbar-tabs [data-tab="project"]');
     await click('[data-window="project"] [data-gadget="edit-script"]');
     await waitFor('draft script text open', async () => ((await evaluate("window.bespokeStudio.scriptState('scripts/main.bespoke')")) || {}).editing ? true : null);
     const restoredText = await evaluate("window.bespokeStudio.scriptState('scripts/main.bespoke').text");
     if (!restoredText.includes('# draft comment')) throw new Error(`restored draft lost edit: ${restoredText}`);
 
     // Closing with unsaved edits: Cancel keeps it, Lose edits drops it and stays closed on refresh.
+    await click('.bbar-tabs [data-tab="project"]');
     await click('[data-window="project"] [data-gadget="close-project"]');
     await requester('Close project');
     await click('.req-buttons [data-gadget="cancel"]');
@@ -3201,6 +3209,7 @@ print(json.dumps({p: base64.b64encode(d).decode() for p, d in b.example_files(ex
     s = await state();
     if (!s.project || !s.project.files.find((f) => f.path === 'scripts/main.bespoke').dirty) throw new Error('Cancel dropped project or dirty state');
 
+    await click('.bbar-tabs [data-tab="project"]');
     await click('[data-window="project"] [data-gadget="close-project"]');
     await requester('Close project');
     await click('.req-buttons [data-gadget="discard"]');
@@ -3245,6 +3254,7 @@ print(json.dumps({p: base64.b64encode(d).decode() for p, d in b.example_files(ex
     const secondEdit = autoSrc + '# save on close\n';
     await evaluate(`window.bespokeStudio.scriptText('scripts/main.bespoke', ${JSON.stringify(secondEdit)})`);
     await evaluate("window.bespokeStudio.scriptGadget('scripts/main.bespoke', 'script-apply')");
+    await click('.bbar-tabs [data-tab="project"]');
     await click('[data-window="project"] [data-gadget="close-project"]');
     await requester('Close project');
     await click('.req-buttons [data-gadget="save"]');
@@ -3258,6 +3268,83 @@ print(json.dumps({p: base64.b64encode(d).decode() for p, d in b.example_files(ex
       throw new Error('Close + Save did not write final edit');
     }
     console.log('ok  lifecycle: clean project and unsaved draft restore on refresh, beforeunload guards dirty edits, Close project offers Save/Lose edits/Cancel and stays closed, Autosave to disk writes quietly');
+
+    // 3b. Phase 51: Window tiling (Alt+Left/Right, gadgets, Alt+G 2x2 grid, Alt+F float, reload persistence, and 1920/<900px widths).
+    await evaluate(WRITE_FIXTURE(VALID));
+    await evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d))`);
+    await evaluate('window.bespokeStudio.openAbout()');
+    await evaluate('window.bespokeStudio.openScript("scripts/main.bespoke", 1, 0)');
+    await evaluate('window.bespokeStudio.openScript("scripts/rooms/yard.bespoke", 1, 0)');
+    const preTile = await evaluate('window.bespokeStudio.windowRects().find((w) => w.id === "script:scripts/rooms/yard.bespoke")');
+    await key('ArrowLeft', 'ArrowLeft', 37, 1);
+    let rects = await evaluate('window.bespokeStudio.windowRects()');
+    const rRoomsL = rects.find((w) => w.id === 'script:scripts/rooms/yard.bespoke');
+    const rMainR = rects.find((w) => w.id === 'script:scripts/main.bespoke');
+    if (!rRoomsL || rRoomsL.tile !== 'left' || rRoomsL.rect.x !== 0 || rRoomsL.rect.w !== 640
+      || !rMainR || rMainR.tile !== 'right' || rMainR.rect.x !== 640 || rMainR.rect.w !== 640) {
+      throw new Error(`P51-02 Alt+Left tile mismatch: ${JSON.stringify(rects)}`);
+    }
+    await click('[data-window="script:scripts/rooms/yard.bespoke"] .g-tile-r');
+    rects = await evaluate('window.bespokeStudio.windowRects()');
+    const rRoomsR = rects.find((w) => w.id === 'script:scripts/rooms/yard.bespoke');
+    if (!rRoomsR || rRoomsR.tile !== 'right' || rRoomsR.rect.x !== 640) {
+      throw new Error(`P51-02 g-tile-r gadget mismatch: ${JSON.stringify(rRoomsR)}`);
+    }
+    await key('f', 'KeyF', 70, 1);
+    await key('g', 'KeyG', 71, 1);
+    rects = await evaluate('window.bespokeStudio.windowRects()');
+    const tiles4 = rects.slice(0, 4).map((w) => w.tile).sort();
+    if (tiles4.join(',') !== 'bl,br,tl,tr') {
+      throw new Error(`P51-03 2x2 grid tiles mismatch: ${JSON.stringify(rects)}`);
+    }
+    await key('f', 'KeyF', 70, 1);
+    rects = await evaluate('window.bespokeStudio.windowRects()');
+    const restoredFloat = rects.find((w) => w.id === 'script:scripts/rooms/yard.bespoke');
+    if (!restoredFloat || restoredFloat.tile !== null
+      || restoredFloat.rect.x !== preTile.rect.x || restoredFloat.rect.y !== preTile.rect.y
+      || restoredFloat.rect.w !== preTile.rect.w || restoredFloat.rect.h !== preTile.rect.h) {
+      throw new Error(`P51-03 Alt+F float restore mismatch: got ${JSON.stringify(restoredFloat)}, want ${JSON.stringify(preTile)}`);
+    }
+    await key('ArrowLeft', 'ArrowLeft', 37, 1);
+    await evaluate('window.bespokeStudio.flushLayout()');
+    await load('P51-04 reload window layout');
+    await waitFor('P51-04 tiled layout restored', async () => {
+      const wr = await evaluate('window.bespokeStudio.windowRects()');
+      const a = wr.find((w) => w.id === 'script:scripts/rooms/yard.bespoke');
+      const b = wr.find((w) => w.id === 'script:scripts/main.bespoke');
+      return a && a.tile === 'left' && b && b.tile === 'right' ? wr : null;
+    });
+    await load('P51-04 second reload');
+    await waitFor('P51-04 tiled layout survived second reload', async () => {
+      const wr = await evaluate('window.bespokeStudio.windowRects()');
+      const a = wr.find((w) => w.id === 'script:scripts/rooms/yard.bespoke');
+      const b = wr.find((w) => w.id === 'script:scripts/main.bespoke');
+      return a && a.tile === 'left' && b && b.tile === 'right' ? wr : null;
+    });
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+    await waitFor('P51-05 1920px split', async () => {
+      const wr = await evaluate('window.bespokeStudio.windowRects()');
+      const a = wr.find((w) => w.id === 'script:scripts/rooms/yard.bespoke');
+      const b = wr.find((w) => w.id === 'script:scripts/main.bespoke');
+      return a && b && a.rect.w === 960 && b.rect.x === 960 && b.rect.w === 960 ? wr : null;
+    });
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 1, mobile: false });
+    await waitFor('P51-05 <900px full area tile', async () => {
+      const wr = await evaluate('window.bespokeStudio.windowRects()');
+      const a = wr.find((w) => w.id === 'script:scripts/rooms/yard.bespoke');
+      return a && a.rect.x === 0 && a.rect.w === 800 ? wr : null;
+    });
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await waitFor('P51-05 restored 1280px split', async () => {
+      const wr = await evaluate('window.bespokeStudio.windowRects()');
+      const a = wr.find((w) => w.id === 'script:scripts/rooms/yard.bespoke');
+      const b = wr.find((w) => w.id === 'script:scripts/main.bespoke');
+      return a && b && a.rect.w === 640 && b.rect.x === 640 && b.rect.w === 640 ? wr : null;
+    });
+    await click('.bbar-tabs [data-tab="project"]');
+    await click('[data-window="project"] [data-gadget="close-project"]');
+    await waitFor('P51 cleanup closed', async () => ((await state()).project === null ? true : null));
+    console.log('ok  P51 window tiling: Alt+Left/Right + gadgets, Alt+G 2x2 grid, Alt+F float restore, reload persistence, 1920px split, and <900px full area');
 
     // 4. The compiler module fails to load.
     const hook = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {

@@ -68,8 +68,11 @@
   .gad:disabled { opacity: 0.45; }
   .gad:disabled:active { box-shadow: var(--out); background: var(--pen-back); color: var(--pen-text); }
   .gad:focus-visible { outline: var(--px) dashed currentColor; outline-offset: calc(-3 * var(--px)); }
-  .g-close, .g-zoom, .g-depth { width: var(--gad); padding: 0; position: relative; }
+  .g-close, .g-zoom, .g-depth, .g-tile-l, .g-tile-r { width: var(--gad); padding: 0; position: relative; }
   .g-close::before { content: ""; width: calc(3 * var(--px)); height: calc(3 * var(--px)); background: currentColor; box-shadow: 0 0 0 var(--px) var(--pen-shine); }
+  .g-tile-l::before, .g-tile-r::before { content: ""; width: calc(6 * var(--px)); height: calc(5 * var(--px)); border: var(--px) solid currentColor; }
+  .g-tile-l::before { background: linear-gradient(currentColor, currentColor) 0 0 / 50% 100% no-repeat; }
+  .g-tile-r::before { background: linear-gradient(currentColor, currentColor) 100% 0 / 50% 100% no-repeat; }
   .g-depth::before, .g-depth::after { content: ""; position: absolute; width: calc(5 * var(--px)); height: calc(4 * var(--px)); border: var(--px) solid currentColor; }
   .g-depth::before { transform: translate(calc(-1 * var(--px)), calc(-1 * var(--px))); }
   .g-depth::after { transform: translate(var(--px), var(--px)); background: var(--pen-shine); }
@@ -520,6 +523,8 @@ function createDesk(root, fontTable) {
       this.minW = opts.minW || 120;
       this.minH = opts.minH || 60;
       this.zoomed = null;
+      this.tile = null;
+      this.floatRect = null;
       this.requesters = 0;
       // A window may be closed by its own close gadget and again by its owner; the second
       // close must not remove a different window from the screen's list.
@@ -541,7 +546,11 @@ function createDesk(root, fontTable) {
       bar.appendChild(this.titleLabel);
       const right = document.createElement('span');
       right.className = 'bar-right';
-      if (opts.zoomable !== false) right.appendChild(gadget(null, { cls: 'g-zoom', title: `Zoom ${opts.title}`, onPick: () => this.zoom() }));
+      if (opts.zoomable !== false) {
+        right.appendChild(gadget(null, { cls: 'g-tile-l', title: `Tile left ${opts.title} (Alt+Left)`, onPick: () => this.screen.tileHalf(this, 'left') }));
+        right.appendChild(gadget(null, { cls: 'g-tile-r', title: `Tile right ${opts.title} (Alt+Right)`, onPick: () => this.screen.tileHalf(this, 'right') }));
+        right.appendChild(gadget(null, { cls: 'g-zoom', title: `Zoom ${opts.title}`, onPick: () => this.zoom() }));
+      }
       right.appendChild(gadget(null, { cls: 'g-depth', title: `Depth ${opts.title}`, onPick: () => this.depth() }));
       bar.appendChild(right);
       el.appendChild(bar);
@@ -574,6 +583,7 @@ function createDesk(root, fontTable) {
       if (screen.narrow()) this.fill();
       this.activate();
       this.screen.renderTabs();
+      this.screen.notifyLayout();
     }
 
     contentMin() {
@@ -619,13 +629,13 @@ function createDesk(root, fontTable) {
       return { w, h };
     }
 
-    place(x, y, w, h) {
+    place(x, y, w, h, opts = {}) {
       const a = this.screen.area.getBoundingClientRect();
-      const hasContent = this.body && this.body.children.length;
-      const min = hasContent ? this.contentMin() : { w: this.minW, h: this.minH };
+      const hasContent = !opts.force && this.body && this.body.children.length;
+      const min = hasContent ? this.contentMin() : { w: opts.force ? 40 : this.minW, h: opts.force ? 40 : this.minH };
       const W = Math.min(a.width, Math.max(min.w, w));
       this.el.style.width = `${W}px`;
-      const minH = hasContent ? this.contentMin().h : this.minH;
+      const minH = hasContent ? this.contentMin().h : (opts.force ? 40 : this.minH);
       const H = Math.min(a.height, Math.max(minH, h));
       this.rect = {
         x: Math.max(0, Math.min(x, a.width - W)),
@@ -636,6 +646,53 @@ function createDesk(root, fontTable) {
       Object.assign(this.el.style, {
         left: `${this.rect.x}px`, top: `${this.rect.y}px`, width: `${this.rect.w}px`, height: `${this.rect.h}px`,
       });
+    }
+
+    tileRectFor(slot, a) {
+      if (a.width < 900) return { x: 0, y: 0, w: Math.round(a.width), h: Math.round(a.height) };
+      const wL = Math.floor(a.width / 2);
+      const wR = Math.round(a.width) - wL;
+      const hT = Math.floor(a.height / 2);
+      const hB = Math.round(a.height) - hT;
+      switch (slot) {
+        case 'left': return { x: 0, y: 0, w: wL, h: Math.round(a.height) };
+        case 'right': return { x: wL, y: 0, w: wR, h: Math.round(a.height) };
+        case 'tl': return { x: 0, y: 0, w: wL, h: hT };
+        case 'tr': return { x: wL, y: 0, w: wR, h: hT };
+        case 'bl': return { x: 0, y: hT, w: wL, h: hB };
+        case 'br': return { x: wL, y: hT, w: wR, h: hB };
+        default: return { x: 0, y: 0, w: Math.round(a.width), h: Math.round(a.height) };
+      }
+    }
+
+    applyTile(slot, opts = {}) {
+      if (!this.tile && !this.floatRect) this.floatRect = { ...this.rect };
+      this.tile = slot;
+      this.el.dataset.tile = slot;
+      const a = this.screen.area.getBoundingClientRect();
+      const r = this.tileRectFor(slot, a);
+      this.place(r.x, r.y, r.w, r.h, { force: true });
+      this.port.post({ kind: 'resize', w: this.rect.w, h: this.rect.h });
+      if (!opts.quiet) this.screen.notifyLayout();
+    }
+
+    untile(opts = {}) {
+      if (!this.tile) return false;
+      const r = this.floatRect || { ...this.rect };
+      this.tile = null;
+      this.el.dataset.tile = '';
+      this.floatRect = null;
+      this.place(r.x, r.y, r.w, r.h);
+      this.port.post({ kind: 'resize', w: this.rect.w, h: this.rect.h });
+      if (!opts.quiet) this.screen.notifyLayout();
+      return true;
+    }
+
+    clearTileState() {
+      if (!this.tile) return;
+      this.tile = null;
+      this.el.dataset.tile = '';
+      this.floatRect = null;
     }
 
     fill() {
@@ -693,11 +750,13 @@ function createDesk(root, fontTable) {
     // The zoom gadget swaps between the window's place and a second remembered place, which
     // starts as the whole screen.
     zoom() {
+      this.clearTileState();
       const a = this.screen.area.getBoundingClientRect();
       const other = this.zoomed || { x: 0, y: 0, w: a.width, h: a.height };
       this.zoomed = { ...this.rect };
       this.place(other.x, other.y, other.w, other.h);
       this.port.post({ kind: 'resize', w: this.rect.w, h: this.rect.h });
+      this.screen.notifyLayout();
     }
 
     close() {
@@ -713,6 +772,7 @@ function createDesk(root, fontTable) {
         if (next) next.activate();
       }
       this.screen.renderTabs();
+      this.screen.notifyLayout();
     }
 
     dragMove(e) {
@@ -721,8 +781,19 @@ function createDesk(root, fontTable) {
       this.bar.setPointerCapture(e.pointerId);
       const sx = e.clientX - this.rect.x;
       const sy = e.clientY - this.rect.y;
-      const move = (ev) => this.place(ev.clientX - sx, ev.clientY - sy, this.rect.w, this.rect.h);
-      const up = () => { this.bar.removeEventListener('pointermove', move); this.bar.removeEventListener('pointerup', up); };
+      let moved = false;
+      const move = (ev) => {
+        if (!moved && (Math.abs(ev.clientX - sx - this.rect.x) > 2 || Math.abs(ev.clientY - sy - this.rect.y) > 2)) {
+          moved = true;
+          this.clearTileState();
+        }
+        if (moved) this.place(ev.clientX - sx, ev.clientY - sy, this.rect.w, this.rect.h);
+      };
+      const up = () => {
+        this.bar.removeEventListener('pointermove', move);
+        this.bar.removeEventListener('pointerup', up);
+        if (moved) this.screen.notifyLayout();
+      };
       this.bar.addEventListener('pointermove', move);
       this.bar.addEventListener('pointerup', up);
     }
@@ -735,11 +806,13 @@ function createDesk(root, fontTable) {
       g.setPointerCapture(e.pointerId);
       const sx = e.clientX - this.rect.w;
       const sy = e.clientY - this.rect.h;
+      this.clearTileState();
       const move = (ev) => this.place(this.rect.x, this.rect.y, ev.clientX - sx, ev.clientY - sy);
       const up = () => {
         g.removeEventListener('pointermove', move);
         g.removeEventListener('pointerup', up);
         this.port.post({ kind: 'resize', w: this.rect.w, h: this.rect.h });
+        this.screen.notifyLayout();
       };
       g.addEventListener('pointermove', move);
       g.addEventListener('pointerup', up);
@@ -853,6 +926,61 @@ function createDesk(root, fontTable) {
       });
       bar.addEventListener('pointerdown', (e) => this.dragScreen(e));
       bar.addEventListener('dblclick', (e) => { if (!e.target.closest('.gad')) this.slide(0); });
+      this.onLayoutChange = null;
+      window.addEventListener('resize', () => this.relayoutTiled());
+    }
+
+    notifyLayout() { if (this.onLayoutChange) this.onLayoutChange(); }
+
+    orderedWindows() {
+      return this.windows.filter((w) => !w.closed)
+        .sort((a, b) => (Number(b.el.style.zIndex) || 0) - (Number(a.el.style.zIndex) || 0));
+    }
+
+    tileHalf(win, side) {
+      const target = win || activeWin;
+      if (!target || target.closed) return false;
+      const a = this.area.getBoundingClientRect();
+      const cand = this.orderedWindows().filter((w) => w !== target);
+      const r = target.rect;
+      const covered = cand.find((w) => !(w.rect.x + w.rect.w <= r.x || r.x + r.w <= w.rect.x || w.rect.y + w.rect.h <= r.y || r.y + r.h <= w.rect.y));
+      const other = covered || cand[0] || null;
+      target.applyTile(side, { quiet: true });
+      if (other && a.width >= 900) {
+        other.applyTile(side === 'left' ? 'right' : 'left', { quiet: true });
+      }
+      target.raise();
+      this.notifyLayout();
+      return true;
+    }
+
+    tileGrid() {
+      const list = this.orderedWindows().slice(0, 4);
+      if (!list.length) return false;
+      const slots = ['tl', 'tr', 'bl', 'br'];
+      const top = activeWin && list.includes(activeWin) ? activeWin : list[0];
+      for (let i = 0; i < list.length; i += 1) {
+        list[i].applyTile(slots[i], { quiet: true });
+      }
+      if (top) top.raise();
+      this.notifyLayout();
+      return true;
+    }
+
+    untileActive() {
+      if (activeWin && activeWin.tile) return activeWin.untile();
+      let changed = false;
+      for (const w of this.windows) {
+        if (w.tile && w.untile({ quiet: true })) changed = true;
+      }
+      if (changed) this.notifyLayout();
+      return changed;
+    }
+
+    relayoutTiled() {
+      for (const w of this.windows) {
+        if (w.tile && !w.closed) w.applyTile(w.tile, { quiet: true });
+      }
     }
 
     narrow() { return window.matchMedia('(max-width: 700px)').matches; }
@@ -938,7 +1066,7 @@ function createDesk(root, fontTable) {
         const it = gadget(null, { cls: 'm-item', id: item.id });
         it.setAttribute('role', 'menuitem');
         it.appendChild(label(item.label, 'm-label'));
-        if (item.key) it.appendChild(label(desk.keyName(item), 'm-key'));
+        if (item.key || item.alt) it.appendChild(label(desk.keyName(item), 'm-key'));
         if (item.checked) it.classList.add('checked');
         if (item.disabled) it.classList.add('disabled');
         items.set(it, item);
@@ -8205,7 +8333,7 @@ function createTracker(desk, screen, hooks) {
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
   const root = document.getElementById('studio');
   const desk = createDesk(root, STUDIO_FONT);
-  desk.keyName = (item) => `${isMac ? 'Cmd' : 'Ctrl'} ${item.key}`;
+  desk.keyName = (item) => (item.alt ? `Alt ${item.alt}` : `${isMac ? 'Cmd' : 'Ctrl'} ${item.key}`);
 
   // ------------------------------------------------------------ faults
 
@@ -8355,12 +8483,34 @@ function createTracker(desk, screen, hooks) {
     return Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
   }
 
+  let layoutTimer = null;
+  let restoringLayout = false;
+
+  function captureWindowLayout() {
+    return screen.windows.filter((w) => !w.closed)
+      .sort((a, b) => (Number(a.el.style.zIndex) || 0) - (Number(b.el.style.zIndex) || 0))
+      .map((w) => ({
+        id: w.id,
+        rect: { ...w.rect },
+        tile: w.tile || null,
+        floatRect: w.floatRect ? { ...w.floatRect } : null,
+        active: desk.activeWindow === w,
+      }));
+  }
+
+  function scheduleLayoutSave() {
+    if (restoringLayout || !S.project || !S.project.files.length) return;
+    clearTimeout(layoutTimer);
+    layoutTimer = setTimeout(() => { persistProjectRecord().catch(() => {}); }, 150);
+  }
+
   function serializeProject(p) {
     return {
       kind: 'snapshot',
       name: p.name,
       example: p.example || null,
       main: p.main || null,
+      windows: captureWindowLayout(),
       files: p.files.map((f) => ({
         path: f.path,
         bytes: f.bytes,
@@ -8413,7 +8563,7 @@ function createTracker(desk, screen, hooks) {
     const p = S.project;
     if (!p || !p.files.length) return;
     if (p.handle && !p.example) {
-      const stored = await dbSet('lastProject', { kind: 'handle', name: p.name, main: p.main || null, handle: p.handle });
+      const stored = await dbSet('lastProject', { kind: 'handle', name: p.name, main: p.main || null, windows: captureWindowLayout(), handle: p.handle });
       if (stored) {
         try { window.localStorage.removeItem(SNAPSHOT_LS_KEY); } catch {}
         return;
@@ -8771,7 +8921,7 @@ function createTracker(desk, screen, hooks) {
         lines: [`${acc.skipped.length} file(s) were not opened:`, ...acc.skipped.slice(0, 6).map((s) => `${s.path}: ${s.why}`)],
       });
     }
-    await persistProjectRecord();
+    if (!opts.skipPersist) await persistProjectRecord();
     if (dirtyFiles().length > 0) persistDraftNow().catch(() => {});
     else { await dbDel('draft'); try { window.localStorage.removeItem(DRAFT_LS_KEY); } catch {} }
     if (loadIntoCompiler() === null) return true;
@@ -8866,7 +9016,65 @@ function createTracker(desk, screen, hooks) {
       const perm = await rec.handle.requestPermission({ mode: 'read' });
       if (perm !== 'granted') return false;
     }
-    return openDirectory(rec.handle, { main: rec.main, restoreDraft: true });
+    const ok = await openDirectory(rec.handle, { main: rec.main, restoreDraft: true, skipPersist: true });
+    if (ok && rec.windows) await restoreWindowLayout(rec.windows);
+    if (ok) await persistProjectRecord();
+    return ok;
+  }
+
+  async function openWindowById(id) {
+    switch (id) {
+      case 'project': return projectWindow();
+      case 'tools': { if (S.toolsDock !== 'window') setToolsDock('window'); return toolsWindow(); }
+      case 'diagnostics': renderDiagnostics(true); return diagWin;
+      case 'about': return about();
+      case 'play': return player.open();
+      case 'art': return painter.openArt();
+      case 'rooms': return roomer.openRooms();
+      case 'cast': return caster.open();
+      case 'dilemmas': return dilemmer.open();
+      case 'dialogue': return talker.open();
+      case 'tracker': return tracker.open();
+      default:
+        if (id.startsWith('script:')) return openScript(id.slice(7), 1, 0);
+        if (id.startsWith('paint:')) return painter.openImage(id.slice(6));
+        if (id.startsWith('room:')) return roomer.openScene(id.slice(5));
+        return null;
+    }
+  }
+
+  async function restoreWindowLayout(windows) {
+    if (!Array.isArray(windows) || !windows.length) return;
+    restoringLayout = true;
+    try {
+      let activeWinId = null;
+      const keep = new Set(windows.map((w) => w.id));
+      for (const existing of [...screen.windows]) {
+        if (!keep.has(existing.id) && existing.id !== 'project') existing.close();
+      }
+      for (const entry of windows) {
+        if (!entry || !entry.id) continue;
+        await openWindowById(entry.id);
+        const w = screen.windows.find((x) => x.id === entry.id);
+        if (!w || w.closed) continue;
+        w.raise();
+        if (entry.rect) w.place(entry.rect.x, entry.rect.y, entry.rect.w, entry.rect.h);
+        if (entry.tile) {
+          if (entry.floatRect) w.floatRect = { ...entry.floatRect };
+          w.applyTile(entry.tile, { quiet: true });
+        } else {
+          w.clearTileState();
+          w.port.post({ kind: 'resize', w: w.rect.w, h: w.rect.h });
+        }
+        if (entry.active) activeWinId = entry.id;
+      }
+      if (activeWinId) {
+        const aw = screen.windows.find((x) => x.id === activeWinId);
+        if (aw && !aw.closed) aw.raise();
+      }
+    } finally {
+      restoringLayout = false;
+    }
   }
 
   async function restoreLastProject() {
@@ -8880,7 +9088,12 @@ function createTracker(desk, screen, hooks) {
         try { perm = await rec.handle.queryPermission({ mode: 'read' }); } catch { perm = 'prompt'; }
       }
       if (S.project || projectEpoch !== epoch) return false;
-      if (perm === 'granted') return openDirectory(rec.handle, { main: rec.main, restoreDraft: true, expectedEpoch: epoch });
+      if (perm === 'granted') {
+        const ok = await openDirectory(rec.handle, { main: rec.main, restoreDraft: true, expectedEpoch: epoch, skipPersist: true });
+        if (ok && rec.windows) await restoreWindowLayout(rec.windows);
+        if (ok) await persistProjectRecord();
+        return ok;
+      }
       S.pendingReopen = rec;
       renderProject();
       return false;
@@ -8903,7 +9116,10 @@ function createTracker(desk, screen, hooks) {
         });
       }
       if (!acc.files.length || S.project || projectEpoch !== epoch) return false;
-      return finishOpen({ name: rec.name || 'Restored project', handle: null, writable: false, example: rec.example || null, main: rec.main }, acc, { expectedEpoch: epoch });
+      const ok = await finishOpen({ name: rec.name || 'Restored project', handle: null, writable: false, example: rec.example || null, main: rec.main }, acc, { expectedEpoch: epoch, skipPersist: true });
+      if (ok && rec.windows) await restoreWindowLayout(rec.windows);
+      if (ok) await persistProjectRecord();
+      return ok;
     }
     return false;
   }
@@ -10297,6 +10513,10 @@ function createTracker(desk, screen, hooks) {
           { id: 'win-dilemmas', label: 'Dilemmas' },
           { id: 'win-dialogue', label: 'Dialogue' },
           { id: 'win-tracker', label: 'Tracker' },
+          { id: 'tile-left', label: 'Tile left', alt: 'Left' },
+          { id: 'tile-right', label: 'Tile right', alt: 'Right' },
+          { id: 'tile-grid', label: 'Tile 2x2 grid', alt: 'G' },
+          { id: 'tile-float', label: 'Float window', alt: 'F' },
         ],
       },
       {
@@ -10348,6 +10568,10 @@ function createTracker(desk, screen, hooks) {
       case 'win-tools': { if (S.toolsDock !== 'window') setToolsDock('window'); const w = toolsWindow(); w.toFront(); w.activate(); return w; }
       case 'tools-dock': setToolsDock(S.toolsDock === 'bar' ? 'window' : 'bar'); return null;
       case 'win-diagnostics': renderDiagnostics(true); diagWin.toFront(); return diagWin;
+      case 'tile-left': screen.tileHalf(desk.activeWindow, 'left'); return null;
+      case 'tile-right': screen.tileHalf(desk.activeWindow, 'right'); return null;
+      case 'tile-grid': screen.tileGrid(); return null;
+      case 'tile-float': screen.untileActive(); return null;
       default:
         if (id.startsWith('scale-')) { saveScale(Number(id.slice(6))); return null; }
         return null;
@@ -10357,8 +10581,16 @@ function createTracker(desk, screen, hooks) {
   desk.pickMenu = (item) => { command(item.id).catch(desk.onHandlerError); };
 
   document.addEventListener('keydown', (e) => {
-    if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
     if (document.querySelector('.veil')) return;
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      let id = null;
+      if (e.key === 'ArrowLeft') id = 'tile-left';
+      else if (e.key === 'ArrowRight') id = 'tile-right';
+      else if (e.key.toUpperCase() === 'G') id = 'tile-grid';
+      else if (e.key.toUpperCase() === 'F') id = 'tile-float';
+      if (id) { e.preventDefault(); e.stopPropagation(); command(id).catch(desk.onHandlerError); return; }
+    }
+    if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
     const key = e.key.toUpperCase();
     for (const menu of menus()) {
       for (const item of menu.items) {
@@ -10375,6 +10607,7 @@ function createTracker(desk, screen, hooks) {
   loadToolsDock();
   loadAutosave();
   screen.setMenus(menus());
+  screen.onLayoutChange = scheduleLayoutSave;
   projectWindow();
   if (S.toolsDock === 'window') toolsWindow();
   S.ready = true;
@@ -10462,6 +10695,14 @@ function createTracker(desk, screen, hooks) {
     save,
     closeProject,
     restoreLastProject,
+    flushLayout: () => persistProjectRecord(),
+    windowRects: () => screen.orderedWindows().map((w) => ({
+      id: w.id,
+      rect: { ...w.rect },
+      tile: w.tile,
+      floatRect: w.floatRect ? { ...w.floatRect } : null,
+      active: desk.activeWindow === w,
+    })),
     command,
     compilerReady: () => S.compiler.state !== 'loading',
     state: () => ({
