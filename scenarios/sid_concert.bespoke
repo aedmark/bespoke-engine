@@ -23,7 +23,7 @@ room StudioHall:
 score SidConcert:
   lead "t124 o4 l8 v10 L @s0 c4 e-4 g4 r8 g8 b-4 a-4 g4 f4 e-4 r8 c8 d4 g4 c2 r2 @s3 e-4. g8 b-4 a-8 g8 f4. d8 e-2 b-4. > c8 < b-4 g4 f2 r2 @s7 c8 r8 e-8 r8 g4 r4 @s6 f8 g8 a-8 f8 g4 r4 @s4 > c4 < g4 e-4 < b-4 > c2 r2 @s0 c4. e-8 g4 > c4 < b-8 a-8 g8 f8 e-4 d4 @s4 c4 g4 e-4 d4 c1"
   bass "o2 l8 v9 L @s1 [c r > c < r c r g r]2 [a- r > a- < r g r > g < r]2 [e- r > e- < r b- r > b- < r]2 [f r > f < r b- r > b- < r]2 [c r > c < r a- r > a- < r]2 [g r > g < r c r g r]2 [c r > c < r a- r > a- < r]2 [g r > g < r c r g r]2"
-  chords "o3 l1 v6 L @s5 [c b- a- g]1 v5 @s2 [A4,7 e- A4,7 b- A4,7 f A3,7 g]1 v6 @s5 [c2 a-2 g1 c2 g2 c1]1 v5 @s2 [A3,7 c A4,7 a- A3,7 g A3,7 c]1"
+  chords "o3 l1 v6 L @s5 [c b- a- g]1 v4 @s2 [A4,7 e- A4,7 b- A4,7 f A3,7 g]1 v6 @s5 [c2 a-2 g1 c2 g2 c1]1 v4 @s2 [A3,7 c A4,7 a- A3,7 g A3,7 c]1"
   drums "l8 v7 L [k r h r s r h r]15 k r h r s r k4"
   scene StudioHall
 
@@ -38,7 +38,7 @@ score SoloResBass:
   drums "l8 v7 L [k r h r s r h r]4"
 
 score SoloArp:
-  lead "t124 o4 l2 v9 L @s2 A3,7 c A4,7 e- A4,7 b- A3,7 f A4,7 e- A3,7 g A3,7 c1"
+  lead "t124 o4 l2 v8 L @s2 A3,7 c A4,7 e- A4,7 b- A3,7 f A4,7 e- A3,7 g A3,7 c1"
   bass "o2 l4 v8 @s1 L c r e- r b- r f r e- r g r c2"
   drums "l8 v7 L [k r h r s r h r]4"
 
