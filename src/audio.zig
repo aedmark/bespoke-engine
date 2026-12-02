@@ -957,8 +957,8 @@ pub const SID_PRESETS = [mml.MAX_SID_PRESET + 1]SidPatch{
     .{ // @s0 PWM Lead
         .wave = .{ .pulse = true },
         .duty = 0x8000,
-        .pwm_rate = 1_100_000,
-        .pwm_depth = 0x4800,
+        .pwm_rate = 120_000,
+        .pwm_depth = 0x3000,
         .filter_mode = .low_pass,
         .cutoff = 11000,
         .resonance = 70,
@@ -1020,8 +1020,8 @@ pub const SID_PRESETS = [mml.MAX_SID_PRESET + 1]SidPatch{
     .{ // @s5 Filtered Pad
         .wave = .{ .triangle = true, .pulse = true },
         .duty = 0x7000,
-        .pwm_rate = 420_000,
-        .pwm_depth = 0x3000,
+        .pwm_rate = 55_000,
+        .pwm_depth = 0x2800,
         .filter_mode = .low_pass,
         .cutoff = 5200,
         .resonance = 110,
