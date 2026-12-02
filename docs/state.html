@@ -214,7 +214,7 @@
 <div class="dos-titlebar" aria-hidden="true"><span class="dos-close">[&#9632;]</span><span class="dos-title">&#9552; STATE.TXT &#9552;</span><span class="dos-zoom">[&#8593;]</span></div>
 <div class="hero">
 
-<p class="eyebrow">BeSpoke Engine 1.3.1 &middot; 29 November 2026</p>
+<p class="eyebrow">BeSpoke Engine 1.4.0 &middot; 2 December 2026</p>
 <h1>A game engine where the world keeps its own story</h1>
 <p class="lede">BeSpoke is a small, self-contained engine and writing language for story-driven games in which characters live their own lives, rules react to what happens, and puzzles can be solved in ways nobody scripted step by step. Every moment can be rewound and replayed exactly.</p>
 <p class="sub">Written for two readers at once: anyone curious about what the engine does, in plain words, and development teams who want the detail underneath. Each feature card ends with an "Under the hood" line for the second reader.</p>
@@ -313,7 +313,7 @@
 <h3>Time, saves, and "what if"</h3>
 <div class="cards">
   <div class="card"><h3>Rewind anything</h3><p>Rewind to the start or scrub backward and forward through recent history like a video. The world replays exactly, people, routines, and dice included, unless the game asks for fresh rolls.</p><p class="hood"><b>Under the hood:</b> each snapshot is a full-run state in memory; <code>rewinds reroll</code> keeps the dice going, while branch worlds roll their own.</p></div>
-  <div class="card"><h3>Safe saves</h3><p>Save slots with a picture of the moment, quick save and load, automatic recovery from a damaged save file, and fact translation across patched builds of the same save version.</p><p class="hood"><b>Under the hood:</b> checksummed <code>BSV1</code> format-1 saves with a <code>.bak</code> fallback, atomic rollback on bad input, and <code>save version N</code> name remapping.</p></div>
+  <div class="card"><h3>Safe saves</h3><p>Save slots with a picture of the moment, quick save and load, automatic recovery from a damaged save file, and fact translation across patched builds of the same save version.</p><p class="hood"><b>Under the hood:</b> checksummed <code>BSV1</code> format-2 saves (reading versions 1 and 2) with a <code>.bak</code> fallback, atomic rollback on bad input, restoration bounds ceilings, and <code>save version N</code> name remapping.</p></div>
   <div class="card"><h3>Borrowed time</h3><p>Run a temporary copy of the world on a countdown. Close the loop in time and it folds back into reality; fail and it collapses, and you rewind.</p><p class="hood"><b>Under the hood:</b> a script's <code>branch</code> block and <code>open branch</code>: copy-on-write branch worlds with tick budgets, a keystone to put back, facts carried home, and atomic snapshots of the whole timeline; <code>BranchResolves</code> or <code>BranchExpires</code> fires when it ends.</p></div>
   <div class="card"><h3>Three eras at once</h3><p>Characters in three different centuries pass objects to each other through a shared well, and a change in the past ripples forward.</p><p class="hood"><b>Under the hood:</b> forward-only causality between eras; a rewind restores every era together.</p></div>
 </div>
@@ -328,8 +328,8 @@
 
 <h3>Sound and music, built in</h3>
 <div class="cards">
-  <div class="card"><h3>A synthesizer, not sound files</h3><p>Retro-style music and effects are generated as the game plays, on the desktop and in the browser, with no audio files to ship.</p><p class="hood"><b>Under the hood:</b> four-channel procedural synth; desktop through SDL2 audio, browser through Web Audio.</p></div>
-  <div class="card"><h3>Music written in the script</h3><p>Write melodies, bass lines, chords, and drums as short lines of notes. Each scene has its own music, and an alarm can take over until it passes.</p><p class="hood"><b>Under the hood:</b> <code>score</code> blocks in MML with loops, volumes, and envelopes; <code>play score</code> and <code>stop score</code>.</p></div>
+  <div class="card"><h3>A synthesizer, not sound files</h3><p>Retro-style chiptune, OPL2 FM, and SID subtractive music and effects are generated purely in code as the game plays, on the desktop and in the browser, with no audio samples to ship.</p><p class="hood"><b>Under the hood:</b> four-channel procedural synth mixing chiptune waves, 2-operator FM (<code>FmVoice</code>), and resonant-filtered SID voices (<code>SidVoice</code>) via SDL2 audio and Web Audio.</p></div>
+  <div class="card"><h3>Music written in the script</h3><p>Write melodies, bass lines, chords, and drums as short lines of notes, switching between chiptune, FM brass/bells/bass, and SID PWM/arp/sync presets. Each scene has its own music, and an alarm can take over until it passes.</p><p class="hood"><b>Under the hood:</b> <code>score</code> blocks in MML with repeats, loops, <code>@0</code> to <code>@7</code> envelopes, <code>@f0</code> to <code>@f7</code> FM presets, and <code>@s0</code> to <code>@s7</code> SID presets with <code>A</code> arpeggios.</p></div>
 </div>
 
 <h3>Runs anywhere it is pointed</h3>
@@ -342,8 +342,9 @@
 
 <h3>BeSpoke Studio: make the game in the browser</h3>
 <div class="cards">
-  <div class="card"><h3>A workspace of windows</h3><p>One web page with a dockable top toolbar (or floating Tools window), draggable windows, menus, and dialogs that starts a new game, opens any of the 24 demos in an auto-closing Examples window, or opens a project folder, edits script text, checks it, and saves only changed files. Unsaved edits autosave quietly as browser drafts (with opt-in autosave to disk in Settings), closing or leaving asks to Save, Lose edits, or Cancel, and refreshing restores your last saved project. If a part fails to load, the rest keeps working.</p><p class="hood"><b>Under the hood:</b> <code>site/studio.html</code>, built from <code>studio/</code>; IndexedDB and <code>localStorage</code> hold directory handles, settings, and snapshots; scripts are checked and built by the engine's WebAssembly compiler before every keep.</p></div>
-  <div class="card"><h3>Paint the art</h3><p>Edit a game's PNG pictures with a pencil, eraser, fill, picker, five brush sizes, six shapes, and colour, dither, shade, smear, and tint modes; pick a numbered range out of the palette to remap, spread, mix, or cycle on the canvas as a preview; confine a stroke with a stencil, lock a background colour, and drop one colour with a matte; make new sheets and import PNGs in the game's palette.</p><p class="hood"><b>Under the hood:</b> PNGs written by the Studio's own encoder and read back by the engine's decoder; every mode picks its colours from the declared palette, so no stroke leaves a sheet <code>bespoke check</code> refuses; new images add one <code>image</code> line.</p></div>
+  <div class="card"><h3>A workspace of tiled windows</h3><p>One web page with a dockable toolbar, bottom window tabs, left/right and 2x2 window tiling (<code>Alt+Left</code>/<code>Right</code>/<code>G</code>/<code>F</code>), and layout persistence across reloads. Start a new game, open any of the 24 demos, edit scripts, check changes, and save only edited files with quiet draft autosave.</p><p class="hood"><b>Under the hood:</b> <code>site/studio.html</code>, built from <code>studio/</code>; IndexedDB and <code>localStorage</code> keep directory handles, settings, drafts, and window tiles/bounds; the WebAssembly compiler checks every edit.</p></div>
+  <div class="card"><h3>Paint the art</h3><p>Full pixel-art studio in the Deluxe Paint II mould: two-button painting, brush sizes and grabbed custom brushes, six live-outline shapes, colour/dither/shade/smear/tint modes, numbered palette ranges with Remap/Spread/Mix and cycling preview, stencils, lock, matte, symmetry, floating copy/paste/flips, frame animation with onion skin, 5x7/8x8 text stamps, warps, opaque layers, and six undockable toolbars.</p><p class="hood"><b>Under the hood:</b> PNGs written by the Studio's encoder and decoded back by the engine; frame inserts/duplicates rewrite only <code>frames WxH</code> under compiler checks; declared palettes stay intact.</p></div>
+  <div class="card"><h3>Compose in the Music Tracker</h3><p>ProTracker-style four-channel pattern editor and order list with scene bindings, mute/solo, a two-octave piano bar, chiptune/FM/SID preset pickers, and live Web Audio playback and note audition.</p><p class="hood"><b>Under the hood:</b> <code>studio/tracker.js</code> and <code>studio/project.zig</code> decode/serialize fixed-step MML grids, writing only the declaring <code>score</code> block while streaming Wasm synth audio through an <code>AudioWorklet</code>.</p></div>
   <div class="card"><h3>Lay out rooms</h3><p>Drag spots and props over the room's picture, draw walkways and doorways, and paint the fire, smoke, and water grid.</p><p class="hood"><b>Under the hood:</b> writes each scene's room and grid blocks, in the file's own line endings.</p></div>
   <div class="card"><h3>Cast, values, and dilemmas</h3><p>Name characters and props, give them values and starting points, write a dilemma in a form and preview which answer a character lands on, and tick their red lines.</p><p class="hood"><b>Under the hood:</b> the preview uses the engine's own tier arithmetic.</p></div>
   <div class="card"><h3>Map and write dialogue</h3><p>See each conversation as a tree with every choice's condition on its arrow, get a warning for a choice that can never appear, and write dialogue blocks with the map redrawn as you type.</p><p class="hood"><b>Under the hood:</b> the same never-offered warning the command-line compiler gives.</p></div>
@@ -406,10 +407,10 @@ routine Inspector(Moss):
   <li><strong>A toolchain that ships as one file.</strong> The static Linux download compiles, checks, and runs scripts and creates projects with nothing else installed. Building a game's own executable needs Zig 0.17.1 (and SDL2 for the window).</li>
   <li><strong>Tests that read like a story.</strong> A headless run prints what happens tick by tick; each demo's transcript is recorded and compared byte for byte, along with a pixel hash of every scene and 94 language conformance specs (<code>zig build test-conformance</code>), so a behaviour change cannot slip through unnoticed.</li>
   <li><strong>A host API with a contract.</strong> Zig hosts drive the engine through a documented, supported surface (<a href="https://github.com/aedmark/bespoke-engine/blob/main/docs/API.md">API.md</a>), and browser embeds use a matching 28-function export contract; anything unlisted is internal.</li>
-  <li><strong>1.0 baseline file formats.</strong> Packages use tagged, length-prefixed <code>BSP1</code> format-1 sections (web builds link only the sections a game uses), saves use checksummed <code>BSV1</code> format 1 with <code>save version N</code> migration, and pre-1.0 formats are retired ahead of the 1.0 freeze (<a href="https://github.com/aedmark/bespoke-engine/blob/main/docs/COMPATIBILITY.md">COMPATIBILITY.md</a>).</li>
+  <li><strong>1.0 baseline file formats.</strong> Packages use tagged, length-prefixed <code>BSP1</code> format-1 sections (web builds link only the sections a game uses), saves use checksummed <code>BSV1</code> versions 1 and 2 with <code>save version N</code> migration, and pre-1.0 formats are retired ahead of the 1.0 freeze (<a href="https://github.com/aedmark/bespoke-engine/blob/main/docs/COMPATIBILITY.md">COMPATIBILITY.md</a>).</li>
   <li><strong>Hardened input.</strong> The lexer, parser, code generator, QOI and PNG decoders, include loader, music parser, command interpreter, and checksum-resealed package and save loaders run under bounded mutation tests, and malformed inputs fail cleanly before mutating game state.</li>
-  <li><strong>Editor support.</strong> A VS Code syntax grammar generated from the compiler's own word list, so it cannot fall out of date, and BeSpoke Studio for art, rooms, cast, dilemmas, and dialogue.</li>
-  <li><strong>A recorded decision trail.</strong> 235 numbered design decisions (through D-235), each with its context, the alternatives rejected, and when to revisit it.</li>
+  <li><strong>Editor support.</strong> A VS Code syntax grammar generated from the compiler's own word list, so it cannot fall out of date, and BeSpoke Studio for window tiling, pixel art, rooms, cast, dilemmas, dialogue, and tracker music.</li>
+  <li><strong>A recorded decision trail.</strong> 255 numbered design decisions (through D-255), each with its context, the alternatives rejected, and when to revisit it.</li>
 </ul>
 
 <h3>Platforms</h3>
@@ -476,17 +477,17 @@ routine Inspector(Moss):
 <ul>
   <li><strong>Art lives in scripts.</strong> Every demo draws its scenes from pixel art its script names, so the desktop, the browser, and the Studio show one picture; the demos' people are still drawn as coloured discs, and the plain desktop runner (<code>bespoke run</code>) shows the real world rather than a branch while one is open.</li>
   <li><strong>Windows is deferred,</strong> and macOS is checked by automated builds only.</li>
-  <li><strong>Pre-1.0 files are retired.</strong> BeSpoke 1.3 reads every 1.x package and save, though a package that uses 1.3's new statements needs a 1.3 reader. It reads <code>BSP1</code> format-1 packages (with optional <code>CYCL</code> sections skipped cleanly by 1.0 readers) and <code>BSV1</code> version-1 saves; packages and saves from before 1.0 must be rebuilt from their scripts.</li>
+  <li><strong>Pre-1.0 files are retired.</strong> BeSpoke 1.4 reads every 1.x package and save, though a package that uses 1.3's new statements or 1.4's FM/SID music directives needs a reader from that release or later. It reads <code>BSP1</code> format-1 packages and <code>BSV1</code> version 1 and 2 saves; packages and saves from before 1.0 must be rebuilt from their scripts.</li>
   <li><strong>Small writing gaps:</strong> a one-shot <code>when</code> rule body cannot read its trigger's variables yet (use <code>when each</code> or <code>on cue</code>); a chosen path in a multi-path puzzle cannot be switched; a choice offers at most nine options; and the built-in 5x7 canvas font covers ASCII, Latin-1 Supplement, and common Latin Extended-A letters and punctuation while unsupported scripts render as <code>?</code>.</li>
-  <li><strong>The Studio continues maturing.</strong> It shipped in 1.2.0 as a page to try and gained all 24 script-owned demos (with MML scores), a dockable toolbar/floating Tools window, auto-starting Play sound, project closing with save/discard prompts, last-project restore on refresh, and draft/disk autosave in 1.3.x. Automated checks drive it in headless Chrome, and a full browser hand pass is in its runbook. It edits routines and handlers as script text only, and a block it rewrites loses the comments inside it (it asks first).</li>
+  <li><strong>The Studio continues maturing.</strong> It shipped in 1.2.0 and grew window tiling and layout persistence, the full Deluxe Paint II-inspired Art Editor, and the Music Tracker in 1.4.0. Automated checks drive it in headless Chrome and pass across desktop and narrow viewports; it edits routines and handlers as script text only, and a block it rewrites loses the comments inside it (asking first).</li>
   <li><strong>Deliberately out of scope:</strong> 3D, physics, and networked multiplayer. BeSpoke is for narrative and systemic games.</li>
 </ul>
 </div>
 
 <h2 id="next">What is next</h2>
 <ul>
-  <li><strong>Hand-testing 1.3:</strong> the redrawn demos and the newest script forms, in the window, on the showcase, and in the Studio.</li>
-  <li><strong>Feedback on the Studio,</strong> now that every demo opens in it as a whole game.</li>
+  <li><strong>Custom synth patches and instrument drawer (optional):</strong> script-declared custom FM patches (<code>P53-04</code>), custom SID patches (<code>P54-04</code>), and a tracker instrument drawer (<code>P55-05</code>).</li>
+  <li><strong>Feedback on BeSpoke Studio 1.4.0,</strong> including tiled workspaces, layered pixel art, and tracker composition.</li>
   <li><strong>Windows,</strong> once a contributor who uses Windows can maintain it.</li>
 </ul>
 
@@ -500,7 +501,7 @@ routine Inspector(Moss):
 </ol>
 <p>Found something odd? Write down the demo and roughly when it happened. Every run plays the same way, so a problem you can describe is a problem that can be reproduced and fixed.</p>
 
-<footer>BeSpoke Engine 1.3.1 &middot; status as of 29 November 2026 &middot; figures from the repository's own checks and <code>docs/BENCHMARKS.md</code>.</footer>
+<footer>BeSpoke Engine 1.4.0 &middot; status as of 2 December 2026 &middot; figures from the repository's own checks and <code>docs/BENCHMARKS.md</code>.</footer>
 <div class="dos-status" aria-hidden="true"><span><b>&#9658;</b> Ready</span><span><b>Mode</b> Read-only</span></div>
 </div>
 </main>

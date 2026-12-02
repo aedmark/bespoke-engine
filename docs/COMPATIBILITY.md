@@ -39,6 +39,7 @@ A package is a 16-byte header (magic, format, a CRC32 of the payload, and the pa
 - A reader refuses a package with an unknown required section (`UnknownRequiredSection`) and skips an unknown optional one, so a later 1.x adds what it needs as a new section, optional where an older reader may safely ignore it, without a new format.
 - A known section may appear once; its reader must use every byte of it.
 - A reader refuses code with an opcode it does not know (`InvalidOpcode`). An optional section lets an older reader skip a new table, but a statement that compiles to a new opcode needs a reader that knows it: a 1.3 package whose script uses 1.3's statements (`fire`, `choose path`, `start`, `duel ... with`, `{...}` in lines, `watch`, `is near`, `open branch`, `place`; D-223 to D-235) loads only in 1.3 and later.
+- BeSpoke 1.4 adds no package section or opcode, so every 1.0 to 1.3 package and every version 1 or 2 save loads unchanged; a `SCOR` track that uses 1.4's FM presets (`@f0` to `@f7`, D-253), SID presets (`@s0` to `@s7`, D-254), or arpeggio offsets (`A<o1>,<o2>`) requires a 1.4 reader (`bespoke check` / `bespoke-studio` / runtime with MML validation).
 - A browser build reads the packages its decks embed when it is built and links only the readers of the sections they hold (`package.sections_in`, `load_package_linked`).
 
 ## Saves
