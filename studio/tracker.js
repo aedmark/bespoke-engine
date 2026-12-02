@@ -189,6 +189,7 @@ function createTracker(desk, screen, hooks) {
       clearInterval(pumpTimer);
       pumpTimer = null;
     }
+    return batchPeak >= 0 ? batchPeak : 0;
   }
 
   function startPump() {
@@ -614,6 +615,7 @@ function createTracker(desk, screen, hooks) {
     playMode = null;
     playRow = -1;
     playOrder = -1;
+    audioPeak = 0;
     if (auditionChunksLeft <= 0 && pumpTimer) { clearInterval(pumpTimer); pumpTimer = null; }
     render();
   }
@@ -628,6 +630,7 @@ function createTracker(desk, screen, hooks) {
       render();
       return false;
     }
+    audioPeak = 0;
     playing = true;
     playMode = mode;
     playOrder = doc.curOrder;

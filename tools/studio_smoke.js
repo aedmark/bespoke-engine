@@ -2851,16 +2851,15 @@ async function run(pageUrl) {
     await waitFor('P55-04 tracker reopen', async () => ((await trk()).open && (await trk()).score === 'Fanfare' ? true : null));
     await evaluate('window.bespokeStudio.trackerGadget("solo:0"); window.bespokeStudio.trackerGadget("mute:1");');
     await evaluate('window.bespokeStudio.trackerGadget("loop-ord");');
+    // Fill all rows of Lead so active notes sound throughout the pattern regardless of AudioWorklet pre-buffering.
+    await evaluate('for (let r = 0; r < 16; r++) { window.bespokeStudio.trackerSelect(r, 0); window.bespokeStudio.trackerKey("z"); }');
     await evaluate('window.bespokeStudio.trackerGadget("play-song");');
     await waitFor('P55-04 playing started', async () => ((await trk()).playing ? true : null));
-    await evaluate('window.bespokeStudio.trackerPump(12)');
-    const st4a = await trk();
+    const st4a = await evaluate('window.bespokeStudio.trackerPump(12); window.bespokeStudio.trackerState()');
     if (!st4a.playing || st4a.playRow < 1 || st4a.audioPeak <= 0) {
       throw new Error(`P55-04 transport/audio mismatch: ${JSON.stringify(st4a)}`);
     }
-    await evaluate('for (const id of ["mute:0","mute:1","mute:2","mute:3"]) window.bespokeStudio.trackerGadget(id);');
-    await evaluate('window.bespokeStudio.trackerPump(4)');
-    const st4m = await trk();
+    const st4m = await evaluate('(async () => { for (const id of ["mute:0","mute:1","mute:2","mute:3"]) window.bespokeStudio.trackerGadget(id); await Promise.resolve(); await Promise.resolve(); window.bespokeStudio.trackerPump(4); return window.bespokeStudio.trackerState(); })()');
     if (st4m.audioPeak !== 0) {
       throw new Error(`P55-04 expected muted audioPeak === 0, got ${st4m.audioPeak}`);
     }
@@ -2868,8 +2867,7 @@ async function run(pageUrl) {
     await evaluate('window.bespokeStudio.trackerGadget("stop");');
     await waitFor('P55-04 stopped', async () => (!(await trk()).playing ? true : null));
     await evaluate('window.bespokeStudio.trackerPreset("@f0"); window.bespokeStudio.trackerPreset("@s0");');
-    await evaluate('window.bespokeStudio.trackerGadget("audition"); window.bespokeStudio.trackerPump(4);');
-    const st4aud = await trk();
+    const st4aud = await evaluate('(async () => { window.bespokeStudio.trackerGadget("audition"); await Promise.resolve(); await Promise.resolve(); window.bespokeStudio.trackerPump(4); return window.bespokeStudio.trackerState(); })()');
     if (st4aud.activePreset !== '@s0' || st4aud.audioPeak <= 0) {
       throw new Error(`P55-04 preset audition mismatch: ${JSON.stringify(st4aud)}`);
     }
