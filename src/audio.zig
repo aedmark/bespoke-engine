@@ -1113,6 +1113,8 @@ pub const ChiptuneSynth = struct {
     fm_voices: [3]FmVoice = @as([3]FmVoice, @splat(.{})),
     /// Per-part SID voices for `@s0`..`@s7` on melodic parts (lead, bass, chords).
     sid_voices: [3]SidVoice = @as([3]SidVoice, @splat(.{})),
+    /// Live channel mute bitmask (P55-04): bit 0 = lead, 1 = bass, 2 = chords, 3 = drums.
+    part_mute_mask: u8 = 0,
 
     // Track Crossfade
     fade_level: i32 = 32767, // 0..32767
@@ -1651,7 +1653,7 @@ pub const ChiptuneSynth = struct {
                 // Bass (Triangle)
                 if (self.bass_env > 0) {
                     const raw = eval_triangle(self.bass_phase);
-                    bgm_sample += (@as(i32, raw) * (self.bass_env >> 8)) >> 8;
+                    if ((self.part_mute_mask & 2) == 0) bgm_sample += (@as(i32, raw) * (self.bass_env >> 8)) >> 8;
                     self.bass_phase +%= self.bass_phase_inc;
                     self.bass_env -= 6;
                     if (self.bass_env < 0) self.bass_env = 0;
@@ -1664,7 +1666,7 @@ pub const ChiptuneSynth = struct {
                     const delta: i32 = @divTrunc(@as(i32, vib), 80);
                     const mod_inc: u32 = @intCast(std.math.clamp(@as(i64, self.lead_phase_inc) + @as(i64, delta), 0, std.math.maxInt(u32)));
                     const raw = eval_pulse(self.lead_phase, 0x40000000);
-                    bgm_sample += (@as(i32, raw) * (self.lead_env >> 8)) >> 8;
+                    if ((self.part_mute_mask & 1) == 0) bgm_sample += (@as(i32, raw) * (self.lead_env >> 8)) >> 8;
                     self.lead_phase +%= mod_inc;
                     self.lead_env -= 4;
                     if (self.lead_env < 0) self.lead_env = 0;
@@ -1675,7 +1677,7 @@ pub const ChiptuneSynth = struct {
                     const raw_tri = eval_triangle(self.chord_phase);
                     const raw_saw = eval_sawtooth(self.chord_phase);
                     const raw = (@as(i32, raw_tri) + @as(i32, raw_saw)) >> 1;
-                    bgm_sample += (raw * (self.chord_env >> 8)) >> 9;
+                    if ((self.part_mute_mask & 4) == 0) bgm_sample += (raw * (self.chord_env >> 8)) >> 9;
                     self.chord_phase +%= self.chord_phase_inc;
                     self.chord_env -= 3;
                     if (self.chord_env < 0) self.chord_env = 0;
@@ -1684,7 +1686,7 @@ pub const ChiptuneSynth = struct {
                 // Percussion - Kick
                 if (self.kick_env > 0) {
                     const raw = eval_triangle(self.kick_phase);
-                    bgm_sample += (@as(i32, raw) * (self.kick_env >> 8)) >> 7;
+                    if ((self.part_mute_mask & 8) == 0) bgm_sample += (@as(i32, raw) * (self.kick_env >> 8)) >> 7;
                     self.kick_phase +%= self.kick_phase_inc;
                     if (self.kick_phase_inc > 150000) {
                         self.kick_phase_inc -= (self.kick_phase_inc >> 6);
@@ -1698,7 +1700,7 @@ pub const ChiptuneSynth = struct {
                     const noise = eval_noise(&self.rng_state);
                     const tone = eval_triangle(self.snare_phase);
                     const raw = (@as(i32, noise) * 3 + @as(i32, tone)) >> 2;
-                    bgm_sample += (raw * (self.snare_env >> 8)) >> 7;
+                    if ((self.part_mute_mask & 8) == 0) bgm_sample += (raw * (self.snare_env >> 8)) >> 7;
                     self.snare_phase +%= self.snare_phase_inc;
                     self.snare_env -= 40;
                     if (self.snare_env < 0) self.snare_env = 0;
@@ -1707,7 +1709,7 @@ pub const ChiptuneSynth = struct {
                 // Percussion - Hat
                 if (self.hat_env > 0) {
                     const noise = eval_noise(&self.rng_state);
-                    bgm_sample += (@as(i32, noise) * (self.hat_env >> 8)) >> 8;
+                    if ((self.part_mute_mask & 8) == 0) bgm_sample += (@as(i32, noise) * (self.hat_env >> 8)) >> 8;
                     self.hat_env -= 70;
                     if (self.hat_env < 0) self.hat_env = 0;
                 }
@@ -1715,14 +1717,20 @@ pub const ChiptuneSynth = struct {
                 // MML FM Voices (lead, bass, chords)
                 for (&self.fm_voices, 0..) |*fv, i| {
                     if (fv.is_active()) {
-                        bgm_sample += (@as(i32, fv.next_sample()) * FM_PART_GAIN[i]) >> 8;
+                        const s = fv.next_sample();
+                        if ((self.part_mute_mask & (@as(u8, 1) << @intCast(i))) == 0) {
+                            bgm_sample += (@as(i32, s) * FM_PART_GAIN[i]) >> 8;
+                        }
                     }
                 }
 
                 // MML SID Voices (lead, bass, chords)
                 for (&self.sid_voices, 0..) |*sv, i| {
                     if (sv.is_active()) {
-                        bgm_sample += (@as(i32, sv.next_sample()) * SID_PART_GAIN[i]) >> 8;
+                        const s = sv.next_sample();
+                        if ((self.part_mute_mask & (@as(u8, 1) << @intCast(i))) == 0) {
+                            bgm_sample += (@as(i32, s) * SID_PART_GAIN[i]) >> 8;
+                        }
                     }
                 }
 

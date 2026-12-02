@@ -5,9 +5,11 @@
 const std = @import("std");
 const bespoke = @import("bespoke");
 const Project = @import("project.zig").Project;
+const TrackerAudio = @import("project.zig").TrackerAudio;
 
 const allocator = std.heap.wasm_allocator;
 var project: Project = .{ .allocator = allocator };
+var tracker_audio: TrackerAudio = TrackerAudio.init(allocator);
 
 /// A buffer the page fills before a call; the page frees it with `studio_free`.
 export fn studio_alloc(len: usize) ?[*]u8 {
@@ -20,6 +22,7 @@ export fn studio_free(ptr: [*]u8, len: usize) void {
 }
 
 export fn studio_reset() void {
+    tracker_audio.stop();
     project.clear();
 }
 
@@ -245,6 +248,41 @@ export fn studio_scores(main_ptr: [*]const u8, main_len: usize) i32 {
 export fn studio_write_score(main_ptr: [*]const u8, main_len: usize, edit_ptr: [*]const u8, edit_len: usize) i32 {
     const ok = project.write_score(main_ptr[0..main_len], edit_ptr[0..edit_len]) catch return -1;
     return if (ok) 1 else 0;
+}
+
+/// Real-time audio sample rate and tracker synthesizer exports (P55-04).
+export fn studio_audio_sample_rate() u32 {
+    return bespoke.audio.SAMPLE_RATE;
+}
+
+export fn studio_tracker_play(req_ptr: [*]const u8, req_len: usize, mute_mask: u8) i32 {
+    const ok = tracker_audio.play(req_ptr[0..req_len], mute_mask) catch return -1;
+    return if (ok) 1 else 0;
+}
+
+export fn studio_tracker_stop() void {
+    tracker_audio.stop();
+}
+
+export fn studio_tracker_set_mute(mask: u8) void {
+    tracker_audio.set_mute_mask(mask);
+}
+
+export fn studio_tracker_audition(ch: u8, midi_or_drum: u8, vol: u8, preset_ptr: [*]const u8, preset_len: usize) i32 {
+    const ok = tracker_audio.audition_note(ch, midi_or_drum, vol, preset_ptr[0..preset_len]) catch return -1;
+    return if (ok) 1 else 0;
+}
+
+export fn studio_tracker_render(frames: usize) [*]const i16 {
+    return tracker_audio.render(frames);
+}
+
+export fn studio_tracker_row() i32 {
+    return tracker_audio.current_row();
+}
+
+export fn studio_tracker_playing() bool {
+    return tracker_audio.playing;
 }
 
 /// Copies the table's bytes for `path` into the blob, so the page reads back a script the

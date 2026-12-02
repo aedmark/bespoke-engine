@@ -2834,6 +2834,36 @@ async function run(pageUrl) {
     }
     await click('[data-window="tracker"] .g-close');
     console.log('ok  P55-03 tracker creates new score, serializes pattern order repeats, mute/solo, and scene binding');
+
+    // P55-04: Live audition, transport playback, playhead advance, channel mute, and preset switch.
+    await evaluate('window.bespokeStudio.openTracker()');
+    await waitFor('P55-04 tracker reopen', async () => ((await trk()).open && (await trk()).score === 'Fanfare' ? true : null));
+    await evaluate('window.bespokeStudio.trackerGadget("solo:0"); window.bespokeStudio.trackerGadget("mute:1");');
+    await evaluate('window.bespokeStudio.trackerGadget("loop-ord");');
+    await evaluate('window.bespokeStudio.trackerGadget("play-song");');
+    await waitFor('P55-04 playing started', async () => ((await trk()).playing ? true : null));
+    await evaluate('window.bespokeStudio.trackerPump(12)');
+    const st4a = await trk();
+    if (!st4a.playing || st4a.playRow < 1 || st4a.audioPeak <= 0) {
+      throw new Error(`P55-04 transport/audio mismatch: ${JSON.stringify(st4a)}`);
+    }
+    await evaluate('for (const id of ["mute:0","mute:1","mute:2","mute:3"]) window.bespokeStudio.trackerGadget(id);');
+    await evaluate('window.bespokeStudio.trackerPump(4)');
+    const st4m = await trk();
+    if (st4m.audioPeak !== 0) {
+      throw new Error(`P55-04 expected muted audioPeak === 0, got ${st4m.audioPeak}`);
+    }
+    await evaluate('for (const id of ["mute:0","mute:1","mute:2","mute:3"]) window.bespokeStudio.trackerGadget(id);');
+    await evaluate('window.bespokeStudio.trackerGadget("stop");');
+    await waitFor('P55-04 stopped', async () => (!(await trk()).playing ? true : null));
+    await evaluate('window.bespokeStudio.trackerPreset("@f0"); window.bespokeStudio.trackerPreset("@s0");');
+    await evaluate('window.bespokeStudio.trackerGadget("audition"); window.bespokeStudio.trackerPump(4);');
+    const st4aud = await trk();
+    if (st4aud.activePreset !== '@s0' || st4aud.audioPeak <= 0) {
+      throw new Error(`P55-04 preset audition mismatch: ${JSON.stringify(st4aud)}`);
+    }
+    await click('[data-window="tracker"] .g-close');
+    console.log('ok  P55-04 tracker transport plays, advances playhead, mutes channels, switches presets, and auditions');
     const dlgText = Buffer.from(dlgAfter['main.bespoke'].b64, 'base64').toString('latin1');
     const dlgWant = DLG_SRC.replace('say "Well, traveller?"', 'say "Well met, traveller."').replace('    say "Come back soon."\n\n', '    say "Come back soon."\n\ndialogue Farewell:\n  speaker Guide\n  say "Off you go."\n  choice "Wait.":\n    say "No."\n\n');
     if (dlgText !== dlgWant) throw new Error(`dialogue save:\n${JSON.stringify(dlgText)}\nwanted:\n${JSON.stringify(dlgWant)}`);

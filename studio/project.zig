@@ -1532,51 +1532,17 @@ pub const Project = struct {
             return self.refuse_room("score not found in script");
         }
 
-        var grid: [bespoke.mml.PART_COUNT][]GridCell = undefined;
-        for (0..bespoke.mml.PART_COUNT) |pi| {
-            grid[pi] = try a.alloc(GridCell, req.rows);
-            @memset(grid[pi], GridCell{});
-            for (req.parts[pi]) |cr| {
-                if (cr.row >= req.rows) return self.refuse_room("cell row out of bounds");
-                var cell = GridCell{};
-                if (std.mem.eql(u8, cr.kind, "note")) {
-                    cell.kind = .note;
-                    cell.midi = cr.midi orelse return self.refuse_room("note cell missing midi");
-                } else if (std.mem.eql(u8, cr.kind, "drum")) {
-                    cell.kind = .drum;
-                    const dname = cr.drum orelse return self.refuse_room("drum cell missing drum");
-                    cell.drum = std.meta.stringToEnum(bespoke.mml.Drum, dname) orelse return self.refuse_room("unknown drum");
-                } else if (std.mem.eql(u8, cr.kind, "hold")) {
-                    cell.kind = .hold;
-                } else if (std.mem.eql(u8, cr.kind, "rest")) {
-                    cell.kind = .rest;
-                } else {
-                    return self.refuse_room("unknown cell kind");
-                }
-                cell.vol = cr.vol;
-                cell.tempo = cr.tempo;
-                if (cr.voice) |vstr| {
-                    cell.voice = parse_voice_spec(vstr) orelse return self.refuse_room("invalid voice preset");
-                }
-                if (cr.arp) |arr| {
-                    if (arr.len != 3) return self.refuse_room("arp must have 3 elements");
-                    cell.arp = .{ .offsets = .{ arr[0], arr[1], arr[2] }, .len = 3 };
-                }
-                grid[pi][cr.row] = cell;
-            }
+        var mml_parts: [bespoke.mml.PART_COUNT][]const u8 = undefined;
+        if (try serialize_score_req_parts(a, req, &mml_parts)) |err_msg| {
+            return self.refuse_room(err_msg);
         }
 
         var lines: std.ArrayList([]const u8) = .empty;
         try lines.append(a, try std.fmt.allocPrint(a, "score {s}:", .{req.name}));
         var wrote_part = false;
         for (0..bespoke.mml.PART_COUNT) |pi| {
-            const base_tempo: ?u16 = if (pi == 0) req.tempo else null;
-            const mml_text = if (req.pat_rows) |pr|
-                try serialize_score_with_patterns(a, grid[pi], req.rows, pr, req.loop_row, pi == 3, base_tempo)
-            else
-                try serialize_grid_to_mml(a, grid[pi], req.rows, req.loop_row, pi == 3, base_tempo);
-            if (mml_text.len > 0) {
-                try lines.append(a, try std.fmt.allocPrint(a, "  {s} \"{s}\"", .{ bespoke.mml.PART_NAMES[pi], mml_text }));
+            if (mml_parts[pi].len > 0) {
+                try lines.append(a, try std.fmt.allocPrint(a, "  {s} \"{s}\"", .{ bespoke.mml.PART_NAMES[pi], mml_parts[pi] }));
                 wrote_part = true;
             }
         }
@@ -2590,6 +2556,244 @@ const ScoreWriteReq = struct {
     parts: [bespoke.mml.PART_COUNT][]const ScoreCellReq = .{ &.{}, &.{}, &.{}, &.{} },
 };
 
+fn serialize_score_req_parts(a: Allocator, req: ScoreWriteReq, out_parts: *[bespoke.mml.PART_COUNT][]const u8) !?[]const u8 {
+    var grid: [bespoke.mml.PART_COUNT][]GridCell = undefined;
+    for (0..bespoke.mml.PART_COUNT) |pi| {
+        grid[pi] = try a.alloc(GridCell, req.rows);
+        @memset(grid[pi], GridCell{});
+        for (req.parts[pi]) |cr| {
+            if (cr.row >= req.rows) return "cell row out of bounds";
+            var cell = GridCell{};
+            if (std.mem.eql(u8, cr.kind, "note")) {
+                cell.kind = .note;
+                cell.midi = cr.midi orelse return "note cell missing midi";
+            } else if (std.mem.eql(u8, cr.kind, "drum")) {
+                cell.kind = .drum;
+                const dname = cr.drum orelse return "drum cell missing drum";
+                cell.drum = std.meta.stringToEnum(bespoke.mml.Drum, dname) orelse return "unknown drum";
+            } else if (std.mem.eql(u8, cr.kind, "hold")) {
+                cell.kind = .hold;
+            } else if (std.mem.eql(u8, cr.kind, "rest")) {
+                cell.kind = .rest;
+            } else {
+                return "unknown cell kind";
+            }
+            cell.vol = cr.vol;
+            cell.tempo = cr.tempo;
+            if (cr.voice) |vstr| {
+                cell.voice = parse_voice_spec(vstr) orelse return "invalid voice preset";
+            }
+            if (cr.arp) |arr| {
+                if (arr.len != 3) return "arp must have 3 elements";
+                cell.arp = .{ .offsets = .{ arr[0], arr[1], arr[2] }, .len = 3 };
+            }
+            grid[pi][cr.row] = cell;
+        }
+    }
+    for (0..bespoke.mml.PART_COUNT) |pi| {
+        const base_tempo: ?u16 = if (pi == 0) req.tempo else null;
+        out_parts[pi] = if (req.pat_rows) |pr|
+            try serialize_score_with_patterns(a, grid[pi], req.rows, pr, req.loop_row, pi == 3, base_tempo)
+        else
+            try serialize_grid_to_mml(a, grid[pi], req.rows, req.loop_row, pi == 3, base_tempo);
+    }
+    return null;
+}
+
+/// Real-time audio preview and transport synthesizer for the Studio Music Tracker (P55-04).
+/// Runs the engine's `ChiptuneSynth` (chiptune `@0..@7`, FM `@f0..@f7`, SID `@s0..@s7`, drums)
+/// so preview audio matches desktop and browser runtime output identically.
+pub const TrackerAudio = struct {
+    backing_allocator: Allocator,
+    play_arena: std.heap.ArenaAllocator,
+    aud_arena: std.heap.ArenaAllocator,
+    synth: bespoke.audio.ChiptuneSynth = .{},
+    audition: bespoke.audio.ChiptuneSynth = .{},
+    pcm: [2048]i16 = @splat(0),
+    aud_pcm: [2048]i16 = @splat(0),
+    parsed: [bespoke.mml.PART_COUNT]bespoke.mml.Score = undefined,
+    mml_score: bespoke.audio.MmlScore = .{},
+    music: [1]bespoke.audio.Music = .{.{ .name = "tracker" }},
+    soundtrack: bespoke.audio.Soundtrack = .{},
+    aud_parsed: [bespoke.mml.PART_COUNT]bespoke.mml.Score = undefined,
+    aud_score: bespoke.audio.MmlScore = .{},
+    aud_music: [1]bespoke.audio.Music = .{.{ .name = "audition" }},
+    aud_soundtrack: bespoke.audio.Soundtrack = .{},
+    total_rows: usize = 0,
+    loop_row: ?usize = null,
+    playing: bool = false,
+    auditioning: bool = false,
+
+    pub fn init(allocator: Allocator) TrackerAudio {
+        return .{
+            .backing_allocator = allocator,
+            .play_arena = std.heap.ArenaAllocator.init(allocator),
+            .aud_arena = std.heap.ArenaAllocator.init(allocator),
+        };
+    }
+
+    pub fn deinit(self: *TrackerAudio) void {
+        self.synth.set_soundtrack(null);
+        self.audition.set_soundtrack(null);
+        self.play_arena.deinit();
+        self.aud_arena.deinit();
+    }
+
+    pub fn stop(self: *TrackerAudio) void {
+        self.playing = false;
+        self.synth.set_track(null);
+    }
+
+    pub fn set_mute_mask(self: *TrackerAudio, mask: u8) void {
+        self.synth.part_mute_mask = mask & 0x0F;
+    }
+
+    pub fn play(self: *TrackerAudio, json_req: []const u8, mute_mask: u8) !bool {
+        _ = self.play_arena.reset(.retain_capacity);
+        const a = self.play_arena.allocator();
+        const parsed_req = std.json.parseFromSlice(ScoreWriteReq, a, json_req, .{ .ignore_unknown_fields = true }) catch
+            return false;
+        const req = parsed_req.value;
+        if (req.rows == 0 or req.rows > MAX_TRACKER_ROWS) return false;
+        if (req.loop_row) |lr| if (lr >= req.rows) return false;
+        if (req.pat_rows) |pr| if (pr == 0 or pr > MAX_TRACKER_ROWS or req.rows % pr != 0) return false;
+
+        var mml_parts: [bespoke.mml.PART_COUNT][]const u8 = undefined;
+        if ((try serialize_score_req_parts(a, req, &mml_parts)) != null) return false;
+
+        var diag: bespoke.mml.Diagnostic = .{};
+        for (0..bespoke.mml.PART_COUNT) |pi| {
+            const kind: bespoke.mml.TrackKind = if (pi == 3) .percussion else .melodic;
+            if (mml_parts[pi].len == 0) {
+                self.parsed[pi] = .{
+                    .kind = kind,
+                    .events = &.{},
+                    .loop_start = null,
+                    .total_ticks = 0,
+                    .allocator = a,
+                };
+            } else {
+                self.parsed[pi] = bespoke.mml.parse(a, mml_parts[pi], kind, &diag) catch return false;
+            }
+            self.mml_score.parts[pi] = bespoke.audio.MmlTrack.of(&self.parsed[pi]);
+        }
+
+        self.music[0] = .{ .name = "tracker", .score = &self.mml_score };
+        self.soundtrack = .{ .tracks = &self.music };
+        self.synth.set_soundtrack(&self.soundtrack);
+        self.synth.part_mute_mask = mute_mask & 0x0F;
+        self.synth.set_track(0);
+        self.total_rows = req.rows;
+        self.loop_row = req.loop_row;
+        self.playing = true;
+        return true;
+    }
+
+    pub fn audition_note(self: *TrackerAudio, ch: u8, midi_or_drum: u8, vol: u8, preset: []const u8) !bool {
+        if (ch >= bespoke.mml.PART_COUNT) return false;
+        _ = self.aud_arena.reset(.retain_capacity);
+        const a = self.aud_arena.allocator();
+        const clamped_vol = @min(vol, @as(u8, bespoke.mml.MAX_VOLUME));
+
+        const mml_text: []const u8 = if (ch == 3) blk: {
+            const sym: []const u8 = switch (midi_or_drum) {
+                0 => "k",
+                1 => "s",
+                2 => "h",
+                else => return false,
+            };
+            break :blk try std.fmt.allocPrint(a, "t120 l16 v{d} {s}4", .{ clamped_vol, sym });
+        } else blk: {
+            if (midi_or_drum > 127) return false;
+            const voice = if (preset.len == 0) parse_voice_spec("@0").? else (parse_voice_spec(preset) orelse return false);
+            const note_names = [12][]const u8{ "c", "c+", "d", "d+", "e", "f", "f+", "g", "g+", "a", "a+", "b" };
+            const oct: i32 = @divFloor(@as(i32, midi_or_drum), 12) - 1;
+            const semi: usize = @intCast(@mod(@as(i32, midi_or_drum), 12));
+            const vtok = switch (voice.kind) {
+                .chip => try std.fmt.allocPrint(a, "@{d}", .{voice.index}),
+                .fm => try std.fmt.allocPrint(a, "@f{d}", .{voice.index}),
+                .sid => try std.fmt.allocPrint(a, "@s{d}", .{voice.index}),
+            };
+            break :blk try std.fmt.allocPrint(a, "t120 o{d} l16 v{d} {s} {s}4", .{ oct, clamped_vol, vtok, note_names[semi] });
+        };
+
+        var diag: bespoke.mml.Diagnostic = .{};
+        for (0..bespoke.mml.PART_COUNT) |pi| {
+            const kind: bespoke.mml.TrackKind = if (pi == 3) .percussion else .melodic;
+            if (pi == ch) {
+                self.aud_parsed[pi] = bespoke.mml.parse(a, mml_text, kind, &diag) catch return false;
+            } else {
+                self.aud_parsed[pi] = .{
+                    .kind = kind,
+                    .events = &.{},
+                    .loop_start = null,
+                    .total_ticks = 0,
+                    .allocator = a,
+                };
+            }
+            self.aud_score.parts[pi] = bespoke.audio.MmlTrack.of(&self.aud_parsed[pi]);
+        }
+
+        self.aud_music[0] = .{ .name = "audition", .score = &self.aud_score };
+        self.aud_soundtrack = .{ .tracks = &self.aud_music };
+        self.audition.set_soundtrack(&self.aud_soundtrack);
+        self.audition.part_mute_mask = 0;
+        self.audition.set_track(0);
+        self.auditioning = true;
+        return true;
+    }
+
+    fn synth_idle(s: *const bespoke.audio.ChiptuneSynth) bool {
+        if (s.mml.score != null) {
+            for (s.mml.parts) |p| if (!p.finished) return false;
+        }
+        if (s.lead_env > 0 or s.bass_env > 0 or s.chord_env > 0 or s.kick_env > 0 or s.snare_env > 0 or s.hat_env > 0) return false;
+        for (s.fm_voices) |fv| if (fv.is_active()) return false;
+        for (s.sid_voices) |sv| if (sv.is_active()) return false;
+        return true;
+    }
+
+    pub fn render(self: *TrackerAudio, frames: usize) [*]const i16 {
+        const n: usize = if (frames > 1024) 1024 else frames;
+        const out = self.pcm[0 .. n * 2];
+        @memset(out, 0);
+        if (self.playing) {
+            self.synth.render_stereo(out, 80, 85, 75);
+            if (self.loop_row == null and synth_idle(&self.synth)) {
+                self.playing = false;
+                self.synth.set_track(null);
+            }
+        }
+        if (self.auditioning) {
+            const aud = self.aud_pcm[0 .. n * 2];
+            @memset(aud, 0);
+            self.audition.render_stereo(aud, 80, 85, 75);
+            for (0..n * 2) |i| {
+                const sum: i32 = @as(i32, out[i]) + @as(i32, aud[i]);
+                out[i] = @intCast(std.math.clamp(sum, std.math.minInt(i16), std.math.maxInt(i16)));
+            }
+            if (synth_idle(&self.audition)) {
+                self.auditioning = false;
+                self.audition.set_track(null);
+            }
+        }
+        return &self.pcm;
+    }
+
+    pub fn current_row(self: *const TrackerAudio) i32 {
+        if (!self.playing or self.total_rows == 0) return -1;
+        const step: usize = @intCast(self.synth.mml.ticks / TRACKER_STEP_TICKS);
+        if (step < self.total_rows) return @intCast(step);
+        if (self.loop_row) |lr| {
+            if (lr < self.total_rows) {
+                const span = self.total_rows - lr;
+                return @intCast(lr + ((step - self.total_rows) % span));
+            }
+        }
+        return @intCast(self.total_rows - 1);
+    }
+};
+
 const Json = struct {
     list: *std.ArrayList(u8),
     allocator: Allocator,
@@ -3282,4 +3486,59 @@ test "P55-03: write_score creates a new score, refuses duplicates, and serialize
     try std.testing.expect(!try p.write_score("main.bespoke", create_req));
     try std.testing.expect(result_has(&p, "score already exists"));
     try std.testing.expectEqualStrings(after, p.find("main.bespoke").?);
+}
+
+test "P55-04: TrackerAudio renders non-zero PCM, advances playhead, respects mute mask, and auditions notes" {
+    var ta = TrackerAudio.init(std.testing.allocator);
+    defer ta.deinit();
+
+    const play_req =
+        \\{"name":"Theme","rows":16,"pat_rows":16,"tempo":120,"loop_row":0,"parts":[
+        \\  [{"row":0,"kind":"note","midi":60,"vol":12,"voice":"@f0"},{"row":4,"kind":"note","midi":64,"vol":12,"voice":"@s0"}],
+        \\  [{"row":0,"kind":"note","midi":48,"vol":10,"voice":"@1"}],
+        \\  [],
+        \\  [{"row":0,"kind":"drum","drum":"kick","vol":10}]
+        \\]}
+    ;
+    try std.testing.expect(try ta.play(play_req, 0));
+    try std.testing.expect(ta.playing);
+    try std.testing.expectEqual(@as(i32, 0), ta.current_row());
+
+    var energy: u64 = 0;
+    for (0..12) |_| {
+        const ptr = ta.render(1024);
+        for (ptr[0..2048]) |s| energy += @abs(@as(i64, s));
+    }
+    try std.testing.expect(energy > 0);
+    try std.testing.expect(ta.current_row() >= 1);
+
+    // Muting all 4 channels produces zero output while advancing the playhead.
+    const row_before_mute = ta.current_row();
+    ta.set_mute_mask(0x0F);
+    var muted_energy: u64 = 0;
+    for (0..6) |_| {
+        const ptr = ta.render(1024);
+        for (ptr[0..2048]) |s| muted_energy += @abs(@as(i64, s));
+    }
+    try std.testing.expectEqual(@as(u64, 0), muted_energy);
+    try std.testing.expect(ta.current_row() > row_before_mute);
+    ta.stop();
+    try std.testing.expect(!ta.playing);
+
+    // Auditioning a SID note and a kick drum both produce non-zero PCM.
+    try std.testing.expect(try ta.audition_note(0, 60, 12, "@s0"));
+    var aud_energy: u64 = 0;
+    for (0..4) |_| {
+        const ptr = ta.render(1024);
+        for (ptr[0..2048]) |s| aud_energy += @abs(@as(i64, s));
+    }
+    try std.testing.expect(aud_energy > 0);
+
+    try std.testing.expect(try ta.audition_note(3, 0, 12, ""));
+    var drum_energy: u64 = 0;
+    for (0..4) |_| {
+        const ptr = ta.render(1024);
+        for (ptr[0..2048]) |s| drum_energy += @abs(@as(i64, s));
+    }
+    try std.testing.expect(drum_energy > 0);
 }

@@ -1545,6 +1545,29 @@
     }),
     showResult: (r) => showResult(r),
     openScript: (path, l, c) => openScript(path, l, c),
+    audio: {
+      sampleRate: () => withCompiler((x) => x.studio_audio_sample_rate()) || 44100,
+      playScore: (jsonReq, muteMask) => withCompiler((x) => {
+        const r = put(x, enc.encode(jsonReq));
+        const st = x.studio_tracker_play(r.ptr, r.used, muteMask & 15);
+        x.studio_free(r.ptr, r.len);
+        return st === 1;
+      }),
+      stopScore: () => withCompiler((x) => { x.studio_tracker_stop(); }),
+      setMuteMask: (mask) => withCompiler((x) => { x.studio_tracker_set_mute(mask & 15); }),
+      auditionNote: (ch, midiOrDrum, vol, preset) => withCompiler((x) => {
+        const p = put(x, enc.encode(preset || ''));
+        const st = x.studio_tracker_audition(ch, midiOrDrum, vol, p.ptr, p.len ? p.used : 0);
+        x.studio_free(p.ptr, p.len);
+        return st === 1;
+      }),
+      renderAudio: (frames) => withCompiler((x) => {
+        const ptr = x.studio_tracker_render(frames);
+        return new Int16Array(x.memory.buffer, ptr, frames * 2).slice();
+      }),
+      playRow: () => withCompiler((x) => x.studio_tracker_row()),
+      isPlaying: () => Boolean(withCompiler((x) => x.studio_tracker_playing())),
+    },
   });
 
   window.addEventListener('beforeunload', (e) => { if (dirtyFiles().length) { e.preventDefault(); e.returnValue = ''; } });
@@ -2355,6 +2378,8 @@
     trackerGadget: (id) => tracker.gadget(id),
     trackerSelect: (r, c) => tracker.selectCell(r, c),
     trackerKey: (k, opts) => tracker.pressKey(k, opts),
+    trackerPreset: (p) => tracker.setPreset(p),
+    trackerPump: (chunks) => tracker.pumpNow(chunks),
     importForm: (name, bytes) => { painter.openForm({ name, bytes: Uint8Array.from(bytes) }); return true; },
     // For tests: one click of a tool on a sheet pixel, through the editor's own stroke path.
     paintAt: (name, x, y, tool, button) => { const e = painter.editor(name); if (!e) return false; e.paintAt(x, y, tool, button); return true; },

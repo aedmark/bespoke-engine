@@ -258,6 +258,19 @@ On the `yard` project:
 - [ ] New dialogue works in a script with no dialogue, without a window error.
 - [ ] After Save, `git diff` changes only the edited and the new `dialogue` blocks, and Play shows the edited lines when the Guide speaks.
 
+## 10b. Music Tracker
+
+On a project with a `scene` (or an existing `score Name:` block):
+
+1. Open Tracker from Project -> `Tracker...`, Window -> `Tracker`, or the `Tracker` button. Click `New` if needed, name a score, and enter notes with QWERTY piano keys (`z..m`, `q..u`) on `Lead`/`Bass`/`Chords` and `k`/`s`/`h` on `Drums`.
+2. Switch built-in presets (`@0..@7` chiptune, `@f0..@f7` FM, `@s0..@s7` SID) and click `Audition`.
+3. Duplicate a pattern with `+Dup`, add a new pattern with `+NewPat`, mark the loop point with `Set L`, toggle a `scene` binding, and test per-channel `M` (mute) and `S` (solo).
+4. Press `Play` (or Space) and `Loop Pat`, watch the highlight follow rows (`Follow*`) and cross order slots, then press `Stop` and `Apply`, followed by Save and Play.
+
+- [ ] Preset switches and note entry audition immediately through Web Audio with no clipping or console errors.
+- [ ] `Play` and `Loop Pat` advance the row highlight at the score's BPM; `M` and `S` silence and solo channels cleanly without resetting pattern timing.
+- [ ] `Apply` writes only the `score` block (using `[ ... ]n` repeats and `L` loop markers), passes `bespoke check`, and plays identically in Studio Play and the desktop runner.
+
 ## 11. Export
 
 On the `vault` project:
@@ -298,6 +311,7 @@ Copy this table into HANDOFF's session log, fill it in, and date it.
 | 8. Rooms and grids | | |
 | 9. Cast, values, and dilemmas | | |
 | 10. Dialogue | | |
+| 10b. Music Tracker | | |
 | 11. Export (Chromium / Firefox) | | |
 | 12. Failures | | |
 

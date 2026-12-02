@@ -40,8 +40,168 @@ function createTracker(desk, screen, hooks) {
   let creatingScore = false;
   let newNameDraft = 'Theme';
 
+  // Live transport and Web Audio AudioWorklet state (P55-04).
+  const WORKLET_CODE = `class T extends AudioWorkletProcessor {
+    constructor() {
+      super(); this.q = []; this.o = 0;
+      this.port.onmessage = (e) => { if (e.data === 'clear') { this.q.length = 0; this.o = 0; return; } this.q.push(e.data); };
+    }
+    process(_, outs) {
+      const l = outs[0][0], r = outs[0][1] || l; let i = 0;
+      while (i < l.length) {
+        const c = this.q[0]; if (!c) { l.fill(0, i); r.fill(0, i); break; }
+        const n = Math.min(l.length - i, c.l.length - this.o);
+        l.set(c.l.subarray(this.o, this.o + n), i); r.set(c.r.subarray(this.o, this.o + n), i);
+        i += n; this.o += n; if (this.o >= c.l.length) { this.q.shift(); this.o = 0; }
+      }
+      return true;
+    }
+  }
+  registerProcessor('bespoke-tracker', T);`;
+  const DRUM_CODES = { kick: 0, snare: 1, hat: 2 };
+  let audioCtx = null;
+  let workletNode = null;
+  let audioSeq = 0;
+  let audioT0 = 0;
+  let queued = 0;
+  let pumpTimer = null;
+  let playing = false;
+  let playMode = null; // 'song' | 'pat' | null
+  let playRow = -1;
+  let playOrder = -1;
+  let follow = true;
+  let audioPeak = 0;
+  let auditionChunksLeft = 0;
+
   function isChannelMuted(ch) {
     return solo !== null ? solo !== ch : muted[ch];
+  }
+
+  function muteMask() {
+    let m = 0;
+    for (let c = 0; c < 4; c++) if (isChannelMuted(c)) m |= (1 << c);
+    return m;
+  }
+
+  function ensureWorklet() {
+    if (!hooks.audio || audioCtx || typeof window === 'undefined') return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const seq = ++audioSeq;
+    const rate = hooks.audio.sampleRate();
+    let ac = null;
+    try {
+      ac = new AC({ sampleRate: rate });
+      if (ac.state === 'suspended') ac.resume().catch(() => {});
+      if (!ac.audioWorklet) { ac.close().catch(() => {}); return; }
+      ac.audioWorklet.addModule(`data:text/javascript;charset=utf-8,${encodeURIComponent(WORKLET_CODE)}`).then(() => {
+        if (seq !== audioSeq || (!playing && auditionChunksLeft <= 0 && !win)) { ac.close().catch(() => {}); return; }
+        const node = new AudioWorkletNode(ac, 'bespoke-tracker', { numberOfInputs: 0, outputChannelCount: [2] });
+        node.connect(ac.destination);
+        audioCtx = ac;
+        workletNode = node;
+        audioT0 = ac.currentTime;
+        queued = 0;
+      }).catch(() => { if (ac) ac.close().catch(() => {}); });
+    } catch {
+      if (ac) ac.close().catch(() => {});
+    }
+  }
+
+  function closeAudioContext() {
+    audioSeq += 1;
+    if (pumpTimer) { clearInterval(pumpTimer); pumpTimer = null; }
+    if (workletNode) { try { workletNode.port.postMessage('clear'); } catch {} workletNode = null; }
+    if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+    queued = 0;
+    audioT0 = 0;
+  }
+
+  function pumpOneChunk() {
+    if (!hooks.audio) return -1;
+    const pcm = hooks.audio.renderAudio(1024);
+    if (!pcm) return -1;
+    let peak = 0;
+    for (let i = 0; i < pcm.length; i++) {
+      const v = Math.abs(pcm[i]);
+      if (v > peak) peak = v;
+    }
+    if (auditionChunksLeft > 0) auditionChunksLeft -= 1;
+    if (audioCtx && workletNode && audioCtx.state === 'running') {
+      const l = new Float32Array(1024);
+      const r = new Float32Array(1024);
+      for (let i = 0; i < 1024; i++) { l[i] = pcm[2 * i] / 32768; r[i] = pcm[2 * i + 1] / 32768; }
+      workletNode.port.postMessage({ l, r }, [l.buffer, r.buffer]);
+      queued += 1024;
+    }
+    return peak;
+  }
+
+  function pumpAudio(forcedChunks = 0) {
+    if (!hooks.audio) return;
+    let batchPeak = -1;
+    if (forcedChunks > 0) {
+      for (let i = 0; i < forcedChunks; i++) {
+        const pk = pumpOneChunk();
+        if (pk > batchPeak) batchPeak = pk;
+      }
+    } else if (audioCtx && workletNode && audioCtx.state === 'running') {
+      const played = (audioCtx.currentTime - audioT0) * audioCtx.sampleRate;
+      if (queued < played) queued = played;
+      while (queued - played < 0.2 * audioCtx.sampleRate && (hooks.audio.isPlaying() || auditionChunksLeft > 0)) {
+        const pk = pumpOneChunk();
+        if (pk < 0) break;
+        if (pk > batchPeak) batchPeak = pk;
+      }
+    } else if (hooks.audio.isPlaying() || auditionChunksLeft > 0) {
+      const pk = pumpOneChunk();
+      if (pk > batchPeak) batchPeak = pk;
+    }
+    if (batchPeak >= 0) audioPeak = batchPeak;
+
+    const nowPlaying = hooks.audio.isPlaying();
+    const absRow = nowPlaying ? hooks.audio.playRow() : -1;
+    if (!nowPlaying) {
+      if (playing) {
+        playing = false;
+        playMode = null;
+        playRow = -1;
+        playOrder = -1;
+        render();
+      }
+    } else if (absRow >= 0 && doc) {
+      const nextOrder = playMode === 'pat' ? doc.curOrder : Math.min(doc.order.length - 1, Math.floor(absRow / doc.patRows));
+      const nextRow = absRow % doc.patRows;
+      const orderChanged = follow && playMode === 'song' && nextOrder >= 0 && nextOrder !== doc.curOrder;
+      if (orderChanged) {
+        doc.curOrder = nextOrder;
+        syncDocParts();
+      }
+      if (nextRow !== playRow || nextOrder !== playOrder || orderChanged) {
+        playRow = nextRow;
+        playOrder = nextOrder;
+        if (orderChanged) render();
+        else renderGrid();
+      }
+    }
+    if (!nowPlaying && auditionChunksLeft <= 0 && !playing && pumpTimer) {
+      clearInterval(pumpTimer);
+      pumpTimer = null;
+    }
+  }
+
+  function startPump() {
+    ensureWorklet();
+    if (!pumpTimer) pumpTimer = setInterval(() => pumpAudio(0), 25);
+  }
+
+  function auditionNote(ch, midiOrDrum, vol, preset) {
+    if (!hooks.audio) return;
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    if (hooks.audio.auditionNote(ch, midiOrDrum, vol, preset)) {
+      auditionChunksLeft = 20;
+      startPump();
+    }
   }
 
   function cloneParts(parts) {
@@ -232,6 +392,7 @@ function createTracker(desk, screen, hooks) {
       voice: activePreset,
     };
     cursor.row = Math.min(doc.rows - 1, cursor.row + editStep);
+    auditionNote(cursor.ch, midi, activeVol, activePreset);
     render();
   }
 
@@ -246,6 +407,7 @@ function createTracker(desk, screen, hooks) {
       vol: activeVol,
     };
     cursor.row = Math.min(doc.rows - 1, cursor.row + editStep);
+    auditionNote(3, DRUM_CODES[drum] ?? 0, activeVol, '');
     render();
   }
 
@@ -384,6 +546,66 @@ function createTracker(desk, screen, hooks) {
     });
   }
 
+  function serializePatternRequest() {
+    const parts = [[], [], [], []];
+    const pat = doc.patterns[doc.order[doc.curOrder]];
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < doc.patRows; r++) {
+        const cell = pat.parts[c][r];
+        if (!cell) continue;
+        parts[c].push({ ...cell, row: r });
+      }
+    }
+    return JSON.stringify({
+      name: doc.name,
+      rows: doc.patRows,
+      pat_rows: doc.patRows,
+      tempo: doc.tempo,
+      loop_row: 0,
+      parts,
+    });
+  }
+
+  function stopTransport() {
+    if (hooks.audio) hooks.audio.stopScore();
+    if (workletNode) { try { workletNode.port.postMessage('clear'); } catch {} queued = 0; audioT0 = audioCtx ? audioCtx.currentTime : 0; }
+    playing = false;
+    playMode = null;
+    playRow = -1;
+    playOrder = -1;
+    if (auditionChunksLeft <= 0 && pumpTimer) { clearInterval(pumpTimer); pumpTimer = null; }
+    render();
+  }
+
+  function startTransport(mode) {
+    if (!doc || !doc.editable || !hooks.audio) return false;
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    if (workletNode) { try { workletNode.port.postMessage('clear'); } catch {} queued = 0; audioT0 = audioCtx ? audioCtx.currentTime : 0; }
+    const req = mode === 'pat' ? serializePatternRequest() : serializeRequest();
+    if (!hooks.audio.playScore(req, muteMask())) {
+      statusLine = 'Could not start score playback.';
+      render();
+      return false;
+    }
+    playing = true;
+    playMode = mode;
+    playOrder = doc.curOrder;
+    playRow = 0;
+    startPump();
+    render();
+    return true;
+  }
+
+  function setPreset(val) {
+    if (!PRESETS.some(([p]) => p === val)) return false;
+    activePreset = val;
+    if (doc && doc.editable && cursor.ch < 3) {
+      auditionNote(cursor.ch, Math.max(12, Math.min(108, (octave + 1) * 12)), activeVol, activePreset);
+    }
+    render();
+    return true;
+  }
+
   async function newScore(nameArg) {
     const rawName = (nameArg != null ? String(nameArg) : newNameDraft).trim();
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(rawName)) {
@@ -450,6 +672,7 @@ function createTracker(desk, screen, hooks) {
     if (key === 'ArrowRight') { moveCursor(0, 1, shift); return true; }
     if (key === 'Tab') { moveCursor(0, shift ? -1 : 1, false); return true; }
     if (key === 'Backspace' || key === 'Delete') { clearCell(); return true; }
+    if (key === ' ') { if (playing) stopTransport(); else startTransport('song'); return true; }
     if (key === '-' || key === '.') { enterHold(); return true; }
 
     if (cursor.ch === 3) {
@@ -504,6 +727,7 @@ function createTracker(desk, screen, hooks) {
       else if (r % 4 === 0) rowEl.classList.add('trk-beat');
       const isLoopRow = doc.loopOrder === doc.curOrder && (doc.loop_row ?? 0) === r;
       if (isLoopRow) rowEl.classList.add('trk-loop');
+      if (playing && playOrder === doc.curOrder && playRow === r) rowEl.classList.add('is-playing');
 
       const num = document.createElement('span');
       num.className = 'trk-rnum';
@@ -598,6 +822,10 @@ function createTracker(desk, screen, hooks) {
     bar.appendChild(sel);
     bar.appendChild(desk.button(win, 'new-score', 'New'));
     if (doc.editable) {
+      bar.appendChild(desk.button(win, 'play-song', playing && playMode === 'song' ? 'Playing' : 'Play'));
+      bar.appendChild(desk.button(win, 'play-pat', playing && playMode === 'pat' ? 'Looping' : 'Loop Pat'));
+      bar.appendChild(desk.button(win, 'stop', 'Stop'));
+      bar.appendChild(desk.button(win, 'follow', follow ? 'Follow*' : 'Follow'));
       bar.appendChild(desk.button(win, 'apply', dirty ? 'Apply*' : 'Apply'));
       bar.appendChild(desk.button(win, 'undo', 'Undo'));
       bar.appendChild(desk.button(win, 'redo', 'Redo'));
@@ -661,8 +889,9 @@ function createTracker(desk, screen, hooks) {
       o.selected = val === activePreset;
       pSel.appendChild(o);
     }
-    pSel.addEventListener('change', () => { activePreset = pSel.value; });
+    pSel.addEventListener('change', () => { setPreset(pSel.value); });
     instRow.appendChild(pSel);
+    instRow.appendChild(desk.button(win, 'audition', 'Audition'));
 
     const vSel = document.createElement('select');
     vSel.className = 'trk-select';
@@ -732,17 +961,25 @@ function createTracker(desk, screen, hooks) {
   }
 
   async function onMessage(msg) {
-    if (msg.kind === 'close') { win.close(); win = null; gridHost = null; return; }
+    if (msg.kind === 'close') { stopTransport(); closeAudioContext(); win.close(); win = null; gridHost = null; return; }
     if (msg.kind === 'resize') { render(); return; }
     if (msg.kind !== 'gadget') return;
     if (msg.id.startsWith('mute:')) {
       const ch = Number(msg.id.slice(5));
-      if (ch >= 0 && ch < 4) { muted[ch] = !muted[ch]; renderGrid(); }
+      if (ch >= 0 && ch < 4) {
+        muted[ch] = !muted[ch];
+        if (hooks.audio) hooks.audio.setMuteMask(muteMask());
+        renderGrid();
+      }
       return;
     }
     if (msg.id.startsWith('solo:')) {
       const ch = Number(msg.id.slice(5));
-      if (ch >= 0 && ch < 4) { solo = solo === ch ? null : ch; renderGrid(); }
+      if (ch >= 0 && ch < 4) {
+        solo = solo === ch ? null : ch;
+        if (hooks.audio) hooks.audio.setMuteMask(muteMask());
+        renderGrid();
+      }
       return;
     }
     if (msg.id.startsWith('ord:')) {
@@ -768,6 +1005,23 @@ function createTracker(desk, screen, hooks) {
       case 'new-score': creatingScore = !creatingScore; render(); break;
       case 'create-confirm': await newScore(); break;
       case 'create-cancel': creatingScore = false; render(); break;
+      case 'play-song': startTransport('song'); break;
+      case 'play-pat': startTransport('pat'); break;
+      case 'stop': stopTransport(); break;
+      case 'follow': follow = !follow; render(); break;
+      case 'audition': {
+        if (!doc || !doc.editable) break;
+        const cell = doc.parts[cursor.ch][cursor.row];
+        if (cursor.ch === 3) {
+          const d = cell && cell.kind === 'drum' ? (DRUM_CODES[cell.drum] ?? 0) : 0;
+          auditionNote(3, d, activeVol, '');
+        } else {
+          const midi = cell && cell.kind === 'note' ? cell.midi : Math.max(12, Math.min(108, (octave + 1) * 12));
+          const preset = (cell && cell.voice) || activePreset;
+          auditionNote(cursor.ch, midi, activeVol, preset);
+        }
+        break;
+      }
       case 'apply': await applyScore(); break;
       case 'undo': stepUndo(); break;
       case 'redo': stepRedo(); break;
@@ -875,6 +1129,8 @@ function createTracker(desk, screen, hooks) {
   }
 
   function reset() {
+    stopTransport();
+    closeAudioContext();
     if (win) { win.close(); win = null; }
     gridHost = null;
     scores = [];
@@ -887,6 +1143,9 @@ function createTracker(desk, screen, hooks) {
     muted = [false, false, false, false];
     solo = null;
     creatingScore = false;
+    audioPeak = 0;
+    auditionChunksLeft = 0;
+    follow = true;
   }
 
   return {
@@ -894,6 +1153,8 @@ function createTracker(desk, screen, hooks) {
     reset,
     relist,
     newScore,
+    setPreset,
+    pumpNow: (chunks = 4) => pumpAudio(chunks),
     selectCell: (r, c) => {
       if (!doc || !doc.editable) return false;
       cursor = { row: Math.max(0, Math.min(doc.rows - 1, r)), ch: Math.max(0, Math.min(3, c)) };
@@ -915,6 +1176,13 @@ function createTracker(desk, screen, hooks) {
       scenes: doc ? doc.scenes.slice() : [],
       muted: muted.slice(),
       solo,
+      playing,
+      playMode,
+      playRow,
+      playOrder,
+      follow,
+      activePreset,
+      audioPeak,
       tempo: doc ? doc.tempo : 0,
       cursor: { ...cursor },
       dirty,
