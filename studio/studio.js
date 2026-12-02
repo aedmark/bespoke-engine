@@ -1258,6 +1258,32 @@
     });
   }
 
+  // An edit becomes the file's bytes in the page and in the compiler's table, so Check and Play
+  // use it before Save writes it.
+  function projectFileChanged(path, bytes) {
+    const f = findFile(path);
+    if (!f) return;
+    f.bytes = bytes;
+    f.dirty = f.original ? !sameBytes(bytes, f.original) : true;
+    withCompiler((x) => {
+      const p = put(x, enc.encode(path));
+      const d = put(x, bytes);
+      const ok = x.studio_add_file(p.ptr, p.used, d.ptr, d.used);
+      x.studio_free(p.ptr, p.len);
+      x.studio_free(d.ptr, d.len);
+      if (!ok) throw new Error(`the compiler refused ${path}`);
+    });
+    scheduleAutosave();
+    renderProject();
+  }
+
+  function applyWrittenScripts(scripts) {
+    for (const path of scripts || []) {
+      const bytes = moduleFile(path);
+      if (bytes) projectFileChanged(path, bytes);
+    }
+  }
+
   const painter = createPaint(desk, screen, {
     ready: (title) => readyToBuild(title, () => painter.openArt()),
     home: () => projectWindow(),
@@ -1274,7 +1300,7 @@
       if (!ok) return { ok: false, error: new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.studio_result_ptr(), x.studio_result_len())) };
       return { ok: true, bytes: new Uint8Array(x.memory.buffer, x.studio_blob_ptr(), x.studio_blob_len()).slice() };
     }) || { ok: false, error: 'the compiler is not running' },
-    fileReverted: (path) => { const f = findFile(path); if (f) painterFileChanged(path, f.original || f.base); },
+    fileReverted: (path) => { const f = findFile(path); if (f) projectFileChanged(path, f.original || f.base); },
     mainScript: () => (S.project ? S.project.main : ''),
     scripts: () => S.project.files.map((f) => f.path).filter((p) => /\.bespoke$/i.test(p)).sort(),
     pickPng: () => pickPng(),
@@ -1330,26 +1356,8 @@
       renderProject();
       return { written: true, script: r.script, file: r.file, fw: r.frame_width, fh: r.frame_height };
     }),
-    fileChanged: (path, bytes) => painterFileChanged(path, bytes),
+    fileChanged: (path, bytes) => projectFileChanged(path, bytes),
   });
-  // An edit becomes the file's bytes in the page and in the compiler's table, so Check and Play
-  // use it before Save writes it.
-  function painterFileChanged(path, bytes) {
-    const f = findFile(path);
-    if (!f) return;
-    f.bytes = bytes;
-    f.dirty = f.original ? !sameBytes(bytes, f.original) : true;
-    withCompiler((x) => {
-      const p = put(x, enc.encode(path));
-      const d = put(x, bytes);
-      const ok = x.studio_add_file(p.ptr, p.used, d.ptr, d.used);
-      x.studio_free(p.ptr, p.len);
-      x.studio_free(d.ptr, d.len);
-      if (!ok) throw new Error(`the compiler refused ${path}`);
-    });
-    scheduleAutosave();
-    renderProject();
-  }
   const roomer = createRooms(desk, screen, {
     ready: (title) => readyToBuild(title, () => roomer.openRooms()),
     mainScript: () => (S.project ? S.project.main : ''),
@@ -1364,8 +1372,8 @@
     writeRoom: (records) => writeMainJson('studio_write_room', records),
     fileBytes: (path) => { const f = findFile(path); return f ? f.bytes : null; },
     scriptBytes: () => Object.fromEntries(S.project.files.filter((f) => /\.bespoke$/i.test(f.path)).map((f) => [f.path, f.bytes])),
-    scriptWritten: (path) => { const bytes = moduleFile(path); if (bytes) painterFileChanged(path, bytes); },
-    setScript: (path, bytes) => painterFileChanged(path, bytes),
+    scriptWritten: (path) => applyWrittenScripts([path]),
+    setScript: (path, bytes) => projectFileChanged(path, bytes),
   });
 
   function writeDilemmaRecords(records) {
@@ -1384,8 +1392,8 @@
     writeCast: (record) => writeMainJson('studio_write_cast', record),
     fileBytes: (path) => { const f = findFile(path); return f ? f.bytes : null; },
     scriptBytes: () => Object.fromEntries(S.project.files.filter((f) => /\.bespoke$/i.test(f.path)).map((f) => [f.path, f.bytes])),
-    scriptWritten: (path) => { const bytes = moduleFile(path); if (bytes) painterFileChanged(path, bytes); },
-    setScript: (path, bytes) => painterFileChanged(path, bytes),
+    scriptWritten: (path) => applyWrittenScripts([path]),
+    setScript: (path, bytes) => projectFileChanged(path, bytes),
     // A new mark or prop changes what the room editor shows, so its windows list again.
     castChanged: () => { roomer.reset(); roomer.relist(); dilemmer.relist(); },
     listDilemmas: () => listDilemmas(),
@@ -1402,7 +1410,7 @@
     writeDilemma: (records) => {
       const r = writeDilemmaRecords(records);
       if (r && r.written) {
-        for (const path of r.scripts) { const bytes = moduleFile(path); if (bytes) painterFileChanged(path, bytes); }
+        applyWrittenScripts(r.scripts);
         caster.relist();
       }
       return r;
@@ -1436,7 +1444,7 @@
     // new bytes as an edit waiting for Save.
     writeDialogue: (records) => {
       const r = dialogueCall('write', records);
-      if (r && r.written) for (const path of r.scripts) { const bytes = moduleFile(path); if (bytes) painterFileChanged(path, bytes); }
+      if (r && r.written) applyWrittenScripts(r.scripts);
       return r;
     },
     firstCast: () => {
@@ -1455,22 +1463,11 @@
       const c = callMainJson('studio_cast', true);
       return c && Array.isArray(c.scenes) ? c.scenes.map((sc) => sc.name) : [];
     },
-    writeScore: (jsonReq) => withCompiler((x) => {
-      const m = put(x, enc.encode(S.project.main));
-      const r = put(x, enc.encode(jsonReq));
-      const status = x.studio_write_score(m.ptr, m.used, r.ptr, r.used);
-      x.studio_free(m.ptr, m.len);
-      x.studio_free(r.ptr, r.len);
-      if (status < 0) throw new Error('the compiler ran out of memory');
-      const res = decodeJson(x);
-      if (res && res.written) {
-        for (const path of res.scripts || []) {
-          const bytes = moduleFile(path);
-          if (bytes) painterFileChanged(path, bytes);
-        }
-      }
+    writeScore: (jsonReq) => {
+      const res = writeMainJson('studio_write_score', jsonReq);
+      if (res && res.written) applyWrittenScripts(res.scripts);
       return res;
-    }),
+    },
     showResult: (r) => showResult(r),
     openScript: (path, l, c) => openScript(path, l, c),
     audio: {
@@ -1690,10 +1687,10 @@
     const old = f.bytes;
     const bytes = bytesLike(old, text);
     if (sameBytes(bytes, old)) return { written: true, same: true };
-    painterFileChanged(path, bytes);
+    projectFileChanged(path, bytes);
     const r = runCheck(S.project.main);
     if (!r || !r.valid) {
-      painterFileChanged(path, old);
+      projectFileChanged(path, old);
       return { written: false, result: r };
     }
     S.result = r;

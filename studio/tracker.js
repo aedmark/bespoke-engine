@@ -702,6 +702,19 @@ function createTracker(desk, screen, hooks) {
     return false;
   }
 
+  function toggleBtn(id, text, active, title) {
+    const b = desk.button(win, id, text);
+    if (active) b.classList.add('is-on');
+    if (title) b.title = title;
+    return b;
+  }
+
+  function sepEl() {
+    const s = document.createElement('span');
+    s.className = 'trk-sep';
+    return s;
+  }
+
   function renderGrid() {
     if (!gridHost || !doc || !doc.editable) return;
     gridHost.textContent = '';
@@ -723,13 +736,14 @@ function createTracker(desk, screen, hooks) {
       sp.appendChild(lbl);
       const ctrls = document.createElement('span');
       ctrls.className = 'trk-ch-ctrl';
-      ctrls.appendChild(desk.button(win, `mute:${ch}`, muted[ch] ? 'M*' : 'M'));
-      ctrls.appendChild(desk.button(win, `solo:${ch}`, solo === ch ? 'S*' : 'S'));
+      ctrls.appendChild(toggleBtn(`mute:${ch}`, muted[ch] ? 'M*' : 'M', muted[ch], `Mute ${PARTS[ch]}`));
+      ctrls.appendChild(toggleBtn(`solo:${ch}`, solo === ch ? 'S*' : 'S', solo === ch, `Solo ${PARTS[ch]}`));
       sp.appendChild(ctrls);
       hdr.appendChild(sp);
     }
     table.appendChild(hdr);
 
+    let scrollTarget = null;
     for (let r = 0; r < doc.rows; r++) {
       const rowEl = document.createElement('div');
       rowEl.className = 'trk-row';
@@ -737,7 +751,8 @@ function createTracker(desk, screen, hooks) {
       else if (r % 4 === 0) rowEl.classList.add('trk-beat');
       const isLoopRow = doc.loopOrder === doc.curOrder && (doc.loop_row ?? 0) === r;
       if (isLoopRow) rowEl.classList.add('trk-loop');
-      if (playing && playOrder === doc.curOrder && playRow === r) rowEl.classList.add('is-playing');
+      const isPlayRow = playing && playOrder === doc.curOrder && playRow === r;
+      if (isPlayRow) { rowEl.classList.add('is-playing'); if (follow) scrollTarget = rowEl; }
 
       const num = document.createElement('span');
       num.className = 'trk-rnum';
@@ -748,7 +763,10 @@ function createTracker(desk, screen, hooks) {
         const cellEl = document.createElement('span');
         cellEl.className = 'trk-cell';
         if (isChannelMuted(c)) cellEl.classList.add('is-muted');
-        if (cursor.row === r && cursor.ch === c) cellEl.classList.add('is-cursor');
+        if (cursor.row === r && cursor.ch === c) {
+          cellEl.classList.add('is-cursor');
+          if (!scrollTarget) scrollTarget = rowEl;
+        }
         if (inSelection(r, c)) cellEl.classList.add('is-sel');
         cellEl.dataset.row = String(r);
         cellEl.dataset.ch = String(c);
@@ -767,6 +785,7 @@ function createTracker(desk, screen, hooks) {
       table.appendChild(rowEl);
     }
     gridHost.appendChild(table);
+    if (scrollTarget && scrollTarget.scrollIntoView) scrollTarget.scrollIntoView({ block: 'nearest' });
   }
 
   function renderNewScoreBar() {
@@ -835,11 +854,13 @@ function createTracker(desk, screen, hooks) {
     bar.appendChild(sel);
     bar.appendChild(desk.button(win, 'new-score', 'New'));
     if (doc.editable) {
-      bar.appendChild(desk.button(win, 'play-song', playing && playMode === 'song' ? 'Playing' : 'Play'));
-      bar.appendChild(desk.button(win, 'play-pat', playing && playMode === 'pat' ? 'Looping' : 'Loop Pat'));
+      bar.appendChild(sepEl());
+      bar.appendChild(toggleBtn('play-song', playing && playMode === 'song' ? 'Playing' : 'Play', playing && playMode === 'song', 'Play song (Space)'));
+      bar.appendChild(toggleBtn('play-pat', playing && playMode === 'pat' ? 'Looping' : 'Loop Pat', playing && playMode === 'pat', 'Loop current pattern'));
       bar.appendChild(desk.button(win, 'stop', 'Stop'));
-      bar.appendChild(desk.button(win, 'follow', follow ? 'Follow*' : 'Follow'));
-      bar.appendChild(desk.button(win, 'apply', dirty ? 'Apply*' : 'Apply'));
+      bar.appendChild(toggleBtn('follow', follow ? 'Follow*' : 'Follow', follow, 'Follow playhead across patterns'));
+      bar.appendChild(sepEl());
+      bar.appendChild(toggleBtn('apply', dirty ? 'Apply*' : 'Apply', dirty, 'Write changes back to script'));
       bar.appendChild(desk.button(win, 'undo', 'Undo'));
       bar.appendChild(desk.button(win, 'redo', 'Redo'));
     }
@@ -862,16 +883,32 @@ function createTracker(desk, screen, hooks) {
 
     const ctrl = document.createElement('div');
     ctrl.className = 'row trk-bar-ctrl';
-    ctrl.appendChild(desk.button(win, 'oct-dn', 'Oct -'));
-    ctrl.appendChild(desk.label(`Oct ${octave}`));
-    ctrl.appendChild(desk.button(win, 'oct-up', 'Oct +'));
-    ctrl.appendChild(desk.button(win, 'step-dn', 'Step -'));
-    ctrl.appendChild(desk.label(`Step ${editStep}`));
-    ctrl.appendChild(desk.button(win, 'step-up', 'Step +'));
-    ctrl.appendChild(desk.button(win, 'pat-dn', 'Pat -'));
-    ctrl.appendChild(desk.label(`Pat ${doc.patRows}`));
-    ctrl.appendChild(desk.button(win, 'pat-up', 'Pat +'));
-    ctrl.appendChild(desk.button(win, 'loop-ord', doc.loopOrder != null ? `L:O${doc.loopOrder}` : 'Set L'));
+    const pSel = document.createElement('select');
+    pSel.className = 'trk-select';
+    pSel.setAttribute('aria-label', 'Preset');
+    for (const [val, label] of PRESETS) {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = label;
+      o.selected = val === activePreset;
+      pSel.appendChild(o);
+    }
+    pSel.addEventListener('change', () => { setPreset(pSel.value); });
+    ctrl.appendChild(pSel);
+    ctrl.appendChild(desk.button(win, 'audition', 'Audition'));
+
+    const vSel = document.createElement('select');
+    vSel.className = 'trk-select';
+    vSel.setAttribute('aria-label', 'Volume');
+    for (let v = 0; v <= 15; v++) {
+      const o = document.createElement('option');
+      o.value = String(v);
+      o.textContent = `v${v}`;
+      o.selected = v === activeVol;
+      vSel.appendChild(o);
+    }
+    vSel.addEventListener('change', () => { activeVol = Number(vSel.value); });
+    ctrl.appendChild(vSel);
 
     const bpm = document.createElement('input');
     bpm.type = 'number';
@@ -888,44 +925,23 @@ function createTracker(desk, screen, hooks) {
     });
     ctrl.appendChild(desk.label('BPM'));
     ctrl.appendChild(bpm);
+    ctrl.appendChild(sepEl());
+    ctrl.appendChild(desk.button(win, 'oct-dn', 'Oct -'));
+    ctrl.appendChild(desk.label(`O${octave}`));
+    ctrl.appendChild(desk.button(win, 'oct-up', 'Oct +'));
+    ctrl.appendChild(desk.button(win, 'step-dn', 'Stp -'));
+    ctrl.appendChild(desk.label(`S${editStep}`));
+    ctrl.appendChild(desk.button(win, 'step-up', 'Stp +'));
+    ctrl.appendChild(desk.button(win, 'pat-dn', 'Pat -'));
+    ctrl.appendChild(desk.label(`P${doc.patRows}`));
+    ctrl.appendChild(desk.button(win, 'pat-up', 'Pat +'));
+    ctrl.appendChild(sepEl());
+    ctrl.appendChild(toggleBtn('mark', markAnchor ? 'Unmark' : 'Mark', Boolean(markAnchor), 'Mark block selection'));
+    ctrl.appendChild(desk.button(win, 'copy', 'Copy'));
+    ctrl.appendChild(desk.button(win, 'paste', 'Paste'));
+    ctrl.appendChild(desk.button(win, 'tr-dn', 'Tr-1'));
+    ctrl.appendChild(desk.button(win, 'tr-up', 'Tr+1'));
     win.body.appendChild(ctrl);
-
-    const instRow = document.createElement('div');
-    instRow.className = 'row trk-bar-ctrl';
-    const pSel = document.createElement('select');
-    pSel.className = 'trk-select';
-    pSel.setAttribute('aria-label', 'Preset');
-    for (const [val, label] of PRESETS) {
-      const o = document.createElement('option');
-      o.value = val;
-      o.textContent = label;
-      o.selected = val === activePreset;
-      pSel.appendChild(o);
-    }
-    pSel.addEventListener('change', () => { setPreset(pSel.value); });
-    instRow.appendChild(pSel);
-    instRow.appendChild(desk.button(win, 'audition', 'Audition'));
-
-    const vSel = document.createElement('select');
-    vSel.className = 'trk-select';
-    vSel.setAttribute('aria-label', 'Volume');
-    for (let v = 0; v <= 15; v++) {
-      const o = document.createElement('option');
-      o.value = String(v);
-      o.textContent = `v${v}`;
-      o.selected = v === activeVol;
-      vSel.appendChild(o);
-    }
-    vSel.addEventListener('change', () => { activeVol = Number(vSel.value); });
-    instRow.appendChild(vSel);
-
-    instRow.appendChild(desk.button(win, 'mark', markAnchor ? 'Unmark' : 'Mark'));
-    instRow.appendChild(desk.button(win, 'copy', 'Copy'));
-    instRow.appendChild(desk.button(win, 'paste', 'Paste'));
-    instRow.appendChild(desk.button(win, 'tr-dn', 'Tr-1'));
-    instRow.appendChild(desk.button(win, 'tr-up', 'Tr+1'));
-    instRow.appendChild(desk.button(win, 'clear', 'Clear'));
-    win.body.appendChild(instRow);
 
     const ordRow = document.createElement('div');
     ordRow.className = 'row trk-order';
@@ -945,20 +961,19 @@ function createTracker(desk, screen, hooks) {
     ordRow.appendChild(desk.button(win, 'ord-add', '+Dup'));
     ordRow.appendChild(desk.button(win, 'pat-new', '+NewPat'));
     ordRow.appendChild(desk.button(win, 'ord-del', '-Ord'));
-    win.body.appendChild(ordRow);
+    ordRow.appendChild(toggleBtn('loop-ord', doc.loopOrder != null ? `L:O${doc.loopOrder}` : 'Set L', doc.loopOrder === doc.curOrder, 'Set song loop point on active order slot'));
 
     const knownScenes = (hooks.listScenes && hooks.listScenes()) || [];
     const sceneList = [...new Set([...knownScenes, ...doc.scenes])];
     if (sceneList.length) {
-      const scRow = document.createElement('div');
-      scRow.className = 'row trk-scenes';
-      scRow.appendChild(desk.label('Scenes:'));
+      ordRow.appendChild(sepEl());
+      ordRow.appendChild(desk.label('Scenes:'));
       for (const sc of sceneList) {
         const bound = doc.scenes.includes(sc);
-        scRow.appendChild(desk.button(win, `scene:${sc}`, `${bound ? '[x]' : '[ ]'} ${sc}`));
+        ordRow.appendChild(toggleBtn(`scene:${sc}`, `${bound ? '[x]' : '[ ]'} ${sc}`, bound));
       }
-      win.body.appendChild(scRow);
     }
+    win.body.appendChild(ordRow);
 
     if (statusLine) {
       const st = document.createElement('div');
@@ -969,6 +984,7 @@ function createTracker(desk, screen, hooks) {
 
     const padRow = document.createElement('div');
     padRow.className = 'row trk-pad';
+    padRow.appendChild(desk.label(`${PARTS[cursor.ch]}:`));
     if (cursor.ch === 3) {
       for (const [d, lbl] of [['kick', 'Kick'], ['snare', 'Snare'], ['hat', 'Hat']]) {
         padRow.appendChild(desk.button(win, `drum:${d}`, lbl));
@@ -982,16 +998,14 @@ function createTracker(desk, screen, hooks) {
         padRow.appendChild(b);
       }
     }
+    padRow.appendChild(sepEl());
     padRow.appendChild(desk.button(win, 'hold', 'Hold'));
     padRow.appendChild(desk.button(win, 'clear', 'Del'));
+    const hint = document.createElement('span');
+    hint.className = 'trk-hint';
+    hint.textContent = cursor.ch === 3 ? 'K/S/H - Del Space' : `Z..M Q..U - Del Space`;
+    padRow.appendChild(hint);
     win.body.appendChild(padRow);
-
-    const hint = document.createElement('div');
-    hint.className = 'line trk-hint';
-    hint.appendChild(desk.label(cursor.ch === 3
-      ? 'Keys: click a pad or press K kick, S snare, H hat, - hold, Del clear, Space play'
-      : `Keys: click a note or press Z..M (Oct ${octave}), Q..U (Oct ${octave + 1}), - hold, Del clear, Space play`));
-    win.body.appendChild(hint);
 
     gridHost = document.createElement('div');
     gridHost.className = 'trk-scroll';
@@ -1162,8 +1176,8 @@ function createTracker(desk, screen, hooks) {
       title: 'Tracker',
       x: 48,
       y: 36,
-      w: Math.min(680, a.width - 24),
-      h: Math.min(540, a.height - 24),
+      w: Math.min(760, a.width - 24),
+      h: Math.min(580, a.height - 24),
       minW: 360,
       minH: 260,
       onMessage,

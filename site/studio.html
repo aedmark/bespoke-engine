@@ -213,35 +213,40 @@
   @media (prefers-reduced-motion: reduce) { .fault { animation: none; } }
 
   /* Music tracker (P55-02): four-channel ProTracker-style pattern grid. */
-  .trk-bar-ctrl { flex-wrap: wrap; align-items: center; gap: calc(2 * var(--px)); }
-  .trk-select, .trk-bpm { font: inherit; background: var(--pen-back); color: var(--pen-text); border: none; box-shadow: var(--in); padding: calc(2 * var(--px)); min-height: max(calc(10 * var(--px)), var(--touch)); }
-  .trk-bpm { width: calc(28 * var(--px)); }
+  [data-window="tracker"] .body { gap: calc(1.5 * var(--px)); }
+  [data-window="tracker"] .gad { min-height: max(calc(9 * var(--px)), var(--touch)); padding: calc(1 * var(--px)) calc(3 * var(--px)); }
+  [data-window="tracker"] .gad.is-on { background: var(--pen-fill); color: var(--pen-filltext); }
+  .trk-bar-ctrl { flex-wrap: wrap; align-items: center; gap: calc(1.5 * var(--px)); }
+  .trk-sep { width: var(--px); height: calc(8 * var(--px)); background: var(--pen-shadow); opacity: 0.45; margin: 0 calc(1 * var(--px)); }
+  .trk-select, .trk-bpm { font: inherit; background: var(--pen-back); color: var(--pen-text); border: none; box-shadow: var(--in); padding: calc(1 * var(--px)) calc(2 * var(--px)); min-height: max(calc(9 * var(--px)), var(--touch)); }
+  .trk-bpm { width: calc(26 * var(--px)); }
   .trk-status { color: var(--pen-fill); }
-  .trk-scroll { flex: 1; min-height: 0; overflow: auto; box-shadow: var(--in); background: var(--pen-back); padding: calc(2 * var(--px)); }
-  .trk-grid { display: flex; flex-direction: column; gap: 1px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(7 * var(--px)); outline: none; }
+  .trk-scroll { flex: 1; min-height: 0; overflow: auto; box-shadow: var(--in); background: var(--pen-back); padding: calc(1 * var(--px)) calc(2 * var(--px)); }
+  .trk-grid { display: flex; flex-direction: column; gap: 1px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(7 * var(--px)); font-variant-numeric: tabular-nums; outline: none; }
   .trk-row { display: grid; grid-template-columns: calc(18 * var(--px)) repeat(4, minmax(calc(48 * var(--px)), 1fr)); gap: var(--px); align-items: center; }
-  .trk-hdr { font-weight: bold; border-bottom: calc(1 * var(--px)) solid var(--pen-shadow); padding-bottom: 2px; }
+  .trk-hdr { position: sticky; top: 0; z-index: 2; background: var(--pen-back); font-weight: bold; border-bottom: calc(1 * var(--px)) solid var(--pen-shadow); padding-bottom: 2px; }
   .trk-bar { border-top: calc(1 * var(--px)) solid var(--pen-shadow); }
   .trk-beat { background: rgba(0, 0, 0, 0.05); }
   .trk-loop { box-shadow: inset 0 1px 0 var(--pen-mark); }
   .trk-row.is-playing { background: rgba(255, 200, 0, 0.28); }
   .trk-rnum { opacity: 0.75; user-select: none; }
-  .trk-ch, .trk-cell { padding: 2px calc(2 * var(--px)); white-space: pre; }
+  .trk-ch, .trk-cell { padding: 2px calc(2 * var(--px)); white-space: pre; border-left: 1px solid rgba(0, 0, 0, 0.12); }
   .trk-ch-hdr { display: flex; align-items: center; gap: calc(2 * var(--px)); justify-content: space-between; }
   .trk-ch-ctrl { display: flex; gap: var(--px); }
-  .trk-ch-ctrl .gad { padding: 1px calc(2 * var(--px)); min-width: 0; }
-  .trk-order, .trk-scenes { display: flex; flex-wrap: wrap; align-items: center; gap: calc(2 * var(--px)); }
-  .trk-ord-slot { font: inherit; background: var(--pen-back); color: var(--pen-text); border: none; box-shadow: var(--out); padding: 1px calc(3 * var(--px)); min-height: max(calc(10 * var(--px)), var(--touch)); cursor: pointer; }
+  .trk-ch-ctrl .gad { padding: 0 calc(2 * var(--px)); min-width: 0; min-height: max(calc(8 * var(--px)), var(--touch)); }
+  .trk-order { display: flex; flex-wrap: wrap; align-items: center; gap: calc(1.5 * var(--px)); }
+  .trk-ord-slot { font: inherit; background: var(--pen-back); color: var(--pen-text); border: none; box-shadow: var(--out); padding: 1px calc(3 * var(--px)); min-height: max(calc(9 * var(--px)), var(--touch)); cursor: pointer; }
   .trk-ord-slot.is-active { background: var(--pen-fill); color: var(--pen-filltext); }
   .trk-ord-slot.is-loop { outline: calc(1 * var(--px)) solid var(--pen-mark); }
   .trk-cell { cursor: pointer; user-select: none; }
+  .trk-cell:hover { background: rgba(0, 85, 170, 0.10); }
   .trk-cell.is-muted { opacity: 0.42; }
   .trk-cell.is-sel { background: rgba(0, 85, 170, 0.22); }
   .trk-cell.is-cursor { background: var(--pen-fill); color: var(--pen-filltext); outline: calc(1 * var(--px)) solid var(--pen-mark); }
   .trk-pad { display: flex; flex-wrap: wrap; align-items: center; gap: calc(1 * var(--px)); }
   .trk-key { padding: 1px calc(3 * var(--px)); min-width: 0; }
   .trk-key.is-sharp { background: var(--pen-shadow); color: var(--pen-back); }
-  .trk-hint { opacity: 0.78; font-size: calc(6 * var(--px)); }
+  .trk-hint { opacity: 0.72; font-size: calc(6 * var(--px)); }
 </style>
 </head>
 <body>
@@ -7387,6 +7392,19 @@ function createTracker(desk, screen, hooks) {
     return false;
   }
 
+  function toggleBtn(id, text, active, title) {
+    const b = desk.button(win, id, text);
+    if (active) b.classList.add('is-on');
+    if (title) b.title = title;
+    return b;
+  }
+
+  function sepEl() {
+    const s = document.createElement('span');
+    s.className = 'trk-sep';
+    return s;
+  }
+
   function renderGrid() {
     if (!gridHost || !doc || !doc.editable) return;
     gridHost.textContent = '';
@@ -7408,13 +7426,14 @@ function createTracker(desk, screen, hooks) {
       sp.appendChild(lbl);
       const ctrls = document.createElement('span');
       ctrls.className = 'trk-ch-ctrl';
-      ctrls.appendChild(desk.button(win, `mute:${ch}`, muted[ch] ? 'M*' : 'M'));
-      ctrls.appendChild(desk.button(win, `solo:${ch}`, solo === ch ? 'S*' : 'S'));
+      ctrls.appendChild(toggleBtn(`mute:${ch}`, muted[ch] ? 'M*' : 'M', muted[ch], `Mute ${PARTS[ch]}`));
+      ctrls.appendChild(toggleBtn(`solo:${ch}`, solo === ch ? 'S*' : 'S', solo === ch, `Solo ${PARTS[ch]}`));
       sp.appendChild(ctrls);
       hdr.appendChild(sp);
     }
     table.appendChild(hdr);
 
+    let scrollTarget = null;
     for (let r = 0; r < doc.rows; r++) {
       const rowEl = document.createElement('div');
       rowEl.className = 'trk-row';
@@ -7422,7 +7441,8 @@ function createTracker(desk, screen, hooks) {
       else if (r % 4 === 0) rowEl.classList.add('trk-beat');
       const isLoopRow = doc.loopOrder === doc.curOrder && (doc.loop_row ?? 0) === r;
       if (isLoopRow) rowEl.classList.add('trk-loop');
-      if (playing && playOrder === doc.curOrder && playRow === r) rowEl.classList.add('is-playing');
+      const isPlayRow = playing && playOrder === doc.curOrder && playRow === r;
+      if (isPlayRow) { rowEl.classList.add('is-playing'); if (follow) scrollTarget = rowEl; }
 
       const num = document.createElement('span');
       num.className = 'trk-rnum';
@@ -7433,7 +7453,10 @@ function createTracker(desk, screen, hooks) {
         const cellEl = document.createElement('span');
         cellEl.className = 'trk-cell';
         if (isChannelMuted(c)) cellEl.classList.add('is-muted');
-        if (cursor.row === r && cursor.ch === c) cellEl.classList.add('is-cursor');
+        if (cursor.row === r && cursor.ch === c) {
+          cellEl.classList.add('is-cursor');
+          if (!scrollTarget) scrollTarget = rowEl;
+        }
         if (inSelection(r, c)) cellEl.classList.add('is-sel');
         cellEl.dataset.row = String(r);
         cellEl.dataset.ch = String(c);
@@ -7452,6 +7475,7 @@ function createTracker(desk, screen, hooks) {
       table.appendChild(rowEl);
     }
     gridHost.appendChild(table);
+    if (scrollTarget && scrollTarget.scrollIntoView) scrollTarget.scrollIntoView({ block: 'nearest' });
   }
 
   function renderNewScoreBar() {
@@ -7520,11 +7544,13 @@ function createTracker(desk, screen, hooks) {
     bar.appendChild(sel);
     bar.appendChild(desk.button(win, 'new-score', 'New'));
     if (doc.editable) {
-      bar.appendChild(desk.button(win, 'play-song', playing && playMode === 'song' ? 'Playing' : 'Play'));
-      bar.appendChild(desk.button(win, 'play-pat', playing && playMode === 'pat' ? 'Looping' : 'Loop Pat'));
+      bar.appendChild(sepEl());
+      bar.appendChild(toggleBtn('play-song', playing && playMode === 'song' ? 'Playing' : 'Play', playing && playMode === 'song', 'Play song (Space)'));
+      bar.appendChild(toggleBtn('play-pat', playing && playMode === 'pat' ? 'Looping' : 'Loop Pat', playing && playMode === 'pat', 'Loop current pattern'));
       bar.appendChild(desk.button(win, 'stop', 'Stop'));
-      bar.appendChild(desk.button(win, 'follow', follow ? 'Follow*' : 'Follow'));
-      bar.appendChild(desk.button(win, 'apply', dirty ? 'Apply*' : 'Apply'));
+      bar.appendChild(toggleBtn('follow', follow ? 'Follow*' : 'Follow', follow, 'Follow playhead across patterns'));
+      bar.appendChild(sepEl());
+      bar.appendChild(toggleBtn('apply', dirty ? 'Apply*' : 'Apply', dirty, 'Write changes back to script'));
       bar.appendChild(desk.button(win, 'undo', 'Undo'));
       bar.appendChild(desk.button(win, 'redo', 'Redo'));
     }
@@ -7547,16 +7573,32 @@ function createTracker(desk, screen, hooks) {
 
     const ctrl = document.createElement('div');
     ctrl.className = 'row trk-bar-ctrl';
-    ctrl.appendChild(desk.button(win, 'oct-dn', 'Oct -'));
-    ctrl.appendChild(desk.label(`Oct ${octave}`));
-    ctrl.appendChild(desk.button(win, 'oct-up', 'Oct +'));
-    ctrl.appendChild(desk.button(win, 'step-dn', 'Step -'));
-    ctrl.appendChild(desk.label(`Step ${editStep}`));
-    ctrl.appendChild(desk.button(win, 'step-up', 'Step +'));
-    ctrl.appendChild(desk.button(win, 'pat-dn', 'Pat -'));
-    ctrl.appendChild(desk.label(`Pat ${doc.patRows}`));
-    ctrl.appendChild(desk.button(win, 'pat-up', 'Pat +'));
-    ctrl.appendChild(desk.button(win, 'loop-ord', doc.loopOrder != null ? `L:O${doc.loopOrder}` : 'Set L'));
+    const pSel = document.createElement('select');
+    pSel.className = 'trk-select';
+    pSel.setAttribute('aria-label', 'Preset');
+    for (const [val, label] of PRESETS) {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = label;
+      o.selected = val === activePreset;
+      pSel.appendChild(o);
+    }
+    pSel.addEventListener('change', () => { setPreset(pSel.value); });
+    ctrl.appendChild(pSel);
+    ctrl.appendChild(desk.button(win, 'audition', 'Audition'));
+
+    const vSel = document.createElement('select');
+    vSel.className = 'trk-select';
+    vSel.setAttribute('aria-label', 'Volume');
+    for (let v = 0; v <= 15; v++) {
+      const o = document.createElement('option');
+      o.value = String(v);
+      o.textContent = `v${v}`;
+      o.selected = v === activeVol;
+      vSel.appendChild(o);
+    }
+    vSel.addEventListener('change', () => { activeVol = Number(vSel.value); });
+    ctrl.appendChild(vSel);
 
     const bpm = document.createElement('input');
     bpm.type = 'number';
@@ -7573,44 +7615,23 @@ function createTracker(desk, screen, hooks) {
     });
     ctrl.appendChild(desk.label('BPM'));
     ctrl.appendChild(bpm);
+    ctrl.appendChild(sepEl());
+    ctrl.appendChild(desk.button(win, 'oct-dn', 'Oct -'));
+    ctrl.appendChild(desk.label(`O${octave}`));
+    ctrl.appendChild(desk.button(win, 'oct-up', 'Oct +'));
+    ctrl.appendChild(desk.button(win, 'step-dn', 'Stp -'));
+    ctrl.appendChild(desk.label(`S${editStep}`));
+    ctrl.appendChild(desk.button(win, 'step-up', 'Stp +'));
+    ctrl.appendChild(desk.button(win, 'pat-dn', 'Pat -'));
+    ctrl.appendChild(desk.label(`P${doc.patRows}`));
+    ctrl.appendChild(desk.button(win, 'pat-up', 'Pat +'));
+    ctrl.appendChild(sepEl());
+    ctrl.appendChild(toggleBtn('mark', markAnchor ? 'Unmark' : 'Mark', Boolean(markAnchor), 'Mark block selection'));
+    ctrl.appendChild(desk.button(win, 'copy', 'Copy'));
+    ctrl.appendChild(desk.button(win, 'paste', 'Paste'));
+    ctrl.appendChild(desk.button(win, 'tr-dn', 'Tr-1'));
+    ctrl.appendChild(desk.button(win, 'tr-up', 'Tr+1'));
     win.body.appendChild(ctrl);
-
-    const instRow = document.createElement('div');
-    instRow.className = 'row trk-bar-ctrl';
-    const pSel = document.createElement('select');
-    pSel.className = 'trk-select';
-    pSel.setAttribute('aria-label', 'Preset');
-    for (const [val, label] of PRESETS) {
-      const o = document.createElement('option');
-      o.value = val;
-      o.textContent = label;
-      o.selected = val === activePreset;
-      pSel.appendChild(o);
-    }
-    pSel.addEventListener('change', () => { setPreset(pSel.value); });
-    instRow.appendChild(pSel);
-    instRow.appendChild(desk.button(win, 'audition', 'Audition'));
-
-    const vSel = document.createElement('select');
-    vSel.className = 'trk-select';
-    vSel.setAttribute('aria-label', 'Volume');
-    for (let v = 0; v <= 15; v++) {
-      const o = document.createElement('option');
-      o.value = String(v);
-      o.textContent = `v${v}`;
-      o.selected = v === activeVol;
-      vSel.appendChild(o);
-    }
-    vSel.addEventListener('change', () => { activeVol = Number(vSel.value); });
-    instRow.appendChild(vSel);
-
-    instRow.appendChild(desk.button(win, 'mark', markAnchor ? 'Unmark' : 'Mark'));
-    instRow.appendChild(desk.button(win, 'copy', 'Copy'));
-    instRow.appendChild(desk.button(win, 'paste', 'Paste'));
-    instRow.appendChild(desk.button(win, 'tr-dn', 'Tr-1'));
-    instRow.appendChild(desk.button(win, 'tr-up', 'Tr+1'));
-    instRow.appendChild(desk.button(win, 'clear', 'Clear'));
-    win.body.appendChild(instRow);
 
     const ordRow = document.createElement('div');
     ordRow.className = 'row trk-order';
@@ -7630,20 +7651,19 @@ function createTracker(desk, screen, hooks) {
     ordRow.appendChild(desk.button(win, 'ord-add', '+Dup'));
     ordRow.appendChild(desk.button(win, 'pat-new', '+NewPat'));
     ordRow.appendChild(desk.button(win, 'ord-del', '-Ord'));
-    win.body.appendChild(ordRow);
+    ordRow.appendChild(toggleBtn('loop-ord', doc.loopOrder != null ? `L:O${doc.loopOrder}` : 'Set L', doc.loopOrder === doc.curOrder, 'Set song loop point on active order slot'));
 
     const knownScenes = (hooks.listScenes && hooks.listScenes()) || [];
     const sceneList = [...new Set([...knownScenes, ...doc.scenes])];
     if (sceneList.length) {
-      const scRow = document.createElement('div');
-      scRow.className = 'row trk-scenes';
-      scRow.appendChild(desk.label('Scenes:'));
+      ordRow.appendChild(sepEl());
+      ordRow.appendChild(desk.label('Scenes:'));
       for (const sc of sceneList) {
         const bound = doc.scenes.includes(sc);
-        scRow.appendChild(desk.button(win, `scene:${sc}`, `${bound ? '[x]' : '[ ]'} ${sc}`));
+        ordRow.appendChild(toggleBtn(`scene:${sc}`, `${bound ? '[x]' : '[ ]'} ${sc}`, bound));
       }
-      win.body.appendChild(scRow);
     }
+    win.body.appendChild(ordRow);
 
     if (statusLine) {
       const st = document.createElement('div');
@@ -7654,6 +7674,7 @@ function createTracker(desk, screen, hooks) {
 
     const padRow = document.createElement('div');
     padRow.className = 'row trk-pad';
+    padRow.appendChild(desk.label(`${PARTS[cursor.ch]}:`));
     if (cursor.ch === 3) {
       for (const [d, lbl] of [['kick', 'Kick'], ['snare', 'Snare'], ['hat', 'Hat']]) {
         padRow.appendChild(desk.button(win, `drum:${d}`, lbl));
@@ -7667,16 +7688,14 @@ function createTracker(desk, screen, hooks) {
         padRow.appendChild(b);
       }
     }
+    padRow.appendChild(sepEl());
     padRow.appendChild(desk.button(win, 'hold', 'Hold'));
     padRow.appendChild(desk.button(win, 'clear', 'Del'));
+    const hint = document.createElement('span');
+    hint.className = 'trk-hint';
+    hint.textContent = cursor.ch === 3 ? 'K/S/H - Del Space' : `Z..M Q..U - Del Space`;
+    padRow.appendChild(hint);
     win.body.appendChild(padRow);
-
-    const hint = document.createElement('div');
-    hint.className = 'line trk-hint';
-    hint.appendChild(desk.label(cursor.ch === 3
-      ? 'Keys: click a pad or press K kick, S snare, H hat, - hold, Del clear, Space play'
-      : `Keys: click a note or press Z..M (Oct ${octave}), Q..U (Oct ${octave + 1}), - hold, Del clear, Space play`));
-    win.body.appendChild(hint);
 
     gridHost = document.createElement('div');
     gridHost.className = 'trk-scroll';
@@ -7847,8 +7866,8 @@ function createTracker(desk, screen, hooks) {
       title: 'Tracker',
       x: 48,
       y: 36,
-      w: Math.min(680, a.width - 24),
-      h: Math.min(540, a.height - 24),
+      w: Math.min(760, a.width - 24),
+      h: Math.min(580, a.height - 24),
       minW: 360,
       minH: 260,
       onMessage,
@@ -9189,6 +9208,32 @@ function createTracker(desk, screen, hooks) {
     });
   }
 
+  // An edit becomes the file's bytes in the page and in the compiler's table, so Check and Play
+  // use it before Save writes it.
+  function projectFileChanged(path, bytes) {
+    const f = findFile(path);
+    if (!f) return;
+    f.bytes = bytes;
+    f.dirty = f.original ? !sameBytes(bytes, f.original) : true;
+    withCompiler((x) => {
+      const p = put(x, enc.encode(path));
+      const d = put(x, bytes);
+      const ok = x.studio_add_file(p.ptr, p.used, d.ptr, d.used);
+      x.studio_free(p.ptr, p.len);
+      x.studio_free(d.ptr, d.len);
+      if (!ok) throw new Error(`the compiler refused ${path}`);
+    });
+    scheduleAutosave();
+    renderProject();
+  }
+
+  function applyWrittenScripts(scripts) {
+    for (const path of scripts || []) {
+      const bytes = moduleFile(path);
+      if (bytes) projectFileChanged(path, bytes);
+    }
+  }
+
   const painter = createPaint(desk, screen, {
     ready: (title) => readyToBuild(title, () => painter.openArt()),
     home: () => projectWindow(),
@@ -9205,7 +9250,7 @@ function createTracker(desk, screen, hooks) {
       if (!ok) return { ok: false, error: new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.studio_result_ptr(), x.studio_result_len())) };
       return { ok: true, bytes: new Uint8Array(x.memory.buffer, x.studio_blob_ptr(), x.studio_blob_len()).slice() };
     }) || { ok: false, error: 'the compiler is not running' },
-    fileReverted: (path) => { const f = findFile(path); if (f) painterFileChanged(path, f.original || f.base); },
+    fileReverted: (path) => { const f = findFile(path); if (f) projectFileChanged(path, f.original || f.base); },
     mainScript: () => (S.project ? S.project.main : ''),
     scripts: () => S.project.files.map((f) => f.path).filter((p) => /\.bespoke$/i.test(p)).sort(),
     pickPng: () => pickPng(),
@@ -9261,26 +9306,8 @@ function createTracker(desk, screen, hooks) {
       renderProject();
       return { written: true, script: r.script, file: r.file, fw: r.frame_width, fh: r.frame_height };
     }),
-    fileChanged: (path, bytes) => painterFileChanged(path, bytes),
+    fileChanged: (path, bytes) => projectFileChanged(path, bytes),
   });
-  // An edit becomes the file's bytes in the page and in the compiler's table, so Check and Play
-  // use it before Save writes it.
-  function painterFileChanged(path, bytes) {
-    const f = findFile(path);
-    if (!f) return;
-    f.bytes = bytes;
-    f.dirty = f.original ? !sameBytes(bytes, f.original) : true;
-    withCompiler((x) => {
-      const p = put(x, enc.encode(path));
-      const d = put(x, bytes);
-      const ok = x.studio_add_file(p.ptr, p.used, d.ptr, d.used);
-      x.studio_free(p.ptr, p.len);
-      x.studio_free(d.ptr, d.len);
-      if (!ok) throw new Error(`the compiler refused ${path}`);
-    });
-    scheduleAutosave();
-    renderProject();
-  }
   const roomer = createRooms(desk, screen, {
     ready: (title) => readyToBuild(title, () => roomer.openRooms()),
     mainScript: () => (S.project ? S.project.main : ''),
@@ -9295,8 +9322,8 @@ function createTracker(desk, screen, hooks) {
     writeRoom: (records) => writeMainJson('studio_write_room', records),
     fileBytes: (path) => { const f = findFile(path); return f ? f.bytes : null; },
     scriptBytes: () => Object.fromEntries(S.project.files.filter((f) => /\.bespoke$/i.test(f.path)).map((f) => [f.path, f.bytes])),
-    scriptWritten: (path) => { const bytes = moduleFile(path); if (bytes) painterFileChanged(path, bytes); },
-    setScript: (path, bytes) => painterFileChanged(path, bytes),
+    scriptWritten: (path) => applyWrittenScripts([path]),
+    setScript: (path, bytes) => projectFileChanged(path, bytes),
   });
 
   function writeDilemmaRecords(records) {
@@ -9315,8 +9342,8 @@ function createTracker(desk, screen, hooks) {
     writeCast: (record) => writeMainJson('studio_write_cast', record),
     fileBytes: (path) => { const f = findFile(path); return f ? f.bytes : null; },
     scriptBytes: () => Object.fromEntries(S.project.files.filter((f) => /\.bespoke$/i.test(f.path)).map((f) => [f.path, f.bytes])),
-    scriptWritten: (path) => { const bytes = moduleFile(path); if (bytes) painterFileChanged(path, bytes); },
-    setScript: (path, bytes) => painterFileChanged(path, bytes),
+    scriptWritten: (path) => applyWrittenScripts([path]),
+    setScript: (path, bytes) => projectFileChanged(path, bytes),
     // A new mark or prop changes what the room editor shows, so its windows list again.
     castChanged: () => { roomer.reset(); roomer.relist(); dilemmer.relist(); },
     listDilemmas: () => listDilemmas(),
@@ -9333,7 +9360,7 @@ function createTracker(desk, screen, hooks) {
     writeDilemma: (records) => {
       const r = writeDilemmaRecords(records);
       if (r && r.written) {
-        for (const path of r.scripts) { const bytes = moduleFile(path); if (bytes) painterFileChanged(path, bytes); }
+        applyWrittenScripts(r.scripts);
         caster.relist();
       }
       return r;
@@ -9367,7 +9394,7 @@ function createTracker(desk, screen, hooks) {
     // new bytes as an edit waiting for Save.
     writeDialogue: (records) => {
       const r = dialogueCall('write', records);
-      if (r && r.written) for (const path of r.scripts) { const bytes = moduleFile(path); if (bytes) painterFileChanged(path, bytes); }
+      if (r && r.written) applyWrittenScripts(r.scripts);
       return r;
     },
     firstCast: () => {
@@ -9386,22 +9413,11 @@ function createTracker(desk, screen, hooks) {
       const c = callMainJson('studio_cast', true);
       return c && Array.isArray(c.scenes) ? c.scenes.map((sc) => sc.name) : [];
     },
-    writeScore: (jsonReq) => withCompiler((x) => {
-      const m = put(x, enc.encode(S.project.main));
-      const r = put(x, enc.encode(jsonReq));
-      const status = x.studio_write_score(m.ptr, m.used, r.ptr, r.used);
-      x.studio_free(m.ptr, m.len);
-      x.studio_free(r.ptr, r.len);
-      if (status < 0) throw new Error('the compiler ran out of memory');
-      const res = decodeJson(x);
-      if (res && res.written) {
-        for (const path of res.scripts || []) {
-          const bytes = moduleFile(path);
-          if (bytes) painterFileChanged(path, bytes);
-        }
-      }
+    writeScore: (jsonReq) => {
+      const res = writeMainJson('studio_write_score', jsonReq);
+      if (res && res.written) applyWrittenScripts(res.scripts);
       return res;
-    }),
+    },
     showResult: (r) => showResult(r),
     openScript: (path, l, c) => openScript(path, l, c),
     audio: {
@@ -9621,10 +9637,10 @@ function createTracker(desk, screen, hooks) {
     const old = f.bytes;
     const bytes = bytesLike(old, text);
     if (sameBytes(bytes, old)) return { written: true, same: true };
-    painterFileChanged(path, bytes);
+    projectFileChanged(path, bytes);
     const r = runCheck(S.project.main);
     if (!r || !r.valid) {
-      painterFileChanged(path, old);
+      projectFileChanged(path, old);
       return { written: false, result: r };
     }
     S.result = r;
