@@ -545,6 +545,7 @@
     caster.reset();
     dilemmer.reset();
     talker.reset();
+    tracker.reset();
     renderProject();
     persistProjectRecord().catch(() => {});
     if (dirtyFiles().length > 0) scheduleAutosave();
@@ -554,6 +555,7 @@
     await caster.relist();
     await dilemmer.relist();
     await talker.relist();
+    await tracker.relist();
   }
 
   async function applySavedDraft(name) {
@@ -609,6 +611,7 @@
     caster.reset();
     dilemmer.reset();
     talker.reset();
+    tracker.reset();
     for (const w of [...screen.windows]) if (w.id.startsWith('script:') || w.id === 'diagnostics') w.close();
     if (opts.restoreDraft && meta.handle) await applySavedDraft(meta.name);
     screen.setMenus(menus());
@@ -629,6 +632,7 @@
     await caster.relist();
     await dilemmer.relist();
     await talker.relist();
+    await tracker.relist();
     return true;
   }
 
@@ -698,6 +702,7 @@
     caster.reset();
     dilemmer.reset();
     talker.reset();
+    tracker.reset();
     for (const w of [...screen.windows]) if (w.id.startsWith('script:') || w.id === 'diagnostics') w.close();
     screen.setMenus(menus());
     renderProject();
@@ -1143,7 +1148,7 @@
   const screen = desk.screen(`BeSpoke Studio ${STUDIO_BUILD.version}`);
   const TOOL_BUTTONS = [
     ['check', 'Check'], ['play', 'Play'], ['art', 'Art'], ['rooms', 'Rooms'],
-    ['cast', 'Cast'], ['dilemmas', 'Dilemmas'], ['dialogue', 'Dialogue'],
+    ['cast', 'Cast'], ['dilemmas', 'Dilemmas'], ['dialogue', 'Dialogue'], ['tracker', 'Tracker'],
     ['save', 'Save'], ['open-folder', 'Open folder'],
   ];
 
@@ -1504,6 +1509,35 @@
     }),
   });
 
+  const tracker = createTracker(desk, screen, {
+    ready: (title) => readyToBuild(title, () => tracker.open()),
+    listScores: () => withCompiler((x) => {
+      const p = put(x, enc.encode(S.project.main));
+      const status = x.studio_scores(p.ptr, p.used);
+      x.studio_free(p.ptr, p.len);
+      if (status < 0) throw new Error('the compiler ran out of memory');
+      return decodeJson(x);
+    }),
+    writeScore: (jsonReq) => withCompiler((x) => {
+      const m = put(x, enc.encode(S.project.main));
+      const r = put(x, enc.encode(jsonReq));
+      const status = x.studio_write_score(m.ptr, m.used, r.ptr, r.used);
+      x.studio_free(m.ptr, m.len);
+      x.studio_free(r.ptr, r.len);
+      if (status < 0) throw new Error('the compiler ran out of memory');
+      const res = decodeJson(x);
+      if (res && res.written) {
+        for (const path of res.scripts || []) {
+          const bytes = moduleFile(path);
+          if (bytes) painterFileChanged(path, bytes);
+        }
+      }
+      return res;
+    }),
+    showResult: (r) => showResult(r),
+    openScript: (path, l, c) => openScript(path, l, c),
+  });
+
   window.addEventListener('beforeunload', (e) => { if (dirtyFiles().length) { e.preventDefault(); e.returnValue = ''; } });
 
   function line(text, cls) {
@@ -1686,6 +1720,7 @@
     await caster.relist();
     await dilemmer.relist();
     await talker.relist();
+    await tracker.relist();
   }
 
   // Keeps `text` as the file at `path` only if the project still compiles with it (D-211):
@@ -2138,6 +2173,7 @@
           { id: 'cast', label: 'Cast...' },
           { id: 'dilemmas', label: 'Dilemmas...' },
           { id: 'dialogue', label: 'Dialogue...' },
+          { id: 'tracker', label: 'Tracker...' },
           { id: 'save', label: 'Save', key: 'S' },
           { id: 'close-project', label: 'Close project', disabled: !S.project },
           { id: 'about', label: 'About the Studio' },
@@ -2156,6 +2192,7 @@
           { id: 'win-cast', label: 'Cast' },
           { id: 'win-dilemmas', label: 'Dilemmas' },
           { id: 'win-dialogue', label: 'Dialogue' },
+          { id: 'win-tracker', label: 'Tracker' },
         ],
       },
       {
@@ -2195,6 +2232,8 @@
       case 'win-dilemmas': return dilemmer.open();
       case 'dialogue':
       case 'win-dialogue': return talker.open();
+      case 'tracker':
+      case 'win-tracker': return tracker.open();
       case 'save': return save();
       case 'close-project': return closeProject();
       case 'reopen-last': return reopenLast();
@@ -2301,6 +2340,10 @@
     dialogueClick: (what) => talker.clickRegion(what),
     dialogueGadget: (id) => talker.gadget(id),
     dialogueField: (id, value) => talker.field(id, value),
+    openTracker: () => tracker.open().then(() => true),
+    trackerGadget: (id) => tracker.gadget(id),
+    trackerSelect: (r, c) => tracker.selectCell(r, c),
+    trackerKey: (k, opts) => tracker.pressKey(k, opts),
     importForm: (name, bytes) => { painter.openForm({ name, bytes: Uint8Array.from(bytes) }); return true; },
     // For tests: one click of a tool on a sheet pixel, through the editor's own stroke path.
     paintAt: (name, x, y, tool, button) => { const e = painter.editor(name); if (!e) return false; e.paintAt(x, y, tool, button); return true; },
@@ -2335,6 +2378,7 @@
       cast: caster.state(),
       dilemmas: dilemmer.state(),
       dialogue: talker.state(),
+      tracker: tracker.state(),
       faults: S.faults.slice(),
       windows: screen.windows.map((w) => w.id),
       requester: (document.querySelector('.req') || { getAttribute: () => null }).getAttribute('aria-label'),

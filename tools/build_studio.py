@@ -32,7 +32,7 @@ LICENSE = ROOT / "LICENSE"
 STARTERS = {"stage": ROOT / "src" / "scaffold" / "main.bespoke.tmpl", "text": ROOT / "src" / "scaffold" / "text_main.bespoke.tmpl"}
 # The generated loader the packer replaces (tools/pack_game_page.py), before `{{name}}` is filled.
 SHELL_LOADER = "WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {})"
-MARKERS = ("<!--@FONT-->", "<!--@BUILD-->", "<!--@WINDOWS-->", "<!--@PLAY-->", "<!--@PAINT-->", "<!--@ROOM-->", "<!--@CAST-->", "<!--@DILEMMA-->", "<!--@TALK-->", "<!--@APP-->")
+MARKERS = ("<!--@FONT-->", "<!--@BUILD-->", "<!--@WINDOWS-->", "<!--@PLAY-->", "<!--@PAINT-->", "<!--@ROOM-->", "<!--@CAST-->", "<!--@DILEMMA-->", "<!--@TALK-->", "<!--@TRACKER-->", "<!--@APP-->")
 BUILD_PREFIX = "<script>\nconst STUDIO_BUILD = "
 BUILD_SUFFIX = ";\n</script>"
 COMPRESSED_BUILD_FIELDS = ("wasm", "play", "examples")
@@ -106,6 +106,7 @@ def render(wasm: bytes, play: bytes, font: dict) -> str:
         "<!--@CAST-->": script((STUDIO / "cast.js").read_text(encoding="utf-8")),
         "<!--@DILEMMA-->": script((STUDIO / "dilemma.js").read_text(encoding="utf-8")),
         "<!--@TALK-->": script((STUDIO / "talk.js").read_text(encoding="utf-8")),
+        "<!--@TRACKER-->": script((STUDIO / "tracker.js").read_text(encoding="utf-8")),
         "<!--@APP-->": script((STUDIO / "studio.js").read_text(encoding="utf-8")),
     }
     for marker, body in parts.items():

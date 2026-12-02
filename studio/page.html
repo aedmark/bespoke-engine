@@ -211,6 +211,24 @@
   .fault { position: fixed; top: 0; left: 0; right: 0; z-index: 50; padding: calc(5 * var(--px)) calc(8 * var(--px)); background: var(--pen-shadow); color: var(--pen-mark); border: calc(3 * var(--px)) solid var(--pen-mark); display: flex; flex-direction: column; align-items: center; gap: calc(2 * var(--px)); animation: fault-blink 1.4s steps(1) infinite; outline: none; }
   @keyframes fault-blink { 50% { border-color: var(--pen-shadow); } }
   @media (prefers-reduced-motion: reduce) { .fault { animation: none; } }
+
+  /* Music tracker (P55-02): four-channel ProTracker-style pattern grid. */
+  .trk-bar-ctrl { flex-wrap: wrap; align-items: center; gap: calc(2 * var(--px)); }
+  .trk-select, .trk-bpm { font: inherit; background: var(--pen-back); color: var(--pen-text); border: none; box-shadow: var(--in); padding: calc(2 * var(--px)); min-height: max(calc(10 * var(--px)), var(--touch)); }
+  .trk-bpm { width: calc(28 * var(--px)); }
+  .trk-status { color: var(--pen-fill); }
+  .trk-scroll { flex: 1; min-height: 0; overflow: auto; box-shadow: var(--in); background: var(--pen-back); padding: calc(2 * var(--px)); }
+  .trk-grid { display: flex; flex-direction: column; gap: 1px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(7 * var(--px)); outline: none; }
+  .trk-row { display: grid; grid-template-columns: calc(18 * var(--px)) repeat(4, minmax(calc(48 * var(--px)), 1fr)); gap: var(--px); align-items: center; }
+  .trk-hdr { font-weight: bold; border-bottom: calc(1 * var(--px)) solid var(--pen-shadow); padding-bottom: 2px; }
+  .trk-bar { border-top: calc(1 * var(--px)) solid var(--pen-shadow); }
+  .trk-beat { background: rgba(0, 0, 0, 0.05); }
+  .trk-loop { box-shadow: inset 0 1px 0 var(--pen-mark); }
+  .trk-rnum { opacity: 0.75; user-select: none; }
+  .trk-ch, .trk-cell { padding: 2px calc(2 * var(--px)); white-space: pre; }
+  .trk-cell { cursor: pointer; user-select: none; }
+  .trk-cell.is-sel { background: rgba(0, 85, 170, 0.22); }
+  .trk-cell.is-cursor { background: var(--pen-fill); color: var(--pen-filltext); outline: calc(1 * var(--px)) solid var(--pen-mark); }
 </style>
 </head>
 <body>
@@ -225,6 +243,7 @@
 <!--@CAST-->
 <!--@DILEMMA-->
 <!--@TALK-->
+<!--@TRACKER-->
 <!--@APP-->
 </body>
 </html>

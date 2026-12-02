@@ -2763,6 +2763,33 @@ async function run(pageUrl) {
     await click('.req-buttons .gad');
     await noRequester();
     const dlgAfter = await evaluate(SNAPSHOT);
+
+    // P55-02: Music Tracker enters notes across channels, copies a bar, undoes, saves, and checks valid.
+    const TRK_SRC = 'scene Quay:\n  cast: Hero\n  marks: Pier\n\nscore Theme:\n  lead "t120 o4 l16 @0 c4 r4"\n  bass "o3 l16 @f4 c4 r4"\n  drums "l16 k4 r4"\n  scene Quay\n';
+    await evaluate(WRITE_FIXTURE({ 'main.bespoke': b64(TRK_SRC) }));
+    await evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d)).then(() => true)`);
+    await evaluate('window.bespokeStudio.openTracker()');
+    const trk = async () => (await state()).tracker;
+    await waitFor('tracker window open', async () => ((await trk()).open && (await trk()).score === 'Theme' ? true : null));
+    await evaluate('window.bespokeStudio.trackerSelect(0, 0); window.bespokeStudio.trackerKey("z");');
+    await evaluate('window.bespokeStudio.trackerSelect(0, 1); window.bespokeStudio.trackerKey("z");');
+    await evaluate('window.bespokeStudio.trackerSelect(0, 3); window.bespokeStudio.trackerKey("k");');
+    await evaluate('window.bespokeStudio.trackerSelect(0, 0);');
+    await evaluate('window.bespokeStudio.trackerGadget("mark");');
+    await evaluate('window.bespokeStudio.trackerSelect(3, 3);');
+    await evaluate('window.bespokeStudio.trackerGadget("copy");');
+    await evaluate('window.bespokeStudio.trackerGadget("mark");');
+    await evaluate('window.bespokeStudio.trackerSelect(4, 0);');
+    await evaluate('window.bespokeStudio.trackerGadget("paste");');
+    const depthBeforeUndo = (await trk()).undoDepth;
+    await evaluate('window.bespokeStudio.trackerKey("z", { ctrlKey: true });');
+    if ((await trk()).undoDepth !== depthBeforeUndo - 1) throw new Error('tracker Ctrl+Z did not undo paste');
+    await evaluate('window.bespokeStudio.trackerGadget("apply");');
+    await waitFor('tracker apply saved', async () => (!(await trk()).dirty && (await state()).project.files.find((f) => f.path === 'main.bespoke').dirty ? true : null));
+    await evaluate('window.bespokeStudio.check()');
+    await waitFor('tracker script valid', async () => ((await state()).result && (await state()).result.valid ? true : null));
+    await click('[data-window="tracker"] .g-close');
+    console.log('ok  P55-02 tracker enters notes across channels, copies a bar, undoes, applies, and passes bespoke check');
     const dlgText = Buffer.from(dlgAfter['main.bespoke'].b64, 'base64').toString('latin1');
     const dlgWant = DLG_SRC.replace('say "Well, traveller?"', 'say "Well met, traveller."').replace('    say "Come back soon."\n\n', '    say "Come back soon."\n\ndialogue Farewell:\n  speaker Guide\n  say "Off you go."\n  choice "Wait.":\n    say "No."\n\n');
     if (dlgText !== dlgWant) throw new Error(`dialogue save:\n${JSON.stringify(dlgText)}\nwanted:\n${JSON.stringify(dlgWant)}`);

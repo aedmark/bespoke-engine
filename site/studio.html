@@ -211,6 +211,24 @@
   .fault { position: fixed; top: 0; left: 0; right: 0; z-index: 50; padding: calc(5 * var(--px)) calc(8 * var(--px)); background: var(--pen-shadow); color: var(--pen-mark); border: calc(3 * var(--px)) solid var(--pen-mark); display: flex; flex-direction: column; align-items: center; gap: calc(2 * var(--px)); animation: fault-blink 1.4s steps(1) infinite; outline: none; }
   @keyframes fault-blink { 50% { border-color: var(--pen-shadow); } }
   @media (prefers-reduced-motion: reduce) { .fault { animation: none; } }
+
+  /* Music tracker (P55-02): four-channel ProTracker-style pattern grid. */
+  .trk-bar-ctrl { flex-wrap: wrap; align-items: center; gap: calc(2 * var(--px)); }
+  .trk-select, .trk-bpm { font: inherit; background: var(--pen-back); color: var(--pen-text); border: none; box-shadow: var(--in); padding: calc(2 * var(--px)); min-height: max(calc(10 * var(--px)), var(--touch)); }
+  .trk-bpm { width: calc(28 * var(--px)); }
+  .trk-status { color: var(--pen-fill); }
+  .trk-scroll { flex: 1; min-height: 0; overflow: auto; box-shadow: var(--in); background: var(--pen-back); padding: calc(2 * var(--px)); }
+  .trk-grid { display: flex; flex-direction: column; gap: 1px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: calc(7 * var(--px)); outline: none; }
+  .trk-row { display: grid; grid-template-columns: calc(18 * var(--px)) repeat(4, minmax(calc(48 * var(--px)), 1fr)); gap: var(--px); align-items: center; }
+  .trk-hdr { font-weight: bold; border-bottom: calc(1 * var(--px)) solid var(--pen-shadow); padding-bottom: 2px; }
+  .trk-bar { border-top: calc(1 * var(--px)) solid var(--pen-shadow); }
+  .trk-beat { background: rgba(0, 0, 0, 0.05); }
+  .trk-loop { box-shadow: inset 0 1px 0 var(--pen-mark); }
+  .trk-rnum { opacity: 0.75; user-select: none; }
+  .trk-ch, .trk-cell { padding: 2px calc(2 * var(--px)); white-space: pre; }
+  .trk-cell { cursor: pointer; user-select: none; }
+  .trk-cell.is-sel { background: rgba(0, 85, 170, 0.22); }
+  .trk-cell.is-cursor { background: var(--pen-fill); color: var(--pen-filltext); outline: calc(1 * var(--px)) solid var(--pen-mark); }
 </style>
 </head>
 <body>
@@ -6652,6 +6670,651 @@ function createTalk(desk, screen, hooks) {
 }
 </script>
 <script>
+// BeSpoke Studio Music Tracker (P55-02, D-255): ProTracker-style 4-channel pattern grid
+// (`Lead`, `Bass`, `Chords`, `Drums`) editing `score Name:` blocks in `.bespoke` scripts.
+'use strict';
+
+function createTracker(desk, screen, hooks) {
+  const PARTS = ['Lead', 'Bass', 'Chords', 'Drums'];
+  const NOTE_NAMES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'];
+  const LOWER_KEYS = { z: 0, s: 1, x: 2, d: 3, c: 4, v: 5, g: 6, b: 7, h: 8, n: 9, j: 10, m: 11 };
+  const UPPER_KEYS = { q: 12, '2': 13, w: 14, '3': 15, e: 16, r: 17, '5': 18, t: 19, '6': 20, y: 21, '7': 22, u: 23 };
+  const DRUM_KEYS = { k: 'kick', s: 'snare', h: 'hat' };
+  const DRUM_LABELS = { kick: 'KCK', snare: 'SNR', hat: 'HAT' };
+  const PRESETS = [
+    ['@0', '@0 Grid'], ['@1', '@1 Organ'], ['@2', '@2 Pluck'], ['@3', '@3 Fade'],
+    ['@4', '@4 Swell'], ['@5', '@5 Stacc'], ['@6', '@6 Trem'], ['@7', '@7 Pad'],
+    ['@f0', '@f0 Brass'], ['@f1', '@f1 Organ'], ['@f2', '@f2 Harpsi'], ['@f3', '@f3 Bell'],
+    ['@f4', '@f4 FMBass'], ['@f5', '@f5 Strings'], ['@f6', '@f6 Flute'], ['@f7', '@f7 Clav'],
+    ['@s0', '@s0 PWM'], ['@s1', '@s1 ResBass'], ['@s2', '@s2 Arp'], ['@s3', '@s3 Sync'],
+    ['@s4', '@s4 Ring'], ['@s5', '@s5 Pad'], ['@s6', '@s6 Acid'], ['@s7', '@s7 Snappy'],
+  ];
+
+  let win = null;
+  let scores = [];
+  let selectedName = null;
+  let doc = null; // { name, scenes, rows, tempo, loop_row, parts: [Map<row, cell>, ...], editable, reason, block }
+  let cursor = { row: 0, ch: 0 };
+  let markAnchor = null; // { row, ch } or null
+  let blockSel = null; // { r0, r1, c0, c1 }
+  let clipboard = null; // { rows, cols, data }
+  let octave = 4;
+  let editStep = 1;
+  let activePreset = '@0';
+  let activeVol = 12;
+  let undoStack = [];
+  let redoStack = [];
+  let dirty = false;
+  let statusLine = '';
+  let gridHost = null;
+
+  function cloneDoc(d) {
+    if (!d) return null;
+    return {
+      name: d.name,
+      scenes: d.scenes.slice(),
+      rows: d.rows,
+      tempo: d.tempo,
+      loop_row: d.loop_row,
+      editable: d.editable,
+      reason: d.reason,
+      block: d.block ? { ...d.block } : null,
+      parts: d.parts.map((arr) => arr.map((c) => ({ ...c, arp: c.arp ? c.arp.slice() : null }))),
+    };
+  }
+
+  function pushUndo() {
+    if (!doc) return;
+    undoStack.push(cloneDoc(doc));
+    if (undoStack.length > 64) undoStack.shift();
+    redoStack = [];
+    dirty = true;
+  }
+
+  function makeGridDoc(raw) {
+    const rows = Math.max(16, raw.rows || 16);
+    const parts = [[], [], [], []];
+    for (let ch = 0; ch < 4; ch++) {
+      for (const cell of (raw.parts && raw.parts[ch]) || []) {
+        if (cell.row >= 0 && cell.row < rows) {
+          parts[ch][cell.row] = { ...cell, arp: cell.arp ? cell.arp.slice() : null };
+        }
+      }
+    }
+    return {
+      name: raw.name,
+      scenes: (raw.scenes || []).slice(),
+      rows,
+      tempo: raw.tempo || 120,
+      loop_row: raw.loop_row ?? null,
+      editable: !!raw.editable,
+      reason: raw.reason || '',
+      block: raw.block ? { ...raw.block } : null,
+      parts,
+    };
+  }
+
+  function loadListing(listing) {
+    scores = (listing && listing.scores) || [];
+    if (!scores.length) {
+      selectedName = null;
+      doc = null;
+      undoStack = [];
+      redoStack = [];
+      dirty = false;
+      return;
+    }
+    const picked = scores.find((s) => s.name === selectedName) || scores[0];
+    selectedName = picked.name;
+    doc = makeGridDoc(picked);
+    cursor = { row: Math.min(cursor.row, doc.rows - 1), ch: cursor.ch };
+    markAnchor = null;
+    blockSel = null;
+    undoStack = [];
+    redoStack = [];
+    dirty = false;
+  }
+
+  function fmtMidi(midi) {
+    const oct = Math.floor(midi / 12) - 1;
+    const semi = ((midi % 12) + 12) % 12;
+    return `${NOTE_NAMES[semi]}${oct}`;
+  }
+
+  function fmtCell(cell, ch) {
+    if (!cell || cell.kind === 'rest') return ch === 3 ? '... ..' : '... .. ...';
+    if (cell.kind === 'hold') return ch === 3 ? '--- ..' : '--- .. ...';
+    const v = cell.vol != null ? String(cell.vol).padStart(2, '0') : '..';
+    if (ch === 3) {
+      return `${DRUM_LABELS[cell.drum] || 'KCK'} ${v}`;
+    }
+    const p = cell.voice ? cell.voice.padEnd(3, ' ') : '...';
+    return `${fmtMidi(cell.midi)} ${v} ${p}`;
+  }
+
+  function selBounds() {
+    if (blockSel) return blockSel;
+    return { r0: cursor.row, r1: cursor.row, c0: cursor.ch, c1: cursor.ch };
+  }
+
+  function inSelection(r, c) {
+    if (!blockSel) return false;
+    return r >= blockSel.r0 && r <= blockSel.r1 && c >= blockSel.c0 && c <= blockSel.c1;
+  }
+
+  function updateBlockFromAnchor() {
+    if (!markAnchor) { blockSel = null; return; }
+    blockSel = {
+      r0: Math.min(markAnchor.row, cursor.row),
+      r1: Math.max(markAnchor.row, cursor.row),
+      c0: Math.min(markAnchor.ch, cursor.ch),
+      c1: Math.max(markAnchor.ch, cursor.ch),
+    };
+  }
+
+  function moveCursor(dr, dc, extend) {
+    if (!doc) return;
+    if (extend && !markAnchor) markAnchor = { ...cursor };
+    if (!extend && markAnchor) { markAnchor = null; blockSel = null; }
+    cursor.row = (cursor.row + dr + doc.rows) % doc.rows;
+    cursor.ch = (cursor.ch + dc + 4) % 4;
+    if (extend) updateBlockFromAnchor();
+    renderGrid();
+  }
+
+  function enterNote(midi) {
+    if (!doc || !doc.editable) return;
+    if (cursor.ch === 3) return;
+    pushUndo();
+    doc.parts[cursor.ch][cursor.row] = {
+      row: cursor.row,
+      kind: 'note',
+      midi,
+      vol: activeVol,
+      voice: activePreset,
+    };
+    cursor.row = Math.min(doc.rows - 1, cursor.row + editStep);
+    render();
+  }
+
+  function enterDrum(drum) {
+    if (!doc || !doc.editable) return;
+    if (cursor.ch !== 3) return;
+    pushUndo();
+    doc.parts[3][cursor.row] = {
+      row: cursor.row,
+      kind: 'drum',
+      drum,
+      vol: activeVol,
+    };
+    cursor.row = Math.min(doc.rows - 1, cursor.row + editStep);
+    render();
+  }
+
+  function enterHold() {
+    if (!doc || !doc.editable) return;
+    pushUndo();
+    doc.parts[cursor.ch][cursor.row] = { row: cursor.row, kind: 'hold' };
+    cursor.row = Math.min(doc.rows - 1, cursor.row + editStep);
+    render();
+  }
+
+  function clearCell() {
+    if (!doc || !doc.editable) return;
+    pushUndo();
+    const b = selBounds();
+    for (let c = b.c0; c <= b.c1; c++) {
+      for (let r = b.r0; r <= b.r1; r++) {
+        delete doc.parts[c][r];
+      }
+    }
+    render();
+  }
+
+  function copyBlock() {
+    if (!doc || !doc.editable) return;
+    const b = selBounds();
+    const rows = b.r1 - b.r0 + 1;
+    const cols = b.c1 - b.c0 + 1;
+    const data = [];
+    for (let c = 0; c < cols; c++) {
+      const col = [];
+      for (let r = 0; r < rows; r++) {
+        const cell = doc.parts[b.c0 + c][b.r0 + r];
+        col.push(cell ? { ...cell, arp: cell.arp ? cell.arp.slice() : null } : null);
+      }
+      data.push(col);
+    }
+    clipboard = { rows, cols, data };
+    statusLine = `Copied ${rows}x${cols} block.`;
+    render();
+  }
+
+  function pasteBlock() {
+    if (!doc || !doc.editable || !clipboard) return;
+    pushUndo();
+    for (let c = 0; c < clipboard.cols; c++) {
+      const tc = cursor.ch + c;
+      if (tc >= 4) break;
+      for (let r = 0; r < clipboard.rows; r++) {
+        const tr = cursor.row + r;
+        if (tr >= doc.rows) break;
+        const src = clipboard.data[c][r];
+        if (!src) { delete doc.parts[tc][tr]; continue; }
+        if (tc === 3 && src.kind === 'note') continue;
+        if (tc < 3 && src.kind === 'drum') continue;
+        doc.parts[tc][tr] = { ...src, row: tr, arp: src.arp ? src.arp.slice() : null };
+      }
+    }
+    statusLine = `Pasted ${clipboard.rows}x${clipboard.cols} block at row ${cursor.row}.`;
+    render();
+  }
+
+  function transposeBlock(delta) {
+    if (!doc || !doc.editable) return;
+    const b = selBounds();
+    let changed = false;
+    for (let c = b.c0; c <= Math.min(2, b.c1); c++) {
+      for (let r = b.r0; r <= b.r1; r++) {
+        const cell = doc.parts[c][r];
+        if (cell && cell.kind === 'note') {
+          if (!changed) { pushUndo(); changed = true; }
+          cell.midi = Math.max(12, Math.min(108, cell.midi + delta));
+        }
+      }
+    }
+    if (changed) render();
+  }
+
+  function stepUndo() {
+    if (!undoStack.length) return;
+    redoStack.push(cloneDoc(doc));
+    doc = undoStack.pop();
+    cursor.row = Math.min(cursor.row, doc.rows - 1);
+    render();
+  }
+
+  function stepRedo() {
+    if (!redoStack.length) return;
+    undoStack.push(cloneDoc(doc));
+    doc = redoStack.pop();
+    cursor.row = Math.min(cursor.row, doc.rows - 1);
+    render();
+  }
+
+  function setRows(nextRows) {
+    if (!doc || !doc.editable) return;
+    pushUndo();
+    doc.rows = nextRows;
+    if (doc.loop_row != null && doc.loop_row >= doc.rows) doc.loop_row = null;
+    for (let c = 0; c < 4; c++) {
+      for (let r = doc.rows; r < doc.parts[c].length; r++) delete doc.parts[c][r];
+      doc.parts[c].length = Math.min(doc.parts[c].length, doc.rows);
+    }
+    cursor.row = Math.min(cursor.row, doc.rows - 1);
+    render();
+  }
+
+  function serializeRequest() {
+    const parts = [[], [], [], []];
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < doc.rows; r++) {
+        const cell = doc.parts[c][r];
+        if (!cell) continue;
+        parts[c].push({ ...cell, row: r });
+      }
+    }
+    return JSON.stringify({
+      name: doc.name,
+      scenes: doc.scenes,
+      rows: doc.rows,
+      tempo: doc.tempo,
+      loop_row: doc.loop_row,
+      parts,
+    });
+  }
+
+  async function applyScore() {
+    if (!doc || !doc.editable) return;
+    const res = hooks.writeScore(serializeRequest());
+    if (res && res.written) {
+      dirty = false;
+      statusLine = `Saved score ${doc.name} to ${res.script}.`;
+      await relist();
+    } else {
+      if (res && res.valid === false) hooks.showResult(res);
+      statusLine = (res && (res.refused || res.message)) || 'Score write refused.';
+      render();
+    }
+  }
+
+  function handleKey(key, opts = {}) {
+    if (!doc || !doc.editable) return false;
+    const ctrl = !!(opts.ctrlKey || opts.metaKey);
+    const shift = !!opts.shiftKey;
+    const lower = key.length === 1 ? key.toLowerCase() : key;
+
+    if (ctrl && lower === 'z') { if (shift) stepRedo(); else stepUndo(); return true; }
+    if (ctrl && lower === 'y') { stepRedo(); return true; }
+    if (ctrl && lower === 'c') { copyBlock(); return true; }
+    if (ctrl && lower === 'v') { pasteBlock(); return true; }
+    if (ctrl) return false;
+
+    if (key === 'ArrowUp') { moveCursor(-1, 0, shift); return true; }
+    if (key === 'ArrowDown') { moveCursor(1, 0, shift); return true; }
+    if (key === 'ArrowLeft') { moveCursor(0, -1, shift); return true; }
+    if (key === 'ArrowRight') { moveCursor(0, 1, shift); return true; }
+    if (key === 'Tab') { moveCursor(0, shift ? -1 : 1, false); return true; }
+    if (key === 'Backspace' || key === 'Delete') { clearCell(); return true; }
+    if (key === '-' || key === '.') { enterHold(); return true; }
+
+    if (cursor.ch === 3) {
+      if (DRUM_KEYS[lower]) { enterDrum(DRUM_KEYS[lower]); return true; }
+      return false;
+    }
+    if (Object.prototype.hasOwnProperty.call(LOWER_KEYS, lower)) {
+      const midi = Math.max(12, Math.min(108, (octave + 1) * 12 + LOWER_KEYS[lower]));
+      enterNote(midi);
+      return true;
+    }
+    if (Object.prototype.hasOwnProperty.call(UPPER_KEYS, lower)) {
+      const midi = Math.max(12, Math.min(108, (octave + 2) * 12 + UPPER_KEYS[lower]));
+      enterNote(midi);
+      return true;
+    }
+    return false;
+  }
+
+  function renderGrid() {
+    if (!gridHost || !doc || !doc.editable) return;
+    gridHost.textContent = '';
+    const table = document.createElement('div');
+    table.className = 'trk-grid';
+    table.tabIndex = 0;
+
+    const hdr = document.createElement('div');
+    hdr.className = 'trk-row trk-hdr';
+    const r0 = document.createElement('span');
+    r0.className = 'trk-rnum';
+    r0.textContent = 'Row';
+    hdr.appendChild(r0);
+    for (const name of PARTS) {
+      const sp = document.createElement('span');
+      sp.className = 'trk-ch';
+      sp.textContent = name;
+      hdr.appendChild(sp);
+    }
+    table.appendChild(hdr);
+
+    for (let r = 0; r < doc.rows; r++) {
+      const rowEl = document.createElement('div');
+      rowEl.className = 'trk-row';
+      if (r % 16 === 0) rowEl.classList.add('trk-bar');
+      else if (r % 4 === 0) rowEl.classList.add('trk-beat');
+      if (doc.loop_row === r) rowEl.classList.add('trk-loop');
+
+      const num = document.createElement('span');
+      num.className = 'trk-rnum';
+      num.textContent = `${doc.loop_row === r ? 'L' : ' '}${String(r).padStart(2, '0')}`;
+      rowEl.appendChild(num);
+
+      for (let c = 0; c < 4; c++) {
+        const cellEl = document.createElement('span');
+        cellEl.className = 'trk-cell';
+        if (cursor.row === r && cursor.ch === c) cellEl.classList.add('is-cursor');
+        if (inSelection(r, c)) cellEl.classList.add('is-sel');
+        cellEl.dataset.row = String(r);
+        cellEl.dataset.ch = String(c);
+        cellEl.textContent = fmtCell(doc.parts[c][r], c);
+        cellEl.addEventListener('click', () => {
+          cursor = { row: r, ch: c };
+          if (markAnchor) updateBlockFromAnchor();
+          renderGrid();
+          table.focus();
+        });
+        rowEl.appendChild(cellEl);
+      }
+      table.appendChild(rowEl);
+    }
+    gridHost.appendChild(table);
+  }
+
+  function render() {
+    if (!win) return;
+    win.body.textContent = '';
+    gridHost = null;
+
+    if (!scores.length || !doc) {
+      const empty = document.createElement('div');
+      empty.className = 'line';
+      empty.appendChild(desk.label('No score blocks in this project yet. Add a `score Name:` block in a script.'));
+      win.body.appendChild(empty);
+      return;
+    }
+
+    const bar = document.createElement('div');
+    bar.className = 'row trk-bar-ctrl';
+    const sel = document.createElement('select');
+    sel.className = 'trk-select';
+    sel.setAttribute('aria-label', 'Score');
+    for (const sc of scores) {
+      const opt = document.createElement('option');
+      opt.value = sc.name;
+      opt.textContent = sc.editable ? sc.name : `${sc.name} (free-form)`;
+      opt.selected = sc.name === doc.name;
+      sel.appendChild(opt);
+    }
+    sel.addEventListener('change', () => {
+      selectedName = sel.value;
+      const picked = scores.find((s) => s.name === selectedName);
+      if (picked) { doc = makeGridDoc(picked); undoStack = []; redoStack = []; dirty = false; }
+      render();
+    });
+    bar.appendChild(sel);
+    if (doc.editable) {
+      bar.appendChild(desk.button(win, 'apply', dirty ? 'Apply*' : 'Apply'));
+      bar.appendChild(desk.button(win, 'undo', 'Undo'));
+      bar.appendChild(desk.button(win, 'redo', 'Redo'));
+    }
+    win.body.appendChild(bar);
+
+    if (!doc.editable) {
+      const msg = document.createElement('div');
+      msg.className = 'line';
+      msg.appendChild(desk.label(`Cannot open ${doc.name} in grid: ${doc.reason}`));
+      win.body.appendChild(msg);
+      if (doc.block) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.appendChild(desk.button(win, 'open-script', 'Open script'));
+        win.body.appendChild(row);
+      }
+      return;
+    }
+
+    const ctrl = document.createElement('div');
+    ctrl.className = 'row trk-bar-ctrl';
+    ctrl.appendChild(desk.button(win, 'oct-dn', 'Oct -'));
+    ctrl.appendChild(desk.label(`Oct ${octave}`));
+    ctrl.appendChild(desk.button(win, 'oct-up', 'Oct +'));
+    ctrl.appendChild(desk.button(win, 'step-dn', 'Step -'));
+    ctrl.appendChild(desk.label(`Step ${editStep}`));
+    ctrl.appendChild(desk.button(win, 'step-up', 'Step +'));
+    ctrl.appendChild(desk.button(win, 'rows', `Rows ${doc.rows}`));
+    ctrl.appendChild(desk.button(win, 'loop', doc.loop_row != null ? `L:${doc.loop_row}` : 'Set L'));
+
+    const bpm = document.createElement('input');
+    bpm.type = 'number';
+    bpm.min = '32';
+    bpm.max = '255';
+    bpm.value = String(doc.tempo);
+    bpm.className = 'trk-bpm';
+    bpm.setAttribute('aria-label', 'BPM');
+    bpm.addEventListener('change', () => {
+      const v = Math.max(32, Math.min(255, Number(bpm.value) || 120));
+      pushUndo();
+      doc.tempo = v;
+      render();
+    });
+    ctrl.appendChild(desk.label('BPM'));
+    ctrl.appendChild(bpm);
+    win.body.appendChild(ctrl);
+
+    const instRow = document.createElement('div');
+    instRow.className = 'row trk-bar-ctrl';
+    const pSel = document.createElement('select');
+    pSel.className = 'trk-select';
+    pSel.setAttribute('aria-label', 'Preset');
+    for (const [val, label] of PRESETS) {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = label;
+      o.selected = val === activePreset;
+      pSel.appendChild(o);
+    }
+    pSel.addEventListener('change', () => { activePreset = pSel.value; });
+    instRow.appendChild(pSel);
+
+    const vSel = document.createElement('select');
+    vSel.className = 'trk-select';
+    vSel.setAttribute('aria-label', 'Volume');
+    for (let v = 0; v <= 15; v++) {
+      const o = document.createElement('option');
+      o.value = String(v);
+      o.textContent = `v${v}`;
+      o.selected = v === activeVol;
+      vSel.appendChild(o);
+    }
+    vSel.addEventListener('change', () => { activeVol = Number(vSel.value); });
+    instRow.appendChild(vSel);
+
+    instRow.appendChild(desk.button(win, 'mark', markAnchor ? 'Unmark' : 'Mark'));
+    instRow.appendChild(desk.button(win, 'copy', 'Copy'));
+    instRow.appendChild(desk.button(win, 'paste', 'Paste'));
+    instRow.appendChild(desk.button(win, 'tr-dn', 'Tr-1'));
+    instRow.appendChild(desk.button(win, 'tr-up', 'Tr+1'));
+    instRow.appendChild(desk.button(win, 'clear', 'Clear'));
+    win.body.appendChild(instRow);
+
+    if (statusLine) {
+      const st = document.createElement('div');
+      st.className = 'line trk-status';
+      st.appendChild(desk.label(statusLine));
+      win.body.appendChild(st);
+    }
+
+    gridHost = document.createElement('div');
+    gridHost.className = 'trk-scroll';
+    win.body.appendChild(gridHost);
+    renderGrid();
+  }
+
+  async function onMessage(msg) {
+    if (msg.kind === 'close') { win.close(); win = null; gridHost = null; return; }
+    if (msg.kind === 'resize') { render(); return; }
+    if (msg.kind !== 'gadget') return;
+    switch (msg.id) {
+      case 'apply': await applyScore(); break;
+      case 'undo': stepUndo(); break;
+      case 'redo': stepRedo(); break;
+      case 'open-script': if (doc && doc.block) hooks.openScript(doc.block.script, doc.block.line, 1); break;
+      case 'oct-dn': octave = Math.max(0, octave - 1); render(); break;
+      case 'oct-up': octave = Math.min(8, octave + 1); render(); break;
+      case 'step-dn': editStep = Math.max(0, editStep - 1); render(); break;
+      case 'step-up': editStep = Math.min(8, editStep + 1); render(); break;
+      case 'rows': {
+        const sizes = [16, 32, 64, 128];
+        const next = sizes[(sizes.indexOf(doc.rows) + 1) % sizes.length];
+        setRows(next);
+        break;
+      }
+      case 'loop':
+        pushUndo();
+        doc.loop_row = doc.loop_row === cursor.row ? null : cursor.row;
+        render();
+        break;
+      case 'mark':
+        if (markAnchor) { markAnchor = null; blockSel = null; }
+        else { markAnchor = { ...cursor }; updateBlockFromAnchor(); }
+        render();
+        break;
+      case 'copy': copyBlock(); break;
+      case 'paste': pasteBlock(); break;
+      case 'tr-dn': transposeBlock(-1); break;
+      case 'tr-up': transposeBlock(1); break;
+      case 'clear': clearCell(); break;
+    }
+  }
+
+  async function open() {
+    if (!await hooks.ready('Tracker')) return null;
+    if (!scores.length) loadListing(hooks.listScores());
+    if (win) { win.toFront(); win.activate(); render(); return win; }
+    const a = screen.area.getBoundingClientRect();
+    win = desk.window(screen, {
+      id: 'tracker',
+      title: 'Tracker',
+      x: 48,
+      y: 36,
+      w: Math.min(680, a.width - 24),
+      h: Math.min(540, a.height - 24),
+      minW: 360,
+      minH: 260,
+      onMessage,
+    });
+    win.el.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+      if (handleKey(e.key, e)) { e.preventDefault(); e.stopPropagation(); }
+    });
+    render();
+    return win;
+  }
+
+  async function relist() {
+    loadListing(hooks.listScores());
+    if (win) render();
+  }
+
+  function reset() {
+    if (win) { win.close(); win = null; }
+    gridHost = null;
+    scores = [];
+    selectedName = null;
+    doc = null;
+    undoStack = [];
+    redoStack = [];
+    dirty = false;
+    statusLine = '';
+  }
+
+  return {
+    open,
+    reset,
+    relist,
+    selectCell: (r, c) => {
+      if (!doc || !doc.editable) return false;
+      cursor = { row: Math.max(0, Math.min(doc.rows - 1, r)), ch: Math.max(0, Math.min(3, c)) };
+      if (markAnchor) updateBlockFromAnchor();
+      render();
+      return true;
+    },
+    pressKey: (key, opts) => handleKey(key, opts),
+    gadget: (id) => { if (win) win.port.post({ kind: 'gadget', id }); return Boolean(win); },
+    state: () => ({
+      open: !!win,
+      score: doc ? doc.name : null,
+      editable: doc ? doc.editable : false,
+      rows: doc ? doc.rows : 0,
+      tempo: doc ? doc.tempo : 0,
+      cursor: { ...cursor },
+      dirty,
+      undoDepth: undoStack.length,
+      scores: scores.map((s) => ({ name: s.name, editable: s.editable })),
+    }),
+  };
+}
+</script>
+<script>
 // BeSpoke Studio, P47-01 (D-151, D-192): the workspace screen, a project window that opens a
 // folder or files, checks a script with the engine's compiler, and shows its diagnostics in
 // place; the play window (P47-06, D-195, play.js), which runs the built game in a module of its
@@ -7199,6 +7862,7 @@ function createTalk(desk, screen, hooks) {
     caster.reset();
     dilemmer.reset();
     talker.reset();
+    tracker.reset();
     renderProject();
     persistProjectRecord().catch(() => {});
     if (dirtyFiles().length > 0) scheduleAutosave();
@@ -7208,6 +7872,7 @@ function createTalk(desk, screen, hooks) {
     await caster.relist();
     await dilemmer.relist();
     await talker.relist();
+    await tracker.relist();
   }
 
   async function applySavedDraft(name) {
@@ -7263,6 +7928,7 @@ function createTalk(desk, screen, hooks) {
     caster.reset();
     dilemmer.reset();
     talker.reset();
+    tracker.reset();
     for (const w of [...screen.windows]) if (w.id.startsWith('script:') || w.id === 'diagnostics') w.close();
     if (opts.restoreDraft && meta.handle) await applySavedDraft(meta.name);
     screen.setMenus(menus());
@@ -7283,6 +7949,7 @@ function createTalk(desk, screen, hooks) {
     await caster.relist();
     await dilemmer.relist();
     await talker.relist();
+    await tracker.relist();
     return true;
   }
 
@@ -7352,6 +8019,7 @@ function createTalk(desk, screen, hooks) {
     caster.reset();
     dilemmer.reset();
     talker.reset();
+    tracker.reset();
     for (const w of [...screen.windows]) if (w.id.startsWith('script:') || w.id === 'diagnostics') w.close();
     screen.setMenus(menus());
     renderProject();
@@ -7797,7 +8465,7 @@ function createTalk(desk, screen, hooks) {
   const screen = desk.screen(`BeSpoke Studio ${STUDIO_BUILD.version}`);
   const TOOL_BUTTONS = [
     ['check', 'Check'], ['play', 'Play'], ['art', 'Art'], ['rooms', 'Rooms'],
-    ['cast', 'Cast'], ['dilemmas', 'Dilemmas'], ['dialogue', 'Dialogue'],
+    ['cast', 'Cast'], ['dilemmas', 'Dilemmas'], ['dialogue', 'Dialogue'], ['tracker', 'Tracker'],
     ['save', 'Save'], ['open-folder', 'Open folder'],
   ];
 
@@ -8158,6 +8826,35 @@ function createTalk(desk, screen, hooks) {
     }),
   });
 
+  const tracker = createTracker(desk, screen, {
+    ready: (title) => readyToBuild(title, () => tracker.open()),
+    listScores: () => withCompiler((x) => {
+      const p = put(x, enc.encode(S.project.main));
+      const status = x.studio_scores(p.ptr, p.used);
+      x.studio_free(p.ptr, p.len);
+      if (status < 0) throw new Error('the compiler ran out of memory');
+      return decodeJson(x);
+    }),
+    writeScore: (jsonReq) => withCompiler((x) => {
+      const m = put(x, enc.encode(S.project.main));
+      const r = put(x, enc.encode(jsonReq));
+      const status = x.studio_write_score(m.ptr, m.used, r.ptr, r.used);
+      x.studio_free(m.ptr, m.len);
+      x.studio_free(r.ptr, r.len);
+      if (status < 0) throw new Error('the compiler ran out of memory');
+      const res = decodeJson(x);
+      if (res && res.written) {
+        for (const path of res.scripts || []) {
+          const bytes = moduleFile(path);
+          if (bytes) painterFileChanged(path, bytes);
+        }
+      }
+      return res;
+    }),
+    showResult: (r) => showResult(r),
+    openScript: (path, l, c) => openScript(path, l, c),
+  });
+
   window.addEventListener('beforeunload', (e) => { if (dirtyFiles().length) { e.preventDefault(); e.returnValue = ''; } });
 
   function line(text, cls) {
@@ -8340,6 +9037,7 @@ function createTalk(desk, screen, hooks) {
     await caster.relist();
     await dilemmer.relist();
     await talker.relist();
+    await tracker.relist();
   }
 
   // Keeps `text` as the file at `path` only if the project still compiles with it (D-211):
@@ -8792,6 +9490,7 @@ function createTalk(desk, screen, hooks) {
           { id: 'cast', label: 'Cast...' },
           { id: 'dilemmas', label: 'Dilemmas...' },
           { id: 'dialogue', label: 'Dialogue...' },
+          { id: 'tracker', label: 'Tracker...' },
           { id: 'save', label: 'Save', key: 'S' },
           { id: 'close-project', label: 'Close project', disabled: !S.project },
           { id: 'about', label: 'About the Studio' },
@@ -8810,6 +9509,7 @@ function createTalk(desk, screen, hooks) {
           { id: 'win-cast', label: 'Cast' },
           { id: 'win-dilemmas', label: 'Dilemmas' },
           { id: 'win-dialogue', label: 'Dialogue' },
+          { id: 'win-tracker', label: 'Tracker' },
         ],
       },
       {
@@ -8849,6 +9549,8 @@ function createTalk(desk, screen, hooks) {
       case 'win-dilemmas': return dilemmer.open();
       case 'dialogue':
       case 'win-dialogue': return talker.open();
+      case 'tracker':
+      case 'win-tracker': return tracker.open();
       case 'save': return save();
       case 'close-project': return closeProject();
       case 'reopen-last': return reopenLast();
@@ -8955,6 +9657,10 @@ function createTalk(desk, screen, hooks) {
     dialogueClick: (what) => talker.clickRegion(what),
     dialogueGadget: (id) => talker.gadget(id),
     dialogueField: (id, value) => talker.field(id, value),
+    openTracker: () => tracker.open().then(() => true),
+    trackerGadget: (id) => tracker.gadget(id),
+    trackerSelect: (r, c) => tracker.selectCell(r, c),
+    trackerKey: (k, opts) => tracker.pressKey(k, opts),
     importForm: (name, bytes) => { painter.openForm({ name, bytes: Uint8Array.from(bytes) }); return true; },
     // For tests: one click of a tool on a sheet pixel, through the editor's own stroke path.
     paintAt: (name, x, y, tool, button) => { const e = painter.editor(name); if (!e) return false; e.paintAt(x, y, tool, button); return true; },
@@ -8989,6 +9695,7 @@ function createTalk(desk, screen, hooks) {
       cast: caster.state(),
       dilemmas: dilemmer.state(),
       dialogue: talker.state(),
+      tracker: tracker.state(),
       faults: S.faults.slice(),
       windows: screen.windows.map((w) => w.id),
       requester: (document.querySelector('.req') || { getAttribute: () => null }).getAttribute('aria-label'),
