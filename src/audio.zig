@@ -382,6 +382,8 @@ pub const MmlPartState = struct {
     volume: u8 = @intCast(mml.MAX_VOLUME),
     envelope: u8 = 0,
     fm_preset: ?u8 = null,
+    sid_preset: ?u8 = null,
+    arp_override: ?mml.Arp = null,
     stage: EnvStage = .off,
     level: i32 = 0,
     peak: i32 = 0,
@@ -948,6 +950,114 @@ pub const SidVoice = struct {
     }
 };
 
+/// Built-in 6581/8580-style SID preset bank selected via `@s0`..`@s7` (P54-02, D-254):
+/// 0 PWM Lead, 1 Resonant Bass, 2 Fast Arp Chord, 3 Sync Lead,
+/// 4 Ring Bell, 5 Filtered Pad, 6 Acid Lead, 7 Snappy Synth.
+pub const SID_PRESETS = [mml.MAX_SID_PRESET + 1]SidPatch{
+    .{ // @s0 PWM Lead
+        .wave = .{ .pulse = true },
+        .duty = 0x8000,
+        .pwm_rate = 1_100_000,
+        .pwm_depth = 0x4800,
+        .filter_mode = .low_pass,
+        .cutoff = 11000,
+        .resonance = 70,
+        .attack = 0,
+        .decay = 3,
+        .sustain = 210,
+        .release = 45,
+    },
+    .{ // @s1 Resonant Bass
+        .wave = .{ .saw = true, .pulse = false },
+        .filter_mode = .low_pass,
+        .cutoff = 8500,
+        .cutoff_sweep = -1,
+        .resonance = 175,
+        .attack = 0,
+        .decay = 6,
+        .sustain = 140,
+        .release = 55,
+    },
+    .{ // @s2 Fast Arp Chord (50 Hz PAL)
+        .wave = .{ .pulse = true },
+        .duty = 0x4000,
+        .filter_mode = .low_pass,
+        .cutoff = 13500,
+        .resonance = 40,
+        .attack = 0,
+        .decay = 2,
+        .sustain = 220,
+        .release = 50,
+        .arp_offsets = .{ 0, 4, 7 },
+        .arp_len = 3,
+        .arp_samples = 882,
+    },
+    .{ // @s3 Sync Lead
+        .wave = .{ .saw = true, .pulse = false },
+        .hard_sync = true,
+        .sync_semitones = 7,
+        .sync_detune = 22000,
+        .filter_mode = .band_pass,
+        .cutoff = 7500,
+        .resonance = 135,
+        .attack = 0,
+        .decay = 4,
+        .sustain = 195,
+        .release = 40,
+    },
+    .{ // @s4 Ring Bell
+        .wave = .{ .triangle = true, .pulse = false },
+        .ring_mod = true,
+        .sync_semitones = 19,
+        .filter_mode = .high_pass,
+        .cutoff = 4200,
+        .resonance = 90,
+        .attack = 0,
+        .decay = 2,
+        .sustain = 0,
+        .release = 6,
+    },
+    .{ // @s5 Filtered Pad
+        .wave = .{ .triangle = true, .pulse = true },
+        .duty = 0x7000,
+        .pwm_rate = 420_000,
+        .pwm_depth = 0x3000,
+        .filter_mode = .low_pass,
+        .cutoff = 5200,
+        .resonance = 110,
+        .attack = 4,
+        .decay = 1,
+        .sustain = 230,
+        .release = 8,
+    },
+    .{ // @s6 Acid Lead
+        .wave = .{ .saw = true, .pulse = false },
+        .filter_mode = .band_pass,
+        .cutoff = 3600,
+        .cutoff_sweep = 1,
+        .resonance = 225,
+        .attack = 0,
+        .decay = 5,
+        .sustain = 160,
+        .release = 50,
+    },
+    .{ // @s7 Snappy Synth
+        .wave = .{ .saw = true, .pulse = true },
+        .duty = 0x6000,
+        .filter_mode = .low_pass,
+        .cutoff = 12000,
+        .cutoff_sweep = -2,
+        .resonance = 120,
+        .attack = 0,
+        .decay = 9,
+        .sustain = 90,
+        .release = 65,
+    },
+};
+
+/// Mix gains (out of 256) for lead, bass, and chord SID voices, matching chiptune/FM balance.
+const SID_PART_GAIN = [3]i32{ 104, 112, 68 };
+
 /// Generates pre-authored 32-step procedural score patterns for narrative locations (P16-03).
 
 // ---------------------------------------------------------------------------
@@ -1001,6 +1111,8 @@ pub const ChiptuneSynth = struct {
     mml: MmlState = .{},
     /// Per-part FM voices for `@f0`..`@f7` on melodic parts (lead, bass, chords).
     fm_voices: [3]FmVoice = @as([3]FmVoice, @splat(.{})),
+    /// Per-part SID voices for `@s0`..`@s7` on melodic parts (lead, bass, chords).
+    sid_voices: [3]SidVoice = @as([3]SidVoice, @splat(.{})),
 
     // Track Crossfade
     fade_level: i32 = 32767, // 0..32767
@@ -1025,6 +1137,7 @@ pub const ChiptuneSynth = struct {
         self.arrangement_pos = 0;
         self.mml = .{};
         self.fm_voices = @as([3]FmVoice, @splat(.{}));
+        self.sid_voices = @as([3]SidVoice, @splat(.{}));
         for (&self.sfx_voices) |*v| {
             if (v.from_host) {
                 v.active = false;
@@ -1098,6 +1211,8 @@ pub const ChiptuneSynth = struct {
     fn start_mml(self: *ChiptuneSynth, track: ?u8) void {
         self.mml = .{};
         self.fm_voices = @as([3]FmVoice, @splat(.{}));
+        self.sid_voices = @as([3]SidVoice, @splat(.{}));
+        self.sid_voices = @as([3]SidVoice, @splat(.{}));
         const music = self.music_of(track) orelse return;
         const score = music.score orelse return;
         self.mml.score = score;
@@ -1153,13 +1268,23 @@ pub const ChiptuneSynth = struct {
                 .volume => |v| p.volume = @min(v, @as(u8, mml.MAX_VOLUME)),
                 .envelope => |n| {
                     p.envelope = @min(n, @as(u8, ENVELOPES.len - 1));
-                    if (!percussion and p.fm_preset != null) {
-                        p.fm_preset = null;
-                        self.fm_voices[i].note_off();
+                    if (!percussion) {
+                        if (p.fm_preset != null) {
+                            p.fm_preset = null;
+                            self.fm_voices[i].note_off();
+                        }
+                        if (p.sid_preset != null) {
+                            p.sid_preset = null;
+                            self.sid_voices[i].note_off();
+                        }
                     }
                 },
                 .fm_preset => |n| {
                     if (!percussion) {
+                        if (p.sid_preset != null) {
+                            p.sid_preset = null;
+                            self.sid_voices[i].note_off();
+                        }
                         p.fm_preset = @min(n, @as(u8, FM_PRESETS.len - 1));
                         p.stage = .off;
                         p.level = 0;
@@ -1168,6 +1293,35 @@ pub const ChiptuneSynth = struct {
                             1 => self.bass_env = 0,
                             else => self.chord_env = 0,
                         }
+                    }
+                },
+                .sid_preset => |n| {
+                    if (!percussion) {
+                        if (p.fm_preset != null) {
+                            p.fm_preset = null;
+                            self.fm_voices[i].note_off();
+                        }
+                        p.sid_preset = @min(n, @as(u8, SID_PRESETS.len - 1));
+                        p.stage = .off;
+                        p.level = 0;
+                        switch (i) {
+                            0 => self.lead_env = 0,
+                            1 => self.bass_env = 0,
+                            else => self.chord_env = 0,
+                        }
+                    }
+                },
+                .arp => |a| {
+                    if (!percussion) {
+                        const clamped_len: u8 = std.math.clamp(a.len, 1, 3);
+                        p.arp_override = .{
+                            .offsets = .{
+                                std.math.clamp(a.offsets[0], -@as(i8, mml.MAX_ARP_OFFSET), @as(i8, mml.MAX_ARP_OFFSET)),
+                                std.math.clamp(a.offsets[1], -@as(i8, mml.MAX_ARP_OFFSET), @as(i8, mml.MAX_ARP_OFFSET)),
+                                std.math.clamp(a.offsets[2], -@as(i8, mml.MAX_ARP_OFFSET), @as(i8, mml.MAX_ARP_OFFSET)),
+                            },
+                            .len = clamped_len,
+                        };
                     }
                 },
                 .note => |n| {
@@ -1193,6 +1347,17 @@ pub const ChiptuneSynth = struct {
             p.notes_started += 1;
             return;
         }
+        if (p.sid_preset) |preset| {
+            var patch = SID_PRESETS[preset];
+            if (p.arp_override) |arp| {
+                patch.arp_offsets = arp.offsets;
+                patch.arp_len = arp.len;
+            }
+            const vol: u8 = @intCast(@divTrunc(@as(u32, p.volume) * 255, mml.MAX_VOLUME));
+            self.sid_voices[i].note_on(patch, midi, vol);
+            p.notes_started += 1;
+            return;
+        }
         const inc = midi_to_phase_inc(@min(midi, 127));
         switch (i) {
             0 => self.lead_phase_inc = inc,
@@ -1215,6 +1380,10 @@ pub const ChiptuneSynth = struct {
         const p = &self.mml.parts[i];
         if (i < 3 and p.fm_preset != null) {
             self.fm_voices[i].note_off();
+            return;
+        }
+        if (i < 3 and p.sid_preset != null) {
+            self.sid_voices[i].note_off();
             return;
         }
         if (p.stage == .off) return;
@@ -1257,7 +1426,7 @@ pub const ChiptuneSynth = struct {
         const lfo: i32 = eval_triangle(self.mml.lfo_phase);
         for (0..3) |i| {
             const p = &self.mml.parts[i];
-            if (p.fm_preset != null) {
+            if (p.fm_preset != null or p.sid_preset != null) {
                 switch (i) {
                     0 => self.lead_env = 0,
                     1 => self.bass_env = 0,
@@ -1547,6 +1716,13 @@ pub const ChiptuneSynth = struct {
                 for (&self.fm_voices, 0..) |*fv, i| {
                     if (fv.is_active()) {
                         bgm_sample += (@as(i32, fv.next_sample()) * FM_PART_GAIN[i]) >> 8;
+                    }
+                }
+
+                // MML SID Voices (lead, bass, chords)
+                for (&self.sid_voices, 0..) |*sv, i| {
+                    if (sv.is_active()) {
+                        bgm_sample += (@as(i32, sv.next_sample()) * SID_PART_GAIN[i]) >> 8;
                     }
                 }
 
@@ -2957,4 +3133,111 @@ test "P54-01: SID voice guards extreme parameters without clipping or overflow" 
             }
         }
     }
+}
+
+test "P54-02: all eight built-in SID presets render distinct non-clipping PCM through MML" {
+    var hashes: [SID_PRESETS.len]u64 = undefined;
+    for (0..SID_PRESETS.len) |preset| {
+        var line_buf: [32]u8 = undefined;
+        const line = try std.fmt.bufPrint(&line_buf, "o4 l4 @s{d} c e g", .{preset});
+        var f = MmlFixture{};
+        defer f.deinit();
+        try f.init(.{ line, "", "", "" });
+        var s = f.synth();
+
+        var pcm: [4096]i16 = undefined;
+        s.render_stereo(&pcm, 100, 100, 100);
+        var peak: i32 = 0;
+        for (pcm) |sample| {
+            try testing.expect(sample >= -32768 and sample <= 32767);
+            peak = @max(peak, @as(i32, @intCast(@abs(sample))));
+        }
+        try testing.expect(peak > 200);
+        hashes[preset] = std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(&pcm));
+    }
+
+    for (0..SID_PRESETS.len) |i| {
+        for (i + 1..SID_PRESETS.len) |j| {
+            try testing.expect(hashes[i] != hashes[j]);
+        }
+    }
+}
+
+test "P54-02: mixed chiptune, FM, and SID parts share clock, loop, and apply A arpeggio overrides" {
+    var f = MmlFixture{};
+    defer f.deinit();
+    try f.init(.{
+        "t136 o4 l8 @s0 A3,7 c d @f0 e f L A0 @1 g4",
+        "o3 l4 @s1 c g L a f",
+        "o4 l2 @7 e g L f e",
+        "l8 v10 k h s h L k h",
+    });
+    var s = f.synth();
+
+    try testing.expectEqual(@as(?u8, 0), part_of(&s, .lead).sid_preset);
+    try testing.expectEqual(@as(?u8, 1), part_of(&s, .bass).sid_preset);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .chords).sid_preset);
+    try testing.expect(s.sid_voices[0].is_active());
+    try testing.expectEqual(@as(u8, 3), s.sid_voices[0].patch.arp_len);
+    try testing.expectEqual(@as(i8, 3), s.sid_voices[0].patch.arp_offsets[1]);
+    try testing.expect(s.sid_voices[1].is_active());
+
+    // After two 8th notes (48 ticks), lead switches to @f0 FM.
+    run_to_tick(&s, 48);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).sid_preset);
+    try testing.expectEqual(@as(?u8, 0), part_of(&s, .lead).fm_preset);
+    try testing.expect(s.fm_voices[0].is_active());
+
+    // After two more 8th notes (96 ticks), lead clears arp (A0) and switches to @1 chiptune.
+    run_to_tick(&s, 96);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).fm_preset);
+    try testing.expect(s.lead_env > 0);
+
+    // Run past whole-score loop (tick 400).
+    run_to_tick(&s, 400);
+    try testing.expect(part_of(&s, .lead).notes_started >= 6);
+    try testing.expect(part_of(&s, .bass).notes_started >= 5);
+    try testing.expect(part_of(&s, .chords).notes_started >= 5);
+    try testing.expect(part_of(&s, .percussion).notes_started >= 5);
+
+    var quiet = MmlFixture{};
+    defer quiet.deinit();
+    try quiet.init(.{ "v0 @s0 c2", "", "", "" });
+    var qs = quiet.synth();
+    var qbuf: [1024]i16 = undefined;
+    qs.render_stereo(&qbuf, 100, 100, 100);
+    for (qbuf) |x| try testing.expectEqual(@as(i16, 0), x);
+}
+
+test "P54-02: hand-built out-of-range SID preset and arp events clamp on melodic parts and ignore percussion" {
+    const lead = [_]mml.Event{
+        .{ .sid_preset = 99 },
+        .{ .arp = .{ .offsets = .{ 0, 99, -99 }, .len = 99 } },
+        .{ .note = .{ .midi = 60, .ticks = 8 } },
+    };
+    const drums = [_]mml.Event{
+        .{ .sid_preset = 3 },
+        .{ .arp = .{ .offsets = .{ 0, 4, 7 }, .len = 3 } },
+        .{ .hit = .{ .drum = .kick, .ticks = 8 } },
+    };
+    const score = MmlScore{ .parts = .{
+        .{ .events = &lead },
+        .{},
+        .{},
+        .{ .events = &drums },
+    } };
+    const music = [_]Music{.{ .name = "raw-sid", .score = &score }};
+    const st = Soundtrack{ .tracks = &music };
+    var s = ChiptuneSynth.init();
+    s.soundtrack = &st;
+    s.set_track(0);
+
+    try testing.expectEqual(@as(?u8, SID_PRESETS.len - 1), part_of(&s, .lead).sid_preset);
+    try testing.expectEqual(@as(u8, 3), s.sid_voices[0].patch.arp_len);
+    try testing.expectEqual(@as(i8, 24), s.sid_voices[0].patch.arp_offsets[1]);
+    try testing.expectEqual(@as(i8, -24), s.sid_voices[0].patch.arp_offsets[2]);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .percussion).sid_preset);
+    try testing.expect(s.sid_voices[0].is_active());
+    var buf: [64]i16 = undefined;
+    s.render_stereo(&buf, 100, 100, 100);
 }

@@ -3230,6 +3230,20 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** extend `@8`..`@15` for FM presets, rejected because mixing chiptune envelope indices and synth families in one flat number range blurs `@0`..`@7` envelope switching and crowds Phase 54's SID presets.
 
+## D-254 Built-In SID Preset Bank, @s0..@s7 Selection, and A Arpeggio Command (2026-12-01, status: accepted; P54-02)
+
+**Context.** `P54-01` added a pure-integer SID-style subtractive voice (`SidPatch`, `SidFilter`, `SidVoice`) to `src/audio.zig`. `P54-02` exposes an 8-preset SID bank and an optional arpeggio offset command to `score` declarations in `.bespoke` scripts while keeping chiptune (`@0`..`@7`), FM (`@f0`..`@f7`), grid tracks, `proofs/golden/audio.txt`, and `.bspk` 1.0 compatibility unchanged.
+
+**Decision.**
+1. **MML selector syntax:** `@s0`..`@s7` selects built-in SID preset `0..7` on melodic parts (`lead`, `bass`, `chords`). `@0`..`@7` returns the part to chiptune; `@f0`..`@f7` switches to FM. `@s` on a percussion track is rejected (`"SID presets belong on melodic tracks"`); out-of-range `@s` values are rejected (`"SID preset must be @s0 to @s7"`).
+2. **Arpeggio command (`A`):** `A<o1>,<o2>` (`-24..24`) sets a 3-step semitone arpeggio `{0, o1, o2}` on the melodic part's SID voice; `A0` (not followed by `,`) turns arpeggio off (`len = 1`). Uppercase `A` avoids colliding with lowercase note `a` (`'a'...'g'`), matching uppercase `L` vs. lowercase `l`. `A` on percussion is rejected (`"arpeggio belongs on melodic tracks"`).
+3. **Built-in preset bank (`SID_PRESETS`):** Eight SID-style `SidPatch` entries in `src/audio.zig`: `@s0` PWM Lead, `@s1` Resonant Bass, `@s2` Fast Arp Chord, `@s3` Sync Lead, `@s4` Ring Bell, `@s5` Filtered Pad, `@s6` Acid Lead, `@s7` Snappy Synth.
+4. **Mixed playback and compatibility:** Each melodic part in `ChiptuneSynth` can switch between chiptune, FM, and SID mid-track while sharing the integer MML clock (`MmlState.clock`) and whole-score loop (`L`). Existing MML scripts, grid tracks, `proofs/golden/audio.txt`, and `.bspk` 1.0 remain unchanged.
+
+**Consequences.** Authors can mix chiptune, FM, and SID parts in any `score` block using existing `.bspk` string storage (`ScoreDecl`), with no format bump.
+
+**Alternatives:** lowercase `a` for arpeggio, rejected because `a` is already the note A; extending `@8`..`@23`, rejected for the same family-separation reason as D-253.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

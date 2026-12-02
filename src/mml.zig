@@ -25,6 +25,9 @@ pub const MAX_VOLUME: u32 = 15;
 pub const MAX_ENVELOPE: u32 = 7;
 /// `@fn` selects one of the built-in FM presets P53-02 defines.
 pub const MAX_FM_PRESET: u32 = 7;
+/// `@sn` selects one of the built-in SID presets P54-02 defines.
+pub const MAX_SID_PRESET: u32 = 7;
+pub const MAX_ARP_OFFSET: i32 = 24;
 pub const MAX_OCTAVE: u8 = 8;
 
 pub const DEFAULT_TEMPO: u16 = 120;
@@ -38,6 +41,7 @@ pub const Drum = enum(u8) { kick = 1, snare = 2, hat = 3 };
 
 pub const Note = struct { midi: u8, ticks: u32 };
 pub const Hit = struct { drum: Drum, ticks: u32 };
+pub const Arp = struct { offsets: [3]i8, len: u8 };
 
 pub const Event = union(enum) {
     note: Note,
@@ -51,6 +55,10 @@ pub const Event = union(enum) {
     envelope: u8,
     /// Built-in FM preset index, 0 to `MAX_FM_PRESET` (P53-02, D-253).
     fm_preset: u8,
+    /// Built-in SID preset index, 0 to `MAX_SID_PRESET` (P54-02, D-254).
+    sid_preset: u8,
+    /// 3-step semitone arpeggio override for SID voices (P54-02, D-254).
+    arp: Arp,
 
     /// How long the event holds its track; state changes take no time.
     pub fn ticks(self: Event) u32 {
@@ -234,6 +242,21 @@ const Parser = struct {
         return value;
     }
 
+    fn signed_number(self: *Parser) ?i32 {
+        var neg = false;
+        if (self.peek()) |ch| {
+            if (ch == '-') {
+                neg = true;
+                self.pos += 1;
+            } else if (ch == '+') {
+                self.pos += 1;
+            }
+        }
+        const mag = self.number() orelse return null;
+        const val: i32 = @intCast(mag);
+        return if (neg) -val else val;
+    }
+
     /// A length (`4`, `8.`, `16..`) in ticks, or `fallback` and its dots when no digits follow.
     fn length_spec(self: *Parser, at: usize, fallback: ?u32) ParseError!u32 {
         var ticks: u32 = undefined;
@@ -389,9 +412,34 @@ const Parser = struct {
                         self.pos += 1;
                         const preset = try self.required(at, 0, MAX_FM_PRESET, "FM preset must be @f0 to @f7");
                         try self.emit(at, .{ .fm_preset = @intCast(preset) });
+                    } else if (self.peek() == 's') {
+                        if (self.kind == .percussion) return self.fail(at, "SID presets belong on melodic tracks");
+                        self.pos += 1;
+                        const preset = try self.required(at, 0, MAX_SID_PRESET, "SID preset must be @s0 to @s7");
+                        try self.emit(at, .{ .sid_preset = @intCast(preset) });
                     } else {
                         const preset = try self.required(at, 0, MAX_ENVELOPE, "envelope must be @0 to @7");
                         try self.emit(at, .{ .envelope = @intCast(preset) });
+                    }
+                },
+                'A' => {
+                    if (self.kind == .percussion) return self.fail(at, "arpeggio belongs on melodic tracks");
+                    self.pos += 1;
+                    const msg = "arpeggio must be A0 or A<o1>,<o2> (-24 to 24)";
+                    const o1 = self.signed_number() orelse return self.fail(at, msg);
+                    if (self.peek() != ',') {
+                        if (o1 == 0) {
+                            try self.emit(at, .{ .arp = .{ .offsets = .{ 0, 0, 0 }, .len = 1 } });
+                        } else {
+                            return self.fail(at, msg);
+                        }
+                    } else {
+                        self.pos += 1;
+                        const o2 = self.signed_number() orelse return self.fail(at, msg);
+                        if (o1 < -MAX_ARP_OFFSET or o1 > MAX_ARP_OFFSET or o2 < -MAX_ARP_OFFSET or o2 > MAX_ARP_OFFSET) {
+                            return self.fail(at, msg);
+                        }
+                        try self.emit(at, .{ .arp = .{ .offsets = .{ 0, @intCast(o1), @intCast(o2) }, .len = 3 } });
                     }
                 },
                 'l' => {
@@ -587,4 +635,24 @@ test "P53-02: FM preset selector @f0..@f7 parses on melodic tracks and rejects i
     try expect_error("@f c", .melodic, 1, "FM preset must be @f0 to @f7");
     try expect_error("@f0 k4", .percussion, 1, "FM presets belong on melodic tracks");
     try expect_error("@8 c", .melodic, 1, "envelope must be @0 to @7");
+}
+
+test "P54-02: SID preset selector @s0..@s7 and A arpeggio parse on melodic tracks" {
+    var score = try parse_ok("@s0 A4,7 c4 @s7 A-12,12 a4 A0 @f2 d4 @1 e4", .melodic);
+    defer score.deinit();
+    try testing.expectEqual(Event{ .sid_preset = 0 }, score.events[0]);
+    try testing.expectEqual(Event{ .arp = .{ .offsets = .{ 0, 4, 7 }, .len = 3 } }, score.events[1]);
+    try testing.expectEqual(Event{ .sid_preset = 7 }, score.events[3]);
+    try testing.expectEqual(Event{ .arp = .{ .offsets = .{ 0, -12, 12 }, .len = 3 } }, score.events[4]);
+    try testing.expectEqual(Event{ .note = .{ .midi = 69, .ticks = 48 } }, score.events[5]);
+    try testing.expectEqual(Event{ .arp = .{ .offsets = .{ 0, 0, 0 }, .len = 1 } }, score.events[6]);
+    try testing.expectEqual(Event{ .fm_preset = 2 }, score.events[7]);
+    try testing.expectEqual(Event{ .envelope = 1 }, score.events[9]);
+
+    try expect_error("@s8 c", .melodic, 1, "SID preset must be @s0 to @s7");
+    try expect_error("@s c", .melodic, 1, "SID preset must be @s0 to @s7");
+    try expect_error("@s0 k4", .percussion, 1, "SID presets belong on melodic tracks");
+    try expect_error("A4 c", .melodic, 1, "arpeggio must be A0 or A<o1>,<o2> (-24 to 24)");
+    try expect_error("A25,7 c", .melodic, 1, "arpeggio must be A0 or A<o1>,<o2> (-24 to 24)");
+    try expect_error("A4,7 k4", .percussion, 1, "arpeggio belongs on melodic tracks");
 }
