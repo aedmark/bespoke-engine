@@ -1,24 +1,182 @@
 # BeSpoke Sample Scenario: OPL2-Style FM Concert (P53-03, D-253)
-# Exercises all eight built-in FM presets (@f0..@f7) alongside chiptune (@7) and drums.
+# 16-bar 4-section overture plus 8 solo preset audition scores.
 
 scene Hall:
   cast: Player
+  props: Ensemble, Brass, Organ, Harpsichord, Bell, FmBass, Strings, Flute, Clav
   marks: Stage
 
 room Hall:
-  mark Stage at 160 100
+  mark Stage at 160 112
+  prop Ensemble at 44 52
+  prop Brass at 102 52
+  prop Organ at 160 52
+  prop Harpsichord at 218 52
+  prop Bell at 276 52
+  prop FmBass at 73 88
+  prop Strings at 131 88
+  prop Flute at 189 88
+  prop Clav at 247 88
   start Player at Stage
 
+# 16-bar D-minor / F-major / G-minor / D-minor OPL2 showcase
 score Concert:
-  lead "t132 o4 l8 v12 @f0 c e g > c < @f2 g e @f3 c4 L @f6 d f a f @f7 e4 @f1 c4"
-  bass "o3 l4 v12 @f4 c g L a f g c"
-  chords "o4 l2 v9 @f5 e g L @7 f e"
-  drums "l8 v10 k h s h L k h s h"
+  lead "t126 o4 l8 v12 L @f0 d4. f8 a4 > d4 c8 < b-8 a8 g8 f4 e4 d4. f8 a4 g4 e4. c+8 d2 @f6 a4. > c8 f4 e8 d8 c4. < a8 g4 f8 g8 @f2 a8 > c8 f8 c8 < g8 b-8 > e8 < b-8 a4 f4 e2 @f7 d8 r8 d8 f8 g8 r8 g8 b-8 a8 r8 @f1 a8 > c8 < b-4 g4 @f7 e8 r8 e8 g8 a8 r8 a8 > c+8 @f3 d4 a4 > d2 < @f0 d4. f8 a4 > d4 c8 < b-8 a8 g8 f4 e4 @f3 d4 a4 f4 e4 d1"
+  bass "o2 l4 v12 L @f4 [d > d < d > d <]2 [c > c < c > c <]2 [d > d < a > a <]2 [f > f < f > f <]2 [c > c < c > c <]2 [d > d < c > c <]2 [f > f < c > c <]2 [g > g < g > g <]2 [a > a < a > a <]2 [d > d < c > c <]2 [b- > b- < a > a <]2 [g > g < a > a <]2 [d > d < d > d <]2"
+  chords "o3 l2 v9 L @f5 [d1 c1 d2 a2 d1 f1 c1 d2 c2 f2 c2]1 [g1 f2 g2 a1 > d1 <]1 [d1 c1 b-2 a2 g2 a2 d1]"
+  drums "l8 v10 L [k h s h k k s h]15 k h s h k s k4"
   scene Hall
+
+# Individual preset audition scores
+score SoloBrass:
+  lead "t120 o4 l8 v13 L @f0 d4. f8 a4 > d4 c8 < b-8 a8 g8 f4 e4 d4. f8 a4 g4 e4. c+8 d2"
+  chords "o3 l1 v8 @f5 L d c d a"
+  drums "l8 v9 L [k h s h k k s h]4"
+
+score SoloOrgan:
+  lead "t116 o4 l8 v13 L @f1 d4 f4 a4 d4 c4 < b-4 a4 g4 f4 a4 > d4 c4 < b-4 a4 g2"
+  bass "o2 l2 v11 @f4 L d c b- a d c g a"
+
+score SoloHarpsichord:
+  lead "t124 o4 l16 v13 L @f2 [d f a > d < a f d f]2 [c e g > c < g e c e]2 [d f a > d < c+ e a > c+ < d4 a4 d4 r4]"
+  bass "o3 l4 v10 @f4 L d a d a c g c g d a e a d a d2"
+
+score SoloBell:
+  lead "t108 o5 l4 v13 L @f3 d a > d < a f > c < g > d < e a > c+ e d2 r2"
+  chords "o3 l1 v7 @f5 L d c a2 d2"
+
+score SoloBass:
+  lead "t126 o2 l8 v14 L @f4 d d > d < d f d > c < d c c > c < c e c > c < c < b- b- > b- < b- a a > a < a g g a a d4 r4"
+  drums "l8 v10 L [k h s h k k s h]4"
+
+score SoloStrings:
+  lead "t96 o4 l2 v12 L @f5 d f e c d a g e f a g b- a > c+ d1"
+  bass "o3 l1 v10 @f4 L d c d c f g a d"
+
+score SoloFlute:
+  lead "t112 o5 l8 v13 L @f6 a4. g8 f4 e4 d4. e8 f4 g4 a4. > c8 < b-4 a4 g2 f2"
+  chords "o3 l1 v8 @f5 L d c b-2 g2 a1"
+
+score SoloClav:
+  lead "t128 o4 l16 v13 L @f7 d8 r8 d f r f g8 r8 g b- r b- a8 r8 a > c < r a g8 r8 g b- r g f8 r8 f a r f e8 r8 e g r e d4 r4 a4 r4"
+  bass "o2 l4 v12 @f4 L d > d < g > g < f > f < c > c < d > d < c > c < d > d < a > a <"
+  drums "l8 v10 L [k h s h k k s h]4"
 
 transition to scene Hall
 
+button PlayEnsemble: "Ensemble" key E
+button PlayBrass: "Brass" key B
+button PlayOrgan: "Organ" key O
+button PlayHarpsichord: "Harpsichord" key K
+button PlayBell: "Bell" key L
+button PlayBass: "FM Bass" key A
+button PlayStrings: "Strings" key T
+button PlayFlute: "Flute" key F
+
+on cue PlayEnsemble(Player):
+  stop score
+  say Player: "Playing full 16-bar OPL2 Ensemble (Concert)."
+
+on cue PlayBrass(Player):
+  play score SoloBrass
+  say Player: "Auditioning @f0 Brass."
+
+on cue PlayOrgan(Player):
+  play score SoloOrgan
+  say Player: "Auditioning @f1 Organ."
+
+on cue PlayHarpsichord(Player):
+  play score SoloHarpsichord
+  say Player: "Auditioning @f2 Harpsichord."
+
+on cue PlayBell(Player):
+  play score SoloBell
+  say Player: "Auditioning @f3 Bell."
+
+on cue PlayBass(Player):
+  play score SoloBass
+  say Player: "Auditioning @f4 FM Bass."
+
+on cue PlayStrings(Player):
+  play score SoloStrings
+  say Player: "Auditioning @f5 Strings."
+
+on cue PlayFlute(Player):
+  play score SoloFlute
+  say Player: "Auditioning @f6 Flute."
+
+on cue Uses(Player, Ensemble):
+  stop score
+  say Player: "Playing full 16-bar OPL2 Ensemble (Concert)."
+
+on cue LooksAt(Player, Ensemble):
+  stop score
+  say Player: "Playing full 16-bar OPL2 Ensemble (Concert)."
+
+on cue Uses(Player, Brass):
+  play score SoloBrass
+  say Player: "Auditioning @f0 Brass."
+
+on cue LooksAt(Player, Brass):
+  play score SoloBrass
+  say Player: "Auditioning @f0 Brass."
+
+on cue Uses(Player, Organ):
+  play score SoloOrgan
+  say Player: "Auditioning @f1 Organ."
+
+on cue LooksAt(Player, Organ):
+  play score SoloOrgan
+  say Player: "Auditioning @f1 Organ."
+
+on cue Uses(Player, Harpsichord):
+  play score SoloHarpsichord
+  say Player: "Auditioning @f2 Harpsichord."
+
+on cue LooksAt(Player, Harpsichord):
+  play score SoloHarpsichord
+  say Player: "Auditioning @f2 Harpsichord."
+
+on cue Uses(Player, Bell):
+  play score SoloBell
+  say Player: "Auditioning @f3 Bell."
+
+on cue LooksAt(Player, Bell):
+  play score SoloBell
+  say Player: "Auditioning @f3 Bell."
+
+on cue Uses(Player, FmBass):
+  play score SoloBass
+  say Player: "Auditioning @f4 FM Bass."
+
+on cue LooksAt(Player, FmBass):
+  play score SoloBass
+  say Player: "Auditioning @f4 FM Bass."
+
+on cue Uses(Player, Strings):
+  play score SoloStrings
+  say Player: "Auditioning @f5 Strings."
+
+on cue LooksAt(Player, Strings):
+  play score SoloStrings
+  say Player: "Auditioning @f5 Strings."
+
+on cue Uses(Player, Flute):
+  play score SoloFlute
+  say Player: "Auditioning @f6 Flute."
+
+on cue LooksAt(Player, Flute):
+  play score SoloFlute
+  say Player: "Auditioning @f6 Flute."
+
+on cue Uses(Player, Clav):
+  play score SoloClav
+  say Player: "Auditioning @f7 Clav."
+
+on cue LooksAt(Player, Clav):
+  play score SoloClav
+  say Player: "Auditioning @f7 Clav."
+
 routine Perform(Player):
-  say Player: "Tuning the two-operator FM ensemble."
+  say Player: "Click any instrument prop or press E/B/O/K/L/A/T/F to audition presets."
   wait 10 ticks
-  say Player: "Encore!"
