@@ -282,19 +282,32 @@
     } catch { return null; }
   }
 
+  let persistChain = Promise.resolve();
+  function runPersist(fn) {
+    const next = persistChain.then(fn, fn);
+    persistChain = next.catch(() => {});
+    return next;
+  }
+
   async function persistProjectRecord() {
+    const epoch = projectEpoch;
     const p = S.project;
     if (!p || !p.files.length) return;
-    if (p.handle && !p.example) {
-      const stored = await dbSet('lastProject', { kind: 'handle', name: p.name, main: p.main || null, windows: captureWindowLayout(), handle: p.handle });
-      if (stored) {
-        try { window.localStorage.removeItem(SNAPSHOT_LS_KEY); } catch {}
-        return;
+    const snap = (!p.handle || p.example) ? serializeProject(p) : null;
+    const windows = p.handle && !p.example ? captureWindowLayout() : null;
+    await runPersist(async () => {
+      if (projectEpoch !== epoch || S.project !== p || !p.files.length) return;
+      if (p.handle && !p.example) {
+        const stored = await dbSet('lastProject', { kind: 'handle', name: p.name, main: p.main || null, windows, handle: p.handle });
+        if (stored) {
+          try { window.localStorage.removeItem(SNAPSHOT_LS_KEY); } catch {}
+          return;
+        }
       }
-    }
-    const snap = serializeProject(p);
-    if (!await dbSet('lastProject', snap)) writeLsJson(SNAPSHOT_LS_KEY, snap);
-    else { try { window.localStorage.removeItem(SNAPSHOT_LS_KEY); } catch {} }
+      const rec = snap || serializeProject(p);
+      if (!await dbSet('lastProject', rec)) writeLsJson(SNAPSHOT_LS_KEY, rec);
+      else { try { window.localStorage.removeItem(SNAPSHOT_LS_KEY); } catch {} }
+    });
   }
 
   async function persistDraftNow() {
@@ -324,14 +337,18 @@
   async function clearPersistedProject() {
     clearTimeout(draftTimer);
     clearTimeout(diskTimer);
+    clearTimeout(layoutTimer);
     draftTimer = null;
     diskTimer = null;
-    await dbDel('lastProject');
-    await dbDel('draft');
-    try {
-      window.localStorage.removeItem(SNAPSHOT_LS_KEY);
-      window.localStorage.removeItem(DRAFT_LS_KEY);
-    } catch {}
+    layoutTimer = null;
+    await runPersist(async () => {
+      await dbDel('lastProject');
+      await dbDel('draft');
+      try {
+        window.localStorage.removeItem(SNAPSHOT_LS_KEY);
+        window.localStorage.removeItem(DRAFT_LS_KEY);
+      } catch {}
+    });
   }
 
   async function loadLastProjectRecord() {
@@ -710,8 +727,11 @@
     projectEpoch += 1;
     clearTimeout(draftTimer);
     clearTimeout(diskTimer);
+    clearTimeout(layoutTimer);
     draftTimer = null;
     diskTimer = null;
+    layoutTimer = null;
+    await clearPersistedProject();
     player.close();
     S.project = null;
     S.picked = null;
@@ -728,7 +748,6 @@
     for (const w of [...screen.windows]) if (w.id.startsWith('script:') || w.id === 'diagnostics') w.close();
     screen.setMenus(menus());
     renderProject();
-    await clearPersistedProject();
     return true;
   }
 
@@ -2334,20 +2353,20 @@
   projectWindow();
   if (S.toolsDock === 'window') toolsWindow();
   S.ready = true;
-  startCompiler().then(() => restoreLastProject()).catch(() => {});
+  const settingsDone = badSetting !== null
+    ? desk.requester(projectWindow(), {
+      title: 'Settings',
+      lines: [`Your saved scale "${String(badSetting).slice(0, 40)}" can't be used.`, `The Studio is using ${DEFAULT_SCALE}x.`],
+      buttons: [{ id: 'use', label: `Use ${DEFAULT_SCALE}x` }, { id: 'ok', label: 'OK' }],
+    }).then((pick) => { if (pick === 'use') saveScale(DEFAULT_SCALE); })
+    : Promise.resolve();
+  startCompiler().then(() => settingsDone).then(() => restoreLastProject()).catch(() => {});
   window.addEventListener('beforeunload', (e) => {
     if (dirtyFiles().length > 0) {
       e.preventDefault();
       e.returnValue = '';
     }
   });
-  if (badSetting !== null) {
-    desk.requester(projectWindow(), {
-      title: 'Settings',
-      lines: [`Your saved scale "${String(badSetting).slice(0, 40)}" can't be used.`, `The Studio is using ${DEFAULT_SCALE}x.`],
-      buttons: [{ id: 'use', label: `Use ${DEFAULT_SCALE}x` }, { id: 'ok', label: 'OK' }],
-    }).then((pick) => { if (pick === 'use') saveScale(DEFAULT_SCALE); });
-  }
 
   // For tests and embedding hosts: the page's own state and the actions behind its gadgets.
   window.bespokePageState = () => ({ ready: S.ready });

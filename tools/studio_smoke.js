@@ -3366,6 +3366,7 @@ print(json.dumps({p: base64.b64encode(d).decode() for p, d in b.example_files(ex
     await key('Escape', 'Escape', 27);
     await noRequester();
     await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier });
+    await evaluate('window.bespokeStudio.closeProject({ force: true })');
     console.log('ok  compiler fault: fault panel, then a working workspace that opens a project and explains Check and Play');
 
     // 5. A saved setting the page cannot use.
