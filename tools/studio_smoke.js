@@ -2772,6 +2772,11 @@ async function run(pageUrl) {
     const trk = async () => (await state()).tracker;
     await waitFor('tracker window open', async () => ((await trk()).open && (await trk()).score === 'Theme' ? true : null));
     await evaluate('window.bespokeStudio.trackerSelect(0, 0); window.bespokeStudio.trackerKey("z");');
+    await click('[data-window="tracker"] .trk-cell[data-row="1"][data-ch="0"]');
+    await evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); true');
+    if ((await trk()).cursor.row !== 2) throw new Error(`expected document keydown to advance row to 2, got ${JSON.stringify((await trk()).cursor)}`);
+    await evaluate('window.bespokeStudio.trackerGadget("note:4");');
+    if ((await trk()).cursor.row !== 3) throw new Error(`expected note:4 pad click to advance row to 3, got ${JSON.stringify((await trk()).cursor)}`);
     await evaluate('window.bespokeStudio.trackerSelect(0, 1); window.bespokeStudio.trackerKey("z");');
     await evaluate('window.bespokeStudio.trackerSelect(0, 3); window.bespokeStudio.trackerKey("k");');
     await evaluate('window.bespokeStudio.trackerSelect(0, 0);');

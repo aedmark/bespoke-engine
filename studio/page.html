@@ -238,6 +238,10 @@
   .trk-cell.is-muted { opacity: 0.42; }
   .trk-cell.is-sel { background: rgba(0, 85, 170, 0.22); }
   .trk-cell.is-cursor { background: var(--pen-fill); color: var(--pen-filltext); outline: calc(1 * var(--px)) solid var(--pen-mark); }
+  .trk-pad { display: flex; flex-wrap: wrap; align-items: center; gap: calc(1 * var(--px)); }
+  .trk-key { padding: 1px calc(3 * var(--px)); min-width: 0; }
+  .trk-key.is-sharp { background: var(--pen-shadow); color: var(--pen-back); }
+  .trk-hint { opacity: 0.78; font-size: calc(6 * var(--px)); }
 </style>
 </head>
 <body>

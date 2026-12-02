@@ -370,14 +370,24 @@ function createTracker(desk, screen, hooks) {
     };
   }
 
+  function onDocKey(e) {
+    if (!win || !win.el.classList.contains('active')) return;
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return;
+    if (document.querySelector('.req')) return;
+    if (handleKey(e.key, e)) { e.preventDefault(); e.stopPropagation(); }
+  }
+
   function moveCursor(dr, dc, extend) {
     if (!doc) return;
+    const wasDrums = cursor.ch === 3;
     if (extend && !markAnchor) markAnchor = { ...cursor };
     if (!extend && markAnchor) { markAnchor = null; blockSel = null; }
     cursor.row = (cursor.row + dr + doc.rows) % doc.rows;
     cursor.ch = (cursor.ch + dc + 4) % 4;
     if (extend) updateBlockFromAnchor();
-    renderGrid();
+    if (wasDrums !== (cursor.ch === 3)) render();
+    else renderGrid();
   }
 
   function enterNote(midi) {
@@ -744,10 +754,13 @@ function createTracker(desk, screen, hooks) {
         cellEl.dataset.ch = String(c);
         cellEl.textContent = fmtCell(doc.parts[c][r], c);
         cellEl.addEventListener('click', () => {
+          const wasDrums = cursor.ch === 3;
           cursor = { row: r, ch: c };
           if (markAnchor) updateBlockFromAnchor();
-          renderGrid();
-          table.focus();
+          if (wasDrums !== (c === 3)) render();
+          else renderGrid();
+          const curTable = gridHost && gridHost.querySelector('.trk-grid');
+          if (curTable) curTable.focus();
         });
         rowEl.appendChild(cellEl);
       }
@@ -954,6 +967,32 @@ function createTracker(desk, screen, hooks) {
       win.body.appendChild(st);
     }
 
+    const padRow = document.createElement('div');
+    padRow.className = 'row trk-pad';
+    if (cursor.ch === 3) {
+      for (const [d, lbl] of [['kick', 'Kick'], ['snare', 'Snare'], ['hat', 'Hat']]) {
+        padRow.appendChild(desk.button(win, `drum:${d}`, lbl));
+      }
+    } else {
+      const KEY_LABELS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+      for (let s = 0; s < 12; s++) {
+        const b = desk.button(win, `note:${s}`, KEY_LABELS[s]);
+        b.classList.add('trk-key');
+        if (KEY_LABELS[s].includes('#')) b.classList.add('is-sharp');
+        padRow.appendChild(b);
+      }
+    }
+    padRow.appendChild(desk.button(win, 'hold', 'Hold'));
+    padRow.appendChild(desk.button(win, 'clear', 'Del'));
+    win.body.appendChild(padRow);
+
+    const hint = document.createElement('div');
+    hint.className = 'line trk-hint';
+    hint.appendChild(desk.label(cursor.ch === 3
+      ? 'Keys: click a pad or press K kick, S snare, H hat, - hold, Del clear, Space play'
+      : `Keys: click a note or press Z..M (Oct ${octave}), Q..U (Oct ${octave + 1}), - hold, Del clear, Space play`));
+    win.body.appendChild(hint);
+
     gridHost = document.createElement('div');
     gridHost.className = 'trk-scroll';
     win.body.appendChild(gridHost);
@@ -961,9 +1000,22 @@ function createTracker(desk, screen, hooks) {
   }
 
   async function onMessage(msg) {
-    if (msg.kind === 'close') { stopTransport(); closeAudioContext(); win.close(); win = null; gridHost = null; return; }
+    if (msg.kind === 'close') { document.removeEventListener('keydown', onDocKey); stopTransport(); closeAudioContext(); win.close(); win = null; gridHost = null; return; }
     if (msg.kind === 'resize') { render(); return; }
     if (msg.kind !== 'gadget') return;
+    if (msg.id.startsWith('note:')) {
+      const semi = Number(msg.id.slice(5));
+      if (semi >= 0 && semi < 12) {
+        const midi = Math.max(12, Math.min(108, (octave + 1) * 12 + semi));
+        enterNote(midi);
+      }
+      return;
+    }
+    if (msg.id.startsWith('drum:')) {
+      const d = msg.id.slice(5);
+      if (DRUM_LABELS[d]) enterDrum(d);
+      return;
+    }
     if (msg.id.startsWith('mute:')) {
       const ch = Number(msg.id.slice(5));
       if (ch >= 0 && ch < 4) {
@@ -1095,6 +1147,7 @@ function createTracker(desk, screen, hooks) {
       case 'paste': pasteBlock(); break;
       case 'tr-dn': transposeBlock(-1); break;
       case 'tr-up': transposeBlock(1); break;
+      case 'hold': enterHold(); break;
       case 'clear': clearCell(); break;
     }
   }
@@ -1115,10 +1168,7 @@ function createTracker(desk, screen, hooks) {
       minH: 260,
       onMessage,
     });
-    win.el.addEventListener('keydown', (e) => {
-      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
-      if (handleKey(e.key, e)) { e.preventDefault(); e.stopPropagation(); }
-    });
+    document.addEventListener('keydown', onDocKey);
     render();
     return win;
   }
@@ -1129,6 +1179,7 @@ function createTracker(desk, screen, hooks) {
   }
 
   function reset() {
+    document.removeEventListener('keydown', onDocKey);
     stopTransport();
     closeAudioContext();
     if (win) { win.close(); win = null; }
