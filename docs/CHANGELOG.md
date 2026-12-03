@@ -4,6 +4,15 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.4.5 - 2026-12-03
+
+Flagship **Signal 47** showcase game, multi-act browser runtime arena increase, built-in parser shorthands, and site/smoke reliability updates; `.bspk` and `.sav` formats remain `BSP1` format 1 and `BSV1` versions 1 and 2. Projects made by `bespoke init` now build in CI against `v1.4.5`.
+
+- **Signal 47 flagship showcase (`scenarios/signal_47/`, `tools/build_signal_47.py`, `site/signal-47.html`, `site/index.html`, `studio/examples.json`):** built a four-act alpine relay thriller strictly in pure `.bespoke` scripts (`host: []`) spanning five 320x180 palette-cycled PNG rooms, six custom FM/SID patches (`AlpinePad`, `TapePulse`, `AuroraBell`, `ShortwaveLead`, `ThermalBass`, `BeaconBrass`), cellular thermal `grid`, `forgets` TTL cooling, `Duty`/`Trust`/`Truth` crew dilemmas with `red lines`, `DispatchOverride` duel, and a 120-tick `branch TapeLoop` leading to four endings (`EndingMedevac`, `EndingOakhaven`, `EndingStation46`, `EndingSplit`). Added editable `SCRIPT.md`, registered `signal_47` in Studio (`28` examples), and promoted `site/signal-47.html` to the homepage hero embed (`#signal-47-demo`).
+- **Browser `World` arena capacity (`src/wasm.zig`):** raised `WASM_WORLD_ARENA_SIZE` from 256 KiB to 1 MiB (`1024 * 1024`) inside `WasmRuntime.init_in_place` and `load_deck` so multi-act scripts with rich dialogue and fact tables load cleanly inside `WASM_HEAP_LIMIT` (16 MiB).
+- **Default parser shorthands (`src/command.zig`):** added `look <thing>`, `l <thing>`, `talk <thing>`, `appeal <thing>`, and `go <thing>` to `DEFAULT_FRAMES` after their prepositional forms so every game receives those shorthands out of the box.
+- **Showcase smoke race fix (`tools/browser_smoke.js`):** waited for `location.href === targetUrl` before checking DOM readiness in `--starter` and `--touch-targets` to eliminate `about:blank` navigation races, and retired `site/lantern_watch` from the homepage embed (now `signal-47.html`).
+
 ## 1.4.4 - 2026-12-03
 
 Custom synthesizer voices, Studio Music Tracker instrument authoring, and documentation/repository organization updates; `.bspk` and `.sav` formats remain `BSP1` format 1 and `BSV1` versions 1 and 2 (`FMPT` and `SDPT` are optional backward-compatible sections). Projects made by `bespoke init` now build in CI against `v1.4.4`.

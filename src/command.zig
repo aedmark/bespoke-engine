@@ -129,6 +129,8 @@ pub fn parse_frame(cue: []const u8, text: []const u8) !Frame {
 /// The engine's default frames (D-057 point 2). Script frames are tried before these.
 pub const DEFAULT_FRAMES = [_]struct { cue: []const u8, text: []const u8 }{
     .{ .cue = "LooksAt", .text = "look at <thing>" },
+    .{ .cue = "LooksAt", .text = "look <thing>" },
+    .{ .cue = "LooksAt", .text = "l <thing>" },
     .{ .cue = "LooksAt", .text = "examine <thing>" },
     .{ .cue = "LooksAt", .text = "x <thing>" },
     .{ .cue = "Uses", .text = "use <thing> with <thing>" },
@@ -136,10 +138,13 @@ pub const DEFAULT_FRAMES = [_]struct { cue: []const u8, text: []const u8 }{
     .{ .cue = "Uses", .text = "use <thing>" },
     .{ .cue = "TalksTo", .text = "ask <thing> about <thing>" },
     .{ .cue = "TalksTo", .text = "talk to <thing>" },
+    .{ .cue = "TalksTo", .text = "talk <thing>" },
     .{ .cue = "Presents", .text = "present <thing> to <thing>" },
     .{ .cue = "Presents", .text = "show <thing> to <thing>" },
     .{ .cue = "Appeals", .text = "appeal to <thing>" },
+    .{ .cue = "Appeals", .text = "appeal <thing>" },
     .{ .cue = "WalksTo", .text = "go to <thing>" },
+    .{ .cue = "WalksTo", .text = "go <thing>" },
     .{ .cue = "WalksTo", .text = "walk to <thing>" },
 };
 
@@ -899,6 +904,16 @@ test "P26-02: the interpreter resolves commands, asks which, and explains failur
     // Script frames are tried first and reach script cues.
     const poured = interp.interpret(&world, &aliases, frames.slice(), &scope, "pour lantern into brass key");
     try testing.expectEqualStrings("Pours", poured.command.cue);
+
+    // Default shorthands match without breaking prepositional forms.
+    for ([_][]const u8{ "look at lantern", "look lantern", "l lantern" }) |phrase| {
+        const res = interp.interpret(&world, &aliases, frames.slice(), &scope, phrase);
+        try testing.expectEqualStrings("LooksAt", res.command.cue);
+        try testing.expectEqual(lamp, res.command.a.?);
+    }
+    const talk_short = interp.interpret(&world, &aliases, frames.slice(), &scope, "talk butler");
+    try testing.expectEqualStrings("TalksTo", talk_short.command.cue);
+    try testing.expectEqual(butler, talk_short.command.a.?);
 }
 
 test "P26-03: completion finishes unique words and extends shared prefixes" {

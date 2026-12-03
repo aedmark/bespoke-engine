@@ -146,12 +146,12 @@ class GalleryTests(unittest.TestCase):
             build_site.render_gallery_block([{**entries[0], "page": "missing.html"}])
         self.assertTrue(block.startswith("      " + build_site.GALLERY_START))
 
-    def test_homepage_mounts_only_sunken_vault_and_links_every_proof_page(self):
+    def test_homepage_mounts_only_signal_47_and_links_every_proof_page(self):
         homepage = build_site.HTML_PATH.read_text(encoding="utf-8")
-        self.assertEqual(['sunken-vault.html'], re.findall(r'<iframe[^>]+src="([^"]+)"', homepage))
-        self.assertIn('href="sunken-vault.html"', homepage)
-        self.assertTrue(build_site.SUNKEN_VAULT_PATH.is_file())
-        self.assertLess(homepage.index('id="sunken-vault-demo"'), homepage.index('id="scenarios"'))
+        self.assertEqual(['signal-47.html'], re.findall(r'<iframe[^>]+src="([^"]+)"', homepage))
+        self.assertIn('href="signal-47.html"', homepage)
+        self.assertTrue(build_site.SIGNAL_47_PATH.is_file())
+        self.assertLess(homepage.index('id="signal-47-demo"'), homepage.index('id="scenarios"'))
         self.assertNotIn(build_site.START_MARKER, homepage)
         self.assertNotIn("proof-lab", homepage)
         self.assertEqual(homepage, build_site.render_site(homepage))
@@ -201,7 +201,8 @@ class FreshBuildTests(unittest.TestCase):
             os.utime(built, (3000, 3000))
             build_site.require_fresh(built, (source.parent,), "rebuild it")
 
-    def test_both_game_pages_are_guarded(self):
+    def test_game_pages_are_guarded(self):
         self.assertIn(ROOT / "scenarios" / "sunken_vault", build_site.SUNKEN_VAULT_INPUTS)
+        self.assertIn(ROOT / "scenarios" / "signal_47", build_site.SIGNAL_47_INPUTS)
         self.assertIn(ROOT / "scenarios" / "harbour", build_site.HARBOUR_INPUTS)
         self.assertIn(ROOT / "src", build_site.ENGINE_INPUTS)

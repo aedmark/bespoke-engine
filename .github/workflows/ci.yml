@@ -62,6 +62,11 @@ jobs:
         env:
           CHROME: google-chrome
         run: python3 tools/build_sunken_vault.py --chrome --force zig-out/sunken-vault/index.html
+      - name: Build and smoke-test Signal 47
+        timeout-minutes: 8
+        env:
+          CHROME: google-chrome
+        run: python3 tools/build_signal_47.py --chrome --force zig-out/signal-47/index.html
       - name: Build and smoke-test WebAssembly
         run: |
           zig build wasm wasm-proofs

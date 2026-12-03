@@ -174,6 +174,7 @@ def export(out_dir: Path, site_url: str | None, page_path: Path = SITE_HTML, che
         inputs = [
             (build.HARBOUR_PATH, lambda _: build.load_harbour(), str.__eq__),
             (build.SUNKEN_VAULT_PATH, lambda _: build.load_sunken_vault(), str.__eq__),
+            (build.SIGNAL_47_PATH, lambda _: build.load_signal_47(), str.__eq__),
         ]
         inputs.extend((p, build.render_proof_page, build.pages_match) for p in build.PROOF_PAGE_PATHS)
         # The Studio goes out as a page to try (D-212), checked against a fresh build like the rest.

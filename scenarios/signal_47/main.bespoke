@@ -15,12 +15,12 @@ scene ObsDeck: "Observation Deck"
 scene RelayHall: "Relay Hall"
   props: RelayWestDoor, RelayNorthDoor, SpineTerminal, Logbook, RelaySouthStair
   cast: Toby
-  marks: RelayWestDoor, RelayMid, RelayRackSpot, RelayNorthDoor, RelaySouthStair
+  marks: RelayWestDoor, RelayNorthDoor, RelayMid, RelayRackSpot, RelayTableSpot, RelaySouthStair
   backdrop: RelayArt
 
 scene RadioBooth: "Radio Booth"
   props: BoothSouthDoor, StormScope, Transceiver
-  marks: BoothSouthDoor, BoothDesk
+  marks: BoothSouthDoor, BoothMid, BoothDesk
   backdrop: BoothArt
 
 scene GenRoom: "Generator Room"
@@ -50,6 +50,7 @@ room RelayHall:
   mark RelayNorthDoor at 82 126
   mark RelayMid at 112 126
   mark RelayRackSpot at 168 126
+  mark RelayTableSpot at 252 126
   mark RelaySouthStair at 296 126
   prop RelayWestDoor at 26 126
   prop RelayNorthDoor at 82 126
@@ -63,6 +64,7 @@ room RelayHall:
 
 room RadioBooth:
   mark BoothSouthDoor at 34 126
+  mark BoothMid at 100 126
   mark BoothDesk at 184 126
   prop BoothSouthDoor at 34 126
   prop StormScope at 100 124

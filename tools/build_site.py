@@ -26,6 +26,8 @@ HARBOUR_PATH = ROOT / "site" / "harbour.html"
 HARBOUR_ARTIFACT = ROOT / "zig-out" / "harbour" / "index.html"
 SUNKEN_VAULT_PATH = ROOT / "site" / "sunken-vault.html"
 SUNKEN_VAULT_ARTIFACT = ROOT / "zig-out" / "sunken-vault" / "index.html"
+SIGNAL_47_PATH = ROOT / "site" / "signal-47.html"
+SIGNAL_47_ARTIFACT = ROOT / "zig-out" / "signal-47" / "index.html"
 # What each built game page is made from. A build older than any of these is stale: the check
 # would otherwise compare the committed page with an old build and pass, as it did for the
 # 1.2.0 release commit, which CI (building fresh) then failed.
@@ -34,6 +36,11 @@ HARBOUR_INPUTS = ENGINE_INPUTS + (ROOT / "scenarios" / "harbour",)
 SUNKEN_VAULT_INPUTS = ENGINE_INPUTS + (
     ROOT / "scenarios" / "sunken_vault",
     ROOT / "tools" / "build_sunken_vault.py",
+    ROOT / "tools" / "pack_game_page.py",
+)
+SIGNAL_47_INPUTS = ENGINE_INPUTS + (
+    ROOT / "scenarios" / "signal_47",
+    ROOT / "tools" / "build_signal_47.py",
     ROOT / "tools" / "pack_game_page.py",
 )
 # The standalone proof pages (D-086, D-094, D-122): one deck each, a shared wrapper, the same module.
@@ -203,6 +210,17 @@ def load_sunken_vault(path: Path = SUNKEN_VAULT_ARTIFACT) -> str:
         ) from exc
 
 
+def load_signal_47(path: Path = SIGNAL_47_ARTIFACT) -> str:
+    if path == SIGNAL_47_ARTIFACT:
+        require_fresh(path, SIGNAL_47_INPUTS, "python3 tools/build_signal_47.py --force zig-out/signal-47/index.html")
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise SystemExit(
+            f"Signal 47 page not found at {path}; run `python3 tools/build_signal_47.py --force zig-out/signal-47/index.html` first"
+        ) from exc
+
+
 def render_proof_page(html: str) -> str:
     """A standalone proof page rendered from the current module (D-086, D-094, D-122)."""
     return render_page(html, PROOF_PAGE_JS_PATH.read_text(encoding="utf-8"), load_wasm(), PROOF_PAGE_JS_PATH)
@@ -254,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
     rendered.append((HARBOUR_PATH, inside, load_harbour()))
     sunken = SUNKEN_VAULT_PATH.read_text(encoding="utf-8") if SUNKEN_VAULT_PATH.exists() else None
     rendered.append((SUNKEN_VAULT_PATH, sunken, load_sunken_vault()))
+    signal47 = SIGNAL_47_PATH.read_text(encoding="utf-8") if SIGNAL_47_PATH.exists() else None
+    rendered.append((SIGNAL_47_PATH, signal47, load_signal_47()))
 
     if args.check:
         stale = [path for path, html, page in rendered if html is None or not pages_match(html, page)]
