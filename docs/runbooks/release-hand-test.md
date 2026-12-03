@@ -114,23 +114,23 @@ Do this on real speakers or headphones, at low volume first.
 - [ ] **Music:** every proof plays its own track; scene changes crossfade instead of cutting.
 - [ ] **Effects:** clicks, pickups, the conch (`--spitting-contest`), sword clashes (`--sword-fighting`), and the sizzle (`--grog`, `--grid`) sound once per action, without clipping or crackle.
 - [ ] **Distaff (`--bell-tower`):** C to B play rising pitches; a woven draft plays its stinger.
-- [ ] **Script scores:** `zig-out/bin/bespoke run scenarios/night_watch.bespoke` moves through Calm, Chase, Calm, Wind, Calm; each change is audible and the loop point is seamless.
+- [ ] **Script scores:** `zig-out/bin/bespoke run scenarios/scripts/night_watch.bespoke` moves through Calm, Chase, Calm, Wind, Calm; each change is audible and the loop point is seamless.
 - [ ] **Silence:** pausing stops nothing it should not (music may hold); quitting leaves no hanging note.
 - [ ] Write down anything harsh, too loud, or out of tune, with the proof and tick.
 
 ## 4. Stock Runner and Scenarios
 
 ```bash
-zig-out/bin/bespoke check scenarios/tavern_heist.bespoke
-zig-out/bin/bespoke run scenarios/tavern_heist.bespoke
-zig-out/bin/bespoke run scenarios/guard_patrol.bespoke
-zig-out/bin/bespoke run scenarios/night_watch.bespoke
+zig-out/bin/bespoke check scenarios/scripts/tavern_heist.bespoke
+zig-out/bin/bespoke run scenarios/scripts/tavern_heist.bespoke
+zig-out/bin/bespoke run scenarios/scripts/guard_patrol.bespoke
+zig-out/bin/bespoke run scenarios/scripts/night_watch.bespoke
 ```
 
 - [ ] `check` reports no errors.
 - [ ] Each script runs in a window; speech banners appear and fade; dialogue answers work with clicks and number keys.
 - [ ] The command bar (Enter) accepts a typed command for the first routine's actor.
-- [ ] `bespoke compile scenarios/tavern_heist.bespoke -o /tmp/th.bspk`, then `bespoke run /tmp/th.bspk`, plays the same as the script.
+- [ ] `bespoke compile scenarios/scripts/tavern_heist.bespoke -o /tmp/th.bspk`, then `bespoke run /tmp/th.bspk`, plays the same as the script.
 - [ ] Follow one walkthrough in [`docs/AUTHORING.md`](../AUTHORING.md) by hand, typing the script yourself. The guide's quoted output matches what you see.
 
 ## 5. Starter Template (Linux)

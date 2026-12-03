@@ -171,25 +171,25 @@ pub fn build(b: *std.Build) void {
     // headless golden, and its browser deck load: the runtime never decodes PNG (D-151).
     const lamplighter_pack = b.addRunArtifact(exe);
     lamplighter_pack.addArg("compile");
-    lamplighter_pack.addFileArg(b.path("proofs/art/lamplighter/lamplighter.bespoke"));
+    lamplighter_pack.addFileArg(b.path("proofs/scripts/lamplighter/lamplighter.bespoke"));
     lamplighter_pack.addArg("-o");
     const lamplighter_bspk = lamplighter_pack.addOutputFileArg("lamplighter.bspk");
     for ([_][]const u8{ "tallow_lane", "market_steps", "nell", "hobb", "pike", "cask", "lamp" }) |art_name| {
-        lamplighter_pack.addFileInput(b.path(b.fmt("proofs/art/lamplighter/{s}.png", .{art_name})));
+        lamplighter_pack.addFileInput(b.path(b.fmt("proofs/scripts/lamplighter/{s}.png", .{art_name})));
     }
     // The script includes its art and talk (P48-15, D-169); a change to either rebuilds it.
     for ([_][]const u8{ "art", "talk" }) |part| {
-        lamplighter_pack.addFileInput(b.path(b.fmt("proofs/art/lamplighter/{s}.bespoke", .{part})));
+        lamplighter_pack.addFileInput(b.path(b.fmt("proofs/scripts/lamplighter/{s}.bespoke", .{part})));
     }
 
     // P49-01 (D-190): The Tide Beacon compiles its PNG backdrop and inline Keeper sprite into
     // a package with 4 palette colour cycles.
     const tide_beacon_pack = b.addRunArtifact(exe);
     tide_beacon_pack.addArg("compile");
-    tide_beacon_pack.addFileArg(b.path("proofs/art/tide_beacon/tide_beacon.bespoke"));
+    tide_beacon_pack.addFileArg(b.path("proofs/scripts/tide_beacon/tide_beacon.bespoke"));
     tide_beacon_pack.addArg("-o");
     const tide_beacon_bspk = tide_beacon_pack.addOutputFileArg("tide_beacon.bspk");
-    tide_beacon_pack.addFileInput(b.path("proofs/art/tide_beacon/tide_beacon_bg.png"));
+    tide_beacon_pack.addFileInput(b.path("proofs/scripts/tide_beacon/tide_beacon_bg.png"));
 
     // D-232: a demo whose script draws its own art (PNGs painted by tools/draw_art.py) compiles
     // into a package here, as the two above do, and its proof, browser deck, and render goldens
@@ -216,8 +216,8 @@ pub fn build(b: *std.Build) void {
             "proofs/scripts/art/cinder_table/the-cinder-table.png",
             "proofs/scripts/art/cinder_table/tally-board.png",
         } },
-        .{ .name = "tavern_heist", .script = "scenarios/tavern_heist.bespoke", .inputs = &.{
-            "scenarios/art/tavern_heist/tavern.png",
+        .{ .name = "tavern_heist", .script = "scenarios/scripts/tavern_heist.bespoke", .inputs = &.{
+            "scenarios/scripts/art/tavern_heist/tavern.png",
         } },
         .{ .name = "village", .script = "proofs/scripts/village.bespoke", .inputs = &.{
             "proofs/scripts/art/village/living-village.png",
@@ -429,7 +429,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
-    proofs_unit_tests.root_module.addAnonymousImport("tavern_script", .{ .root_source_file = b.path("scenarios/tavern_heist.bespoke") });
+    proofs_unit_tests.root_module.addAnonymousImport("tavern_script", .{ .root_source_file = b.path("scenarios/scripts/tavern_heist.bespoke") });
     proofs_unit_tests.root_module.addImport("bespoke", bespoke_mod);
     proofs_unit_tests.root_module.addAnonymousImport("lamplighter_bspk", .{ .root_source_file = lamplighter_bspk });
     proofs_unit_tests.root_module.addAnonymousImport("tide_beacon_bspk", .{ .root_source_file = tide_beacon_bspk });
@@ -601,7 +601,7 @@ pub fn build(b: *std.Build) void {
     });
     wasm_proofs_exe.root_module.addImport("bespoke", wasm_bespoke);
     // The Tavern Heist deck runs the stock scenario script (P30-05, D-069).
-    wasm_proofs_exe.root_module.addAnonymousImport("tavern_script", .{ .root_source_file = b.path("scenarios/tavern_heist.bespoke") });
+    wasm_proofs_exe.root_module.addAnonymousImport("tavern_script", .{ .root_source_file = b.path("scenarios/scripts/tavern_heist.bespoke") });
     wasm_proofs_exe.root_module.addAnonymousImport("lamplighter_bspk", .{ .root_source_file = lamplighter_bspk });
     wasm_proofs_exe.root_module.addAnonymousImport("tide_beacon_bspk", .{ .root_source_file = tide_beacon_bspk });
     for (script_packages, script_bspk) |sp, lp| wasm_proofs_exe.root_module.addAnonymousImport(b.fmt("{s}_bspk", .{sp.name}), .{ .root_source_file = lp });

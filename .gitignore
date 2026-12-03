@@ -1,6 +1,8 @@
 .zig-cache/
 zig-out/
 .idea/
+.claude/
+.freebuff/
 __pycache__/
 *.pyc
 *.bspk

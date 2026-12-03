@@ -13,7 +13,7 @@ const r = bespoke.display.renderer;
 /// The compiled package: script, palette, 4 colour cycles, backdrop PNG, and Keeper sprite.
 pub const PACKAGE = @embedFile("tide_beacon_bspk");
 /// The script as written, for tools that read scene headers from text (the render golden).
-pub const SCRIPT = @embedFile("art/tide_beacon/tide_beacon.bespoke");
+pub const SCRIPT = @embedFile("scripts/tide_beacon/tide_beacon.bespoke");
 
 pub const SCENE = "Moonlit Cove";
 

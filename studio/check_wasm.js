@@ -102,11 +102,11 @@ async function main() {
   if (after > before + 16 * 1024 * 1024) fail(`memory grew from ${before} to ${after} over 40 checks`);
   console.log(`ok  40 checks hold memory at ${Math.round(after / 1048576)} MiB`);
 
-  // P53-03: build scenarios/fm_concert.bespoke and verify deterministic FM audio in bespoke-play.wasm.
+  // P53-03: build scenarios/scripts/fm_concert.bespoke and verify deterministic FM audio in bespoke-play.wasm.
   const playWasmPath = path.join(path.dirname(wasmPath), 'bespoke-play.wasm');
   const playBytes = fs.readFileSync(playWasmPath);
   const playMod = new WebAssembly.Module(playBytes);
-  const fmSource = fs.readFileSync(path.join(__dirname, '..', 'scenarios', 'fm_concert.bespoke'), 'utf8');
+  const fmSource = fs.readFileSync(path.join(__dirname, '..', 'scenarios', 'scripts', 'fm_concert.bespoke'), 'utf8');
 
   function buildPkg(source) {
     x.studio_reset();
@@ -160,8 +160,8 @@ async function main() {
   if (diffs === 0) fail('FM Wasm audio matched chiptune-only control');
   console.log(`ok  bespoke-play.wasm FM audio deterministic (energy ${energy}, ${diffs} samples distinct from @1)`);
 
-  // P54-03: build scenarios/sid_concert.bespoke and verify deterministic SID audio in bespoke-play.wasm.
-  const sidSource = fs.readFileSync(path.join(__dirname, '..', 'scenarios', 'sid_concert.bespoke'), 'utf8');
+  // P54-03: build scenarios/scripts/sid_concert.bespoke and verify deterministic SID audio in bespoke-play.wasm.
+  const sidSource = fs.readFileSync(path.join(__dirname, '..', 'scenarios', 'scripts', 'sid_concert.bespoke'), 'utf8');
   const sidPkg = buildPkg(sidSource);
   const sidA = renderPlayAudio(sidPkg);
   const sidB = renderPlayAudio(sidPkg);

@@ -4,7 +4,7 @@
 //! round. Hobb the chandler gives her a taper, the oil cask fills her can, and one fill lights
 //! one lamp, so she returns to the cask before crossing to the market.
 //!
-//! The script and its PNG files live in `proofs/art/lamplighter/`. The build compiles them with
+//! The script and its PNG files live in `proofs/scripts/lamplighter/`. The build compiles them with
 //! `bespoke compile` into the package embedded here (D-156), so the desktop window, the headless
 //! golden, and the browser deck all load the same package, and nothing at run time decodes PNG
 //! (D-151). Backdrops, people, and the oil cask are declared sprites the engine draws; the
@@ -22,7 +22,7 @@ const r = bespoke.display.renderer;
 /// The compiled package: script, palette, images, and sprites.
 pub const PACKAGE = @embedFile("lamplighter_bspk");
 /// The script as written, for tools that read scene headers from text (the render golden).
-pub const SCRIPT = @embedFile("art/lamplighter/lamplighter.bespoke");
+pub const SCRIPT = @embedFile("scripts/lamplighter/lamplighter.bespoke");
 
 pub const LANE = "Tallow Lane";
 pub const STEPS = "Market Steps";

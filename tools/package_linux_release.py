@@ -35,10 +35,10 @@ def package_linux(output_dir: Path) -> list[Path]:
     version = manifest_version(ROOT / "build.zig.zon")
     validate_version(version)
     license_bytes = (ROOT / "LICENSE").read_bytes()
-    sample = (ROOT / "scenarios" / "night_watch.bespoke").read_bytes()
+    sample = (ROOT / "scenarios" / "scripts" / "night_watch.bespoke").read_bytes()
     sample_art = {
         f"art/night_watch/{p.name}": p.read_bytes()
-        for p in sorted((ROOT / "scenarios" / "art" / "night_watch").glob("*.png"))
+        for p in sorted((ROOT / "scenarios" / "scripts" / "art" / "night_watch").glob("*.png"))
     }
     candidates = []
     for kind in ("static", "desktop"):

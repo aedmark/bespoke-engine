@@ -3678,7 +3678,7 @@ ART = {
     "proofs/scripts/art/saltmarket/logbook.png": logbook_sheet,
     "proofs/scripts/art/cinder_table/the-cinder-table.png": cinder_table_backdrop,
     "proofs/scripts/art/cinder_table/tally-board.png": tally_board_sheet,
-    "scenarios/art/tavern_heist/tavern.png": tavern_backdrop,
+    "scenarios/scripts/art/tavern_heist/tavern.png": tavern_backdrop,
     "proofs/scripts/art/village/living-village.png": village_backdrop,
     "proofs/scripts/art/grog_puzzle/saltglass-stockade.png": grog_backdrop,
     "proofs/scripts/art/grog_puzzle/cell-lock.png": cell_lock_sheet,
@@ -3726,11 +3726,11 @@ ART = {
     "proofs/scripts/art/weathercock/sluice.png": wc_sluice_sheet,
     "proofs/scripts/art/weathercock/fog-whirl.png": wc_whirl_sheet,
     "proofs/scripts/art/weathercock/note.png": wc_note_sheet,
-    "scenarios/art/night_watch/gatehouse.png": nw_gatehouse_backdrop,
-    "scenarios/art/night_watch/rampart.png": nw_rampart_backdrop,
-    "scenarios/art/night_watch/watch-bell.png": nw_bell_sheet,
-    "scenarios/art/night_watch/beacon.png": nw_beacon_sheet,
-    "scenarios/art/guard_patrol/courtyard.png": gp_courtyard_backdrop,
+    "scenarios/scripts/art/night_watch/gatehouse.png": nw_gatehouse_backdrop,
+    "scenarios/scripts/art/night_watch/rampart.png": nw_rampart_backdrop,
+    "scenarios/scripts/art/night_watch/watch-bell.png": nw_bell_sheet,
+    "scenarios/scripts/art/night_watch/beacon.png": nw_beacon_sheet,
+    "scenarios/scripts/art/guard_patrol/courtyard.png": gp_courtyard_backdrop,
 }
 
 

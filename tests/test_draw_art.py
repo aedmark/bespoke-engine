@@ -22,7 +22,7 @@ class DrawArtTests(unittest.TestCase):
                 self.assertTrue(draw_art.pngs_match(path.read_bytes(), draw_art.encode(painter())), f"{rel} differs from its painter; run `python3 tools/draw_art.py`")
 
     def test_pngs_match_ignores_zlib_stream_differences(self):
-        ref = (ROOT / "scenarios/art/night_watch/gatehouse.png").read_bytes()
+        ref = (ROOT / "scenarios/scripts/art/night_watch/gatehouse.png").read_bytes()
         meta, raw = draw_art._png_chunks(ref)
         reencoded = bytearray(b"\x89PNG\r\n\x1a\n")
         for tag, body in meta:
@@ -61,7 +61,7 @@ class DrawArtTests(unittest.TestCase):
         }
         for rel in draw_art.ART:
             with self.subTest(image=rel):
-                if rel.startswith("proofs/") or rel.startswith("scenarios/art/tavern_heist/"):
+                if rel.startswith("proofs/") or rel.startswith("scenarios/scripts/art/tavern_heist/"):
                     self.assertIn(f'"{rel}"', build)
                 else:
                     self.assertIn(rel, studio_bundled)

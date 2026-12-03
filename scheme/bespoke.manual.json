@@ -1033,7 +1033,7 @@
             {"label": "Architectural Decision D-061", "target": "docs/DECISIONS.md#d-061", "kind": "decision"},
             {"label": "Architectural Decision D-062", "target": "docs/DECISIONS.md#d-062", "kind": "decision"},
             {"label": "MML Parser", "target": "src/mml.zig", "kind": "source"},
-            {"label": "Night Watch Scenario", "target": "scenarios/night_watch.bespoke", "kind": "source"}
+            {"label": "Night Watch Scenario", "target": "scenarios/scripts/night_watch.bespoke", "kind": "source"}
           ],
           "related": ["peripheral-audio-and-procedural-synthesizer", "multi-scene-transitions-spatial-partitioning", "snapshot-time-travel"]
         }
@@ -1097,7 +1097,7 @@
             {"label": "QOI Codec", "target": "src/qoi.zig", "kind": "source"},
             {"label": "Image and Art Model", "target": "src/image.zig", "kind": "source"},
             {"label": "PNG Decoder", "target": "src/png.zig", "kind": "source"},
-            {"label": "The Lamplighter's Round Script", "target": "proofs/art/lamplighter/lamplighter.bespoke", "kind": "source"}
+            {"label": "The Lamplighter's Round Script", "target": "proofs/scripts/lamplighter/lamplighter.bespoke", "kind": "source"}
           ],
           "related": ["authoring-guide-walkthroughs", "scene-hotspots-and-props", "standalone-script-runner-and-package-compiler", "mml-script-scores"]
         },

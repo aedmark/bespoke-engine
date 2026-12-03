@@ -23,7 +23,7 @@ Drawing spiritual inspiration from the tight, deterministic simulation models of
 
 ## A First Script: The Tavern Heist
 
-This is [`scenarios/tavern_heist.bespoke`](scenarios/tavern_heist.bespoke), runnable with the stock engine CLI:
+This is [`scenarios/scripts/tavern_heist.bespoke`](scenarios/scripts/tavern_heist.bespoke), runnable with the stock engine CLI:
 
 ```
 scene Tavern:
@@ -55,7 +55,7 @@ when Carries(Cat, Cheese):
 ```
 
 ```bash
-zig build run -- run scenarios/tavern_heist.bespoke --headless
+zig build run -- run scenarios/scripts/tavern_heist.bespoke --headless
 ```
 
 Read it as: the Guard patrols; if the Bard charms him, or the Cat gets the Cheese, he stops to look before carrying on. The language also covers dialogue choices, several scenes, combining items, what characters believe, and short melodies that act as spells (`draft Kindle(C, D, E, C) reverse Douse`, `weave Kindle on Brazier`). See the [authoring guide](docs/AUTHORING.md), the [script reference](docs/script_spec.md), the [manual](docs/manual.html), and the [glossary](docs/GLOSSARY.md) for the terms used here.
@@ -94,9 +94,9 @@ zig build run -- --version
 zig build run-proof -- --version
 
 # The engine CLI: run, compile, and check scripts
-zig build run -- check scenarios/tavern_heist.bespoke
-zig build run -- compile scenarios/tavern_heist.bespoke -o scenarios/tavern_heist.bspk
-zig build run -- run scenarios/tavern_heist.bspk --headless
+zig build run -- check scenarios/scripts/tavern_heist.bespoke
+zig build run -- compile scenarios/scripts/tavern_heist.bespoke -o /tmp/tavern_heist.bspk
+zig build run -- run /tmp/tavern_heist.bspk --headless
 
 # BeSpoke Studio: rebuild its page after changing studio/, then open site/studio.html
 zig build studio

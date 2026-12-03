@@ -7,7 +7,7 @@ Highlights `.bespoke` scripts in Visual Studio Code. The extension ships a TextM
 From the repository root, open VS Code's Extension Development Host with a sample:
 
 ```bash
-code --extensionDevelopmentPath="$PWD/editors/vscode" scenarios/tavern_heist.bespoke
+code --extensionDevelopmentPath="$PWD/editors/vscode" scenarios/scripts/tavern_heist.bespoke
 ```
 
 The language indicator should read **BeSpoke**. Open the command palette and run **Developer: Inspect Editor Tokens and Scopes** to inspect a keyword, string, or comment.
