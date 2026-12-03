@@ -4,6 +4,15 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.4.4 - 2026-12-03
+
+Custom synthesizer voices, Studio Music Tracker instrument authoring, and documentation/repository organization updates; `.bspk` and `.sav` formats remain `BSP1` format 1 and `BSV1` versions 1 and 2 (`FMPT` and `SDPT` are optional backward-compatible sections). Projects made by `bespoke init` now build in CI against `v1.4.4`.
+
+- Script-declared custom FM patches (`P53-04`, `D-257`, `src/mml.zig`, `src/audio.zig`, `src/compiler/`, `src/package.zig`): added `instrument <Name> fm:` (`algorithm`, `feedback`, `modulator`, `carrier`) and `@(Name)` MML selection, plus optional `FMPT` section serialization in `BSP1` format 1.
+- Script-declared custom SID patches (`P54-04`, `D-258`, `src/mml.zig`, `src/audio.zig`, `src/compiler/`, `src/package.zig`): added `instrument <Name> sid:` (`wave`, `duty`, `pwm`, `sync`, `filter`, `envelope`, `arp`) with unified `@(Name)` lookup alongside FM patches and optional `SDPT` section serialization in `BSP1` format 1.
+- Studio Music Tracker Instrument Drawer & editable synth showcases (`P55-05`, `D-259`, `studio/tracker.js`, `studio/project.zig`, `studio/examples.json`, `site/custom-synth.html`, `site/studio.html`): added live FM/SID patch creation, editing, audition, and `@(Name)` score editing in Studio, shipped the standalone `site/custom-synth.html` showcase, and bundled `fm_concert`, `sid_concert`, and `custom_synth` as editable Studio examples.
+- Repository layout tidy and developer documentation refresh (`scenarios/scripts/`, `proofs/scripts/`, `scenarios/README.md`, `proofs/README.md`, `docs/FIRST_GAME.md`, `docs/AUTHORING.md`, `README.md`, `docs/state.html`, `site/index.html`): consolidated scenario and proof scripts cleanly with end-to-end developer docs and showcase links.
+
 ## 1.4.3 - 2026-12-02
 
 A parser-game and build-diagnostics patch: no `.bspk` package or `.sav` save format changes. Projects made by `bespoke init` now build in CI against `v1.4.3`.
