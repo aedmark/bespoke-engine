@@ -611,6 +611,53 @@ pub fn score_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileS
     return out;
 }
 
+pub const InstrumentKind = enum { fm, sid };
+
+pub const InstrumentInfo = struct {
+    name: []const u8,
+    kind: InstrumentKind,
+    fm: ?mml_mod.FmPatch = null,
+    sid: ?mml_mod.SidPatch = null,
+    block: ScriptLines,
+};
+
+/// Parses `source` far enough to list declared custom `instrument` FM and SID blocks with their
+/// source line ranges for the Studio's music tracker (P55-05, D-259).
+pub fn instrument_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSource) ![]const InstrumentInfo {
+    var failure = includes.Failure{};
+    const expanded = try includes.expand(arena, source, files, &failure);
+    var lex = Lexer.init(arena, expanded.text);
+    var parse = try Parser.init(arena, &lex);
+    parse.files = files;
+    const ast = try parse.parse_program();
+    const total = ast.fm_patches.items.len + ast.sid_patches.items.len;
+    const out = try arena.alloc(InstrumentInfo, total);
+    var idx: usize = 0;
+    for (ast.fm_patches.items) |fp| {
+        const a = expanded.locate(fp.line);
+        const b = expanded.locate(fp.end_line);
+        out[idx] = .{
+            .name = fp.name,
+            .kind = .fm,
+            .fm = fp.patch,
+            .block = .{ .script = a.file, .line = a.line, .end_line = b.line },
+        };
+        idx += 1;
+    }
+    for (ast.sid_patches.items) |sp| {
+        const a = expanded.locate(sp.line);
+        const b = expanded.locate(sp.end_line);
+        out[idx] = .{
+            .name = sp.name,
+            .kind = .sid,
+            .sid = sp.patch,
+            .block = .{ .script = a.file, .line = a.line, .end_line = b.line },
+        };
+        idx += 1;
+    }
+    return out;
+}
+
 /// One line of a conversation for the dialogue map (P47-04, D-204): a `say` (`choice` false,
 /// `speaker` set) or a `choice` (its guard as written and whether it can hold). `depth` is how
 /// many choices it sits under; a node's children follow it at `depth + 1`.

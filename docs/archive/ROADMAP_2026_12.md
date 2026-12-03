@@ -66,11 +66,10 @@ Deferred item `P42-07` remains in [`ROADMAP.md`](../../ROADMAP.md).
 
 ## Phase 55: The Music Tracker, Modelled on ProTracker (completed items)
 
-Optional extension `P55-05` remains in [`ROADMAP.md`](../../ROADMAP.md).
-
 - [x] P55-01 Score bridge, MML-to-grid decoder, and checked writer (`D-255`): `score_sources`, `decode_score_grid`, `serialize_grid_to_mml`, `Project.scores`/`studio_scores`, `Project.write_score`/`studio_write_score`. Done 2026-12-01.
 - [x] P55-02 Four-channel pattern grid and keyboard entry (`studio/tracker.js`, `studio/studio.js`, `studio/page.html`). Done 2026-12-01.
 - [x] P55-03 Order list, pattern arrangement, and scene binding (`serialize_score_with_patterns`, per-channel mute/solo, `scene <Scene>` toggles). Done 2026-12-01.
 - [x] P55-04 Live audition, transport, and built-in preset picker (`ChiptuneSynth.part_mute_mask`, `TrackerAudio`, `studio_tracker_*`, AudioWorklet `bespoke-tracker`, section `10b` in [`docs/runbooks/studio-hand-test.md`](../runbooks/studio-hand-test.md)). Done 2026-12-01.
+- [x] P55-05 Custom patch and instrument drawer (`D-259`): `compiler.instrument_sources`, `@(Name)` tracker grid decode/serialize round-trip, `Project.write_instrument`/`studio_write_instrument`, `TrackerAudio.audition_patch`/`studio_tracker_audition_patch`, and Studio tracker drawer UI verified in `tools/studio_smoke.js`. Done 2026-12-02.
 
 

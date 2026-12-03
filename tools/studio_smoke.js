@@ -2873,6 +2873,61 @@ async function run(pageUrl) {
     }
     await click('[data-window="tracker"] .g-close');
     console.log('ok  P55-04 tracker transport plays, advances playhead, mutes channels, switches presets, and auditions');
+
+    // P55-05: Custom FM & SID instrument drawer creates, auditions, saves, and assigns @(Name) patches.
+    await evaluate('window.bespokeStudio.openTracker()');
+    await waitFor('P55-05 tracker reopen', async () => ((await trk()).open && (await trk()).score === 'Fanfare' ? true : null));
+    await evaluate('window.bespokeStudio.trackerGadget("inst-drawer")');
+    await waitFor('P55-05 drawer open', async () => ((await trk()).instDrawerOpen ? true : null));
+    await evaluate('window.bespokeStudio.trackerGadget("inst-new-fm")');
+    await evaluate(`(() => {
+      const nameEl = document.querySelector('[aria-label="Instrument Name"]');
+      nameEl.value = 'WarmBrass';
+      nameEl.dispatchEvent(new Event('input', { bubbles: true }));
+      const fbEl = document.querySelector('[aria-label="FM Feedback"]');
+      fbEl.value = '5';
+      fbEl.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    const st5fmAud = await evaluate('(async () => { window.bespokeStudio.trackerGadget("inst-audition"); await Promise.resolve(); await Promise.resolve(); window.bespokeStudio.trackerPump(4); return window.bespokeStudio.trackerState(); })()');
+    if (st5fmAud.audioPeak <= 0) {
+      throw new Error(`P55-05 FM patch audition produced zero audio: ${JSON.stringify(st5fmAud)}`);
+    }
+    await evaluate('window.bespokeStudio.trackerGadget("inst-apply")');
+    await waitFor('P55-05 WarmBrass saved', async () => {
+      const t = await trk();
+      return t.instruments && t.instruments.some((i) => i.name === 'WarmBrass') && t.activePreset === '@(WarmBrass)' ? true : null;
+    });
+    await evaluate('window.bespokeStudio.trackerGadget("inst-new-sid")');
+    await evaluate(`(() => {
+      const nameEl = document.querySelector('[aria-label="Instrument Name"]');
+      nameEl.value = 'GlassPad';
+      nameEl.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    const st5sidAud = await evaluate('(async () => { window.bespokeStudio.trackerGadget("inst-audition"); await Promise.resolve(); await Promise.resolve(); window.bespokeStudio.trackerPump(4); return window.bespokeStudio.trackerState(); })()');
+    if (st5sidAud.audioPeak <= 0) {
+      throw new Error(`P55-05 SID patch audition produced zero audio: ${JSON.stringify(st5sidAud)}`);
+    }
+    await evaluate('window.bespokeStudio.trackerGadget("inst-apply")');
+    await waitFor('P55-05 GlassPad saved', async () => {
+      const t = await trk();
+      return t.instruments && t.instruments.some((i) => i.name === 'GlassPad') && t.activePreset === '@(GlassPad)' ? true : null;
+    });
+    await evaluate('window.bespokeStudio.trackerPreset("@(WarmBrass)"); window.bespokeStudio.trackerSelect(0, 0); window.bespokeStudio.trackerKey("c");');
+    await evaluate('window.bespokeStudio.trackerGadget("apply")');
+    await waitFor('P55-05 score saved with @(WarmBrass)', async () => (!(await trk()).dirty ? true : null));
+    await evaluate('window.bespokeStudio.check()');
+    await waitFor('P55-05 script valid', async () => ((await state()).result && (await state()).result.valid ? true : null));
+    await evaluate('window.__save = window.bespokeStudio.save(); true');
+    await requester('Save');
+    await click('.req-buttons .gad');
+    await noRequester();
+    const trk5Snap = await evaluate(SNAPSHOT);
+    const trk5Text = Buffer.from(trk5Snap['main.bespoke'].b64, 'base64').toString('latin1');
+    if (!trk5Text.includes('instrument WarmBrass fm:') || !trk5Text.includes('instrument GlassPad sid:') || !trk5Text.includes('@(WarmBrass)')) {
+      throw new Error(`P55-05 saved script missing custom FM/SID patch or @(WarmBrass):\n${trk5Text}`);
+    }
+    await click('[data-window="tracker"] .g-close');
+    console.log('ok  P55-05 tracker instrument drawer creates, auditions, and writes FM/SID patches and @(Name) notes');
     const dlgText = Buffer.from(dlgAfter['main.bespoke'].b64, 'base64').toString('latin1');
     const dlgWant = DLG_SRC.replace('say "Well, traveller?"', 'say "Well met, traveller."').replace('    say "Come back soon."\n\n', '    say "Come back soon."\n\ndialogue Farewell:\n  speaker Guide\n  say "Off you go."\n  choice "Wait.":\n    say "No."\n\n');
     if (dlgText !== dlgWant) throw new Error(`dialogue save:\n${JSON.stringify(dlgText)}\nwanted:\n${JSON.stringify(dlgWant)}`);

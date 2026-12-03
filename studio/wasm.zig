@@ -239,14 +239,27 @@ export fn studio_preview_dialogue(edit_ptr: [*]const u8, edit_len: usize) i32 {
 /// Lists every `score` block in the open project, decoding 16th-note grid scores into row cells
 /// or marking free-form MML `editable: false` (P55-01, D-255). 1 listed, 0 check error, -1 OOM.
 export fn studio_scores(main_ptr: [*]const u8, main_len: usize) i32 {
-    const ok = project.scores(main_ptr[0..main_len]) catch return -1;
+    const main_path = main_ptr[0..main_len];
+    const ok = project.scores(main_path) catch return -1;
+    if (ok) tracker_audio.sync_from_project(&project, main_path) catch return -1;
     return if (ok) 1 else 0;
 }
 
 /// Rewrites one `score` block from JSON tracker grid data and checks the project (P55-01, D-255).
 /// 1 written, 0 refused (JSON says why), -1 out of memory.
 export fn studio_write_score(main_ptr: [*]const u8, main_len: usize, edit_ptr: [*]const u8, edit_len: usize) i32 {
-    const ok = project.write_score(main_ptr[0..main_len], edit_ptr[0..edit_len]) catch return -1;
+    const main_path = main_ptr[0..main_len];
+    const ok = project.write_score(main_path, edit_ptr[0..edit_len]) catch return -1;
+    if (ok) tracker_audio.sync_from_project(&project, main_path) catch return -1;
+    return if (ok) 1 else 0;
+}
+
+/// Creates, updates, or deletes a custom `instrument` FM or SID block from JSON and checks the project (P55-05, D-259).
+/// 1 written, 0 refused (JSON says why), -1 out of memory.
+export fn studio_write_instrument(main_ptr: [*]const u8, main_len: usize, edit_ptr: [*]const u8, edit_len: usize) i32 {
+    const main_path = main_ptr[0..main_len];
+    const ok = project.write_instrument(main_path, edit_ptr[0..edit_len]) catch return -1;
+    if (ok) tracker_audio.sync_from_project(&project, main_path) catch return -1;
     return if (ok) 1 else 0;
 }
 
@@ -270,6 +283,11 @@ export fn studio_tracker_set_mute(mask: u8) void {
 
 export fn studio_tracker_audition(ch: u8, midi_or_drum: u8, vol: u8, preset_ptr: [*]const u8, preset_len: usize) i32 {
     const ok = tracker_audio.audition_note(ch, midi_or_drum, vol, preset_ptr[0..preset_len]) catch return -1;
+    return if (ok) 1 else 0;
+}
+
+export fn studio_tracker_audition_patch(req_ptr: [*]const u8, req_len: usize, midi: u8, vol: u8) i32 {
+    const ok = tracker_audio.audition_patch(req_ptr[0..req_len], midi, vol) catch return -1;
     return if (ok) 1 else 0;
 }
 

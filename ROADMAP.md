@@ -30,7 +30,3 @@ Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with m
 ## Phase 42: Release Preparation (Deferred Item)
 
 - [ ] P42-07 Windows as a release target, once a contributor who uses Windows maintains it (D-143). Restore the template's Windows CI job, make the engine's SDL2 translation find MSYS2 headers through `--search-prefix`, and add Windows to the release hand-test. Deferred 2026-11-21 by the maintainer.
-
-## Phase 55: The Music Tracker, Modelled on ProTracker (Optional Extension)
-
-- [ ] P55-05 Optional extension: custom patch and instrument editor. Once `P53-04` (custom FM patches) or `P54-04` (custom SID patches) lands, add an instrument drawer to the tracker window for editing and auditioning script-declared `FmPatch` and `SidPatch` declarations directly.

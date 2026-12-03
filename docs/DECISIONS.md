@@ -3298,6 +3298,19 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** separate `@s(...)` syntax vs unified `@(...)`; unified `@(...)` keeps MML notation independent of synthesis engine choice.
 
+## D-259 Studio Music Tracker Custom Instrument Drawer (2026-12-02, status: accepted)
+
+**Context.** `P53-04` (`D-257`) and `P54-04` (`D-258`) added script-declared custom FM (`instrument <Name> fm:`) and SID (`instrument <Name> sid:`) instruments selected by `@(Name)` in MML. Without tracker support, opening scores that use `@(Name)` marked them non-editable and Studio offered no visual way to author or audition custom patches live.
+
+**Decision.**
+1. **Tracker grid round-trip (`studio/project.zig`):** `src/compiler.zig` adds `instrument_sources` alongside `score_sources`, returning declared FM and SID patches with source `ScriptLines`. `decode_score_grid` resolves `@(Name)` via `mml.parse_with` into `.custom` `VoiceSpec` cells so scores using custom instruments open and edit in the pattern grid, and `serialize_grid_to_mml` emits `@(Name)` verbatim.
+2. **Checked instrument writes (`Project.write_instrument`, `studio_write_instrument`):** The tracker drawer serializes canonical `instrument <Name> fm:` / `sid:` blocks and commits via `Project.apply_edits`, validating the entire script and rolling back any edit (or deletion) that breaks compilation.
+3. **Live drawer and patch audition (`studio/tracker.js`, `TrackerAudio.audition_patch`):** `TrackerAudio` syncs the project's declared FM/SID tables on score listing and instrument writes so pattern playback and note audition sound `@(Name)` identically to runtime audio, and `studio_tracker_audition_patch` auditions unsaved drawer edits on a live C note before saving.
+
+**Consequences.** Authors can compose and tweak custom FM/SID synthesis patches beside four-channel MML patterns inside BeSpoke Studio with byte-exact rollback protection.
+
+**Alternatives:** keeping `@(Name)` read-only in the tracker or editing raw script text in a textarea without compiler validation; rejected because checked block writes prevent breaking score references.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

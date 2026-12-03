@@ -2067,13 +2067,23 @@ pub const Parser = struct {
                 return self.error_at(start, "a script declares at most {d} custom SID instruments", .{mml.MAX_CUSTOM_SID});
             }
             const patch = try self.parse_sid_instrument(name);
-            try ast.sid_patches.append(.{ .name = name, .patch = patch, .line = @intCast(start.line) });
+            try ast.sid_patches.append(.{
+                .name = name,
+                .patch = patch,
+                .line = @intCast(start.line),
+                .end_line = @max(@as(u32, @intCast(start.line)), self.last_line),
+            });
         } else {
             if (ast.fm_patches.items.len >= mml.MAX_CUSTOM_FM) {
                 return self.error_at(start, "a script declares at most {d} custom FM instruments", .{mml.MAX_CUSTOM_FM});
             }
             const patch = try self.parse_fm_instrument(name);
-            try ast.fm_patches.append(.{ .name = name, .patch = patch, .line = @intCast(start.line) });
+            try ast.fm_patches.append(.{
+                .name = name,
+                .patch = patch,
+                .line = @intCast(start.line),
+                .end_line = @max(@as(u32, @intCast(start.line)), self.last_line),
+            });
         }
         return true;
     }

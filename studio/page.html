@@ -277,6 +277,13 @@
   .trk-bkey:hover, .trk-bkey:active { background: var(--pen-fill); }
   .trk-kcap { opacity: 0.65; font-size: calc(4.2 * var(--px)); }
   .trk-drums { display: flex; flex-wrap: wrap; align-items: center; gap: calc(2 * var(--px)); }
+  .trk-inst-drawer { flex: none; max-height: 44%; overflow-y: auto; display: flex; flex-direction: column; gap: calc(2 * var(--px)); padding: calc(2.5 * var(--px)); background: var(--pen-back); box-shadow: var(--out); font-size: calc(6.5 * var(--px)); }
+  .trk-inst-row { display: flex; flex-wrap: wrap; align-items: center; gap: calc(2 * var(--px)); }
+  .trk-inst-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(62 * var(--px)), 1fr)); gap: calc(1.5 * var(--px)) calc(3 * var(--px)); padding: calc(2 * var(--px)); background: rgba(0, 0, 0, 0.04); box-shadow: var(--in); }
+  .trk-fld { display: flex; align-items: center; justify-content: space-between; gap: calc(1.5 * var(--px)); }
+  .trk-num, .trk-txt { font: inherit; background: var(--pen-shine); color: var(--pen-text); border: 0; box-shadow: var(--in); padding: calc(1.5 * var(--px)) calc(2 * var(--px)); min-height: var(--gad); }
+  .trk-num { width: calc(32 * var(--px)); }
+  .trk-txt { width: calc(64 * var(--px)); }
 </style>
 </head>
 <body>

@@ -1575,6 +1575,11 @@
       if (res && res.written) applyWrittenScripts(res.scripts);
       return res;
     },
+    writeInstrument: (jsonReq) => {
+      const res = writeMainJson('studio_write_instrument', jsonReq);
+      if (res && res.written) applyWrittenScripts(res.scripts);
+      return res;
+    },
     showResult: (r) => showResult(r),
     openScript: (path, l, c) => openScript(path, l, c),
     audio: {
@@ -1591,6 +1596,12 @@
         const p = put(x, enc.encode(preset || ''));
         const st = x.studio_tracker_audition(ch, midiOrDrum, vol, p.ptr, p.len ? p.used : 0);
         x.studio_free(p.ptr, p.len);
+        return st === 1;
+      }),
+      auditionPatch: (jsonReq, midi, vol) => withCompiler((x) => {
+        const r = put(x, enc.encode(jsonReq));
+        const st = x.studio_tracker_audition_patch(r.ptr, r.used, midi, vol);
+        x.studio_free(r.ptr, r.len);
         return st === 1;
       }),
       renderAudio: (frames) => withCompiler((x) => {

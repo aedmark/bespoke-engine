@@ -1404,12 +1404,16 @@ pub const Project = struct {
             if (err == error.OutOfMemory) return err;
             return self.check(main_path);
         };
+        const insts = compiler.instrument_sources(a, source, reader.source()) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            return self.check(main_path);
+        };
         var w = Json{ .list = &self.result, .allocator = self.allocator };
         var buf: [1024]u8 = undefined;
         try w.raw("{\"scores\":[");
         for (list, 0..) |sc, idx| {
             if (idx > 0) try w.raw(",");
-            const dec = try decode_score_grid(a, sc);
+            const dec = try decode_score_grid(a, sc, insts);
             try w.raw("{\"name\":");
             try w.string(sc.name);
             try w.raw(",\"block\":");
@@ -1456,11 +1460,12 @@ pub const Project = struct {
                         }
                         if (c.voice) |vs| {
                             try w.raw(",\"voice\":");
-                            var vbuf: [4]u8 = undefined;
+                            var vbuf: [80]u8 = undefined;
                             const vstr = switch (vs.kind) {
                                 .chip => std.fmt.bufPrint(&vbuf, "@{d}", .{vs.index}) catch "@0",
                                 .fm => std.fmt.bufPrint(&vbuf, "@f{d}", .{vs.index}) catch "@f0",
                                 .sid => std.fmt.bufPrint(&vbuf, "@s{d}", .{vs.index}) catch "@s0",
+                                .custom => std.fmt.bufPrint(&vbuf, "@({s})", .{vs.name}) catch "@()",
                             };
                             try w.string(vstr);
                         }
@@ -1485,6 +1490,11 @@ pub const Project = struct {
                 try w.raw("[],[],[],[]");
             }
             try w.raw("]}");
+        }
+        try w.raw("],\"instruments\":[");
+        for (insts, 0..) |inst, idx| {
+            if (idx > 0) try w.raw(",");
+            try write_instrument_json(self, &w, &buf, main_path, dir, inst);
         }
         try w.raw("]}");
         return true;
@@ -1567,6 +1577,81 @@ pub const Project = struct {
         }
 
         const target = existing_scores[found_idx.?];
+        var buf: [1024]u8 = undefined;
+        const path = try a.dupe(u8, table_script(&buf, main_path, dir, target.block.script));
+        var edits = [_]Edit{.{
+            .path = path,
+            .from = target.block.line,
+            .to = target.block.end_line,
+            .insert = false,
+            .lines = lines.items,
+        }};
+        return self.apply_edits(a, main_path, &edits);
+    }
+
+    /// Creates, updates, or deletes a custom `instrument <Name> fm:|sid:` declaration from JSON (P55-05, D-259),
+    /// validating the whole project and rolling back on refusal.
+    pub fn write_instrument(self: *Project, main_path: []const u8, request: []const u8) !bool {
+        self.result.clearRetainingCapacity();
+        var arena = std.heap.ArenaAllocator.init(self.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const source = self.find(main_path) orelse return self.refuse_room("the project has no main script");
+        const parsed_req = std.json.parseFromSlice(InstrumentWriteReq, a, request, .{ .ignore_unknown_fields = true }) catch
+            return self.refuse_room("the instrument edit is not valid JSON");
+        const req = parsed_req.value;
+        if (!valid_inst_name(req.name)) {
+            return self.refuse_room("instrument name must be 1 to 64 letters, digits, or '_'");
+        }
+
+        const dir = "";
+        var reader = Reader{ .project = self, .dir = dir };
+        const existing = compiler.instrument_sources(a, source, reader.source()) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            return self.check(main_path);
+        };
+        var found_idx: ?usize = null;
+        for (existing, 0..) |inst, idx| {
+            if (std.mem.eql(u8, inst.name, req.name)) {
+                found_idx = idx;
+                break;
+            }
+        }
+        if (req.create) {
+            if (found_idx != null) return self.refuse_room("instrument already exists in script");
+        } else if (found_idx == null) {
+            return self.refuse_room("instrument not found in script");
+        }
+
+        var lines: std.ArrayList([]const u8) = .empty;
+        if (!req.delete) {
+            if (std.mem.eql(u8, req.kind, "fm")) {
+                const fm = fm_req_to_patch(req.fm orelse FmPatchReq{}) catch |err|
+                    return self.refuse_room(patch_err_message(err));
+                try format_fm_instrument_lines(a, &lines, req.name, fm);
+            } else if (std.mem.eql(u8, req.kind, "sid")) {
+                const sid = sid_req_to_patch(req.sid orelse SidPatchReq{}) catch |err|
+                    return self.refuse_room(patch_err_message(err));
+                try format_sid_instrument_lines(a, &lines, req.name, sid);
+            } else {
+                return self.refuse_room("instrument kind must be 'fm' or 'sid'");
+            }
+        }
+
+        if (req.create) {
+            const end_line = line_count(source);
+            var edits = [_]Edit{.{
+                .path = main_path,
+                .from = end_line,
+                .to = end_line,
+                .insert = true,
+                .blank = true,
+                .lines = lines.items,
+            }};
+            return self.apply_edits(a, main_path, &edits);
+        }
+
+        const target = existing[found_idx.?];
         var buf: [1024]u8 = undefined;
         const path = try a.dupe(u8, table_script(&buf, main_path, dir, target.block.script));
         var edits = [_]Edit{.{
@@ -2152,10 +2237,11 @@ fn join_clean(buf: []u8, dir: []const u8, path: []const u8) ?[]const u8 {
 pub const TRACKER_STEP_TICKS: u32 = bespoke.mml.TICKS_PER_WHOLE / 16;
 pub const MAX_TRACKER_ROWS: usize = 1024;
 
-const VoiceKind = enum { chip, fm, sid };
+const VoiceKind = enum { chip, fm, sid, custom };
 const VoiceSpec = struct {
     kind: VoiceKind = .chip,
     index: u8 = 0,
+    name: []const u8 = "",
 };
 
 const CellKind = enum { rest, note, drum, hold };
@@ -2178,7 +2264,7 @@ const DecodedScore = struct {
     parts: [bespoke.mml.PART_COUNT][]GridCell = .{ &.{}, &.{}, &.{}, &.{} },
 };
 
-fn decode_score_grid(a: Allocator, sc: compiler.ScoreInfo) !DecodedScore {
+fn decode_score_grid(a: Allocator, sc: compiler.ScoreInfo, insts: []const compiler.InstrumentInfo) !DecodedScore {
     var out = DecodedScore{};
     var part_lens: [bespoke.mml.PART_COUNT]usize = .{ 0, 0, 0, 0 };
     var part_bufs: [bespoke.mml.PART_COUNT][]GridCell = undefined;
@@ -2187,10 +2273,22 @@ fn decode_score_grid(a: Allocator, sc: compiler.ScoreInfo) !DecodedScore {
         @memset(part_bufs[i], GridCell{});
     }
 
+    var fm_names_list: std.ArrayList([]const u8) = .empty;
+    var sid_names_list: std.ArrayList([]const u8) = .empty;
+    for (insts) |inst| {
+        switch (inst.kind) {
+            .fm => try fm_names_list.append(a, inst.name),
+            .sid => try sid_names_list.append(a, inst.name),
+        }
+    }
+    const fm_names = fm_names_list.items;
+    const sid_names = sid_names_list.items;
+    const resolver = bespoke.mml.InstrumentResolver{ .fm_names = fm_names, .sid_names = sid_names };
+
     var first_tempo: ?u16 = null;
     for (0..bespoke.mml.PART_COUNT) |i| {
         var diag = bespoke.mml.Diagnostic{};
-        var parsed = bespoke.mml.parse(a, sc.parts[i], bespoke.mml.part_kind(i), &diag) catch {
+        var parsed = bespoke.mml.parse_with(a, sc.parts[i], bespoke.mml.part_kind(i), resolver, &diag) catch {
             return .{ .editable = false, .reason = diag.message };
         };
         defer parsed.deinit();
@@ -2221,9 +2319,15 @@ fn decode_score_grid(a: Allocator, sc: compiler.ScoreInfo) !DecodedScore {
                 .volume => |v| pending_vol = v,
                 .envelope => |n| pending_voice = .{ .kind = .chip, .index = n },
                 .fm_preset => |n| pending_voice = .{ .kind = .fm, .index = n },
-                .fm_custom => return .{ .editable = false, .reason = "score uses custom @(Name) instruments (not yet editable in tracker)" },
+                .fm_custom => |n| {
+                    if (n >= fm_names.len) return .{ .editable = false, .reason = "unknown custom FM instrument" };
+                    pending_voice = .{ .kind = .custom, .name = try a.dupe(u8, fm_names[n]) };
+                },
                 .sid_preset => |n| pending_voice = .{ .kind = .sid, .index = n },
-                .sid_custom => return .{ .editable = false, .reason = "score uses custom @(Name) instruments (not yet editable in tracker)" },
+                .sid_custom => |n| {
+                    if (n >= sid_names.len) return .{ .editable = false, .reason = "unknown custom SID instrument" };
+                    pending_voice = .{ .kind = .custom, .name = try a.dupe(u8, sid_names[n]) };
+                },
                 .arp => |arp| pending_arp = arp,
                 .note, .rest, .hit => {
                     const ticks = ev.ticks();
@@ -2284,8 +2388,23 @@ fn decode_score_grid(a: Allocator, sc: compiler.ScoreInfo) !DecodedScore {
     return out;
 }
 
+fn valid_inst_name(name: []const u8) bool {
+    if (name.len == 0 or name.len > bespoke.mml.MAX_INSTRUMENT_NAME) return false;
+    for (name) |c| {
+        const ok = (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_';
+        if (!ok) return false;
+    }
+    return true;
+}
+
 fn parse_voice_spec(text: []const u8) ?VoiceSpec {
     if (text.len < 2 or text[0] != '@') return null;
+    if (text[1] == '(') {
+        if (text.len < 4 or text[text.len - 1] != ')') return null;
+        const inner = text[2 .. text.len - 1];
+        if (!valid_inst_name(inner)) return null;
+        return .{ .kind = .custom, .name = inner };
+    }
     if (text[1] == 'f') {
         if (text.len != 3 or text[2] < '0' or text[2] > '7') return null;
         return .{ .kind = .fm, .index = text[2] - '0' };
@@ -2392,6 +2511,7 @@ fn serialize_grid_to_mml_opts(
                     .chip => try out.print(a, "@{d}", .{vs.index}),
                     .fm => try out.print(a, "@f{d}", .{vs.index}),
                     .sid => try out.print(a, "@s{d}", .{vs.index}),
+                    .custom => try out.print(a, "@({s})", .{vs.name}),
                 }
                 started_tokens = true;
             }
@@ -2595,13 +2715,355 @@ fn serialize_score_req_parts(a: Allocator, req: ScoreWriteReq, out_parts: *[besp
     return null;
 }
 
-/// Real-time audio preview and transport synthesizer for the Studio Music Tracker (P55-04).
-/// Runs the engine's `ChiptuneSynth` (chiptune `@0..@7`, FM `@f0..@f7`, SID `@s0..@s7`, drums)
+const FmOpReq = struct {
+    mult: u8 = 2,
+    detune: i32 = 0,
+    wave: []const u8 = "sine",
+    level: u8 = 255,
+    attack: u16 = 0,
+    decay: u16 = 0,
+    sustain: u16 = 256,
+    release: u16 = 40,
+};
+
+const FmPatchReq = struct {
+    algorithm: []const u8 = "fm",
+    feedback: u8 = 0,
+    modulator: FmOpReq = .{},
+    carrier: FmOpReq = .{},
+};
+
+const SidWaveReq = struct {
+    triangle: bool = false,
+    saw: bool = false,
+    pulse: bool = true,
+    noise: bool = false,
+};
+
+const SidPatchReq = struct {
+    wave: SidWaveReq = .{},
+    duty: u16 = 0x8000,
+    pwm_rate: u32 = 0,
+    pwm_depth: u16 = 0,
+    hard_sync: bool = false,
+    ring_mod: bool = false,
+    sync_semitones: i8 = 0,
+    sync_detune: i32 = 0,
+    filter_mode: []const u8 = "off",
+    cutoff: u16 = 12000,
+    cutoff_sweep: i16 = 0,
+    resonance: u8 = 0,
+    attack: u16 = 0,
+    decay: u16 = 0,
+    sustain: u16 = 256,
+    release: u16 = 40,
+    arp_len: u8 = 1,
+    arp_offsets: [3]i8 = .{ 0, 0, 0 },
+    arp_samples: u16 = 882,
+};
+
+const InstrumentWriteReq = struct {
+    name: []const u8 = "",
+    kind: []const u8 = "fm",
+    create: bool = false,
+    delete: bool = false,
+    fm: ?FmPatchReq = null,
+    sid: ?SidPatchReq = null,
+};
+
+const PatchError = error{
+    InvalidAlgorithm,
+    InvalidFeedback,
+    InvalidFmMult,
+    InvalidFmWave,
+    InvalidSustain,
+    EmptySidWave,
+    InvalidSidDuty,
+    InvalidSidSyncSemitones,
+    InvalidSidFilterMode,
+    InvalidSidCutoff,
+    InvalidSidArp,
+    InvalidKind,
+};
+
+fn patch_err_message(err: PatchError) []const u8 {
+    return switch (err) {
+        error.InvalidAlgorithm => "algorithm must be 'fm' or 'additive'",
+        error.InvalidFeedback => "feedback must be 0 to 7",
+        error.InvalidFmMult => "operator mult must be 1 to 255",
+        error.InvalidFmWave => "operator wave must be sine, half_sine, abs_sine, or quarter_sine",
+        error.InvalidSustain => "sustain must be 0 to 256",
+        error.EmptySidWave => "SID instrument needs at least one waveform (triangle, saw, pulse, or noise)",
+        error.InvalidSidDuty => "SID duty must be 2048 to 63488",
+        error.InvalidSidSyncSemitones => "SID sync semitones must be -24 to 24",
+        error.InvalidSidFilterMode => "SID filter mode must be off, low_pass, band_pass, or high_pass",
+        error.InvalidSidCutoff => "SID cutoff must be 128 to 16384",
+        error.InvalidSidArp => "SID arp offsets must be -24 to 24 and samples 1 to 65535",
+        error.InvalidKind => "instrument kind must be 'fm' or 'sid'",
+    };
+}
+
+fn op_req_to_op(req: FmOpReq) PatchError!bespoke.mml.FmOp {
+    if (req.mult == 0) return error.InvalidFmMult;
+    if (req.sustain > 256) return error.InvalidSustain;
+    const wave: bespoke.mml.FmWave = if (std.mem.eql(u8, req.wave, "sine"))
+        .sine
+    else if (std.mem.eql(u8, req.wave, "half_sine"))
+        .half_sine
+    else if (std.mem.eql(u8, req.wave, "abs_sine"))
+        .abs_sine
+    else if (std.mem.eql(u8, req.wave, "quarter_sine"))
+        .quarter_sine
+    else
+        return error.InvalidFmWave;
+    return .{
+        .mult = req.mult,
+        .detune = req.detune,
+        .wave = wave,
+        .level = req.level,
+        .attack = req.attack,
+        .decay = req.decay,
+        .sustain = req.sustain,
+        .release = req.release,
+    };
+}
+
+fn fm_req_to_patch(req: FmPatchReq) PatchError!bespoke.mml.FmPatch {
+    const algo: bespoke.mml.FmAlgorithm = if (std.mem.eql(u8, req.algorithm, "fm"))
+        .fm
+    else if (std.mem.eql(u8, req.algorithm, "additive"))
+        .additive
+    else
+        return error.InvalidAlgorithm;
+    if (req.feedback > 7) return error.InvalidFeedback;
+    return .{
+        .algorithm = algo,
+        .feedback = @intCast(req.feedback),
+        .modulator = try op_req_to_op(req.modulator),
+        .carrier = try op_req_to_op(req.carrier),
+    };
+}
+
+fn sid_req_to_patch(req: SidPatchReq) PatchError!bespoke.mml.SidPatch {
+    if (!req.wave.triangle and !req.wave.saw and !req.wave.pulse and !req.wave.noise) return error.EmptySidWave;
+    if (req.duty < 2048 or req.duty > 63488) return error.InvalidSidDuty;
+    if (req.sync_semitones < -24 or req.sync_semitones > 24) return error.InvalidSidSyncSemitones;
+    const mode: bespoke.mml.SidFilterMode = if (std.mem.eql(u8, req.filter_mode, "off"))
+        .off
+    else if (std.mem.eql(u8, req.filter_mode, "low_pass"))
+        .low_pass
+    else if (std.mem.eql(u8, req.filter_mode, "band_pass"))
+        .band_pass
+    else if (std.mem.eql(u8, req.filter_mode, "high_pass"))
+        .high_pass
+    else
+        return error.InvalidSidFilterMode;
+    if (req.cutoff < 128 or req.cutoff > 16384) return error.InvalidSidCutoff;
+    if (req.sustain > 256) return error.InvalidSustain;
+    if (req.arp_len < 1 or req.arp_len > 3 or req.arp_samples == 0) return error.InvalidSidArp;
+    for (req.arp_offsets) |o| {
+        if (o < -24 or o > 24) return error.InvalidSidArp;
+    }
+    return .{
+        .wave = .{
+            .triangle = req.wave.triangle,
+            .saw = req.wave.saw,
+            .pulse = req.wave.pulse,
+            .noise = req.wave.noise,
+        },
+        .duty = req.duty,
+        .pwm_rate = req.pwm_rate,
+        .pwm_depth = req.pwm_depth,
+        .hard_sync = req.hard_sync,
+        .ring_mod = req.ring_mod,
+        .sync_semitones = req.sync_semitones,
+        .sync_detune = req.sync_detune,
+        .filter_mode = mode,
+        .cutoff = req.cutoff,
+        .cutoff_sweep = req.cutoff_sweep,
+        .resonance = req.resonance,
+        .attack = req.attack,
+        .decay = req.decay,
+        .sustain = req.sustain,
+        .release = req.release,
+        .arp_offsets = .{ 0, req.arp_offsets[1], req.arp_offsets[2] },
+        .arp_len = req.arp_len,
+        .arp_samples = req.arp_samples,
+    };
+}
+
+fn format_fm_op_line(a: Allocator, role: []const u8, op: bespoke.mml.FmOp) ![]const u8 {
+    return std.fmt.allocPrint(
+        a,
+        "  {s} mult {d}, detune {d}, wave {s}, level {d}, attack {d}, decay {d}, sustain {d}, release {d}",
+        .{ role, op.mult, op.detune, @tagName(op.wave), op.level, op.attack, op.decay, op.sustain, op.release },
+    );
+}
+
+fn format_fm_instrument_lines(a: Allocator, lines: *std.ArrayList([]const u8), name: []const u8, p: bespoke.mml.FmPatch) !void {
+    try lines.append(a, try std.fmt.allocPrint(a, "instrument {s} fm:", .{name}));
+    try lines.append(a, try std.fmt.allocPrint(a, "  algorithm {s}", .{@tagName(p.algorithm)}));
+    try lines.append(a, try std.fmt.allocPrint(a, "  feedback {d}", .{p.feedback}));
+    try lines.append(a, try format_fm_op_line(a, "modulator", p.modulator));
+    try lines.append(a, try format_fm_op_line(a, "carrier", p.carrier));
+}
+
+fn format_sid_instrument_lines(a: Allocator, lines: *std.ArrayList([]const u8), name: []const u8, p: bespoke.mml.SidPatch) !void {
+    try lines.append(a, try std.fmt.allocPrint(a, "instrument {s} sid:", .{name}));
+    var wave_buf: std.ArrayList(u8) = .empty;
+    try wave_buf.appendSlice(a, "  wave ");
+    var any_w = false;
+    inline for (.{
+        .{ p.wave.triangle, "triangle" },
+        .{ p.wave.saw, "saw" },
+        .{ p.wave.pulse, "pulse" },
+        .{ p.wave.noise, "noise" },
+    }) |entry| {
+        if (entry[0]) {
+            if (any_w) try wave_buf.appendSlice(a, ", ");
+            try wave_buf.appendSlice(a, entry[1]);
+            any_w = true;
+        }
+    }
+    try lines.append(a, try wave_buf.toOwnedSlice(a));
+    try lines.append(a, try std.fmt.allocPrint(a, "  duty {d}", .{p.duty}));
+    try lines.append(a, try std.fmt.allocPrint(a, "  pwm rate {d}, depth {d}", .{ p.pwm_rate, p.pwm_depth }));
+    try lines.append(a, try std.fmt.allocPrint(
+        a,
+        "  sync hard {s}, ring {s}, semitones {d}, detune {d}",
+        .{ if (p.hard_sync) "true" else "false", if (p.ring_mod) "true" else "false", p.sync_semitones, p.sync_detune },
+    ));
+    try lines.append(a, try std.fmt.allocPrint(
+        a,
+        "  filter mode {s}, cutoff {d}, sweep {d}, resonance {d}",
+        .{ @tagName(p.filter_mode), p.cutoff, p.cutoff_sweep, p.resonance },
+    ));
+    try lines.append(a, try std.fmt.allocPrint(
+        a,
+        "  envelope attack {d}, decay {d}, sustain {d}, release {d}",
+        .{ p.attack, p.decay, p.sustain, p.release },
+    ));
+    if (p.arp_len <= 1) {
+        try lines.append(a, try std.fmt.allocPrint(a, "  arp off, samples {d}", .{p.arp_samples}));
+    } else {
+        try lines.append(a, try std.fmt.allocPrint(a, "  arp offsets {d} {d}, samples {d}", .{ p.arp_offsets[1], p.arp_offsets[2], p.arp_samples }));
+    }
+}
+
+fn write_fm_op_json(w: *Json, op: bespoke.mml.FmOp) !void {
+    try w.raw("{\"mult\":");
+    try w.number(op.mult);
+    try w.raw(",\"detune\":");
+    try w.number(op.detune);
+    try w.raw(",\"wave\":");
+    try w.string(@tagName(op.wave));
+    try w.raw(",\"level\":");
+    try w.number(op.level);
+    try w.raw(",\"attack\":");
+    try w.number(op.attack);
+    try w.raw(",\"decay\":");
+    try w.number(op.decay);
+    try w.raw(",\"sustain\":");
+    try w.number(op.sustain);
+    try w.raw(",\"release\":");
+    try w.number(op.release);
+    try w.raw("}");
+}
+
+fn write_instrument_json(
+    p: *Project,
+    w: *Json,
+    buf: *[1024]u8,
+    main_path: []const u8,
+    dir: []const u8,
+    inst: compiler.InstrumentInfo,
+) !void {
+    try w.raw("{\"name\":");
+    try w.string(inst.name);
+    try w.raw(",\"kind\":");
+    try w.string(@tagName(inst.kind));
+    try w.raw(",\"block\":");
+    try p.json_lines(w, buf, main_path, dir, inst.block);
+    try w.raw("}");
+    if (inst.fm) |fm| {
+        try w.raw(",\"fm\":{\"algorithm\":");
+        try w.string(@tagName(fm.algorithm));
+        try w.raw(",\"feedback\":");
+        try w.number(fm.feedback);
+        try w.raw(",\"modulator\":");
+        try write_fm_op_json(w, fm.modulator);
+        try w.raw(",\"carrier\":");
+        try write_fm_op_json(w, fm.carrier);
+        try w.raw("}");
+    }
+    if (inst.sid) |sid| {
+        try w.raw(",\"sid\":{\"wave\":{\"triangle\":");
+        try w.raw(if (sid.wave.triangle) "true" else "false");
+        try w.raw(",\"saw\":");
+        try w.raw(if (sid.wave.saw) "true" else "false");
+        try w.raw(",\"pulse\":");
+        try w.raw(if (sid.wave.pulse) "true" else "false");
+        try w.raw(",\"noise\":");
+        try w.raw(if (sid.wave.noise) "true" else "false");
+        try w.raw("},\"duty\":");
+        try w.number(sid.duty);
+        try w.raw(",\"pwm_rate\":");
+        try w.number(sid.pwm_rate);
+        try w.raw(",\"pwm_depth\":");
+        try w.number(sid.pwm_depth);
+        try w.raw(",\"hard_sync\":");
+        try w.raw(if (sid.hard_sync) "true" else "false");
+        try w.raw(",\"ring_mod\":");
+        try w.raw(if (sid.ring_mod) "true" else "false");
+        try w.raw(",\"sync_semitones\":");
+        try w.number(sid.sync_semitones);
+        try w.raw(",\"sync_detune\":");
+        try w.number(sid.sync_detune);
+        try w.raw(",\"filter_mode\":");
+        try w.string(@tagName(sid.filter_mode));
+        try w.raw(",\"cutoff\":");
+        try w.number(sid.cutoff);
+        try w.raw(",\"cutoff_sweep\":");
+        try w.number(sid.cutoff_sweep);
+        try w.raw(",\"resonance\":");
+        try w.number(sid.resonance);
+        try w.raw(",\"attack\":");
+        try w.number(sid.attack);
+        try w.raw(",\"decay\":");
+        try w.number(sid.decay);
+        try w.raw(",\"sustain\":");
+        try w.number(sid.sustain);
+        try w.raw(",\"release\":");
+        try w.number(sid.release);
+        try w.raw(",\"arp_len\":");
+        try w.number(sid.arp_len);
+        try w.raw(",\"arp_offsets\":[");
+        try w.number(sid.arp_offsets[0]);
+        try w.raw(",");
+        try w.number(sid.arp_offsets[1]);
+        try w.raw(",");
+        try w.number(sid.arp_offsets[2]);
+        try w.raw("],\"arp_samples\":");
+        try w.number(sid.arp_samples);
+        try w.raw("}");
+    }
+    try w.raw("}");
+}
+
+/// Real-time audio preview and transport synthesizer for the Studio Music Tracker (P55-04, P55-05).
+/// Runs the engine's `ChiptuneSynth` (chiptune `@0..@7`, FM `@f0..@f7`, SID `@s0..@s7`, custom `@(Name)`, drums)
 /// so preview audio matches desktop and browser runtime output identically.
 pub const TrackerAudio = struct {
     backing_allocator: Allocator,
     play_arena: std.heap.ArenaAllocator,
     aud_arena: std.heap.ArenaAllocator,
+    inst_arena: std.heap.ArenaAllocator,
+    fm_patches: []const bespoke.audio.FmPatch = &.{},
+    sid_patches: []const bespoke.audio.SidPatch = &.{},
+    fm_names: []const []const u8 = &.{},
+    sid_names: []const []const u8 = &.{},
+    aud_fm: [1]bespoke.audio.FmPatch = undefined,
+    aud_sid: [1]bespoke.audio.SidPatch = undefined,
     synth: bespoke.audio.ChiptuneSynth = .{},
     audition: bespoke.audio.ChiptuneSynth = .{},
     pcm: [2048]i16 = @splat(0),
@@ -2624,6 +3086,7 @@ pub const TrackerAudio = struct {
             .backing_allocator = allocator,
             .play_arena = std.heap.ArenaAllocator.init(allocator),
             .aud_arena = std.heap.ArenaAllocator.init(allocator),
+            .inst_arena = std.heap.ArenaAllocator.init(allocator),
         };
     }
 
@@ -2632,6 +3095,57 @@ pub const TrackerAudio = struct {
         self.audition.set_soundtrack(null);
         self.play_arena.deinit();
         self.aud_arena.deinit();
+        self.inst_arena.deinit();
+    }
+
+    pub fn sync_from_project(self: *TrackerAudio, proj: *Project, main_path: []const u8) !void {
+        const source = proj.find(main_path) orelse return;
+        var tmp = std.heap.ArenaAllocator.init(self.backing_allocator);
+        defer tmp.deinit();
+        var reader = Reader{ .project = proj, .dir = "" };
+        const insts = compiler.instrument_sources(tmp.allocator(), source, reader.source()) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return,
+        };
+        try self.sync_instruments(insts);
+    }
+
+    pub fn sync_instruments(self: *TrackerAudio, insts: []const compiler.InstrumentInfo) !void {
+        // Stop playback first so audio threads/synths never reference freed patch slices.
+        self.stop();
+        self.auditioning = false;
+        self.audition.set_track(null);
+        self.mml_score.fm_patches = &.{};
+        self.mml_score.sid_patches = &.{};
+        self.aud_score.fm_patches = &.{};
+        self.aud_score.sid_patches = &.{};
+        _ = self.inst_arena.reset(.retain_capacity);
+        const a = self.inst_arena.allocator();
+
+        var fm_p: std.ArrayList(bespoke.audio.FmPatch) = .empty;
+        var sid_p: std.ArrayList(bespoke.audio.SidPatch) = .empty;
+        var fm_n: std.ArrayList([]const u8) = .empty;
+        var sid_n: std.ArrayList([]const u8) = .empty;
+        for (insts) |inst| {
+            switch (inst.kind) {
+                .fm => {
+                    try fm_p.append(a, inst.fm.?);
+                    try fm_n.append(a, try a.dupe(u8, inst.name));
+                },
+                .sid => {
+                    try sid_p.append(a, inst.sid.?);
+                    try sid_n.append(a, try a.dupe(u8, inst.name));
+                },
+            }
+        }
+        self.fm_patches = fm_p.items;
+        self.sid_patches = sid_p.items;
+        self.fm_names = fm_n.items;
+        self.sid_names = sid_n.items;
+    }
+
+    fn resolver(self: *const TrackerAudio) bespoke.mml.InstrumentResolver {
+        return .{ .fm_names = self.fm_names, .sid_names = self.sid_names };
     }
 
     pub fn stop(self: *TrackerAudio) void {
@@ -2656,6 +3170,8 @@ pub const TrackerAudio = struct {
         var mml_parts: [bespoke.mml.PART_COUNT][]const u8 = undefined;
         if ((try serialize_score_req_parts(a, req, &mml_parts)) != null) return false;
 
+        const res = self.resolver();
+        self.mml_score = .{ .fm_patches = self.fm_patches, .sid_patches = self.sid_patches };
         var diag: bespoke.mml.Diagnostic = .{};
         for (0..bespoke.mml.PART_COUNT) |pi| {
             const kind: bespoke.mml.TrackKind = if (pi == 3) .percussion else .melodic;
@@ -2668,7 +3184,7 @@ pub const TrackerAudio = struct {
                     .allocator = a,
                 };
             } else {
-                self.parsed[pi] = bespoke.mml.parse(a, mml_parts[pi], kind, &diag) catch return false;
+                self.parsed[pi] = bespoke.mml.parse_with(a, mml_parts[pi], kind, res, &diag) catch return false;
             }
             self.mml_score.parts[pi] = bespoke.audio.MmlTrack.of(&self.parsed[pi]);
         }
@@ -2708,15 +3224,18 @@ pub const TrackerAudio = struct {
                 .chip => try std.fmt.allocPrint(a, "@{d}", .{voice.index}),
                 .fm => try std.fmt.allocPrint(a, "@f{d}", .{voice.index}),
                 .sid => try std.fmt.allocPrint(a, "@s{d}", .{voice.index}),
+                .custom => try std.fmt.allocPrint(a, "@({s})", .{voice.name}),
             };
             break :blk try std.fmt.allocPrint(a, "t120 o{d} l16 v{d} {s} {s}4", .{ oct, clamped_vol, vtok, note_names[semi] });
         };
 
+        const res = self.resolver();
+        self.aud_score = .{ .fm_patches = self.fm_patches, .sid_patches = self.sid_patches };
         var diag: bespoke.mml.Diagnostic = .{};
         for (0..bespoke.mml.PART_COUNT) |pi| {
             const kind: bespoke.mml.TrackKind = if (pi == 3) .percussion else .melodic;
             if (pi == ch) {
-                self.aud_parsed[pi] = bespoke.mml.parse(a, mml_text, kind, &diag) catch return false;
+                self.aud_parsed[pi] = bespoke.mml.parse_with(a, mml_text, kind, res, &diag) catch return false;
             } else {
                 self.aud_parsed[pi] = .{
                     .kind = kind,
@@ -2726,6 +3245,61 @@ pub const TrackerAudio = struct {
                     .allocator = a,
                 };
             }
+            self.aud_score.parts[pi] = bespoke.audio.MmlTrack.of(&self.aud_parsed[pi]);
+        }
+
+        self.aud_music[0] = .{ .name = "audition", .score = &self.aud_score };
+        self.aud_soundtrack = .{ .tracks = &self.aud_music };
+        self.audition.set_soundtrack(&self.aud_soundtrack);
+        self.audition.part_mute_mask = 0;
+        self.audition.set_track(0);
+        self.auditioning = true;
+        return true;
+    }
+
+    /// Auditions an unsaved custom FM or SID patch JSON payload live on C-4 (or chosen MIDI note) (P55-05, D-259).
+    pub fn audition_patch(self: *TrackerAudio, json_req: []const u8, midi: u8, vol: u8) !bool {
+        if (midi > 127) return false;
+        _ = self.aud_arena.reset(.retain_capacity);
+        const a = self.aud_arena.allocator();
+        const parsed_req = std.json.parseFromSlice(InstrumentWriteReq, a, json_req, .{ .ignore_unknown_fields = true }) catch
+            return false;
+        const req = parsed_req.value;
+        const clamped_vol = @min(vol, @as(u8, bespoke.mml.MAX_VOLUME));
+
+        self.aud_score = .{};
+        var evs: []bespoke.mml.Event = &.{};
+        if (std.mem.eql(u8, req.kind, "fm")) {
+            self.aud_fm[0] = fm_req_to_patch(req.fm orelse FmPatchReq{}) catch return false;
+            self.aud_score.fm_patches = &self.aud_fm;
+            const list = try a.alloc(bespoke.mml.Event, 4);
+            list[0] = .{ .tempo = 120 };
+            list[1] = .{ .volume = clamped_vol };
+            list[2] = .{ .fm_custom = 0 };
+            list[3] = .{ .note = .{ .midi = midi, .ticks = 48 } };
+            evs = list;
+        } else if (std.mem.eql(u8, req.kind, "sid")) {
+            self.aud_sid[0] = sid_req_to_patch(req.sid orelse SidPatchReq{}) catch return false;
+            self.aud_score.sid_patches = &self.aud_sid;
+            const list = try a.alloc(bespoke.mml.Event, 4);
+            list[0] = .{ .tempo = 120 };
+            list[1] = .{ .volume = clamped_vol };
+            list[2] = .{ .sid_custom = 0 };
+            list[3] = .{ .note = .{ .midi = midi, .ticks = 48 } };
+            evs = list;
+        } else {
+            return false;
+        }
+
+        for (0..bespoke.mml.PART_COUNT) |pi| {
+            const kind: bespoke.mml.TrackKind = if (pi == 3) .percussion else .melodic;
+            self.aud_parsed[pi] = .{
+                .kind = kind,
+                .events = if (pi == 0) evs else &.{},
+                .loop_start = null,
+                .total_ticks = if (pi == 0) 48 else 0,
+                .allocator = a,
+            };
             self.aud_score.parts[pi] = bespoke.audio.MmlTrack.of(&self.aud_parsed[pi]);
         }
 
@@ -3536,4 +4110,69 @@ test "P55-04: TrackerAudio renders non-zero PCM, advances playhead, respects mut
         for (ptr[0..2048]) |s| drum_energy += @abs(@as(i64, s));
     }
     try std.testing.expect(drum_energy > 0);
+}
+
+test "P55-05: scores and write_score round-trip @(Name), write_instrument creates/edits/rolls back, and TrackerAudio auditions custom patches" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+
+    const before =
+        \\scene Hall:
+        \\  marks: Stage
+        \\instrument WarmBrass fm:
+        \\  algorithm fm
+        \\  feedback 4
+        \\  modulator mult 2, level 180
+        \\  carrier mult 2, level 220
+        \\score Song:
+        \\  lead "t120 o4 l8 @(WarmBrass) c d"
+        \\  scene Hall
+        \\
+    ;
+    try p.add("main.bespoke", before);
+    try std.testing.expect(try p.scores("main.bespoke"));
+    try std.testing.expect(result_has(&p, "\"editable\":true"));
+    try std.testing.expect(result_has(&p, "\"voice\":\"@(WarmBrass)\""));
+    try std.testing.expect(result_has(&p, "\"instruments\":[{\"name\":\"WarmBrass\",\"kind\":\"fm\""));
+
+    // Create a custom SID instrument, edit WarmBrass, then test refused invalid feedback leaves script unchanged.
+    const create_sid =
+        \\{"name":"GlassPad","kind":"sid","create":true,"sid":{"wave":{"triangle":true,"pulse":true},"duty":20480,"pwm_rate":120000,"pwm_depth":6000,"filter_mode":"low_pass","cutoff":4200,"resonance":160,"attack":120,"sustain":200,"release":80,"arp_len":3,"arp_offsets":[0,4,7],"arp_samples":735}}
+    ;
+    try std.testing.expect(try p.write_instrument("main.bespoke", create_sid));
+    try std.testing.expect(result_has(&p, "\"written\":true"));
+    try std.testing.expect(std.mem.indexOf(u8, p.find("main.bespoke").?, "instrument GlassPad sid:") != null);
+
+    const edit_fm =
+        \\{"name":"WarmBrass","kind":"fm","create":false,"fm":{"algorithm":"additive","feedback":6,"modulator":{"mult":3,"wave":"half_sine","level":160},"carrier":{"mult":2,"level":230}}}
+    ;
+    try std.testing.expect(try p.write_instrument("main.bespoke", edit_fm));
+    try std.testing.expect(try p.check("main.bespoke"));
+    const snapshot = try std.testing.allocator.dupe(u8, p.find("main.bespoke").?);
+    defer std.testing.allocator.free(snapshot);
+    try std.testing.expect(std.mem.indexOf(u8, snapshot, "  algorithm additive\n  feedback 6\n") != null);
+
+    // Deleting WarmBrass while Song references @(WarmBrass) is refused and rolled back cleanly.
+    try std.testing.expect(!try p.write_instrument("main.bespoke", "{\"name\":\"WarmBrass\",\"kind\":\"fm\",\"delete\":true}"));
+    try std.testing.expectEqualStrings(snapshot, p.find("main.bespoke").?);
+
+    // Sync TrackerAudio from project and audition/play custom FM & SID.
+    var ta = TrackerAudio.init(std.testing.allocator);
+    defer ta.deinit();
+    try ta.sync_from_project(&p, "main.bespoke");
+    try std.testing.expect(try ta.audition_note(0, 60, 12, "@(GlassPad)"));
+    var e1: u64 = 0;
+    for (0..4) |_| {
+        const ptr = ta.render(1024);
+        for (ptr[0..2048]) |s| e1 += @abs(@as(i64, s));
+    }
+    try std.testing.expect(e1 > 0);
+
+    try std.testing.expect(try ta.audition_patch(edit_fm, 60, 12));
+    var e2: u64 = 0;
+    for (0..4) |_| {
+        const ptr = ta.render(1024);
+        for (ptr[0..2048]) |s| e2 += @abs(@as(i64, s));
+    }
+    try std.testing.expect(e2 > 0);
 }

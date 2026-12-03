@@ -87,6 +87,7 @@ pub const FmPatchDecl = struct {
     name: []const u8,
     patch: FmPatch = .{},
     line: u32 = 0,
+    end_line: u32 = 0,
 
     pub fn deinit_owned(self: *FmPatchDecl, allocator: std.mem.Allocator) void {
         allocator.free(self.name);
@@ -97,6 +98,7 @@ pub const FmPatchDecl = struct {
             .name = try allocator.dupe(u8, src.name),
             .patch = src.patch,
             .line = src.line,
+            .end_line = src.end_line,
         };
     }
 };
@@ -156,6 +158,7 @@ pub const SidPatchDecl = struct {
     name: []const u8,
     patch: SidPatch = .{},
     line: u32 = 0,
+    end_line: u32 = 0,
 
     pub fn deinit_owned(self: *SidPatchDecl, allocator: std.mem.Allocator) void {
         allocator.free(self.name);
@@ -166,6 +169,7 @@ pub const SidPatchDecl = struct {
             .name = try allocator.dupe(u8, src.name),
             .patch = src.patch,
             .line = src.line,
+            .end_line = src.end_line,
         };
     }
 };

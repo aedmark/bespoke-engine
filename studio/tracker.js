@@ -20,8 +20,11 @@ function createTracker(desk, screen, hooks) {
 
   let win = null;
   let scores = [];
+  let instruments = [];
   let selectedName = null;
   let doc = null; // { name, scenes, rows, tempo, loop_row, parts: [Map<row, cell>, ...], editable, reason, block }
+  let instDrawerOpen = false;
+  let instDraft = null; // { name, kind: 'fm'|'sid', create: bool, fm?: {...}, sid?: {...} }
   let cursor = { row: 0, ch: 0 };
   let markAnchor = null; // { row, ch } or null
   let blockSel = null; // { r0, r1, c0, c1 }
@@ -206,6 +209,91 @@ function createTracker(desk, screen, hooks) {
     }
   }
 
+  function defaultFmPatch() {
+    return {
+      algorithm: 'fm',
+      feedback: 3,
+      modulator: { mult: 2, detune: 0, wave: 'sine', level: 180, attack: 0, decay: 60, sustain: 160, release: 40 },
+      carrier: { mult: 2, detune: 0, wave: 'sine', level: 220, attack: 0, decay: 40, sustain: 200, release: 50 },
+    };
+  }
+
+  function defaultSidPatch() {
+    return {
+      wave: { triangle: false, saw: true, pulse: true, noise: false },
+      duty: 0x6000,
+      pwm_rate: 80000,
+      pwm_depth: 6000,
+      hard_sync: false,
+      ring_mod: false,
+      sync_semitones: 0,
+      sync_detune: 0,
+      filter_mode: 'low_pass',
+      cutoff: 4800,
+      cutoff_sweep: 0,
+      resonance: 120,
+      attack: 40,
+      decay: 60,
+      sustain: 190,
+      release: 50,
+      arp_len: 1,
+      arp_offsets: [0, 4, 7],
+      arp_samples: 882,
+    };
+  }
+
+  function cloneInstToDraft(inst) {
+    if (!inst) return null;
+    if (inst.kind === 'fm') {
+      const f = inst.fm || defaultFmPatch();
+      return {
+        name: inst.name,
+        kind: 'fm',
+        create: false,
+        fm: {
+          algorithm: f.algorithm,
+          feedback: f.feedback,
+          modulator: { ...f.modulator },
+          carrier: { ...f.carrier },
+        },
+      };
+    }
+    const s = inst.sid || defaultSidPatch();
+    return {
+      name: inst.name,
+      kind: 'sid',
+      create: false,
+      sid: {
+        ...s,
+        wave: { ...s.wave },
+        arp_offsets: (s.arp_offsets || [0, 0, 0]).slice(),
+      },
+    };
+  }
+
+  function allPresets() {
+    const out = PRESETS.slice();
+    for (const inst of instruments) {
+      out.push([`@(${inst.name})`, `@(${inst.name}) ${inst.kind.toUpperCase()}`]);
+    }
+    return out;
+  }
+
+  function auditionCustomPatch(draft) {
+    if (!hooks.audio || !hooks.audio.auditionPatch || !draft) return false;
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const midi = Math.max(12, Math.min(108, (octave + 1) * 12));
+    const req = JSON.stringify(draft.kind === 'fm'
+      ? { kind: 'fm', fm: draft.fm }
+      : { kind: 'sid', sid: draft.sid });
+    if (hooks.audio.auditionPatch(req, midi, activeVol)) {
+      auditionChunksLeft = 24;
+      startPump();
+      return true;
+    }
+    return false;
+  }
+
   function cloneParts(parts) {
     return parts.map((arr) => arr.map((c) => (c ? { ...c, arp: c.arp ? c.arp.slice() : null } : undefined)));
   }
@@ -316,6 +404,14 @@ function createTracker(desk, screen, hooks) {
 
   function loadListing(listing) {
     scores = (listing && listing.scores) || [];
+    instruments = (listing && listing.instruments) || [];
+    if (instDraft && !instDraft.create) {
+      const updated = instruments.find((i) => i.name === instDraft.name);
+      instDraft = updated ? cloneInstToDraft(updated) : (instruments[0] ? cloneInstToDraft(instruments[0]) : null);
+    } else if (!instDraft && instruments.length) {
+      instDraft = cloneInstToDraft(instruments[0]);
+    }
+    if (!allPresets().some(([p]) => p === activePreset)) activePreset = '@0';
     if (!scores.length) {
       selectedName = null;
       doc = null;
@@ -366,7 +462,11 @@ function createTracker(desk, screen, hooks) {
       el.appendChild(tokSpan(hasVol ? 'trk-tok-vol' : 'trk-tok-empty', v));
       return;
     }
-    const p = cell.voice ? cell.voice.padEnd(3, ' ') : '···';
+    const p = cell.voice
+      ? (cell.voice.length > 10 ? `${cell.voice.slice(0, 9)}~` : cell.voice.padEnd(3, ' '))
+      : '···';
+    if (cell.voice && cell.voice.length > 10) el.title = cell.voice;
+    else el.removeAttribute('title');
     el.appendChild(tokSpan('trk-tok-note', fmtMidi(cell.midi)));
     el.appendChild(document.createTextNode(' '));
     el.appendChild(tokSpan(hasVol ? 'trk-tok-vol' : 'trk-tok-empty', v));
@@ -641,7 +741,7 @@ function createTracker(desk, screen, hooks) {
   }
 
   function setPreset(val) {
-    if (!PRESETS.some(([p]) => p === val)) return false;
+    if (!allPresets().some(([p]) => p === val)) return false;
     activePreset = val;
     if (doc && doc.editable && cursor.ch < 3) {
       auditionNote(cursor.ch, Math.max(12, Math.min(108, (octave + 1) * 12)), activeVol, activePreset);
@@ -863,6 +963,232 @@ function createTracker(desk, screen, hooks) {
     win.body.appendChild(row);
   }
 
+  async function applyInstrument(deleteInst = false) {
+    if (!hooks.writeInstrument || !instDraft) return false;
+    const rawName = String(instDraft.name || '').trim();
+    if (!/^[A-Za-z0-9_]{1,64}$/.test(rawName)) {
+      statusLine = 'Instrument name must be 1 to 64 letters, digits, or _.';
+      render();
+      return false;
+    }
+    const payload = {
+      name: rawName,
+      kind: instDraft.kind,
+      create: !!instDraft.create,
+      delete: !!deleteInst,
+      fm: instDraft.kind === 'fm' ? instDraft.fm : undefined,
+      sid: instDraft.kind === 'sid' ? instDraft.sid : undefined,
+    };
+    const res = hooks.writeInstrument(JSON.stringify(payload));
+    if (res && res.written) {
+      if (deleteInst) {
+        instDraft = null;
+        if (activePreset === `@(${rawName})`) activePreset = '@0';
+        statusLine = `Removed instrument ${rawName}.`;
+      } else {
+        instDraft = { ...instDraft, name: rawName, create: false };
+        activePreset = `@(${rawName})`;
+        statusLine = `Saved instrument ${rawName} to ${res.script}.`;
+      }
+      await relist();
+      return true;
+    }
+    if (res && res.valid === false) hooks.showResult(res);
+    statusLine = (res && (res.refused || res.message)) || 'Instrument write refused.';
+    render();
+    return false;
+  }
+
+  function startNewInstrument(kind) {
+    let idx = 1;
+    let candidate = kind === 'fm' ? 'CustomFM' : 'CustomSID';
+    while (instruments.some((i) => i.name === candidate)) {
+      idx += 1;
+      candidate = `${kind === 'fm' ? 'CustomFM' : 'CustomSID'}${idx}`;
+    }
+    instDrawerOpen = true;
+    instDraft = kind === 'fm'
+      ? { name: candidate, kind: 'fm', create: true, fm: defaultFmPatch() }
+      : { name: candidate, kind: 'sid', create: true, sid: defaultSidPatch() };
+    render();
+  }
+
+  function numField(labelText, ariaLabel, val, min, max, onChange) {
+    const wrap = document.createElement('label');
+    wrap.className = 'trk-fld';
+    wrap.appendChild(document.createTextNode(labelText));
+    const inp = document.createElement('input');
+    inp.type = 'number';
+    inp.className = 'trk-num';
+    inp.min = String(min);
+    inp.max = String(max);
+    inp.value = String(val);
+    inp.setAttribute('aria-label', ariaLabel);
+    inp.addEventListener('input', () => {
+      const n = Number(inp.value);
+      if (Number.isFinite(n)) onChange(Math.trunc(n));
+    });
+    wrap.appendChild(inp);
+    return wrap;
+  }
+
+  function selField(labelText, ariaLabel, val, options, onChange) {
+    const wrap = document.createElement('label');
+    wrap.className = 'trk-fld';
+    wrap.appendChild(document.createTextNode(labelText));
+    const sel = document.createElement('select');
+    sel.className = 'trk-select';
+    sel.setAttribute('aria-label', ariaLabel);
+    for (const optVal of options) {
+      const o = document.createElement('option');
+      o.value = optVal;
+      o.textContent = optVal;
+      o.selected = optVal === val;
+      sel.appendChild(o);
+    }
+    sel.addEventListener('change', () => onChange(sel.value));
+    wrap.appendChild(sel);
+    return wrap;
+  }
+
+  function chkField(labelText, ariaLabel, checked, onChange) {
+    const wrap = document.createElement('label');
+    wrap.className = 'trk-fld';
+    wrap.appendChild(document.createTextNode(labelText));
+    const inp = document.createElement('input');
+    inp.type = 'checkbox';
+    inp.checked = !!checked;
+    inp.setAttribute('aria-label', ariaLabel);
+    inp.addEventListener('change', () => onChange(inp.checked));
+    wrap.appendChild(inp);
+    return wrap;
+  }
+
+  function renderInstDrawer() {
+    if (!instDrawerOpen) return;
+    const box = document.createElement('div');
+    box.className = 'trk-inst-drawer';
+
+    const top = document.createElement('div');
+    top.className = 'trk-inst-row';
+    top.appendChild(desk.label('Instrument:'));
+    const sel = document.createElement('select');
+    sel.className = 'trk-select';
+    sel.setAttribute('aria-label', 'Declared Instrument');
+    if (instDraft && instDraft.create) {
+      const nOpt = document.createElement('option');
+      nOpt.value = '__new__';
+      nOpt.textContent = `+ ${instDraft.name} (${instDraft.kind.toUpperCase()})`;
+      nOpt.selected = true;
+      sel.appendChild(nOpt);
+    } else if (!instruments.length) {
+      const eOpt = document.createElement('option');
+      eOpt.value = '';
+      eOpt.textContent = '(none declared)';
+      sel.appendChild(eOpt);
+    }
+    for (const inst of instruments) {
+      const o = document.createElement('option');
+      o.value = inst.name;
+      o.textContent = `@(${inst.name}) [${inst.kind.toUpperCase()}]`;
+      o.selected = Boolean(instDraft && !instDraft.create && instDraft.name === inst.name);
+      sel.appendChild(o);
+    }
+    sel.addEventListener('change', () => {
+      const hit = instruments.find((i) => i.name === sel.value);
+      if (hit) {
+        instDraft = cloneInstToDraft(hit);
+        activePreset = `@(${hit.name})`;
+        render();
+      }
+    });
+    top.appendChild(sel);
+    top.appendChild(desk.button(win, 'inst-new-fm', '+ FM'));
+    top.appendChild(desk.button(win, 'inst-new-sid', '+ SID'));
+
+    if (instDraft) {
+      const nameWrap = document.createElement('label');
+      nameWrap.className = 'trk-fld';
+      nameWrap.appendChild(document.createTextNode('Name'));
+      const nInp = document.createElement('input');
+      nInp.type = 'text';
+      nInp.className = 'trk-txt';
+      nInp.value = instDraft.name;
+      nInp.readOnly = !instDraft.create;
+      nInp.setAttribute('aria-label', 'Instrument Name');
+      nInp.addEventListener('input', () => { instDraft.name = nInp.value; });
+      nameWrap.appendChild(nInp);
+      top.appendChild(nameWrap);
+      top.appendChild(desk.button(win, 'inst-audition', 'Test'));
+      top.appendChild(desk.button(win, 'inst-apply', 'Apply Inst'));
+      if (!instDraft.create) top.appendChild(desk.button(win, 'inst-del', 'Delete'));
+    }
+    top.appendChild(desk.button(win, 'inst-drawer', 'Close'));
+    box.appendChild(top);
+
+    if (instDraft && instDraft.kind === 'fm') {
+      const fm = instDraft.fm;
+      const g0 = document.createElement('div');
+      g0.className = 'trk-inst-grid';
+      g0.appendChild(selField('Algorithm', 'FM Algorithm', fm.algorithm, ['fm', 'additive'], (v) => { fm.algorithm = v; }));
+      g0.appendChild(numField('Feedback', 'FM Feedback', fm.feedback, 0, 7, (v) => { fm.feedback = Math.max(0, Math.min(7, v)); }));
+      box.appendChild(g0);
+
+      for (const [role, op] of [['Modulator', fm.modulator], ['Carrier', fm.carrier]]) {
+        const g = document.createElement('div');
+        g.className = 'trk-inst-grid';
+        g.appendChild(desk.label(role));
+        g.appendChild(numField('Mult', `${role} Mult`, op.mult, 1, 255, (v) => { op.mult = Math.max(1, Math.min(255, v)); }));
+        g.appendChild(numField('Detune', `${role} Detune`, op.detune, -200000, 200000, (v) => { op.detune = v; }));
+        g.appendChild(selField('Wave', `${role} Wave`, op.wave, ['sine', 'half_sine', 'abs_sine', 'quarter_sine'], (v) => { op.wave = v; }));
+        g.appendChild(numField('Level', `${role} Level`, op.level, 0, 255, (v) => { op.level = Math.max(0, Math.min(255, v)); }));
+        g.appendChild(numField('Atk', `${role} Attack`, op.attack, 0, 65535, (v) => { op.attack = Math.max(0, Math.min(65535, v)); }));
+        g.appendChild(numField('Dec', `${role} Decay`, op.decay, 0, 65535, (v) => { op.decay = Math.max(0, Math.min(65535, v)); }));
+        g.appendChild(numField('Sus', `${role} Sustain`, op.sustain, 0, 256, (v) => { op.sustain = Math.max(0, Math.min(256, v)); }));
+        g.appendChild(numField('Rel', `${role} Release`, op.release, 0, 65535, (v) => { op.release = Math.max(0, Math.min(65535, v)); }));
+        box.appendChild(g);
+      }
+    } else if (instDraft && instDraft.kind === 'sid') {
+      const s = instDraft.sid;
+      const g1 = document.createElement('div');
+      g1.className = 'trk-inst-grid';
+      g1.appendChild(chkField('Tri', 'SID Wave Triangle', s.wave.triangle, (v) => { s.wave.triangle = v; }));
+      g1.appendChild(chkField('Saw', 'SID Wave Saw', s.wave.saw, (v) => { s.wave.saw = v; }));
+      g1.appendChild(chkField('Pulse', 'SID Wave Pulse', s.wave.pulse, (v) => { s.wave.pulse = v; }));
+      g1.appendChild(chkField('Noise', 'SID Wave Noise', s.wave.noise, (v) => { s.wave.noise = v; }));
+      g1.appendChild(numField('Duty', 'SID Duty', s.duty, 2048, 63488, (v) => { s.duty = Math.max(2048, Math.min(63488, v)); }));
+      g1.appendChild(numField('PWM Rate', 'SID PWM Rate', s.pwm_rate, 0, 10000000, (v) => { s.pwm_rate = Math.max(0, v); }));
+      g1.appendChild(numField('PWM Depth', 'SID PWM Depth', s.pwm_depth, 0, 65535, (v) => { s.pwm_depth = Math.max(0, Math.min(65535, v)); }));
+      box.appendChild(g1);
+
+      const g2 = document.createElement('div');
+      g2.className = 'trk-inst-grid';
+      g2.appendChild(chkField('Hard Sync', 'SID Hard Sync', s.hard_sync, (v) => { s.hard_sync = v; }));
+      g2.appendChild(chkField('Ring Mod', 'SID Ring Mod', s.ring_mod, (v) => { s.ring_mod = v; }));
+      g2.appendChild(numField('Sync Semi', 'SID Sync Semitones', s.sync_semitones, -24, 24, (v) => { s.sync_semitones = Math.max(-24, Math.min(24, v)); }));
+      g2.appendChild(numField('Sync Detune', 'SID Sync Detune', s.sync_detune, -200000, 200000, (v) => { s.sync_detune = v; }));
+      g2.appendChild(selField('Filter', 'SID Filter Mode', s.filter_mode, ['off', 'low_pass', 'band_pass', 'high_pass'], (v) => { s.filter_mode = v; }));
+      g2.appendChild(numField('Cutoff', 'SID Filter Cutoff', s.cutoff, 128, 16384, (v) => { s.cutoff = Math.max(128, Math.min(16384, v)); }));
+      g2.appendChild(numField('Sweep', 'SID Filter Sweep', s.cutoff_sweep, -32768, 32767, (v) => { s.cutoff_sweep = Math.max(-32768, Math.min(32767, v)); }));
+      g2.appendChild(numField('Reso', 'SID Filter Resonance', s.resonance, 0, 255, (v) => { s.resonance = Math.max(0, Math.min(255, v)); }));
+      box.appendChild(g2);
+
+      const g3 = document.createElement('div');
+      g3.className = 'trk-inst-grid';
+      g3.appendChild(numField('Atk', 'SID Attack', s.attack, 0, 65535, (v) => { s.attack = Math.max(0, Math.min(65535, v)); }));
+      g3.appendChild(numField('Dec', 'SID Decay', s.decay, 0, 65535, (v) => { s.decay = Math.max(0, Math.min(65535, v)); }));
+      g3.appendChild(numField('Sus', 'SID Sustain', s.sustain, 0, 256, (v) => { s.sustain = Math.max(0, Math.min(256, v)); }));
+      g3.appendChild(numField('Rel', 'SID Release', s.release, 0, 65535, (v) => { s.release = Math.max(0, Math.min(65535, v)); }));
+      g3.appendChild(chkField('Arp On', 'SID Arp Enabled', s.arp_len > 1, (v) => { s.arp_len = v ? 3 : 1; }));
+      g3.appendChild(numField('Arp O1', 'SID Arp Offset 1', s.arp_offsets[1], -24, 24, (v) => { s.arp_offsets[1] = Math.max(-24, Math.min(24, v)); }));
+      g3.appendChild(numField('Arp O2', 'SID Arp Offset 2', s.arp_offsets[2], -24, 24, (v) => { s.arp_offsets[2] = Math.max(-24, Math.min(24, v)); }));
+      g3.appendChild(numField('Arp Samp', 'SID Arp Samples', s.arp_samples, 1, 65535, (v) => { s.arp_samples = Math.max(1, Math.min(65535, v)); }));
+      box.appendChild(g3);
+    }
+
+    win.body.appendChild(box);
+  }
+
   function sideBox(titleText, extraCls) {
     const box = document.createElement('div');
     box.className = extraCls ? `trk-side-box ${extraCls}` : 'trk-side-box';
@@ -973,6 +1299,7 @@ function createTracker(desk, screen, hooks) {
     });
     bar.appendChild(sel);
     bar.appendChild(desk.button(win, 'new-score', 'New'));
+    bar.appendChild(toggleBtn('inst-drawer', 'Inst', instDrawerOpen, 'Open custom FM/SID instrument drawer'));
     if (doc.editable) {
       bar.appendChild(sepEl());
       bar.appendChild(toggleBtn('play-song', playing && playMode === 'song' ? 'Playing' : 'Play', playing && playMode === 'song', 'Play whole song (Space)'));
@@ -990,6 +1317,7 @@ function createTracker(desk, screen, hooks) {
     }
     win.body.appendChild(bar);
     renderNewScoreBar();
+    renderInstDrawer();
 
     if (!doc.editable) {
       const msg = document.createElement('div');
@@ -1136,7 +1464,7 @@ function createTracker(desk, screen, hooks) {
     const pSel = document.createElement('select');
     pSel.className = 'trk-select';
     pSel.setAttribute('aria-label', 'Preset');
-    for (const [val, label] of PRESETS) {
+    for (const [val, label] of allPresets()) {
       const o = document.createElement('option');
       o.value = val;
       o.textContent = label;
@@ -1245,6 +1573,16 @@ function createTracker(desk, screen, hooks) {
       case 'new-score': creatingScore = !creatingScore; render(); break;
       case 'create-confirm': await newScore(); break;
       case 'create-cancel': creatingScore = false; render(); break;
+      case 'inst-drawer':
+        instDrawerOpen = !instDrawerOpen;
+        if (instDrawerOpen && !instDraft && instruments.length) instDraft = cloneInstToDraft(instruments[0]);
+        render();
+        break;
+      case 'inst-new-fm': startNewInstrument('fm'); break;
+      case 'inst-new-sid': startNewInstrument('sid'); break;
+      case 'inst-audition': auditionCustomPatch(instDraft); break;
+      case 'inst-apply': await applyInstrument(false); break;
+      case 'inst-del': await applyInstrument(true); break;
       case 'play-song': startTransport('song'); break;
       case 'play-pat': startTransport('pat'); break;
       case 'stop': stopTransport(); break;
@@ -1374,8 +1712,11 @@ function createTracker(desk, screen, hooks) {
     gridHost = null;
     lcdEl = null;
     scores = [];
+    instruments = [];
     selectedName = null;
     doc = null;
+    instDrawerOpen = false;
+    instDraft = null;
     undoStack = [];
     redoStack = [];
     dirty = false;
@@ -1394,6 +1735,15 @@ function createTracker(desk, screen, hooks) {
     relist,
     newScore,
     setPreset,
+    toggleInstDrawer: (openFlag) => {
+      instDrawerOpen = openFlag === undefined ? !instDrawerOpen : !!openFlag;
+      if (instDrawerOpen && !instDraft && instruments.length) instDraft = cloneInstToDraft(instruments[0]);
+      if (win) render();
+      return instDrawerOpen;
+    },
+    startNewInstrument,
+    auditionCustomPatch: () => auditionCustomPatch(instDraft),
+    applyInstrument,
     pumpNow: (chunks = 4) => pumpAudio(chunks),
     selectCell: (r, c) => {
       if (!doc || !doc.editable) return false;
@@ -1422,6 +1772,9 @@ function createTracker(desk, screen, hooks) {
       playOrder,
       follow,
       activePreset,
+      instDrawerOpen,
+      instruments: instruments.map((i) => ({ name: i.name, kind: i.kind })),
+      instDraft,
       audioPeak,
       tempo: doc ? doc.tempo : 0,
       cursor: { ...cursor },
