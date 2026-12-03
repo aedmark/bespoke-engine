@@ -9,15 +9,36 @@ const DisplayBridge = bespoke.DisplayBridge;
 const Repl = bespoke.Repl;
 const CompiledProgram = bespoke.CompiledProgram;
 
-/// Reads the files a script names, such as `image X from "lamp.png"`, from beside the script
-/// (P46-04, D-156). A script is untrusted, so a path must be relative, use `/`, and have no `..`
-/// part: a script cannot reach outside its own folder. A file is read up to the PNG limit.
+/// Reads the files a script names, such as `image X from "lamp.png"` or `include "extra.bespoke"`,
+/// from the project root when `root` is given or the script sits inside a project's `scripts/`
+/// folder (marked by `build.zig.zon`), and otherwise from beside the script (P46-04, D-156,
+/// D-256). A script is untrusted, so a path must be relative, use `/`, and have no `..` part: a
+/// script cannot reach outside its root folder. A file is read up to the PNG limit.
 pub const ScriptFiles = struct {
     io: std.Io,
     dir: []const u8,
 
+    pub fn for_root(io: std.Io, root: []const u8) ScriptFiles {
+        return .{ .io = io, .dir = root };
+    }
+
     pub fn for_script(io: std.Io, script_path: []const u8) ScriptFiles {
-        return .{ .io = io, .dir = std.fs.path.dirname(script_path) orelse "." };
+        const script_dir = std.fs.path.dirname(script_path) orelse ".";
+        if (std.mem.eql(u8, std.fs.path.basename(script_dir), "scripts")) {
+            const parent = std.fs.path.dirname(script_dir) orelse ".";
+            if (std.Io.Dir.cwd().openDir(io, parent, .{})) |dir_val| {
+                var parent_dir = dir_val;
+                defer parent_dir.close(io);
+                if (parent_dir.access(io, "build.zig.zon", .{})) |_| {
+                    return .{ .io = io, .dir = parent };
+                } else |_| {}
+            } else |_| {}
+        }
+        return .{ .io = io, .dir = script_dir };
+    }
+
+    pub fn for_script_or_root(io: std.Io, script_path: []const u8, root: ?[]const u8) ScriptFiles {
+        return if (root) |r| for_root(io, r) else for_script(io, script_path);
     }
 
     pub fn source(self: *ScriptFiles) bespoke.compiler.FileSource {
@@ -57,6 +78,8 @@ pub const ImportOptions = struct {
     /// A script whose palette the image joins: its codes are kept and new colours get unused
     /// ones. Without one, a whole palette block is written.
     script: ?[]const u8 = null,
+    /// Explicit root directory for files named by `script`.
+    root: ?[]const u8 = null,
 };
 
 /// `bespoke import`: converts a PNG into an inline `image` block, with the palette lines it
@@ -92,7 +115,7 @@ pub fn import_art(allocator: std.mem.Allocator, io: std.Io, png_path: []const u8
             try out.print("error: cannot read '{s}' ({s})\n", .{ script_path, @errorName(err) });
             return false;
         };
-        var files = ScriptFiles.for_script(io, script_path);
+        var files = ScriptFiles.for_script_or_root(io, script_path, options.root);
         existing = bespoke.compiler.script_palette(arena, source, files.source()) catch {
             try out.print("error: '{s}' does not compile; run 'bespoke check {s}' first\n", .{ script_path, script_path });
             return false;
@@ -137,6 +160,7 @@ pub fn import_art(allocator: std.mem.Allocator, io: std.Io, png_path: []const u8
 pub const RunConfig = struct {
     ticks: usize = 20,
     is_headless: bool = false,
+    no_audio: bool = false,
     verbose: bool = true,
     /// Headless only (P48-18, D-173): lines of `<tick> <typed command>`, each typed for the
     /// player once that many ticks have run, as the window's command bar would. Lines starting
@@ -148,12 +172,16 @@ pub const RunConfig = struct {
     /// The run's seed (P48-14, D-184). Null keeps 42 for a headless run and takes one from the
     /// clock for a game in the window.
     seed: ?u64 = null,
+    /// Explicit root directory for `include` and `image ... from` paths (D-256).
+    root: ?[]const u8 = null,
 };
 
 pub const CheckOptions = struct {
     /// Also print the error's kind (`kind: UnboundVariable`), the part of a diagnostic the 1.0
     /// promise covers with its position (D-173).
     kind: bool = false,
+    /// Explicit root directory for `include` and `image ... from` paths (D-256).
+    root: ?[]const u8 = null,
 };
 
 /// Validates syntax and semantics of a .bespoke scenario file (P15-03, D-018).
@@ -176,13 +204,15 @@ pub fn check_file_with(allocator: std.mem.Allocator, io: std.Io, path: []const u
     };
     defer allocator.free(source);
 
-    var files = ScriptFiles.for_script(io, path);
+    var files = ScriptFiles.for_script_or_root(io, path, options.root);
     const res = bespoke.compiler.check_source_with(allocator, source, files.source());
     // Warnings never stop a script (P48-10, D-180); they print in the diagnostic's shape.
     for (res.warnings[0..res.warning_count]) |*w| {
         if (w.file().len > 0) {
-            try write_diagnostic_text(stdout, std.fs.path.dirname(path) orelse ".");
-            try stdout.print("/", .{});
+            if (!std.mem.eql(u8, files.dir, ".")) {
+                try write_diagnostic_text(stdout, files.dir);
+                try stdout.print("/", .{});
+            }
             try write_diagnostic_text(stdout, w.file());
         } else try write_diagnostic_text(stdout, path);
         try stdout.print(":{d}:{d}: warning: ", .{ w.line, w.column });
@@ -200,7 +230,7 @@ pub fn check_file_with(allocator: std.mem.Allocator, io: std.Io, path: []const u
         });
         return true;
     } else {
-        try write_check_failure(stdout, allocator, files.source(), path, source, &res);
+        try write_check_failure(stdout, allocator, files.source(), files.dir, path, source, &res);
         if (options.kind) try stdout.print("kind: {s}\n", .{res.kind()});
         return false;
     }
@@ -324,11 +354,15 @@ fn write_diagnostic_text(out: anytype, bytes: []const u8) !void {
 }
 
 /// Writes a check failure, naming the included file it is in when it is not the main script
-/// (P48-15, D-185): that file's path beside the main script, and an excerpt from it.
-fn write_check_failure(out: anytype, allocator: std.mem.Allocator, files: ?bespoke.compiler.FileSource, path: []const u8, source: []const u8, res: *const bespoke.compiler.CheckResult) !void {
+/// (P48-15, D-185): that file's path under `base_dir` (the project root or script folder), and an
+/// excerpt from it.
+fn write_check_failure(out: anytype, allocator: std.mem.Allocator, files: ?bespoke.compiler.FileSource, base_dir: []const u8, path: []const u8, source: []const u8, res: *const bespoke.compiler.CheckResult) !void {
     const included = res.file();
     if (included.len == 0) return write_script_diagnostic(out, path, source, res);
-    const shown = try std.fs.path.join(allocator, &.{ std.fs.path.dirname(path) orelse ".", included });
+    const shown = if (std.mem.eql(u8, base_dir, "."))
+        try allocator.dupe(u8, included)
+    else
+        try std.fs.path.join(allocator, &.{ base_dir, included });
     defer allocator.free(shown);
     const fs = files orelse return write_script_diagnostic(out, shown, "", res);
     const bytes = fs.read(fs.context, allocator, included) catch return write_script_diagnostic(out, shown, "", res);
@@ -426,6 +460,8 @@ pub const CompileOptions = struct {
     /// system that reads it (Zig's `addDepFileOutputArg2`, as `bespoke init` projects do)
     /// rebuilds the package when any of those files changes, without listing them itself.
     deps: ?[]const u8 = null,
+    /// Explicit root directory for `include` and `image ... from` paths (D-256).
+    root: ?[]const u8 = null,
 };
 
 /// Every path a compile read through its `FileSource`, as the script's folder joined with the
@@ -501,13 +537,13 @@ pub fn compile_file_with(
     var spatial = SpatialSystem.init(allocator);
     defer spatial.deinit();
 
-    var files = ScriptFiles.for_script(io, in_path);
+    var files = ScriptFiles.for_script_or_root(io, in_path, options.root);
     var recorder = ReadRecorder{ .inner = files.source(), .dir = files.dir, .allocator = allocator };
     defer recorder.deinit();
     var compiled = bespoke.compiler.compile_source_with(allocator, &world, &spatial, source, recorder.source()) catch |err| {
         const res = bespoke.compiler.check_source_with(allocator, source, files.source());
         if (!res.is_valid) {
-            try write_check_failure(stdout, allocator, files.source(), in_path, source, &res);
+            try write_check_failure(stdout, allocator, files.source(), files.dir, in_path, source, &res);
         } else {
             try stdout.print("{s}: error: compilation failed ({s})\n", .{ in_path, @errorName(err) });
         }
@@ -566,8 +602,8 @@ pub fn run_file_with_presenter(
     const max_size: usize = 32 * 1024 * 1024;
     const data = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(max_size));
     defer allocator.free(data);
-    var files = ScriptFiles.for_script(io, path);
-    try run_bytes_with_presenter(desktop, allocator, io, path, data, config, files.source(), stdout);
+    var files = ScriptFiles.for_script_or_root(io, path, config.root);
+    try run_bytes_with_presenter(desktop, allocator, io, path, data, config, files.source(), files.dir, stdout);
 }
 
 /// Executes a script or `.bspk` package already in memory; `name` labels messages. A game that
@@ -581,7 +617,7 @@ pub fn run_bytes(
     stdout: anytype,
 ) !void {
     // Bytes in memory have no folder, so a script among them cannot name a file.
-    try run_bytes_with_presenter(true, allocator, io, name, data, config, null, stdout);
+    try run_bytes_with_presenter(true, allocator, io, name, data, config, null, null, stdout);
 }
 
 fn run_bytes_with_presenter(
@@ -592,6 +628,7 @@ fn run_bytes_with_presenter(
     data: []const u8,
     config: RunConfig,
     files: ?bespoke.compiler.FileSource,
+    base_dir: ?[]const u8,
     stdout: anytype,
 ) !void {
     const path = name;
@@ -621,7 +658,7 @@ fn run_bytes_with_presenter(
         compiled = bespoke.compiler.compile_source_with(allocator, &world, &spatial, data, files) catch |err| {
             const res = bespoke.compiler.check_source_with(allocator, data, files);
             if (!res.is_valid) {
-                try write_check_failure(stdout, allocator, files, path, data, &res);
+                try write_check_failure(stdout, allocator, files, base_dir orelse (std.fs.path.dirname(path) orelse "."), path, data, &res);
             } else {
                 try stdout.print("{s}: error: compilation failed ({s})\n", .{ path, @errorName(err) });
             }
@@ -743,7 +780,7 @@ fn run_bytes_with_presenter(
             try stdout.print("Rewound Simulation Clock Restored: Tick {d}\n", .{world.current_tick});
         }
     } else {
-        var window = try bespoke.display.DisplayWindow.init(io, "BeSpoke Engine - Standalone Scenario Runner", 1280, 720);
+        var window = try bespoke.display.DisplayWindow.init_with_audio(io, "BeSpoke Engine - Standalone Scenario Runner", 1280, 720, !config.no_audio);
         defer window.deinit();
 
         display_bridge.attach_audio_bridge(window.audio_bridge);
@@ -1046,11 +1083,15 @@ fn run_bytes_with_presenter(
                 // After the exit check, so a player set down on a doorway stays (D-208).
                 _ = try bespoke.host.follow_transition(&vm, &spatial, player_entity);
                 if (compiled.turn_clock and player_entity != .none and spatial.is_moving(player_entity)) is_paused = false;
-                // The window draws script speech only from a banner, so each tick's `say`
-                // lines are passed to it here (P29-02, D-064).
-                var speech_buf: [256]u8 = undefined;
-                if (bespoke.host.speech_this_tick(&world, &vm, &speech_buf)) |line| {
-                    window.set_cue_banner(line, 160);
+                // The window draws script speech only from the message log, so each tick's `say`
+                // lines are added one line at a time (P29-02, D-064).
+                var lines: [16]bespoke.host.SpeechLine = undefined;
+                const count = bespoke.host.speech_lines(&world, &vm, &lines);
+                if (count > 0) {
+                    var speech_buf: [512]u8 = undefined;
+                    for (lines[0..count]) |line| {
+                        window.set_cue_banner(bespoke.host.format_speech_line(&world, line, &speech_buf), 160);
+                    }
                 } else if (pending_narration_len > 0) {
                     window.set_cue_banner(pending_narration_buf[0..pending_narration_len], 120);
                 }
@@ -1609,4 +1650,66 @@ test "P49-06: dependency paths escape the characters Make reads specially" {
     var out: std.Io.Writer = .fixed(&storage);
     try write_dep_rule(&out, "out.bspk", &.{ "a b#c\\d$e.png" });
     try testing.expectEqualStrings("out.bspk: \\\n  a\\ b\\#c\\\\d$$e.png\n", out.buffered());
+}
+
+test "D-256: project scripts/ resolves art and includes from the project root, standalone scripts/ beside the script" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const png_bytes = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/png/rgba.png", testing.allocator, .limited(4096));
+    defer testing.allocator.free(png_bytes);
+
+    // 1. Project layout (marked by build.zig.zon): scripts/main.bespoke reads art/title.png and
+    // includes scripts/extra.bespoke from the project root.
+    try tmp.dir.createDirPath(testing.io, "proj/scripts");
+    try tmp.dir.createDirPath(testing.io, "proj/art");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proj/build.zig.zon", .data = ".{}\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proj/art/badge.png", .data = png_bytes });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proj/scripts/extra.bespoke", .data = "scene Room:\n  marks: Door\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proj/scripts/main.bespoke", .data = "image Badge from \"art/badge.png\"\ninclude \"scripts/extra.bespoke\"\n" });
+
+    // 2. Standalone folder named scripts/ without build.zig.zon: resolves beside the script.
+    try tmp.dir.createDirPath(testing.io, "loose/scripts/art");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "loose/scripts/art/badge.png", .data = png_bytes });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "loose/scripts/main.bespoke", .data = "image Badge from \"art/badge.png\"\n" });
+
+    const tmp_real = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
+    defer testing.allocator.free(tmp_real);
+    const proj_main = try std.fs.path.join(testing.allocator, &.{ tmp_real, "proj", "scripts", "main.bespoke" });
+    defer testing.allocator.free(proj_main);
+    const loose_main = try std.fs.path.join(testing.allocator, &.{ tmp_real, "loose", "scripts", "main.bespoke" });
+    defer testing.allocator.free(loose_main);
+
+    var discard_buf: [256]u8 = undefined;
+    var discarding: std.Io.Writer.Discarding = .init(&discard_buf);
+    try testing.expect(try check_file(testing.allocator, testing.io, proj_main, &discarding.writer));
+    try testing.expect(try check_file(testing.allocator, testing.io, loose_main, &discarding.writer));
+
+    // Compile also resolves via project root and writes deps rooted under proj/.
+    const pkg = try std.fs.path.join(testing.allocator, &.{ tmp_real, "proj.bspk" });
+    defer testing.allocator.free(pkg);
+    const deps = try std.fs.path.join(testing.allocator, &.{ tmp_real, "proj.d" });
+    defer testing.allocator.free(deps);
+    try compile_file_with(testing.allocator, testing.io, proj_main, pkg, &discarding.writer, .{ .deps = deps });
+
+    // Explicit --root overrides base dir and still refuses ../ escapes.
+    const proj_root = try std.fs.path.join(testing.allocator, &.{ tmp_real, "proj" });
+    defer testing.allocator.free(proj_root);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "outside.bespoke", .data = "entity Secret\n" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proj/scripts/escape.bespoke", .data = "include \"../outside.bespoke\"\n" });
+    const escape_main = try std.fs.path.join(testing.allocator, &.{ tmp_real, "proj", "scripts", "escape.bespoke" });
+    defer testing.allocator.free(escape_main);
+    var err_out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer err_out.deinit();
+    try testing.expect(!try check_file_with(testing.allocator, testing.io, escape_main, &err_out.writer, .{ .root = proj_root }));
+    try testing.expect(std.mem.indexOf(u8, err_out.written(), "PathOutsideScriptFolder") != null);
+
+    // Errors in an included file report the path joined with project root.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proj/scripts/extra.bespoke", .data = "scene Room:\n  marks:\n" });
+    err_out.clearRetainingCapacity();
+    try testing.expect(!try check_file(testing.allocator, testing.io, proj_main, &err_out.writer));
+    const expected_file = try std.fs.path.join(testing.allocator, &.{ tmp_real, "proj", "scripts", "extra.bespoke" });
+    defer testing.allocator.free(expected_file);
+    try testing.expect(std.mem.indexOf(u8, err_out.written(), expected_file) != null);
 }

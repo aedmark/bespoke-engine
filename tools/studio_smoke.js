@@ -182,7 +182,7 @@ function b64(text) {
 
 const YARD = 'scene Yard:\n  cast: Walker\n  marks: Gate, Well\n\nroutine Stroll(Walker):\n  walk Walker to Well\n';
 const VALID = {
-  'scripts/main.bespoke': b64('include "rooms/yard.bespoke"\n'),
+  'scripts/main.bespoke': b64('include "scripts/rooms/yard.bespoke"\n'),
   'scripts/rooms/yard.bespoke': b64(YARD),
   // Bytes a decode-and-encode round trip would change: a byte-order mark, CRLF, a lone CR,
   // no final newline, and a byte that is not UTF-8. Opened, never compiled (not included).

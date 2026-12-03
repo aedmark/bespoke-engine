@@ -41,7 +41,7 @@ async function main() {
 
   const yard = 'scene Yard:\n  cast: Walker\n  marks: Gate, Well\n\nroutine Stroll(Walker):\n  walk Walker to Well\n';
   x.studio_reset();
-  add('scripts/main.bespoke', 'include "rooms/yard.bespoke"\n');
+  add('scripts/main.bespoke', 'include "scripts/rooms/yard.bespoke"\n');
   add('scripts/rooms/yard.bespoke', yard);
   let r = check('scripts/main.bespoke');
   if (r.status !== 1 || !r.result.valid || r.result.scenes !== 1) fail(`valid project: ${JSON.stringify(r)}`);
@@ -70,12 +70,12 @@ async function main() {
   if (add('../escape.bespoke', 'x')) fail('the table must refuse a path with ..');
   console.log('ok  a missing main script is a diagnostic; unclean paths are refused');
 
-  // PNG art (D-193): The Sunken Vault checks valid both as the scenario folder sits in the
+  // PNG art (D-193, D-256): The Sunken Vault checks valid both as the scenario folder sits in the
   // repository and as tools/build_sunken_vault.py lays out its generated project (script in
-  // scripts/, images in scripts/art/), and fails as `bespoke check` does when an image is missing.
+  // scripts/, images in art/ at the project root), and fails as `bespoke check` does when an image is missing.
   const vault = path.join(__dirname, '..', 'scenarios', 'sunken_vault');
   const pngs = fs.readdirSync(path.join(vault, 'art')).filter((n) => n.endsWith('.png')).sort();
-  for (const [main, dir] of [['main.bespoke', 'art'], ['scripts/main.bespoke', 'scripts/art']]) {
+  for (const [main, dir] of [['main.bespoke', 'art'], ['scripts/main.bespoke', 'art']]) {
     x.studio_reset();
     add(main, fs.readFileSync(path.join(vault, 'main.bespoke')));
     for (const n of pngs) add(`${dir}/${n}`, fs.readFileSync(path.join(vault, 'art', n)));

@@ -7,6 +7,7 @@ A narrative game built on the [BeSpoke Engine](https://github.com/aedmark/bespok
 | Path | Purpose |
 | --- | --- |
 | `scripts/main.bespoke` | The game: scenes, actors, routines, rules, dialogue, agendas, and music |
+| `art/` | Optional PNG art loaded from the project root (`image Title from "art/title.png"`); `include` paths also resolve from the project root (`include "scripts/rooms.bespoke"`) |
 | `src/main.zig` | The host: runs the script in a window, or headless |
 | `src/game_test.zig` | Tests that compile the script and check its simulation |
 | `src/web.zig`, `web/` | The browser version: the engine's WebAssembly runtime, a page, and a smoke check |

@@ -18,7 +18,8 @@ const Game = struct {
         self.source = try std.Io.Dir.cwd().readFileAlloc(testing.io, SCRIPT_PATH, testing.allocator, .limited(1 << 20));
         self.world = try bespoke.World.init(testing.allocator, bespoke.world.DEFAULT_ARENA_SIZE);
         self.spatial = bespoke.SpatialSystem.init(testing.allocator);
-        self.compiled = try bespoke.compile_source(testing.allocator, &self.world, &self.spatial, self.source);
+        var files = bespoke.runner.ScriptFiles.for_root(testing.io, ".");
+        self.compiled = try bespoke.compiler.compile_source_with(testing.allocator, &self.world, &self.spatial, self.source, files.source());
         self.vm = try bespoke.host.init_vm(testing.allocator, &self.world, &self.spatial, &self.compiled);
         try bespoke.host.initialize_subsystems(&self.world, &self.compiled);
         try bespoke.host.run_initial_statements(&self.world, &self.vm, &self.compiled);
@@ -58,7 +59,8 @@ const Game = struct {
 test "the script compiles" {
     const source = try std.Io.Dir.cwd().readFileAlloc(testing.io, SCRIPT_PATH, testing.allocator, .limited(1 << 20));
     defer testing.allocator.free(source);
-    try testing.expect(bespoke.compiler.check_source(testing.allocator, source).is_valid);
+    var files = bespoke.runner.ScriptFiles.for_root(testing.io, ".");
+    try testing.expect(bespoke.compiler.check_source_with(testing.allocator, source, files.source()).is_valid);
 }
 
 test "the keeper intercepts the hero at the gallery, and the lit lamp brings the storm" {

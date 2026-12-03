@@ -1364,11 +1364,15 @@ pub const WasmRuntime = struct {
         }
     }
 
-    /// Puts this tick's speech in the banner. Offered choices are drawn in the dialogue panel
-    /// (D-077), so the banner keeps the last line said or the last round's result.
+    /// Puts each `say` line from this tick into the banner log. Offered choices are drawn in the
+    /// dialogue panel (D-077), so each line adds cleanly to the message log.
     fn show_story(self: *WasmRuntime) void {
-        var buf: [512]u8 = undefined;
-        if (host_mod.speech_this_tick(self.active_world(), &self.vm, &buf)) |line| self.set_banner(line);
+        var lines: [16]host_mod.SpeechLine = undefined;
+        const count = host_mod.speech_lines(self.active_world(), &self.vm, &lines);
+        for (lines[0..count]) |line| {
+            var buf: [512]u8 = undefined;
+            self.set_banner(host_mod.format_speech_line(self.active_world(), line, &buf));
+        }
     }
 
     /// Queues a click-through message (D-080). `speaker` is an entity name or empty.

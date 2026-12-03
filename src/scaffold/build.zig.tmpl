@@ -97,12 +97,15 @@ fn compiled_package(b: *std.Build) std.Build.LazyPath {
     if (package_cache) |path| return path;
     const tools = b.dependency("bespoke", .{ .target = b.graph.host, .optimize = .ReleaseSafe });
     const compile = b.addRunArtifact(tools.artifact("bespoke"));
+    compile.setCwd(b.path("."));
     compile.addArg("compile");
     compile.addFileArg(b.path("scripts/main.bespoke"));
     compile.addArg("-o");
     const path = compile.addOutputFileArg("game.bspk");
     compile.addArg("--deps");
     _ = compile.addDepFileOutputArg2("game.d", .{});
+    compile.addArg("--root");
+    compile.addArg(".");
     package_cache = path;
     return path;
 }

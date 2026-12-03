@@ -4,6 +4,14 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.4.2 - 2026-12-02
+
+A quality-of-life patch for authoring projects and desktop runs (`D-256`): no `.bspk` package or `.sav` save format changes. Projects made by `bespoke init` now build in CI against `v1.4.2`.
+
+- Project-root asset and include paths (`src/runner.zig`, `src/main.zig`, `src/scaffold/`, `studio/project.zig`, `D-256`): `image ... from "..."` and `include "..."` resolve from the project root in `bespoke init` projects (`scripts/` whose parent holds `build.zig.zon`), BeSpoke Studio, and starter builds/tests (with `--root <dir>` on CLI commands to override). Standalone script folders continue resolving beside the script. Fixed starter `game_test.zig` templates to pass `ScriptFiles.for_root(testing.io, ".")` so `zig build test` passes on scripts with PNG art or includes.
+- Safe SDL2 audio initialization (`src/display/renderer.zig`, `src/runner.zig`, `src/main.zig`, `src/scaffold/main.zig.tmpl`): `DisplayWindow.init_with_audio` initializes SDL2 video first and starts audio separately via `SDL_InitSubSystem(SDL_INIT_AUDIO)`, only opening an audio device when audio initialization succeeds. Added `--no-audio` to `bespoke run` and the starter host.
+- Per-line narration in stage runners (`src/host.zig`, `src/runner.zig`, `src/wasm.zig`, `proofs/golden/wasm.txt`): desktop and browser stage runners emit each `say` line separately via `host.speech_lines` and `host.format_speech_line` and display `Scene` narration cleanly without the `Scene:` prefix or quotes, matching the `text` template.
+
 ## 1.4.1 - 2026-12-02
 
 A Studio reliability patch: no engine, language, package, or save change. Projects made by `bespoke init` now build in CI against `v1.4.1`.

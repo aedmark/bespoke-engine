@@ -96,7 +96,7 @@ pub const Project = struct {
             try self.write_missing(main_path);
             return false;
         };
-        var reader = Reader{ .project = self, .dir = parent_of(main_path) };
+        var reader = Reader{ .project = self, .dir = "" };
         const res = compiler.check_source_with(self.allocator, source, reader.source());
         try self.write_result(main_path, &res);
         return res.is_valid;
@@ -114,7 +114,7 @@ pub const Project = struct {
         defer world.deinit();
         var spatial = bespoke.SpatialSystem.init(self.allocator);
         defer spatial.deinit();
-        var reader = Reader{ .project = self, .dir = parent_of(main_path) };
+        var reader = Reader{ .project = self, .dir = "" };
         var compiled = try compiler.compile_source_with(self.allocator, &world, &spatial, source, reader.source());
         defer compiled.deinit();
         var out: std.Io.Writer.Allocating = .fromArrayList(self.allocator, &self.package);
@@ -136,12 +136,12 @@ pub const Project = struct {
         };
         var arena = std.heap.ArenaAllocator.init(self.allocator);
         defer arena.deinit();
-        var reader = Reader{ .project = self, .dir = parent_of(main_path) };
+        var reader = Reader{ .project = self, .dir = "" };
         const found = compiler.art_sources(arena.allocator(), source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
             return self.check(main_path);
         };
-        const dir = parent_of(main_path);
+        const dir = "";
         var w = Json{ .list = &self.result, .allocator = self.allocator };
         var buf: [1024]u8 = undefined;
         try w.raw("{\"valid\":true,\"images\":[");
@@ -245,7 +245,7 @@ pub const Project = struct {
     /// own JSON when the compiler refused the result. Returns whether the image was added.
     pub fn add_image(self: *Project, main_path: []const u8, img: NewImage) !bool {
         self.result.clearRetainingCapacity();
-        const dir = parent_of(main_path);
+        const dir = "";
         var path_buf: [1024]u8 = undefined;
         const refusal: ?[]const u8 = blk: {
             if (!is_image_word(img.name)) break :blk "an image name is one word: a letter, then letters, digits, or underscores";
@@ -325,7 +325,7 @@ pub const Project = struct {
         var arena = std.heap.ArenaAllocator.init(self.allocator);
         defer arena.deinit();
         const a = arena.allocator();
-        const dir = parent_of(main_path);
+        const dir = "";
         var reader = Reader{ .project = self, .dir = dir };
         const found = compiler.art_sources(a, source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
@@ -395,7 +395,7 @@ pub const Project = struct {
         };
         var arena = std.heap.ArenaAllocator.init(self.allocator);
         defer arena.deinit();
-        const dir = parent_of(main_path);
+        const dir = "";
         var reader = Reader{ .project = self, .dir = dir };
         const scenes = compiler.room_sources(arena.allocator(), source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
@@ -738,7 +738,7 @@ pub const Project = struct {
         const edit = (try parse_room_edit(a, request)) orelse
             return self.refuse_room("the room edit is not one the Studio understands");
         const source = self.find(main_path) orelse return self.refuse_room("the project has no main script");
-        const dir = parent_of(main_path);
+        const dir = "";
         var reader = Reader{ .project = self, .dir = dir };
         const scenes = compiler.room_sources(a, source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
@@ -798,7 +798,7 @@ pub const Project = struct {
         };
         var arena = std.heap.ArenaAllocator.init(self.allocator);
         defer arena.deinit();
-        const dir = parent_of(main_path);
+        const dir = "";
         var reader = Reader{ .project = self, .dir = dir };
         const c = compiler.cast_sources(arena.allocator(), source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
@@ -910,7 +910,7 @@ pub const Project = struct {
             n += 1;
         }
         const source = self.find(main_path) orelse return self.refuse_room("the project has no main script");
-        const dir = parent_of(main_path);
+        const dir = "";
         var reader = Reader{ .project = self, .dir = dir };
         const c = compiler.cast_sources(a, source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
@@ -1025,7 +1025,7 @@ pub const Project = struct {
         };
         var arena = std.heap.ArenaAllocator.init(self.allocator);
         defer arena.deinit();
-        const dir = parent_of(main_path);
+        const dir = "";
         var reader = Reader{ .project = self, .dir = dir };
         const d = compiler.dilemma_sources(arena.allocator(), source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
@@ -1126,7 +1126,7 @@ pub const Project = struct {
         defer arena.deinit();
         const a = arena.allocator();
         const source = self.find(main_path) orelse return self.refuse_room("the project has no main script");
-        const dir = parent_of(main_path);
+        const dir = "";
         var reader = Reader{ .project = self, .dir = dir };
         const d = compiler.dilemma_sources(a, source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
@@ -1206,7 +1206,7 @@ pub const Project = struct {
         const source = self.find(main_path) orelse return self.refuse_room("the project has no main script");
         var arena = std.heap.ArenaAllocator.init(self.allocator);
         defer arena.deinit();
-        var reader = Reader{ .project = self, .dir = parent_of(main_path) };
+        var reader = Reader{ .project = self, .dir = "" };
         const d = compiler.dilemma_sources(arena.allocator(), source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
             return self.check(main_path);
@@ -1247,7 +1247,7 @@ pub const Project = struct {
         };
         var arena = std.heap.ArenaAllocator.init(self.allocator);
         defer arena.deinit();
-        const dir = parent_of(main_path);
+        const dir = "";
         var reader = Reader{ .project = self, .dir = dir };
         const conv = compiler.dialogue_sources(arena.allocator(), source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
@@ -1309,7 +1309,7 @@ pub const Project = struct {
         const source = self.find(main_path) orelse return self.refuse_room("the project has no main script");
         var arena = std.heap.ArenaAllocator.init(self.allocator);
         defer arena.deinit();
-        const dir = parent_of(main_path);
+        const dir = "";
         var reader = Reader{ .project = self, .dir = dir };
         const ws = compiler.writer_sources(arena.allocator(), source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
@@ -1365,7 +1365,7 @@ pub const Project = struct {
         const a = arena.allocator();
         const source = self.find(main_path) orelse return self.refuse_room("the project has no main script");
         const block = (try dialogue_block(a, request)) orelse return self.refuse_room("the dialogue edit is not one the Studio understands: a one-word name, then lines that nest one level at a time");
-        const dir = parent_of(main_path);
+        const dir = "";
         var reader = Reader{ .project = self, .dir = dir };
         const conv = compiler.dialogue_sources(a, source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
@@ -1398,7 +1398,7 @@ pub const Project = struct {
         var arena = std.heap.ArenaAllocator.init(self.allocator);
         defer arena.deinit();
         const a = arena.allocator();
-        const dir = parent_of(main_path);
+        const dir = "";
         var reader = Reader{ .project = self, .dir = dir };
         const list = compiler.score_sources(a, source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
@@ -1513,7 +1513,7 @@ pub const Project = struct {
             }
         }
 
-        const dir = parent_of(main_path);
+        const dir = "";
         var reader = Reader{ .project = self, .dir = dir };
         const existing_scores = compiler.score_sources(a, source, reader.source()) catch |err| {
             if (err == error.OutOfMemory) return err;
@@ -1652,12 +1652,11 @@ pub const Project = struct {
         try w.raw(",\"suggestion\":\"\",\"warnings\":[]}");
     }
 
-    /// Writes `res` as one JSON object. Diagnostic paths are made relative to the opened folder
-    /// (the compiler reports an included file from the main script's folder), so the page can
-    /// open the file a diagnostic names without knowing that rule.
+    /// Writes `res` as one JSON object. Diagnostic paths are already relative to the opened
+    /// project root (D-256), so the page can open the file a diagnostic names directly.
     fn write_result(self: *Project, main_path: []const u8, res: *const compiler.CheckResult) !void {
         var w = Json{ .list = &self.result, .allocator = self.allocator };
-        const dir = parent_of(main_path);
+        const dir = "";
         try w.raw("{\"valid\":");
         try w.raw(if (res.is_valid) "true" else "false");
         try w.raw(",\"main\":");
@@ -1699,10 +1698,9 @@ pub const Project = struct {
     }
 };
 
-/// Serves `include` and `image ... from` reads out of the project table. The rule for which
-/// paths a script may name is the command line's (`runner.ScriptFiles`): relative, no `..`, no
-/// backslash, inside the main script's folder. Keeping one rule means a project the Studio
-/// accepts is one `bespoke check` accepts.
+/// Serves `include` and `image ... from` reads out of the project table. Paths resolve from the
+/// opened project root (`dir`, empty for the project table root; D-256), using the same rules
+/// as the command line (`runner.ScriptFiles`): relative, no `..`, no backslash.
 const Reader = struct {
     project: *Project,
     dir: []const u8,
@@ -1723,7 +1721,7 @@ const Reader = struct {
 };
 
 /// The table path of a script a diagnostic or listing names: the main script for an empty
-/// name, else the name joined to the main script's folder.
+/// name, else the name joined to the project root.
 fn table_script(buf: []u8, main_path: []const u8, dir: []const u8, script: []const u8) []const u8 {
     if (script.len == 0) return main_path;
     return join_clean(buf, dir, script) orelse main_path;
@@ -2129,11 +2127,6 @@ fn is_clean_path(path: []const u8) bool {
         if (part.len == 0 or std.mem.eql(u8, part, ".") or std.mem.eql(u8, part, "..")) return false;
     }
     return true;
-}
-
-fn parent_of(path: []const u8) []const u8 {
-    const slash = std.mem.lastIndexOfScalar(u8, path, '/') orelse return "";
-    return path[0..slash];
 }
 
 /// `dir` joined with `path`, dropping empty and `.` parts, into `buf`.
@@ -2875,10 +2868,10 @@ test "a broken script reports its line, kind, and main file" {
     try testing.expect(!result_has(&p, "\"line\":0"));
 }
 
-test "includes resolve from the main script's folder and name the included file" {
+test "includes resolve from the project root and name the included file" {
     var p = Project.init(testing.allocator);
     defer p.deinit();
-    try p.add("scripts/main.bespoke", "include \"rooms/yard.bespoke\"\n");
+    try p.add("scripts/main.bespoke", "include \"scripts/rooms/yard.bespoke\"\n");
     try p.add("scripts/rooms/yard.bespoke", "scene Yard:\n  cast: Walker\n\nroutine Stroll(Walker):\n  walk Walker to\n");
     try testing.expect(!try p.check("scripts/main.bespoke"));
     try testing.expect(result_has(&p, "\"file\":\"scripts/rooms/yard.bespoke\""));
@@ -2933,7 +2926,7 @@ test "json strings escape quotes and control bytes" {
 test "a valid project builds to a package the runtime loader reads back" {
     var p = Project.init(std.testing.allocator);
     defer p.deinit();
-    try p.add("game/main.bespoke", "include \"rooms.bespoke\"\n\nroutine Walk(Hero):\n  walk Hero to Pier\n");
+    try p.add("game/main.bespoke", "include \"game/rooms.bespoke\"\n\nroutine Walk(Hero):\n  walk Hero to Pier\n");
     try p.add("game/rooms.bespoke", "scene Quay:\n  cast: Hero\n  marks: Steps, Pier\n");
     try std.testing.expect(try p.build("game/main.bespoke"));
     try std.testing.expect(std.mem.startsWith(u8, p.package.items, &bespoke.package.PACKAGE_MAGIC));
@@ -2964,15 +2957,15 @@ test {
 test "the art listing names each PNG by its table path, and an edit round-trips through it" {
     var p = Project.init(std.testing.allocator);
     defer p.deinit();
-    // A 2x1 sheet written by the Studio's own encoder, then named by a script in a subfolder.
+    // A 2x1 sheet written by the Studio's own encoder, resolved from project root while scripts live under game/.
     try p.encode(2, 1, &.{ 200, 10, 10, 255, 0, 0, 0, 0 });
     const sheet = try std.testing.allocator.dupe(u8, p.blob.items);
     defer std.testing.allocator.free(sheet);
-    try p.add("game/art/lamp.png", sheet);
-    try p.add("game/main.bespoke", "scene Room:\n  props: Lantern\n  marks: Door\n\ninclude \"art.bespoke\"\n");
+    try p.add("art/lamp.png", sheet);
+    try p.add("game/main.bespoke", "scene Room:\n  props: Lantern\n  marks: Door\n\ninclude \"game/art.bespoke\"\n");
     try p.add("game/art.bespoke", "image Lamp from \"art/lamp.png\" frames 1x1\n\nsprite Lantern: Lamp\n  idle: 0 for 10, 1 for 20\n");
     try std.testing.expect(try p.art("game/main.bespoke"));
-    try std.testing.expect(result_has(&p, "\"file\":\"game/art/lamp.png\""));
+    try std.testing.expect(result_has(&p, "\"file\":\"art/lamp.png\""));
     try std.testing.expect(result_has(&p, "\"script\":\"game/art.bespoke\""));
     try std.testing.expect(result_has(&p, "\"line\":1"));
     try std.testing.expect(result_has(&p, "\"frame_width\":1"));
@@ -2980,7 +2973,7 @@ test "the art listing names each PNG by its table path, and an edit round-trips 
     try std.testing.expect(result_has(&p, "\"palette\":[]"));
 
     // The editor reads the pixels the compiler reads, paints one, and the project still builds.
-    try std.testing.expect(try p.pixels("game/art/lamp.png"));
+    try std.testing.expect(try p.pixels("art/lamp.png"));
     try std.testing.expectEqual(@as(u32, 2), p.blob_width);
     var edited = try std.testing.allocator.dupe(u8, p.blob.items);
     defer std.testing.allocator.free(edited);
@@ -2988,9 +2981,9 @@ test "the art listing names each PNG by its table path, and an edit round-trips 
     try p.encode(2, 1, edited);
     const written = try std.testing.allocator.dupe(u8, p.blob.items);
     defer std.testing.allocator.free(written);
-    try p.add("game/art/lamp.png", written);
+    try p.add("art/lamp.png", written);
     try std.testing.expect(try p.build("game/main.bespoke"));
-    try std.testing.expect(try p.pixels("game/art/lamp.png"));
+    try std.testing.expect(try p.pixels("art/lamp.png"));
     try std.testing.expectEqualSlices(u8, &.{ 1, 2, 3, 255 }, p.blob.items[4..8]);
 }
 
@@ -3025,35 +3018,35 @@ test "add_image declares a new sheet after the last image and checks the project
     try p.encode(2, 1, &.{ 200, 10, 10, 255, 0, 0, 0, 0 });
     const lamp = try std.testing.allocator.dupe(u8, p.blob.items);
     defer std.testing.allocator.free(lamp);
-    try p.add("g/art/lamp.png", lamp);
-    try p.add("g/main.bespoke", "scene Room:\n  props: Lantern\n  marks: Door\n\ninclude \"art.bespoke\"\n");
+    try p.add("art/lamp.png", lamp);
+    try p.add("scripts/main.bespoke", "scene Room:\n  props: Lantern\n  marks: Door\n\ninclude \"scripts/art.bespoke\"\n");
     const art_before = "image Lamp from \"art/lamp.png\"\n\nsprite Lantern: Lamp\n";
-    try p.add("g/art.bespoke", art_before);
+    try p.add("scripts/art.bespoke", art_before);
     const zeros: [32]u8 = @splat(0);
     try p.encode(4, 2, &zeros);
     const blank = try std.testing.allocator.dupe(u8, p.blob.items);
     defer std.testing.allocator.free(blank);
 
-    try std.testing.expect(try p.add_image("g/main.bespoke", .{ .script = "g/art.bespoke", .name = "Door", .file = "art/door.png", .frame_width = 2, .frame_height = 2, .png = blank }));
+    try std.testing.expect(try p.add_image("scripts/main.bespoke", .{ .script = "scripts/art.bespoke", .name = "Door", .file = "art/door.png", .frame_width = 2, .frame_height = 2, .png = blank }));
     try std.testing.expect(result_has(&p, "\"line\":2"));
-    try std.testing.expectEqualStrings("image Lamp from \"art/lamp.png\"\nimage Door from \"art/door.png\" frames 2x2\n\nsprite Lantern: Lamp\n", p.find("g/art.bespoke").?);
-    try std.testing.expectEqualSlices(u8, blank, p.find("g/art/door.png").?);
+    try std.testing.expectEqualStrings("image Lamp from \"art/lamp.png\"\nimage Door from \"art/door.png\" frames 2x2\n\nsprite Lantern: Lamp\n", p.find("scripts/art.bespoke").?);
+    try std.testing.expectEqualSlices(u8, blank, p.find("art/door.png").?);
 
     // Refused before the check: a taken name, a taken file, an outside path.
-    try std.testing.expect(!try p.add_image("g/main.bespoke", .{ .script = "g/art.bespoke", .name = "Door", .file = "art/x.png", .png = blank }));
+    try std.testing.expect(!try p.add_image("scripts/main.bespoke", .{ .script = "scripts/art.bespoke", .name = "Door", .file = "art/x.png", .png = blank }));
     try std.testing.expect(result_has(&p, "already declares"));
-    try std.testing.expect(!try p.add_image("g/main.bespoke", .{ .script = "g/art.bespoke", .name = "Gate", .file = "art/door.png", .png = blank }));
+    try std.testing.expect(!try p.add_image("scripts/main.bespoke", .{ .script = "scripts/art.bespoke", .name = "Gate", .file = "art/door.png", .png = blank }));
     try std.testing.expect(result_has(&p, "already in the project"));
-    try std.testing.expect(!try p.add_image("g/main.bespoke", .{ .script = "g/art.bespoke", .name = "Gate", .file = "../gate.png", .png = blank }));
+    try std.testing.expect(!try p.add_image("scripts/main.bespoke", .{ .script = "scripts/art.bespoke", .name = "Gate", .file = "../gate.png", .png = blank }));
 
     // Refused by the compiler: frames that do not tile. Both changes are undone.
-    const script_now = try std.testing.allocator.dupe(u8, p.find("g/art.bespoke").?);
+    const script_now = try std.testing.allocator.dupe(u8, p.find("scripts/art.bespoke").?);
     defer std.testing.allocator.free(script_now);
-    try std.testing.expect(!try p.add_image("g/main.bespoke", .{ .script = "g/art.bespoke", .name = "Gate", .file = "art/gate.png", .frame_width = 3, .frame_height = 2, .png = blank }));
+    try std.testing.expect(!try p.add_image("scripts/main.bespoke", .{ .script = "scripts/art.bespoke", .name = "Gate", .file = "art/gate.png", .frame_width = 3, .frame_height = 2, .png = blank }));
     try std.testing.expect(result_has(&p, "\"valid\":false"));
     try std.testing.expect(result_has(&p, "do not tile"));
-    try std.testing.expectEqualStrings(script_now, p.find("g/art.bespoke").?);
-    try std.testing.expect(p.find("g/art/gate.png") == null);
+    try std.testing.expectEqualStrings(script_now, p.find("scripts/art.bespoke").?);
+    try std.testing.expect(p.find("art/gate.png") == null);
 }
 
 test "an import the compiler would refuse adds nothing" {

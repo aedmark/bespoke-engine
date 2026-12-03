@@ -12,20 +12,22 @@ pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const allocator = init.gpa;
 
-    var config = bespoke.runner.RunConfig{};
+    var config = bespoke.runner.RunConfig{ .root = "." };
     var args = try std.process.Args.Iterator.initAllocator(init.minimal.args, allocator);
     defer args.deinit();
     _ = args.next();
     while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--headless")) {
             config.is_headless = true;
+        } else if (std.mem.eql(u8, arg, "--no-audio")) {
+            config.no_audio = true;
         } else if (std.mem.eql(u8, arg, "--ticks")) {
             const value = args.next() orelse return error.MissingTickCount;
             config.ticks = try std.fmt.parseInt(usize, value, 10);
         } else if (std.mem.eql(u8, arg, "--quiet")) {
             config.verbose = false;
         } else {
-            std.debug.print("usage: {{name}} [--headless] [--ticks N] [--quiet]\n", .{});
+            std.debug.print("usage: {{name}} [--headless] [--no-audio] [--ticks N] [--quiet]\n", .{});
             return error.UnknownArgument;
         }
     }

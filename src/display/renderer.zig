@@ -1302,29 +1302,33 @@ pub const DisplayWindow = struct {
     backdrop_color: Color = Color.stage_bg,
 
     pub fn init(io: std.Io, title: [:0]const u8, width: i32, height: i32) !DisplayWindow {
+        return init_with_audio(io, title, width, height, true);
+    }
+
+    pub fn init_with_audio(io: std.Io, title: [:0]const u8, width: i32, height: i32, enable_audio: bool) !DisplayWindow {
         const bridge = try std.heap.c_allocator.create(audio_mod.AudioBridge);
         bridge.* = audio_mod.AudioBridge.init();
 
         const sm = try std.heap.c_allocator.create(save_mod.SaveManager);
         sm.* = try save_mod.SaveManager.init(std.heap.c_allocator, io, "saves");
 
-        if (c.SDL_Init(c.SDL_INIT_VIDEO | c.SDL_INIT_AUDIO) != 0) {
-            if (c.SDL_Init(c.SDL_INIT_VIDEO) != 0) {
-                // Graceful fallback to headless if no display server is available
-                return DisplayWindow{
-                    .window = null,
-                    .renderer = null,
-                    .width = width,
-                    .height = height,
-                    .is_headless = true,
-                    .audio_bridge = bridge,
-                    .audio_device_opened = false,
-                    .owned_save_manager = sm,
-            .io = io,
-                    .save_manager = sm,
-                    .current_tick_interval_ms = vm_mod.DEFAULT_TICK_INTERVAL_MS,
-                };
-            }
+        // Initialize video before audio so a missing or stalled audio daemon cannot prevent
+        // opening the window, and skip SDL audio altogether when `--no-audio` is set.
+        if (c.SDL_Init(c.SDL_INIT_VIDEO) != 0) {
+            // Graceful fallback to headless if no display server is available
+            return DisplayWindow{
+                .window = null,
+                .renderer = null,
+                .width = width,
+                .height = height,
+                .is_headless = true,
+                .audio_bridge = bridge,
+                .audio_device_opened = false,
+                .owned_save_manager = sm,
+                .io = io,
+                .save_manager = sm,
+                .current_tick_interval_ms = vm_mod.DEFAULT_TICK_INTERVAL_MS,
+            };
         }
 
         const window = c.SDL_CreateWindow(
@@ -1385,19 +1389,21 @@ pub const DisplayWindow = struct {
         const pixels = try alloc_pixels(width, height);
 
         var audio_opened = false;
-        var desired = std.mem.zeroes(c.SDL_AudioSpec);
-        desired.freq = 44100;
-        desired.format = c.AUDIO_S16LSB;
-        desired.channels = 2;
-        desired.samples = 1024;
-        desired.callback = sdl_audio_callback;
-        desired.userdata = bridge;
+        if (enable_audio and c.SDL_InitSubSystem(c.SDL_INIT_AUDIO) == 0) {
+            var desired = std.mem.zeroes(c.SDL_AudioSpec);
+            desired.freq = 44100;
+            desired.format = c.AUDIO_S16LSB;
+            desired.channels = 2;
+            desired.samples = 1024;
+            desired.callback = sdl_audio_callback;
+            desired.userdata = bridge;
 
-        var obtained: c.SDL_AudioSpec = undefined;
-        if (c.SDL_OpenAudio(&desired, &obtained) == 0) {
-            audio_opened = true;
-            bridge.audio_enabled = true;
-            c.SDL_PauseAudio(0);
+            var obtained: c.SDL_AudioSpec = undefined;
+            if (c.SDL_OpenAudio(&desired, &obtained) == 0) {
+                audio_opened = true;
+                bridge.audio_enabled = true;
+                c.SDL_PauseAudio(0);
+            }
         }
 
         return DisplayWindow{

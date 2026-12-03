@@ -13,10 +13,10 @@ const usage = (if (build_options.desktop) "" else "Static CLI: runs scripts head
     \\BeSpoke Engine - Standalone Simulation Spine & Narrative Game DSL
     \\
     \\Usage:
-    \\  bespoke run <script.bespoke | game.bspk> [--headless] [--ticks N] [--input <file>] [--facts] [--seed N]
-    \\  bespoke compile <script.bespoke> -o <game.bspk> [--deps <file.d>]
-    \\  bespoke check <script.bespoke> [--kind]
-    \\  bespoke import <art.png> --name <Image> [--frames WxH] [--script <script.bespoke>] [-o <file>]
+    \\  bespoke run <script.bespoke | game.bspk> [--headless] [--no-audio] [--ticks N] [--input <file>] [--facts] [--seed N] [--root <dir>]
+    \\  bespoke compile <script.bespoke> -o <game.bspk> [--deps <file.d>] [--root <dir>]
+    \\  bespoke check <script.bespoke> [--kind] [--root <dir>]
+    \\  bespoke import <art.png> --name <Image> [--frames WxH] [--script <script.bespoke>] [--root <dir>] [-o <file>]
     \\  bespoke init <name> [--template stage|text] [--engine <engine checkout>]
     \\  bespoke --version
     \\
@@ -37,6 +37,7 @@ pub fn main(init: std.process.Init) !void {
     const stdout = &stdout_writer.interface;
 
     var headless = !build_options.desktop;
+    var no_audio = false;
     var ticks: usize = 20;
     var subcommand: Subcommand = .help;
     var target_file: ?[]const u8 = null;
@@ -51,6 +52,7 @@ pub fn main(init: std.process.Init) !void {
     var seed: ?u64 = null;
     var print_kind = false;
     var deps_file: ?[]const u8 = null;
+    var project_root: ?[]const u8 = null;
 
     var args = try std.process.Args.Iterator.initAllocator(init.minimal.args, allocator);
     defer args.deinit();
@@ -78,6 +80,8 @@ pub fn main(init: std.process.Init) !void {
             ticks = std.fmt.parseInt(usize, text, 10) catch return fail(stdout, "'--ticks' needs a whole number");
         } else if (std.mem.eql(u8, arg, "--headless")) {
             headless = true;
+        } else if (std.mem.eql(u8, arg, "--no-audio")) {
+            no_audio = true;
         } else if (std.mem.eql(u8, arg, "--input")) {
             input_file = args.next() orelse return fail(stdout, "'--input' needs a file of '<tick> <command>' lines");
         } else if (std.mem.eql(u8, arg, "--seed")) {
@@ -89,6 +93,8 @@ pub fn main(init: std.process.Init) !void {
             deps_file = args.next() orelse return fail(stdout, "'--deps' needs a path for the dependency file");
         } else if (std.mem.eql(u8, arg, "--kind")) {
             print_kind = true;
+        } else if (std.mem.eql(u8, arg, "--root")) {
+            project_root = args.next() orelse return fail(stdout, "'--root' needs a project directory");
         } else if (std.mem.eql(u8, arg, "--version")) {
             try stdout.print("bespoke {s}\n", .{build_options.version});
             return;
@@ -109,11 +115,11 @@ pub fn main(init: std.process.Init) !void {
         .help => try stdout.writeAll(usage),
         .check => {
             const path = target_file orelse return fail(stdout, "'bespoke check' requires a script file path");
-            if (!try bespoke.runner.check_file_with(allocator, io, path, stdout, .{ .kind = print_kind })) std.process.exit(1);
+            if (!try bespoke.runner.check_file_with(allocator, io, path, stdout, .{ .kind = print_kind, .root = project_root })) std.process.exit(1);
         },
         .compile => {
             const path = target_file orelse return fail(stdout, "'bespoke compile' requires an input script file path");
-            try bespoke.runner.compile_file_with(allocator, io, path, output_file orelse "game.bspk", stdout, .{ .deps = deps_file });
+            try bespoke.runner.compile_file_with(allocator, io, path, output_file orelse "game.bspk", stdout, .{ .deps = deps_file, .root = project_root });
         },
         .init => {
             const name = target_file orelse return fail(stdout, "'bespoke init' requires a project name");
@@ -133,7 +139,7 @@ pub fn main(init: std.process.Init) !void {
         .import => {
             const path = target_file orelse return fail(stdout, "'bespoke import' requires a PNG file path");
             const name = image_name orelse return fail(stdout, "'bespoke import' requires '--name <Image>'");
-            const options = bespoke.runner.ImportOptions{ .name = name, .frames = frames, .script = script_file };
+            const options = bespoke.runner.ImportOptions{ .name = name, .frames = frames, .script = script_file, .root = project_root };
             if (output_file) |out_path| {
                 var buf = std.Io.Writer.Allocating.init(allocator);
                 defer buf.deinit();
@@ -156,10 +162,12 @@ pub fn main(init: std.process.Init) !void {
             try bespoke.runner.run_file_with_presenter(build_options.desktop, allocator, io, path, .{
                 .ticks = ticks,
                 .is_headless = headless,
+                .no_audio = no_audio,
                 .verbose = true,
                 .input = input,
                 .print_facts = print_facts,
                 .seed = seed,
+                .root = project_root,
             }, stdout);
         },
     }

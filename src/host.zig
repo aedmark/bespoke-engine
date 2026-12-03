@@ -1098,6 +1098,19 @@ pub fn speech_lines(world: *const World, vm: *const VM, out: []SpeechLine) usize
     return n;
 }
 
+/// Formats one `SpeechLine` for a stage banner or message log: `Scene` narration prints plain
+/// without a speaker prefix or quotes (matching text-first templates), while actor speech
+/// resolves display names and formats `{s}: "{s}"`.
+pub fn format_speech_line(world: *const World, line: SpeechLine, buf: []u8) []const u8 {
+    if (std.mem.eql(u8, line.speaker, "Scene")) return line.text;
+    var name_buf: [48]u8 = undefined;
+    const speaker = if (world.lookup_entity(line.speaker)) |id|
+        @import("display/dialogue_panel.zig").entity_name(world, id, &name_buf) orelse line.speaker
+    else
+        line.speaker;
+    return std.fmt.bufPrint(buf, "{s}: \"{s}\"", .{ speaker, line.text }) catch line.text;
+}
+
 /// What the script said during the most recent tick, formatted like `SpeechLog`. Call it right
 /// after a tick; the next tick clears the cues it reads.
 pub fn speech_this_tick(world: *const World, vm: *const VM, buf: []u8) ?[]const u8 {
@@ -4660,5 +4673,41 @@ test "P48-19: one host call answers hint, decision, dilemma, and known value wit
     const dil_done = dilemma(&world, bread);
     try testing.expectEqual(@as(?dilemma_mod.Stage, .done), dil_done.stage);
     try testing.expectEqual(@as(?EntityId, pardon), dil_done.outcome);
+}
+
+test "format_speech_line prints Scene narration plain and keeps actor attribution on separate lines" {
+    const script =
+        \\scene Welcome: "Welcome"
+        \\  cast: HarbourClerk
+        \\
+        \\on enter Welcome:
+        \\  say Scene: "First line."
+        \\  say Scene: "Second line."
+        \\  say HarbourClerk: "Step inside."
+        \\
+        \\transition to scene Welcome
+        \\
+    ;
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    try initialize_subsystems(&world, &compiled);
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try tick(&vm, &compiled);
+
+    var lines: [8]SpeechLine = undefined;
+    const count = speech_lines(&world, &vm, &lines);
+    try testing.expectEqual(@as(usize, 3), count);
+
+    var buf: [256]u8 = undefined;
+    try testing.expectEqualStrings("First line.", format_speech_line(&world, lines[0], &buf));
+    try testing.expectEqualStrings("Second line.", format_speech_line(&world, lines[1], &buf));
+    try testing.expectEqualStrings("Harbour Clerk: \"Step inside.\"", format_speech_line(&world, lines[2], &buf));
 }
 

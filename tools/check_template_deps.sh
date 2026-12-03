@@ -8,7 +8,7 @@ zig=$2
 cd "$project"
 wasm=zig-out/web/template_check.wasm
 
-printf '\ninclude "extra.bespoke"\n' >> scripts/main.bespoke
+printf '\ninclude "scripts/extra.bespoke"\n' >> scripts/main.bespoke
 printf 'scene Extra:\n  marks: Spot\n' > scripts/extra.bespoke
 "$zig" build web
 before=$(sha256sum "$wasm" | cut -d' ' -f1)

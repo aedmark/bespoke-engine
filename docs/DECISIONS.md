@@ -3257,6 +3257,21 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** silently round triplets/32nds to 16ths on load, rejected because it destroys authored rhythms without consent.
 
+## D-256 Resolve Script Includes and Image Paths from Project Root (2026-12-02, status: accepted)
+
+**Context.** Projects created by `bespoke init` place the entry script at `scripts/main.bespoke`, while `D-156` and `D-169` originally resolved `image ... from "..."` and `include "..."` paths relative to `dirname(script_path)`. An author writing `image Title from "art/title.png"` in `scripts/main.bespoke` naturally creates `art/title.png` at the project root, which failed with `FileNotFound` because `ScriptFiles` and Studio looked under `scripts/art/title.png`. Meanwhile, `src/scaffold/game_test.zig.tmpl` and `text_game_test.zig.tmpl` called `compile_source`/`check_source` without `ScriptFiles`, breaking `zig build test` on any script referencing external files.
+
+**Decision.**
+1. **Standardize on the project root:** Both `image ... from "..."` and `include "..."` resolve from the project root across the CLI/runner, starter builds/tests, and BeSpoke Studio.
+2. **CLI and runner (`src/runner.zig`, `src/main.zig`):** `ScriptFiles.for_script` resolves from the parent directory when the script sits inside a `scripts/` folder whose parent contains `build.zig.zon`, and otherwise resolves beside the script (keeping standalone folders such as `scenarios/sunken_vault/` and `proofs/scripts/` working without changes). `bespoke run`, `compile`, `check`, and `import` accept `--root <dir>` (`ScriptFiles.for_root`) to override the root explicitly; starter `build.zig` and `src/main.zig` pass `.`.
+3. **BeSpoke Studio (`studio/project.zig`):** `Reader`, `table_script`, and `write_result` resolve all paths from the opened project root (`""`) regardless of where `main.bespoke` sits.
+4. **Scaffold tests:** `src/scaffold/game_test.zig.tmpl` and `src/scaffold/text_game_test.zig.tmpl` pass `ScriptFiles.for_root(testing.io, ".")` to `check_source_with` and `compile_source_with`.
+5. **Security boundary preserved:** The folder jail (`beside_script` plus canonical containment in `ScriptFiles`) is unchanged; paths must stay relative, use `/`, contain no `..`, and remain inside the resolved root.
+
+**Consequences.** A `bespoke init` project writes `image Title from "art/title.png"` and `include "scripts/rooms.bespoke"` from the project root identically across `bespoke check`, `bespoke compile`, `bespoke run`, `zig build run/test/web`, and Studio, while standalone scripts outside a `bespoke init` project keep their existing layout.
+
+**Alternatives:** moving `scripts/main.bespoke` to the project root in `bespoke init`, or adding a dual-location fallback search; rejected in favor of explicit project-root semantics without fallback ambiguity.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
