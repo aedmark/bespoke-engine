@@ -133,6 +133,8 @@ pub const CompiledProgram = struct {
     aliases: std.array_list.Managed(command_mod.AliasDecl),
     /// Script music in declaration order, as validated MML text (P28-03, D-062).
     scores: std.array_list.Managed(mml.ScoreDecl),
+    /// Script-declared custom FM instruments in declaration order (P53-04, D-257).
+    fm_patches: std.array_list.Managed(mml.FmPatchDecl),
     /// Each cast member's starting mark, in source order (D-065). Empty without a SpatialSystem.
     /// A script's own exits from its room blocks (P47-11, D-199), in source order; strings
     /// owned by `chunk.allocator`. Hosts take them after their own `host.Exit` lists.
@@ -195,6 +197,8 @@ pub const CompiledProgram = struct {
         self.branches.deinit(self.chunk.allocator);
         for (self.scores.items) |*score| score.deinit_owned(self.chunk.allocator);
         self.scores.deinit();
+        for (self.fm_patches.items) |*patch| patch.deinit_owned(self.chunk.allocator);
+        self.fm_patches.deinit();
         for (self.societies.items) |*society| society.deinit_owned(self.chunk.allocator);
         self.societies.deinit();
         for (self.duels.items) |*duel| duel.deinit_owned(self.chunk.allocator);
@@ -764,6 +768,7 @@ pub const Codegen = struct {
     commands: std.array_list.Managed(command_mod.CommandDecl),
     aliases: std.array_list.Managed(command_mod.AliasDecl),
     scores: std.array_list.Managed(mml.ScoreDecl),
+    fm_patches: std.array_list.Managed(mml.FmPatchDecl),
     exits: std.ArrayListUnmanaged(spatial_mod.Exit) = .empty,
     cast: std.ArrayListUnmanaged(CastPlace) = .empty,
     cue_guards: std.ArrayListUnmanaged(CueGuard) = .empty,
@@ -808,6 +813,7 @@ pub const Codegen = struct {
             .commands = std.array_list.Managed(command_mod.CommandDecl).init(allocator),
             .aliases = std.array_list.Managed(command_mod.AliasDecl).init(allocator),
             .scores = std.array_list.Managed(mml.ScoreDecl).init(allocator),
+            .fm_patches = std.array_list.Managed(mml.FmPatchDecl).init(allocator),
         };
     }
 
@@ -824,6 +830,8 @@ pub const Codegen = struct {
         self.party.deinit(self.chunk.allocator);
         for (self.scores.items) |*score| score.deinit_owned(self.chunk.allocator);
         self.scores.deinit();
+        for (self.fm_patches.items) |*patch| patch.deinit_owned(self.chunk.allocator);
+        self.fm_patches.deinit();
         for (self.societies.items) |*society| society.deinit_owned(self.chunk.allocator);
         self.societies.deinit();
         for (self.duels.items) |*duel| duel.deinit_owned(self.chunk.allocator);
@@ -1173,6 +1181,13 @@ pub const Codegen = struct {
         for (ast.aliases.items) |decl| {
             mut_self.error_context = decl.entity;
             try mut_self.aliases.append(try mut_self.compile_alias(decl));
+        }
+        for (ast.fm_patches.items) |decl| {
+            var owned = try mml.FmPatchDecl.dupe(mut_self.allocator, decl);
+            mut_self.fm_patches.append(owned) catch |err| {
+                owned.deinit_owned(mut_self.allocator);
+                return err;
+            };
         }
         for (ast.scores.items) |decl| {
             try mut_self.check_thing_name(decl.name);
@@ -1652,6 +1667,7 @@ pub const Codegen = struct {
             .commands = mut_self.commands,
             .aliases = mut_self.aliases,
             .scores = mut_self.scores,
+            .fm_patches = mut_self.fm_patches,
             .cast = mut_self.cast,
             .cue_guards = mut_self.cue_guards,
             .cue_handler_chain = mut_self.cue_handler_chain,

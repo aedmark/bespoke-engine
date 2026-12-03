@@ -3272,6 +3272,19 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** moving `scripts/main.bespoke` to the project root in `bespoke init`, or adding a dual-location fallback search; rejected in favor of explicit project-root semantics without fallback ambiguity.
 
+## D-257 Script-Declared Custom FM Instruments and `@(Name)` Selectors (2026-12-02, status: accepted)
+
+**Context.** Phases 53 and 54 added built-in 2-operator FM presets (`@f0`..`@f7`, `D-253`) and SID presets (`@s0`..`@s7`, `D-254`), while custom user-defined synthesis patches were deferred (`P53-04`, `P54-04`). Scripts need a declarative syntax to define custom 2-operator `FmPatch` timbres without breaking identifiers, MML goldens (`proofs/golden/audio.txt`), or `BSP1` 1.0 package readers.
+
+**Decision.**
+1. **Context-sensitive `instrument <Name> fm:` block:** Scripts declare custom patches with `instrument <Name> fm:` and optional indented fields `algorithm` (`fm` or `additive`), `feedback` (`0..7`), `modulator`, and `carrier` (`mult 1..255`, `detune i32`, `wave sine|half_sine|abs_sine|quarter_sine`, `level 0..255`, `attack/decay/release 0..65535`, `sustain 0..256`). Any omitted field keeps `FmPatch{}` defaults, `instrument` stays usable as an ordinary identifier, and up to `MAX_CUSTOM_FM` (32) custom FM patches are permitted per script.
+2. **Order-independent `@(Name)` MML selector:** Melodic MML tracks (`lead`, `bass`, `chords`) select declared instruments with `@(<Name>)` (`src/mml.zig` `parse_with` and `InstrumentResolver`). `Parser.parse_program` validates score MML parts after all declarations are parsed so `instrument` blocks can appear before or after `score` blocks. Percussion tracks reject `@(Name)` cleanly, and `@0..@7` / `@f0..@f7` / `@s0..@s7` / `@(Name)` mutually switch voices on the melodic channel (`src/audio.zig`).
+3. **Optional `BSP1` `FMPT` section:** `src/package.zig` writes custom patches in an optional section (`FMPT`, `flags = 0`) and decodes it before `SCOR` so untrusted package loads re-validate `@(Name)` references. Readers without `FMPT` skip it unless a score references `@(Name)`. Studio's Music Tracker (`studio/project.zig` `decode_score_grid`) marks scores using `@(Name)` as non-editable until `P55-05` adds an instrument drawer.
+
+**Consequences.** Existing `.bspk` packages, chiptune scores, and `proofs/golden/audio.txt` are unaffected, and `P54-04` can extend the same `instrument <Name> sid:` pattern cleanly.
+
+**Alternatives:** introducing reserved keywords or numbered `@c0..@c31` tables; rejected because keyword reservation breaks existing identifier names and named `@(Name)` stays readable across script reorders.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

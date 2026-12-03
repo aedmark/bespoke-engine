@@ -2221,6 +2221,7 @@ fn decode_score_grid(a: Allocator, sc: compiler.ScoreInfo) !DecodedScore {
                 .volume => |v| pending_vol = v,
                 .envelope => |n| pending_voice = .{ .kind = .chip, .index = n },
                 .fm_preset => |n| pending_voice = .{ .kind = .fm, .index = n },
+                .fm_custom => return .{ .editable = false, .reason = "score uses custom @(Name) instruments (not yet editable in tracker)" },
                 .sid_preset => |n| pending_voice = .{ .kind = .sid, .index = n },
                 .arp => |arp| pending_arp = arp,
                 .note, .rest, .hit => {

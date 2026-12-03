@@ -843,6 +843,8 @@ pub const AST = struct {
     aliases: std.array_list.Managed(AliasDecl),
     /// Script music in declaration order (P28-03, D-062). Strings borrow the source.
     scores: std.array_list.Managed(mml.ScoreDecl),
+    /// Script-declared custom FM instruments in declaration order (P53-04, D-257).
+    fm_patches: std.array_list.Managed(mml.FmPatchDecl),
     allocator: std.mem.Allocator,
 
     pub fn init(allocator: std.mem.Allocator) AST {
@@ -874,6 +876,7 @@ pub const AST = struct {
             .commands = std.array_list.Managed(CommandDecl).init(allocator),
             .aliases = std.array_list.Managed(AliasDecl).init(allocator),
             .scores = std.array_list.Managed(mml.ScoreDecl).init(allocator),
+            .fm_patches = std.array_list.Managed(mml.FmPatchDecl).init(allocator),
             .allocator = allocator,
         };
     }
@@ -915,6 +918,7 @@ pub const AST = struct {
         self.commands.deinit();
         self.aliases.deinit();
         self.scores.deinit();
+        self.fm_patches.deinit();
     }
 };
 
@@ -933,6 +937,12 @@ const ScoreRef = struct {
     score: []const u8,
     line: u32,
     column: u32,
+};
+
+const ScorePartCheck = struct {
+    name: []const u8,
+    index: usize,
+    tok: Token,
 };
 
 pub const MAX_STMT_DEPTH: usize = 64;
@@ -954,6 +964,7 @@ pub const Parser = struct {
     run_refs: std.ArrayListUnmanaged(RunRef) = .empty,
     arrival_refs: std.array_list.Managed(ArrivalRef),
     score_refs: std.array_list.Managed(ScoreRef),
+    score_part_checks: std.ArrayListUnmanaged(ScorePartCheck) = .empty,
     /// Art declarations as written, resolved at the end of `parse_program` (P46-03).
     palette_at: ?Token = null,
     /// Where `image X from "file"` reads from; null outside the command line (P46-04).
@@ -1691,6 +1702,9 @@ pub const Parser = struct {
                     // `branch <Name>:` (P50-13, D-235), matched by the colon after the name, so
                     // `branch` stays a usable name.
                     if (try self.take_branch_decl(&ast, start)) continue;
+                    // `instrument <Name> fm:` (P53-04, D-257), matched contextually so `instrument`
+                    // stays a usable identifier.
+                    if (try self.take_instrument_decl(&ast, start)) continue;
                     // `open branch <Name>` at the top level opens it as the game starts.
                     if (try self.take_open_branch(start)) |stmt| {
                         try ast.initial_stmts.append(stmt);
@@ -1882,6 +1896,17 @@ pub const Parser = struct {
             }
         }
 
+        // Score MML parts are validated after all `instrument` declarations are read, so
+        // `instrument <Name> fm:` can appear before or after `score` (P53-04, D-257).
+        if (self.score_part_checks.items.len > 0) {
+            const fm_names = try self.allocator.alloc([]const u8, ast.fm_patches.items.len);
+            for (ast.fm_patches.items, 0..) |decl, i| fm_names[i] = decl.name;
+            const resolver = mml.InstrumentResolver{ .fm_names = fm_names };
+            for (self.score_part_checks.items) |check| {
+                try self.check_score_part(check.name, check.index, check.tok, resolver);
+            }
+        }
+
         // A played score must be declared somewhere in the program (P28-03, D-062).
         for (self.score_refs.items) |ref| {
             const declared = for (ast.scores.items) |decl| {
@@ -1980,6 +2005,211 @@ pub const Parser = struct {
         decl.keep = try keep.toOwnedSlice(self.allocator);
         try ast.branches.append(self.allocator, decl);
         return true;
+    }
+
+    /// `instrument <Name> fm:` with `start` the consumed `instrument` (P53-04, D-257).
+    /// Returns false, leaving the tokens alone, when `<Name> (fm|sid):` does not follow, so
+    /// `instrument` stays usable as an ordinary identifier.
+    fn take_instrument_decl(self: *Parser, ast: *AST, start: Token) !bool {
+        if (!std.mem.eql(u8, start.slice, "instrument") or self.current.tag != .identifier or self.current.line != start.line) return false;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+
+        const name_tok = self.current;
+        const name = name_tok.slice;
+        try self.advance();
+
+        if (self.current.tag == .colon and self.current.line == start.line) {
+            return self.error_at(self.current, "instrument '{s}' needs a kind before ':', such as 'instrument {s} fm:'", .{ name, name });
+        }
+        if (self.current.tag != .identifier or self.current.line != start.line or
+            (!std.mem.eql(u8, self.current.slice, "fm") and !std.mem.eql(u8, self.current.slice, "sid")))
+        {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            return false;
+        }
+        const kind_tok = self.current;
+        try self.advance();
+        if (self.current.tag != .colon or self.current.line != start.line) {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            return false;
+        }
+        if (std.mem.eql(u8, kind_tok.slice, "sid")) {
+            return self.error_at(kind_tok, "instrument kind 'sid' is not supported yet; use 'fm'", .{});
+        }
+        try self.advance(); // consume ':'
+
+        if (name.len == 0 or name.len > mml.MAX_INSTRUMENT_NAME) {
+            return self.error_at(name_tok, "instrument name '{s}' must be 1 to {d} characters", .{ name, mml.MAX_INSTRUMENT_NAME });
+        }
+        for (name) |c| {
+            const ok = (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_';
+            if (!ok) return self.error_at(name_tok, "instrument name '{s}' must use letters, digits, or '_'", .{name});
+        }
+        for (ast.fm_patches.items) |prior| {
+            if (std.mem.eql(u8, prior.name, name)) return self.error_at(name_tok, "instrument '{s}' is declared twice", .{name});
+        }
+        if (ast.fm_patches.items.len >= mml.MAX_CUSTOM_FM) {
+            return self.error_at(start, "a script declares at most {d} custom FM instruments", .{mml.MAX_CUSTOM_FM});
+        }
+
+        var patch = mml.FmPatch{};
+        var seen_algo = false;
+        var seen_fb = false;
+        var seen_mod = false;
+        var seen_car = false;
+
+        if (self.current.tag == .indent) {
+            try self.advance();
+            while (self.current.tag != .dedent and self.current.tag != .eof) {
+                const at = self.current;
+                if (at.tag != .identifier) {
+                    return self.error_at(at, "instrument '{s}' expects 'algorithm', 'feedback', 'modulator', or 'carrier', found '{s}'", .{ name, at.slice });
+                }
+                const field = at.slice;
+                try self.advance();
+                if (std.mem.eql(u8, field, "algorithm")) {
+                    if (seen_algo) return self.error_at(at, "instrument '{s}' declares 'algorithm' twice", .{name});
+                    seen_algo = true;
+                    const v_tok = self.current;
+                    if (v_tok.tag != .identifier or v_tok.line != at.line) {
+                        return self.error_at(v_tok, "instrument '{s}' algorithm must be 'fm' or 'additive'", .{name});
+                    }
+                    if (std.mem.eql(u8, v_tok.slice, "fm")) {
+                        patch.algorithm = .fm;
+                    } else if (std.mem.eql(u8, v_tok.slice, "additive")) {
+                        patch.algorithm = .additive;
+                    } else {
+                        return self.error_at(v_tok, "instrument '{s}' algorithm must be 'fm' or 'additive', found '{s}'", .{ name, v_tok.slice });
+                    }
+                    try self.advance();
+                    if (self.current.line == at.line and self.current.tag != .dedent and self.current.tag != .eof) {
+                        return self.error_at(self.current, "unexpected '{s}' after algorithm", .{self.current.slice});
+                    }
+                } else if (std.mem.eql(u8, field, "feedback")) {
+                    if (seen_fb) return self.error_at(at, "instrument '{s}' declares 'feedback' twice", .{name});
+                    seen_fb = true;
+                    if (self.current.line != at.line) return self.error_at(at, "instrument '{s}' feedback needs a number from 0 to 7", .{name});
+                    const fb_tok = self.current;
+                    const fb = try self.take_u32();
+                    if (fb > 7) return self.error_at(fb_tok, "instrument '{s}' feedback must be 0 to 7", .{name});
+                    patch.feedback = @intCast(fb);
+                    if (self.current.line == at.line and self.current.tag != .dedent and self.current.tag != .eof) {
+                        return self.error_at(self.current, "unexpected '{s}' after feedback", .{self.current.slice});
+                    }
+                } else if (std.mem.eql(u8, field, "modulator")) {
+                    if (seen_mod) return self.error_at(at, "instrument '{s}' declares 'modulator' twice", .{name});
+                    seen_mod = true;
+                    try self.parse_fm_op_params(name, at, &patch.modulator);
+                } else if (std.mem.eql(u8, field, "carrier")) {
+                    if (seen_car) return self.error_at(at, "instrument '{s}' declares 'carrier' twice", .{name});
+                    seen_car = true;
+                    try self.parse_fm_op_params(name, at, &patch.carrier);
+                } else {
+                    return self.error_at(at, "instrument '{s}' expects 'algorithm', 'feedback', 'modulator', or 'carrier', found '{s}'", .{ name, field });
+                }
+            }
+            _ = try self.expect(.dedent);
+        }
+
+        try ast.fm_patches.append(.{ .name = name, .patch = patch, .line = @intCast(start.line) });
+        return true;
+    }
+
+    fn parse_fm_op_params(self: *Parser, inst_name: []const u8, line_tok: Token, op: *mml.FmOp) !void {
+        if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+            return self.error_at(line_tok, "instrument '{s}' {s} needs parameters such as 'mult 2, wave sine'", .{ inst_name, line_tok.slice });
+        }
+        var seen: u8 = 0;
+        while (self.current.line == line_tok.line and self.current.tag != .dedent and self.current.tag != .eof) {
+            const k_tok = self.current;
+            if (k_tok.tag != .identifier) {
+                return self.error_at(k_tok, "expected FM operator parameter name, found '{s}'", .{k_tok.slice});
+            }
+            const key = k_tok.slice;
+            try self.advance();
+            if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+                return self.error_at(k_tok, "instrument '{s}' {s} parameter '{s}' needs a value", .{ inst_name, line_tok.slice, key });
+            }
+            if (std.mem.eql(u8, key, "mult")) {
+                if (seen & 0x01 != 0) return self.error_at(k_tok, "duplicate parameter 'mult'", .{});
+                seen |= 0x01;
+                const v_tok = self.current;
+                const v = try self.take_u32();
+                if (v == 0 or v > 255) return self.error_at(v_tok, "mult must be 1 to 255", .{});
+                op.mult = @intCast(v);
+            } else if (std.mem.eql(u8, key, "detune")) {
+                if (seen & 0x02 != 0) return self.error_at(k_tok, "duplicate parameter 'detune'", .{});
+                seen |= 0x02;
+                op.detune = try self.take_i32();
+            } else if (std.mem.eql(u8, key, "wave")) {
+                if (seen & 0x04 != 0) return self.error_at(k_tok, "duplicate parameter 'wave'", .{});
+                seen |= 0x04;
+                const w_tok = self.current;
+                if (w_tok.tag != .identifier) return self.error_at(w_tok, "wave must be sine, half_sine, abs_sine, or quarter_sine", .{});
+                if (std.mem.eql(u8, w_tok.slice, "sine")) {
+                    op.wave = .sine;
+                } else if (std.mem.eql(u8, w_tok.slice, "half_sine")) {
+                    op.wave = .half_sine;
+                } else if (std.mem.eql(u8, w_tok.slice, "abs_sine")) {
+                    op.wave = .abs_sine;
+                } else if (std.mem.eql(u8, w_tok.slice, "quarter_sine")) {
+                    op.wave = .quarter_sine;
+                } else {
+                    return self.error_at(w_tok, "unknown FM wave '{s}'; use sine, half_sine, abs_sine, or quarter_sine", .{w_tok.slice});
+                }
+                try self.advance();
+            } else if (std.mem.eql(u8, key, "level")) {
+                if (seen & 0x08 != 0) return self.error_at(k_tok, "duplicate parameter 'level'", .{});
+                seen |= 0x08;
+                const v_tok = self.current;
+                const v = try self.take_u32();
+                if (v > 255) return self.error_at(v_tok, "level must be 0 to 255", .{});
+                op.level = @intCast(v);
+            } else if (std.mem.eql(u8, key, "attack")) {
+                if (seen & 0x10 != 0) return self.error_at(k_tok, "duplicate parameter 'attack'", .{});
+                seen |= 0x10;
+                const v_tok = self.current;
+                const v = try self.take_u32();
+                if (v > 65535) return self.error_at(v_tok, "attack must be 0 to 65535", .{});
+                op.attack = @intCast(v);
+            } else if (std.mem.eql(u8, key, "decay")) {
+                if (seen & 0x20 != 0) return self.error_at(k_tok, "duplicate parameter 'decay'", .{});
+                seen |= 0x20;
+                const v_tok = self.current;
+                const v = try self.take_u32();
+                if (v > 65535) return self.error_at(v_tok, "decay must be 0 to 65535", .{});
+                op.decay = @intCast(v);
+            } else if (std.mem.eql(u8, key, "sustain")) {
+                if (seen & 0x40 != 0) return self.error_at(k_tok, "duplicate parameter 'sustain'", .{});
+                seen |= 0x40;
+                const v_tok = self.current;
+                const v = try self.take_u32();
+                if (v > 256) return self.error_at(v_tok, "sustain must be 0 to 256", .{});
+                op.sustain = @intCast(v);
+            } else if (std.mem.eql(u8, key, "release")) {
+                if (seen & 0x80 != 0) return self.error_at(k_tok, "duplicate parameter 'release'", .{});
+                seen |= 0x80;
+                const v_tok = self.current;
+                const v = try self.take_u32();
+                if (v > 65535) return self.error_at(v_tok, "release must be 0 to 65535", .{});
+                op.release = @intCast(v);
+            } else {
+                return self.error_at(k_tok, "unknown FM operator parameter '{s}'; use mult, detune, wave, level, attack, decay, sustain, or release", .{key});
+            }
+
+            if (self.current.tag == .comma and self.current.line == line_tok.line) {
+                try self.advance();
+                if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+                    return self.error_at(k_tok, "expected parameter after ',' on {s} line", .{line_tok.slice});
+                }
+            }
+        }
     }
 
     /// One word, or a quoted name: a scene before a mark on the same line (D-235).
@@ -2680,7 +2910,7 @@ pub const Parser = struct {
             try self.advance();
             decl.parts[0] = tok.slice;
             decl.end_line = tok.line;
-            try self.check_score_part(name, 0, tok);
+            try self.score_part_checks.append(self.allocator, .{ .name = name, .index = 0, .tok = tok });
             return decl;
         }
         _ = try self.expect(.indent);
@@ -2711,7 +2941,7 @@ pub const Parser = struct {
             end_line = @max(end_line, tok.line);
             try self.advance();
             decl.parts[index] = tok.slice;
-            try self.check_score_part(name, index, tok);
+            try self.score_part_checks.append(self.allocator, .{ .name = name, .index = index, .tok = tok });
         }
         _ = try self.expect(.dedent);
         decl.scenes = try scenes.toOwnedSlice();
@@ -2721,9 +2951,9 @@ pub const Parser = struct {
 
     /// Parses one part's MML and maps an error inside the string to the script position: the
     /// token's column is its opening quote, so MML column 1 is one column to its right.
-    fn check_score_part(self: *Parser, name: []const u8, index: usize, tok: Token) !void {
+    fn check_score_part(self: *Parser, name: []const u8, index: usize, tok: Token, resolver: mml.InstrumentResolver) !void {
         var diag = mml.Diagnostic{};
-        var score = mml.parse(self.allocator, tok.slice, mml.part_kind(index), &diag) catch |err| switch (err) {
+        var score = mml.parse_with(self.allocator, tok.slice, mml.part_kind(index), resolver, &diag) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.InvalidScore => {
                 const msg = std.fmt.bufPrint(&self.diag_buf, "score '{s}' {s}: {s}", .{ name, mml.PART_NAMES[index], diag.message }) catch "invalid MML";

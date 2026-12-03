@@ -335,6 +335,8 @@ pub const MmlTrack = struct {
 /// outlive the bridge and must not change once registered.
 pub const MmlScore = struct {
     parts: [MML_PART_COUNT]MmlTrack = @as([MML_PART_COUNT]MmlTrack, @splat(.{})),
+    /// Script-declared custom FM instruments referenced by `.fm_custom` events (P53-04, D-257).
+    fm_patches: []const FmPatch = &.{},
 
     pub fn part(self: *const MmlScore, which: MmlPart) MmlTrack {
         return self.parts[@intFromEnum(which)];
@@ -379,9 +381,11 @@ pub const MmlPartState = struct {
     wait: u32 = 0,
     /// Read past the last event; waits for the whole-score loop.
     finished: bool = true,
+    /// Currently held MIDI note envelope state per melodic part (`@0..@7`).
     volume: u8 = @intCast(mml.MAX_VOLUME),
     envelope: u8 = 0,
     fm_preset: ?u8 = null,
+    fm_custom: ?u8 = null,
     sid_preset: ?u8 = null,
     arp_override: ?mml.Arp = null,
     stage: EnvStage = .off,
@@ -423,8 +427,10 @@ pub const FM_SINE_TABLE: [FM_SINE_LEN]i16 = blk: {
     break :blk table;
 };
 
-/// The four OPL2-style waveforms derived from the sine lookup table.
-pub const FmWave = enum(u8) { sine, half_sine, abs_sine, quarter_sine };
+pub const FmWave = mml.FmWave;
+pub const FmAlgorithm = mml.FmAlgorithm;
+pub const FmOp = mml.FmOp;
+pub const FmPatch = mml.FmPatch;
 
 pub inline fn eval_fm_wave(wave: FmWave, phase: u32) i16 {
     const idx: usize = @intCast(phase >> FM_SINE_SHIFT);
@@ -435,37 +441,6 @@ pub inline fn eval_fm_wave(wave: FmWave, phase: u32) i16 {
         .quarter_sine => if ((idx & (FM_SINE_LEN / 4)) == 0) FM_SINE_TABLE[idx & (FM_SINE_LEN / 4 - 1)] else 0,
     };
 }
-
-/// 2-operator routing: serial phase modulation (`fm`) or parallel sum (`additive`).
-pub const FmAlgorithm = enum(u8) { fm, additive };
-
-/// Data-only configuration for one FM operator.
-pub const FmOp = struct {
-    /// Frequency ratio in half-steps: 1 = 0.5x, 2 = 1.0x, 3 = 1.5x, 4 = 2.0x, etc.
-    mult: u8 = 2,
-    /// Signed fine detune in 32-bit phase-increment units.
-    detune: i32 = 0,
-    wave: FmWave = .sine,
-    /// Output level (0..255).
-    level: u8 = 255,
-    /// Q15 per-sample attack step; 0 jumps straight to peak.
-    attack: u16 = 0,
-    /// Q15 per-sample decay step; 0 jumps straight to sustain.
-    decay: u16 = 0,
-    /// Sustain floor in 256ths of peak (0..256).
-    sustain: u16 = 256,
-    /// Q15 per-sample release step; 0 silences immediately on note-off.
-    release: u16 = 40,
-};
-
-/// Data-only 2-operator FM instrument patch.
-pub const FmPatch = struct {
-    modulator: FmOp = .{},
-    carrier: FmOp = .{},
-    /// Modulator self-feedback depth (0 = off, 1..7 = increasing 2-sample averaged feedback).
-    feedback: u3 = 0,
-    algorithm: FmAlgorithm = .fm,
-};
 
 /// Runtime phase and ADSR envelope state for one FM operator.
 pub const FmOpState = struct {
@@ -1271,8 +1246,9 @@ pub const ChiptuneSynth = struct {
                 .envelope => |n| {
                     p.envelope = @min(n, @as(u8, ENVELOPES.len - 1));
                     if (!percussion) {
-                        if (p.fm_preset != null) {
+                        if (p.fm_preset != null or p.fm_custom != null) {
                             p.fm_preset = null;
+                            p.fm_custom = null;
                             self.fm_voices[i].note_off();
                         }
                         if (p.sid_preset != null) {
@@ -1287,7 +1263,30 @@ pub const ChiptuneSynth = struct {
                             p.sid_preset = null;
                             self.sid_voices[i].note_off();
                         }
+                        p.fm_custom = null;
                         p.fm_preset = @min(n, @as(u8, FM_PRESETS.len - 1));
+                        p.stage = .off;
+                        p.level = 0;
+                        switch (i) {
+                            0 => self.lead_env = 0,
+                            1 => self.bass_env = 0,
+                            else => self.chord_env = 0,
+                        }
+                    }
+                },
+                .fm_custom => |n| {
+                    if (!percussion) {
+                        if (p.sid_preset != null) {
+                            p.sid_preset = null;
+                            self.sid_voices[i].note_off();
+                        }
+                        p.fm_preset = null;
+                        if (score.fm_patches.len > 0) {
+                            p.fm_custom = @min(n, @as(u8, @intCast(score.fm_patches.len - 1)));
+                        } else {
+                            p.fm_custom = null;
+                            self.fm_voices[i].note_off();
+                        }
                         p.stage = .off;
                         p.level = 0;
                         switch (i) {
@@ -1299,8 +1298,9 @@ pub const ChiptuneSynth = struct {
                 },
                 .sid_preset => |n| {
                     if (!percussion) {
-                        if (p.fm_preset != null) {
+                        if (p.fm_preset != null or p.fm_custom != null) {
                             p.fm_preset = null;
+                            p.fm_custom = null;
                             self.fm_voices[i].note_off();
                         }
                         p.sid_preset = @min(n, @as(u8, SID_PRESETS.len - 1));
@@ -1349,6 +1349,16 @@ pub const ChiptuneSynth = struct {
             p.notes_started += 1;
             return;
         }
+        if (p.fm_custom) |custom| {
+            if (self.mml.score) |score| {
+                if (custom < score.fm_patches.len) {
+                    const vol: u8 = @intCast(@divTrunc(@as(u32, p.volume) * 255, mml.MAX_VOLUME));
+                    self.fm_voices[i].note_on(score.fm_patches[custom], midi, vol);
+                    p.notes_started += 1;
+                    return;
+                }
+            }
+        }
         if (p.sid_preset) |preset| {
             var patch = SID_PRESETS[preset];
             if (p.arp_override) |arp| {
@@ -1380,7 +1390,7 @@ pub const ChiptuneSynth = struct {
 
     fn mml_note_off(self: *ChiptuneSynth, i: usize) void {
         const p = &self.mml.parts[i];
-        if (i < 3 and p.fm_preset != null) {
+        if (i < 3 and (p.fm_preset != null or p.fm_custom != null)) {
             self.fm_voices[i].note_off();
             return;
         }
@@ -1428,7 +1438,7 @@ pub const ChiptuneSynth = struct {
         const lfo: i32 = eval_triangle(self.mml.lfo_phase);
         for (0..3) |i| {
             const p = &self.mml.parts[i];
-            if (p.fm_preset != null or p.sid_preset != null) {
+            if (p.fm_preset != null or p.fm_custom != null or p.sid_preset != null) {
                 switch (i) {
                     0 => self.lead_env = 0,
                     1 => self.bass_env = 0,
@@ -3248,4 +3258,55 @@ test "P54-02: hand-built out-of-range SID preset and arp events clamp on melodic
     try testing.expect(s.sid_voices[0].is_active());
     var buf: [64]i16 = undefined;
     s.render_stereo(&buf, 100, 100, 100);
+}
+
+test "P53-04: custom FM patch @(Name) drives fm_voices, switches cleanly, and clamps safely" {
+    const patches = [_]FmPatch{.{
+        .algorithm = .additive,
+        .feedback = 5,
+        .modulator = .{ .mult = 4, .wave = .half_sine, .level = 180, .attack = 200 },
+        .carrier = .{ .mult = 2, .wave = .abs_sine, .level = 220, .attack = 120, .sustain = 180, .release = 30 },
+    }};
+    const lead = [_]mml.Event{
+        .{ .fm_custom = 99 },
+        .{ .note = .{ .midi = 60, .ticks = 48 } },
+        .{ .fm_preset = 0 },
+        .{ .note = .{ .midi = 64, .ticks = 48 } },
+        .{ .envelope = 1 },
+        .{ .note = .{ .midi = 67, .ticks = 48 } },
+    };
+    const score = MmlScore{
+        .parts = .{ .{ .events = &lead }, .{}, .{}, .{} },
+        .fm_patches = &patches,
+    };
+    const music = [_]Music{.{ .name = "custom-fm", .score = &score }};
+    const st = Soundtrack{ .tracks = &music };
+    var s = ChiptuneSynth.init();
+    s.soundtrack = &st;
+    s.set_track(0);
+
+    try testing.expectEqual(@as(?u8, 0), part_of(&s, .lead).fm_custom);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).fm_preset);
+    try testing.expect(s.fm_voices[0].is_active());
+    try testing.expectEqual(FmAlgorithm.additive, s.fm_voices[0].patch.algorithm);
+    var buf: [256]i16 = undefined;
+    s.render_stereo(&buf, 100, 100, 100);
+    var nonzero = false;
+    for (buf) |x| if (x != 0) {
+        nonzero = true;
+        break;
+    };
+    try testing.expect(nonzero);
+
+    // Next note switches to built-in @f0.
+    run_to_tick(&s, 48);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).fm_custom);
+    try testing.expectEqual(@as(?u8, 0), part_of(&s, .lead).fm_preset);
+    try testing.expectEqual(FmAlgorithm.fm, s.fm_voices[0].patch.algorithm);
+
+    // Next note switches to @1 chiptune envelope.
+    run_to_tick(&s, 96);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).fm_custom);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).fm_preset);
+    try testing.expect(s.lead_env > 0);
 }

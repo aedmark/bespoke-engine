@@ -353,7 +353,22 @@ when Warden forgets Alarm:
   stop score
 ```
 
-`play score <Name>` overrides scene music in every scene until `stop score` or another `play score`. Parts loop together from their `L` once every part has ended (D-061). Melodic parts (`lead`, `bass`, `chords`) use chiptune envelopes `@0` to `@7` by default, may select built-in 2-operator FM presets `@f0` to `@f7` (Brass, Organ, Harpsichord, Bell, FM Bass, Strings, Flute, Clav; D-253), and may select built-in SID-style presets `@s0` to `@s7` (PWM Lead, Resonant Bass, Fast Arp Chord, Sync Lead, Ring Bell, Filtered Pad, Acid Lead, Snappy Synth) with optional 3-step arpeggios `A<o1>,<o2>` (`-24` to `24`) or `A0` to clear (D-254). The choice is World state (`#SceneScore` facts and the `#PlayingScore` property of `Music`), so saves and rewinds restore it.
+`play score <Name>` overrides scene music in every scene until `stop score` or another `play score`. Parts loop together from their `L` once every part has ended (D-061). Melodic parts (`lead`, `bass`, `chords`) use chiptune envelopes `@0` to `@7` by default, may select built-in 2-operator FM presets `@f0` to `@f7` (Brass, Organ, Harpsichord, Bell, FM Bass, Strings, Flute, Clav; D-253), built-in SID-style presets `@s0` to `@s7` (PWM Lead, Resonant Bass, Fast Arp Chord, Sync Lead, Ring Bell, Filtered Pad, Acid Lead, Snappy Synth) with optional 3-step arpeggios `A<o1>,<o2>` (`-24` to `24`) or `A0` to clear (D-254), or script-declared custom FM instruments `@(<Name>)` (D-257). The choice is World state (`#SceneScore` facts and the `#PlayingScore` property of `Music`), so saves and rewinds restore it.
+
+Custom 2-operator FM instruments use `instrument <Name> fm:` anywhere at the top level (up to 32 per script; omitted fields keep defaults):
+
+```bespoke
+instrument WarmBrass fm:
+  algorithm fm
+  feedback 4
+  modulator mult 2, detune 0, wave sine, level 180, attack 40, decay 80, sustain 140, release 40
+  carrier mult 2, detune 3, wave sine, level 220, attack 30, decay 60, sustain 200, release 50
+
+score Fanfare:
+  lead "t112 o4 l4 @(WarmBrass) c d e2"
+```
+
+Valid FM operator parameters are `mult` (`1..255` half-steps, `2` = `1.0x`), `detune` (signed phase offset), `wave` (`sine`, `half_sine`, `abs_sine`, `quarter_sine`), `level` (`0..255`), `attack` (`0..65535`), `decay` (`0..65535`), `sustain` (`0..256`), and `release` (`0..65535`); `algorithm` is `fm` or `additive` and `feedback` is `0` to `7`.
 
 ### Typed commands (P26-01, D-057)
 

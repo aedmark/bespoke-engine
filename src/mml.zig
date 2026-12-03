@@ -25,6 +25,9 @@ pub const MAX_VOLUME: u32 = 15;
 pub const MAX_ENVELOPE: u32 = 7;
 /// `@fn` selects one of the built-in FM presets P53-02 defines.
 pub const MAX_FM_PRESET: u32 = 7;
+/// Maximum number of script-declared custom FM instruments per script (P53-04, D-257).
+pub const MAX_CUSTOM_FM: usize = 32;
+pub const MAX_INSTRUMENT_NAME: usize = 64;
 /// `@sn` selects one of the built-in SID presets P54-02 defines.
 pub const MAX_SID_PRESET: u32 = 7;
 pub const MAX_ARP_OFFSET: i32 = 24;
@@ -43,6 +46,71 @@ pub const Note = struct { midi: u8, ticks: u32 };
 pub const Hit = struct { drum: Drum, ticks: u32 };
 pub const Arp = struct { offsets: [3]i8, len: u8 };
 
+/// The four OPL2-style waveforms derived from the sine lookup table.
+pub const FmWave = enum(u8) { sine, half_sine, abs_sine, quarter_sine };
+
+/// 2-operator routing: serial phase modulation (`fm`) or parallel sum (`additive`).
+pub const FmAlgorithm = enum(u8) { fm, additive };
+
+/// Data-only configuration for one FM operator.
+pub const FmOp = struct {
+    /// Frequency ratio in half-steps: 1 = 0.5x, 2 = 1.0x, 3 = 1.5x, 4 = 2.0x, etc.
+    mult: u8 = 2,
+    /// Signed fine detune in 32-bit phase-increment units.
+    detune: i32 = 0,
+    wave: FmWave = .sine,
+    /// Output level (0..255).
+    level: u8 = 255,
+    /// Q15 per-sample attack step; 0 jumps straight to peak.
+    attack: u16 = 0,
+    /// Q15 per-sample decay step; 0 jumps straight to sustain.
+    decay: u16 = 0,
+    /// Sustain floor in 256ths of peak (0..256).
+    sustain: u16 = 256,
+    /// Q15 per-sample release step; 0 silences immediately on note-off.
+    release: u16 = 40,
+};
+
+/// Data-only 2-operator FM instrument patch.
+pub const FmPatch = struct {
+    modulator: FmOp = .{},
+    carrier: FmOp = .{},
+    /// Modulator self-feedback depth (0 = off, 1..7 = increasing 2-sample averaged feedback).
+    feedback: u3 = 0,
+    algorithm: FmAlgorithm = .fm,
+};
+
+/// Script-declared custom FM instrument stored on compiled programs and loaded packages (P53-04, D-257).
+pub const FmPatchDecl = struct {
+    name: []const u8,
+    patch: FmPatch = .{},
+    line: u32 = 0,
+
+    pub fn deinit_owned(self: *FmPatchDecl, allocator: std.mem.Allocator) void {
+        allocator.free(self.name);
+    }
+
+    pub fn dupe(allocator: std.mem.Allocator, src: FmPatchDecl) !FmPatchDecl {
+        return .{
+            .name = try allocator.dupe(u8, src.name),
+            .patch = src.patch,
+            .line = src.line,
+        };
+    }
+};
+
+/// Compile-time table of declared custom instrument names used to resolve `@(Name)` in MML (P53-04, D-257).
+pub const InstrumentResolver = struct {
+    fm_names: []const []const u8 = &.{},
+
+    pub fn find_fm(self: InstrumentResolver, name: []const u8) ?u8 {
+        for (self.fm_names, 0..) |candidate, i| {
+            if (std.mem.eql(u8, candidate, name)) return @intCast(i);
+        }
+        return null;
+    }
+};
+
 pub const Event = union(enum) {
     note: Note,
     rest: u32,
@@ -55,6 +123,8 @@ pub const Event = union(enum) {
     envelope: u8,
     /// Built-in FM preset index, 0 to `MAX_FM_PRESET` (P53-02, D-253).
     fm_preset: u8,
+    /// Script-declared custom FM instrument index (0..MAX_CUSTOM_FM - 1) from `@(Name)` (P53-04, D-257).
+    fm_custom: u8,
     /// Built-in SID preset index, 0 to `MAX_SID_PRESET` (P54-02, D-254).
     sid_preset: u8,
     /// 3-step semitone arpeggio override for SID voices (P54-02, D-254).
@@ -98,7 +168,24 @@ pub const ParseError = error{ InvalidScore, OutOfMemory };
 /// Parses one track. Octave changes, lengths, and other state inside `[ ]n` apply on every pass,
 /// as in an MML player, so `[c >]2` plays two different octaves.
 pub fn parse(allocator: std.mem.Allocator, text: []const u8, kind: TrackKind, diag: *Diagnostic) ParseError!Score {
-    var p = Parser{ .text = text, .kind = kind, .diag = diag, .events = std.array_list.Managed(Event).init(allocator) };
+    return parse_with(allocator, text, kind, .{}, diag);
+}
+
+/// Parses one track with an explicit table of script-declared custom instruments (P53-04, D-257).
+pub fn parse_with(
+    allocator: std.mem.Allocator,
+    text: []const u8,
+    kind: TrackKind,
+    resolver: InstrumentResolver,
+    diag: *Diagnostic,
+) ParseError!Score {
+    var p = Parser{
+        .text = text,
+        .kind = kind,
+        .resolver = resolver,
+        .diag = diag,
+        .events = std.array_list.Managed(Event).init(allocator),
+    };
     errdefer p.events.deinit();
     try p.run();
     var total: u64 = 0;
@@ -140,9 +227,20 @@ pub const ScoreDecl = struct {
 
     /// Checks every part; on failure `diag` holds the first error and `part` its index.
     pub fn validate(self: *const ScoreDecl, allocator: std.mem.Allocator, diag: *Diagnostic, part: *usize) ParseError!void {
+        return self.validate_with(allocator, .{}, diag, part);
+    }
+
+    /// Checks every part against script-declared custom instruments (P53-04, D-257).
+    pub fn validate_with(
+        self: *const ScoreDecl,
+        allocator: std.mem.Allocator,
+        resolver: InstrumentResolver,
+        diag: *Diagnostic,
+        part: *usize,
+    ) ParseError!void {
         for (self.parts, 0..) |text, i| {
             part.* = i;
-            var score = try parse(allocator, text, part_kind(i), diag);
+            var score = try parse_with(allocator, text, part_kind(i), resolver, diag);
             score.deinit();
         }
     }
@@ -195,6 +293,7 @@ const Repeat = struct {
 const Parser = struct {
     text: []const u8,
     kind: TrackKind,
+    resolver: InstrumentResolver = .{},
     diag: *Diagnostic,
     events: std.array_list.Managed(Event),
     pos: usize = 0,
@@ -423,6 +522,21 @@ const Parser = struct {
                         self.pos += 1;
                         const preset = try self.required(at, 0, MAX_SID_PRESET, "SID preset must be @s0 to @s7");
                         try self.emit(at, .{ .sid_preset = @intCast(preset) });
+                    } else if (self.peek() == '(') {
+                        if (self.kind == .percussion) return self.fail(at, "FM presets belong on melodic tracks");
+                        self.pos += 1;
+                        const name_start = self.pos;
+                        while (self.peek()) |ic| {
+                            const ok = (ic >= 'a' and ic <= 'z') or (ic >= 'A' and ic <= 'Z') or (ic >= '0' and ic <= '9') or ic == '_';
+                            if (!ok) break;
+                            self.pos += 1;
+                        }
+                        const name = self.text[name_start..self.pos];
+                        if (name.len > MAX_INSTRUMENT_NAME) return self.fail(at, "instrument name is too long (max 64 characters)");
+                        if (name.len == 0 or self.peek() != ')') return self.fail(at, "custom instrument must be @(Name)");
+                        self.pos += 1;
+                        const idx = self.resolver.find_fm(name) orelse return self.fail(at, "unknown custom FM instrument");
+                        try self.emit(at, .{ .fm_custom = idx });
                     } else {
                         const preset = try self.required(at, 0, MAX_ENVELOPE, "envelope must be @0 to @7");
                         try self.emit(at, .{ .envelope = @intCast(preset) });
@@ -661,4 +775,27 @@ test "P54-02: SID preset selector @s0..@s7 and A arpeggio parse on melodic track
     try expect_error("A4 c", .melodic, 1, "arpeggio must be A0 or A<o1>,<o2> (-24 to 24)");
     try expect_error("A25,7 c", .melodic, 1, "arpeggio must be A0 or A<o1>,<o2> (-24 to 24)");
     try expect_error("A4,7 k4", .percussion, 1, "arpeggio belongs on melodic tracks");
+}
+
+test "P53-04: custom FM selector @(Name) resolves against declared instruments and rejects invalid forms" {
+    const names = [_][]const u8{ "WarmBrass", "Bell_2" };
+    const resolver = InstrumentResolver{ .fm_names = &names };
+    var diag = Diagnostic{};
+    var score = try parse_with(testing.allocator, "@(WarmBrass) c4 @(Bell_2) d4 @f1 e4", .melodic, resolver, &diag);
+    defer score.deinit();
+    try testing.expectEqual(Event{ .fm_custom = 0 }, score.events[0]);
+    try testing.expectEqual(Event{ .fm_custom = 1 }, score.events[2]);
+    try testing.expectEqual(Event{ .fm_preset = 1 }, score.events[4]);
+
+    try testing.expectError(error.InvalidScore, parse_with(testing.allocator, "@(Unknown) c4", .melodic, resolver, &diag));
+    try testing.expectEqualStrings("unknown custom FM instrument", diag.message);
+
+    try testing.expectError(error.InvalidScore, parse_with(testing.allocator, "@() c4", .melodic, resolver, &diag));
+    try testing.expectEqualStrings("custom instrument must be @(Name)", diag.message);
+
+    try testing.expectError(error.InvalidScore, parse_with(testing.allocator, "@(WarmBrass c4", .melodic, resolver, &diag));
+    try testing.expectEqualStrings("custom instrument must be @(Name)", diag.message);
+
+    try testing.expectError(error.InvalidScore, parse_with(testing.allocator, "@(WarmBrass) k4", .percussion, resolver, &diag));
+    try testing.expectEqualStrings("FM presets belong on melodic tracks", diag.message);
 }

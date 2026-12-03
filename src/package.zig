@@ -119,6 +119,9 @@ pub const Section = enum(u8) {
     /// The script's `branch` blocks (P50-13, D-235). Optional: a reader without it opens no
     /// branch, and `open branch` does nothing.
     branches,
+    /// Script-declared custom FM instruments (P53-04, D-257). Optional: a reader without it
+    /// skips it unless a score references `@(Name)`.
+    fm_patches,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -128,7 +131,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -144,6 +147,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
+    "FMPT".*,
 };
 
 comptime {
@@ -1637,7 +1641,7 @@ fn read_alias_declaration(allocator: std.mem.Allocator, world: *const World, rea
 
 /// Untrusted input: scene counts are bounded and every part's MML is parsed again, so a
 /// package cannot hand the audio thread a score the compiler would have rejected.
-fn read_score_declaration(allocator: std.mem.Allocator, reader: anytype) !mml.ScoreDecl {
+fn read_score_declaration_with(allocator: std.mem.Allocator, reader: anytype, resolver: mml.InstrumentResolver) !mml.ScoreDecl {
     var decl = mml.ScoreDecl{ .name = try read_str(allocator, reader) };
     var scenes_made: usize = 0;
     var parts_made: usize = 0;
@@ -1663,11 +1667,89 @@ fn read_score_declaration(allocator: std.mem.Allocator, reader: anytype) !mml.Sc
     if (decl.name.len == 0) return error.InvalidScoreConfig;
     var diag = mml.Diagnostic{};
     var part: usize = 0;
-    decl.validate(allocator, &diag, &part) catch |err| return switch (err) {
+    decl.validate_with(allocator, resolver, &diag, &part) catch |err| return switch (err) {
         error.OutOfMemory => error.OutOfMemory,
         error.InvalidScore => error.InvalidScoreConfig,
     };
     return decl;
+}
+
+fn write_fm_op(w: anytype, op: mml.FmOp) !void {
+    try w.writeByte(op.mult);
+    try w.writeInt(i32, op.detune, .little);
+    try w.writeByte(@intFromEnum(op.wave));
+    try w.writeByte(op.level);
+    try w.writeInt(u16, op.attack, .little);
+    try w.writeInt(u16, op.decay, .little);
+    try w.writeInt(u16, op.sustain, .little);
+    try w.writeInt(u16, op.release, .little);
+}
+
+fn read_fm_op(reader: anytype) !mml.FmOp {
+    const mult = try reader.takeByte();
+    if (mult == 0) return error.InvalidScoreConfig;
+    const detune = try reader.takeInt(i32, .little);
+    const wave_byte = try reader.takeByte();
+    const wave = std.enums.fromInt(mml.FmWave, wave_byte) orelse return error.InvalidScoreConfig;
+    const level = try reader.takeByte();
+    const attack = try reader.takeInt(u16, .little);
+    const decay = try reader.takeInt(u16, .little);
+    const sustain = try reader.takeInt(u16, .little);
+    if (sustain > 256) return error.InvalidScoreConfig;
+    const release = try reader.takeInt(u16, .little);
+    return .{
+        .mult = mult,
+        .detune = detune,
+        .wave = wave,
+        .level = level,
+        .attack = attack,
+        .decay = decay,
+        .sustain = sustain,
+        .release = release,
+    };
+}
+
+fn write_fm_patches(w: anytype, patches: []const mml.FmPatchDecl) !void {
+    try w.writeByte(@intCast(patches.len));
+    for (patches) |decl| {
+        try write_str(w, decl.name);
+        try w.writeByte(@intFromEnum(decl.patch.algorithm));
+        try w.writeByte(@intCast(decl.patch.feedback));
+        try write_fm_op(w, decl.patch.modulator);
+        try write_fm_op(w, decl.patch.carrier);
+    }
+}
+
+fn read_fm_patches(allocator: std.mem.Allocator, reader: anytype, out: *std.array_list.Managed(mml.FmPatchDecl)) !void {
+    const count = try reader.takeByte();
+    if (count == 0 or count > mml.MAX_CUSTOM_FM) return error.InvalidScoreConfig;
+    for (0..count) |_| {
+        const name = try read_str(allocator, reader);
+        errdefer allocator.free(name);
+        if (name.len == 0 or name.len > mml.MAX_INSTRUMENT_NAME) return error.InvalidScoreConfig;
+        for (name) |c| {
+            const ok = (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_';
+            if (!ok) return error.InvalidScoreConfig;
+        }
+        for (out.items) |prior| {
+            if (std.mem.eql(u8, prior.name, name)) return error.InvalidScoreConfig;
+        }
+        const algo_byte = try reader.takeByte();
+        const algorithm = std.enums.fromInt(mml.FmAlgorithm, algo_byte) orelse return error.InvalidScoreConfig;
+        const fb_byte = try reader.takeByte();
+        if (fb_byte > 7) return error.InvalidScoreConfig;
+        const modulator = try read_fm_op(reader);
+        const carrier = try read_fm_op(reader);
+        try out.append(.{
+            .name = name,
+            .patch = .{
+                .algorithm = algorithm,
+                .feedback = @intCast(fb_byte),
+                .modulator = modulator,
+                .carrier = carrier,
+            },
+        });
+    }
 }
 
 fn read_flag(reader: anytype) !bool {
@@ -1977,6 +2059,7 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .fm_patches => return used(compiled.fm_patches.items.len) and try done(write_fm_patches(w, compiled.fm_patches.items)),
     }
 }
 
@@ -2489,17 +2572,31 @@ pub fn load_package_linked(
         }
         try finish(&stream);
     };
+    var fm_patches = std.array_list.Managed(mml.FmPatchDecl).init(allocator);
+    errdefer {
+        for (fm_patches.items) |*p| p.deinit_owned(allocator);
+        fm_patches.deinit();
+    }
+    if (comptime linked.contains(.fm_patches)) if (table.get(.fm_patches)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        try read_fm_patches(allocator, &stream, &fm_patches);
+        try finish(&stream);
+    };
     var scores = std.array_list.Managed(mml.ScoreDecl).init(allocator);
     errdefer {
         for (scores.items) |*decl| decl.deinit_owned(allocator);
         scores.deinit();
     }
     if (comptime linked.contains(.scores)) if (table.get(.scores)) |bytes| {
+        const fm_names = try allocator.alloc([]const u8, fm_patches.items.len);
+        defer allocator.free(fm_names);
+        for (fm_patches.items, 0..) |decl, i| fm_names[i] = decl.name;
+        const resolver = mml.InstrumentResolver{ .fm_names = fm_names };
         var stream: std.Io.Reader = .fixed(bytes);
         const count = try stream.takeInt(u32, .little);
         if (count > 256) return error.InvalidScoreConfig;
         for (0..count) |_| {
-            var decl = try read_score_declaration(allocator, &stream);
+            var decl = try read_score_declaration_with(allocator, &stream, resolver);
             scores.append(decl) catch |err| {
                 decl.deinit_owned(allocator);
                 return err;
@@ -2831,6 +2928,7 @@ pub fn load_package_linked(
         .commands = commands,
         .aliases = aliases,
         .scores = scores,
+        .fm_patches = fm_patches,
         .cast = cast,
         .cue_guards = cue_guards,
         .cue_handler_chain = cue_handler_chain,
@@ -3855,5 +3953,88 @@ test "P49-01: compatibility fixture format-1-cycles.bspk loads with its colour c
     try testing.expectEqual(@as(usize, 1), loaded.art.cycles.len);
     try testing.expectEqual(@as(u16, 8), loaded.art.cycles[0].every);
     try testing.expectEqual(@as(usize, 3), loaded.art.cycles[0].colours.len);
+}
+
+test "P53-04: FMPT optional section round-trips custom FM patches and rejects corrupt payloads" {
+    const testing = std.testing;
+    const src =
+        \\instrument WarmBrass fm:
+        \\  algorithm additive
+        \\  feedback 4
+        \\  modulator mult 2, detune -12, wave half_sine, level 180, attack 40, decay 80, sustain 140, release 50
+        \\  carrier mult 3, detune 6, wave quarter_sine, level 220, attack 30, decay 60, sustain 200, release 70
+        \\score Brass:
+        \\  lead "@(WarmBrass) o4 l4 c d e"
+    ;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, src, &bytes);
+
+    try testing.expect((try sections_of(bytes.items)).contains(.fm_patches));
+
+    // Verify section flags byte is 0 (optional).
+    var at: usize = @sizeOf(PackageHeader);
+    var fmpt_header_offset: ?usize = null;
+    var fmpt_len: usize = 0;
+    while (at + SECTION_HEADER_LEN <= bytes.items.len) {
+        const len = std.mem.readInt(u32, bytes.items[at + 5 ..][0..4], .little);
+        if (std.mem.eql(u8, bytes.items[at..][0..4], &"FMPT".*)) {
+            try testing.expectEqual(@as(u8, 0), bytes.items[at + 4]);
+            fmpt_header_offset = at;
+            fmpt_len = len;
+            break;
+        }
+        at += SECTION_HEADER_LEN + len;
+    }
+    try testing.expect(fmpt_header_offset != null);
+
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(bytes.items);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+
+    try testing.expectEqual(@as(usize, 1), loaded.fm_patches.items.len);
+    const p = loaded.fm_patches.items[0];
+    try testing.expectEqualStrings("WarmBrass", p.name);
+    try testing.expectEqual(mml.FmAlgorithm.additive, p.patch.algorithm);
+    try testing.expectEqual(@as(u3, 4), p.patch.feedback);
+    try testing.expectEqual(@as(u8, 2), p.patch.modulator.mult);
+    try testing.expectEqual(@as(i32, -12), p.patch.modulator.detune);
+    try testing.expectEqual(mml.FmWave.half_sine, p.patch.modulator.wave);
+    try testing.expectEqual(@as(u8, 180), p.patch.modulator.level);
+    try testing.expectEqual(@as(u16, 40), p.patch.modulator.attack);
+    try testing.expectEqual(@as(u16, 80), p.patch.modulator.decay);
+    try testing.expectEqual(@as(u16, 140), p.patch.modulator.sustain);
+    try testing.expectEqual(@as(u16, 50), p.patch.modulator.release);
+    try testing.expectEqual(@as(u8, 3), p.patch.carrier.mult);
+    try testing.expectEqual(@as(i32, 6), p.patch.carrier.detune);
+    try testing.expectEqual(mml.FmWave.quarter_sine, p.patch.carrier.wave);
+    try testing.expectEqual(@as(u8, 220), p.patch.carrier.level);
+    try testing.expectEqual(@as(u16, 30), p.patch.carrier.attack);
+    try testing.expectEqual(@as(u16, 60), p.patch.carrier.decay);
+    try testing.expectEqual(@as(u16, 200), p.patch.carrier.sustain);
+    try testing.expectEqual(@as(u16, 70), p.patch.carrier.release);
+
+    // Corrupt FMPT count (0) and truncated payload must fail cleanly.
+    const hdr_off = fmpt_header_offset.?;
+    const prefix = bytes.items[0 .. hdr_off + SECTION_HEADER_LEN];
+    const suffix = bytes.items[hdr_off + SECTION_HEADER_LEN + fmpt_len ..];
+    const corrupt_cases = [_]struct { data: []const u8, err: anyerror }{
+        .{ .data = &.{0}, .err = error.InvalidScoreConfig },
+        .{ .data = &.{1}, .err = error.EndOfStream },
+    };
+    for (corrupt_cases) |c| {
+        var bad = std.array_list.Managed(u8).init(testing.allocator);
+        defer bad.deinit();
+        try bad.appendSlice(prefix);
+        try bad.appendSlice(c.data);
+        try bad.appendSlice(suffix);
+        std.mem.writeInt(u32, bad.items[hdr_off + 5 ..][0..4], @intCast(c.data.len), .little);
+        reseal_for_test(bad.items);
+        try testing.expectError(c.err, load_for_test(bad.items));
+    }
 }
 

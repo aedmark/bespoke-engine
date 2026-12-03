@@ -3116,3 +3116,63 @@ test "P49-01: colour cycles compile with explicit or default intervals and rejec
         try testing.expect(std.mem.indexOf(u8, res.message(), c.needle) != null);
     }
 }
+
+test "P53-04: compiler parses instrument fm blocks before or after score, preserves identifier use, and validates fields" {
+    const testing = std.testing;
+    const valid =
+        \\entity Horn
+        \\on cue Plays(instrument):
+        \\  say instrument: "tuned"
+        \\
+        \\score BrassAir:
+        \\  lead "@(WarmBrass) o4 l4 c d @(DefaultBell) e"
+        \\
+        \\instrument WarmBrass fm:
+        \\  algorithm additive
+        \\  feedback 4
+        \\  modulator mult 2, detune -12, wave half_sine, level 180, attack 40, decay 80, sustain 140, release 50
+        \\  carrier mult 3, detune 6, wave quarter_sine, level 220, attack 30, decay 60, sustain 200, release 70
+        \\
+        \\instrument DefaultBell fm:
+    ;
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var compiled = try compile_source(testing.allocator, &world, null, valid);
+    defer compiled.deinit();
+    try testing.expectEqual(@as(usize, 2), compiled.fm_patches.items.len);
+    const warm = compiled.fm_patches.items[0];
+    try testing.expectEqualStrings("WarmBrass", warm.name);
+    try testing.expectEqual(mml_mod.FmAlgorithm.additive, warm.patch.algorithm);
+    try testing.expectEqual(@as(u3, 4), warm.patch.feedback);
+    try testing.expectEqual(@as(u8, 2), warm.patch.modulator.mult);
+    try testing.expectEqual(@as(i32, -12), warm.patch.modulator.detune);
+    try testing.expectEqual(mml_mod.FmWave.half_sine, warm.patch.modulator.wave);
+    try testing.expectEqual(@as(u8, 180), warm.patch.modulator.level);
+    try testing.expectEqual(@as(u16, 40), warm.patch.modulator.attack);
+    try testing.expectEqual(@as(u16, 80), warm.patch.modulator.decay);
+    try testing.expectEqual(@as(u16, 140), warm.patch.modulator.sustain);
+    try testing.expectEqual(@as(u16, 50), warm.patch.modulator.release);
+    try testing.expectEqual(@as(u8, 3), warm.patch.carrier.mult);
+    try testing.expectEqual(@as(i32, 6), warm.patch.carrier.detune);
+    try testing.expectEqual(mml_mod.FmWave.quarter_sine, warm.patch.carrier.wave);
+    try testing.expectEqual(@as(u16, 200), warm.patch.carrier.sustain);
+    try testing.expectEqualStrings("DefaultBell", compiled.fm_patches.items[1].name);
+    try testing.expectEqual(mml_mod.FmPatch{}, compiled.fm_patches.items[1].patch);
+
+    const Case = struct { src: []const u8, line: u32, needle: []const u8 };
+    const cases = [_]Case{
+        .{ .src = "score S:\n  lead \"@(Missing) c4\"\n", .line = 2, .needle = "unknown custom FM instrument" },
+        .{ .src = "instrument A fm:\ninstrument A fm:\n", .line = 2, .needle = "declared twice" },
+        .{ .src = "instrument A fm:\n  feedback 8\n", .line = 2, .needle = "feedback must be 0 to 7" },
+        .{ .src = "instrument A fm:\n  algorithm FM2\n", .line = 2, .needle = "must be 'fm' or 'additive'" },
+        .{ .src = "instrument A fm:\n  modulator sustain 257\n", .line = 2, .needle = "sustain must be 0 to 256" },
+        .{ .src = "instrument A fm:\n  carrier wave noise\n", .line = 2, .needle = "unknown FM wave" },
+        .{ .src = "instrument A sid:\n", .line = 1, .needle = "not supported yet" },
+    };
+    for (cases) |c| {
+        const res = check_source(testing.allocator, c.src);
+        try testing.expect(!res.is_valid);
+        try testing.expectEqual(c.line, res.line);
+        try testing.expect(std.mem.indexOf(u8, res.message(), c.needle) != null);
+    }
+}

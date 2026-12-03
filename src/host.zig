@@ -979,11 +979,23 @@ fn walk_target(world: *const World, sp: *const SpatialSystem, room: ?EntityId, t
 pub const ScriptSoundtrack = struct {
     allocator: std.mem.Allocator,
     parsed: []mml_mod.Score,
+    fm_patches: []audio_mod.FmPatch = &.{},
     scores: []audio_mod.MmlScore,
     music: []audio_mod.Music,
     soundtrack: audio_mod.Soundtrack,
 
     pub fn init(allocator: std.mem.Allocator, compiled: *const codegen.CompiledProgram) !ScriptSoundtrack {
+        const patch_decls = compiled.fm_patches.items;
+        const fm_patches = try allocator.alloc(audio_mod.FmPatch, patch_decls.len);
+        errdefer allocator.free(fm_patches);
+        const fm_names = try allocator.alloc([]const u8, patch_decls.len);
+        defer allocator.free(fm_names);
+        for (patch_decls, 0..) |decl, i| {
+            fm_patches[i] = decl.patch;
+            fm_names[i] = decl.name;
+        }
+        const resolver = mml_mod.InstrumentResolver{ .fm_names = fm_names };
+
         const decls = compiled.scores.items;
         const parsed = try allocator.alloc(mml_mod.Score, decls.len * mml_mod.PART_COUNT);
         var parsed_made: usize = 0;
@@ -996,13 +1008,13 @@ pub const ScriptSoundtrack = struct {
         const music = try allocator.alloc(audio_mod.Music, decls.len);
         errdefer allocator.free(music);
         for (decls, 0..) |decl, i| {
-            scores[i] = .{};
+            scores[i] = .{ .fm_patches = fm_patches };
             for (decl.parts, 0..) |text, part| {
                 // Compiled and loaded scores were validated already; a failure here is a bug in
                 // that validation, reported rather than played.
                 var diag = mml_mod.Diagnostic{};
                 const slot = &parsed[i * mml_mod.PART_COUNT + part];
-                slot.* = mml_mod.parse(allocator, text, mml_mod.part_kind(part), &diag) catch |err| switch (err) {
+                slot.* = mml_mod.parse_with(allocator, text, mml_mod.part_kind(part), resolver, &diag) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
                     error.InvalidScore => return error.InvalidScoreConfig,
                 };
@@ -1014,6 +1026,7 @@ pub const ScriptSoundtrack = struct {
         return .{
             .allocator = allocator,
             .parsed = parsed,
+            .fm_patches = fm_patches,
             .scores = scores,
             .music = music,
             .soundtrack = .{ .tracks = music },
@@ -1027,6 +1040,7 @@ pub const ScriptSoundtrack = struct {
     pub fn deinit(self: *ScriptSoundtrack) void {
         for (self.parsed) |*p| p.deinit();
         self.allocator.free(self.parsed);
+        self.allocator.free(self.fm_patches);
         self.allocator.free(self.scores);
         self.allocator.free(self.music);
     }
@@ -2765,6 +2779,54 @@ test "P28-03: script scores become a soundtrack the frame's score name selects" 
     var none = try ScriptSoundtrack.init(testing.allocator, &plain);
     defer none.deinit();
     try testing.expect(!none.has_scores());
+}
+
+test "P53-04: ScriptSoundtrack resolves custom FM instruments and drives AudioBridge" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = spatial_mod.SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene Hall:
+        \\  marks: Door
+        \\instrument WarmBrass fm:
+        \\  algorithm additive
+        \\  feedback 4
+        \\  modulator mult 2, wave half_sine, level 180, attack 50
+        \\  carrier mult 2, detune 6, wave abs_sine, level 220, attack 40, sustain 200
+        \\score Theme:
+        \\  lead "@(WarmBrass) o4 l4 c d e"
+        \\  scene Hall
+        \\transition to scene Hall
+    );
+    defer compiled.deinit();
+    var music = try ScriptSoundtrack.init(testing.allocator, &compiled);
+    defer music.deinit();
+    try testing.expectEqual(@as(usize, 1), music.fm_patches.len);
+
+    var vm = VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    vm.spatial = &spatial;
+    try run_initial_statements(&world, &vm, &compiled);
+
+    var audio = audio_mod.AudioBridge.init();
+    audio.set_soundtrack(&music.soundtrack);
+    var bridge = display_mod.DisplayBridge.init();
+    bridge.attach_audio_bridge(&audio);
+    var pcm: [512]i16 = undefined;
+    bridge.capture_frame(&world, &spatial, &vm);
+    audio.render_samples(&pcm);
+
+    try testing.expect(audio.synth.fm_voices[0].is_active());
+    try testing.expectEqual(@as(u3, 4), audio.synth.fm_voices[0].patch.feedback);
+    try testing.expectEqual(audio_mod.FmAlgorithm.additive, audio.synth.fm_voices[0].patch.algorithm);
+    var nonzero = false;
+    for (pcm) |s| if (s != 0) {
+        nonzero = true;
+        break;
+    };
+    try testing.expect(nonzero);
 }
 
 test "D-065: place_cast puts each cast member on its own scene's first mark" {

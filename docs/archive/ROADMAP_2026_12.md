@@ -52,11 +52,10 @@ Deferred item `P42-07` remains in [`ROADMAP.md`](../../ROADMAP.md).
 
 ## Phase 53: OPL2-Style 2-Operator FM Synthesis (completed items)
 
-Optional extension `P53-04` remains in [`ROADMAP.md`](../../ROADMAP.md).
-
 - [x] P53-01 Two-operator FM voice in `src/audio.zig`: pure-integer Q15 sine lookup table, `FmWave`, `FmOp`/`FmPatch`, `FmAlgorithm`, and `FmVoice`. Done 2026-12-01 (`zig test src/audio.zig` 37/37, `proofs/golden/audio.txt` unchanged).
 - [x] P53-02 Built-in FM preset bank and MML selection: D-253 records `@f0`..`@f7` and `@0`..`@7` return-to-chiptune; `src/mml.zig` parses selectors on melodic parts; `src/audio.zig` adds `FM_PRESETS` and mixes `fm_voices` on `ChiptuneSynth`. Done 2026-12-01.
 - [x] P53-03 Browser parity and budget check: `scenarios/scripts/fm_concert.bespoke` (originally `scenarios/fm_concert.bespoke`) and `bespoke-play.wasm` deterministic FM audio parity check in `studio/check_wasm.js`. Done 2026-12-01.
+- [x] P53-04 Custom script-declared FM patches (`D-257`): context-sensitive `instrument <Name> fm:` block, order-independent `@(Name)` MML selector (`src/mml.zig` `parse_with`), `ScriptSoundtrack` / `ChiptuneSynth` custom `FmPatch` playback (`src/audio.zig`, `src/host.zig`), and optional `BSP1` `FMPT` section (`flags = 0`, loaded before `SCOR` in `src/package.zig`). Done 2026-12-02.
 
 ## Phase 54: SID-Style Subtractive Synthesis (completed items)
 

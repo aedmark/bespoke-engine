@@ -31,10 +31,6 @@ Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with m
 
 - [ ] P42-07 Windows as a release target, once a contributor who uses Windows maintains it (D-143). Restore the template's Windows CI job, make the engine's SDL2 translation find MSYS2 headers through `--search-prefix`, and add Windows to the release hand-test. Deferred 2026-11-21 by the maintainer.
 
-## Phase 53: OPL2-Style 2-Operator FM Synthesis (Optional Extension)
-
-- [ ] P53-04 Optional extension: script-declared custom FM patches. Allow scripts to declare named 2-operator `FmPatch` instruments (carrier/modulator ratios, modulation depth, feedback, ADSR) stored in an optional `BSP1` package section (`flags = 0`, skipped cleanly by 1.0 readers) and selected from MML parts.
-
 ## Phase 54: SID-Style Subtractive Synthesis (Optional Extension)
 
 - [ ] P54-04 Optional extension: script-declared custom SID patches. Allow scripts to declare named `SidPatch` instruments (waveform, PWM rate and depth, sync/ring, filter mode/cutoff/resonance, ADSR, arpeggio pattern) stored in an optional `BSP1` package section (`flags = 0`, skipped cleanly by 1.0 readers) and selected from MML parts.
