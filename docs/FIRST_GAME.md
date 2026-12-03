@@ -97,4 +97,9 @@ Visit `https://YOUR-SITE.neocities.org/lantern-watch/`. Click **Sound: off** to 
 
 CI runs the command blocks above through the browser preview. The upload and live-site check are manual; the build needs no hosting credentials.
 
+## Next: parser games and custom art
+
+- **Text-first parser adventure:** Run `bespoke init my_game --template text` to scaffold a turn-based parser game with a scrolling transcript, room title, turn counter, and room art without stage verb/timeline chrome (`P49-02`, `D-191`). Put opening prose inside `on enter <OpeningScene>:` in `scripts/main.bespoke`, use `on cue Continues(Player):` for bare-Enter continuation prompts, and use `remember ResetTurns(Scene)` when leaving a title scene so gameplay starts at turn 0.
+- **Asset and include paths (`D-256`):** Inside a `bespoke init` project, `image ... from "art/..."` and `include "scripts/..."` resolve from the project root consistently across `bespoke check`, `bespoke compile`, `bespoke run`, `zig build`, and BeSpoke Studio. Pass `--no-audio` on desktop runs if the host has no audio daemon.
+
 Continue with the [authoring guide](AUTHORING.md) for scenes, dialogue, and puzzles.

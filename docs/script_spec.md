@@ -1,4 +1,4 @@
-# Vertical Slice Syntax Spec: The Tavern Heist
+# BeSpoke Script Language Specification
 
 ```
 entity Guard, Bard, Cat, Cheese
@@ -28,7 +28,7 @@ on cue Steal(Cat, victim) where CharmedBy(victim, _) and Carries(victim, loot):
   remember Carries(Cat, loot)
 ```
 
-> **Implementation note (D-072, D-161):** the `where` guard is evaluated when the cue fires. `victim` is bound to the cue's target, both clauses must hold for that same victim, and `loot` matches any entity the victim carries. If the guard fails, dispatch tries the next handler (D-160), then a less specific one (such as `on cue Steal(thief, victim):`), and runs nothing if none is left. A guard pattern takes one argument (a state) or two (a fact), joined with `and`; up to eight distinct variables. The body reads the bindings: above, `victim` is the entity robbed and `loot` the thing the guard found it carrying. The runnable form of this slice is [`scenarios/tavern_heist.bespoke`](../scenarios/tavern_heist.bespoke).
+> **Implementation note (D-072, D-161):** the `where` guard is evaluated when the cue fires. `victim` is bound to the cue's target, both clauses must hold for that same victim, and `loot` matches any entity the victim carries. If the guard fails, dispatch tries the next handler (D-160), then a less specific one (such as `on cue Steal(thief, victim):`), and runs nothing if none is left. A guard pattern takes one argument (a state) or two (a fact), joined with `and`; up to eight distinct variables. The body reads the bindings: above, `victim` is the entity robbed and `loot` the thing the guard found it carrying. The runnable form of this slice is [`scenarios/scripts/tavern_heist.bespoke`](../scenarios/scripts/tavern_heist.bespoke).
 
 ## Declarations and Facts
 
@@ -149,6 +149,7 @@ clock: turns
 - `wait 3 ticks` in a turn game waits three turns, and `remember X for 3 ticks` lasts three turns.
 - `clock: realtime` may be written for the default. A game has one clock; a second `clock:` line is a compile error. `clock` stays usable as a name.
 - Headless (`bespoke run --headless --input`), a turn game types its input lines in order: each line that takes a turn runs one tick, a walk runs until it arrives, and the run stops when the lines are spent or `--ticks` is reached. A line's leading number is read only by a realtime game.
+- **Text template turn counter:** in a `--template text` browser shell, `#TurnCount` on `Scene` tracks displayed player turns across saves and rewinds (`game_turn_count()`), while `world.current_tick` stays monotonic; asserting `remember ResetTurns(Scene)` zeroes `#TurnCount` on that tick (for example when leaving an opening title screen).
 
 ## Includes (P48-15, D-169, D-185)
 
@@ -366,7 +367,7 @@ alias ExposureSlip: "slip", "receipt"
 
 - One `command` line may give several phrases for its cue, separated by commas on that line; each is its own frame, as if written on its own line (D-210). A script may declare 51 phrases in all, the room the engine always had beside its 13 frames; `limit commands N` raises that, up to 408, and a phrase past the limit is a compile error rather than a frame dropped.
 
-- A frame is lowercase words and at most two `<thing>` slots, starting with a word and never with two slots side by side. Engine frames: `look at`, `examine`, `x` (`LooksAt`); `appeal to` (`Appeals`, P45-05); `use <thing> with/on <thing>`, `use <thing>` (`Uses`); `ask <thing> about <thing>`, `talk to <thing>` (`TalksTo`); `present <thing> to <thing>`, `show <thing> to <thing>` (`Presents`); `go to`, `walk to` (`WalksTo`).
+- A frame is lowercase words and at most two `<thing>` slots, starting with a word and never with two slots side by side. Engine frames: `look at`, `examine`, `x` (`LooksAt`); `appeal to` (`Appeals`, P45-05); `use <thing> with/on <thing>`, `use <thing>` (`Uses`); `ask <thing> about <thing>`, `talk to <thing>` (`TalksTo`); `present <thing> to <thing>`, `show <thing> to <thing>` (`Presents`); `go to`, `walk to` (`WalksTo`). Submitting an empty line (bare Enter, or `wasm_submit_command(0)`) fires `Continues(actor)` via `host.run_command` if declared, taking a turn when handled.
 - Typed input ignores case, punctuation, and the articles `a`, `an`, `the`.
 - An entity answers to the words of its name, split at capitals, spaces, and underscores (`ExposureSlip` answers to "exposure slip" and "slip"), and to the words of its `alias` phrases. Only what is in the actor's room or carried by the actor can be named. A script moves a thing between rooms with `At(thing, room)` facts (D-209): an `At` fact puts it in that room's scope, and a prop someone carries (`Carries` or `InInventory`), or whose `At` facts name only other rooms, is no longer in the room its scene listed. If two things match, the command is ambiguous and the game asks which.
 - Hosts that enable the window's command bar let the player type these lines: Enter focuses the bar, Esc leaves, Up/Down recall history, Tab completes a word. A browser deck turns on the same bar with `command_bar`, and the page made by `bespoke init` has it on.

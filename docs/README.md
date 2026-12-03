@@ -7,6 +7,8 @@ This directory stores durable project knowledge for the BeSpoke Engine. Each fac
 | Document | Primary audience | Owns | Does not own |
 | --- | --- | --- | --- |
 | [`../README.md`](../README.md) | Users and newcomers | Purpose, vision, and quick entry points | Internal workflow or session state |
+| [`../scenarios/README.md`](../scenarios/README.md) | Users and game authors | Index of full sample games and CLI scripts | Engine internals |
+| [`../proofs/README.md`](../proofs/README.md) | Developers | Feature-verification slices (`bespoke-proofs`) and goldens | End-user game tutorials |
 | [`../AGENTS.md`](../AGENTS.md) | Coding agents and maintainers | Standing working rules and repository conventions | Feature history or design rationale |
 | [`../ROADMAP.md`](../ROADMAP.md) | Maintainers and contributors | Planned scope and status | Detailed implementation notes |
 | [`HANDOFF.md`](HANDOFF.md) | The next work session | Current state, active context, immediate next steps | Permanent design rules |

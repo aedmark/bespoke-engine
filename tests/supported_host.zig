@@ -31,6 +31,7 @@ const BrowserHooks = struct {
 
 const browser_deck = bespoke.wasm.script_deck_with("API fixture", source, .{
     .setup = BrowserHooks.setup,
+    .stage_chrome = false,
 });
 
 comptime {
@@ -82,8 +83,13 @@ comptime {
     require(bespoke.hypervisor.TemporalHypervisor, &.{"active_dice"}, "hypervisor dice");
     require(bespoke.art_import, &.{ "MapError", "PixelError", "Where", "map", "to_pixels", "CodeError", "assign_codes", "free_codes", "write_palette_lines", "write_image_block" }, "art_import");
     require(bespoke.runner, &.{ "RunConfig", "CheckOptions", "check_file_with", "check_file", "compile_file", "run_file", "run_bytes", "import_art", "ImportOptions", "ScriptFiles" }, "runner");
+    require(bespoke.runner.ScriptFiles, &.{ "for_root", "for_script_or_root" }, "runner.ScriptFiles");
+    if (!@hasField(bespoke.runner.RunConfig, "no_audio")) @compileError("1.4.2: RunConfig.no_audio missing");
+    if (!@hasField(bespoke.wasm.Deck, "stage_chrome")) @compileError("1.4.3: wasm.Deck.stage_chrome missing");
+    require(bespoke.display.renderer.DisplayWindow, &.{"init_with_audio"}, "display.DisplayWindow");
+    if (!@hasField(bespoke.display.renderer.DisplayWindow, "show_stage_chrome")) @compileError("1.4.3: DisplayWindow.show_stage_chrome missing");
     require(bespoke.compiler, &.{ "compile_source", "compile_source_with", "check_source", "check_source_with", "FileSource", "script_palette", "ScriptPalette", "art_sources", "ArtSources", "ArtImage", "ArtAnimation", "room_sources", "SceneRoom", "RoomPlace", "ScriptLines", "cast_sources", "CastSources", "dilemma_sources", "DilemmaSources", "dialogue_sources", "Conversation", "DialogueNode", "writer_sources", "WriterSources", "WriterLine", "WriterDecl", "DilemmaInfo", "DecisionInfo", "RedLineInfo", "CastScene", "CastName", "CastAxis", "CastValue", "CastCode", "CheckResult", "Diagnostic", "CompiledProgram" }, "compiler");
-    require(bespoke.host, &.{ "present", "appeal", "AppealOutcome", "cast", "combine", "hint", "decision", "dilemma", "known_value", "restart_routines" }, "host");
+    require(bespoke.host, &.{ "present", "appeal", "AppealOutcome", "cast", "combine", "hint", "decision", "dilemma", "known_value", "restart_routines", "format_speech_line" }, "host");
     require(bespoke.host, &.{ "Exit", "add_exit_marks", "take_exit_here", "take_any_exit_here" }, "host");
     require(bespoke.host, &.{ "society", "ScriptSociety" }, "host");
     require(bespoke.spatial, &.{ "Exit", "art_to_world", "world_to_art" }, "spatial");

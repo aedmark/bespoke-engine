@@ -71,11 +71,11 @@ Read it as: the Guard patrols; if the Bard charms him, or the Cat gets the Chees
 | Language | Hand-written lexer, parser, and code generator; `bespoke check` diagnostics with line and column; `room` blocks placing marks, props, walkways, and exits in art pixels; `dialogue` blocks run by `talk` |
 | Spatial | Waypoint graphs, A* pathfinding, scene partitioning, hotspots, portals |
 | Narrative | Dialogue choices pruned by facts, NPC beliefs, values, red lines, dilemmas and persuasion, derived hints, private-hand decisions, spellbooks, item combining and transfer, musical drafts on a distaff |
-| Art & Formats | True-colour QOI pixel art from PNGs or inline scripts, `look` appearances, clickable `area`s and attached `part`s, `include` files, `clock: turns`, `BSP1` format-1 packages, and `BSV1` version-1 saves |
+| Art & Formats | True-colour QOI pixel art from PNGs or inline scripts, `look` appearances, clickable `area`s and attached `part`s, `include` files, `clock: turns`, `BSP1` format-1 packages, and `BSV1` version 1 and 2 saves |
 | Emergent society | Autonomous needs-driven agents, witnesses, rumor spread, and justice cascades over the fact store, configured per game: any roster, needs, roles, and places (`src/society.zig`) |
 | Time | Rewind and timeline scrubbing; temporary branch worlds on a countdown (`TemporalHypervisor`) |
-| Peripherals | SDL2 window with verb bar and HUD, procedural chiptune audio, CRC32-checked `.sav` slots, `wasm32-freestanding` target |
-| Studio | `site/studio.html`, one browser page, new in 1.2.0 and on the published site to try: start a project from a starter script or open any demo game as an example, edit script text, paint PNG art with brushes, shapes, palette ranges, stencils, symmetry, copy/paste, frame animation and onion skinning, built-in 5x7 and 8x8 text stamping, warps, opaque layers, and toggleable dockable toolbars, lay out rooms and grids, edit cast, values, dilemmas, and dialogue, play the game beside the editors with its live facts, and export it as one HTML page |
+| Peripherals | SDL2 window with verb bar and HUD, procedural chiptune + OPL2 FM (`@f0`..`@f7`) + SID (`@s0`..`@s7`) synth audio (`--no-audio` for quiet desktop runs), CRC32-checked `.sav` slots, `wasm32-freestanding` target |
+| Studio | [`site/studio.html`](site/studio.html), one browser page to start a project or open any demo example, edit script text, paint PNG art (brushes, shapes, palettes, stencils, symmetry, copy/paste, animation, text stamps, warps, layers, dockable toolbars), lay out rooms and grids, compose 4-channel MML in the Music Tracker, edit cast/dilemmas/dialogue, play beside live facts, and export one HTML page |
 
 ---
 
@@ -93,7 +93,7 @@ python3 tools/build_site.py
 zig build run -- --version
 zig build run-proof -- --version
 
-# The engine CLI: run, compile, and check scripts
+# The engine CLI: run, compile, and check scripts (`--root` sets project root, `--no-audio` disables SDL audio)
 zig build run -- check scenarios/scripts/tavern_heist.bespoke
 zig build run -- compile scenarios/scripts/tavern_heist.bespoke -o /tmp/tavern_heist.bspk
 zig build run -- run /tmp/tavern_heist.bspk --headless
@@ -102,22 +102,23 @@ zig build run -- run /tmp/tavern_heist.bspk --headless
 zig build studio
 python3 tools/build_studio.py
 
-# Start your own game beside this checkout, then build and test it
+# Start your own game beside this checkout (default stage UI, or `--template text` for a parser game)
 ./zig-out/bin/bespoke init lighthouse
+./zig-out/bin/bespoke init my_text_game --template text
 cd lighthouse && zig build test && zig build run
 ```
 
-`bespoke init` includes the engine's MIT notice as `LICENSE-BeSpoke` and leaves the game's license to you. To make and publish a small browser game, follow the [first-game tutorial](docs/FIRST_GAME.md). The [authoring guide](docs/AUTHORING.md) goes deeper into scenes, dialogue, reactive puzzles, testing, and the host API. See the [editor setup](editors/vscode/README.md) for syntax highlighting.
+`bespoke init` includes the engine's MIT notice as `LICENSE-BeSpoke` and leaves the game's license to you. For a new game from start to finish, read in order: [First-Game Tutorial](docs/FIRST_GAME.md) (scaffolding and publishing), [Authoring Guide](docs/AUTHORING.md) (scripts, scenes, parser flow, art, audio, testing), [Script Reference](docs/script_spec.md) (full language syntax), and [Supported Zig API](docs/API.md) (custom hosts). See [editor setup](editors/vscode/README.md) for TextMate syntax highlighting.
 
 Run `zig build bench` to measure native and browser simulation throughput, or `zig build harbour` to verify, benchmark, and play the [ten-scene Harbour reference game](scenarios/harbour/README.md). See [benchmarks and size budgets](docs/BENCHMARKS.md) for requirements and interpretation.
 
-The repository has three layers:
+The repository layers:
 
 | Path | What it is |
 | --- | --- |
 | `src/` | The engine, exported as the `bespoke` module and built as the `bespoke` CLI |
-| `scenarios/` | Sample `.bespoke` scripts: game content the stock CLI runs |
-| `proofs/` | Proofs of concept: Zig programs that drive the engine to demonstrate a feature end to end, built as `bespoke-proofs` |
+| [`scenarios/`](scenarios/README.md) | Full game projects (`harbour/`, `lantern_watch/`, `sunken_vault/`) and standalone CLI scripts (`scenarios/scripts/`) |
+| [`proofs/`](proofs/README.md) | Proofs of concept: Zig programs that drive the engine to verify a feature end to end, built as `bespoke-proofs` |
 | `studio/` | BeSpoke Studio's sources, built into `site/studio.html` |
 
 ---
@@ -161,7 +162,7 @@ zig build test-proofs                     # every proof's tests
 - A one-shot `when` rule's body cannot use its trigger's variables (`D-161`); `when each` (`D-186`) and `on cue` handler bodies can.
 - A society has one enforcer.
 - BeSpoke Studio (new in 1.2.0) passed the maintainer's hand test well enough to release on 2026-11-28; its automated checks drive it in headless Chrome, and the steps for a fuller hand test are in `docs/runbooks/studio-hand-test.md`.
-- All sixteen windowed proofs and both headless proofs passed the 1.0.0 [release hand-test](docs/runbooks/release-hand-test.md) on Linux (2026-11-26, `P48-05`); The Word Foundry and The Cinder Table are headless on desktop and interactive in the browser. A project made by `bespoke init` builds, tests, and runs on Linux and macOS in its own GitHub CI; Windows is not a release target until a Windows contributor maintains it (`D-143`). The uploaded showcase site is checked by hand by the maintainer (`D-074`).
+- All seventeen windowed proofs and both headless proofs passed the 1.0.0 [release hand-test](docs/runbooks/release-hand-test.md) on Linux (2026-11-26, `P48-05`); The Word Foundry and The Cinder Table are headless on desktop and interactive in the browser. A project made by `bespoke init` builds, tests, and runs on Linux and macOS in its own GitHub CI; Windows is not a release target until a Windows contributor maintains it (`D-143`). The uploaded showcase site is checked by hand by the maintainer (`D-074`).
 - The showcase homepage features The Harbour, and all nineteen proofs have their own standalone pages in `site/`. Those pages run their scripts from `file://` with the engine's audio; the manual is a static reference (`D-047`, `D-122`). Run `zig build wasm-proofs harbour` before `python3 tools/build_site.py`.
 
 ---

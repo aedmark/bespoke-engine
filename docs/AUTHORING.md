@@ -37,10 +37,11 @@ The loop while writing is: edit the script, `bespoke check` it for syntax and co
 
 ```bash
 bespoke check scripts/main.bespoke
+bespoke compile scripts/main.bespoke -o game.bspk
 zig build run -- --headless --ticks 80
 ```
 
-When a script fails validation, `bespoke check` exits with status 1 and prints the file, line, column, and first diagnostic. The caret points to the relevant part of the source line. A `help:` line suggests a replacement when the compiler finds one close, unambiguous match.
+In a `bespoke init` project, `image ... from "art/..."` and `include "scripts/..."` paths resolve from the project root consistently across `bespoke check`, `bespoke compile`, `bespoke run`, `zig build`, and BeSpoke Studio (`D-256`). Pass `--root <dir>` when running or compiling a script from outside its project folder, and pass `--no-audio` on desktop runs without an audio daemon. Both `bespoke check` and `bespoke compile` write failure diagnostics to `stderr`, exit with status 1, and point a caret at the offending token with an optional `help:` suggestion.
 
 ```text
 scripts/main.bespoke:2:3: error: unexpected statement 'wiat 1'
@@ -395,6 +396,40 @@ goal RecoverThePlate:
 
 A classic parser adventure measures time in turns: `clock: turns` makes the clock move only when the player does something the game understands, so a boat that lands three turns after you board is `wait 3 ticks` in its routine. A mistyped command costs nothing, and saving or asking for a hint never takes a turn (D-188). Walking still passes time, one tick a step, until the walker arrives.
 
+For projects generated with `bespoke init <name> --template text`:
+
+- **Opening text belongs in `on enter <OpeningScene>:`**, not in `src/web.zig`: the text template runs an opening tick in setup so `on enter` prints straight into the transcript while stage HUD chrome stays hidden (`Deck.stage_chrome = false`).
+- **Bare Enter fires `Continues`:** submitting an empty line emits `Continues(player)` (`host.run_command`), which is useful for title screens and pacing prompts between scenes.
+- **Resetting the visible turn counter:** asserting `remember ResetTurns(Scene)` zeroes the text shell's displayed `#TurnCount` property on that tick (for example when leaving a Welcome screen) while keeping `world.current_tick` monotonic for saves and rewinds.
+
+```bespoke
+clock: turns
+
+entity Scene
+
+scene Welcome: "Harbour Gate"
+  cast: Hero
+
+scene Quay: "Stone Quay"
+  marks: Pier
+
+relation ResetTurns(scene)
+
+player Hero
+transition to scene Welcome
+
+on enter Welcome:
+  say Scene: "Press Enter to begin your watch."
+
+on cue Continues(Hero):
+  if Here(Welcome):
+    remember ResetTurns(Scene)
+    transition to scene Quay at Pier
+
+on enter Quay:
+  say Scene: "Cold spray drifts across the stone quay."
+```
+
 ### Dropping and moving things
 
 The engine does not drop things for you; a `drop` command is the script's own, and it says where the thing lies with an `At(thing, room)` fact (D-209). Typed commands then find it there: an `At` fact puts a thing in that room, and a prop someone carries, or whose `At` facts name only other rooms, is gone from the room its scene listed. Its picture and click spot stay where the scene put them.
@@ -412,7 +447,7 @@ on cue Drops(Scene, Lamp):
 
 ### Several files
 
-A larger game can keep its parts apart: `include "art.bespoke"` reads another file in place, once, with paths from the main script's folder (D-169). Keep what is shared, such as scenes and relations, in the main script and give each act or each kind of thing its own file. `proofs/art/lamplighter/` keeps The Lamplighter's Round's art and talk in `art.bespoke` and `talk.bespoke`. An error names the file it is in.
+A larger game can keep its parts apart: `include "scripts/art.bespoke"` (or `include "art.bespoke"` in a standalone folder) reads another file in place, once, with paths resolved from the project root in `bespoke init` projects and Studio, or from the script's folder otherwise (D-169, D-256). Keep what is shared, such as scenes and relations, in the main script and give each act or each kind of thing its own file. [`proofs/scripts/lamplighter/`](../proofs/scripts/lamplighter/lamplighter.bespoke) keeps The Lamplighter's Round's art and talk in `art.bespoke` and `talk.bespoke`. An error names the file it is in.
 
 ### Dialogue blocks
 
@@ -570,8 +605,12 @@ on cue Uses(Player, Lamp):
   remember Looks(Lamp, LampLit)
 ```
 
-- `part Flame of Lamp at 0 -14` draws the flame's sprite above the lamp, offset in art pixels from the lamp's bottom centre; a click on the flame acts on the lamp. A prop with both a sprite and an area draws at the area's top-left. `proofs/art/lamplighter/lamplighter.bespoke` lights its lamps this way.
-- Palette colour cycling (`P49-01`, `D-190`): declare a `palette:` and list `cycle "w1" "w2" "w3" every 6` (2 or more quoted palette codes, optional `every N` display frames from `1` to `600`, default `6`) at top level to rotate those colours forward at 60 Hz across all drawn art without touching `World` state. Cycles are stored in an optional `CYCL` package section that 1.0 readers skip cleanly; see `proofs/art/tide_beacon/tide_beacon.bespoke` and `scenarios/sunken_vault/main.bespoke`.
+- `part Flame of Lamp at 0 -14` draws the flame's sprite above the lamp, offset in art pixels from the lamp's bottom centre; a click on the flame acts on the lamp. A prop with both a sprite and an area draws at the area's top-left. [`proofs/scripts/lamplighter/lamplighter.bespoke`](../proofs/scripts/lamplighter/lamplighter.bespoke) lights its lamps this way.
+- Palette colour cycling (`P49-01`, `D-190`): declare a `palette:` and list `cycle "w1" "w2" "w3" every 6` (2 or more quoted palette codes, optional `every N` display frames from `1` to `600`, default `6`) at top level to rotate those colours forward at 60 Hz across all drawn art without touching `World` state. Cycles are stored in an optional `CYCL` package section that 1.0 readers skip cleanly; see [`proofs/scripts/tide_beacon/tide_beacon.bespoke`](../proofs/scripts/tide_beacon/tide_beacon.bespoke) and [`scenarios/sunken_vault/main.bespoke`](../scenarios/sunken_vault/main.bespoke).
+
+### Music and synth voices
+
+A `score` block declares up to four MML tracks (`lead`, `bass`, `chords`, `drums`) plus an optional default `scene` (D-062). Melodic tracks accept chiptune envelopes (`@0`..`@7`), OPL2-style 2-operator FM presets (`@f0`..`@f7`, D-253), or SID-style subtractive/PWM presets (`@s0`..`@s7`) with frame-rate arpeggios `A<o1>,<o2>` (`A0` to clear, D-254). You can also inspect and edit scores interactively in BeSpoke Studio's Music Tracker (`D-255`). Pass `--no-audio` on the command line when testing on a desktop system without audio hardware.
 
 ### The engine's relations
 
@@ -606,6 +645,14 @@ test "the bell only counts while the lantern burns" {
 From the command line, `bespoke run game.bespoke --headless --ticks 20 --input moves.txt --facts` plays typed commands for the player (each line of `moves.txt` is `<tick> <command>`, such as `3 use the lamp`) and prints the facts the run left, sorted; `bespoke check --kind` adds the error's kind to a diagnostic. The conformance suite in `tests/conformance/` is written this way.
 
 To fire what a player types, use `host.run_command` with a `command.Interpreter`. To answer a dialogue, call `vm.choose(index)` and tick. `src/authoring_guide_test.zig` drives this guide's walkthroughs exactly that way and is a working reference.
+
+### Build, check, and publish checklist
+
+1. `bespoke check scripts/main.bespoke` (syntax, includes, images, and warnings; fails to `stderr`).
+2. `bespoke compile scripts/main.bespoke -o /tmp/game.bspk` (verifies full package build cleanly).
+3. `zig build test` (runs `src/game_test.zig` headless story tests).
+4. `zig build run -- --headless --ticks 50 </dev/null` (or interactive `zig build run`, adding `--no-audio` if needed).
+5. `zig build web` and `python3 <engine>/tools/pack_game_page.py zig-out/web dist/index.html` to produce one self-contained HTML file for static hosting.
 
 ## 8. Host API
 
