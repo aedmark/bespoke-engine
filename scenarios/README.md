@@ -26,3 +26,4 @@ zig build run -- run scenarios/scripts/night_watch.bespoke --headless --ticks 60
 | [`scripts/night_watch.bespoke`](scripts/night_watch.bespoke) | Scene-default and cue-triggered MML `score` transitions (`Calm`, `Chase`, `Wind`) | Bundled with Linux release archives |
 | [`scripts/fm_concert.bespoke`](scripts/fm_concert.bespoke) | OPL2-style 2-operator FM presets (`@f0`..`@f7`) in a 16-bar concert and solo auditions | [`site/fm-concert.html`](../site/fm-concert.html) |
 | [`scripts/sid_concert.bespoke`](scripts/sid_concert.bespoke) | SID-style subtractive/PWM presets (`@s0`..`@s7`) and `A` frame arpeggios | [`site/sid-concert.html`](../site/sid-concert.html) |
+| [`scripts/custom_synth_showcase.bespoke`](scripts/custom_synth_showcase.bespoke) | Custom script-declared FM (`instrument ... fm:`) and SID (`instrument ... sid:`) patches (`@(Name)`) on a tracker-editable 16th-note grid | [`site/custom-synth.html`](../site/custom-synth.html) and Studio examples |

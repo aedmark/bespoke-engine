@@ -24,6 +24,7 @@
     {"id": "cinder_table", "title": "The Cinder Table", "root": "proofs/scripts", "main": "cinder_table.bespoke", "files": ["cinder_table.bespoke", "art/cinder_table/*.png"], "deck": "THE CINDER TABLE (PRIVATE HANDS & DECISIONS)", "host": []},
     {"id": "tide_beacon", "title": "The Tide Beacon", "root": "proofs/scripts/tide_beacon", "main": "tide_beacon.bespoke", "files": ["tide_beacon.bespoke", "*.png"], "deck": "THE TIDE BEACON (COLOUR CYCLING)", "host": []},
     {"id": "night_watch", "title": "The Night Watch", "root": "scenarios/scripts", "main": "night_watch.bespoke", "files": ["night_watch.bespoke", "art/night_watch/*.png"], "host": []},
-    {"id": "guard_patrol", "title": "Guard Patrol", "root": "scenarios/scripts", "main": "guard_patrol.bespoke", "files": ["guard_patrol.bespoke", "art/guard_patrol/*.png"], "host": []}
+    {"id": "guard_patrol", "title": "Guard Patrol", "root": "scenarios/scripts", "main": "guard_patrol.bespoke", "files": ["guard_patrol.bespoke", "art/guard_patrol/*.png"], "host": []},
+    {"id": "custom_synth", "title": "Custom FM & SID Showcase", "root": "scenarios/scripts", "main": "custom_synth_showcase.bespoke", "files": ["custom_synth_showcase.bespoke"], "host": []}
   ]
 }

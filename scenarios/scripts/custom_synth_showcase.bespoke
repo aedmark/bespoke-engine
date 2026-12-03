@@ -1,0 +1,246 @@
+# BeSpoke Sample Scenario: Custom FM & SID Patch Showcase (P53-04, P54-04, P55-05)
+# Four custom 2-operator FM instruments and four custom 6581/8580 SID instruments
+# arranged on a 16th-note grid so every score opens in BeSpoke Studio's Music Tracker.
+
+scene PatchHall:
+  cast: Player
+  props: Ensemble, WarmBrass, GlassBell, AdditiveChoir, SubFmBass, PwmStrings, SyncScreamer, RingChime, ArpSweep
+  marks: Stage
+
+room PatchHall:
+  mark Stage at 160 118
+  prop Ensemble at 44 52
+  prop WarmBrass at 104 52
+  prop GlassBell at 162 52
+  prop AdditiveChoir at 220 52
+  prop SubFmBass at 276 52
+  prop PwmStrings at 74 88
+  prop SyncScreamer at 132 88
+  prop RingChime at 190 88
+  prop ArpSweep at 248 88
+  start Player at Stage
+
+# Custom 2-operator FM instruments (D-257)
+instrument WarmBrass fm:
+  algorithm fm
+  feedback 4
+  modulator mult 2, detune 0, wave sine, level 125, attack 18, decay 5, sustain 135, release 32
+  carrier mult 2, detune 14000, wave sine, level 240, attack 24, decay 3, sustain 215, release 30
+
+instrument GlassBell fm:
+  algorithm fm
+  feedback 0
+  modulator mult 6, detune 12000, wave sine, level 145, attack 0, decay 2, sustain 8, release 4
+  carrier mult 2, detune 0, wave sine, level 235, attack 0, decay 1, sustain 0, release 3
+
+instrument AdditiveChoir fm:
+  algorithm additive
+  feedback 1
+  modulator mult 4, detune 16000, wave sine, level 90, attack 3, decay 1, sustain 215, release 10
+  carrier mult 2, detune -14000, wave sine, level 225, attack 3, decay 1, sustain 230, release 10
+
+instrument SubFmBass fm:
+  algorithm fm
+  feedback 3
+  modulator mult 1, detune 0, wave sine, level 130, attack 0, decay 10, sustain 25, release 40
+  carrier mult 2, detune 0, wave sine, level 250, attack 0, decay 3, sustain 170, release 38
+
+# Custom 6581/8580 SID instruments (D-258)
+instrument PwmStrings sid:
+  wave triangle, pulse
+  duty 28672
+  pwm rate 48000, depth 9000
+  sync hard false, ring false, semitones 0, detune 0
+  filter mode low_pass, cutoff 5400, sweep 0, resonance 85
+  envelope attack 4, decay 1, sustain 225, release 10
+  arp off, samples 882
+
+instrument SyncScreamer sid:
+  wave saw
+  duty 32768
+  pwm rate 0, depth 0
+  sync hard true, ring false, semitones 7, detune 20000
+  filter mode low_pass, cutoff 7800, sweep -1, resonance 115
+  envelope attack 0, decay 4, sustain 190, release 35
+  arp off, samples 882
+
+instrument RingChime sid:
+  wave triangle
+  duty 32768
+  pwm rate 0, depth 0
+  sync hard false, ring true, semitones 19, detune 0
+  filter mode high_pass, cutoff 3800, sweep 0, resonance 75
+  envelope attack 0, decay 2, sustain 0, release 6
+  arp off, samples 882
+
+instrument ArpSweep sid:
+  wave pulse
+  duty 24576
+  pwm rate 70000, depth 5000
+  sync hard false, ring false, semitones 0, detune 0
+  filter mode low_pass, cutoff 5800, sweep 1, resonance 80
+  envelope attack 0, decay 3, sustain 185, release 40
+  arp offsets 4 7, samples 882
+
+# 16-bar concert blending all 8 custom patches on a clean 16th-note tracker grid
+score CustomConcert:
+  lead "t124 o4 l8 v10 L @(WarmBrass) d4 f4 a4 > d4 c8 < b-8 a8 g8 f4 e4 d4. f8 a4 g4 e4. c+8 d2 @(SyncScreamer) d8 f8 a8 > d8 c4 < a4 g8 b-8 > d8 g8 f4 d4 @(GlassBell) d4 < a4 f4 e4 d2 r2 @(PwmStrings) f4. g8 a4 > c4 < b-4 g4 a2 d4. e8 f4 g4 e4. c+8 d2 @(WarmBrass) d4 f4 a4 > d4 @(RingChime) d4 < a4 f4 e4 @(WarmBrass) d2 r2 d1"
+  bass "o2 l8 v10 L @(SubFmBass) [d r > d < r d r a r]2 [c r > c < r c r g r]2 [b- r > b- < r a r > a < r]2 [g r > g < r a r d r]2 [b- r > b- < r f r > f < r]2 [g r > g < r d r a r]2 [d r > d < r c r > c < r]2 [b- r a r d4 r4]2"
+  chords "o3 l2 v6 L @(AdditiveChoir) d1 d1 c1 c1 @(ArpSweep) b-1 a1 g1 a2 d2 @(PwmStrings) b-1 f1 g1 d2 a2 @(AdditiveChoir) d1 c1 @(ArpSweep) b-2 a2 d1"
+  drums "l8 v7 L [k r h r s r h r]15 k r h r s r k4"
+  scene PatchHall
+
+# Solo audition scores (each patch isolated over sparse accompaniment)
+score SoloWarmBrass:
+  lead "t118 o4 l8 v12 L @(WarmBrass) d4. f8 a4 > d4 c8 < b-8 a8 g8 f4 e4 d4. f8 a4 g4 e4. c+8 d2"
+  bass "o2 l4 v10 L @(SubFmBass) d a c g b- f a d"
+  drums "l8 v8 L [k r h r s r h r]4"
+
+score SoloGlassBell:
+  lead "t108 o5 l4 v12 L @(GlassBell) d a > d < a c g > c < g < b- > f a e d2 r2"
+  chords "o3 l1 v7 L @(AdditiveChoir) d c b-2 a2 d1"
+
+score SoloAdditiveChoir:
+  lead "t96 o4 l2 v11 L @(AdditiveChoir) d f e c d a g e f a g b- a > c+ d1"
+  bass "o2 l1 v9 L @(SubFmBass) d c b- a d c g d"
+
+score SoloSubFmBass:
+  lead "t126 o2 l8 v12 L @(SubFmBass) [d d > d < d f d a d]2 [c c > c < c e c g c]2"
+  drums "l8 v9 L [k r h r s r h r]4"
+
+score SoloPwmStrings:
+  lead "t104 o4 l2 v11 L @(PwmStrings) d f c e b- > d < a > c+ d1"
+  bass "o2 l1 v9 L @(SubFmBass) d c b- a d"
+
+score SoloSyncScreamer:
+  lead "t124 o4 l8 v12 L @(SyncScreamer) d8 f8 a8 > d8 c8 < b-8 a8 g8 f8 a8 > d8 < a8 g4 f4 e2"
+  bass "o2 l8 v10 L @(SubFmBass) [d r > d < r]4 [c r > c < r]2 [g r a r]2"
+  drums "l8 v8 L [k r h r s r h r]4"
+
+score SoloRingChime:
+  lead "t112 o5 l4 v12 L @(RingChime) d a f > d < c g e > c < d a f e d2 r2"
+  chords "o3 l1 v6 L @(PwmStrings) d c b- d"
+
+score SoloArpSweep:
+  lead "t124 o4 l2 v10 L @(ArpSweep) d c b- a g a d1"
+  bass "o2 l4 v10 L @(SubFmBass) d r c r b- r a r g r a r d2"
+  drums "l8 v8 L [k r h r s r h r]4"
+
+transition to scene PatchHall
+
+button PlayEnsemble: "Ensemble" key E
+button PlayWarmBrass: "FM Brass" key W
+button PlayGlassBell: "FM Bell" key B
+button PlayAdditiveChoir: "FM Choir" key A
+button PlaySubFmBass: "FM Bass" key F
+button PlayPwmStrings: "SID PWM" key P
+button PlaySyncScreamer: "SID Sync" key Y
+button PlayRingChime: "SID Ring" key G
+
+on cue PlayEnsemble(Player):
+  stop score
+  say Player: "Playing 16-bar CustomConcert blending all 8 custom FM and SID patches."
+
+on cue PlayWarmBrass(Player):
+  play score SoloWarmBrass
+  say Player: "Auditioning custom FM WarmBrass (feedback 4, carrier chorus detune 14000)."
+
+on cue PlayGlassBell(Player):
+  play score SoloGlassBell
+  say Player: "Auditioning custom FM GlassBell (3x sine FM bell, gentle decay)."
+
+on cue PlayAdditiveChoir(Player):
+  play score SoloAdditiveChoir
+  say Player: "Auditioning custom FM AdditiveChoir (additive dual-sine choir pad)."
+
+on cue PlaySubFmBass(Player):
+  play score SoloSubFmBass
+  say Player: "Auditioning custom FM SubFmBass (0.5x sine FM sub-bass, feedback 3)."
+
+on cue PlayPwmStrings(Player):
+  play score SoloPwmStrings
+  say Player: "Auditioning custom SID PwmStrings (triangle+pulse PWM through low-pass)."
+
+on cue PlaySyncScreamer(Player):
+  play score SoloSyncScreamer
+  say Player: "Auditioning custom SID SyncScreamer (saw hard sync +7st through low-pass)."
+
+on cue PlayRingChime(Player):
+  play score SoloRingChime
+  say Player: "Auditioning custom SID RingChime (triangle ring modulation +19st high-pass)."
+
+on cue Uses(Player, Ensemble):
+  stop score
+  say Player: "Playing 16-bar CustomConcert blending all 8 custom FM and SID patches."
+
+on cue LooksAt(Player, Ensemble):
+  stop score
+  say Player: "Playing 16-bar CustomConcert blending all 8 custom FM and SID patches."
+
+on cue Uses(Player, WarmBrass):
+  play score SoloWarmBrass
+  say Player: "Auditioning custom FM WarmBrass (feedback 4, carrier chorus detune 14000)."
+
+on cue LooksAt(Player, WarmBrass):
+  play score SoloWarmBrass
+  say Player: "Auditioning custom FM WarmBrass (feedback 4, carrier chorus detune 14000)."
+
+on cue Uses(Player, GlassBell):
+  play score SoloGlassBell
+  say Player: "Auditioning custom FM GlassBell (3x sine FM bell, gentle decay)."
+
+on cue LooksAt(Player, GlassBell):
+  play score SoloGlassBell
+  say Player: "Auditioning custom FM GlassBell (3x sine FM bell, gentle decay)."
+
+on cue Uses(Player, AdditiveChoir):
+  play score SoloAdditiveChoir
+  say Player: "Auditioning custom FM AdditiveChoir (additive dual-sine choir pad)."
+
+on cue LooksAt(Player, AdditiveChoir):
+  play score SoloAdditiveChoir
+  say Player: "Auditioning custom FM AdditiveChoir (additive dual-sine choir pad)."
+
+on cue Uses(Player, SubFmBass):
+  play score SoloSubFmBass
+  say Player: "Auditioning custom FM SubFmBass (0.5x sine FM sub-bass, feedback 3)."
+
+on cue LooksAt(Player, SubFmBass):
+  play score SoloSubFmBass
+  say Player: "Auditioning custom FM SubFmBass (0.5x sine FM sub-bass, feedback 3)."
+
+on cue Uses(Player, PwmStrings):
+  play score SoloPwmStrings
+  say Player: "Auditioning custom SID PwmStrings (triangle+pulse PWM through low-pass)."
+
+on cue LooksAt(Player, PwmStrings):
+  play score SoloPwmStrings
+  say Player: "Auditioning custom SID PwmStrings (triangle+pulse PWM through low-pass)."
+
+on cue Uses(Player, SyncScreamer):
+  play score SoloSyncScreamer
+  say Player: "Auditioning custom SID SyncScreamer (saw hard sync +7st through low-pass)."
+
+on cue LooksAt(Player, SyncScreamer):
+  play score SoloSyncScreamer
+  say Player: "Auditioning custom SID SyncScreamer (saw hard sync +7st through low-pass)."
+
+on cue Uses(Player, RingChime):
+  play score SoloRingChime
+  say Player: "Auditioning custom SID RingChime (triangle ring modulation +19st high-pass)."
+
+on cue LooksAt(Player, RingChime):
+  play score SoloRingChime
+  say Player: "Auditioning custom SID RingChime (triangle ring modulation +19st high-pass)."
+
+on cue Uses(Player, ArpSweep):
+  play score SoloArpSweep
+  say Player: "Auditioning custom SID ArpSweep (882-samp +4/+7 pulse arp + gentle LP sweep)."
+
+on cue LooksAt(Player, ArpSweep):
+  play score SoloArpSweep
+  say Player: "Auditioning custom SID ArpSweep (882-samp +4/+7 pulse arp + gentle LP sweep)."
+
+routine Perform(Player):
+  say Player: "Click any custom FM/SID prop or press E/W/B/A/F/P/Y/G to audition."
+  wait 10 ticks
