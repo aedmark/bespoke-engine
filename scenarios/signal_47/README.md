@@ -4,11 +4,11 @@ Winter 1986 alpine relay station thriller and meta-systemic BeSpoke showcase ([D
 
 ## Structure
 
-- `main.bespoke`: Entry point (`ObsDeck`, `RelayHall`, `RadioBooth`, `GenRoom`, `BatteryBay`), cellular `grid ThermalRack`, exits, props, areas, Act I–II goals, and `include` wiring.
+- `main.bespoke`: Entry point (`ObsDeck`, `RelayHall`, `RadioBooth`, `GenRoom`, `BatteryBay`), cellular `grid ThermalRack`, `Duty`/`Trust`/`Truth` axes, `red lines`, `dilemma`/`duel` blocks, Act I–III goals, and `include` wiring.
 - `art.bespoke`: Shared palette, 4 60 Hz colour-cycling animations (`g1..g5`, `a1..a5`, `s1..s5`, `r1..r4`), backdrop declarations, and character sprites.
 - `music.bespoke`: Five custom FM/SID patches (`AlpinePad`, `TapePulse`, `AuroraBell`, `ShortwaveLead`, `ThermalBass`) and tracker-editable 16th-note scores (`StationHum`, `StormBand`, `ThermalSurge`).
-- `dialogue.bespoke`: Branching dialogue (`MarenTalk`, `TobyTalk`, `SpineTalk`).
-- `puzzles.bespoke`: Act I–II stage click handlers, parser commands, TTL expiry rules, and reactive thermal cascades.
+- `dialogue.bespoke`: Branching dialogue (`MarenTalk`, `TobyTalk`, `SpineTalk`, `DispatchTalk`).
+- `puzzles.bespoke`: Act I–III stage click handlers, parser commands, adversarial crew dilemmas, TTL expiry rules, and reactive thermal cascades.
 - `make_art.py`: Regenerates the five 320x180 RGBA PNG backdrops under `art/`.
 
 ## Check and run

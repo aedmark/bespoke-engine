@@ -12,6 +12,12 @@ dialogue MarenTalk:
   choice "How do I cool the Battery Bay racks?" if ActOneComplete(Operator):
     say Maren: "Chill the canister at the valve, then douse the racks."
     say Maren: "If they scorch, hit Reset Relay and try again."
+  choice "Will you hand over the Amplifier Key?" if ActTwoComplete(Operator):
+    remember BandBriefing(Maren)
+    say Operator: "Reserve power is up. We need the Amplifier Key."
+  choice "I pledge Oakhaven sirens stay powered." if not AppealedMaren(Operator):
+    remember AppealedMaren(Operator)
+    say Maren: "Good. Keep your word and the valley stays safe."
   choice "Anything else before I check SPINE-47?":
     remember TalkedMaren(Operator)
     say Maren: "Ignore the mainframe's poetry. Keep it cooled."
@@ -26,9 +32,24 @@ dialogue TobyTalk:
     remember KnowsBlackBox(Operator)
     say Toby: "46 went quiet last winter. Now its black box pings."
     say Toby: "Central wants us to purge it. Wait until you hear."
+  choice "Load Station 46 Tape into SPINE-47." if ActTwoComplete(Operator):
+    remember TapeBriefing(Toby)
+    say Operator: "Show me what Station 46 recorded before it died."
+  choice "I will never purge the Station 46 tape." if not AppealedToby(Operator):
+    remember AppealedToby(Operator)
+    remember KnowsBlackBox(Operator)
+    say Toby: "Mean that, and I will pull the reel from the safe."
   choice "How are you holding up?":
     remember TalkedToby(Operator)
     say Toby: "Four cups of chicory coffee and a polite mainframe."
+
+dialogue DispatchTalk:
+  speaker Spine47
+  say "CENTRAL DISPATCH TELEMETRY INTERLOCK STANDING BY."
+  choice "Verify crew backing before override." if not ActThreeComplete(Operator):
+    say Spine47: "CHECK AmpKey, TapeDecoded, THEN TYPE challenge dispatch."
+  choice "Log compliance protest.":
+    say Spine47: "PROTEST NOTED IN APPENDIX 47-B."
 
 dialogue SpineTalk:
   speaker Spine47

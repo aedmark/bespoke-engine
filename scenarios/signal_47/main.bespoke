@@ -129,8 +129,11 @@ name ThermalBus: "Battery Racks"
 name ResetSwitch: "Reset Relay"
 name ShuntLever: "Shunt Lever"
 name BrineCan: "Brine Canister"
+name AmpKey: "Amplifier Key"
+name Tape46: "Station 46 Tape"
+name Dispatch: "Central Dispatch"
 
-entity BrineCan
+entity BrineCan, AmpKey, Tape46, Dispatch
 
 alias ObsDeck: "obs", "deck", "observation", "observation deck"
 alias RelayHall: "relay", "hall", "relay hall"
@@ -150,6 +153,9 @@ alias ThermalBus: "rack", "racks", "bus", "thermal bus", "battery racks"
 alias ResetSwitch: "reset", "relay", "reset switch", "reset relay"
 alias ShuntLever: "shunt", "lever", "shunt lever"
 alias BrineCan: "can", "canister", "flask", "brine"
+alias AmpKey: "key", "amp key", "amplifier key"
+alias Tape46: "tape", "tape 46", "station 46", "black box"
+alias Dispatch: "dispatch", "central", "central dispatch", "lockout"
 
 relation Carries(holder, item)
 relation PowerStable(room)
@@ -166,9 +172,93 @@ relation CoolantChilled(can)
 relation ThermalCooled(bay)
 relation ActTwoComplete(who)
 relation WaypointBlocked(mark)
+relation BandBriefing(who)
+relation TapeBriefing(who)
+relation AppealedMaren(who)
+relation AppealedToby(who)
+relation ValleyCheck(who)
+relation ArchiveCheck(who)
+relation TapeDecoded(comp)
+relation DispatchBroken(comp)
+relation ActThreeComplete(who)
+relation DispatchIrritated(who)
+relation DispatchLockout(who)
+
+axis Duty between Neglect and Protocol
+axis Trust between Hostility and Solidarity
+axis Truth between Coverup and Exposure
 
 remember CalibrationLocked(Spine47)
 remember WaypointBlocked(GenEastDoor)
+remember Duty(Maren, 8)
+remember Trust(Maren, 3)
+remember Truth(Toby, 8)
+remember Trust(Toby, 3)
+
+red lines Maren: AbandonValley
+red lines Toby: PurgeTape46
+
+decision MarenSirenRule:
+  actor Maren
+  fires SirenRuled
+  requires ValleyCheck(Maren)
+  option AbandonValley:
+    picks 1 when BaySurgeStarted(BatteryBay)
+  option KeepSirensLit:
+    picks 2 when PowerStable(RelayHall)
+
+decision TobyArchiveRule:
+  actor Toby
+  fires ArchiveRuled
+  requires ArchiveCheck(Toby)
+  option PurgeTape46:
+    picks 1 when CalibrationCleared(Spine47)
+  option GuardTape46:
+    picks 2 when KnowsBlackBox(Operator)
+
+dilemma MarenStand:
+  actor Maren
+  fires MarenDecided
+  requires BandBriefing(Maren)
+  weighs Duty against Trust
+  leans 1 toward Trust when PowerStable(RelayHall)
+  leans 1 toward Trust when ActTwoComplete(Operator)
+  leans 7 toward Trust when AppealedMaren(Operator)
+  strong Duty: "No. Breaker B and the valley sirens stay locked down." -> BlockAmp
+  moderate Duty: "Power holds, but you have not pledged the valley line." -> StallAmp
+  neutral: "Tell me plainly where Oakhaven stands, Operator." -> WeighAmp
+  moderate Trust: "Here is the Amp Key. Keep Oakhaven in the loop." -> HandAmpKey
+  strong Trust: "The Amp Key is yours, and I will back your call." -> FullBacking
+
+dilemma TobyStand:
+  actor Toby
+  fires TobyDecided
+  requires TapeBriefing(Toby)
+  weighs Truth against Trust
+  leans 2 toward Trust when KnowsBlackBox(Operator)
+  leans 7 toward Trust when AppealedToby(Operator)
+  strong Truth: "Central wants Station 46 erased. Nobody touches this reel." -> HideTape
+  moderate Truth: "Why ask for Station 46 if you plan to bow to Dispatch?" -> WarnTape
+  neutral: "Are you archiving the black box, or burying it?" -> WeighTape
+  moderate Trust: "Load Station 46 into SPINE-47. Let everyone hear." -> ShareTape
+  strong Trust: "Every tape log is yours. Expose what happened at 46." -> FullArchive
+
+duel DispatchOverride:
+  pair Override1:
+    challenge "Unauthorized carrier on 47.4 MHz. Disconnect immediately."
+    reply "Negative Dispatch. Relief bus calibrated under protocol 4719."
+    variant 1 "Relay 47 is ordered to suspend all alpine uplinks."
+  pair Override2:
+    challenge "Central telemetry requires Station 46 tape purge."
+    reply "Telemetry cannot purge what lives in relational facts."
+    variant 1 "Station 46 logs are classified; surrender key authority."
+  pair Override3:
+    challenge "Relay 47 compliance score is dropping below threshold."
+    reply "Check the State Inspector. Our compliance margin is fine."
+    variant 1 "Manual override from Station 47 violates subclause 9."
+  fatigue DispatchStatic "steady":
+    stage DispatchIrritated 2 80 "irritated"
+    stage DispatchLockout 3 160 "locked"
 
 command Surveys: "look"
 command Surveys: "l"
@@ -204,6 +294,10 @@ command Cools: "pour <thing>"
 command Resets: "reset <thing>"
 command Shunts: "lock <thing>"
 command Shunts: "shunt <thing>"
+command Briefs: "brief <thing>"
+command AppealsTo: "appeal <thing>"
+command Challenges: "challenge dispatch"
+command Challenges: "counter dispatch"
 
 goal LockSignal47:
   need BusPower:
@@ -238,6 +332,23 @@ goal StabilizeThermalGrid:
     met ActTwoComplete(Operator)
     hint 1 "With the Battery Racks cooled, pull the Shunt Lever to stabilize Act II backup reserve."
     hint 2 "Click Use on the Shunt Lever (or type: lock shunt)."
+
+goal WinTheBand:
+  need HasAmpKey:
+    room GenRoom
+    met Carries(Operator, AmpKey)
+    hint 1 "Earn Maren's trust in GenRoom (appeal maren, then brief maren) to obtain the Amplifier Key."
+    hint 2 "Type: appeal maren, then brief maren (or talk to Maren in GenRoom)."
+  need HasTape46:
+    room RelayHall
+    met TapeDecoded(Spine47)
+    hint 1 "Earn Toby's trust in RelayHall (appeal toby, then brief toby) to decode Station 46 Tape."
+    hint 2 "Type: appeal toby, then brief toby (or talk to Toby in RelayHall)."
+  need DispatchOverridden:
+    room RadioBooth
+    met ActThreeComplete(Operator)
+    hint 1 "Take the Amplifier Key and decoded Tape 46 north to RadioBooth and challenge Dispatch."
+    hint 2 "Go north to RadioBooth and type: challenge dispatch (or click Use on Transceiver)."
 
 include "music.bespoke"
 include "dialogue.bespoke"

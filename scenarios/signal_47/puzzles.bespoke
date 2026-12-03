@@ -39,22 +39,27 @@ on cue Surveys(Operator):
         say Operator: "Battery Bay. Amber heat bars pulse along the Battery Racks beside the frost-rimmed Coolant Valve and Reset Relay. West returns to Generator Room."
 
 on cue Help(Operator):
-  say Operator: "Click objects/exits or press / for: look, n/s/e/w, take <item>, read <item>, talk to <who>, use <item>, flip breaker, override, tune transceiver, fill coolant, cool rack, reset relay, lock shunt, inv."
+  say Operator: "Commands: look, n/s/e/w, take/read/talk/use/flip/override/tune, fill/cool/reset/lock, appeal <who>, brief <who>, challenge dispatch, inv."
 
 on cue Inventory(Operator):
   if Carries(Operator, SpareFuse):
     say Operator: "You carry the 30-amp Spare Fuse."
+  if Carries(Operator, AmpKey):
+    say Operator: "You carry Maren's brass Amplifier Key."
+  if Carries(Operator, Tape46):
+    say Operator: "You carry Station 46's black-box reel (decoded on SPINE-47)."
   if CoolantChilled(BrineCan):
     say Operator: "You carry a frost-chilled Coolant Canister (active chill)."
   if not CoolantChilled(BrineCan):
     if ActOneComplete(Operator):
       say Operator: "You carry an empty/warm Coolant Canister."
   if not Carries(Operator, SpareFuse):
-    if not CoolantChilled(BrineCan):
-      if PowerStable(RelayHall):
-        say Operator: "Your pockets hold only cold chalk and the station key."
-      if not PowerStable(RelayHall):
-        say Operator: "Your pockets are empty."
+    if not Carries(Operator, AmpKey):
+      if not CoolantChilled(BrineCan):
+        if PowerStable(RelayHall):
+          say Operator: "Your pockets hold only cold chalk and the station key."
+        if not PowerStable(RelayHall):
+          say Operator: "Your pockets are empty."
   if KnowsOverride(Operator):
     say Operator: "Noted code in memory: SPINE-47 override 4719."
 
@@ -316,10 +321,16 @@ on cue LooksAt(Operator, StormScope):
   say Operator: "The CRT waveform jitter matches geomagnetic bursts straight off the ridge mast."
 
 on cue LooksAt(Operator, Transceiver):
-  if ActOneComplete(Operator):
-    say Operator: "Dual needles hold steady on Signal 47, pulling three faint voices out of the whiteout."
-  if not ActOneComplete(Operator):
-    say Operator: "A 1986 Collins-style shortwave rig awaiting clean bus power and SPINE-47 calibration."
+  if ActThreeComplete(Operator):
+    say Operator: "Dispatch lockout is cleared. Signal 47 awaits your final Act IV transmission."
+  if not ActThreeComplete(Operator):
+    if ActTwoComplete(Operator):
+      say Operator: "Reserve needles sit high, waiting on Amp Key and Station 46 Tape to break Dispatch lockout."
+    if not ActTwoComplete(Operator):
+      if ActOneComplete(Operator):
+        say Operator: "Dual needles hold steady on Signal 47, pulling three faint voices out of the whiteout."
+      if not ActOneComplete(Operator):
+        say Operator: "A 1986 Collins-style shortwave rig awaiting clean bus power and SPINE-47 calibration."
 
 # Taking, reading, talking, repairing, overriding, tuning
 on cue Takes(Operator, SpareFuse):
@@ -409,6 +420,12 @@ on cue Talks(Operator, SpineTerminal):
     talk SpineTalk
   if not Here(RelayHall):
     say Operator: "SPINE-47's console sits in Relay Hall."
+
+on cue Talks(Operator, Dispatch):
+  if Here(RadioBooth):
+    talk DispatchTalk
+  if not Here(RadioBooth):
+    say Operator: "Central Dispatch only breaks through on the Radio Booth transceiver."
 
 on cue Talks(Operator, target):
   say Operator: "Even in an aurora storm, metal equipment stays silent until powered."
@@ -506,21 +523,37 @@ on cue Overrides(Operator):
     say Operator: "SPINE-47's terminal is back in Relay Hall."
 
 on cue Uses(Operator, Transceiver):
-  if ActOneComplete(Operator):
-    say Operator: "Three carriers hold on 47.4 MHz: Medevac 9, Oakhaven Siren, and Station 46."
-  if not ActOneComplete(Operator):
-    if not PowerStable(RelayHall):
-      say Operator: "The transceiver needles stay dead without clean Generator power."
-    if PowerStable(RelayHall):
-      if not CalibrationCleared(Spine47):
-        say Operator: "SPINE-47's mast interlock clicks shut. Clear calibration in Relay Hall first."
-      if CalibrationCleared(Spine47):
-        remember ActOneComplete(Operator)
-        forget WaypointBlocked(GenEastDoor)
-        remember Carries(Operator, BrineCan)
-        say Operator: "You sweep the dial to Signal 47. Three calls crackle out of the whiteout at once:"
-        say Operator: "Medevac Chopper 9 blind over the ridge, Oakhaven Valley's siren loop, and Station 46's black box!"
-        say Toby: "Battery bank temperature just spiked below! Head east from GenRoom into Battery Bay."
+  if ActThreeComplete(Operator):
+    say Operator: "Dispatch lockout shattered. Act IV stands ready: choose which carrier receives full station power."
+  if not ActThreeComplete(Operator):
+    if ActTwoComplete(Operator):
+      if Carries(Operator, AmpKey):
+        if TapeDecoded(Spine47):
+          remember DispatchBroken(Spine47)
+          remember ActThreeComplete(Operator)
+          say Spine47: "DISPATCH INTERLOCK BROKEN BY PROTOCOLS 4719 + TAPE 46 + AMP KEY."
+          say Operator: "Three clean voices fill the booth, each demanding the single remaining battery charge."
+          say Spine47: "ACT III COMPLETE. TYPE talk dispatch OR PREPARE FOR ACT IV BRANCH SELECTION."
+        if not TapeDecoded(Spine47):
+          say Operator: "Central Dispatch's purge order blocks the carrier. Brief Toby in Relay Hall for Tape 46 first."
+      if not Carries(Operator, AmpKey):
+        say Operator: "High-power boost stays dead without Maren's Amplifier Key from Generator Room."
+    if not ActTwoComplete(Operator):
+      if ActOneComplete(Operator):
+        say Operator: "Three weak carriers pulse on 47.4 MHz. Stabilize Battery Bay power (Act II) first."
+      if not ActOneComplete(Operator):
+        if not PowerStable(RelayHall):
+          say Operator: "The transceiver needles stay dead without clean Generator power."
+        if PowerStable(RelayHall):
+          if not CalibrationCleared(Spine47):
+            say Operator: "SPINE-47's mast interlock clicks shut. Clear calibration in Relay Hall first."
+          if CalibrationCleared(Spine47):
+            remember ActOneComplete(Operator)
+            forget WaypointBlocked(GenEastDoor)
+            remember Carries(Operator, BrineCan)
+            say Operator: "You sweep the dial to Signal 47. Three calls crackle out of the whiteout at once:"
+            say Operator: "Medevac Chopper 9 blind over the ridge, Oakhaven Valley's siren loop, and Station 46's black box!"
+            say Toby: "Battery bank temperature just spiked below! Head east from GenRoom into Battery Bay."
 
 on cue Tunes(Operator, Transceiver):
   if Here(RadioBooth):
@@ -693,3 +726,125 @@ when CellBurning(ThermalRack, 4):
 
 when BrineCan forgets CoolantChilled:
   say Spine47: "NOTICE: CoolantChilled(BrineCan) EXPIRED. REFILL AT COOLANT VALVE IF NEEDED."
+
+# Act III: Crew adversarial/trust metric, appeals, briefings, Maren/Toby dilemmas, and Dispatch override
+on cue AppealsTo(Operator, Maren):
+  if not Here(GenRoom):
+    say Operator: "Maren is stationed down in the Generator Room."
+  if Here(GenRoom):
+    if AppealedMaren(Operator):
+      say Maren: "You already gave your word on Oakhaven Valley. Brief me when ready."
+    if not AppealedMaren(Operator):
+      remember AppealedMaren(Operator)
+      say Operator: "Oakhaven Valley stays wired on priority. No siren line gets pulled tonight."
+      say Maren: "That changes the math between protocol and trust. Try briefing me again."
+
+on cue AppealsTo(Operator, Toby):
+  if not Here(RelayHall):
+    say Operator: "Toby is by the SPINE-47 tape racks in Relay Hall."
+  if Here(RelayHall):
+    if AppealedToby(Operator):
+      say Toby: "I believe you on Station 46. Brief me for the reel."
+    if not AppealedToby(Operator):
+      remember AppealedToby(Operator)
+      remember KnowsBlackBox(Operator)
+      say Operator: "Telemetry cannot erase lived truth. Station 46 stays in the archive, unpurged."
+      say Toby: "Solidarity over coverup. Ask me for Tape 46 now."
+
+on cue AppealsTo(Operator, target):
+  say Operator: "Appeal to Maren in GenRoom or Toby in RelayHall."
+
+on cue Briefs(Operator, Maren):
+  if not Here(GenRoom):
+    say Operator: "Maren holds station in the Generator Room."
+  if Here(GenRoom):
+    if not ActTwoComplete(Operator):
+      say Maren: "Stabilize the Battery Bay reserve first. Nobody touches the Amp Key during a surge."
+    if ActTwoComplete(Operator):
+      if Carries(Operator, AmpKey):
+        say Maren: "You already hold the Amplifier Key. Break Dispatch upstairs."
+      if not Carries(Operator, AmpKey):
+        remember BandBriefing(Maren)
+
+on cue Briefs(Operator, Toby):
+  if not Here(RelayHall):
+    say Operator: "Toby waits beside the SPINE-47 tape racks in Relay Hall."
+  if Here(RelayHall):
+    if not ActTwoComplete(Operator):
+      say Toby: "Too noisy on the line until Battery Bay stabilizes."
+    if ActTwoComplete(Operator):
+      if TapeDecoded(Spine47):
+        say Toby: "Tape 46 is already loaded and decoded on SPINE-47."
+      if not TapeDecoded(Spine47):
+        remember TapeBriefing(Toby)
+
+on cue Briefs(Operator, target):
+  say Operator: "Brief Maren in GenRoom or Toby in RelayHall."
+
+on cue MarenDecided(Maren, BlockAmp):
+  forget BandBriefing(Maren)
+  say Maren: "Protocol holds! My Trust metric sits way below Duty. Appeal to me first."
+
+on cue MarenDecided(Maren, StallAmp):
+  forget BandBriefing(Maren)
+  say Maren: "Not yet. Duty still outweighs Trust (check [I]). Pledge Oakhaven sirens stay lit."
+
+on cue MarenDecided(Maren, WeighAmp):
+  forget BandBriefing(Maren)
+  say Maren: "We are balanced on a knife edge. Give me your word on the valley sirens."
+
+on cue MarenDecided(Maren, HandAmpKey):
+  forget BandBriefing(Maren)
+  remember Carries(Operator, AmpKey)
+  say Maren: "Trust carries the weight. Take the Amplifier Key, and watch Oakhaven."
+
+on cue MarenDecided(Maren, FullBacking):
+  forget BandBriefing(Maren)
+  remember Carries(Operator, AmpKey)
+  say Maren: "Solidarity earned. Take the Amplifier Key and take Dispatch apart."
+
+on cue TobyDecided(Toby, HideTape):
+  forget TapeBriefing(Toby)
+  say Toby: "Central purge orders stay shut out. Show solidarity before asking for Tape 46."
+
+on cue TobyDecided(Toby, WarnTape):
+  forget TapeBriefing(Toby)
+  say Toby: "Truth outweighs Trust right now. Appeal to me and promise never to purge 46."
+
+on cue TobyDecided(Toby, WeighTape):
+  forget TapeBriefing(Toby)
+  say Toby: "Convince me you will protect Station 46's black box."
+
+on cue TobyDecided(Toby, ShareTape):
+  forget TapeBriefing(Toby)
+  remember Carries(Operator, Tape46)
+  remember TapeDecoded(Spine47)
+  say Toby: "Trust tips the balance. Station 46 Tape loaded: Central cut their relay power deliberately."
+
+on cue TobyDecided(Toby, FullArchive):
+  forget TapeBriefing(Toby)
+  remember Carries(Operator, Tape46)
+  remember TapeDecoded(Spine47)
+  say Toby: "Full archive unlocked on SPINE-47! Take it upstairs to break Central Dispatch."
+
+on cue Challenges(Operator):
+  if not Here(RadioBooth):
+    say Operator: "Head up to the Radio Booth transceiver to confront Central Dispatch."
+  if Here(RadioBooth):
+    if ActThreeComplete(Operator):
+      say Spine47: "DISPATCH LOCKOUT ALREADY SHATTERED. AWAITING ACT IV BRANCH CHOICE."
+    if not ActThreeComplete(Operator):
+      if not ActTwoComplete(Operator):
+        say Dispatch: "Relay 47 offline under low reserve. Stabilize Battery Bay before challenging Dispatch."
+      if ActTwoComplete(Operator):
+        if not Carries(Operator, AmpKey):
+          say Dispatch: "Carrier unauthorized. You lack Maren's Amplifier Key from Generator Room."
+        if Carries(Operator, AmpKey):
+          if not TapeDecoded(Spine47):
+            say Dispatch: "Station 46 data restricted. Obtain and decode Tape 46 from Toby in Relay Hall."
+          if TapeDecoded(Spine47):
+            remember DispatchBroken(Spine47)
+            remember ActThreeComplete(Operator)
+            say Dispatch: "Station 47: suspend 47.4 MHz immediately under Compliance Clause 9!"
+            say Operator: "Telemetry cannot purge what is logged in relational facts. Override 4719, Amp Key, and Tape 46 engaged!"
+            say Spine47: "CENTRAL LOCKOUT SHATTERED. ACT III COMPLETE: THREE FINAL CARRIERS AWAIT IN ACT IV."
