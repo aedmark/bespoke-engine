@@ -2,7 +2,7 @@
 
 A turn-based text-first BeSpoke adventure built with `bespoke init {{name}} --template text`.
 
-Script `include "..."` and `image ... from "..."` paths resolve from the project root (for example, `art/title.png` or `scripts/rooms.bespoke`).
+Script `include "..."` and `image ... from "..."` paths resolve from the project root (for example, `art/title.png` or `scripts/rooms.bespoke`). `on cue Continues(Player):` handles bare Enter (for example, on a title screen), and `remember ResetTurns(Scene)` zeroes the displayed turn counter while keeping the engine clock monotonic.
 
 ## Run and Test
 

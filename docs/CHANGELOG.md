@@ -4,6 +4,15 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.4.3 - 2026-12-02
+
+A parser-game and build-diagnostics patch: no `.bspk` package or `.sav` save format changes. Projects made by `bespoke init` now build in CI against `v1.4.3`.
+
+- Compiler failure diagnostics (`src/main.zig`): `bespoke compile` writes failure diagnostics to `stderr` and exits with code `1` instead of dumping raw Zig error names, so `zig build web` and `zig build -Dbundle` display the exact file, line, column, excerpt, and message.
+- Text-first template opening prose and turn counter (`src/scaffold/text_web.zig.tmpl`, `src/scaffold/text_main.bespoke.tmpl`, `src/scaffold/text_index.html.tmpl`, `src/scaffold/text_README.md.tmpl`): removed hardcoded opening prose from `setup()` and stepped the opening tick on load so the script's own `on enter` handler emits opening text cleanly. Added `game_turn_count()` backed by the `#TurnCount(Scene, n)` World property fact (starting at `0` after the opening tick and zeroed whenever a script records `ResetTurns`), keeping `Turn N` consistent across saves and rewinds while leaving `world.current_tick` monotonic.
+- Clean picture canvas for parser games (`src/display/renderer.zig`, `src/wasm.zig`, `src/scaffold/text_web.zig.tmpl`, `scenarios/sunken_vault/web.zig`): added `DisplayWindow.show_stage_chrome` and `Deck.stage_chrome` (default `true`, set to `false` in parser builds) to hide the stage status HUD, timeline scrub bar, verb bar, inventory tray, and canvas message log.
+- Bare Enter `Continues` cue (`src/host.zig`, `src/wasm.zig`, `src/scaffold/text_index.html.tmpl`): `host.run_command` fires `on cue Continues(actor)` on empty Enter input (`wasm_submit_command(0)`) when declared, and stays silent with no turn spent when undeclared.
+
 ## 1.4.2 - 2026-12-02
 
 A quality-of-life patch for authoring projects and desktop runs (`D-256`): no `.bspk` package or `.sav` save format changes. Projects made by `bespoke init` now build in CI against `v1.4.2`.

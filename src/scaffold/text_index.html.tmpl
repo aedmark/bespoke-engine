@@ -81,7 +81,7 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   };
 
   const syncHeader = () => {
-    turnCount.textContent = String(w.wasm_get_tick());
+    turnCount.textContent = String(typeof w.game_turn_count === 'function' ? w.game_turn_count() : w.wasm_get_tick());
     const slen = w.game_scene_len();
     roomName.textContent = slen ? decoder.decode(new Uint8Array(w.memory.buffer, w.game_scene_ptr(), slen)) : '';
   };
@@ -129,9 +129,8 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   document.getElementById('command-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const line = commandInput.value.trim();
-    if (!line) return;
     commandInput.value = '';
-    showLine('> ' + line, 'command');
+    if (line) showLine('> ' + line, 'command');
     const bytes = encoder.encode(line);
     if (bytes.length > 256) {
       showLine('That command is too long.', 'story');

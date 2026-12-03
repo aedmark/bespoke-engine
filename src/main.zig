@@ -35,6 +35,8 @@ pub fn main(init: std.process.Init) !void {
     const allocator = init.gpa;
     var stdout_writer = std.Io.File.stdout().writer(io, &.{});
     const stdout = &stdout_writer.interface;
+    var stderr_writer = std.Io.File.stderr().writer(io, &.{});
+    const stderr = &stderr_writer.interface;
 
     var headless = !build_options.desktop;
     var no_audio = false;
@@ -119,7 +121,17 @@ pub fn main(init: std.process.Init) !void {
         },
         .compile => {
             const path = target_file orelse return fail(stdout, "'bespoke compile' requires an input script file path");
-            try bespoke.runner.compile_file_with(allocator, io, path, output_file orelse "game.bspk", stdout, .{ .deps = deps_file, .root = project_root });
+            var out: std.Io.Writer.Allocating = .init(allocator);
+            defer out.deinit();
+            bespoke.runner.compile_file_with(allocator, io, path, output_file orelse "game.bspk", &out.writer, .{ .deps = deps_file, .root = project_root }) catch |err| {
+                if (out.written().len > 0) {
+                    try stderr.writeAll(out.written());
+                } else {
+                    try stderr.print("{s}: error: cannot compile ({s})\n", .{ path, @errorName(err) });
+                }
+                std.process.exit(1);
+            };
+            try stdout.writeAll(out.written());
         },
         .init => {
             const name = target_file orelse return fail(stdout, "'bespoke init' requires a project name");

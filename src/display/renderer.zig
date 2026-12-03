@@ -1300,6 +1300,10 @@ pub const DisplayWindow = struct {
     /// The colour behind the neutral stage when no theme draws a backdrop; a browser deck
     /// keeps its own (D-097).
     backdrop_color: Color = Color.stage_bg,
+    /// When false, hides the stage HUD (top status bar, timeline scrubber, verb/inventory bar,
+    /// bottom controls bar, and canvas message log) for text-first parser pages that provide
+    /// their own transcript and prompt UI.
+    show_stage_chrome: bool = true,
 
     pub fn init(io: std.Io, title: [:0]const u8, width: i32, height: i32) !DisplayWindow {
         return init_with_audio(io, title, width, height, true);
@@ -3667,6 +3671,7 @@ pub const DisplayWindow = struct {
         // 6. Top Status HUD Bar. Everything from here down is the window's own furniture, so the
         // band check skips it by kind (P43-02).
         if (self.canvas) |*cv| cv.rect_kind = .chrome;
+        if (self.show_stage_chrome) {
         self.fill_rect(0, 0, self.width, 48, Color.hud_bg);
         self.draw_line(0, 48, self.width, 48, Color.panel_border);
 
@@ -3944,6 +3949,7 @@ pub const DisplayWindow = struct {
                 const y = top + 3 + @as(i32, @intCast(i)) * LOG_ROW + 2;
                 self.draw_text_fit(row.text, 24, y, log_text_width, 2, shades[shades.len - 1 - @min(row.age, shades.len - 1)]);
             }
+        }
         }
 
         // 9. Dialogue panel: a waiting click-through message (D-080) covers the speaker, wrapped

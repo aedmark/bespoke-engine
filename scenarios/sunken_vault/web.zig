@@ -87,6 +87,7 @@ comptime {
             .setup = setup,
             .after_tick = afterTick,
             .on_typed = typed,
+            .stage_chrome = false,
         }),
     });
 }

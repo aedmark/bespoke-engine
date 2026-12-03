@@ -167,6 +167,9 @@ pub const Deck = struct {
     /// characters fill it, and a submitted line goes to `on_typed`.
     command_bar: bool = false,
     on_typed: ?*const fn (rt: *WasmRuntime, line: []const u8) anyerror!void = null,
+    /// When false, hides the stage HUD (timeline scrubber, verb bar, status/controls bars, and
+    /// canvas log) for text-first parser pages.
+    stage_chrome: bool = true,
     /// False keeps the `[1]` to `[9]` keys from loading this deck, so a host can hold a deck
     /// that only `wasm_init` names, such as a second page kind sharing one module (D-207).
     keyed: bool = true,
@@ -222,6 +225,7 @@ pub const ScriptDeckOptions = struct {
     status_hook: ?display_mod.StatusHook = null,
     command_bar: bool = false,
     on_typed: ?*const fn (rt: *WasmRuntime, line: []const u8) anyerror!void = null,
+    stage_chrome: bool = true,
     /// Music for a script that declares no scores, such as a proof's desktop soundtrack (D-071).
     soundtrack: ?*const audio_mod.Soundtrack = null,
 };
@@ -258,6 +262,7 @@ pub fn script_deck_with(comptime title: []const u8, comptime program: []const u8
         .status_hook = options.status_hook,
         .command_bar = options.command_bar,
         .on_typed = options.on_typed,
+        .stage_chrome = options.stage_chrome,
     };
 }
 
@@ -626,6 +631,7 @@ pub const WasmRuntime = struct {
 
         self.deck_index = if (index < self.decks.len) index else 0;
         self.window.enable_command_bar(self.decks.len > 0 and self.decks[self.deck_index].command_bar);
+        self.window.show_stage_chrome = if (self.decks.len > 0) self.decks[self.deck_index].stage_chrome else true;
         self.window.command_len = 0;
         self.command_interp = .{};
         self.inspector_open = false;
@@ -2326,7 +2332,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
         /// Returns 1 on success, 0 if no runtime is active, the length is invalid, or dispatch fails.
         fn wasm_submit_command(len: u32) callconv(.c) u8 {
             const rt = runtime() orelse return 0;
-            if (len == 0 or len > query_buf.len) return 0;
+            if (len > query_buf.len) return 0;
             var line_buf: [256]u8 = undefined;
             @memcpy(line_buf[0..len], query_buf[0..len]);
             rt.submit_command(line_buf[0..len]) catch return 0;

@@ -432,6 +432,10 @@ pub fn run_command(
     input: []const u8,
     buf: []u8,
 ) !CommandReply {
+    if (std.mem.trim(u8, input, " \t\r\n").len == 0) {
+        if ((try vm.fire_cue(compiled, "Continues", actor, null, null)) != null) return .{ .turn = true };
+        return .{};
+    }
     return switch (interpret_command(vm, compiled, interp, actor, input, buf)) {
         .reply => |text| .{ .text = text },
         .command => |command| blk: {
@@ -4709,5 +4713,58 @@ test "format_speech_line prints Scene narration plain and keeps actor attributio
     try testing.expectEqualStrings("First line.", format_speech_line(&world, lines[0], &buf));
     try testing.expectEqualStrings("Second line.", format_speech_line(&world, lines[1], &buf));
     try testing.expectEqualStrings("Harbour Clerk: \"Step inside.\"", format_speech_line(&world, lines[2], &buf));
+}
+
+test "run_command handles empty Enter through Continues cue when declared" {
+    const compiler = @import("compiler.zig");
+    var buf: [128]u8 = undefined;
+    var interp = command_mod.Interpreter{};
+
+    // Without a Continues handler, empty Enter takes no turn and emits no reply.
+    {
+        var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+            \\scene Welcome:
+            \\  cast: Hero
+            \\
+        );
+        defer compiled.deinit();
+        var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+        defer vm.deinit();
+        const hero = try start_script(&world, &spatial, &vm, &compiled);
+        const reply = try run_command(&vm, &compiled, &interp, hero, "", &buf);
+        try testing.expect(!reply.turn);
+        try testing.expect(reply.text == null);
+    }
+
+    // With an `on cue Continues(Hero):` handler, empty Enter fires it and takes a turn.
+    {
+        var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+            \\player Hero
+            \\scene Welcome:
+            \\  cast: Hero
+            \\scene Hall:
+            \\  marks: Door
+            \\transition to scene Welcome
+            \\on cue Continues(Hero):
+            \\  transition to scene Hall
+            \\
+        );
+        defer compiled.deinit();
+        var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+        defer vm.deinit();
+        const hero = try start_script(&world, &spatial, &vm, &compiled);
+        const reply = try run_command(&vm, &compiled, &interp, hero, "   ", &buf);
+        try testing.expect(reply.turn);
+        _ = try tick(&vm, &compiled);
+        try testing.expectEqualStrings("Hall", world.get_entity_name(vm.current_scene.?).?);
+    }
 }
 

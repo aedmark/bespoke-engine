@@ -67,6 +67,10 @@ routine Ready(Hero):
   remember At(Hero, Shore)
   wait 1 ticks
 
+on enter Shore:
+  if not Carries(Hero, Lantern):
+    say Scene: "Cold spray drifts across the stone pier; a brass lantern sits by the bollards. North stands the watchhouse."
+
 on cue Surveys(Hero):
   if At(Hero, Shore):
     if Carries(Hero, Lantern):
