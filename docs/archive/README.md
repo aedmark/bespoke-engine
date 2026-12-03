@@ -9,3 +9,10 @@ History moved out of the live docs so they stay short enough to read. Nothing he
 Archive content is historical, not normative. Never store secrets or sensitive incident evidence here merely because it is old; follow [`docs/SECURITY.md`](../SECURITY.md) and the project's retention policy.
 
 Leave a one-line pointer where the text used to be ("Sessions 1 to 24: `docs/archive/SESSION_LOG_2026_05.md`").
+
+## Contents
+
+- [`ROADMAP_2026_11.md`](ROADMAP_2026_11.md), [`ROADMAP_2026_12.md`](ROADMAP_2026_12.md): archived completed roadmap phases and items
+- [`SESSION_LOG_2026_11.md`](SESSION_LOG_2026_11.md), [`SESSION_LOG_2026_12.md`](SESSION_LOG_2026_12.md): archived session logs moved from `HANDOFF.md`
+- [`SEPARATION_AUDIT_2026_11.md`](SEPARATION_AUDIT_2026_11.md): 2026-11-09 Phase 32 separation audit log
+- [`architecture_initial_notes.md`](architecture_initial_notes.md), `Phase 33 Whitepaper.pdf`: early design notes

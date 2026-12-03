@@ -1,6 +1,6 @@
 # Roadmap Archive: December 2026
 
-Finished phases moved from `ROADMAP.md` on 2026-12-02 (Phases 51 and 52). Their item IDs stay reserved.
+Completed phases and finished items moved from `ROADMAP.md` on 2026-12-02 (Phases 42 completed releases, 51, 52, and core items of 53 through 55). Their item IDs stay reserved.
 
 ## Phase 51: Studio window management
 
@@ -36,4 +36,43 @@ Everything stays inside the rules the editor already holds: a script declares it
 - [x] P52-14 Layers: session-only opaque pixel layers in the Art window (Add, Duplicate, Delete, Show/Hide, Move Up/Down, Merge Down, Flatten) composited to the flat PNG on every commit and Save, keeping declared palettes and the PNG encoder's no-partial-alpha rule intact. Acceptance: painting targets the active layer, hiding a layer removes its pixels from the composited sheet and PNG, reordering changes overlap, and flattening/undo keeps valid PNG bytes that pass `bespoke check`. Done 2026-12-01: `studio/paint.js` models each open sheet as a bottom-to-top stack of opaque pixel layers (`E.layers`, `E.activeLayer`) composited into `E.pixels` in `sync()` on every stroke, mode, fill, flip, frame re-slice, palette remap/edit, and layer action. `Layers` on the actions row opens `paint-layers:<image>` with `Add`, `Dup`, `Del`, `Up`, `Down`, `Merge`, `Flatten`, and per-layer `On`/`Off` visibility and selection buttons; undo/redo snapshots carry the layer stack and active index. `tools/studio_smoke.js` verifies `Add`, painting on Layer 2, `On`/`Off` visibility, `Down`/`Up` overlap, `Dup`, `Merge`, `Flatten`, `bespoke check` passing, and `Ctrl+Z` undo; 60 checks pass.
 
 Acceptance for the phase: `tools/studio_smoke.js` drives every tool, brush, mode, and shape with real pointer input; [`docs/runbooks/studio-hand-test.md`](../runbooks/studio-hand-test.md) gains a row per tool; and a sheet edited by every mode still passes `bespoke check` and decodes with the engine's own PNG reader.
+
+## Phase 42: Release Preparation (completed items)
+
+Deferred item `P42-07` remains in [`ROADMAP.md`](../../ROADMAP.md).
+
+- [x] P42-01 Prepare 0.2.0 release artifacts: a static Linux x86_64 CLI, a separate SDL2 desktop download, and the browser runtime package (D-119). The extracted static download runs source and compiled scripts and scaffolds a project in a clean Linux filesystem without Zig or SDL2; the generated project builds and passes its tests with Zig and SDL2 development libraries installed (2026-11-18).
+- [x] P42-02 License housekeeping: the engine retains its MIT license with voluntary agentic-use disclosure (Q-009). `bespoke init` writes the verbatim engine notice to `LICENSE-BeSpoke`; the generated README explains why no project-wide license is assigned and how to redistribute the notice (D-120).
+- [x] P42-03 Release hand-test on Linux, Firefox, and Chromium. HANDOFF records the baseline, local browser checks, 375 px showcase fix, and maintainer sign-off on desktop play, listening, and the uploaded site (2026-11-18), with remaining coverage limits.
+- [x] P42-04 Tag `v1.0.0` when the maintainer approves that milestone. Done 2026-11-26 (session 129): tagged `f722924` as `v1.0.0` and published [BeSpoke Engine 1.0.0](https://github.com/aedmark/bespoke-engine/releases/tag/v1.0.0) with the three verified archives.
+- [x] P42-05 Prepare BeSpoke 0.3.0: bump version, cut changelog, build Linux and browser downloads, and run release checks. Done 2026-11-20 (session 115): tagged `v0.3.0`.
+- [x] P42-06 Run the 0.3.0 release hand-test on Linux, Firefox, and Chromium, and record its results. Done 2026-11-21 (session 118): covered [`docs/runbooks/release-hand-test.md`](../runbooks/release-hand-test.md), added 44 px touch-target enforcement (`browser_smoke.js --touch-targets`), D-141 budget update, and D-142 number-key fix.
+- [x] P42-08 Publish BeSpoke 0.3.1 (D-142 number-key fix, D-143 template CI Zig install, Bell Tower distaff layout, 44 px touch targets). Done 2026-11-21 (session 118).
+- [x] P42-09 Publish BeSpoke 0.4.0 with Phase 45 (value axes, red lines, dilemmas, drift, persuasion, and Valerius and the Bread). Done 2026-11-21.
+
+## Phase 53: OPL2-Style 2-Operator FM Synthesis (completed items)
+
+Optional extension `P53-04` remains in [`ROADMAP.md`](../../ROADMAP.md).
+
+- [x] P53-01 Two-operator FM voice in `src/audio.zig`: pure-integer Q15 sine lookup table, `FmWave`, `FmOp`/`FmPatch`, `FmAlgorithm`, and `FmVoice`. Done 2026-12-01 (`zig test src/audio.zig` 37/37, `proofs/golden/audio.txt` unchanged).
+- [x] P53-02 Built-in FM preset bank and MML selection: D-253 records `@f0`..`@f7` and `@0`..`@7` return-to-chiptune; `src/mml.zig` parses selectors on melodic parts; `src/audio.zig` adds `FM_PRESETS` and mixes `fm_voices` on `ChiptuneSynth`. Done 2026-12-01.
+- [x] P53-03 Browser parity and budget check: `scenarios/scripts/fm_concert.bespoke` (originally `scenarios/fm_concert.bespoke`) and `bespoke-play.wasm` deterministic FM audio parity check in `studio/check_wasm.js`. Done 2026-12-01.
+
+## Phase 54: SID-Style Subtractive Synthesis (completed items)
+
+Optional extension `P54-04` remains in [`ROADMAP.md`](../../ROADMAP.md).
+
+- [x] P54-01 SID-style voice and resonant filter in `src/audio.zig`: `SidWave`, `SidFilterMode`, `SidPatch`, `eval_sid_wave`, `SidFilter`, and `SidVoice`. Done 2026-12-01 (`zig test src/audio.zig` 45/45, `proofs/golden/audio.txt` unchanged).
+- [x] P54-02 Built-in SID preset bank and MML selection: D-254 records `@s0`..`@s7` and `A<o1>,<o2>` / `A0` arpeggio offsets (`-24..24`); `src/mml.zig` parses selectors; `src/audio.zig` adds `SID_PRESETS` and mixes `sid_voices` on `ChiptuneSynth`. Done 2026-12-01.
+- [x] P54-03 Browser parity and budget check: `scenarios/scripts/sid_concert.bespoke` (originally `scenarios/sid_concert.bespoke`), `site/sid-concert.html`, and deterministic SID Wasm parity check in `studio/check_wasm.js`. Done 2026-12-01.
+
+## Phase 55: The Music Tracker, Modelled on ProTracker (completed items)
+
+Optional extension `P55-05` remains in [`ROADMAP.md`](../../ROADMAP.md).
+
+- [x] P55-01 Score bridge, MML-to-grid decoder, and checked writer (`D-255`): `score_sources`, `decode_score_grid`, `serialize_grid_to_mml`, `Project.scores`/`studio_scores`, `Project.write_score`/`studio_write_score`. Done 2026-12-01.
+- [x] P55-02 Four-channel pattern grid and keyboard entry (`studio/tracker.js`, `studio/studio.js`, `studio/page.html`). Done 2026-12-01.
+- [x] P55-03 Order list, pattern arrangement, and scene binding (`serialize_score_with_patterns`, per-channel mute/solo, `scene <Scene>` toggles). Done 2026-12-01.
+- [x] P55-04 Live audition, transport, and built-in preset picker (`ChiptuneSynth.part_mute_mask`, `TrackerAudio`, `studio_tracker_*`, AudioWorklet `bespoke-tracker`, section `10b` in [`docs/runbooks/studio-hand-test.md`](../runbooks/studio-hand-test.md)). Done 2026-12-01.
+
 
