@@ -76,6 +76,10 @@ pub const MAX_WASM_SNAPSHOTS: usize = 32;
 /// The ceiling on the browser runtime's heap (D-071). The previous fixed 2 MiB buffer could not
 /// reuse freed memory; a tangent world forked again after a rewind would have leaked 256 KiB.
 pub const WASM_HEAP_LIMIT: usize = 16 * 1024 * 1024;
+/// Fixed arena size for a browser runtime `World`. Full multi-act scripts exceed 256 KiB of
+/// interned dialogue, string storage, and facts, while 1 MiB keeps primary plus branch worlds
+/// well inside `WASM_HEAP_LIMIT`.
+pub const WASM_WORLD_ARENA_SIZE: usize = 1024 * 1024;
 
 /// Fails any allocation that would take the heap past `limit`, and otherwise passes it to
 /// `child`. Freed and shrunk memory is counted back, so the ceiling bounds live memory.
@@ -517,7 +521,7 @@ pub const WasmRuntime = struct {
         errdefer if (window_owned) allocator.destroy(window);
         self.* = WasmRuntime{
             .allocator = allocator,
-            .world = try World.init(allocator, 256 * 1024),
+            .world = try World.init(allocator, WASM_WORLD_ARENA_SIZE),
             .spatial = SpatialSystem.init(allocator),
             .chunk = bytecode_mod.BytecodeChunk.init(allocator),
             .vm = undefined,
@@ -606,7 +610,7 @@ pub const WasmRuntime = struct {
         if (self.hypervisor) |hv| dialogue_panel.clear_display_names_for(hv.active_world());
         // The art is borrowed from the program about to be dropped.
         self.window.set_art(null);
-        var new_world = try World.init(self.allocator, 256 * 1024);
+        var new_world = try World.init(self.allocator, WASM_WORLD_ARENA_SIZE);
         var new_world_owned = true;
         errdefer if (new_world_owned) new_world.deinit();
         var new_chunk = bytecode_mod.BytecodeChunk.init(self.allocator);

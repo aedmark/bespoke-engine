@@ -2,6 +2,7 @@
   "_comment": "The demo games BeSpoke Studio opens from Project > Open example (P50-03, D-213). Each entry names its main script and the files beside it; `snapshots` adds the code-drawn backdrops from proofs/scripts/art/<snapshots>/ as PNG backdrops; `host` lists the Zig hooks its showcase deck runs beyond the script, which tests/test_examples.py checks against proofs/wasm_deck.zig. An empty `host` plays the same in the Studio as in the showcase.",
   "examples": [
     {"id": "sunken_vault", "title": "The Sunken Vault", "root": "scenarios/sunken_vault", "main": "main.bespoke", "files": ["main.bespoke", "art/*.png"], "host": []},
+    {"id": "signal_47", "title": "Signal 47", "root": "scenarios/signal_47", "main": "main.bespoke", "files": ["main.bespoke", "art.bespoke", "music.bespoke", "dialogue.bespoke", "puzzles.bespoke", "art/*.png"], "host": []},
     {"id": "harbour", "title": "Lantern Watch: The Harbour", "root": "scenarios/harbour", "main": "main.bespoke", "files": ["main.bespoke"], "host": []},
     {"id": "lantern_watch", "title": "Lantern Watch", "root": "scenarios/lantern_watch", "main": "main.bespoke", "files": ["main.bespoke"], "host": []},
     {"id": "tavern", "title": "The Tavern Heist", "root": "scenarios/scripts", "main": "tavern_heist.bespoke", "files": ["tavern_heist.bespoke", "art/tavern_heist/*.png"], "deck": "TAVERN HEIST (GUARD, BARD & CAT)", "host": []},

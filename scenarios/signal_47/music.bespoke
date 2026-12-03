@@ -36,6 +36,12 @@ instrument ThermalBass sid:
   envelope attack 0, decay 5, sustain 150, release 45
   arp off, samples 882
 
+instrument BeaconBrass fm:
+  algorithm fm
+  feedback 2
+  modulator mult 2, detune 12000, wave sine, level 145, attack 2, decay 2, sustain 170, release 14
+  carrier mult 1, detune 0, wave sine, level 240, attack 1, decay 3, sustain 205, release 16
+
 score StationHum:
   lead "t96 o4 l4 v9 L @(AuroraBell) a r > e r < a r e r g r > d r < g r d r"
   bass "o2 l8 v9 L @(TapePulse) [a r > e < r a r e r]2 [g r > d < r g r d r]2"
@@ -58,3 +64,9 @@ score ThermalSurge:
   chords "o3 l1 v6 L @(AlpinePad) a f"
   drums "l8 v7 L [k r h r s r h r]2"
   scene BatteryBay
+
+score FinalBroadcast:
+  lead "t112 o4 l4 v10 L @(BeaconBrass) a c > e2 d4 c4 < b2 @(AuroraBell) a c e a g e d2"
+  bass "o2 l8 v9 L @(TapePulse) [a r > a < r e r > e < r]2 [f r > f < r g r > g < r]2"
+  chords "o3 l1 v6 L @(AlpinePad) a e f g"
+  drums "l8 v7 L [k r h r s r h r]4"

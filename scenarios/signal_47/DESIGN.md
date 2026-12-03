@@ -67,10 +67,14 @@ Custom `instrument` patches (all Studio Music Tracker editable, zero audio asset
 - `TapePulse` (`fm`, `algorithm fm`): Tight analog-computer bassline evoking spinning 9-track tape reels.
 - `AuroraBell` (`fm`, `algorithm fm`): Crystal harmonic chimes triggered by geomagnetic flares and signal lock.
 - `ShortwaveLead` (`sid`, `wave pulse`, slow PWM + low-pass sweep): Singing C64-style carrier lead for radio tuning themes.
+- `ThermalBass` (`sid`, `wave saw`, low-pass filter sweep): Pulsing synth bassline for the Battery Bay thermal cascade.
+- `BeaconBrass` (`fm`, `algorithm fm`): Warm brass lead backing the final Act IV transmission broadcast.
 
 Tracked scores (16th-note grid editable in Studio):
-- `StationHum`: Relay Hall and SPINE-47 underscore (`AlpinePad`, `TapePulse`, `AuroraBell`, subtle brush drums).
+- `StationHum`: Relay Hall, Observation Deck, and Generator Room underscore (`AlpinePad`, `TapePulse`, `AuroraBell`, subtle brush drums).
 - `StormBand`: Radio Booth high-altitude shortwave score (`ShortwaveLead`, `TapePulse`, `AlpinePad`, pulse drums).
+- `ThermalSurge`: Battery Bay cooling crisis theme (`ShortwaveLead`, `ThermalBass`, `AlpinePad`, pulse drums).
+- `FinalBroadcast`: Act IV finale underscore played on broadcast commit (`BeaconBrass`, `AuroraBell`, `TapePulse`, `AlpinePad`, drums).
 
 ---
 
@@ -86,7 +90,7 @@ Tracked scores (16th-note grid editable in Studio):
 
 ## Milestones
 
-- **Milestone 1 (Complete):** `DESIGN.md`, `make_art.py` (`4` 320x180 palette-cycled PNGs), modular Act I scripts (`main.bespoke`, `art.bespoke`, `music.bespoke`, `dialogue.bespoke`, `puzzles.bespoke`), automated CLI playthrough test, Wasm/PCM verification, and `check_docs.py` clean.
-- **Milestone 2 (Complete — Act II: The Thermal Grid):** Added the 5th room (`BatteryBay`) east of `GenRoom` with `battery_bay.png`, custom SID patch `ThermalBass` and score `ThermalSurge`, 6x1 cellular `grid ThermalRack`, reactive `when` heat cascades, forgiving 35-tick `CoolantChilled` TTL expiry (`when CoolantCan forgets CoolantChilled:`), zero-dead-end `ResetSwitch`, and `ShuntLever` completion (`ActTwoComplete(Operator)`).
-- **Milestone 3 (Complete — Act III: Voices on the Band & Adversarial Metric):** Added `Duty` / `Trust` / `Truth` axes, `red lines` and backing `decision` rules (`MarenSirenRule`, `TobyArchiveRule`) governing how adversarial vs. collaborative `Maren` and `Toby` are, live stance `dilemma` evaluations (`MarenStand`, `TobyStand`) with appeal drift and non-destructive re-arming, `AmpKey` and Station 46 `Tape46` decoding, and the `DispatchOverride` `duel` / radio lockout showdown (`ActThreeComplete(Operator)`).
-- **Milestone 4 (Act IV — Tape Loop Finale & Release Showcase):** Add `TemporalHypervisor` branch-world puzzle, final `dilemma` & `appeal` across Medevac 9 / Oakhaven Siren / Station 46 Black Box, multi-ending epilogues, Studio example integration, and promotion to `site/index.html`.
+- **Milestone 1 (Complete, Act I: Calibration and the Storm):** `DESIGN.md`, `make_art.py` (`ObsDeck`, `RelayHall`, `RadioBooth`, `GenRoom` 320x180 palette-cycled PNGs), modular Act I scripts (`main.bespoke`, `art.bespoke`, `music.bespoke`, `dialogue.bespoke`, `puzzles.bespoke`), diegetic `[I]` override fact puzzle, and headless playthrough verification.
+- **Milestone 2 (Complete, Act II: The Thermal Grid):** Added the 5th room (`BatteryBay`) east of `GenRoom` with `battery_bay.png`, custom SID patch `ThermalBass` and score `ThermalSurge`, 6x1 cellular `grid ThermalRack`, reactive `when` heat cascades, forgiving 35-tick `CoolantChilled` TTL expiry (`when BrineCan forgets CoolantChilled:`), zero-dead-end `ResetSwitch`, and `ShuntLever` completion (`ActTwoComplete(Operator)`).
+- **Milestone 3 (Complete, Act III: Voices on the Band and Adversarial Metric):** Added `Duty` / `Trust` / `Truth` axes, `red lines` and backing `decision` rules (`MarenSirenRule`, `TobyArchiveRule`) governing how adversarial vs. collaborative `Maren` and `Toby` are, live stance `dilemma` evaluations (`MarenStand`, `TobyStand`) with appeal drift and non-destructive re-arming, `AmpKey` and Station 46 `Tape46` decoding, and the `DispatchOverride` `duel` / radio lockout showdown (`ActThreeComplete(Operator)`).
+- **Milestone 4 (Complete, Act IV: Tape Loop Finale, Studio Example, and Standalone Page):** Added native `branch TapeLoop` (120-tick copy-on-write magnetic tape loop with `carry LoopCollapsed(Operator)` and `keep` cross-branch telemetry), `BroadcastTalk` / `CommitTalk` dialogue menus, four endings (`EndingMedevac`, `EndingOakhaven`, `EndingStation46`, and secret `EndingSplit`), sixth custom FM patch `BeaconBrass` + finale score `FinalBroadcast`, `signal_47` in `studio/examples.json`, and packed standalone browser build `site/signal-47.html`.

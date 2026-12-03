@@ -4,12 +4,14 @@ Winter 1986 alpine relay station thriller and meta-systemic BeSpoke showcase ([D
 
 ## Structure
 
-- `main.bespoke`: Entry point (`ObsDeck`, `RelayHall`, `RadioBooth`, `GenRoom`, `BatteryBay`), cellular `grid ThermalRack`, `Duty`/`Trust`/`Truth` axes, `red lines`, `dilemma`/`duel` blocks, Act I–III goals, and `include` wiring.
+- `main.bespoke`: Entry point (`ObsDeck`, `RelayHall`, `RadioBooth`, `GenRoom`, `BatteryBay`), cellular `grid ThermalRack`, `Duty`/`Trust`/`Truth` axes, `red lines`, `dilemma`/`duel` blocks, Act IV `branch TapeLoop`, Act I-IV goals, and `include` wiring.
 - `art.bespoke`: Shared palette, 4 60 Hz colour-cycling animations (`g1..g5`, `a1..a5`, `s1..s5`, `r1..r4`), backdrop declarations, and character sprites.
-- `music.bespoke`: Five custom FM/SID patches (`AlpinePad`, `TapePulse`, `AuroraBell`, `ShortwaveLead`, `ThermalBass`) and tracker-editable 16th-note scores (`StationHum`, `StormBand`, `ThermalSurge`).
-- `dialogue.bespoke`: Branching dialogue (`MarenTalk`, `TobyTalk`, `SpineTalk`, `DispatchTalk`).
-- `puzzles.bespoke`: Act I–III stage click handlers, parser commands, adversarial crew dilemmas, TTL expiry rules, and reactive thermal cascades.
+- `music.bespoke`: Six custom FM/SID patches (`AlpinePad`, `TapePulse`, `AuroraBell`, `ShortwaveLead`, `ThermalBass`, `BeaconBrass`) and tracker-editable 16th-note scores (`StationHum`, `StormBand`, `ThermalSurge`, `FinalBroadcast`).
+- `dialogue.bespoke`: Branching dialogue (`MarenTalk`, `TobyTalk`, `SpineTalk`, `DispatchTalk`, `BroadcastTalk`, `CommitTalk`).
+- `puzzles.bespoke`: Act I-IV stage click handlers, parser commands, adversarial crew dilemmas, TTL expiry rules, thermal cascades, branch-world tape loop collapse, and 4 endings (`EndingMedevac`, `EndingOakhaven`, `EndingStation46`, `EndingSplit`).
 - `make_art.py`: Regenerates the five 320x180 RGBA PNG backdrops under `art/`.
+
+Also playable directly inside [BeSpoke Studio](../../site/studio.html) (`Project > Open example > Signal 47`) and as a standalone browser page at [`site/signal-47.html`](../../site/signal-47.html).
 
 ## Check and run
 

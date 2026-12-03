@@ -39,7 +39,8 @@ on cue Surveys(Operator):
         say Operator: "Battery Bay. Amber heat bars pulse along the Battery Racks beside the frost-rimmed Coolant Valve and Reset Relay. West returns to Generator Room."
 
 on cue Help(Operator):
-  say Operator: "Commands: look, n/s/e/w, take/read/talk/use/flip/override/tune, fill/cool/reset/lock, appeal <who>, brief <who>, challenge dispatch, inv."
+  say Operator: "Act I-III: look, n/s/e/w, take/read/talk/use/flip/override/tune/fill/cool/reset/lock, appeal/brief <who>, challenge dispatch."
+  say Operator: "Act IV: loop tape, test medevac|oakhaven|station46, close loop, broadcast medevac|oakhaven|station46|split, inv [I], hint [H]."
 
 on cue Inventory(Operator):
   if Carries(Operator, SpareFuse):
@@ -524,7 +525,10 @@ on cue Overrides(Operator):
 
 on cue Uses(Operator, Transceiver):
   if ActThreeComplete(Operator):
-    say Operator: "Dispatch lockout shattered. Act IV stands ready: choose which carrier receives full station power."
+    if BroadcastSent(Operator):
+      say Operator: "Signal 47's final transmission has already gone out across the alpine ridge."
+    if not BroadcastSent(Operator):
+      talk BroadcastTalk
   if not ActThreeComplete(Operator):
     if ActTwoComplete(Operator):
       if Carries(Operator, AmpKey):
@@ -848,3 +852,199 @@ on cue Challenges(Operator):
             say Dispatch: "Station 47: suspend 47.4 MHz immediately under Compliance Clause 9!"
             say Operator: "Telemetry cannot purge what is logged in relational facts. Override 4719, Amp Key, and Tape 46 engaged!"
             say Spine47: "CENTRAL LOCKOUT SHATTERED. ACT III COMPLETE: THREE FINAL CARRIERS AWAIT IN ACT IV."
+
+# Act IV: TapeLoop Branch World (120 ticks), three channel previews, loop collapse, and 4 endings
+when WantTapeLoop(Operator):
+  forget WantTapeLoop(Operator)
+  fire OpensLoop(Operator)
+
+when WantTestMedevac(Operator):
+  forget WantTestMedevac(Operator)
+  fire TestsMedevac(Operator)
+
+when WantTestOakhaven(Operator):
+  forget WantTestOakhaven(Operator)
+  fire TestsOakhaven(Operator)
+
+when WantTestStation46(Operator):
+  forget WantTestStation46(Operator)
+  fire TestsStation46(Operator)
+
+when WantCloseLoop(Operator):
+  forget WantCloseLoop(Operator)
+  fire ClosesLoop(Operator)
+
+when WantSendMedevac(Operator):
+  forget WantSendMedevac(Operator)
+  fire SendsMedevac(Operator)
+
+when WantSendOakhaven(Operator):
+  forget WantSendOakhaven(Operator)
+  fire SendsOakhaven(Operator)
+
+when WantSendStation46(Operator):
+  forget WantSendStation46(Operator)
+  fire SendsStation46(Operator)
+
+when WantSendSplit(Operator):
+  forget WantSendSplit(Operator)
+  fire SendsSplit(Operator)
+
+on cue BranchResolves(TapeLoop):
+  forget TapeLoopActive(Operator)
+  remember LoopCollapsed(Operator)
+  say Spine47: "BRANCH TapeLoop COLLAPSED CLEANLY BACK TO MAIN TIMELINE."
+  say Operator: "SPINE-47 splices the magnetic loop back into present fact storage without draining a volt."
+  if TestedMedevac(Operator):
+    if TestedOakhaven(Operator):
+      if TestedStation46(Operator):
+        say Spine47: "THREE-BAND PHASE HARMONICS LOCKED IN REAL WORLD. HARMONIC SPLIT READY."
+
+on cue BranchExpires(TapeLoop):
+  forget TapeLoopActive(Operator)
+  say Spine47: "NOTICE: BRANCH TapeLoop TORE AT 120 TICKS. PRESS [R] TO REWIND OR TYPE loop tape."
+
+on cue OpensLoop(Operator):
+  if BroadcastSent(Operator):
+    say Operator: "The final broadcast is already away; the battery reserve is spent."
+  if not BroadcastSent(Operator):
+    if not ActThreeComplete(Operator):
+      say Operator: "Clear Central Dispatch's Act III lockout before threading SPINE-47's tape loop."
+    if ActThreeComplete(Operator):
+      if LoopCollapsed(Operator):
+        say Spine47: "LOOP TELEMETRY ALREADY COMMITTED TO MAIN STORAGE. CHOOSE YOUR FINAL BROADCAST."
+      if not LoopCollapsed(Operator):
+        if TapeLoopActive(Operator):
+          say Spine47: "TapeLoop ALREADY ACTIVE (120-TICK BUDGET). RUN test COMMANDS, THEN close loop."
+        if not TapeLoopActive(Operator):
+          remember TapeLoopActive(Operator)
+          open branch TapeLoop
+          say Spine47: "BRANCH WORLD TapeLoop OPENED (120 TICKS). REAL BATTERY STANDS BY."
+          say Toby: "Test all three carriers inside the tape loop (test medevac, oakhaven, station46), then close loop."
+
+on cue TestsMedevac(Operator):
+  if not Here(RadioBooth):
+    say Operator: "Monitor the branch channels at the Radio Booth transceiver."
+  if Here(RadioBooth):
+    if not TapeLoopActive(Operator):
+      say Spine47: "RUN loop tape FIRST SO TESTING DOES NOT DRAIN REAL BATTERY RESERVE."
+    if TapeLoopActive(Operator):
+      remember TestedMedevac(Operator)
+      say Operator: "BRANCH TEST 1: Medevac Chopper 9 drops through clouds on 47.4 MHz and clears the ridge."
+      say Spine47: "SIMULATED SIDE EFFECT: OAKHAVEN SIREN RELAY SILENT (-14 MIN WARNING); TAPE 46 UNSENT."
+
+on cue TestsOakhaven(Operator):
+  if not Here(RadioBooth):
+    say Operator: "Monitor the branch channels at the Radio Booth transceiver."
+  if Here(RadioBooth):
+    if not TapeLoopActive(Operator):
+      say Spine47: "RUN loop tape FIRST SO TESTING DOES NOT DRAIN REAL BATTERY RESERVE."
+    if TapeLoopActive(Operator):
+      remember TestedOakhaven(Operator)
+      say Operator: "BRANCH TEST 2: Oakhaven Valley's alpine sirens wail clear; forty-two families hike above the slide chute."
+      say Spine47: "SIMULATED SIDE EFFECT: MEDEVAC 9 LOSES BEACON FIX; TAPE 46 STAYS LOCAL."
+
+on cue TestsStation46(Operator):
+  if not Here(RadioBooth):
+    say Operator: "Monitor the branch channels at the Radio Booth transceiver."
+  if Here(RadioBooth):
+    if not TapeLoopActive(Operator):
+      say Spine47: "RUN loop tape FIRST SO TESTING DOES NOT DRAIN REAL BATTERY RESERVE."
+    if TapeLoopActive(Operator):
+      remember TestedStation46(Operator)
+      say Operator: "BRANCH TEST 3: Station 46's black-box burst hits international rescue desks, naming who pulled their breakers."
+      say Spine47: "SIMULATED SIDE EFFECT: VALLEY SIREN AND MEDEVAC BEACON FADE ON LOCAL BATTERY."
+
+on cue ClosesLoop(Operator):
+  if not Here(RadioBooth):
+    say Operator: "Bring the loop calibration back to the Radio Booth transceiver."
+  if Here(RadioBooth):
+    if not TapeLoopActive(Operator):
+      say Spine47: "NO ACTIVE TAPE LOOP BRANCH TO COLLAPSE."
+    if TapeLoopActive(Operator):
+      place Transceiver at RadioBooth BoothDesk
+      remember ConvergenceReady(Operator, 1)
+      say Spine47: "KEYSTONE Transceiver CONVERGING ON BoothDesk. COLLAPSING TapeLoop..."
+
+on cue SendsMedevac(Operator):
+  if BroadcastSent(Operator):
+    say Operator: "Signal 47 already carried your final word out over the mountains."
+  if not BroadcastSent(Operator):
+    if not Here(RadioBooth):
+      say Operator: "Head to the Radio Booth transceiver to key the final transmission."
+    if Here(RadioBooth):
+      if not ActThreeComplete(Operator):
+        say Dispatch: "Radio lockout holds. Complete Act III before transmitting."
+      if ActThreeComplete(Operator):
+        remember BroadcastSent(Operator)
+        remember EndingMedevac(Operator)
+        play score FinalBroadcast
+        say Operator: "You throw every remaining coulomb onto the Medevac carrier. Clean Morse guides Chopper 9 clear above the ridge."
+        say Maren: "Chopper's down safe on the pad, sirens held barely long enough on backup trickle. Fair trade tonight."
+        say Toby: "I am hiding Tape 46 in my boot lining for dawn. Someone else can read it tomorrow."
+        say Spine47: "ENDING 1/4 RECORDED: EndingMedevac(Operator). COMPLIANCE FILE SEALED UNDER PROTEST."
+
+on cue SendsOakhaven(Operator):
+  if BroadcastSent(Operator):
+    say Operator: "Signal 47 already carried your final word out over the mountains."
+  if not BroadcastSent(Operator):
+    if not Here(RadioBooth):
+      say Operator: "Head to the Radio Booth transceiver to key the final transmission."
+    if Here(RadioBooth):
+      if not ActThreeComplete(Operator):
+        say Dispatch: "Radio lockout holds. Complete Act III before transmitting."
+      if ActThreeComplete(Operator):
+        remember BroadcastSent(Operator)
+        remember EndingOakhaven(Operator)
+        play score FinalBroadcast
+        say Operator: "You latch Oakhaven Valley's avalanche carrier full hot. Across three kilometers of gorge, red strobe towers answer back."
+        say Maren: "Town marshal just flagged green from the high school gym. Nobody sleeps beneath the east wall tonight."
+        say Spine47: "ENDING 2/4 RECORDED: EndingOakhaven(Operator). BATTERY CHARGE: 0%. SOLIDARITY: +INF."
+
+on cue SendsStation46(Operator):
+  if BroadcastSent(Operator):
+    say Operator: "Signal 47 already carried your final word out over the mountains."
+  if not BroadcastSent(Operator):
+    if not Here(RadioBooth):
+      say Operator: "Head to the Radio Booth transceiver to key the final transmission."
+    if Here(RadioBooth):
+      if not ActThreeComplete(Operator):
+        say Dispatch: "Radio lockout holds. Complete Act III before transmitting."
+      if ActThreeComplete(Operator):
+        remember BroadcastSent(Operator)
+        remember EndingStation46(Operator)
+        play score FinalBroadcast
+        say Operator: "You thread Station 46's black box straight into the storm skywave. Every shortwave repeater east of the pass picks up the tape."
+        say Toby: "They could not delete relational truth from every logbook at once. Forty-six finally answered roll call."
+        say Maren: "Hold tight now, Operator. Dawn rescue won't care much for Dispatch paperwork after what just aired."
+        say Spine47: "ENDING 3/4 RECORDED: EndingStation46(Operator). AUDIT EXCEPTION: MORALLY IRREFUTABLE."
+
+on cue SendsSplit(Operator):
+  if BroadcastSent(Operator):
+    say Operator: "Signal 47 already carried your final word out over the mountains."
+  if not BroadcastSent(Operator):
+    if not Here(RadioBooth):
+      say Operator: "Head to the Radio Booth transceiver to key the final transmission."
+    if Here(RadioBooth):
+      if not ActThreeComplete(Operator):
+        say Dispatch: "Radio lockout holds. Complete Act III before transmitting."
+      if ActThreeComplete(Operator):
+        if not LoopCollapsed(Operator):
+          say Spine47: "HARMONIC SPLIT REFUSED: OPEN AND COLLAPSE TapeLoop SO THREE-BAND PHASE MATCHES."
+        if LoopCollapsed(Operator):
+          if not TestedMedevac(Operator):
+            say Spine47: "MISSING Medevac PHASE TELEMETRY. REWIND [R] AND TEST ALL THREE IN TapeLoop."
+          if TestedMedevac(Operator):
+            if not TestedOakhaven(Operator):
+              say Spine47: "MISSING Oakhaven PHASE TELEMETRY. REWIND [R] AND TEST ALL THREE IN TapeLoop."
+            if TestedOakhaven(Operator):
+              if not TestedStation46(Operator):
+                say Spine47: "MISSING Station 46 PHASE TELEMETRY. REWIND [R] AND TEST ALL THREE IN TapeLoop."
+              if TestedStation46(Operator):
+                remember BroadcastSent(Operator)
+                remember EndingSplit(Operator)
+                play score FinalBroadcast
+                say Operator: "Using cross-branch phase data from the collapsed tape loop, you pulse Station 47 across the ridge harmonics!"
+                say Maren: "Valley sirens locked! Chopper 9 has the landing beacon!"
+                say Toby: "And the 46 black-box burst hopped cleanly between every sideband pulse!"
+                say Spine47: "ENDING 4/4 UNLOCKED: EndingSplit(Operator). NOTE FROM MAINFRAME: NICE EXPLOIT, ENGINE-AS-SPINE."

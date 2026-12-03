@@ -1,6 +1,7 @@
 # Signal 47: entry script, Act I rooms, exits, goals, and modular includes
 
 save version 1
+limit commands 80
 
 entity Spine47
 player Operator
@@ -183,6 +184,25 @@ relation DispatchBroken(comp)
 relation ActThreeComplete(who)
 relation DispatchIrritated(who)
 relation DispatchLockout(who)
+relation WantTapeLoop(who)
+relation WantCloseLoop(who)
+relation WantTestMedevac(who)
+relation WantTestOakhaven(who)
+relation WantTestStation46(who)
+relation WantSendMedevac(who)
+relation WantSendOakhaven(who)
+relation WantSendStation46(who)
+relation WantSendSplit(who)
+relation TapeLoopActive(who)
+relation LoopCollapsed(who)
+relation TestedMedevac(who)
+relation TestedOakhaven(who)
+relation TestedStation46(who)
+relation BroadcastSent(who)
+relation EndingMedevac(who)
+relation EndingOakhaven(who)
+relation EndingStation46(who)
+relation EndingSplit(who)
 
 axis Duty between Neglect and Protocol
 axis Trust between Hostility and Solidarity
@@ -260,6 +280,16 @@ duel DispatchOverride:
     stage DispatchIrritated 2 80 "irritated"
     stage DispatchLockout 3 160 "locked"
 
+branch TapeLoop:
+  for Operator
+  keystone Transceiver
+  converge at RadioBooth BoothDesk
+  lasts 120 ticks
+  carry LoopCollapsed(Operator)
+  keep TestedMedevac(Operator)
+  keep TestedOakhaven(Operator)
+  keep TestedStation46(Operator)
+
 command Surveys: "look"
 command Surveys: "l"
 command Help: "help"
@@ -298,6 +328,27 @@ command Briefs: "brief <thing>"
 command AppealsTo: "appeal <thing>"
 command Challenges: "challenge dispatch"
 command Challenges: "counter dispatch"
+command OpensLoop: "loop tape"
+command OpensLoop: "open loop"
+command OpensLoop: "test broadcast"
+command TestsMedevac: "test medevac"
+command TestsMedevac: "preview medevac"
+command TestsOakhaven: "test oakhaven"
+command TestsOakhaven: "preview oakhaven"
+command TestsStation46: "test station46"
+command TestsStation46: "test station 46"
+command TestsStation46: "preview station 46"
+command ClosesLoop: "close loop"
+command ClosesLoop: "collapse loop"
+command SendsMedevac: "broadcast medevac"
+command SendsMedevac: "send medevac"
+command SendsOakhaven: "broadcast oakhaven"
+command SendsOakhaven: "send oakhaven"
+command SendsStation46: "broadcast station46"
+command SendsStation46: "broadcast station 46"
+command SendsStation46: "send station 46"
+command SendsSplit: "broadcast split"
+command SendsSplit: "harmonic split"
 
 goal LockSignal47:
   need BusPower:
@@ -349,6 +400,18 @@ goal WinTheBand:
     met ActThreeComplete(Operator)
     hint 1 "Take the Amplifier Key and decoded Tape 46 north to RadioBooth and challenge Dispatch."
     hint 2 "Go north to RadioBooth and type: challenge dispatch (or click Use on Transceiver)."
+
+goal FinalBroadcast:
+  need LoopTested:
+    room RadioBooth
+    met LoopCollapsed(Operator)
+    hint 1 "Open SPINE-47's Tape Loop (loop tape or Use Transceiver) to test all three bands safely."
+    hint 2 "Run loop tape, test medevac, test oakhaven, test station46, then close loop to keep telemetry."
+  need SignalSent:
+    room RadioBooth
+    met BroadcastSent(Operator)
+    hint 1 "Commit Signal 47's final battery charge to one voice (or harmonic split after testing all three)."
+    hint 2 "In RadioBooth type: broadcast medevac, oakhaven, station46, or split (or Use Transceiver)."
 
 include "music.bespoke"
 include "dialogue.bespoke"

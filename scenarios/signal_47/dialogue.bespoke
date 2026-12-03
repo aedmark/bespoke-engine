@@ -18,6 +18,8 @@ dialogue MarenTalk:
   choice "I pledge Oakhaven sirens stay powered." if not AppealedMaren(Operator):
     remember AppealedMaren(Operator)
     say Maren: "Good. Keep your word and the valley stays safe."
+  choice "Only one battery charge left for Signal 47." if ActThreeComplete(Operator):
+    say Maren: "Wait until SPINE-47 splits or test every band first."
   choice "Anything else before I check SPINE-47?":
     remember TalkedMaren(Operator)
     say Maren: "Ignore the mainframe's poetry. Keep it cooled."
@@ -39,6 +41,8 @@ dialogue TobyTalk:
     remember AppealedToby(Operator)
     remember KnowsBlackBox(Operator)
     say Toby: "Mean that, and I will pull the reel from the safe."
+  choice "How does the magnetic tape loop work?" if ActThreeComplete(Operator):
+    say Toby: "Open the branch loop, test all three, close to carry."
   choice "How are you holding up?":
     remember TalkedToby(Operator)
     say Toby: "Four cups of chicory coffee and a polite mainframe."
@@ -65,3 +69,37 @@ dialogue SpineTalk:
     say Spine47: "OVERRIDE ACCEPTED. BOOTH TRANSCEIVER UNLOCKED."
   choice "Print compliance audit log.":
     say Spine47: "STALLS NOTED. COMPLIANCE MARGIN: CHARMINGLY LOW."
+  choice "Explain Act IV magnetic tape loop." if ActThreeComplete(Operator):
+    say Spine47: "USE loop tape, PREVIEW THREE BANDS, THEN close loop."
+
+dialogue BroadcastTalk:
+  speaker Spine47
+  say "SIGNAL 47 ARMED. SINGLE BATTERY RESERVE REMAINS."
+  choice "Open 120-tick magnetic tape loop branch." if not TapeLoopActive(Operator):
+    remember WantTapeLoop(Operator)
+  choice "Test Medevac Chopper 9 band inside loop." if TapeLoopActive(Operator):
+    remember WantTestMedevac(Operator)
+  choice "Test Oakhaven Valley sirens inside loop." if TapeLoopActive(Operator):
+    remember WantTestOakhaven(Operator)
+  choice "Test Station 46 black-box band inside loop." if TapeLoopActive(Operator):
+    remember WantTestStation46(Operator)
+  choice "Collapse tape loop and return telemetry." if TapeLoopActive(Operator):
+    remember WantCloseLoop(Operator)
+  choice "Commit final Signal 47 broadcast...":
+    talk CommitTalk
+  choice "Step back from transmitter controls.":
+    say Operator: "You keep one hand above the knife switch."
+
+dialogue CommitTalk:
+  speaker Spine47
+  say "COMMIT BATTERY CHARGE TO ONE FINAL CARRIER:"
+  choice "Broadcast to Medevac Chopper 9.":
+    remember WantSendMedevac(Operator)
+  choice "Broadcast Oakhaven Valley avalanche sirens.":
+    remember WantSendOakhaven(Operator)
+  choice "Broadcast Station 46 black-box archive.":
+    remember WantSendStation46(Operator)
+  choice "Send Harmonic Split across all three bands." if LoopCollapsed(Operator):
+    remember WantSendSplit(Operator)
+  choice "Stand down from final commit.":
+    say Operator: "You keep your fingers off the high-voltage switch."
