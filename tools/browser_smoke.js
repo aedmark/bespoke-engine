@@ -54,10 +54,10 @@ const pageReady = `(async () => {
   if (document.querySelector('#game-canvas')) {
     return Boolean(window.bespokePageState && window.bespokePageState().ready);
   }
-  const frame = document.querySelector('#harbour-demo');
+  const frame = document.querySelector('#sunken-vault-demo');
   if (frame) {
     const inside = frame.contentDocument;
-    return Boolean(inside && inside.readyState === 'complete' && inside.querySelector('#start'));
+    return Boolean(inside && inside.readyState === 'complete' && inside.querySelector('#command'));
   }
   // A plain page has no deck to wait on: the document and its fonts are all there is to load.
   return true;
@@ -188,13 +188,13 @@ async function smoke(pageUrl, starter, layout = false, touchTargets = false, tou
       await cdp.send('Emulation.setDeviceMetricsOverride', {
         width: 375, height: 820, deviceScaleFactor: 1, mobile: false,
       });
-      const harbour = "document.querySelector('#harbour-demo').contentDocument";
-      await waitFor('Harbour Start button', () => evaluate(
-        `Boolean(${harbour}?.querySelector('#start:not(:disabled)'))`
+      const vault = "document.querySelector('#sunken-vault-demo').contentDocument";
+      await waitFor('Sunken Vault command prompt', () => evaluate(
+        `Boolean(${vault}?.querySelector('#command')) && Boolean(${vault}?.querySelector('#stage')) && (${vault}?.querySelectorAll('#turns > *').length || 0) > 0`
       ));
       const sizes = await evaluate(`(() => {
         const root = document.documentElement;
-        const frame = document.querySelector('#harbour-demo');
+        const frame = document.querySelector('#sunken-vault-demo');
         const inside = frame.contentDocument.documentElement;
         return { viewport: innerWidth, visible: root.clientWidth, content: root.scrollWidth,
           stageRight: frame.getBoundingClientRect().right, gameVisible: inside.clientWidth, gameContent: inside.scrollWidth };
@@ -203,33 +203,30 @@ async function smoke(pageUrl, starter, layout = false, touchTargets = false, tou
           sizes.gameContent > sizes.gameVisible) {
         throw new Error(`375 px showcase overflows: ${JSON.stringify(sizes)}`);
       }
-      await delay(1100);
+      await delay(300);
       if (!await evaluate(`(() => {
-        const game = ${harbour};
+        const game = ${vault};
         return document.querySelectorAll('iframe').length === 1 && !document.querySelector('#sim-canvas') &&
-          game.querySelector('#command').disabled && game.querySelectorAll('#log p').length === 1 &&
-          document.activeElement !== document.querySelector('#harbour-demo');
-      })()`)) throw new Error('the only live demo must be idle and leave homepage focus alone before Start');
-      await evaluate(`${harbour}.querySelector('#start').click()`);
-      if (!await evaluate(`${harbour}.activeElement.id === 'command'`)) throw new Error('Start must focus the parser');
-      const command = text => evaluate(`(() => {
-        const game = ${harbour};
-        game.querySelector('#command').value = ${JSON.stringify(text)};
-        game.querySelector('#form').requestSubmit();
+          Boolean(game.querySelector('#command')) && document.activeElement !== document.querySelector('#sunken-vault-demo');
+      })()`)) throw new Error('the only live demo must leave homepage focus alone on load');
+      const beforeTurns = await evaluate(`${vault}.querySelector('#transcript').textContent.length`);
+      const beforeTurn = await evaluate(`Number(${vault}.querySelector('#turn-count').textContent.trim())`);
+      await evaluate(`(() => {
+        const game = ${vault};
+        game.querySelector('#command').value = 'look';
+        game.querySelector('#command-form').requestSubmit();
       })()`);
-      await command('read tide board');
-      await command('go forward');
-      await waitFor('parser-only arrival at the Watch office', () => evaluate(`(() => {
-        const game = ${harbour};
-        const log = game.querySelector('#log').textContent;
-        return !game.querySelector('#map').open && log.includes('Ebb tide.') && log.includes('Watch office.');
+      await waitFor('parser turn in Sunken Vault transcript', () => evaluate(`(() => {
+        const game = ${vault};
+        const text = game.querySelector('#transcript').textContent;
+        return text.length > ${beforeTurns} && Number(game.querySelector('#turn-count').textContent.trim()) === ${beforeTurn + 1};
       })()`));
       const route = await evaluate(`(() => {
         const links = [...document.querySelectorAll('#scenarios .gallery-actions a')];
         if (links.filter(a => a.textContent === 'Play this proof').length !== ${PROOF_PAGE_COUNT}) throw Error('missing standalone proof links');
         return links.find(a => a.getAttribute('href') === 'observatory.html').href;
       })()`);
-      console.log('ok  375 px showcase fits; The Harbour starts on request and plays with the map closed');
+      console.log('ok  375 px showcase fits; The Sunken Vault plays inline without stealing focus');
       await cdp.send('Page.navigate', { url: route });
       await waitFor('Observatory deck on its own page', () => evaluate(
         "document.querySelector('#game-canvas')?.dataset.deck === '12' && Boolean(window.bespokePageState && window.bespokePageState().ready)"
@@ -441,7 +438,7 @@ async function main() {
     return;
   }
   if (args.length === 1 && args[0] === '--showcase-layout') {
-    const names = ['index.html', 'harbour.html', 'observatory.html'];
+    const names = ['index.html', 'sunken-vault.html', 'observatory.html'];
     const pages = new Map(names.map(name => [`/site/${name}`, fs.readFileSync(path.join(root, 'site', name))]));
     await servePages(pages, '/site/index.html', url => smoke(url, false, true));
     return;
