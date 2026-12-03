@@ -9,6 +9,9 @@ dialogue MarenTalk:
   choice "Is Oakhaven Valley still on our line?" if PowerStable(RelayHall):
     say Maren: "Their siren relay runs right through this board."
     say Maren: "You do not gamble with a valley in snow season."
+  choice "How do I cool the Battery Bay racks?" if ActOneComplete(Operator):
+    say Maren: "Chill the canister at the valve, then douse the racks."
+    say Maren: "If they scorch, hit Reset Relay and try again."
   choice "Anything else before I check SPINE-47?":
     remember TalkedMaren(Operator)
     say Maren: "Ignore the mainframe's poetry. Keep it cooled."

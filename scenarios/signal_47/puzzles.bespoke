@@ -21,67 +21,106 @@ on cue Surveys(Operator):
       say Operator: "Relay Hall. Toby hovers beside SPINE-47's amber-locked racks and a Logbook. Doors lead west to ObsDeck, north to RadioBooth, and south to GenRoom."
   if Here(GenRoom):
     if PowerStable(RelayHall):
-      say Operator: "Generator Room. The diesel settles to a steady purr beside Maren and the green-lit Breaker Panel. Stairs lead north."
+      say Operator: "Generator Room. The diesel settles to a steady purr beside Maren, the green Breaker Panel, and the east Battery Bay door. Stairs lead north."
     if not PowerStable(RelayHall):
-      say Operator: "Generator Room. Maren eyes a sluggish diesel beside the red-lit Breaker Panel. Stairs lead north to Relay Hall."
+      say Operator: "Generator Room. Maren eyes a sluggish diesel beside the red-lit Breaker Panel and sealed east door. Stairs lead north to Relay Hall."
   if Here(RadioBooth):
     if ActOneComplete(Operator):
       say Operator: "Radio Booth. Three overlapping distress bands pulse on the oscilloscope above the warm transceiver. South leads back to Relay Hall."
     if not ActOneComplete(Operator):
       say Operator: "Radio Booth. Static hisses over the glowing oscilloscope and main Transceiver desk. South returns to Relay Hall."
+  if Here(BatteryBay):
+    if ActTwoComplete(Operator):
+      say Operator: "Battery Bay. Chilled copper busbars glow green beside the locked Shunt Lever. West leads back to Generator Room."
+    if not ActTwoComplete(Operator):
+      if ThermalCooled(BatteryBay):
+        say Operator: "Battery Bay. Steam wisps off the cooled Battery Racks beside the unlatched Shunt Lever and Coolant Valve. West returns to Generator Room."
+      if not ThermalCooled(BatteryBay):
+        say Operator: "Battery Bay. Amber heat bars pulse along the Battery Racks beside the frost-rimmed Coolant Valve and Reset Relay. West returns to Generator Room."
 
 on cue Help(Operator):
-  say Operator: "Click objects/exits or press / for: look, n/s/e/w, take <item>, read <item>, talk to <who>, use <item>, flip breaker, override, tune transceiver, inv."
+  say Operator: "Click objects/exits or press / for: look, n/s/e/w, take <item>, read <item>, talk to <who>, use <item>, flip breaker, override, tune transceiver, fill coolant, cool rack, reset relay, lock shunt, inv."
 
 on cue Inventory(Operator):
   if Carries(Operator, SpareFuse):
     say Operator: "You carry the 30-amp Spare Fuse."
+  if CoolantChilled(BrineCan):
+    say Operator: "You carry a frost-chilled Coolant Canister (active chill)."
+  if not CoolantChilled(BrineCan):
+    if ActOneComplete(Operator):
+      say Operator: "You carry an empty/warm Coolant Canister."
   if not Carries(Operator, SpareFuse):
-    if PowerStable(RelayHall):
-      say Operator: "Your pockets hold only cold chalk and the station key."
-    if not PowerStable(RelayHall):
-      say Operator: "Your pockets are empty."
+    if not CoolantChilled(BrineCan):
+      if PowerStable(RelayHall):
+        say Operator: "Your pockets hold only cold chalk and the station key."
+      if not PowerStable(RelayHall):
+        say Operator: "Your pockets are empty."
   if KnowsOverride(Operator):
     say Operator: "Noted code in memory: SPINE-47 override 4719."
 
 # Directional & room movement (parser + click Use on doors)
 on cue GoesEast(Operator):
+  if Here(RelayHall):
+    say Operator: "Solid insulated bulkhead to the east."
+  if Here(RadioBooth):
+    say Operator: "Acoustic panels seal the eastern bulkhead."
+  if Here(BatteryBay):
+    say Operator: "High-voltage bus cabinets line the east wall."
+  if Here(GenRoom):
+    if not ActOneComplete(Operator):
+      say Maren: "Battery Bay stays bolted until you lock Signal 47 upstairs."
+    if ActOneComplete(Operator):
+      transition to scene BatteryBay at BayWestDoor
+      say Operator: "You unbolt the east bulkhead and step into the Battery Bay."
+      if not BaySurgeStarted(BatteryBay):
+        remember BaySurgeStarted(BatteryBay)
+        remember CellBurning(ThermalRack, 2) for 12 ticks
+        say Spine47: "THERMAL ALERT: CELL RACK 2 EXCEEDING NOMINAL TEMP."
   if Here(ObsDeck):
     transition to scene RelayHall at RelayWestDoor
     say Operator: "You push east through the airlock into Relay Hall. SPINE-47 whirrs ahead."
-  if not Here(ObsDeck):
-    say Operator: "Solid insulated bulkhead to the east."
 
 on cue GoesWest(Operator):
+  if Here(ObsDeck):
+    say Operator: "Only three inches of frost glass stand west over the ridge."
+  if Here(RadioBooth):
+    say Operator: "No corridor opens west from the Radio Booth."
+  if Here(GenRoom):
+    say Operator: "Concrete cistern footings block the west wall."
   if Here(RelayHall):
     transition to scene ObsDeck at ObsEastDoor
     say Operator: "You step west back onto the frost-rimmed Observation Deck."
-  if not Here(RelayHall):
-    say Operator: "No corridor opens west from here."
+  if Here(BatteryBay):
+    transition to scene GenRoom at GenEastDoor
+    say Operator: "You step west back out into the Generator Room."
 
 on cue GoesNorth(Operator):
+  if Here(ObsDeck):
+    say Operator: "Only three inches of triple glazing separate you from a blizzard north."
+  if Here(RadioBooth):
+    say Operator: "Acoustic panels and antenna conduit seal the north wall."
+  if Here(BatteryBay):
+    say Operator: "Frozen exterior conduit runs along the north wall."
   if Here(RelayHall):
     transition to scene RadioBooth at BoothSouthDoor
     say Operator: "You climb north into the acoustic hush of the Radio Booth."
   if Here(GenRoom):
     transition to scene RelayHall at RelaySouthStair
     say Operator: "You climb the steel stairs north back to Relay Hall."
-  if Here(ObsDeck):
-    say Operator: "Only three inches of triple glazing separate you from a blizzard north."
-  if Here(RadioBooth):
-    say Operator: "Acoustic panels and antenna conduit seal the north wall."
 
 on cue GoesSouth(Operator):
+  if Here(ObsDeck):
+    say Operator: "Observation Deck benches block the south bulkhead."
+  if Here(GenRoom):
+    say Operator: "Thick concrete foundation walls close off the south."
+  if Here(BatteryBay):
+    say Operator: "Cryogenic manifold piping seals the south wall."
   if Here(RelayHall):
     transition to scene GenRoom at GenNorthStair
     say Operator: "You head down the south stairwell into the warm rumble of the Generator Room."
   if Here(RadioBooth):
     transition to scene RelayHall at RelayNorthDoor
     say Operator: "You step south back down to Relay Hall."
-  if Here(ObsDeck):
-    say Operator: "Observation Deck benches block the south bulkhead."
-  if Here(GenRoom):
-    say Operator: "Thick concrete foundation walls close off the south."
 
 on cue GoesTo(Operator, ObsDeck):
   if Here(RelayHall):
@@ -132,6 +171,35 @@ on cue GoesTo(Operator, GenNorthStair):
   transition to scene RelayHall at RelaySouthStair
   say Operator: "You climb north to Relay Hall."
 
+on cue GoesTo(Operator, BatteryBay):
+  if Here(GenRoom):
+    if not ActOneComplete(Operator):
+      say Maren: "Battery Bay stays bolted until you lock Signal 47 upstairs."
+    if ActOneComplete(Operator):
+      transition to scene BatteryBay at BayWestDoor
+      say Operator: "You step east into the Battery Bay."
+      if not BaySurgeStarted(BatteryBay):
+        remember BaySurgeStarted(BatteryBay)
+        remember CellBurning(ThermalRack, 2) for 12 ticks
+        say Spine47: "THERMAL ALERT: CELL RACK 2 EXCEEDING NOMINAL TEMP."
+  if not Here(GenRoom):
+    say Operator: "Descend to the Generator Room first, then east to Battery Bay."
+
+on cue GoesTo(Operator, GenEastDoor):
+  if not ActOneComplete(Operator):
+    say Maren: "Battery Bay stays bolted until you lock Signal 47 upstairs."
+  if ActOneComplete(Operator):
+    transition to scene BatteryBay at BayWestDoor
+    say Operator: "You open the bulkhead east into Battery Bay."
+    if not BaySurgeStarted(BatteryBay):
+      remember BaySurgeStarted(BatteryBay)
+      remember CellBurning(ThermalRack, 2) for 12 ticks
+      say Spine47: "THERMAL ALERT: CELL RACK 2 EXCEEDING NOMINAL TEMP."
+
+on cue GoesTo(Operator, BayWestDoor):
+  transition to scene GenRoom at GenEastDoor
+  say Operator: "You step west back to Generator Room."
+
 on cue GoesTo(Operator, target):
   say Operator: "Look at the doors or compass directions (north, south, east, west) to move between rooms."
 
@@ -159,7 +227,51 @@ on cue Uses(Operator, GenNorthStair):
   transition to scene RelayHall at RelaySouthStair
   say Operator: "You climb north back to Relay Hall."
 
+on cue Uses(Operator, GenEastDoor):
+  if not ActOneComplete(Operator):
+    say Maren: "Maren holds the bolt shut until you lock Signal 47 upstairs."
+  if ActOneComplete(Operator):
+    transition to scene BatteryBay at BayWestDoor
+    say Operator: "You push east into the Battery Bay."
+    if not BaySurgeStarted(BatteryBay):
+      remember BaySurgeStarted(BatteryBay)
+      remember CellBurning(ThermalRack, 2) for 12 ticks
+      say Spine47: "THERMAL ALERT: CELL RACK 2 EXCEEDING NOMINAL TEMP."
+
+on cue Uses(Operator, BayWestDoor):
+  transition to scene GenRoom at GenEastDoor
+  say Operator: "You return west into the Generator Room."
+
 # Looking at props & cast
+on cue LooksAt(Operator, GenEastDoor):
+  if ActOneComplete(Operator):
+    say Operator: "A warning lamp blinks beside the east bulkhead leading to Battery Bay."
+  if not ActOneComplete(Operator):
+    say Operator: "Heavy insulated bulkhead east to the Battery Bay, locked down for Act II."
+
+on cue LooksAt(Operator, BayWestDoor):
+  say Operator: "Steel pressure bulkhead leading west back to Generator Room."
+
+on cue LooksAt(Operator, CoolantValve):
+  if CoolantChilled(BrineCan):
+    say Operator: "The cryogenic tap hisses frost; your Coolant Canister is already stone-cold."
+  if not CoolantChilled(BrineCan):
+    say Operator: "A frost-caked cryogenic valve with a canister clamp ready to fill."
+
+on cue LooksAt(Operator, ThermalBus):
+  if ThermalCooled(BatteryBay):
+    say Operator: "All three Battery Racks stand drenched in chilled brine, temperatures safe."
+  if not ThermalCooled(BatteryBay):
+    say Operator: "Three heavy cell racks along the floor grid are venting heat sparks."
+
+on cue LooksAt(Operator, ResetSwitch):
+  say Operator: "Thermal reset relay: re-arms tripped rack cells if they scorch before cooling."
+
+on cue LooksAt(Operator, ShuntLever):
+  if ActTwoComplete(Operator):
+    say Operator: "The main Shunt Lever sits latched green, holding backup power for Act III."
+  if not ActTwoComplete(Operator):
+    say Operator: "A heavy copper Shunt Lever linking Battery Bay reserve to Radio Booth transmission."
 on cue LooksAt(Operator, StormWindow):
   say Operator: "Green-blue aurora sheets pulse across the alpine ridge while wind drives horizontal snow."
 
@@ -404,9 +516,11 @@ on cue Uses(Operator, Transceiver):
         say Operator: "SPINE-47's mast interlock clicks shut. Clear calibration in Relay Hall first."
       if CalibrationCleared(Spine47):
         remember ActOneComplete(Operator)
+        forget WaypointBlocked(GenEastDoor)
+        remember Carries(Operator, BrineCan)
         say Operator: "You sweep the dial to Signal 47. Three calls crackle out of the whiteout at once:"
         say Operator: "Medevac Chopper 9 blind over the ridge, Oakhaven Valley's siren loop, and Station 46's black box!"
-        say Toby: "Battery bank temperature just spiked below! Act I complete: Signal 47 locked."
+        say Toby: "Battery bank temperature just spiked below! Head east from GenRoom into Battery Bay."
 
 on cue Tunes(Operator, Transceiver):
   if Here(RadioBooth):
@@ -420,10 +534,162 @@ on cue Tunes(Operator, Transceiver):
           say Operator: "Mast interlock holds. Clear SPINE-47's calibration in Relay Hall first."
         if CalibrationCleared(Spine47):
           remember ActOneComplete(Operator)
+          forget WaypointBlocked(GenEastDoor)
+          remember Carries(Operator, BrineCan)
           say Operator: "You lock the dial on 47.4 MHz. Medevac 9, Oakhaven Siren, and Station 46 break through at once!"
-          say Toby: "Power load just surged in the battery bay! Signal 47 locked (Act I Complete)."
+          say Toby: "Power load just surged in the battery bay! Head east from GenRoom into Battery Bay."
   if not Here(RadioBooth):
     say Operator: "The shortwave Transceiver is upstairs in the Radio Booth."
 
 on cue Tunes(Operator, target):
   say Operator: "Only the main Transceiver tunes shortwave bands."
+
+# Act II: Battery Bay coolant chill (35 ticks TTL), cellular thermal grid, reset safety, shunt lock
+on cue Fills(Operator, target):
+  if not Here(BatteryBay):
+    say Operator: "The cryogenic Coolant Valve is in the Battery Bay east of Generator Room."
+  if Here(BatteryBay):
+    if CoolantChilled(BrineCan):
+      say Operator: "Your Coolant Canister is already frosted solid (35-tick window active)."
+    if not CoolantChilled(BrineCan):
+      remember Carries(Operator, BrineCan)
+      remember CoolantChilled(BrineCan) for 35 ticks
+      say Operator: "You crank the valve; frost coats the Coolant Canister for 35 ticks before it warms."
+
+on cue Uses(Operator, CoolantValve):
+  if CoolantChilled(BrineCan):
+    say Operator: "Canister already chilled; pour it onto the Battery Racks!"
+  if not CoolantChilled(BrineCan):
+    remember Carries(Operator, BrineCan)
+    remember CoolantChilled(BrineCan) for 35 ticks
+    say Operator: "Chilled brine hissed into your canister. You have 35 ticks before ambient heat warms it."
+
+on cue Cools(Operator, target):
+  if not Here(BatteryBay):
+    say Operator: "Head to the Battery Bay to douse the thermal racks."
+  if Here(BatteryBay):
+    if ThermalCooled(BatteryBay):
+      say Operator: "The Battery Racks are already cooled and safe."
+    if not ThermalCooled(BatteryBay):
+      if not CoolantChilled(BrineCan):
+        say Spine47: "ERROR: COOLANT TOO WARM. REFILL CANISTER AT COOLANT VALVE."
+      if CoolantChilled(BrineCan):
+        forget CoolantChilled(BrineCan)
+        remember CellLiquid(ThermalRack, 2)
+        remember CellLiquid(ThermalRack, 3)
+        remember CellLiquid(ThermalRack, 4)
+        remember ThermalCooled(BatteryBay)
+        say Operator: "Cryogenic brine floods all three Battery Racks, quenching the thermal arc in thick steam."
+        say Spine47: "THERMAL GRID NOMINAL. SHUNT LEVER CLEARED FOR ENGAGEMENT."
+
+on cue Uses(Operator, ThermalBus):
+  if ThermalCooled(BatteryBay):
+    say Operator: "Battery Racks hold steady cool temperatures across cells 2, 3, and 4."
+  if not ThermalCooled(BatteryBay):
+    if not CoolantChilled(BrineCan):
+      say Operator: "Hot metal crackles under your glove. Fill the canister at the Coolant Valve first."
+    if CoolantChilled(BrineCan):
+      forget CoolantChilled(BrineCan)
+      remember CellLiquid(ThermalRack, 2)
+      remember CellLiquid(ThermalRack, 3)
+      remember CellLiquid(ThermalRack, 4)
+      remember ThermalCooled(BatteryBay)
+      say Operator: "You spray chilled brine across Racks A, B, and C. Warning LEDs drop cleanly to green."
+      say Spine47: "THERMAL GRID COOLED. PULL SHUNT LEVER TO COMPLETE ACT II."
+
+on cue UsesOn(Operator, BrineCan, ThermalBus):
+  if not Here(BatteryBay):
+    say Operator: "Bring the Coolant Canister into the Battery Bay."
+  if Here(BatteryBay):
+    if ThermalCooled(BatteryBay):
+      say Operator: "The Battery Racks are already cooled."
+    if not ThermalCooled(BatteryBay):
+      if not CoolantChilled(BrineCan):
+        say Operator: "The canister warmed up. Chill it again at the Coolant Valve."
+      if CoolantChilled(BrineCan):
+        forget CoolantChilled(BrineCan)
+        remember CellLiquid(ThermalRack, 2)
+        remember CellLiquid(ThermalRack, 3)
+        remember CellLiquid(ThermalRack, 4)
+        remember ThermalCooled(BatteryBay)
+        say Operator: "You douse the Battery Racks cleanly with chilled coolant."
+
+on cue Combines(Operator, BrineCan, ThermalBus):
+  if CoolantChilled(BrineCan):
+    if not ThermalCooled(BatteryBay):
+      forget CoolantChilled(BrineCan)
+      remember CellLiquid(ThermalRack, 2)
+      remember CellLiquid(ThermalRack, 3)
+      remember CellLiquid(ThermalRack, 4)
+      remember ThermalCooled(BatteryBay)
+      say Operator: "Chilled coolant splashes across all three battery racks, quenching the surge."
+
+on cue Resets(Operator, target):
+  if not Here(BatteryBay):
+    say Operator: "The thermal Reset Relay is inside the Battery Bay."
+  if Here(BatteryBay):
+    if ThermalCooled(BatteryBay):
+      say Operator: "Thermal racks are already stabilized; no reset needed."
+    if not ThermalCooled(BatteryBay):
+      forget CellLiquid(ThermalRack, 2)
+      forget CellLiquid(ThermalRack, 3)
+      forget CellLiquid(ThermalRack, 4)
+      remember CellFlammable(ThermalRack, 2)
+      remember CellFlammable(ThermalRack, 3)
+      remember CellFlammable(ThermalRack, 4)
+      remember CellBurning(ThermalRack, 2) for 12 ticks
+      say Spine47: "THERMAL GRID RESET COMPLETE. RE-IGNITING DIAGNOSTIC LOAD ON CELL 2."
+
+on cue Uses(Operator, ResetSwitch):
+  if ThermalCooled(BatteryBay):
+    say Operator: "No reset needed while Battery Racks are cooled."
+  if not ThermalCooled(BatteryBay):
+    forget CellLiquid(ThermalRack, 2)
+    forget CellLiquid(ThermalRack, 3)
+    forget CellLiquid(ThermalRack, 4)
+    remember CellFlammable(ThermalRack, 2)
+    remember CellFlammable(ThermalRack, 3)
+    remember CellFlammable(ThermalRack, 4)
+    remember CellBurning(ThermalRack, 2) for 12 ticks
+    say Spine47: "THERMAL RELAY RESET. CELL RACKS RE-ARMED FOR COOLING."
+
+on cue Shunts(Operator, target):
+  if not Here(BatteryBay):
+    say Operator: "The high-current Shunt Lever stands at the east end of Battery Bay."
+  if Here(BatteryBay):
+    if ActTwoComplete(Operator):
+      say Operator: "The Shunt Lever is already latched; backup transmission reserve is ready for Act III."
+    if not ActTwoComplete(Operator):
+      if not ThermalCooled(BatteryBay):
+        say Spine47: "INTERLOCK REFUSED: COOL BATTERY RACKS BEFORE ENGAGING SHUNT."
+      if ThermalCooled(BatteryBay):
+        remember ActTwoComplete(Operator)
+        say Operator: "You throw the heavy copper Shunt Lever. Backup capacitor banks hum to full reserve charge."
+        say Maren: "Battery reserve holds! Now upstairs to deal with the three voices waiting on Signal 47. (Act II Complete)"
+
+on cue Uses(Operator, ShuntLever):
+  if ActTwoComplete(Operator):
+    say Operator: "The Shunt Lever holds locked in transmission reserve mode."
+  if not ActTwoComplete(Operator):
+    if not ThermalCooled(BatteryBay):
+      say Spine47: "INTERLOCK REFUSED: THERMAL BUS OVERHEATING. COOL RACKS FIRST."
+    if ThermalCooled(BatteryBay):
+      remember ActTwoComplete(Operator)
+      say Operator: "You haul down the Shunt Lever. Green reserve LEDs sweep steady across the bay."
+      say Maren: "Clean reserve! Head back up when ready for the three storm transmissions. (Act II Complete)"
+
+when Operator arrives at BayWestDoor:
+  if not BaySurgeStarted(BatteryBay):
+    if not ThermalCooled(BatteryBay):
+      remember BaySurgeStarted(BatteryBay)
+      remember CellBurning(ThermalRack, 2) for 12 ticks
+      say Spine47: "THERMAL ALERT: CELL RACK 2 EXCEEDING NOMINAL TEMP."
+
+when CellBurning(ThermalRack, 3):
+  say Spine47: "WARNING: THERMAL CASCADE SPREADING TO RACK B (CELL 3)."
+
+when CellBurning(ThermalRack, 4):
+  say Spine47: "ALERT: RACK C (CELL 4) OVERHEATING. CHILL AND POUR COOLANT."
+
+when BrineCan forgets CoolantChilled:
+  say Spine47: "NOTICE: CoolantChilled(BrineCan) EXPIRED. REFILL AT COOLANT VALVE IF NEEDED."

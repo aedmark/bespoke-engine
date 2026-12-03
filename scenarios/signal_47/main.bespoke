@@ -24,9 +24,14 @@ scene RadioBooth: "Radio Booth"
 
 scene GenRoom: "Generator Room"
   cast: Maren
-  props: GenNorthStair, DieselGen, BreakerPanel
-  marks: GenNorthStair, GenBay, GenEastCorner
+  props: GenNorthStair, DieselGen, BreakerPanel, GenEastDoor
+  marks: GenNorthStair, GenBay, GenEastCorner, GenEastDoor
   backdrop: GenArt
+
+scene BatteryBay: "Battery Bay"
+  props: BayWestDoor, CoolantValve, ThermalBus, ResetSwitch, ShuntLever
+  marks: BayWestDoor, CryoPost, BayCellTwo, BayCellThree, BayCellFour, BayEastEnd
+  backdrop: BayArt
 
 room ObsDeck:
   mark ObsWest at 72 126
@@ -67,11 +72,38 @@ room GenRoom:
   mark GenNorthStair at 34 126
   mark GenBay at 150 126
   mark GenEastCorner at 256 126
+  mark GenEastDoor at 296 126
   prop GenNorthStair at 34 126
   prop DieselGen at 142 124
   prop BreakerPanel at 256 126
+  prop GenEastDoor at 296 126
   start Maren at GenBay
   exit GenNorthStair to RelayHall at RelaySouthStair
+  exit GenEastDoor to BatteryBay at BayWestDoor
+
+room BatteryBay:
+  prop BayWestDoor at 32 126
+  prop CoolantValve at 78 124
+  prop ThermalBus at 166 124
+  prop ResetSwitch at 248 124
+  prop ShuntLever at 286 126
+  exit BayWestDoor to GenRoom at GenEastDoor
+
+grid ThermalRack in BatteryBay:
+  size 6 1
+  cell 44
+  origin 0 62
+  flammable 2 0 3 1
+  place BayWestDoor 0 0
+  place CryoPost 1 0
+  place BayCellTwo 2 0
+  place BayCellThree 3 0
+  place BayCellFour 4 0
+  place BayEastEnd 5 0
+  burn 12
+  spread 4
+  dissipate 5
+  flow 1
 
 include "art.bespoke"
 
@@ -90,11 +122,21 @@ name Transceiver: "Transceiver"
 name GenNorthStair: "Relay Hall Stairs"
 name DieselGen: "Diesel Generator"
 name BreakerPanel: "Breaker Panel"
+name GenEastDoor: "Battery Bay Door"
+name BayWestDoor: "Generator Room Door"
+name CoolantValve: "Cryo Valve"
+name ThermalBus: "Battery Racks"
+name ResetSwitch: "Reset Relay"
+name ShuntLever: "Shunt Lever"
+name BrineCan: "Brine Canister"
+
+entity BrineCan
 
 alias ObsDeck: "obs", "deck", "observation", "observation deck"
 alias RelayHall: "relay", "hall", "relay hall"
 alias RadioBooth: "booth", "radio", "radio booth"
 alias GenRoom: "gen", "generator", "generator room"
+alias BatteryBay: "bay", "battery", "battery bay"
 alias SpareFuse: "fuse", "spare fuse", "30a fuse"
 alias BreakerPanel: "breaker", "panel", "breaker panel", "switch"
 alias SpineTerminal: "spine", "spine47", "spine 47", "terminal", "computer", "mainframe"
@@ -103,6 +145,11 @@ alias Transceiver: "radio", "transceiver", "dial", "rig", "signal"
 alias WeatherScope: "barometer", "weather scope", "scope"
 alias StormScope: "oscilloscope", "crt"
 alias DieselGen: "diesel", "generator", "engine"
+alias CoolantValve: "valve", "cryo valve", "tap", "coolant"
+alias ThermalBus: "rack", "racks", "bus", "thermal bus", "battery racks"
+alias ResetSwitch: "reset", "relay", "reset switch", "reset relay"
+alias ShuntLever: "shunt", "lever", "shunt lever"
+alias BrineCan: "can", "canister", "flask", "brine"
 
 relation Carries(holder, item)
 relation PowerStable(room)
@@ -114,8 +161,14 @@ relation KnowsBlackBox(who)
 relation TalkedMaren(who)
 relation TalkedToby(who)
 relation ActOneComplete(who)
+relation BaySurgeStarted(bay)
+relation CoolantChilled(can)
+relation ThermalCooled(bay)
+relation ActTwoComplete(who)
+relation WaypointBlocked(mark)
 
 remember CalibrationLocked(Spine47)
+remember WaypointBlocked(GenEastDoor)
 
 command Surveys: "look"
 command Surveys: "l"
@@ -145,6 +198,12 @@ command UsesOn: "use <thing> on <thing>"
 command UsesOn: "put <thing> in <thing>"
 command Overrides: "override"
 command Tunes: "tune <thing>"
+command Fills: "fill <thing>"
+command Cools: "cool <thing>"
+command Cools: "pour <thing>"
+command Resets: "reset <thing>"
+command Shunts: "lock <thing>"
+command Shunts: "shunt <thing>"
 
 goal LockSignal47:
   need BusPower:
@@ -162,6 +221,23 @@ goal LockSignal47:
     met ActOneComplete(Operator)
     hint 1 "Head north from Relay Hall into the Radio Booth and tune the Transceiver to Signal 47."
     hint 2 "Go north to RadioBooth and click Use on the Transceiver (or type: tune transceiver)."
+
+goal StabilizeThermalGrid:
+  need HasCoolant:
+    room BatteryBay
+    met CoolantChilled(BrineCan)
+    hint 1 "Head east from the Generator Room into the Battery Bay and chill the brine canister at the Cryo Valve."
+    hint 2 "Go south from RelayHall to GenRoom, then east to BatteryBay and click Use on the Cryo Valve (or type: fill valve)."
+  need BusCooled:
+    room BatteryBay
+    met ThermalCooled(BatteryBay)
+    hint 1 "With chilled coolant (35 ticks), pour it onto the Battery Racks. Use Reset Relay if they scorch."
+    hint 2 "Click Use on Battery Racks with chilled coolant (or type: cool rack)."
+  need ShuntLocked:
+    room BatteryBay
+    met ActTwoComplete(Operator)
+    hint 1 "With the Battery Racks cooled, pull the Shunt Lever to stabilize Act II backup reserve."
+    hint 2 "Click Use on the Shunt Lever (or type: lock shunt)."
 
 include "music.bespoke"
 include "dialogue.bespoke"

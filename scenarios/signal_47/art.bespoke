@@ -45,6 +45,7 @@ image ObsArt from "art/obs_deck.png"
 image RelayArt from "art/relay_hall.png"
 image BoothArt from "art/radio_booth.png"
 image GenArt from "art/gen_room.png"
+image BayArt from "art/battery_bay.png"
 
 image OperatorSprite:
   "........w1w1w1w1........"
@@ -129,3 +130,10 @@ area Transceiver: 134 68 114 46
 area GenNorthStair: 16 28 34 86
 area DieselGen: 84 52 118 62
 area BreakerPanel: 228 42 56 62
+area GenEastDoor: 288 32 26 82
+
+area BayWestDoor: 16 30 32 84
+area CoolantValve: 64 58 28 54
+area ThermalBus: 106 46 120 66
+area ResetSwitch: 236 56 24 36
+area ShuntLever: 272 44 32 68

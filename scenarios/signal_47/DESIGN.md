@@ -87,6 +87,6 @@ Tracked scores (16th-note grid editable in Studio):
 ## Milestones
 
 - **Milestone 1 (Complete):** `DESIGN.md`, `make_art.py` (`4` 320x180 palette-cycled PNGs), modular Act I scripts (`main.bespoke`, `art.bespoke`, `music.bespoke`, `dialogue.bespoke`, `puzzles.bespoke`), automated CLI playthrough test, Wasm/PCM verification, and `check_docs.py` clean.
-- **Milestone 2 (Act II — The Thermal Grid):** Add Battery Bay cellular `grid`, thermal overload cascades (`when each`), `container` battery cells, and TTL `forgets` brownout recovery puzzles. (`/grill-me` before implementing.)
+- **Milestone 2 (Complete — Act II: The Thermal Grid):** Added the 5th room (`BatteryBay`) east of `GenRoom` with `battery_bay.png`, custom SID patch `ThermalBass` and score `ThermalSurge`, 6x1 cellular `grid ThermalRack`, reactive `when` heat cascades, forgiving 35-tick `CoolantChilled` TTL expiry (`when CoolantCan forgets CoolantChilled:`), zero-dead-end `ResetSwitch`, and `ShuntLever` completion (`ActTwoComplete(Operator)`).
 - **Milestone 3 (Act III — Voices on the Band):** Add Maren/Toby autonomous `agenda` schedules, competing `value` / `red line` tracking, Station 46 black-box frequency puzzle, and Central Dispatch `duel`/`bout`. (`/grill-me` before implementing.)
 - **Milestone 4 (Act IV — Tape Loop Finale & Release Showcase):** Add `TemporalHypervisor` branch-world puzzle, final `dilemma` & `appeal` across Medevac 9 / Oakhaven Siren / Station 46 Black Box, multi-ending epilogues, Studio example integration, and promotion to `site/index.html`.

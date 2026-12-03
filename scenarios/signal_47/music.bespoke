@@ -27,6 +27,15 @@ instrument ShortwaveLead sid:
   envelope attack 0, decay 3, sustain 190, release 36
   arp off, samples 882
 
+instrument ThermalBass sid:
+  wave saw
+  duty 32768
+  pwm rate 0, depth 0
+  sync hard false, ring false, semitones 0, detune 0
+  filter mode low_pass, cutoff 5600, sweep -1, resonance 130
+  envelope attack 0, decay 5, sustain 150, release 45
+  arp off, samples 882
+
 score StationHum:
   lead "t96 o4 l4 v9 L @(AuroraBell) a r > e r < a r e r g r > d r < g r d r"
   bass "o2 l8 v9 L @(TapePulse) [a r > e < r a r e r]2 [g r > d < r g r d r]2"
@@ -42,3 +51,10 @@ score StormBand:
   chords "o3 l1 v6 L @(AlpinePad) a f g e"
   drums "l8 v7 L [k r h r s r h r]4"
   scene RadioBooth
+
+score ThermalSurge:
+  lead "t118 o4 l8 v9 L @(ShortwaveLead) a4 e4 g4 d4 f4 c4 e4 b4"
+  bass "o2 l8 v10 L @(ThermalBass) [a r a r e r a r]2 [f r f r g r e r]2"
+  chords "o3 l1 v6 L @(AlpinePad) a f"
+  drums "l8 v7 L [k r h r s r h r]2"
+  scene BatteryBay

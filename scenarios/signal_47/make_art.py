@@ -290,6 +290,52 @@ def draw_gen_room() -> list[list[str]]:
         rect(img, 238, 52 + row_i * 14, 34, 8, "bg")
         rect(img, 240, 54 + row_i * 14, 8, 4, f"a{(row_i % 4) + 2}")
         rect(img, 260, 54 + row_i * 14, 8, 4, "r3" if row_i == 1 else "g3")
+    # Heavy bulkhead door east -> Battery Bay
+    rect(img, 288, 32, 26, 82, "w2")
+    border(img, 288, 32, 26, 82, "mh")
+    rect(img, 293, 42, 16, 12, "r3")
+    return img
+
+
+def draw_battery_bay() -> list[list[str]]:
+    img = new_canvas("bg")
+    draw_floor_and_trim(img)
+    # Insulated bus conduit overhead
+    for py in (14, 22):
+        hline(img, 0, py, WIDTH, "mt")
+        hline(img, 0, py + 1, WIDTH, "s3")
+    # West bulkhead door <- Generator Room
+    rect(img, 16, 30, 32, 84, "w2")
+    border(img, 16, 30, 32, 84, "mh")
+    rect(img, 22, 42, 20, 14, "a3")
+    # Cryogenic Coolant Valve & frost pipework (64,58,28,54)
+    rect(img, 74, 24, 8, 90, "s2")
+    rect(img, 64, 58, 28, 54, "w1")
+    border(img, 64, 58, 28, 54, "s4")
+    circle(img, 78, 76, 8, "s3")
+    rect(img, 72, 92, 12, 8, "g3")
+    # Three Battery Cell Racks A, B, C (ThermalBus at 106,46,120,66)
+    for idx, rx in enumerate((106, 148, 190)):
+        rect(img, rx, 46, 36, 66, "w1")
+        border(img, rx, 46, 36, 66, "mh")
+        # Cycling thermal bar & hazard LEDs
+        rect(img, rx + 6, 54, 24, 14, "bg")
+        for cell_i in range(4):
+            rect(img, rx + 8 + cell_i * 5, 57, 3, 8, f"r{((cell_i + idx) % 4) + 1}")
+        for vent_y in (74, 84, 94):
+            hline(img, rx + 6, vent_y, 24, f"a{((idx + vent_y) % 4) + 1}")
+            hline(img, rx + 6, vent_y + 2, 24, "mt")
+    # Relay Reset Switch box (236,56,24,36)
+    rect(img, 236, 56, 24, 36, "w2")
+    border(img, 236, 56, 24, 36, "mh")
+    rect(img, 243, 64, 10, 10, "s3")
+    rect(img, 243, 78, 10, 6, "r3")
+    # Main Shunt Lever console on east wall (272,44,32,68)
+    rect(img, 272, 44, 32, 68, "mt")
+    border(img, 272, 44, 32, 68, "mh")
+    rect(img, 278, 52, 20, 12, "ct")
+    hline(img, 280, 58, 16, "g3")
+    rect(img, 285, 70, 6, 26, "a4")
     return img
 
 
@@ -301,6 +347,7 @@ def main() -> None:
         "relay_hall.png": draw_relay_hall(),
         "radio_booth.png": draw_radio_booth(),
         "gen_room.png": draw_gen_room(),
+        "battery_bay.png": draw_battery_bay(),
     }
     for name, pixels in scenes.items():
         out = art_dir / name

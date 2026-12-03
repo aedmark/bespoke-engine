@@ -8,7 +8,7 @@ Sample games and standalone scripts for the BeSpoke Engine. Full projects pair a
 | --- | --- | --- |
 | [`harbour/`](harbour/README.md) | Reference game: ten connected harbour stops, script society, native `.sav` checkpoint, browser text parser (`site/harbour.html`) | `zig build harbour` (or `zig build harbour-native`) |
 | [`lantern_watch/`](lantern_watch/README.md) | Three-scene storm mystery with optional interactive map and parser routes, packaged as one browser HTML file | `python3 tools/build_lantern_watch.py /tmp/lantern-watch.html` |
-| [`signal_47/`](signal_47/README.md) | Stage-first + typed-parser Act I vertical slice with four palette-cycled 320x180 PNG rooms, custom FM/SID patches (`@(Name)`), branching dialogue, and Studio-editable modular scripts ([DESIGN.md](signal_47/DESIGN.md)) | `zig-out/bin/bespoke check scenarios/signal_47/main.bespoke && zig-out/bin/bespoke run scenarios/signal_47/main.bespoke` |
+| [`signal_47/`](signal_47/README.md) | Stage-first + typed-parser Act I–II vertical slice (5 palette-cycled 320x180 PNG rooms, custom FM/SID patches `@(Name)`, cellular thermal `grid`, TTL `forgets`, branching dialogue, and Studio-editable scripts; [DESIGN.md](signal_47/DESIGN.md)) | `zig-out/bin/bespoke check scenarios/signal_47/main.bespoke && zig-out/bin/bespoke run scenarios/signal_47/main.bespoke` |
 | [`sunken_vault/`](sunken_vault/README.md) | Turn-based (`--template text`) parser adventure with six colour-cycled 320x180 PNG backdrops, timed turn hazards, and multi-tier hints (`site/sunken-vault.html`) | `python3 tools/build_sunken_vault.py /tmp/sunken-vault.html` |
 
 ## Standalone CLI scripts (`scenarios/scripts/`)
