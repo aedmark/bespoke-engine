@@ -163,8 +163,9 @@ async function smoke(pageUrl, starter, layout = false, touchTargets = false, tou
       const origin = new URL(pageUrl).origin;
       const problems = [];
       for (const name of touchPageNames) {
-        await cdp.send('Page.navigate', { url: `${origin}/site/${name}` });
-        await waitFor(`${name} to be ready`, async () => (await evaluate(pageReady)) === true, 30000);
+        const targetUrl = `${origin}/site/${name}`;
+        await cdp.send('Page.navigate', { url: targetUrl });
+        await waitFor(`${name} to be ready`, async () => (await evaluate(`location.href === ${JSON.stringify(targetUrl)}`)) && (await evaluate(pageReady)) === true, 30000);
         const result = await evaluate(measureTargets);
         if (result.overflow) {
           problems.push(`${name}: the page scrolls sideways (${result.overflow.scrollWidth} > ${result.overflow.clientWidth})`);
@@ -253,7 +254,7 @@ async function smoke(pageUrl, starter, layout = false, touchTargets = false, tou
       // frame wait then times out on a page that draws only once Start opens the map (the red at
       // `022c243`). Wait for the document, then name the page's shape, so a wrong page says so.
       await waitFor('starter page document', () =>
-        evaluate("document.readyState === 'complete' && document.body !== null")
+        evaluate(`location.href === ${JSON.stringify(pageUrl)} && document.readyState === 'complete' && document.body !== null`)
       );
       const shape = await evaluate(`(() => ({
         url: location.href,
