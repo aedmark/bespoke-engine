@@ -131,8 +131,18 @@ pub const DEFAULT_FRAMES = [_]struct { cue: []const u8, text: []const u8 }{
     .{ .cue = "LooksAt", .text = "look at <thing>" },
     .{ .cue = "LooksAt", .text = "look <thing>" },
     .{ .cue = "LooksAt", .text = "l <thing>" },
+    .{ .cue = "Surveys", .text = "look" },
+    .{ .cue = "Surveys", .text = "l" },
     .{ .cue = "LooksAt", .text = "examine <thing>" },
     .{ .cue = "LooksAt", .text = "x <thing>" },
+    .{ .cue = "Opens", .text = "open <thing>" },
+    .{ .cue = "Closes", .text = "close <thing>" },
+    .{ .cue = "TakesFrom", .text = "take <thing> from <thing>" },
+    .{ .cue = "TakesFrom", .text = "get <thing> from <thing>" },
+    .{ .cue = "Takes", .text = "take <thing>" },
+    .{ .cue = "Takes", .text = "get <thing>" },
+    .{ .cue = "PutsIn", .text = "put <thing> in <thing>" },
+    .{ .cue = "PutsIn", .text = "put <thing> into <thing>" },
     .{ .cue = "Uses", .text = "use <thing> with <thing>" },
     .{ .cue = "Uses", .text = "use <thing> on <thing>" },
     .{ .cue = "Uses", .text = "use <thing>" },
@@ -289,6 +299,19 @@ pub fn matches(world: *const World, aliases: []const AliasDecl, entity: EntityId
 pub const LOCATION_RELATION = "At";
 /// The relations that say who holds a thing; a held thing is in its holder's scope.
 pub const HOLD_RELATIONS = [_][]const u8{ "Carries", "InInventory" };
+/// Fact-backed container relations (D-260): `Contains(box, item)`, `Openable(box)`,
+/// `Closed(box)`, and `Locked(box)`.
+pub const CONTAINS_RELATION = "Contains";
+pub const CLOSED_RELATION = "Closed";
+pub const OPENABLE_RELATION = "Openable";
+pub const LOCKED_RELATION = "Locked";
+
+/// True when `entity` currently carries a `Closed(entity, _)` fact.
+pub fn is_closed(world: *const World, entity: EntityId) bool {
+    const rel = world.lookup_relation(CLOSED_RELATION) orelse return false;
+    var q = world.query(entity, rel, null);
+    return q.next() != null;
+}
 
 pub const Scope = struct {
     items: [MAX_SCOPE]EntityId = undefined,
@@ -340,16 +363,36 @@ pub const Scope = struct {
             var q = world.query(actor, relation, null);
             while (q.next()) |fact| scope.add(EntityId.from_int(fact.object_or_value), actor);
         }
+        // Items inside open containers already in scope (D-260). Iterate to a fixed point so
+        // nested open containers reveal their contents too.
+        if (world.lookup_relation(CONTAINS_RELATION)) |contains_rel| {
+            var pass: usize = 0;
+            while (pass < 4) : (pass += 1) {
+                const before = scope.len;
+                var i: usize = 0;
+                while (i < before) : (i += 1) {
+                    const box = scope.items[i];
+                    if (is_closed(world, box)) continue;
+                    var q = world.query(box, contains_rel, null);
+                    while (q.next()) |fact| scope.add(EntityId.from_int(fact.object_or_value), actor);
+                }
+                if (scope.len == before) break;
+            }
+        }
         return scope;
     }
 
-    /// True when a prop is no longer where its scene put it: someone holds it, or it has `At`
-    /// facts and none names `room`.
+    /// True when a prop is no longer where its scene put it: someone holds it, a container
+    /// holds it, or it has `At` facts and none names `room`.
     fn moved_away(world: *const World, entity: EntityId, room: EntityId) bool {
         for (HOLD_RELATIONS) |relation_name| {
             const relation = world.lookup_relation(relation_name) orelse continue;
             var held = world.query(null, relation, entity.to_int());
             if (held.next() != null) return true;
+        }
+        if (world.lookup_relation(CONTAINS_RELATION)) |contains_rel| {
+            var boxed = world.query(null, contains_rel, entity.to_int());
+            if (boxed.next() != null) return true;
         }
         const at = world.lookup_relation(LOCATION_RELATION) orelse return false;
         var placed = world.query(entity, at, null);
@@ -932,4 +975,57 @@ test "P26-03: completion finishes unique words and extends shared prefixes" {
     try testing.expectEqualStrings("examine ", input[0..n]);
     @memcpy(input[0..5], "take ");
     try testing.expectEqual(@as(usize, 5), list.complete(&input, 5)); // nothing to complete
+}
+
+test "D-260 containment hides closed items, reveals open and nested items, and default frames parse verbs" {
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+
+    const room = try world.intern_entity("Deck");
+    const hero = try world.intern_entity("Hero");
+    const locker = try world.intern_entity("SteelLocker");
+    const pouch = try world.intern_entity("LeatherPouch");
+    const fuse = try world.intern_entity("SpareFuse");
+
+    const at_rel = try world.intern_relation(LOCATION_RELATION, .set);
+    const contains_rel = try world.intern_relation(CONTAINS_RELATION, .set);
+    const closed_rel = try world.intern_relation(CLOSED_RELATION, .set);
+
+    try world.remember(locker, at_rel, room.to_int(), 0);
+    try world.remember(locker, contains_rel, pouch.to_int(), 0);
+    try world.remember(pouch, contains_rel, fuse.to_int(), 0);
+    try world.remember(locker, closed_rel, 1, 0);
+
+    // Closed locker hides both pouch and nested fuse.
+    const closed_scope = Scope.gather(&world, null, room, hero);
+    try testing.expectEqual(@as(usize, 1), closed_scope.len);
+    try testing.expectEqual(locker, closed_scope.items[0]);
+
+    // Opening the locker reveals both open pouch and nested fuse.
+    _ = world.forget(locker, closed_rel, 1);
+    const open_scope = Scope.gather(&world, null, room, hero);
+    try testing.expectEqual(@as(usize, 3), open_scope.len);
+
+    // Default frames cover bare look, open, close, take from, take, and put in.
+    const list = FrameList.build(&.{});
+    var interp = Interpreter{};
+    const r_look = interp.interpret(&world, &.{}, list.slice(), &open_scope, "look");
+    try testing.expectEqualStrings("Surveys", r_look.command.cue);
+    const r_open = interp.interpret(&world, &.{}, list.slice(), &closed_scope, "open locker");
+    try testing.expectEqualStrings("Opens", r_open.command.cue);
+    try testing.expectEqual(locker, r_open.command.a.?);
+    const r_close = interp.interpret(&world, &.{}, list.slice(), &open_scope, "close locker");
+    try testing.expectEqualStrings("Closes", r_close.command.cue);
+    try testing.expectEqual(locker, r_close.command.a.?);
+    const r_take_from = interp.interpret(&world, &.{}, list.slice(), &open_scope, "take fuse from pouch");
+    try testing.expectEqualStrings("TakesFrom", r_take_from.command.cue);
+    try testing.expectEqual(fuse, r_take_from.command.a.?);
+    try testing.expectEqual(pouch, r_take_from.command.b.?);
+    const r_take = interp.interpret(&world, &.{}, list.slice(), &open_scope, "take fuse");
+    try testing.expectEqualStrings("Takes", r_take.command.cue);
+    try testing.expectEqual(fuse, r_take.command.a.?);
+    const r_put = interp.interpret(&world, &.{}, list.slice(), &open_scope, "put fuse in locker");
+    try testing.expectEqualStrings("PutsIn", r_put.command.cue);
+    try testing.expectEqual(fuse, r_put.command.a.?);
+    try testing.expectEqual(locker, r_put.command.b.?);
 }

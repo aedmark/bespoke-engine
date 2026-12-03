@@ -5,7 +5,7 @@ dialogue MarenTalk:
   say "Panel B feeds Relay Hall and the valley siren line."
   choice "What blew the relay bus?" if not PowerStable(RelayHall):
     say Maren: "Geomagnetic spike fried the 30-amp fuse on panel B."
-    say Maren: "Grab the spare fuse upstairs by the locker."
+    say Maren: "Open the emergency locker upstairs for the spare fuse."
   choice "Is Oakhaven Valley still on our line?" if PowerStable(RelayHall):
     say Maren: "Their siren relay runs right through this board."
     say Maren: "You do not gamble with a valley in snow season."

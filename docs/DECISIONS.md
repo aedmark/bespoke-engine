@@ -3311,6 +3311,20 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** keeping `@(Name)` read-only in the tracker or editing raw script text in a textarea without compiler validation; rejected because checked block writes prevent breaking score references.
 
+## D-260 First-Class Fact-Backed Containment, Typed Auto-Walk, and Built-In Look Fallback (2026-12-03, status: accepted)
+
+**Context.** Pure-script scenarios needed verbose boilerplate to implement container props, keep items hidden inside closed boxes, walk the player to a hotspot or container when typing verbs (`open locker`, `take fuse`), and list room hotspots and open-container contents on bare `look`. Every new scenario risked duplicating per-game `Opens`/`Closes`/`Takes`/`TakesFrom`/`UsesOn`/`Surveys` rules instead of inheriting first-class parser and world behavior from the engine spine.
+
+**Decision.**
+1. **Fact-backed containment in `Scope` (`src/command.zig`):** Declare canonical relations `Contains(box, item)`, `Openable(box)`, `Closed(box)`, and `Locked(box)` (pure relational facts; zero `.bspk` or `.sav` binary format changes). `Scope.gather` hides any prop inside a container via `moved_away`, then iteratively adds items reached by `Contains(box, item)` from containers already in scope whose `Closed(box)` fact does not hold (up to four passes for nested open containers).
+2. **Built-in parser frames (`DEFAULT_FRAMES` in `src/command.zig`):** Add `look`/`l` (`Surveys`), `open <thing>` (`Opens`), `close <thing>` (`Closes`), `take|get <thing> from <thing>` (`TakesFrom`), `take|get <thing>` (`Takes`), and `put <thing> in|into <thing>` (`PutsIn`) in longest-match-first order behind script-declared `command` frames.
+3. **Typed interactive auto-walk (`src/host.zig`):** Extend `walk_target` to resolve room hotspots (picking the nearest room waypoint to `hs.pos`) and contained items (following enclosing `Contains` links). In `dispatch_command`, interactive cues (`Opens`, `Closes`, `Takes`, `TakesFrom`, `PutsIn`, `Uses`, `TalksTo`, `Presents`, `Reads`, `Flips`) initiate `walk_to_act` when the resolved destination differs from the actor's current waypoint, aligning typed verbs with `D-092` stage-click walking (`LooksAt`, `Surveys`, `Appeals`, and `WalksTo` follow their own rules).
+4. **Built-in default handlers (`src/host.zig`):** When `vm.fire_cue` finds no script handler (`!reply.fired`), `dispatch_command` executes default semantics for `Opens`, `Closes`, `TakesFrom`, `Takes` (for contained items, `At(item, room)` props, or `Portable(item)` props), `PutsIn`, `LooksAt` (appending closed, locked, or open contents status to any `look` text), and `Surveys` (listing the room name, cast, hotspots with `(closed)` / `(locked)` tags, and open container contents). Scripts overriding any cue retain precedence.
+
+**Consequences.** Any scenario declaring `Openable`, `Closed`, `Locked`, and `Contains` gets Inform-style containment, scope hiding, `look` room summaries, and typed auto-walk automatically without custom parser glue. Extending typed auto-walk to `TalksTo` shifted Hesper's position during `deck/13`'s `"ask valerius about mercy"` catalyst step, updating the two framebuffer hashes for `deck/13/catalyst` and `deck/13/ticked` in `proofs/golden/wasm.txt` with identical fact counts and speech banners.
+
+**Alternatives:** introducing dedicated engine opcodes or `.bspk` sections for container objects, which would duplicate `World`'s flat fact store (`D-001`, `D-006`) and break format simplicity; or implementing containers per scenario in script boilerplate.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -8,7 +8,7 @@ player Operator
 
 scene ObsDeck: "Observation Deck"
   cast: Operator
-  props: StormWindow, WeatherScope, SpareFuse, ObsEastDoor
+  props: StormWindow, WeatherScope, SteelLocker, ObsEastDoor
   marks: ObsWest, ObsMiddle, ObsEastDoor
   backdrop: ObsArt
 
@@ -40,7 +40,7 @@ room ObsDeck:
   mark ObsEastDoor at 270 126
   prop StormWindow at 120 124
   prop WeatherScope at 66 124
-  prop SpareFuse at 164 124
+  prop SteelLocker at 164 124
   prop ObsEastDoor at 270 126
   start Operator at ObsWest
   exit ObsEastDoor to RelayHall at RelayWestDoor
@@ -110,6 +110,7 @@ grid ThermalRack in BatteryBay:
 
 include "art.bespoke"
 
+name SteelLocker: "Emergency Locker"
 name SpareFuse: "Spare Fuse"
 name StormWindow: "Aurora Window"
 name WeatherScope: "Barometer Scope"
@@ -136,13 +137,14 @@ name AmpKey: "Amplifier Key"
 name Tape46: "Station 46 Tape"
 name Dispatch: "Central Dispatch"
 
-entity BrineCan, AmpKey, Tape46, Dispatch
+entity SpareFuse, BrineCan, AmpKey, Tape46, Dispatch
 
 alias ObsDeck: "obs", "deck", "observation", "observation deck"
 alias RelayHall: "relay", "hall", "relay hall"
 alias RadioBooth: "booth", "radio", "radio booth"
 alias GenRoom: "gen", "generator", "generator room"
 alias BatteryBay: "bay", "battery", "battery bay"
+alias SteelLocker: "locker", "emergency locker", "cabinet"
 alias SpareFuse: "fuse", "spare fuse", "30a fuse"
 alias BreakerPanel: "breaker", "panel", "breaker panel", "switch"
 alias SpineTerminal: "spine", "spine47", "spine 47", "terminal", "computer", "mainframe"
@@ -160,6 +162,9 @@ alias AmpKey: "key", "amp key", "amplifier key"
 alias Tape46: "tape", "tape 46", "station 46", "black box"
 alias Dispatch: "dispatch", "central", "central dispatch", "lockout"
 
+relation Openable(box)
+relation Closed(box)
+relation Contains(box, item)
 relation Carries(holder, item)
 relation PowerStable(room)
 relation CalibrationLocked(comp)
@@ -210,6 +215,9 @@ axis Duty between Neglect and Protocol
 axis Trust between Hostility and Solidarity
 axis Truth between Coverup and Exposure
 
+remember Openable(SteelLocker)
+remember Closed(SteelLocker)
+remember Contains(SteelLocker, SpareFuse)
 remember CalibrationLocked(Spine47)
 remember WaypointBlocked(GenEastDoor)
 remember Duty(Maren, 8)
@@ -292,8 +300,6 @@ branch TapeLoop:
   keep TestedOakhaven(Operator)
   keep TestedStation46(Operator)
 
-command Surveys: "look"
-command Surveys: "l"
 command Help: "help"
 command Help: "commands"
 command Inventory: "inventory"
@@ -309,15 +315,12 @@ command GoesWest: "west"
 command GoesWest: "w"
 command GoesTo: "go <thing>"
 command GoesTo: "enter <thing>"
-command Takes: "take <thing>"
-command Takes: "get <thing>"
 command Reads: "read <thing>"
 command Talks: "talk <thing>"
 command Talks: "talk to <thing>"
 command Flips: "flip <thing>"
 command Flips: "throw <thing>"
 command UsesOn: "use <thing> on <thing>"
-command UsesOn: "put <thing> in <thing>"
 command Overrides: "override"
 command Tunes: "tune <thing>"
 command Fills: "fill <thing>"
@@ -356,8 +359,8 @@ goal LockSignal47:
   need BusPower:
     room GenRoom
     met PowerStable(RelayHall)
-    hint 1 "Find the 30-amp Spare Fuse on the Observation Deck and install it in the Generator Room's Breaker Panel."
-    hint 2 "Take the spare fuse in ObsDeck, go east then south to GenRoom, and use the fuse on the breaker (or type: flip breaker)."
+    hint 1 "Open the Emergency Locker on the Observation Deck to take the Spare Fuse for Breaker Panel B."
+    hint 2 "Open Emergency Locker in ObsDeck, take the Spare Fuse, go east then south to GenRoom, and flip breaker."
   need SpineClear:
     room RelayHall
     met CalibrationCleared(Spine47)

@@ -760,7 +760,7 @@ pub const CAST_COMMAND_CUE = "Casts";
 /// Holds a rendered spellbook reply that `dispatch_command` returns (D-231); the phrases it
 /// returns otherwise are static text. A host reads a reply before it runs the next command,
 /// and the stock hosts run one command at a time on one thread.
-var command_reply_buf: [192]u8 = undefined;
+var command_reply_buf: [384]u8 = undefined;
 
 /// The spellbook word or spell a typed word names, by identifier or display name, ignoring
 /// ASCII case.
@@ -867,6 +867,16 @@ pub fn dispatch_command(vm: *VM, compiled: *const CompiledProgram, actor: Entity
                 blocked = !reply.walking;
             }
         }
+    } else if (is_interactive_cue(command.cue)) {
+        if (vm.spatial) |sp| {
+            const approach = approach_target(command);
+            if (walk_target(world, sp, command_room(vm, actor), approach)) |dest| {
+                if (sp.get_current_waypoint(actor) != dest) {
+                    const ok = try sp.walk_to_act(world, actor, dest);
+                    if (ok and sp.is_moving(actor)) reply.walking = true;
+                }
+            }
+        }
     }
     if (std.mem.eql(u8, command.cue, "Appeals")) {
         // An appeal answers for itself: refused appeals reply here, so "Nothing happens." is
@@ -916,14 +926,327 @@ pub fn dispatch_command(vm: *VM, compiled: *const CompiledProgram, actor: Entity
     } else {
         reply.fired = (try vm.fire_cue(compiled, command.cue, actor, command.a, command.b)) != null;
     }
-    if (!reply.fired and !reply.walking) {
-        reply.text = phrase_mod.text(world, if (blocked) .cannot_get_there else .nothing_happens);
-        // LOOK at a prop no handler answers says its LOOK text, as a click does (D-214).
-        if (std.mem.eql(u8, command.cue, "LooksAt")) if (look_text(vm, command.a)) |text| {
+    if (!reply.fired) {
+        if (try default_command_reply(vm, actor, command)) |text| {
             reply.text = text;
-        };
+            return reply;
+        }
+        if (!reply.walking) {
+            reply.text = phrase_mod.text(world, if (blocked) .cannot_get_there else .nothing_happens);
+        }
     }
     return reply;
+}
+
+fn is_interactive_cue(cue: []const u8) bool {
+    const cues = [_][]const u8{
+        "Opens",    "Closes",  "Takes", "TakesFrom", "PutsIn",
+        "Uses",     "TalksTo", "Presents", "Reads",  "Flips",
+    };
+    for (cues) |c| if (std.mem.eql(u8, cue, c)) return true;
+    return false;
+}
+
+fn approach_target(command: command_mod.Command) ?EntityId {
+    if (std.mem.eql(u8, command.cue, "PutsIn") or
+        std.mem.eql(u8, command.cue, "Presents") or
+        std.mem.eql(u8, command.cue, "TakesFrom"))
+    {
+        return command.b orelse command.a;
+    }
+    return command.a orelse command.b;
+}
+
+fn entity_label(world: *const World, entity: EntityId, buf: []u8) []const u8 {
+    return @import("display/dialogue_panel.zig").entity_name(world, entity, buf) orelse "something";
+}
+
+fn has_rel_fact(world: *const World, entity: EntityId, rel_name: []const u8) bool {
+    const rel = world.lookup_relation(rel_name) orelse return false;
+    var q = world.query(entity, rel, null);
+    return q.next() != null;
+}
+
+fn is_openable(world: *const World, entity: EntityId) bool {
+    return has_rel_fact(world, entity, command_mod.OPENABLE_RELATION) or
+        has_rel_fact(world, entity, command_mod.CLOSED_RELATION) or
+        has_rel_fact(world, entity, command_mod.LOCKED_RELATION);
+}
+
+fn is_container(world: *const World, entity: EntityId) bool {
+    return is_openable(world, entity) or has_rel_fact(world, entity, command_mod.CONTAINS_RELATION);
+}
+
+fn holder_box(world: *const World, item: EntityId) ?EntityId {
+    const rel = world.lookup_relation(command_mod.CONTAINS_RELATION) orelse return null;
+    var q = world.query(null, rel, item.to_int());
+    if (q.next()) |fact| return fact.subject;
+    return null;
+}
+
+fn held_by_anyone(world: *const World, item: EntityId) bool {
+    for (command_mod.HOLD_RELATIONS) |rel_name| {
+        const rel = world.lookup_relation(rel_name) orelse continue;
+        var q = world.query(null, rel, item.to_int());
+        if (q.next() != null) return true;
+    }
+    return false;
+}
+
+fn actor_holds(world: *const World, actor: EntityId, item: EntityId) bool {
+    for (command_mod.HOLD_RELATIONS) |rel_name| {
+        const rel = world.lookup_relation(rel_name) orelse continue;
+        if (world.has_fact(actor, rel, item.to_int())) return true;
+    }
+    return false;
+}
+
+fn forget_any(world: *World, subject: ?EntityId, rel_name: []const u8, object_value: ?u32) void {
+    const rel = world.lookup_relation(rel_name) orelse return;
+    var pass: usize = 0;
+    while (pass < 16) : (pass += 1) {
+        var q = world.query(subject, rel, object_value);
+        const f = q.next() orelse break;
+        _ = world.forget(f.subject, rel, f.object_or_value);
+    }
+}
+
+fn take_into_inventory(world: *World, actor: EntityId, item: EntityId) !void {
+    forget_any(world, null, command_mod.CONTAINS_RELATION, item.to_int());
+    forget_any(world, item, command_mod.LOCATION_RELATION, null);
+    const carries = try world.intern_relation(command_mod.HOLD_RELATIONS[0], .set);
+    try world.remember(actor, carries, item.to_int(), 0);
+}
+
+fn write_contents_list(world: *const World, box: EntityId, w: *std.Io.Writer) bool {
+    const contains_rel = world.lookup_relation(command_mod.CONTAINS_RELATION) orelse return false;
+    var q = world.query(box, contains_rel, null);
+    var count: usize = 0;
+    var name_buf: [64]u8 = undefined;
+    while (q.next()) |fact| {
+        const item = EntityId.from_int(fact.object_or_value);
+        if (count > 0) w.writeAll(", ") catch return true;
+        w.writeAll(entity_label(world, item, &name_buf)) catch return true;
+        count += 1;
+    }
+    return count > 0;
+}
+
+fn default_command_reply(vm: *VM, actor: EntityId, command: command_mod.Command) !?[]const u8 {
+    const world = vm.world;
+    var w: std.Io.Writer = .fixed(&command_reply_buf);
+    var name_a: [64]u8 = undefined;
+    var name_b: [64]u8 = undefined;
+
+    if (std.mem.eql(u8, command.cue, "LooksAt")) {
+        const target = command.a orelse return null;
+        const base = look_text(vm, command.a);
+        if (!is_container(world, target)) return base;
+        if (base) |text| {
+            w.writeAll(text) catch {};
+            w.writeByte(' ') catch {};
+        } else {
+            w.print("{s}: ", .{entity_label(world, target, &name_a)}) catch {};
+        }
+        if (has_rel_fact(world, target, command_mod.LOCKED_RELATION)) {
+            w.writeAll("It is locked.") catch {};
+        } else if (command_mod.is_closed(world, target)) {
+            w.writeAll("It is closed.") catch {};
+        } else {
+            const snap = w.end;
+            w.writeAll("Inside: ") catch {};
+            if (write_contents_list(world, target, &w)) {
+                w.writeByte('.') catch {};
+            } else {
+                w.end = snap;
+                w.writeAll("It is open and empty.") catch {};
+            }
+        }
+        return w.buffered();
+    }
+
+    if (std.mem.eql(u8, command.cue, "Surveys")) {
+        return format_survey_reply(vm, actor, &w);
+    }
+
+    if (std.mem.eql(u8, command.cue, "Opens")) {
+        const box = command.a orelse return null;
+        if (!is_openable(world, box)) return null;
+        const bname = entity_label(world, box, &name_a);
+        if (has_rel_fact(world, box, command_mod.LOCKED_RELATION)) {
+            w.print("The {s} is locked.", .{bname}) catch {};
+            return w.buffered();
+        }
+        if (!command_mod.is_closed(world, box)) {
+            w.print("The {s} is already open.", .{bname}) catch {};
+            return w.buffered();
+        }
+        forget_any(world, box, command_mod.CLOSED_RELATION, null);
+        w.print("You open the {s}. ", .{bname}) catch {};
+        const snap = w.end;
+        w.writeAll("Inside: ") catch {};
+        if (write_contents_list(world, box, &w)) {
+            w.writeByte('.') catch {};
+        } else {
+            w.end = snap;
+            w.writeAll("It is empty.") catch {};
+        }
+        return w.buffered();
+    }
+
+    if (std.mem.eql(u8, command.cue, "Closes")) {
+        const box = command.a orelse return null;
+        if (!is_openable(world, box)) return null;
+        const bname = entity_label(world, box, &name_a);
+        if (command_mod.is_closed(world, box)) {
+            w.print("The {s} is already closed.", .{bname}) catch {};
+            return w.buffered();
+        }
+        const closed_rel = try world.intern_relation(command_mod.CLOSED_RELATION, .set);
+        try world.remember(box, closed_rel, 0, 0);
+        w.print("You close the {s}.", .{bname}) catch {};
+        return w.buffered();
+    }
+
+    if (std.mem.eql(u8, command.cue, "TakesFrom")) {
+        const item = command.a orelse return null;
+        const box = command.b orelse return null;
+        if (!is_container(world, box)) return null;
+        const iname = entity_label(world, item, &name_a);
+        const bname = entity_label(world, box, &name_b);
+        if (command_mod.is_closed(world, box)) {
+            w.print("The {s} is closed.", .{bname}) catch {};
+            return w.buffered();
+        }
+        const contains_rel = world.lookup_relation(command_mod.CONTAINS_RELATION);
+        if (contains_rel == null or !world.has_fact(box, contains_rel.?, item.to_int())) {
+            w.print("The {s} isn't in the {s}.", .{ iname, bname }) catch {};
+            return w.buffered();
+        }
+        try take_into_inventory(world, actor, item);
+        w.print("You take the {s} from the {s}.", .{ iname, bname }) catch {};
+        return w.buffered();
+    }
+
+    if (std.mem.eql(u8, command.cue, "Takes")) {
+        const item = command.a orelse return null;
+        const iname = entity_label(world, item, &name_a);
+        if (actor_holds(world, actor, item)) {
+            w.print("You already have the {s}.", .{iname}) catch {};
+            return w.buffered();
+        }
+        if (holder_box(world, item)) |box| {
+            const bname = entity_label(world, box, &name_b);
+            if (command_mod.is_closed(world, box)) {
+                w.print("The {s} is closed.", .{bname}) catch {};
+                return w.buffered();
+            }
+            try take_into_inventory(world, actor, item);
+            w.print("You take the {s} from the {s}.", .{ iname, bname }) catch {};
+            return w.buffered();
+        }
+        if (held_by_anyone(world, item)) {
+            w.print("Someone else is holding the {s}.", .{iname}) catch {};
+            return w.buffered();
+        }
+        if (has_rel_fact(world, item, command_mod.LOCATION_RELATION) or has_rel_fact(world, item, "Portable")) {
+            try take_into_inventory(world, actor, item);
+            w.print("You take the {s}.", .{iname}) catch {};
+            return w.buffered();
+        }
+        return null;
+    }
+
+    if (std.mem.eql(u8, command.cue, "PutsIn")) {
+        const item = command.a orelse return null;
+        const box = command.b orelse return null;
+        const iname = entity_label(world, item, &name_a);
+        const bname = entity_label(world, box, &name_b);
+        if (!actor_holds(world, actor, item)) {
+            w.print("You aren't carrying the {s}.", .{iname}) catch {};
+            return w.buffered();
+        }
+        if (!is_container(world, box) or item == box) {
+            w.print("You can't put the {s} in the {s}.", .{ iname, bname }) catch {};
+            return w.buffered();
+        }
+        if (command_mod.is_closed(world, box)) {
+            w.print("The {s} is closed.", .{bname}) catch {};
+            return w.buffered();
+        }
+        for (command_mod.HOLD_RELATIONS) |rel_name| forget_any(world, actor, rel_name, item.to_int());
+        forget_any(world, item, command_mod.LOCATION_RELATION, null);
+        const contains_rel = try world.intern_relation(command_mod.CONTAINS_RELATION, .set);
+        try world.remember(box, contains_rel, item.to_int(), 0);
+        w.print("You put the {s} in the {s}.", .{ iname, bname }) catch {};
+        return w.buffered();
+    }
+
+    return null;
+}
+
+fn format_survey_reply(vm: *VM, actor: EntityId, w: *std.Io.Writer) ?[]const u8 {
+    const world = vm.world;
+    const room = command_room(vm, actor) orelse return null;
+    var name_buf: [64]u8 = undefined;
+    w.print("{s}.", .{entity_label(world, room, &name_buf)}) catch {};
+
+    if (vm.spatial) |sp| {
+        var cast_count: usize = 0;
+        var it = sp.agents.iterator();
+        while (it.next()) |entry| {
+            const person = entry.key_ptr.*;
+            if (person == actor) continue;
+            const wp = sp.graph.get_waypoint(entry.value_ptr.current_wp) orelse continue;
+            if (wp.room != room) continue;
+            w.writeAll(if (cast_count == 0) " With you: " else ", ") catch break;
+            w.writeAll(entity_label(world, person, &name_buf)) catch break;
+            cast_count += 1;
+        }
+        if (cast_count > 0) w.writeByte('.') catch {};
+
+        var hs_count: usize = 0;
+        for (sp.hotspots.items) |hs| {
+            if (hs.room != room or held_by_anyone(world, hs.entity) or holder_box(world, hs.entity) != null) continue;
+            w.writeAll(if (hs_count == 0) " Hotspots here: " else ", ") catch break;
+            w.writeAll(entity_label(world, hs.entity, &name_buf)) catch break;
+            if (has_rel_fact(world, hs.entity, command_mod.LOCKED_RELATION)) {
+                w.writeAll(" (locked)") catch {};
+            } else if (is_openable(world, hs.entity) and command_mod.is_closed(world, hs.entity)) {
+                w.writeAll(" (closed)") catch {};
+            }
+            hs_count += 1;
+        }
+        if (world.lookup_relation(command_mod.LOCATION_RELATION)) |at_rel| {
+            var q = world.query(null, at_rel, room.to_int());
+            while (q.next()) |fact| {
+                const e = fact.subject;
+                if (e == actor or held_by_anyone(world, e) or holder_box(world, e) != null) continue;
+                var listed = false;
+                for (sp.hotspots.items) |hs| if (hs.room == room and hs.entity == e) {
+                    listed = true;
+                    break;
+                };
+                if (listed) continue;
+                w.writeAll(if (hs_count == 0) " Hotspots here: " else ", ") catch break;
+                w.writeAll(entity_label(world, e, &name_buf)) catch break;
+                hs_count += 1;
+            }
+        }
+        if (hs_count > 0) w.writeByte('.') catch {};
+
+        for (sp.hotspots.items) |hs| {
+            if (hs.room != room or command_mod.is_closed(world, hs.entity) or !has_rel_fact(world, hs.entity, command_mod.CONTAINS_RELATION)) continue;
+            const snap = w.end;
+            w.print(" Inside {s}: ", .{entity_label(world, hs.entity, &name_buf)}) catch break;
+            if (write_contents_list(world, hs.entity, w)) {
+                w.writeByte('.') catch break;
+            } else {
+                w.end = snap;
+            }
+        }
+    }
+    return w.buffered();
 }
 
 /// A prop's own LOOK text (`look <Thing>: "text"`), or null when it has only its name.
@@ -962,14 +1285,39 @@ pub fn command_words(vm: *VM, compiled: *const CompiledProgram, actor: EntityId,
     };
 }
 
-/// The waypoint a `WalksTo` target names: a mark in the room, or the waypoint an agent last
-/// reached.
+/// The waypoint a `WalksTo` or interactive command target names: an agent's current
+/// waypoint, a matching mark in the room, the nearest mark to a room hotspot, or the enclosing
+/// container's nearest mark (D-260).
 fn walk_target(world: *const World, sp: *const SpatialSystem, room: ?EntityId, target: ?EntityId) ?spatial_mod.WaypointId {
-    const entity = target orelse return null;
-    if (sp.get_current_waypoint(entity)) |wp| return wp;
-    const name = world.get_entity_name(entity) orelse return null;
-    if (room) |r| return sp.graph.find_waypoint_in_room(r, name);
-    return sp.graph.find_waypoint(name);
+    var cur = target orelse return null;
+    var hop: usize = 0;
+    while (hop < 4) : (hop += 1) {
+        if (sp.get_current_waypoint(cur)) |wp| return wp;
+        if (world.get_entity_name(cur)) |name| {
+            if (room) |r| {
+                if (sp.graph.find_waypoint_in_room(r, name)) |wp| return wp;
+            } else if (sp.graph.find_waypoint(name)) |wp| return wp;
+        }
+        if (room) |r| {
+            for (sp.hotspots.items) |hs| {
+                if (hs.entity != cur or hs.room != r) continue;
+                var nearest: ?spatial_mod.WaypointId = null;
+                var best: i64 = std.math.maxInt(i64);
+                for (sp.graph.waypoints.items) |wp| {
+                    if (wp.room != r) continue;
+                    const dx: i64 = wp.pos.x - hs.pos.x;
+                    const dy: i64 = wp.pos.y - hs.pos.y;
+                    if (dx * dx + dy * dy < best) {
+                        best = dx * dx + dy * dy;
+                        nearest = wp.id;
+                    }
+                }
+                if (nearest) |wp| return wp;
+            }
+        }
+        cur = holder_box(world, cur) orelse break;
+    }
+    return null;
 }
 
 /// A program's script scores as a playable soundtrack (P28-03, D-062): one `Music` per score,
@@ -4890,5 +5238,143 @@ test "run_command handles empty Enter through Continues cue when declared" {
         _ = try tick(&vm, &compiled);
         try testing.expectEqualStrings("Hall", world.get_entity_name(vm.current_scene.?).?);
     }
+}
+
+test "D-260 built-in containment, locked refusal, Surveys fallback, typed auto-walk, and script overrides" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\player Operator
+        \\scene ObsDeck:
+        \\  cast: Operator, Toby
+        \\  marks: ObsPortal, ObsMiddle
+        \\  props: SteelLocker
+        \\look SteelLocker: "A painted steel locker."
+        \\entity SpareFuse
+        \\entity BrassKey
+        \\relation Openable(box)
+        \\relation Closed(box)
+        \\relation Locked(box)
+        \\relation Contains(box, item)
+        \\relation Carries(holder, item)
+        \\remember Openable(SteelLocker)
+        \\remember Closed(SteelLocker)
+        \\remember Locked(SteelLocker)
+        \\remember Contains(SteelLocker, SpareFuse)
+        \\remember Carries(Operator, BrassKey)
+        \\transition to scene ObsDeck
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+    const room = world.lookup_entity("ObsDeck").?;
+    const toby = world.lookup_entity("Toby").?;
+    const portal = spatial.graph.find_waypoint_in_room(room, "ObsPortal").?;
+    const middle = spatial.graph.find_waypoint_in_room(room, "ObsMiddle").?;
+    try spatial.graph.move_waypoint(middle, .{ .x = 160, .y = 110 });
+    spatial.hotspots.items[0].pos = .{ .x = 160, .y = 100 };
+    _ = try spatial.transition_actor(hero, room, portal);
+    _ = try spatial.transition_actor(toby, room, middle);
+
+    var interp = command_mod.Interpreter{};
+    var buf: [256]u8 = undefined;
+
+    // 1. Surveys fallback lists room, cast, and closed/locked locker (not hidden SpareFuse).
+    var reply = try run_command(&vm, &compiled, &interp, hero, "look", &buf);
+    try testing.expectEqualStrings("Obs Deck. With you: Toby. Hotspots here: Steel Locker (locked).", reply.text.?);
+
+    // 2. Closed locker hides SpareFuse from scope and refuses locked open, while auto-walking.
+    reply = try run_command(&vm, &compiled, &interp, hero, "take fuse", &buf);
+    try testing.expect(std.mem.indexOf(u8, reply.text.?, "fuse") != null);
+
+    reply = try run_command(&vm, &compiled, &interp, hero, "open locker", &buf);
+    try testing.expectEqualStrings("The Steel Locker is locked.", reply.text.?);
+    try testing.expect(spatial.is_moving(hero));
+
+    // Unlock and advance until hero reaches ObsMiddle; then open locker reveals SpareFuse.
+    _ = world.forget(world.lookup_entity("SteelLocker").?, world.lookup_relation("Locked").?, 0);
+    while (spatial.is_moving(hero)) _ = try tick(&vm, &compiled);
+    try testing.expectEqual(middle, spatial.get_current_waypoint(hero).?);
+
+    reply = try run_command(&vm, &compiled, &interp, hero, "open locker", &buf);
+    try testing.expectEqualStrings("You open the Steel Locker. Inside: Spare Fuse.", reply.text.?);
+
+    reply = try run_command(&vm, &compiled, &interp, hero, "look at locker", &buf);
+    try testing.expectEqualStrings("A painted steel locker. Inside: Spare Fuse.", reply.text.?);
+
+    reply = try run_command(&vm, &compiled, &interp, hero, "look", &buf);
+    try testing.expectEqualStrings("Obs Deck. With you: Toby. Hotspots here: Steel Locker. Inside Steel Locker: Spare Fuse.", reply.text.?);
+
+    // 3. Take, close, put-in refusal while closed, reopen, put BrassKey inside, take from.
+    reply = try run_command(&vm, &compiled, &interp, hero, "take fuse", &buf);
+    try testing.expectEqualStrings("You take the Spare Fuse from the Steel Locker.", reply.text.?);
+
+    reply = try run_command(&vm, &compiled, &interp, hero, "close locker", &buf);
+    try testing.expectEqualStrings("You close the Steel Locker.", reply.text.?);
+
+    reply = try run_command(&vm, &compiled, &interp, hero, "put key in locker", &buf);
+    try testing.expectEqualStrings("The Steel Locker is closed.", reply.text.?);
+
+    reply = try run_command(&vm, &compiled, &interp, hero, "open locker", &buf);
+    try testing.expectEqualStrings("You open the Steel Locker. It is empty.", reply.text.?);
+
+    reply = try run_command(&vm, &compiled, &interp, hero, "put fuse in locker", &buf);
+    try testing.expectEqualStrings("You put the Spare Fuse in the Steel Locker.", reply.text.?);
+
+    reply = try run_command(&vm, &compiled, &interp, hero, "take fuse from locker", &buf);
+    try testing.expectEqualStrings("You take the Spare Fuse from the Steel Locker.", reply.text.?);
+}
+
+test "D-260 script on cue Opens and Surveys override built-in fallbacks" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\player Hero
+        \\scene Dock:
+        \\  cast: Hero
+        \\  marks: Pier
+        \\  props: Chest
+        \\relation Openable(box)
+        \\relation Closed(box)
+        \\remember Openable(Chest)
+        \\remember Closed(Chest)
+        \\transition to scene Dock
+        \\on cue Surveys(Hero):
+        \\  say Hero: "Fog hangs over the pier."
+        \\on cue Opens(Hero, Chest):
+        \\  say Hero: "The hinges shriek."
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+
+    var interp = command_mod.Interpreter{};
+    var buf: [256]u8 = undefined;
+    var speech: [256]u8 = undefined;
+
+    const r_look = try run_command(&vm, &compiled, &interp, hero, "look", &buf);
+    try testing.expect(r_look.fired and r_look.text == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"Fog hangs over the pier.\"", speech_this_tick(&world, &vm, &speech).?);
+
+    const r_open = try run_command(&vm, &compiled, &interp, hero, "open chest", &buf);
+    try testing.expect(r_open.fired and r_open.text == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"The hinges shriek.\"", speech_this_tick(&world, &vm, &speech).?);
+    try testing.expect(world.has_fact(world.lookup_entity("Chest").?, world.lookup_relation("Closed").?, 0));
 }
 

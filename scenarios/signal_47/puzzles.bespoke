@@ -10,25 +10,38 @@ on cue Surveys(Operator):
     if ActOneComplete(Operator):
       say Operator: "Observation Deck. Through the frost glass, Signal 47 holds a narrow aurora lock. East leads to Relay Hall."
     if not ActOneComplete(Operator):
-      if Carries(Operator, SpareFuse):
-        say Operator: "Observation Deck. Aurora curtains sweep past the weather scope, and the fuse locker stands empty. East leads to Relay Hall."
-      if not Carries(Operator, SpareFuse):
-        say Operator: "Observation Deck. Snow scratches the frost glass beside a glowing barometer scope and a steel locker holding a Spare Fuse. East leads to Relay Hall."
+      if not Closed(SteelLocker):
+        if Contains(SteelLocker, SpareFuse):
+          say Operator: "Observation Deck. Aurora curtains sweep past the barometer scope, and the open locker reveals a Spare Fuse. East leads to Relay Hall."
+        if not Contains(SteelLocker, SpareFuse):
+          say Operator: "Observation Deck. Aurora curtains sweep past the barometer scope; the steel Emergency Locker stands open and empty. East leads to Relay Hall."
+      if Closed(SteelLocker):
+        say Operator: "Observation Deck. Snow scratches the frost glass beside a glowing barometer scope and a latched steel Emergency Locker. East leads to Relay Hall."
+    if not Closed(SteelLocker):
+      if Contains(SteelLocker, SpareFuse):
+        say Operator: "Hotspots here: Aurora Window, Barometer Scope, Emergency Locker (open: Spare Fuse), Relay Hall Door."
+      if not Contains(SteelLocker, SpareFuse):
+        say Operator: "Hotspots here: Aurora Window, Barometer Scope, Emergency Locker (open, empty), Relay Hall Door."
+    if Closed(SteelLocker):
+      say Operator: "Hotspots here: Aurora Window, Barometer Scope, Emergency Locker (closed), Relay Hall Door."
   if Here(RelayHall):
     if CalibrationCleared(Spine47):
       say Operator: "Relay Hall. SPINE-47's twin tape reels click calmly beside Toby and a stained Logbook. Doors lead west, north, and south."
     if not CalibrationCleared(Spine47):
       say Operator: "Relay Hall. Toby hovers beside SPINE-47's amber-locked racks and a Logbook. Doors lead west to ObsDeck, north to RadioBooth, and south to GenRoom."
+    say Operator: "Hotspots here: Toby, SPINE-47, Station Logbook, Observation Door, Booth Door, Generator Stairs."
   if Here(GenRoom):
     if PowerStable(RelayHall):
       say Operator: "Generator Room. The diesel settles to a steady purr beside Maren, the green Breaker Panel, and the east Battery Bay door. Stairs lead north."
     if not PowerStable(RelayHall):
       say Operator: "Generator Room. Maren eyes a sluggish diesel beside the red-lit Breaker Panel and sealed east door. Stairs lead north to Relay Hall."
+    say Operator: "Hotspots here: Maren, Diesel Generator, Breaker Panel, Relay Hall Stairs, Battery Bay Door."
   if Here(RadioBooth):
     if ActOneComplete(Operator):
       say Operator: "Radio Booth. Three overlapping distress bands pulse on the oscilloscope above the warm transceiver. South leads back to Relay Hall."
     if not ActOneComplete(Operator):
       say Operator: "Radio Booth. Static hisses over the glowing oscilloscope and main Transceiver desk. South returns to Relay Hall."
+    say Operator: "Hotspots here: Oscilloscope, Transceiver, Relay Hall Door."
   if Here(BatteryBay):
     if ActTwoComplete(Operator):
       say Operator: "Battery Bay. Chilled copper busbars glow green beside the locked Shunt Lever. West leads back to Generator Room."
@@ -37,9 +50,10 @@ on cue Surveys(Operator):
         say Operator: "Battery Bay. Steam wisps off the cooled Battery Racks beside the unlatched Shunt Lever and Coolant Valve. West returns to Generator Room."
       if not ThermalCooled(BatteryBay):
         say Operator: "Battery Bay. Amber heat bars pulse along the Battery Racks beside the frost-rimmed Coolant Valve and Reset Relay. West returns to Generator Room."
+    say Operator: "Hotspots here: Cryo Valve, Battery Racks, Reset Relay, Shunt Lever, Generator Room Door."
 
 on cue Help(Operator):
-  say Operator: "Act I-III: look, n/s/e/w, take/read/talk/use/flip/override/tune/fill/cool/reset/lock, appeal/brief <who>, challenge dispatch."
+  say Operator: "Act I-III: look, n/s/e/w, open/close/take/read/talk/use/flip/override/tune/fill/cool/reset/lock, appeal/brief <who>, challenge dispatch."
   say Operator: "Act IV: loop tape, test medevac|oakhaven|station46, close loop, broadcast medevac|oakhaven|station46|split, inv [I], hint [H]."
 
 on cue Inventory(Operator):
@@ -284,11 +298,20 @@ on cue LooksAt(Operator, StormWindow):
 on cue LooksAt(Operator, WeatherScope):
   say Operator: "Barometric trace sits at a record trough. Static spikes kick the CRT phosphor every five frames."
 
+on cue LooksAt(Operator, SteelLocker):
+  if Closed(SteelLocker):
+    say Operator: "A steel Emergency Locker bolted to the observation deck frame, latched shut."
+  if not Closed(SteelLocker):
+    if Contains(SteelLocker, SpareFuse):
+      say Operator: "The Emergency Locker stands open. Inside sits a 30-amp ceramic Spare Fuse."
+    if not Contains(SteelLocker, SpareFuse):
+      say Operator: "The Emergency Locker stands open and empty."
+
 on cue LooksAt(Operator, SpareFuse):
   if Carries(Operator, SpareFuse):
     say Operator: "A heavy ceramic 30-amp bus fuse, brass caps still bright."
   if not Carries(Operator, SpareFuse):
-    say Operator: "A spare 30-amp ceramic fuse sits clipped inside the emergency locker."
+    say Operator: "A 30-amp ceramic bus fuse clipped neatly inside the open Emergency Locker."
 
 on cue LooksAt(Operator, Maren):
   say Operator: "Chief engineer Maren, wool cap pulled low, wrench tucked in her belt."
@@ -333,25 +356,27 @@ on cue LooksAt(Operator, Transceiver):
       if not ActOneComplete(Operator):
         say Operator: "A 1986 Collins-style shortwave rig awaiting clean bus power and SPINE-47 calibration."
 
-# Taking, reading, talking, repairing, overriding, tuning
-on cue Takes(Operator, SpareFuse):
-  if Here(ObsDeck):
-    if Carries(Operator, SpareFuse):
-      say Operator: "You already took the spare fuse."
-    if not Carries(Operator, SpareFuse):
-      if PowerStable(RelayHall):
-        say Operator: "You already installed the spare fuse in Breaker Panel B."
-      if not PowerStable(RelayHall):
-        remember Carries(Operator, SpareFuse)
-        say Operator: "You lift the 30-amp Spare Fuse from the Observation Deck locker."
-  if not Here(ObsDeck):
-    if Carries(Operator, SpareFuse):
-      say Operator: "You already have it in your pocket."
-    if not Carries(Operator, SpareFuse):
-      say Operator: "The spare fuse locker is on the Observation Deck."
+# Signal 47 stage click handlers for the Emergency Locker (typed open/close/take/put use D-260 defaults)
+on cue Takes(Operator, SteelLocker):
+  say Operator: "The Emergency Locker is bolted to the Observation Deck wall."
 
-on cue Takes(Operator, item):
-  say Operator: "That stays bolted to Relay Station 47."
+on cue Uses(Operator, SteelLocker):
+  if Here(ObsDeck):
+    walk Operator to ObsMiddle
+    wait until StandsAt(Operator, ObsMiddle)
+    if not Closed(SteelLocker):
+      if Contains(SteelLocker, SpareFuse):
+        forget Contains(SteelLocker, SpareFuse)
+        remember Carries(Operator, SpareFuse)
+        say Operator: "You take the 30-amp Spare Fuse from the open Emergency Locker."
+      if not Contains(SteelLocker, SpareFuse):
+        say Operator: "The Emergency Locker is open and empty."
+    if Closed(SteelLocker):
+      forget Closed(SteelLocker)
+      if Contains(SteelLocker, SpareFuse):
+        say Operator: "You open the Emergency Locker. Inside sits a 30-amp Spare Fuse."
+      if not Contains(SteelLocker, SpareFuse):
+        say Operator: "You open the Emergency Locker and find it empty."
 
 on cue Uses(Operator, SpareFuse):
   if Here(ObsDeck):

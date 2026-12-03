@@ -114,7 +114,7 @@ sprite Toby: TobySprite
 # Interactive hitboxes in art pixels (320x180)
 area StormWindow: 24 18 196 72
 area WeatherScope: 38 92 56 22
-area SpareFuse: 148 88 30 26
+area SteelLocker: 148 88 30 26
 area ObsEastDoor: 246 28 48 86
 
 area RelayWestDoor: 10 32 30 82

@@ -4,6 +4,15 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.4.6 - 2026-12-03
+
+First-class engine containment, typed interactive auto-walk, and built-in room look fallback (`D-260`), with Signal 47 refactored onto native containers; `.bspk` and `.sav` formats remain `BSP1` format 1 and `BSV1` versions 1 and 2. Projects made by `bespoke init` now build in CI against `v1.4.6`.
+
+- **Fact-backed containment & scope (`src/command.zig`, `D-260`):** added built-in `Contains(box, item)`, `Openable(box)`, `Closed(box)`, and `Locked(box)` semantics to `Scope.gather` and `Scope.moved_away`, keeping items inside closed boxes out of room scope while recursively revealing items inside open and nested open containers (zero `.bspk` or `.sav` format changes).
+- **Built-in container & room parser frames (`DEFAULT_FRAMES` in `src/command.zig`):** added `look`/`l` (`Surveys`), `open <thing>` (`Opens`), `close <thing>` (`Closes`), `take|get <thing> from <thing>` (`TakesFrom`), `take|get <thing>` (`Takes`), and `put <thing> in|into <thing>` (`PutsIn`) in longest-match-first order behind script `command` declarations.
+- **Typed auto-walk & default command handlers (`src/host.zig`, `proofs/golden/wasm.txt`):** extended `walk_target` to resolve room hotspots (nearest room waypoint to `hs.pos`) and contained items, made typed interactive commands (`Opens`, `Closes`, `Takes`, `TakesFrom`, `PutsIn`, `Uses`, `TalksTo`, `Presents`, `Reads`, `Flips`) initiate `walk_to_act` like stage clicks (`D-092`), and added default fallbacks for `Opens`, `Closes`, `TakesFrom`, `Takes`, `PutsIn`, container `LooksAt`, and `Surveys` (room, cast, hotspots, and open contents) when no script `on cue` handler fires. Updated the two `deck/13` hashes in `proofs/golden/wasm.txt` where `"ask valerius about mercy"` now auto-walks Hesper toward Valerius.
+- **Signal 47 cleanup (`scenarios/signal_47/main.bespoke`, `scenarios/signal_47/puzzles.bespoke`):** switched `SteelLocker` and `SpareFuse` to built-in `Openable`/`Closed`/`Contains`, dropping duplicate per-scenario parser frames and container rule boilerplate.
+
 ## 1.4.5 - 2026-12-03
 
 Flagship **Signal 47** showcase game, multi-act browser runtime arena increase, built-in parser shorthands, and site/smoke reliability updates; `.bspk` and `.sav` formats remain `BSP1` format 1 and `BSV1` versions 1 and 2. Projects made by `bespoke init` now build in CI against `v1.4.5`.
