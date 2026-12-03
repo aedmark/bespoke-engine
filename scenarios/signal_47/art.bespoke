@@ -1,0 +1,131 @@
+# Signal 47: shared palette, 60 Hz colour cycles, room PNG backdrops, sprites, and stage hitboxes
+
+palette:
+  ".." transparent
+  "bg" 10 14 22
+  "w0" 22 28 40
+  "w1" 36 46 64
+  "w2" 56 70 92
+  "w3" 86 102 128
+  "fl" 26 30 38
+  "f2" 40 46 56
+  "mt" 64 72 84
+  "mh" 118 128 144
+  "wd" 66 42 28
+  "wl" 104 68 44
+  "sn" 182 206 232
+  "wh" 236 244 252
+  "ct" 14 26 20
+  "g1" 16 74 42
+  "g2" 32 134 68
+  "g3" 68 206 108
+  "g4" 144 244 172
+  "g5" 44 168 86
+  "a1" 124 44 14
+  "a2" 188 84 20
+  "a3" 236 142 34
+  "a4" 254 208 88
+  "a5" 212 112 26
+  "s1" 20 44 82
+  "s2" 36 86 138
+  "s3" 72 148 198
+  "s4" 146 214 242
+  "s5" 48 114 166
+  "r1" 92 24 34
+  "r2" 162 42 52
+  "r3" 228 78 74
+  "r4" 252 152 132
+
+cycle "g1" "g2" "g3" "g4" "g5" every 5
+cycle "a1" "a2" "a3" "a4" "a5" every 4
+cycle "s1" "s2" "s3" "s4" "s5" every 7
+cycle "r1" "r2" "r3" "r4" every 9
+
+image ObsArt from "art/obs_deck.png"
+image RelayArt from "art/relay_hall.png"
+image BoothArt from "art/radio_booth.png"
+image GenArt from "art/gen_room.png"
+
+image OperatorSprite:
+  "........w1w1w1w1........"
+  "......w1mhsnmhsnw1......"
+  "......w1s4whwhs4w1......"
+  "......w1w3whwhw3w1......"
+  "........w1s4s4w1........"
+  "......w2s2s2s2s2w2......"
+  "....w2s3s3a3a3s3s3w2...."
+  "....w2s2s2s3s3s2s2w2...."
+  "....w2s2s2s2s2s2s2w2...."
+  "....mh..w1s2s2w1..mh...."
+  "........w1w1w1w1........"
+  "........w1w2w2w1........"
+  "........w1w0w0w1........"
+  "........w1w0w0w1........"
+  "........w1w0w0w1........"
+  "........w0w0w0w0........"
+  "........bgbgbgbg........"
+  "......w0mt....mtw0......"
+  "........................"
+
+image MarenSprite:
+  "........a2a3a3a2........"
+  "......w1a4a4a4a4w1......"
+  "......w1whw3w3whw1......"
+  "......w1a3whwha3w1......"
+  "........w1a5a5w1........"
+  "......w2wlwlwlwlw2......"
+  "....a2a3a2wlwla2a3a2...."
+  "....a2a2wlwlwlwla2a2...."
+  "....mh..a1wdwda1..mh...."
+  "........wdwdwdwd........"
+  "........w1w2w2w1........"
+  "........w1w0w0w1........"
+  "........w1w0w0w1........"
+  "........w1w0w0w1........"
+  "........w0w0w0w0........"
+  "........bgbgbgbg........"
+  "......w0a1....a1w0......"
+  "........................"
+
+image TobySprite:
+  "........wdwlwlwd........"
+  "......wdwls4s4wlwd......"
+  "......w0whmhwhmhw0......"
+  "......w0s3whwhs3w0......"
+  "........w0g3g3w0........"
+  "......w2w3w2w2w3w2......"
+  "....w2w3g2w3w3g2w3w2...."
+  "....w2w2w3w3w3w3w2w2...."
+  "....mh..w1w2w2w1..mh...."
+  "........w1w1w1w1........"
+  "........w0w1w1w0........"
+  "........w0bgbgw0........"
+  "........w0bgbgw0........"
+  "........w0bgbgw0........"
+  "........bgbgbgbg........"
+  "......w0mh....mhw0......"
+  "........................"
+
+sprite Operator: OperatorSprite
+sprite Maren: MarenSprite
+sprite Toby: TobySprite
+
+# Interactive hitboxes in art pixels (320x180)
+area StormWindow: 24 18 196 72
+area WeatherScope: 38 92 56 22
+area SpareFuse: 148 88 30 26
+area ObsEastDoor: 246 28 48 86
+
+area RelayWestDoor: 10 32 30 82
+area RelayNorthDoor: 62 26 38 88
+area SpineTerminal: 118 20 100 94
+area Logbook: 228 72 48 42
+area RelaySouthStair: 282 34 30 80
+
+area BoothSouthDoor: 16 32 34 82
+area StormScope: 72 72 56 34
+area Transceiver: 134 68 114 46
+
+area GenNorthStair: 16 28 34 86
+area DieselGen: 84 52 118 62
+area BreakerPanel: 228 42 56 62

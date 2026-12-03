@@ -1,0 +1,43 @@
+# Signal 47: Act I branching conversations for Maren, Toby, and SPINE-47
+
+dialogue MarenTalk:
+  speaker Maren
+  say "Panel B feeds Relay Hall and the valley siren line."
+  choice "What blew the relay bus?" if not PowerStable(RelayHall):
+    say Maren: "Geomagnetic spike fried the 30-amp fuse on panel B."
+    say Maren: "Grab the spare fuse upstairs by the locker."
+  choice "Is Oakhaven Valley still on our line?" if PowerStable(RelayHall):
+    say Maren: "Their siren relay runs right through this board."
+    say Maren: "You do not gamble with a valley in snow season."
+  choice "Anything else before I check SPINE-47?":
+    remember TalkedMaren(Operator)
+    say Maren: "Ignore the mainframe's poetry. Keep it cooled."
+
+dialogue TobyTalk:
+  speaker Toby
+  say "SPINE-47 logged three phantom stations at midnight."
+  choice "Why is the terminal demanding an override?" if not CalibrationCleared(Spine47):
+    say Toby: "Storm wiped its handshake. Watch the tape console."
+    say Toby: "If it swallows the code fast, open facts with [I]."
+  choice "What is Station 46 doing on our band?" if CalibrationCleared(Spine47):
+    remember KnowsBlackBox(Operator)
+    say Toby: "46 went quiet last winter. Now its black box pings."
+    say Toby: "Central wants us to purge it. Wait until you hear."
+  choice "How are you holding up?":
+    remember TalkedToby(Operator)
+    say Toby: "Four cups of chicory coffee and a polite mainframe."
+
+dialogue SpineTalk:
+  speaker Spine47
+  say "SPINE-47 READY. RELATIONAL STORE AT NOMINAL HUMOR."
+  choice "Request diagnostic override code." if not CalibrationCleared(Spine47):
+    remember KnowsOverride(Operator)
+    remember OverrideCode(Spine47, 4719)
+    say Spine47: "NOTICE: STORED FACT OverrideCode(Spine47, 4719)."
+    say Spine47: "PRESS [I] TO INSPECT FACTS OR TYPE override."
+  choice "Run calibration override 4719." if PowerStable(RelayHall) where KnowsOverride(Operator):
+    remember CalibrationCleared(Spine47)
+    forget CalibrationLocked(Spine47)
+    say Spine47: "OVERRIDE ACCEPTED. BOOTH TRANSCEIVER UNLOCKED."
+  choice "Print compliance audit log.":
+    say Spine47: "STALLS NOTED. COMPLIANCE MARGIN: CHARMINGLY LOW."

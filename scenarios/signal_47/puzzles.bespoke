@@ -1,0 +1,429 @@
+# Signal 47: Act I stage cues and typed parser commands
+
+routine Opening(Operator):
+  wait 1 ticks
+  say Operator: "Relay Station 47. The aurora is humming through the steel ribs."
+  say Spine47: "BOOT COMPLETE. PRESS / FOR COMMANDS, [I] FOR FACTS, OR CLICK TO ACT."
+
+on cue Surveys(Operator):
+  if Here(ObsDeck):
+    if ActOneComplete(Operator):
+      say Operator: "Observation Deck. Through the frost glass, Signal 47 holds a narrow aurora lock. East leads to Relay Hall."
+    if not ActOneComplete(Operator):
+      if Carries(Operator, SpareFuse):
+        say Operator: "Observation Deck. Aurora curtains sweep past the weather scope, and the fuse locker stands empty. East leads to Relay Hall."
+      if not Carries(Operator, SpareFuse):
+        say Operator: "Observation Deck. Snow scratches the frost glass beside a glowing barometer scope and a steel locker holding a Spare Fuse. East leads to Relay Hall."
+  if Here(RelayHall):
+    if CalibrationCleared(Spine47):
+      say Operator: "Relay Hall. SPINE-47's twin tape reels click calmly beside Toby and a stained Logbook. Doors lead west, north, and south."
+    if not CalibrationCleared(Spine47):
+      say Operator: "Relay Hall. Toby hovers beside SPINE-47's amber-locked racks and a Logbook. Doors lead west to ObsDeck, north to RadioBooth, and south to GenRoom."
+  if Here(GenRoom):
+    if PowerStable(RelayHall):
+      say Operator: "Generator Room. The diesel settles to a steady purr beside Maren and the green-lit Breaker Panel. Stairs lead north."
+    if not PowerStable(RelayHall):
+      say Operator: "Generator Room. Maren eyes a sluggish diesel beside the red-lit Breaker Panel. Stairs lead north to Relay Hall."
+  if Here(RadioBooth):
+    if ActOneComplete(Operator):
+      say Operator: "Radio Booth. Three overlapping distress bands pulse on the oscilloscope above the warm transceiver. South leads back to Relay Hall."
+    if not ActOneComplete(Operator):
+      say Operator: "Radio Booth. Static hisses over the glowing oscilloscope and main Transceiver desk. South returns to Relay Hall."
+
+on cue Help(Operator):
+  say Operator: "Click objects/exits or press / for: look, n/s/e/w, take <item>, read <item>, talk to <who>, use <item>, flip breaker, override, tune transceiver, inv."
+
+on cue Inventory(Operator):
+  if Carries(Operator, SpareFuse):
+    say Operator: "You carry the 30-amp Spare Fuse."
+  if not Carries(Operator, SpareFuse):
+    if PowerStable(RelayHall):
+      say Operator: "Your pockets hold only cold chalk and the station key."
+    if not PowerStable(RelayHall):
+      say Operator: "Your pockets are empty."
+  if KnowsOverride(Operator):
+    say Operator: "Noted code in memory: SPINE-47 override 4719."
+
+# Directional & room movement (parser + click Use on doors)
+on cue GoesEast(Operator):
+  if Here(ObsDeck):
+    transition to scene RelayHall at RelayWestDoor
+    say Operator: "You push east through the airlock into Relay Hall. SPINE-47 whirrs ahead."
+  if not Here(ObsDeck):
+    say Operator: "Solid insulated bulkhead to the east."
+
+on cue GoesWest(Operator):
+  if Here(RelayHall):
+    transition to scene ObsDeck at ObsEastDoor
+    say Operator: "You step west back onto the frost-rimmed Observation Deck."
+  if not Here(RelayHall):
+    say Operator: "No corridor opens west from here."
+
+on cue GoesNorth(Operator):
+  if Here(RelayHall):
+    transition to scene RadioBooth at BoothSouthDoor
+    say Operator: "You climb north into the acoustic hush of the Radio Booth."
+  if Here(GenRoom):
+    transition to scene RelayHall at RelaySouthStair
+    say Operator: "You climb the steel stairs north back to Relay Hall."
+  if Here(ObsDeck):
+    say Operator: "Only three inches of triple glazing separate you from a blizzard north."
+  if Here(RadioBooth):
+    say Operator: "Acoustic panels and antenna conduit seal the north wall."
+
+on cue GoesSouth(Operator):
+  if Here(RelayHall):
+    transition to scene GenRoom at GenNorthStair
+    say Operator: "You head down the south stairwell into the warm rumble of the Generator Room."
+  if Here(RadioBooth):
+    transition to scene RelayHall at RelayNorthDoor
+    say Operator: "You step south back down to Relay Hall."
+  if Here(ObsDeck):
+    say Operator: "Observation Deck benches block the south bulkhead."
+  if Here(GenRoom):
+    say Operator: "Thick concrete foundation walls close off the south."
+
+on cue GoesTo(Operator, ObsDeck):
+  if Here(RelayHall):
+    transition to scene ObsDeck at ObsEastDoor
+    say Operator: "You head back to the Observation Deck."
+  if not Here(RelayHall):
+    say Operator: "Return through Relay Hall to reach the Observation Deck."
+
+on cue GoesTo(Operator, RelayHall):
+  transition to scene RelayHall at RelayWestDoor
+  say Operator: "You make your way into Relay Hall."
+
+on cue GoesTo(Operator, RadioBooth):
+  if Here(RelayHall):
+    transition to scene RadioBooth at BoothSouthDoor
+    say Operator: "You step north into the Radio Booth."
+  if not Here(RelayHall):
+    say Operator: "Head to Relay Hall first, then north to the Radio Booth."
+
+on cue GoesTo(Operator, GenRoom):
+  if Here(RelayHall):
+    transition to scene GenRoom at GenNorthStair
+    say Operator: "You descend south into the Generator Room."
+  if not Here(RelayHall):
+    say Operator: "Head to Relay Hall first, then south to the Generator Room."
+
+on cue GoesTo(Operator, ObsEastDoor):
+  transition to scene RelayHall at RelayWestDoor
+  say Operator: "You push east into Relay Hall."
+
+on cue GoesTo(Operator, RelayWestDoor):
+  transition to scene ObsDeck at ObsEastDoor
+  say Operator: "You step west to the Observation Deck."
+
+on cue GoesTo(Operator, RelayNorthDoor):
+  transition to scene RadioBooth at BoothSouthDoor
+  say Operator: "You step north into the Radio Booth."
+
+on cue GoesTo(Operator, BoothSouthDoor):
+  transition to scene RelayHall at RelayNorthDoor
+  say Operator: "You return south to Relay Hall."
+
+on cue GoesTo(Operator, RelaySouthStair):
+  transition to scene GenRoom at GenNorthStair
+  say Operator: "You head south into the Generator Room."
+
+on cue GoesTo(Operator, GenNorthStair):
+  transition to scene RelayHall at RelaySouthStair
+  say Operator: "You climb north to Relay Hall."
+
+on cue GoesTo(Operator, target):
+  say Operator: "Look at the doors or compass directions (north, south, east, west) to move between rooms."
+
+on cue Uses(Operator, ObsEastDoor):
+  transition to scene RelayHall at RelayWestDoor
+  say Operator: "You open the bulkhead east into Relay Hall."
+
+on cue Uses(Operator, RelayWestDoor):
+  transition to scene ObsDeck at ObsEastDoor
+  say Operator: "You return west onto the Observation Deck."
+
+on cue Uses(Operator, RelayNorthDoor):
+  transition to scene RadioBooth at BoothSouthDoor
+  say Operator: "You step north into the Radio Booth."
+
+on cue Uses(Operator, BoothSouthDoor):
+  transition to scene RelayHall at RelayNorthDoor
+  say Operator: "You step south into Relay Hall."
+
+on cue Uses(Operator, RelaySouthStair):
+  transition to scene GenRoom at GenNorthStair
+  say Operator: "You head south down into the Generator Room."
+
+on cue Uses(Operator, GenNorthStair):
+  transition to scene RelayHall at RelaySouthStair
+  say Operator: "You climb north back to Relay Hall."
+
+# Looking at props & cast
+on cue LooksAt(Operator, StormWindow):
+  say Operator: "Green-blue aurora sheets pulse across the alpine ridge while wind drives horizontal snow."
+
+on cue LooksAt(Operator, WeatherScope):
+  say Operator: "Barometric trace sits at a record trough. Static spikes kick the CRT phosphor every five frames."
+
+on cue LooksAt(Operator, SpareFuse):
+  if Carries(Operator, SpareFuse):
+    say Operator: "A heavy ceramic 30-amp bus fuse, brass caps still bright."
+  if not Carries(Operator, SpareFuse):
+    say Operator: "A spare 30-amp ceramic fuse sits clipped inside the emergency locker."
+
+on cue LooksAt(Operator, Maren):
+  say Operator: "Chief engineer Maren, wool cap pulled low, wrench tucked in her belt."
+
+on cue LooksAt(Operator, Toby):
+  say Operator: "Night archivist Toby, clutching a thermos beside the ticking tape reels."
+
+on cue LooksAt(Operator, DieselGen):
+  if PowerStable(RelayHall):
+    say Operator: "The station diesel hums steadily, carrying full load without knocking."
+  if not PowerStable(RelayHall):
+    say Operator: "The diesel idles warm, waiting for Breaker B to carry station load."
+
+on cue LooksAt(Operator, BreakerPanel):
+  if PowerStable(RelayHall):
+    say Operator: "Breaker Panel B shows clean green continuity across all station racks."
+  if not PowerStable(RelayHall):
+    say Operator: "Fuse slot B is scorched open; amber warning LEDs pulse for a 30-amp fuse."
+
+on cue LooksAt(Operator, SpineTerminal):
+  if CalibrationCleared(Spine47):
+    say Spine47: "SPINE-47 STATUS: BUS NOMINAL. CALIBRATION CLEARED. BOOTH ARMED."
+  if not CalibrationCleared(Spine47):
+    say Spine47: "SPINE-47 STATUS: CALIBRATION LOCKOUT. CONSULT TERMINAL OR INSPECT FACTS [I]."
+
+on cue LooksAt(Operator, Logbook):
+  remember KnowsOverride(Operator)
+  say Operator: "Toby's penciled margin note reads: 'If mainframe eats the code, try 4719 or press I.'"
+
+on cue LooksAt(Operator, StormScope):
+  say Operator: "The CRT waveform jitter matches geomagnetic bursts straight off the ridge mast."
+
+on cue LooksAt(Operator, Transceiver):
+  if ActOneComplete(Operator):
+    say Operator: "Dual needles hold steady on Signal 47, pulling three faint voices out of the whiteout."
+  if not ActOneComplete(Operator):
+    say Operator: "A 1986 Collins-style shortwave rig awaiting clean bus power and SPINE-47 calibration."
+
+# Taking, reading, talking, repairing, overriding, tuning
+on cue Takes(Operator, SpareFuse):
+  if Here(ObsDeck):
+    if Carries(Operator, SpareFuse):
+      say Operator: "You already took the spare fuse."
+    if not Carries(Operator, SpareFuse):
+      if PowerStable(RelayHall):
+        say Operator: "You already installed the spare fuse in Breaker Panel B."
+      if not PowerStable(RelayHall):
+        remember Carries(Operator, SpareFuse)
+        say Operator: "You lift the 30-amp Spare Fuse from the Observation Deck locker."
+  if not Here(ObsDeck):
+    if Carries(Operator, SpareFuse):
+      say Operator: "You already have it in your pocket."
+    if not Carries(Operator, SpareFuse):
+      say Operator: "The spare fuse locker is on the Observation Deck."
+
+on cue Takes(Operator, item):
+  say Operator: "That stays bolted to Relay Station 47."
+
+on cue Uses(Operator, SpareFuse):
+  if Here(ObsDeck):
+    if Carries(Operator, SpareFuse):
+      say Operator: "Carry it downstairs to the Breaker Panel in the Generator Room."
+    if not Carries(Operator, SpareFuse):
+      if not PowerStable(RelayHall):
+        remember Carries(Operator, SpareFuse)
+        say Operator: "You pocket the 30-amp Spare Fuse for Maren's breaker panel."
+  if Here(GenRoom):
+    if not Carries(Operator, SpareFuse):
+      say Operator: "Breaker Panel B already carries the installed fuse."
+    if Carries(Operator, SpareFuse):
+      forget Carries(Operator, SpareFuse)
+      remember PowerStable(RelayHall)
+      say Operator: "You snap the 30-amp fuse into slot B and throw the lever. Overhead lights steady."
+      say Maren: "Clean voltage at last. Go sort out Toby's fussy mainframe."
+  if Here(RelayHall):
+    say Operator: "Bring the fuse south to the Generator Room breaker panel."
+  if Here(RadioBooth):
+    say Operator: "Bring the fuse south through Relay Hall to the Generator Room."
+
+on cue Reads(Operator, Logbook):
+  if Here(RelayHall):
+    remember KnowsOverride(Operator)
+    say Operator: "Logbook entry 02:14: 'SPINE-47 calibration override 4719. Watch live rows with [I].'"
+  if not Here(RelayHall):
+    say Operator: "The station Logbook lies on the desk in Relay Hall."
+
+on cue Reads(Operator, SpineTerminal):
+  if Here(RelayHall):
+    remember KnowsOverride(Operator)
+    remember OverrideCode(Spine47, 4719)
+    say Spine47: "ROW WRITE: OverrideCode(Spine47, 4719). CALIBRATION PENDING."
+  if not Here(RelayHall):
+    say Operator: "SPINE-47's terminal stands in Relay Hall."
+
+on cue Reads(Operator, item):
+  say Operator: "Nothing stamped there needs decoding right now."
+
+on cue TalksTo(Operator, Maren):
+  talk MarenTalk
+
+on cue TalksTo(Operator, Toby):
+  talk TobyTalk
+
+on cue TalksTo(Operator, SpineTerminal):
+  talk SpineTalk
+
+on cue TalksTo(Operator, target):
+  say Operator: "No response on that channel."
+
+on cue Talks(Operator, Maren):
+  if Here(GenRoom):
+    talk MarenTalk
+  if not Here(GenRoom):
+    say Operator: "Maren is down in the Generator Room."
+
+on cue Talks(Operator, Toby):
+  if Here(RelayHall):
+    talk TobyTalk
+  if not Here(RelayHall):
+    say Operator: "Toby is by the tape racks in Relay Hall."
+
+on cue Talks(Operator, SpineTerminal):
+  if Here(RelayHall):
+    talk SpineTalk
+  if not Here(RelayHall):
+    say Operator: "SPINE-47's console sits in Relay Hall."
+
+on cue Talks(Operator, target):
+  say Operator: "Even in an aurora storm, metal equipment stays silent until powered."
+
+on cue Combines(Operator, SpareFuse, BreakerPanel):
+  if Carries(Operator, SpareFuse):
+    forget Carries(Operator, SpareFuse)
+    remember PowerStable(RelayHall)
+    say Operator: "You seat the 30-amp fuse into Breaker Panel B and lock the switch."
+    say Maren: "Good work. That brings clean power up to Relay Hall."
+
+on cue UsesOn(Operator, SpareFuse, BreakerPanel):
+  if Here(GenRoom):
+    if Carries(Operator, SpareFuse):
+      forget Carries(Operator, SpareFuse)
+      remember PowerStable(RelayHall)
+      say Operator: "You slot the Spare Fuse into Breaker Panel B and close the circuit."
+      say Maren: "Power bus green. Now make Toby's computer cooperate."
+    if not Carries(Operator, SpareFuse):
+      say Operator: "You need to pick up the Spare Fuse from the Observation Deck first."
+  if not Here(GenRoom):
+    say Operator: "Head to the Generator Room where Breaker Panel B is mounted."
+
+on cue UsesOn(Operator, first, second):
+  say Operator: "Those two station fittings do not mate cleanly."
+
+on cue Flips(Operator, BreakerPanel):
+  if Here(GenRoom):
+    if PowerStable(RelayHall):
+      say Maren: "Leave it! Bus B is holding clean voltage right now."
+    if not PowerStable(RelayHall):
+      if not Carries(Operator, SpareFuse):
+        say Maren: "Throw it empty and it arcs. Grab the Spare Fuse from the Observation Deck."
+      if Carries(Operator, SpareFuse):
+        forget Carries(Operator, SpareFuse)
+        remember PowerStable(RelayHall)
+        say Operator: "You snap the Spare Fuse into slot B and throw the main breaker."
+        say Maren: "There we go! Relay Hall bus is live and steady."
+  if not Here(GenRoom):
+    say Operator: "The Breaker Panel is mounted downstairs in the Generator Room."
+
+on cue Flips(Operator, target):
+  say Operator: "That toggle stays put."
+
+on cue Uses(Operator, BreakerPanel):
+  if PowerStable(RelayHall):
+    say Maren: "Breaker B is latched green. Do not tempt fate."
+  if not PowerStable(RelayHall):
+    if not Carries(Operator, SpareFuse):
+      say Maren: "Slot B is blown clean out. Grab the Spare Fuse upstairs on the Observation Deck."
+    if Carries(Operator, SpareFuse):
+      forget Carries(Operator, SpareFuse)
+      remember PowerStable(RelayHall)
+      say Operator: "You fit the Spare Fuse into slot B and snap Breaker Panel B shut."
+      say Maren: "Bus voltage is solid. Relay Hall and SPINE-47 have clean power."
+
+on cue Uses(Operator, Logbook):
+  remember KnowsOverride(Operator)
+  say Operator: "You flip open the Logbook: Toby underlined calibration code 4719 and circled '[I]'."
+
+on cue Uses(Operator, SpineTerminal):
+  if CalibrationCleared(Spine47):
+    say Spine47: "CALIBRATION NOMINAL. PROCEED NORTH TO RADIO BOOTH."
+  if not CalibrationCleared(Spine47):
+    if not PowerStable(RelayHall):
+      say Spine47: "POWER BUS BROWNOUT DETECTED. RESTORE BREAKER PANEL B IN GENROOM."
+    if PowerStable(RelayHall):
+      if not KnowsOverride(Operator):
+        remember KnowsOverride(Operator)
+        remember OverrideCode(Spine47, 4719)
+        say Spine47: "HANDSHAKE MISSING. DIAGNOSTIC ROW: OverrideCode(Spine47, 4719)."
+        say Operator: "SPINE-47 practically spilled its own password into row storage. Use terminal again or type override."
+      if KnowsOverride(Operator):
+        if not CalibrationCleared(Spine47):
+          remember CalibrationCleared(Spine47)
+          forget CalibrationLocked(Spine47)
+          say Spine47: "CODE 4719 VERIFIED. CALIBRATION CLEARED. RADIO BOOTH RELAYS ONLINE."
+          say Toby: "Nice! Head north to the Radio Booth and tune the transceiver!"
+
+on cue Overrides(Operator):
+  if Here(RelayHall):
+    if not PowerStable(RelayHall):
+      say Spine47: "CANNOT WRITE OVERRIDE UNDER BROWNOUT. RESTORE BUS POWER IN GENERATOR ROOM."
+    if PowerStable(RelayHall):
+      if CalibrationCleared(Spine47):
+        say Spine47: "CALIBRATION ALREADY CLEARED."
+      if not CalibrationCleared(Spine47):
+        if not KnowsOverride(Operator):
+          say Spine47: "NO OVERRIDE CODE KNOWN BY OPERATOR. CHECK LOGBOOK OR TALK TO SPINE-47."
+        if KnowsOverride(Operator):
+          remember CalibrationCleared(Spine47)
+          forget CalibrationLocked(Spine47)
+          say Spine47: "OVERRIDE 4719 COMMITTED. ACT I TRANSMISSION PERMISSION GRANTED."
+  if not Here(RelayHall):
+    say Operator: "SPINE-47's terminal is back in Relay Hall."
+
+on cue Uses(Operator, Transceiver):
+  if ActOneComplete(Operator):
+    say Operator: "Three carriers hold on 47.4 MHz: Medevac 9, Oakhaven Siren, and Station 46."
+  if not ActOneComplete(Operator):
+    if not PowerStable(RelayHall):
+      say Operator: "The transceiver needles stay dead without clean Generator power."
+    if PowerStable(RelayHall):
+      if not CalibrationCleared(Spine47):
+        say Operator: "SPINE-47's mast interlock clicks shut. Clear calibration in Relay Hall first."
+      if CalibrationCleared(Spine47):
+        remember ActOneComplete(Operator)
+        say Operator: "You sweep the dial to Signal 47. Three calls crackle out of the whiteout at once:"
+        say Operator: "Medevac Chopper 9 blind over the ridge, Oakhaven Valley's siren loop, and Station 46's black box!"
+        say Toby: "Battery bank temperature just spiked below! Act I complete: Signal 47 locked."
+
+on cue Tunes(Operator, Transceiver):
+  if Here(RadioBooth):
+    if ActOneComplete(Operator):
+      say Operator: "Signal 47 is already locked across all three storm bands."
+    if not ActOneComplete(Operator):
+      if not PowerStable(RelayHall):
+        say Operator: "No plate voltage on the transceiver. Restore Breaker Panel B in the Generator Room."
+      if PowerStable(RelayHall):
+        if not CalibrationCleared(Spine47):
+          say Operator: "Mast interlock holds. Clear SPINE-47's calibration in Relay Hall first."
+        if CalibrationCleared(Spine47):
+          remember ActOneComplete(Operator)
+          say Operator: "You lock the dial on 47.4 MHz. Medevac 9, Oakhaven Siren, and Station 46 break through at once!"
+          say Toby: "Power load just surged in the battery bay! Signal 47 locked (Act I Complete)."
+  if not Here(RadioBooth):
+    say Operator: "The shortwave Transceiver is upstairs in the Radio Booth."
+
+on cue Tunes(Operator, target):
+  say Operator: "Only the main Transceiver tunes shortwave bands."

@@ -1,0 +1,170 @@
+# Signal 47: entry script, Act I rooms, exits, goals, and modular includes
+
+save version 1
+
+entity Spine47
+player Operator
+
+scene ObsDeck: "Observation Deck"
+  cast: Operator
+  props: StormWindow, WeatherScope, SpareFuse, ObsEastDoor
+  marks: ObsWest, ObsMiddle, ObsEastDoor
+  backdrop: ObsArt
+
+scene RelayHall: "Relay Hall"
+  props: RelayWestDoor, RelayNorthDoor, SpineTerminal, Logbook, RelaySouthStair
+  cast: Toby
+  marks: RelayWestDoor, RelayMid, RelayRackSpot, RelayNorthDoor, RelaySouthStair
+  backdrop: RelayArt
+
+scene RadioBooth: "Radio Booth"
+  props: BoothSouthDoor, StormScope, Transceiver
+  marks: BoothSouthDoor, BoothDesk
+  backdrop: BoothArt
+
+scene GenRoom: "Generator Room"
+  cast: Maren
+  props: GenNorthStair, DieselGen, BreakerPanel
+  marks: GenNorthStair, GenBay, GenEastCorner
+  backdrop: GenArt
+
+room ObsDeck:
+  mark ObsWest at 72 126
+  mark ObsMiddle at 164 126
+  mark ObsEastDoor at 270 126
+  prop StormWindow at 120 124
+  prop WeatherScope at 66 124
+  prop SpareFuse at 164 124
+  prop ObsEastDoor at 270 126
+  start Operator at ObsWest
+  exit ObsEastDoor to RelayHall at RelayWestDoor
+
+room RelayHall:
+  mark RelayWestDoor at 26 126
+  mark RelayNorthDoor at 82 126
+  mark RelayMid at 112 126
+  mark RelayRackSpot at 168 126
+  mark RelaySouthStair at 296 126
+  prop RelayWestDoor at 26 126
+  prop RelayNorthDoor at 82 126
+  prop SpineTerminal at 168 126
+  prop Logbook at 252 126
+  prop RelaySouthStair at 296 126
+  start Toby at RelayMid
+  exit RelayWestDoor to ObsDeck at ObsEastDoor
+  exit RelayNorthDoor to RadioBooth at BoothSouthDoor
+  exit RelaySouthStair to GenRoom at GenNorthStair
+
+room RadioBooth:
+  mark BoothSouthDoor at 34 126
+  mark BoothDesk at 184 126
+  prop BoothSouthDoor at 34 126
+  prop StormScope at 100 124
+  prop Transceiver at 190 126
+  exit BoothSouthDoor to RelayHall at RelayNorthDoor
+
+room GenRoom:
+  mark GenNorthStair at 34 126
+  mark GenBay at 150 126
+  mark GenEastCorner at 256 126
+  prop GenNorthStair at 34 126
+  prop DieselGen at 142 124
+  prop BreakerPanel at 256 126
+  start Maren at GenBay
+  exit GenNorthStair to RelayHall at RelaySouthStair
+
+include "art.bespoke"
+
+name SpareFuse: "Spare Fuse"
+name StormWindow: "Aurora Window"
+name WeatherScope: "Barometer Scope"
+name ObsEastDoor: "Relay Hall Door"
+name RelayWestDoor: "Observation Door"
+name RelayNorthDoor: "Booth Door"
+name RelaySouthStair: "Generator Stairs"
+name SpineTerminal: "SPINE-47"
+name Logbook: "Station Logbook"
+name BoothSouthDoor: "Relay Hall Door"
+name StormScope: "Oscilloscope"
+name Transceiver: "Transceiver"
+name GenNorthStair: "Relay Hall Stairs"
+name DieselGen: "Diesel Generator"
+name BreakerPanel: "Breaker Panel"
+
+alias ObsDeck: "obs", "deck", "observation", "observation deck"
+alias RelayHall: "relay", "hall", "relay hall"
+alias RadioBooth: "booth", "radio", "radio booth"
+alias GenRoom: "gen", "generator", "generator room"
+alias SpareFuse: "fuse", "spare fuse", "30a fuse"
+alias BreakerPanel: "breaker", "panel", "breaker panel", "switch"
+alias SpineTerminal: "spine", "spine47", "spine 47", "terminal", "computer", "mainframe"
+alias Logbook: "log", "logbook", "book", "notes"
+alias Transceiver: "radio", "transceiver", "dial", "rig", "signal"
+alias WeatherScope: "barometer", "weather scope", "scope"
+alias StormScope: "oscilloscope", "crt"
+alias DieselGen: "diesel", "generator", "engine"
+
+relation Carries(holder, item)
+relation PowerStable(room)
+relation CalibrationLocked(comp)
+relation CalibrationCleared(comp)
+relation KnowsOverride(who)
+relation OverrideCode(comp, code)
+relation KnowsBlackBox(who)
+relation TalkedMaren(who)
+relation TalkedToby(who)
+relation ActOneComplete(who)
+
+remember CalibrationLocked(Spine47)
+
+command Surveys: "look"
+command Surveys: "l"
+command Help: "help"
+command Help: "commands"
+command Inventory: "inventory"
+command Inventory: "inv"
+command Inventory: "i"
+command GoesNorth: "north"
+command GoesNorth: "n"
+command GoesSouth: "south"
+command GoesSouth: "s"
+command GoesEast: "east"
+command GoesEast: "e"
+command GoesWest: "west"
+command GoesWest: "w"
+command GoesTo: "go <thing>"
+command GoesTo: "enter <thing>"
+command Takes: "take <thing>"
+command Takes: "get <thing>"
+command Reads: "read <thing>"
+command Talks: "talk <thing>"
+command Talks: "talk to <thing>"
+command Flips: "flip <thing>"
+command Flips: "throw <thing>"
+command UsesOn: "use <thing> on <thing>"
+command UsesOn: "put <thing> in <thing>"
+command Overrides: "override"
+command Tunes: "tune <thing>"
+
+goal LockSignal47:
+  need BusPower:
+    room GenRoom
+    met PowerStable(RelayHall)
+    hint 1 "Find the 30-amp Spare Fuse on the Observation Deck and install it in the Generator Room's Breaker Panel."
+    hint 2 "Take the spare fuse in ObsDeck, go east then south to GenRoom, and use the fuse on the breaker (or type: flip breaker)."
+  need SpineClear:
+    room RelayHall
+    met CalibrationCleared(Spine47)
+    hint 1 "With power stable, read the Logbook or talk to SPINE-47 in Relay Hall, then run calibration override 4719."
+    hint 2 "Read logbook (or talk to terminal / check [I]), then use SPINE-47 or type: override."
+  need BandLock:
+    room RadioBooth
+    met ActOneComplete(Operator)
+    hint 1 "Head north from Relay Hall into the Radio Booth and tune the Transceiver to Signal 47."
+    hint 2 "Go north to RadioBooth and click Use on the Transceiver (or type: tune transceiver)."
+
+include "music.bespoke"
+include "dialogue.bespoke"
+include "puzzles.bespoke"
+
+transition to scene ObsDeck

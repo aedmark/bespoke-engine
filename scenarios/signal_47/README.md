@@ -1,0 +1,22 @@
+# Signal 47
+
+Winter 1986 alpine relay station thriller and meta-systemic BeSpoke showcase ([DESIGN.md](DESIGN.md)).
+
+## Structure
+
+- `main.bespoke`: Entry point (`ObsDeck`, `RelayHall`, `RadioBooth`, `GenRoom`), exits, props, areas, goals, and `include` wiring.
+- `art.bespoke`: Shared palette, 4 60 Hz colour-cycling animations (`g1..g5`, `a1..a5`, `s1..s5`, `r1..r4`), backdrop declarations, and character sprites.
+- `music.bespoke`: Four custom FM/SID patches (`AlpinePad`, `TapePulse`, `AuroraBell`, `ShortwaveLead`) and tracker-editable 16th-note scores (`StationHum`, `StormBand`).
+- `dialogue.bespoke`: Branching dialogue (`MarenTalk`, `TobyTalk`, `SpineTalk`).
+- `puzzles.bespoke`: Act I stage click handlers, parser commands, and progression logic.
+- `make_art.py`: Regenerates the four 320x180 RGBA PNG backdrops under `art/`.
+
+## Check and run
+
+```bash
+python3 scenarios/signal_47/make_art.py
+zig-out/bin/bespoke check scenarios/signal_47/main.bespoke
+zig-out/bin/bespoke run scenarios/signal_47/main.bespoke
+```
+
+Press `/` in the graphical window to focus the on-canvas command bar, `I` to open the State Inspector, `H` for hints, `R` to rewind, or click props, exits, and cast members directly on stage.

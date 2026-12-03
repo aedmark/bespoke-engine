@@ -1,0 +1,44 @@
+# Signal 47: custom FM and SID instruments and tracker-editable Act I scores
+
+instrument AlpinePad fm:
+  algorithm additive
+  feedback 1
+  modulator mult 4, detune 15000, wave sine, level 88, attack 3, decay 1, sustain 215, release 10
+  carrier mult 2, detune -14000, wave sine, level 220, attack 3, decay 1, sustain 225, release 10
+
+instrument TapePulse fm:
+  algorithm fm
+  feedback 3
+  modulator mult 1, detune 0, wave sine, level 130, attack 0, decay 10, sustain 25, release 38
+  carrier mult 2, detune 0, wave sine, level 245, attack 0, decay 3, sustain 165, release 36
+
+instrument AuroraBell fm:
+  algorithm fm
+  feedback 0
+  modulator mult 6, detune 12000, wave sine, level 140, attack 0, decay 2, sustain 8, release 4
+  carrier mult 2, detune 0, wave sine, level 230, attack 0, decay 1, sustain 0, release 3
+
+instrument ShortwaveLead sid:
+  wave pulse
+  duty 26624
+  pwm rate 65000, depth 6500
+  sync hard false, ring false, semitones 0, detune 0
+  filter mode low_pass, cutoff 6800, sweep 0, resonance 85
+  envelope attack 0, decay 3, sustain 190, release 36
+  arp off, samples 882
+
+score StationHum:
+  lead "t96 o4 l4 v9 L @(AuroraBell) a r > e r < a r e r g r > d r < g r d r"
+  bass "o2 l8 v9 L @(TapePulse) [a r > e < r a r e r]2 [g r > d < r g r d r]2"
+  chords "o3 l1 v6 L @(AlpinePad) a g f e"
+  drums "l8 v6 L [k r h r s r h r]4"
+  scene ObsDeck
+  scene RelayHall
+  scene GenRoom
+
+score StormBand:
+  lead "t116 o4 l8 v10 L @(ShortwaveLead) a4. > c8 e4 g4 e4 d4 c4 < b4 a4 > c4 < b4 g4 a2 r2"
+  bass "o2 l8 v9 L @(TapePulse) [a r > a < r e r > e < r]2 [f r > f < r g r > g < r]2"
+  chords "o3 l1 v6 L @(AlpinePad) a f g e"
+  drums "l8 v7 L [k r h r s r h r]4"
+  scene RadioBooth
