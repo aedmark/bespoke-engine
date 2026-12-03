@@ -3285,6 +3285,19 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** introducing reserved keywords or numbered `@c0..@c31` tables; rejected because keyword reservation breaks existing identifier names and named `@(Name)` stays readable across script reorders.
 
+## D-258 Script-Declared Custom SID Instruments and Optional `SDPT` Package Section (2026-12-02, status: accepted)
+
+**Context.** Following `D-257` (`instrument <Name> fm:`), scripts also need custom 6581/8580 SID-style patches (`SidPatch`, `P54-04`) declared cleanly in source, selected via `@(Name)` in melodic MML, and stored without breaking 1.0 `BSP1` readers or `proofs/golden/audio.txt`.
+
+**Decision.**
+1. **Context-sensitive `instrument <Name> sid:` block:** Scripts declare custom SID instruments with `instrument <Name> sid:` and optional indented lines: `wave` (`triangle`, `saw`, `pulse`, `noise`), `duty` (`2048..63488`), `pwm` (`rate`, `depth`), `sync` (`hard`, `ring`, `semitones -24..24`, `detune`), `filter` (`mode off|low_pass|band_pass|high_pass`, `cutoff 128..16384`, `sweep`, `resonance`), `envelope` (`attack`, `decay`, `sustain 0..256`, `release`), and `arp` (`off` or `offsets <o1> <o2>` `-24..24` with `samples 1..65535`). Names share a single script-wide namespace with FM custom instruments (`MAX_CUSTOM_SID = 32`).
+2. **Unified `@(Name)` MML resolution:** `src/mml.zig` (`InstrumentResolver`, `Event.sid_custom`) resolves `@(Name)` to either `.fm_custom` or `.sid_custom`. Inline `A` arpeggios in MML override the patch's default `arp_offsets`/`arp_len` at `note_on`, matching `@s0..@s7` (`D-254`), while custom SID voices switch mutually with `@0..@7`, `@f0..@f7`, `@s0..@s7`, and custom FM instruments (`src/audio.zig`).
+3. **Optional `BSP1` `SDPT` section:** `src/package.zig` writes custom SID patches in an optional section (`SDPT`, `flags = 0`) decoded before `SCOR` so untrusted packages validate names, bounds, waveforms, filter modes, and `@(Name)` targets cleanly.
+
+**Consequences.** Authors can mix built-in and custom FM/SID patches inside a single script and MML score while keeping `BSP1` backward compatibility intact.
+
+**Alternatives:** separate `@s(...)` syntax vs unified `@(...)`; unified `@(...)` keeps MML notation independent of synthesis engine choice.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

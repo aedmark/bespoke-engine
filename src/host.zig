@@ -980,6 +980,7 @@ pub const ScriptSoundtrack = struct {
     allocator: std.mem.Allocator,
     parsed: []mml_mod.Score,
     fm_patches: []audio_mod.FmPatch = &.{},
+    sid_patches: []audio_mod.SidPatch = &.{},
     scores: []audio_mod.MmlScore,
     music: []audio_mod.Music,
     soundtrack: audio_mod.Soundtrack,
@@ -994,7 +995,16 @@ pub const ScriptSoundtrack = struct {
             fm_patches[i] = decl.patch;
             fm_names[i] = decl.name;
         }
-        const resolver = mml_mod.InstrumentResolver{ .fm_names = fm_names };
+        const sid_decls = compiled.sid_patches.items;
+        const sid_patches = try allocator.alloc(audio_mod.SidPatch, sid_decls.len);
+        errdefer allocator.free(sid_patches);
+        const sid_names = try allocator.alloc([]const u8, sid_decls.len);
+        defer allocator.free(sid_names);
+        for (sid_decls, 0..) |decl, i| {
+            sid_patches[i] = decl.patch;
+            sid_names[i] = decl.name;
+        }
+        const resolver = mml_mod.InstrumentResolver{ .fm_names = fm_names, .sid_names = sid_names };
 
         const decls = compiled.scores.items;
         const parsed = try allocator.alloc(mml_mod.Score, decls.len * mml_mod.PART_COUNT);
@@ -1008,7 +1018,7 @@ pub const ScriptSoundtrack = struct {
         const music = try allocator.alloc(audio_mod.Music, decls.len);
         errdefer allocator.free(music);
         for (decls, 0..) |decl, i| {
-            scores[i] = .{ .fm_patches = fm_patches };
+            scores[i] = .{ .fm_patches = fm_patches, .sid_patches = sid_patches };
             for (decl.parts, 0..) |text, part| {
                 // Compiled and loaded scores were validated already; a failure here is a bug in
                 // that validation, reported rather than played.
@@ -1027,6 +1037,7 @@ pub const ScriptSoundtrack = struct {
             .allocator = allocator,
             .parsed = parsed,
             .fm_patches = fm_patches,
+            .sid_patches = sid_patches,
             .scores = scores,
             .music = music,
             .soundtrack = .{ .tracks = music },
@@ -1041,6 +1052,7 @@ pub const ScriptSoundtrack = struct {
         for (self.parsed) |*p| p.deinit();
         self.allocator.free(self.parsed);
         self.allocator.free(self.fm_patches);
+        self.allocator.free(self.sid_patches);
         self.allocator.free(self.scores);
         self.allocator.free(self.music);
     }
@@ -2821,6 +2833,56 @@ test "P53-04: ScriptSoundtrack resolves custom FM instruments and drives AudioBr
     try testing.expect(audio.synth.fm_voices[0].is_active());
     try testing.expectEqual(@as(u3, 4), audio.synth.fm_voices[0].patch.feedback);
     try testing.expectEqual(audio_mod.FmAlgorithm.additive, audio.synth.fm_voices[0].patch.algorithm);
+    var nonzero = false;
+    for (pcm) |s| if (s != 0) {
+        nonzero = true;
+        break;
+    };
+    try testing.expect(nonzero);
+}
+
+test "P54-04: ScriptSoundtrack resolves custom SID instruments and drives AudioBridge" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = spatial_mod.SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene Hall:
+        \\  marks: Door
+        \\instrument AcidPulse sid:
+        \\  wave saw, pulse
+        \\  duty 20480
+        \\  pwm rate 120000, depth 8192
+        \\  filter mode low_pass, cutoff 3600, sweep 4, resonance 160
+        \\  envelope attack 100, sustain 180
+        \\  arp offsets 4 7, samples 735
+        \\score Theme:
+        \\  lead "@(AcidPulse) o4 l4 c d e"
+        \\  scene Hall
+        \\transition to scene Hall
+    );
+    defer compiled.deinit();
+    var music = try ScriptSoundtrack.init(testing.allocator, &compiled);
+    defer music.deinit();
+    try testing.expectEqual(@as(usize, 1), music.sid_patches.len);
+
+    var vm = VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    vm.spatial = &spatial;
+    try run_initial_statements(&world, &vm, &compiled);
+
+    var audio = audio_mod.AudioBridge.init();
+    audio.set_soundtrack(&music.soundtrack);
+    var bridge = display_mod.DisplayBridge.init();
+    bridge.attach_audio_bridge(&audio);
+    var pcm: [512]i16 = undefined;
+    bridge.capture_frame(&world, &spatial, &vm);
+    audio.render_samples(&pcm);
+
+    try testing.expect(audio.synth.sid_voices[0].is_active());
+    try testing.expectEqual(audio_mod.SidFilterMode.low_pass, audio.synth.sid_voices[0].patch.filter_mode);
+    try testing.expectEqual(@as(u8, 3), audio.synth.sid_voices[0].patch.arp_len);
     var nonzero = false;
     for (pcm) |s| if (s != 0) {
         nonzero = true;

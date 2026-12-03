@@ -353,9 +353,9 @@ when Warden forgets Alarm:
   stop score
 ```
 
-`play score <Name>` overrides scene music in every scene until `stop score` or another `play score`. Parts loop together from their `L` once every part has ended (D-061). Melodic parts (`lead`, `bass`, `chords`) use chiptune envelopes `@0` to `@7` by default, may select built-in 2-operator FM presets `@f0` to `@f7` (Brass, Organ, Harpsichord, Bell, FM Bass, Strings, Flute, Clav; D-253), built-in SID-style presets `@s0` to `@s7` (PWM Lead, Resonant Bass, Fast Arp Chord, Sync Lead, Ring Bell, Filtered Pad, Acid Lead, Snappy Synth) with optional 3-step arpeggios `A<o1>,<o2>` (`-24` to `24`) or `A0` to clear (D-254), or script-declared custom FM instruments `@(<Name>)` (D-257). The choice is World state (`#SceneScore` facts and the `#PlayingScore` property of `Music`), so saves and rewinds restore it.
+`play score <Name>` overrides scene music in every scene until `stop score` or another `play score`. Parts loop together from their `L` once every part has ended (D-061). Melodic parts (`lead`, `bass`, `chords`) use chiptune envelopes `@0` to `@7` by default, may select built-in 2-operator FM presets `@f0` to `@f7` (Brass, Organ, Harpsichord, Bell, FM Bass, Strings, Flute, Clav; D-253), built-in SID-style presets `@s0` to `@s7` (PWM Lead, Resonant Bass, Fast Arp Chord, Sync Lead, Ring Bell, Filtered Pad, Acid Lead, Snappy Synth) with optional 3-step arpeggios `A<o1>,<o2>` (`-24` to `24`) or `A0` to clear (D-254), or script-declared custom FM/SID instruments `@(<Name>)` (D-257, D-258). The choice is World state (`#SceneScore` facts and the `#PlayingScore` property of `Music`), so saves and rewinds restore it.
 
-Custom 2-operator FM instruments use `instrument <Name> fm:` anywhere at the top level (up to 32 per script; omitted fields keep defaults):
+Custom 2-operator FM instruments use `instrument <Name> fm:` and custom SID instruments use `instrument <Name> sid:` anywhere at the top level (up to 32 each per script, sharing one unique name table; omitted fields keep defaults):
 
 ```bespoke
 instrument WarmBrass fm:
@@ -364,11 +364,22 @@ instrument WarmBrass fm:
   modulator mult 2, detune 0, wave sine, level 180, attack 40, decay 80, sustain 140, release 40
   carrier mult 2, detune 3, wave sine, level 220, attack 30, decay 60, sustain 200, release 50
 
+instrument GlassPulse sid:
+  wave saw, pulse
+  duty 20480
+  pwm rate 120000, depth 8192
+  sync hard true, ring false, semitones -5, detune 300
+  filter mode low_pass, cutoff 3600, sweep -12, resonance 190
+  envelope attack 100, decay 80, sustain 180, release 45
+  arp offsets -12 7, samples 735
+
 score Fanfare:
-  lead "t112 o4 l4 @(WarmBrass) c d e2"
+  lead "t112 o4 l4 @(WarmBrass) c d @(GlassPulse) e2"
 ```
 
 Valid FM operator parameters are `mult` (`1..255` half-steps, `2` = `1.0x`), `detune` (signed phase offset), `wave` (`sine`, `half_sine`, `abs_sine`, `quarter_sine`), `level` (`0..255`), `attack` (`0..65535`), `decay` (`0..65535`), `sustain` (`0..256`), and `release` (`0..65535`); `algorithm` is `fm` or `additive` and `feedback` is `0` to `7`.
+
+Valid SID lines are `wave` (`triangle`, `saw`, `pulse`, `noise`), `duty` (`2048..63488`), `pwm` (`rate <u32>`, `depth <0..65535>`), `sync` (`hard <bool>`, `ring <bool>`, `semitones <-24..24>`, `detune <i32>`), `filter` (`mode off|low_pass|band_pass|high_pass`, `cutoff <128..16384>`, `sweep <-32768..32767>`, `resonance <0..255>`), `envelope` (`attack`, `decay`, `sustain 0..256`, `release`), and `arp` (`off` or `offsets <o1> <o2>` from `-24..24`, plus `samples <1..65535>`).
 
 ### Typed commands (P26-01, D-057)
 

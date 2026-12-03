@@ -122,6 +122,9 @@ pub const Section = enum(u8) {
     /// Script-declared custom FM instruments (P53-04, D-257). Optional: a reader without it
     /// skips it unless a score references `@(Name)`.
     fm_patches,
+    /// Script-declared custom SID instruments (P54-04, D-258). Optional: a reader without it
+    /// skips it unless a score references `@(Name)`.
+    sid_patches,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -131,7 +134,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -147,7 +150,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
-    "FMPT".*,
+    "FMPT".*, "SDPT".*,
 };
 
 comptime {
@@ -1720,17 +1723,22 @@ fn write_fm_patches(w: anytype, patches: []const mml.FmPatchDecl) !void {
     }
 }
 
+fn valid_instrument_name(name: []const u8) bool {
+    if (name.len == 0 or name.len > mml.MAX_INSTRUMENT_NAME) return false;
+    for (name) |c| {
+        const ok = (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_';
+        if (!ok) return false;
+    }
+    return true;
+}
+
 fn read_fm_patches(allocator: std.mem.Allocator, reader: anytype, out: *std.array_list.Managed(mml.FmPatchDecl)) !void {
     const count = try reader.takeByte();
     if (count == 0 or count > mml.MAX_CUSTOM_FM) return error.InvalidScoreConfig;
     for (0..count) |_| {
         const name = try read_str(allocator, reader);
         errdefer allocator.free(name);
-        if (name.len == 0 or name.len > mml.MAX_INSTRUMENT_NAME) return error.InvalidScoreConfig;
-        for (name) |c| {
-            const ok = (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_';
-            if (!ok) return error.InvalidScoreConfig;
-        }
+        if (!valid_instrument_name(name)) return error.InvalidScoreConfig;
         for (out.items) |prior| {
             if (std.mem.eql(u8, prior.name, name)) return error.InvalidScoreConfig;
         }
@@ -1747,6 +1755,118 @@ fn read_fm_patches(allocator: std.mem.Allocator, reader: anytype, out: *std.arra
                 .feedback = @intCast(fb_byte),
                 .modulator = modulator,
                 .carrier = carrier,
+            },
+        });
+    }
+}
+
+fn write_sid_patches(w: anytype, patches: []const mml.SidPatchDecl) !void {
+    try w.writeByte(@intCast(patches.len));
+    for (patches) |decl| {
+        const p = decl.patch;
+        try write_str(w, decl.name);
+        const wave_mask: u8 = (@as(u8, @intFromBool(p.wave.triangle))) |
+            (@as(u8, @intFromBool(p.wave.saw)) << 1) |
+            (@as(u8, @intFromBool(p.wave.pulse)) << 2) |
+            (@as(u8, @intFromBool(p.wave.noise)) << 3);
+        try w.writeByte(wave_mask);
+        try w.writeInt(u16, p.duty, .little);
+        try w.writeInt(u32, p.pwm_rate, .little);
+        try w.writeInt(u16, p.pwm_depth, .little);
+        const sync_flags: u8 = (@as(u8, @intFromBool(p.hard_sync))) | (@as(u8, @intFromBool(p.ring_mod)) << 1);
+        try w.writeByte(sync_flags);
+        try w.writeByte(@bitCast(p.sync_semitones));
+        try w.writeInt(i32, p.sync_detune, .little);
+        try w.writeByte(@intFromEnum(p.filter_mode));
+        try w.writeInt(u16, p.cutoff, .little);
+        try w.writeInt(i16, p.cutoff_sweep, .little);
+        try w.writeByte(p.resonance);
+        try w.writeInt(u16, p.attack, .little);
+        try w.writeInt(u16, p.decay, .little);
+        try w.writeInt(u16, p.sustain, .little);
+        try w.writeInt(u16, p.release, .little);
+        try w.writeByte(p.arp_len);
+        for (p.arp_offsets) |off| try w.writeByte(@bitCast(off));
+        try w.writeInt(u16, p.arp_samples, .little);
+    }
+}
+
+fn read_sid_patches(
+    allocator: std.mem.Allocator,
+    reader: anytype,
+    fm_patches: []const mml.FmPatchDecl,
+    out: *std.array_list.Managed(mml.SidPatchDecl),
+) !void {
+    const count = try reader.takeByte();
+    if (count == 0 or count > mml.MAX_CUSTOM_SID) return error.InvalidScoreConfig;
+    for (0..count) |_| {
+        const name = try read_str(allocator, reader);
+        errdefer allocator.free(name);
+        if (!valid_instrument_name(name)) return error.InvalidScoreConfig;
+        for (fm_patches) |prior| {
+            if (std.mem.eql(u8, prior.name, name)) return error.InvalidScoreConfig;
+        }
+        for (out.items) |prior| {
+            if (std.mem.eql(u8, prior.name, name)) return error.InvalidScoreConfig;
+        }
+        const wave_mask = try reader.takeByte();
+        if (wave_mask == 0 or (wave_mask & ~@as(u8, 0x0F)) != 0) return error.InvalidScoreConfig;
+        const duty = try reader.takeInt(u16, .little);
+        if (duty < 2048 or duty > 63488) return error.InvalidScoreConfig;
+        const pwm_rate = try reader.takeInt(u32, .little);
+        const pwm_depth = try reader.takeInt(u16, .little);
+        const sync_flags = try reader.takeByte();
+        if ((sync_flags & ~@as(u8, 0x03)) != 0) return error.InvalidScoreConfig;
+        const sync_semitones: i8 = @bitCast(try reader.takeByte());
+        if (sync_semitones < -24 or sync_semitones > 24) return error.InvalidScoreConfig;
+        const sync_detune = try reader.takeInt(i32, .little);
+        const filter_mode = std.enums.fromInt(mml.SidFilterMode, try reader.takeByte()) orelse return error.InvalidScoreConfig;
+        const cutoff = try reader.takeInt(u16, .little);
+        if (cutoff < 128 or cutoff > 16384) return error.InvalidScoreConfig;
+        const cutoff_sweep = try reader.takeInt(i16, .little);
+        const resonance = try reader.takeByte();
+        const attack = try reader.takeInt(u16, .little);
+        const decay = try reader.takeInt(u16, .little);
+        const sustain = try reader.takeInt(u16, .little);
+        if (sustain > 256) return error.InvalidScoreConfig;
+        const release = try reader.takeInt(u16, .little);
+        const arp_len = try reader.takeByte();
+        if (arp_len < 1 or arp_len > 3) return error.InvalidScoreConfig;
+        var arp_offsets: [3]i8 = undefined;
+        for (&arp_offsets) |*off| {
+            off.* = @bitCast(try reader.takeByte());
+            if (off.* < -24 or off.* > 24) return error.InvalidScoreConfig;
+        }
+        const arp_samples = try reader.takeInt(u16, .little);
+        if (arp_samples == 0) return error.InvalidScoreConfig;
+
+        try out.append(.{
+            .name = name,
+            .patch = .{
+                .wave = .{
+                    .triangle = (wave_mask & 0x01) != 0,
+                    .saw = (wave_mask & 0x02) != 0,
+                    .pulse = (wave_mask & 0x04) != 0,
+                    .noise = (wave_mask & 0x08) != 0,
+                },
+                .duty = duty,
+                .pwm_rate = pwm_rate,
+                .pwm_depth = pwm_depth,
+                .hard_sync = (sync_flags & 0x01) != 0,
+                .ring_mod = (sync_flags & 0x02) != 0,
+                .sync_semitones = sync_semitones,
+                .sync_detune = sync_detune,
+                .filter_mode = filter_mode,
+                .cutoff = cutoff,
+                .cutoff_sweep = cutoff_sweep,
+                .resonance = resonance,
+                .attack = attack,
+                .decay = decay,
+                .sustain = sustain,
+                .release = release,
+                .arp_offsets = arp_offsets,
+                .arp_len = arp_len,
+                .arp_samples = arp_samples,
             },
         });
     }
@@ -2060,6 +2180,7 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             return true;
         },
         .fm_patches => return used(compiled.fm_patches.items.len) and try done(write_fm_patches(w, compiled.fm_patches.items)),
+        .sid_patches => return used(compiled.sid_patches.items.len) and try done(write_sid_patches(w, compiled.sid_patches.items)),
     }
 }
 
@@ -2582,6 +2703,16 @@ pub fn load_package_linked(
         try read_fm_patches(allocator, &stream, &fm_patches);
         try finish(&stream);
     };
+    var sid_patches = std.array_list.Managed(mml.SidPatchDecl).init(allocator);
+    errdefer {
+        for (sid_patches.items) |*p| p.deinit_owned(allocator);
+        sid_patches.deinit();
+    }
+    if (comptime linked.contains(.sid_patches)) if (table.get(.sid_patches)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        try read_sid_patches(allocator, &stream, fm_patches.items, &sid_patches);
+        try finish(&stream);
+    };
     var scores = std.array_list.Managed(mml.ScoreDecl).init(allocator);
     errdefer {
         for (scores.items) |*decl| decl.deinit_owned(allocator);
@@ -2591,7 +2722,10 @@ pub fn load_package_linked(
         const fm_names = try allocator.alloc([]const u8, fm_patches.items.len);
         defer allocator.free(fm_names);
         for (fm_patches.items, 0..) |decl, i| fm_names[i] = decl.name;
-        const resolver = mml.InstrumentResolver{ .fm_names = fm_names };
+        const sid_names = try allocator.alloc([]const u8, sid_patches.items.len);
+        defer allocator.free(sid_names);
+        for (sid_patches.items, 0..) |decl, i| sid_names[i] = decl.name;
+        const resolver = mml.InstrumentResolver{ .fm_names = fm_names, .sid_names = sid_names };
         var stream: std.Io.Reader = .fixed(bytes);
         const count = try stream.takeInt(u32, .little);
         if (count > 256) return error.InvalidScoreConfig;
@@ -2929,6 +3063,7 @@ pub fn load_package_linked(
         .aliases = aliases,
         .scores = scores,
         .fm_patches = fm_patches,
+        .sid_patches = sid_patches,
         .cast = cast,
         .cue_guards = cue_guards,
         .cue_handler_chain = cue_handler_chain,
@@ -4022,6 +4157,90 @@ test "P53-04: FMPT optional section round-trips custom FM patches and rejects co
     const hdr_off = fmpt_header_offset.?;
     const prefix = bytes.items[0 .. hdr_off + SECTION_HEADER_LEN];
     const suffix = bytes.items[hdr_off + SECTION_HEADER_LEN + fmpt_len ..];
+    const corrupt_cases = [_]struct { data: []const u8, err: anyerror }{
+        .{ .data = &.{0}, .err = error.InvalidScoreConfig },
+        .{ .data = &.{1}, .err = error.EndOfStream },
+    };
+    for (corrupt_cases) |c| {
+        var bad = std.array_list.Managed(u8).init(testing.allocator);
+        defer bad.deinit();
+        try bad.appendSlice(prefix);
+        try bad.appendSlice(c.data);
+        try bad.appendSlice(suffix);
+        std.mem.writeInt(u32, bad.items[hdr_off + 5 ..][0..4], @intCast(c.data.len), .little);
+        reseal_for_test(bad.items);
+        try testing.expectError(c.err, load_for_test(bad.items));
+    }
+}
+
+test "P54-04: SDPT optional section round-trips custom SID patches and rejects corrupt payloads" {
+    const testing = std.testing;
+    const src =
+        \\instrument AcidPulse sid:
+        \\  wave saw, pulse
+        \\  duty 20480
+        \\  pwm rate 120000, depth 8192
+        \\  sync hard true, ring true, semitones -5, detune 300
+        \\  filter mode low_pass, cutoff 3600, sweep -12, resonance 190
+        \\  envelope attack 100, decay 80, sustain 180, release 45
+        \\  arp offsets -12 7, samples 735
+        \\score Synth:
+        \\  lead "@(AcidPulse) o4 l4 c d e"
+    ;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, src, &bytes);
+
+    try testing.expect((try sections_of(bytes.items)).contains(.sid_patches));
+
+    var at: usize = @sizeOf(PackageHeader);
+    var sdpt_header_offset: ?usize = null;
+    var sdpt_len: usize = 0;
+    while (at + SECTION_HEADER_LEN <= bytes.items.len) {
+        const len = std.mem.readInt(u32, bytes.items[at + 5 ..][0..4], .little);
+        if (std.mem.eql(u8, bytes.items[at..][0..4], &"SDPT".*)) {
+            try testing.expectEqual(@as(u8, 0), bytes.items[at + 4]);
+            sdpt_header_offset = at;
+            sdpt_len = len;
+            break;
+        }
+        at += SECTION_HEADER_LEN + len;
+    }
+    try testing.expect(sdpt_header_offset != null);
+
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(bytes.items);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+
+    try testing.expectEqual(@as(usize, 1), loaded.sid_patches.items.len);
+    const p = loaded.sid_patches.items[0];
+    try testing.expectEqualStrings("AcidPulse", p.name);
+    try testing.expect(p.patch.wave.saw and p.patch.wave.pulse and !p.patch.wave.triangle and !p.patch.wave.noise);
+    try testing.expectEqual(@as(u16, 20480), p.patch.duty);
+    try testing.expectEqual(@as(u32, 120000), p.patch.pwm_rate);
+    try testing.expectEqual(@as(u16, 8192), p.patch.pwm_depth);
+    try testing.expect(p.patch.hard_sync and p.patch.ring_mod);
+    try testing.expectEqual(@as(i8, -5), p.patch.sync_semitones);
+    try testing.expectEqual(@as(i32, 300), p.patch.sync_detune);
+    try testing.expectEqual(mml.SidFilterMode.low_pass, p.patch.filter_mode);
+    try testing.expectEqual(@as(u16, 3600), p.patch.cutoff);
+    try testing.expectEqual(@as(i16, -12), p.patch.cutoff_sweep);
+    try testing.expectEqual(@as(u8, 190), p.patch.resonance);
+    try testing.expectEqual(@as(u16, 100), p.patch.attack);
+    try testing.expectEqual(@as(u16, 80), p.patch.decay);
+    try testing.expectEqual(@as(u16, 180), p.patch.sustain);
+    try testing.expectEqual(@as(u16, 45), p.patch.release);
+    try testing.expectEqual([3]i8{ 0, -12, 7 }, p.patch.arp_offsets);
+    try testing.expectEqual(@as(u8, 3), p.patch.arp_len);
+    try testing.expectEqual(@as(u16, 735), p.patch.arp_samples);
+
+    const hdr_off = sdpt_header_offset.?;
+    const prefix = bytes.items[0 .. hdr_off + SECTION_HEADER_LEN];
+    const suffix = bytes.items[hdr_off + SECTION_HEADER_LEN + sdpt_len ..];
     const corrupt_cases = [_]struct { data: []const u8, err: anyerror }{
         .{ .data = &.{0}, .err = error.InvalidScoreConfig },
         .{ .data = &.{1}, .err = error.EndOfStream },

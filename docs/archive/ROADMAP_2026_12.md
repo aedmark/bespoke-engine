@@ -59,11 +59,10 @@ Deferred item `P42-07` remains in [`ROADMAP.md`](../../ROADMAP.md).
 
 ## Phase 54: SID-Style Subtractive Synthesis (completed items)
 
-Optional extension `P54-04` remains in [`ROADMAP.md`](../../ROADMAP.md).
-
 - [x] P54-01 SID-style voice and resonant filter in `src/audio.zig`: `SidWave`, `SidFilterMode`, `SidPatch`, `eval_sid_wave`, `SidFilter`, and `SidVoice`. Done 2026-12-01 (`zig test src/audio.zig` 45/45, `proofs/golden/audio.txt` unchanged).
 - [x] P54-02 Built-in SID preset bank and MML selection: D-254 records `@s0`..`@s7` and `A<o1>,<o2>` / `A0` arpeggio offsets (`-24..24`); `src/mml.zig` parses selectors; `src/audio.zig` adds `SID_PRESETS` and mixes `sid_voices` on `ChiptuneSynth`. Done 2026-12-01.
 - [x] P54-03 Browser parity and budget check: `scenarios/scripts/sid_concert.bespoke` (originally `scenarios/sid_concert.bespoke`), `site/sid-concert.html`, and deterministic SID Wasm parity check in `studio/check_wasm.js`. Done 2026-12-01.
+- [x] P54-04 Custom script-declared SID patches (`D-258`): context-sensitive `instrument <Name> sid:` block (`wave`, `duty`, `pwm`, `sync`, `filter`, `envelope`, `arp`), unified `@(Name)` MML selector (`src/mml.zig` `parse_with`), `ScriptSoundtrack` / `ChiptuneSynth` custom `SidPatch` playback (`src/audio.zig`, `src/host.zig`), and optional `BSP1` `SDPT` section (`flags = 0`, loaded before `SCOR` in `src/package.zig`). Done 2026-12-02.
 
 ## Phase 55: The Music Tracker, Modelled on ProTracker (completed items)
 

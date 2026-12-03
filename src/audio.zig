@@ -337,6 +337,8 @@ pub const MmlScore = struct {
     parts: [MML_PART_COUNT]MmlTrack = @as([MML_PART_COUNT]MmlTrack, @splat(.{})),
     /// Script-declared custom FM instruments referenced by `.fm_custom` events (P53-04, D-257).
     fm_patches: []const FmPatch = &.{},
+    /// Script-declared custom SID instruments referenced by `.sid_custom` events (P54-04, D-258).
+    sid_patches: []const SidPatch = &.{},
 
     pub fn part(self: *const MmlScore, which: MmlPart) MmlTrack {
         return self.parts[@intFromEnum(which)];
@@ -387,6 +389,7 @@ pub const MmlPartState = struct {
     fm_preset: ?u8 = null,
     fm_custom: ?u8 = null,
     sid_preset: ?u8 = null,
+    sid_custom: ?u8 = null,
     arp_override: ?mml.Arp = null,
     stage: EnvStage = .off,
     level: i32 = 0,
@@ -664,55 +667,9 @@ const FM_PART_GAIN = [3]i32{ 110, 118, 72 };
 // 5d. SID-Style Subtractive Voice (P54-01)
 // ---------------------------------------------------------------------------
 
-/// Combined waveform switches (MOS 6581/8580 style ANDed output).
-pub const SidWave = struct {
-    triangle: bool = false,
-    saw: bool = false,
-    pulse: bool = true,
-    noise: bool = false,
-};
-
-pub const SidFilterMode = enum(u8) { off, low_pass, band_pass, high_pass };
-
-/// Data-only SID-style instrument patch.
-pub const SidPatch = struct {
-    wave: SidWave = .{},
-    /// Initial pulse duty (0x0800..0xF800; 0x8000 = 50% square).
-    duty: u16 = 0x8000,
-    /// 32-bit LFO phase increment per sample for PWM sweep.
-    pwm_rate: u32 = 0,
-    /// PWM sweep depth around `duty`.
-    pwm_depth: u16 = 0,
-    /// Secondary oscillator wrap resets primary phase.
-    hard_sync: bool = false,
-    /// Secondary oscillator MSB XORs triangle MSB.
-    ring_mod: bool = false,
-    /// Secondary oscillator pitch offset in semitones.
-    sync_semitones: i8 = 0,
-    /// Secondary oscillator fine phase-increment offset.
-    sync_detune: i32 = 0,
-    filter_mode: SidFilterMode = .off,
-    /// State-variable filter cutoff in Q15 (clamped to 128..16384).
-    cutoff: u16 = 12000,
-    /// Per-sample cutoff delta.
-    cutoff_sweep: i16 = 0,
-    /// Filter resonance (0 = damped, 255 = high resonance).
-    resonance: u8 = 0,
-    /// Q15 per-sample attack step; 0 jumps straight to peak.
-    attack: u16 = 0,
-    /// Q15 per-sample decay step; 0 jumps straight to sustain.
-    decay: u16 = 0,
-    /// Sustain floor in 256ths of peak (0..256).
-    sustain: u16 = 256,
-    /// Q15 per-sample release step; 0 silences immediately on note-off.
-    release: u16 = 40,
-    /// Semitone offsets for fast frame-rate arpeggio.
-    arp_offsets: [3]i8 = .{ 0, 0, 0 },
-    /// Active arpeggio step count (1..3; 1 disables arpeggio).
-    arp_len: u8 = 1,
-    /// Samples per arpeggio step (882 ~ 50 Hz PAL, 735 ~ 60 Hz NTSC).
-    arp_samples: u16 = 882,
-};
+pub const SidWave = mml.SidWave;
+pub const SidFilterMode = mml.SidFilterMode;
+pub const SidPatch = mml.SidPatch;
 
 /// Evaluates combined SID waveforms using bitwise AND across enabled oscillators.
 pub inline fn eval_sid_wave(
@@ -1251,16 +1208,18 @@ pub const ChiptuneSynth = struct {
                             p.fm_custom = null;
                             self.fm_voices[i].note_off();
                         }
-                        if (p.sid_preset != null) {
+                        if (p.sid_preset != null or p.sid_custom != null) {
                             p.sid_preset = null;
+                            p.sid_custom = null;
                             self.sid_voices[i].note_off();
                         }
                     }
                 },
                 .fm_preset => |n| {
                     if (!percussion) {
-                        if (p.sid_preset != null) {
+                        if (p.sid_preset != null or p.sid_custom != null) {
                             p.sid_preset = null;
+                            p.sid_custom = null;
                             self.sid_voices[i].note_off();
                         }
                         p.fm_custom = null;
@@ -1276,8 +1235,9 @@ pub const ChiptuneSynth = struct {
                 },
                 .fm_custom => |n| {
                     if (!percussion) {
-                        if (p.sid_preset != null) {
+                        if (p.sid_preset != null or p.sid_custom != null) {
                             p.sid_preset = null;
+                            p.sid_custom = null;
                             self.sid_voices[i].note_off();
                         }
                         p.fm_preset = null;
@@ -1303,7 +1263,31 @@ pub const ChiptuneSynth = struct {
                             p.fm_custom = null;
                             self.fm_voices[i].note_off();
                         }
+                        p.sid_custom = null;
                         p.sid_preset = @min(n, @as(u8, SID_PRESETS.len - 1));
+                        p.stage = .off;
+                        p.level = 0;
+                        switch (i) {
+                            0 => self.lead_env = 0,
+                            1 => self.bass_env = 0,
+                            else => self.chord_env = 0,
+                        }
+                    }
+                },
+                .sid_custom => |n| {
+                    if (!percussion) {
+                        if (p.fm_preset != null or p.fm_custom != null) {
+                            p.fm_preset = null;
+                            p.fm_custom = null;
+                            self.fm_voices[i].note_off();
+                        }
+                        p.sid_preset = null;
+                        if (score.sid_patches.len > 0) {
+                            p.sid_custom = @min(n, @as(u8, @intCast(score.sid_patches.len - 1)));
+                        } else {
+                            p.sid_custom = null;
+                            self.sid_voices[i].note_off();
+                        }
                         p.stage = .off;
                         p.level = 0;
                         switch (i) {
@@ -1370,6 +1354,21 @@ pub const ChiptuneSynth = struct {
             p.notes_started += 1;
             return;
         }
+        if (p.sid_custom) |custom| {
+            if (self.mml.score) |score| {
+                if (custom < score.sid_patches.len) {
+                    var patch = score.sid_patches[custom];
+                    if (p.arp_override) |arp| {
+                        patch.arp_offsets = arp.offsets;
+                        patch.arp_len = arp.len;
+                    }
+                    const vol: u8 = @intCast(@divTrunc(@as(u32, p.volume) * 255, mml.MAX_VOLUME));
+                    self.sid_voices[i].note_on(patch, midi, vol);
+                    p.notes_started += 1;
+                    return;
+                }
+            }
+        }
         const inc = midi_to_phase_inc(@min(midi, 127));
         switch (i) {
             0 => self.lead_phase_inc = inc,
@@ -1394,7 +1393,7 @@ pub const ChiptuneSynth = struct {
             self.fm_voices[i].note_off();
             return;
         }
-        if (i < 3 and p.sid_preset != null) {
+        if (i < 3 and (p.sid_preset != null or p.sid_custom != null)) {
             self.sid_voices[i].note_off();
             return;
         }
@@ -1438,7 +1437,7 @@ pub const ChiptuneSynth = struct {
         const lfo: i32 = eval_triangle(self.mml.lfo_phase);
         for (0..3) |i| {
             const p = &self.mml.parts[i];
-            if (p.fm_preset != null or p.fm_custom != null or p.sid_preset != null) {
+            if (p.fm_preset != null or p.fm_custom != null or p.sid_preset != null or p.sid_custom != null) {
                 switch (i) {
                     0 => self.lead_env = 0,
                     1 => self.bass_env = 0,
@@ -3308,5 +3307,70 @@ test "P53-04: custom FM patch @(Name) drives fm_voices, switches cleanly, and cl
     run_to_tick(&s, 96);
     try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).fm_custom);
     try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).fm_preset);
+    try testing.expect(s.lead_env > 0);
+}
+
+test "P54-04: custom SID patch @(Name) drives sid_voices, respects arp override, and switches cleanly" {
+    const patches = [_]SidPatch{.{
+        .wave = .{ .saw = true, .pulse = true },
+        .duty = 0x5000,
+        .pwm_rate = 120000,
+        .pwm_depth = 0x2000,
+        .hard_sync = true,
+        .sync_semitones = 7,
+        .filter_mode = .low_pass,
+        .cutoff = 4200,
+        .cutoff_sweep = 4,
+        .resonance = 150,
+        .attack = 120,
+        .sustain = 180,
+        .release = 40,
+        .arp_offsets = .{ 0, 4, 7 },
+        .arp_len = 3,
+        .arp_samples = 735,
+    }};
+    const lead = [_]mml.Event{
+        .{ .sid_custom = 99 },
+        .{ .note = .{ .midi = 60, .ticks = 48 } },
+        .{ .arp = .{ .offsets = .{ 0, 3, 7 }, .len = 3 } },
+        .{ .note = .{ .midi = 60, .ticks = 48 } },
+        .{ .sid_preset = 0 },
+        .{ .note = .{ .midi = 64, .ticks = 48 } },
+        .{ .envelope = 1 },
+        .{ .note = .{ .midi = 67, .ticks = 48 } },
+    };
+    const score = MmlScore{
+        .parts = .{ .{ .events = &lead }, .{}, .{}, .{} },
+        .sid_patches = &patches,
+    };
+    const music = [_]Music{.{ .name = "custom-sid", .score = &score }};
+    const st = Soundtrack{ .tracks = &music };
+    var s = ChiptuneSynth.init();
+    s.soundtrack = &st;
+    s.set_track(0);
+
+    try testing.expectEqual(@as(?u8, 0), part_of(&s, .lead).sid_custom);
+    try testing.expect(s.sid_voices[0].is_active());
+    try testing.expectEqual(SidFilterMode.low_pass, s.sid_voices[0].patch.filter_mode);
+    try testing.expectEqual(@as(i8, 4), s.sid_voices[0].patch.arp_offsets[1]);
+    var buf: [256]i16 = undefined;
+    s.render_stereo(&buf, 100, 100, 100);
+    var nonzero = false;
+    for (buf) |x| if (x != 0) {
+        nonzero = true;
+        break;
+    };
+    try testing.expect(nonzero);
+
+    run_to_tick(&s, 48);
+    try testing.expectEqual(@as(i8, 3), s.sid_voices[0].patch.arp_offsets[1]);
+
+    run_to_tick(&s, 96);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).sid_custom);
+    try testing.expectEqual(@as(?u8, 0), part_of(&s, .lead).sid_preset);
+
+    run_to_tick(&s, 144);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).sid_custom);
+    try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).sid_preset);
     try testing.expect(s.lead_env > 0);
 }

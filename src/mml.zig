@@ -30,6 +30,8 @@ pub const MAX_CUSTOM_FM: usize = 32;
 pub const MAX_INSTRUMENT_NAME: usize = 64;
 /// `@sn` selects one of the built-in SID presets P54-02 defines.
 pub const MAX_SID_PRESET: u32 = 7;
+/// Maximum number of script-declared custom SID instruments per script (P54-04, D-258).
+pub const MAX_CUSTOM_SID: usize = 32;
 pub const MAX_ARP_OFFSET: i32 = 24;
 pub const MAX_OCTAVE: u8 = 8;
 
@@ -99,12 +101,89 @@ pub const FmPatchDecl = struct {
     }
 };
 
-/// Compile-time table of declared custom instrument names used to resolve `@(Name)` in MML (P53-04, D-257).
+/// Combined waveform switches (MOS 6581/8580 style ANDed output).
+pub const SidWave = struct {
+    triangle: bool = false,
+    saw: bool = false,
+    pulse: bool = true,
+    noise: bool = false,
+};
+
+pub const SidFilterMode = enum(u8) { off, low_pass, band_pass, high_pass };
+
+/// Data-only SID-style instrument patch.
+pub const SidPatch = struct {
+    wave: SidWave = .{},
+    /// Initial pulse duty (0x0800..0xF800; 0x8000 = 50% square).
+    duty: u16 = 0x8000,
+    /// 32-bit LFO phase increment per sample for PWM sweep.
+    pwm_rate: u32 = 0,
+    /// PWM sweep depth around `duty`.
+    pwm_depth: u16 = 0,
+    /// Secondary oscillator wrap resets primary phase.
+    hard_sync: bool = false,
+    /// Secondary oscillator MSB XORs triangle MSB.
+    ring_mod: bool = false,
+    /// Secondary oscillator pitch offset in semitones.
+    sync_semitones: i8 = 0,
+    /// Secondary oscillator fine phase-increment offset.
+    sync_detune: i32 = 0,
+    filter_mode: SidFilterMode = .off,
+    /// State-variable filter cutoff in Q15 (clamped to 128..16384).
+    cutoff: u16 = 12000,
+    /// Per-sample cutoff delta.
+    cutoff_sweep: i16 = 0,
+    /// Filter resonance (0 = damped, 255 = high resonance).
+    resonance: u8 = 0,
+    /// Q15 per-sample attack step; 0 jumps straight to peak.
+    attack: u16 = 0,
+    /// Q15 per-sample decay step; 0 jumps straight to sustain.
+    decay: u16 = 0,
+    /// Sustain floor in 256ths of peak (0..256).
+    sustain: u16 = 256,
+    /// Q15 per-sample release step; 0 silences immediately on note-off.
+    release: u16 = 40,
+    /// Semitone offsets for fast frame-rate arpeggio.
+    arp_offsets: [3]i8 = .{ 0, 0, 0 },
+    /// Active arpeggio step count (1..3; 1 disables arpeggio).
+    arp_len: u8 = 1,
+    /// Samples per arpeggio step (882 ~ 50 Hz PAL, 735 ~ 60 Hz NTSC).
+    arp_samples: u16 = 882,
+};
+
+/// Script-declared custom SID instrument stored on compiled programs and loaded packages (P54-04, D-258).
+pub const SidPatchDecl = struct {
+    name: []const u8,
+    patch: SidPatch = .{},
+    line: u32 = 0,
+
+    pub fn deinit_owned(self: *SidPatchDecl, allocator: std.mem.Allocator) void {
+        allocator.free(self.name);
+    }
+
+    pub fn dupe(allocator: std.mem.Allocator, src: SidPatchDecl) !SidPatchDecl {
+        return .{
+            .name = try allocator.dupe(u8, src.name),
+            .patch = src.patch,
+            .line = src.line,
+        };
+    }
+};
+
+/// Compile-time table of declared custom instrument names used to resolve `@(Name)` in MML (P53-04, P54-04).
 pub const InstrumentResolver = struct {
     fm_names: []const []const u8 = &.{},
+    sid_names: []const []const u8 = &.{},
 
     pub fn find_fm(self: InstrumentResolver, name: []const u8) ?u8 {
         for (self.fm_names, 0..) |candidate, i| {
+            if (std.mem.eql(u8, candidate, name)) return @intCast(i);
+        }
+        return null;
+    }
+
+    pub fn find_sid(self: InstrumentResolver, name: []const u8) ?u8 {
+        for (self.sid_names, 0..) |candidate, i| {
             if (std.mem.eql(u8, candidate, name)) return @intCast(i);
         }
         return null;
@@ -127,6 +206,8 @@ pub const Event = union(enum) {
     fm_custom: u8,
     /// Built-in SID preset index, 0 to `MAX_SID_PRESET` (P54-02, D-254).
     sid_preset: u8,
+    /// Script-declared custom SID instrument index (0..MAX_CUSTOM_SID - 1) from `@(Name)` (P54-04, D-258).
+    sid_custom: u8,
     /// 3-step semitone arpeggio override for SID voices (P54-02, D-254).
     arp: Arp,
 
@@ -523,7 +604,7 @@ const Parser = struct {
                         const preset = try self.required(at, 0, MAX_SID_PRESET, "SID preset must be @s0 to @s7");
                         try self.emit(at, .{ .sid_preset = @intCast(preset) });
                     } else if (self.peek() == '(') {
-                        if (self.kind == .percussion) return self.fail(at, "FM presets belong on melodic tracks");
+                        if (self.kind == .percussion) return self.fail(at, "custom instruments belong on melodic tracks");
                         self.pos += 1;
                         const name_start = self.pos;
                         while (self.peek()) |ic| {
@@ -535,8 +616,13 @@ const Parser = struct {
                         if (name.len > MAX_INSTRUMENT_NAME) return self.fail(at, "instrument name is too long (max 64 characters)");
                         if (name.len == 0 or self.peek() != ')') return self.fail(at, "custom instrument must be @(Name)");
                         self.pos += 1;
-                        const idx = self.resolver.find_fm(name) orelse return self.fail(at, "unknown custom FM instrument");
-                        try self.emit(at, .{ .fm_custom = idx });
+                        if (self.resolver.find_fm(name)) |idx| {
+                            try self.emit(at, .{ .fm_custom = idx });
+                        } else if (self.resolver.find_sid(name)) |idx| {
+                            try self.emit(at, .{ .sid_custom = idx });
+                        } else {
+                            return self.fail(at, "unknown custom instrument");
+                        }
                     } else {
                         const preset = try self.required(at, 0, MAX_ENVELOPE, "envelope must be @0 to @7");
                         try self.emit(at, .{ .envelope = @intCast(preset) });
@@ -788,7 +874,7 @@ test "P53-04: custom FM selector @(Name) resolves against declared instruments a
     try testing.expectEqual(Event{ .fm_preset = 1 }, score.events[4]);
 
     try testing.expectError(error.InvalidScore, parse_with(testing.allocator, "@(Unknown) c4", .melodic, resolver, &diag));
-    try testing.expectEqualStrings("unknown custom FM instrument", diag.message);
+    try testing.expectEqualStrings("unknown custom instrument", diag.message);
 
     try testing.expectError(error.InvalidScore, parse_with(testing.allocator, "@() c4", .melodic, resolver, &diag));
     try testing.expectEqualStrings("custom instrument must be @(Name)", diag.message);
@@ -797,5 +883,19 @@ test "P53-04: custom FM selector @(Name) resolves against declared instruments a
     try testing.expectEqualStrings("custom instrument must be @(Name)", diag.message);
 
     try testing.expectError(error.InvalidScore, parse_with(testing.allocator, "@(WarmBrass) k4", .percussion, resolver, &diag));
-    try testing.expectEqualStrings("FM presets belong on melodic tracks", diag.message);
+    try testing.expectEqualStrings("custom instruments belong on melodic tracks", diag.message);
+}
+
+test "P54-04: custom SID selector @(Name) resolves alongside custom FM and supports A arpeggios" {
+    const fm_names = [_][]const u8{"WarmBrass"};
+    const sid_names = [_][]const u8{ "GlassLead", "ChipSub" };
+    const resolver = InstrumentResolver{ .fm_names = &fm_names, .sid_names = &sid_names };
+    var diag = Diagnostic{};
+    var score = try parse_with(testing.allocator, "@(WarmBrass) c4 @(GlassLead) A3,7 d4 @(ChipSub) e4 @s2 f4", .melodic, resolver, &diag);
+    defer score.deinit();
+    try testing.expectEqual(Event{ .fm_custom = 0 }, score.events[0]);
+    try testing.expectEqual(Event{ .sid_custom = 0 }, score.events[2]);
+    try testing.expectEqual(Event{ .arp = .{ .offsets = .{ 0, 3, 7 }, .len = 3 } }, score.events[3]);
+    try testing.expectEqual(Event{ .sid_custom = 1 }, score.events[5]);
+    try testing.expectEqual(Event{ .sid_preset = 2 }, score.events[7]);
 }

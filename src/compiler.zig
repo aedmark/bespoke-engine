@@ -3161,13 +3161,79 @@ test "P53-04: compiler parses instrument fm blocks before or after score, preser
 
     const Case = struct { src: []const u8, line: u32, needle: []const u8 };
     const cases = [_]Case{
-        .{ .src = "score S:\n  lead \"@(Missing) c4\"\n", .line = 2, .needle = "unknown custom FM instrument" },
+        .{ .src = "score S:\n  lead \"@(Missing) c4\"\n", .line = 2, .needle = "unknown custom instrument" },
         .{ .src = "instrument A fm:\ninstrument A fm:\n", .line = 2, .needle = "declared twice" },
         .{ .src = "instrument A fm:\n  feedback 8\n", .line = 2, .needle = "feedback must be 0 to 7" },
         .{ .src = "instrument A fm:\n  algorithm FM2\n", .line = 2, .needle = "must be 'fm' or 'additive'" },
         .{ .src = "instrument A fm:\n  modulator sustain 257\n", .line = 2, .needle = "sustain must be 0 to 256" },
         .{ .src = "instrument A fm:\n  carrier wave noise\n", .line = 2, .needle = "unknown FM wave" },
-        .{ .src = "instrument A sid:\n", .line = 1, .needle = "not supported yet" },
+    };
+    for (cases) |c| {
+        const res = check_source(testing.allocator, c.src);
+        try testing.expect(!res.is_valid);
+        try testing.expectEqual(c.line, res.line);
+        try testing.expect(std.mem.indexOf(u8, res.message(), c.needle) != null);
+    }
+}
+
+test "P54-04: compiler parses instrument sid blocks before or after score and validates fields" {
+    const testing = std.testing;
+    const valid =
+        \\score SynthAir:
+        \\  lead "@(AcidLead) o4 l8 c e g @(DefaultPulse) a"
+        \\
+        \\instrument AcidLead sid:
+        \\  wave saw, pulse
+        \\  duty 20480
+        \\  pwm rate 120000, depth 8192
+        \\  sync hard true, ring false, semitones -5, detune 300
+        \\  filter mode low_pass, cutoff 3600, sweep -12, resonance 190
+        \\  envelope attack 100, decay 80, sustain 180, release 45
+        \\  arp offsets -12 7, samples 735
+        \\
+        \\instrument DefaultPulse sid:
+    ;
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var compiled = try compile_source(testing.allocator, &world, null, valid);
+    defer compiled.deinit();
+    try testing.expectEqual(@as(usize, 2), compiled.sid_patches.items.len);
+    const acid = compiled.sid_patches.items[0];
+    try testing.expectEqualStrings("AcidLead", acid.name);
+    try testing.expect(acid.patch.wave.saw);
+    try testing.expect(acid.patch.wave.pulse);
+    try testing.expect(!acid.patch.wave.triangle);
+    try testing.expectEqual(@as(u16, 20480), acid.patch.duty);
+    try testing.expectEqual(@as(u32, 120000), acid.patch.pwm_rate);
+    try testing.expectEqual(@as(u16, 8192), acid.patch.pwm_depth);
+    try testing.expect(acid.patch.hard_sync);
+    try testing.expect(!acid.patch.ring_mod);
+    try testing.expectEqual(@as(i8, -5), acid.patch.sync_semitones);
+    try testing.expectEqual(@as(i32, 300), acid.patch.sync_detune);
+    try testing.expectEqual(mml_mod.SidFilterMode.low_pass, acid.patch.filter_mode);
+    try testing.expectEqual(@as(u16, 3600), acid.patch.cutoff);
+    try testing.expectEqual(@as(i16, -12), acid.patch.cutoff_sweep);
+    try testing.expectEqual(@as(u8, 190), acid.patch.resonance);
+    try testing.expectEqual(@as(u16, 100), acid.patch.attack);
+    try testing.expectEqual(@as(u16, 80), acid.patch.decay);
+    try testing.expectEqual(@as(u16, 180), acid.patch.sustain);
+    try testing.expectEqual(@as(u16, 45), acid.patch.release);
+    try testing.expectEqual([3]i8{ 0, -12, 7 }, acid.patch.arp_offsets);
+    try testing.expectEqual(@as(u8, 3), acid.patch.arp_len);
+    try testing.expectEqual(@as(u16, 735), acid.patch.arp_samples);
+
+    try testing.expectEqualStrings("DefaultPulse", compiled.sid_patches.items[1].name);
+    try testing.expectEqual(mml_mod.SidPatch{}, compiled.sid_patches.items[1].patch);
+
+    const Case = struct { src: []const u8, line: u32, needle: []const u8 };
+    const cases = [_]Case{
+        .{ .src = "instrument Shared fm:\ninstrument Shared sid:\n", .line = 2, .needle = "declared twice" },
+        .{ .src = "instrument S sid:\n  duty 100\n", .line = 2, .needle = "duty must be 2048 to 63488" },
+        .{ .src = "instrument S sid:\n  filter cutoff 20000\n", .line = 2, .needle = "cutoff must be 128 to 16384" },
+        .{ .src = "instrument S sid:\n  filter mode notch\n", .line = 2, .needle = "unknown SID filter mode" },
+        .{ .src = "instrument S sid:\n  wave sine\n", .line = 2, .needle = "unknown SID waveform" },
+        .{ .src = "instrument S sid:\n  arp offsets 4 25\n", .line = 2, .needle = "arp offsets must be -24 to 24" },
+        .{ .src = "instrument S sid:\n  envelope sustain 257\n", .line = 2, .needle = "sustain must be 0 to 256" },
     };
     for (cases) |c| {
         const res = check_source(testing.allocator, c.src);

@@ -31,10 +31,6 @@ Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with m
 
 - [ ] P42-07 Windows as a release target, once a contributor who uses Windows maintains it (D-143). Restore the template's Windows CI job, make the engine's SDL2 translation find MSYS2 headers through `--search-prefix`, and add Windows to the release hand-test. Deferred 2026-11-21 by the maintainer.
 
-## Phase 54: SID-Style Subtractive Synthesis (Optional Extension)
-
-- [ ] P54-04 Optional extension: script-declared custom SID patches. Allow scripts to declare named `SidPatch` instruments (waveform, PWM rate and depth, sync/ring, filter mode/cutoff/resonance, ADSR, arpeggio pattern) stored in an optional `BSP1` package section (`flags = 0`, skipped cleanly by 1.0 readers) and selected from MML parts.
-
 ## Phase 55: The Music Tracker, Modelled on ProTracker (Optional Extension)
 
 - [ ] P55-05 Optional extension: custom patch and instrument editor. Once `P53-04` (custom FM patches) or `P54-04` (custom SID patches) lands, add an instrument drawer to the tracker window for editing and auditioning script-declared `FmPatch` and `SidPatch` declarations directly.

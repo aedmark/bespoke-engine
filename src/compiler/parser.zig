@@ -845,6 +845,8 @@ pub const AST = struct {
     scores: std.array_list.Managed(mml.ScoreDecl),
     /// Script-declared custom FM instruments in declaration order (P53-04, D-257).
     fm_patches: std.array_list.Managed(mml.FmPatchDecl),
+    /// Script-declared custom SID instruments in declaration order (P54-04, D-258).
+    sid_patches: std.array_list.Managed(mml.SidPatchDecl),
     allocator: std.mem.Allocator,
 
     pub fn init(allocator: std.mem.Allocator) AST {
@@ -877,6 +879,7 @@ pub const AST = struct {
             .aliases = std.array_list.Managed(AliasDecl).init(allocator),
             .scores = std.array_list.Managed(mml.ScoreDecl).init(allocator),
             .fm_patches = std.array_list.Managed(mml.FmPatchDecl).init(allocator),
+            .sid_patches = std.array_list.Managed(mml.SidPatchDecl).init(allocator),
             .allocator = allocator,
         };
     }
@@ -919,6 +922,7 @@ pub const AST = struct {
         self.aliases.deinit();
         self.scores.deinit();
         self.fm_patches.deinit();
+        self.sid_patches.deinit();
     }
 };
 
@@ -1897,11 +1901,13 @@ pub const Parser = struct {
         }
 
         // Score MML parts are validated after all `instrument` declarations are read, so
-        // `instrument <Name> fm:` can appear before or after `score` (P53-04, D-257).
+        // `instrument <Name> fm:|sid:` can appear before or after `score` (P53-04, P54-04).
         if (self.score_part_checks.items.len > 0) {
             const fm_names = try self.allocator.alloc([]const u8, ast.fm_patches.items.len);
             for (ast.fm_patches.items, 0..) |decl, i| fm_names[i] = decl.name;
-            const resolver = mml.InstrumentResolver{ .fm_names = fm_names };
+            const sid_names = try self.allocator.alloc([]const u8, ast.sid_patches.items.len);
+            for (ast.sid_patches.items, 0..) |decl, i| sid_names[i] = decl.name;
+            const resolver = mml.InstrumentResolver{ .fm_names = fm_names, .sid_names = sid_names };
             for (self.score_part_checks.items) |check| {
                 try self.check_score_part(check.name, check.index, check.tok, resolver);
             }
@@ -2007,7 +2013,7 @@ pub const Parser = struct {
         return true;
     }
 
-    /// `instrument <Name> fm:` with `start` the consumed `instrument` (P53-04, D-257).
+    /// `instrument <Name> fm:|sid:` with `start` the consumed `instrument` (P53-04, P54-04).
     /// Returns false, leaving the tokens alone, when `<Name> (fm|sid):` does not follow, so
     /// `instrument` stays usable as an ordinary identifier.
     fn take_instrument_decl(self: *Parser, ast: *AST, start: Token) !bool {
@@ -2021,7 +2027,7 @@ pub const Parser = struct {
         try self.advance();
 
         if (self.current.tag == .colon and self.current.line == start.line) {
-            return self.error_at(self.current, "instrument '{s}' needs a kind before ':', such as 'instrument {s} fm:'", .{ name, name });
+            return self.error_at(self.current, "instrument '{s}' needs a kind before ':', such as 'instrument {s} fm:' or 'instrument {s} sid:'", .{ name, name, name });
         }
         if (self.current.tag != .identifier or self.current.line != start.line or
             (!std.mem.eql(u8, self.current.slice, "fm") and !std.mem.eql(u8, self.current.slice, "sid")))
@@ -2039,9 +2045,7 @@ pub const Parser = struct {
             self.last_line = save_last;
             return false;
         }
-        if (std.mem.eql(u8, kind_tok.slice, "sid")) {
-            return self.error_at(kind_tok, "instrument kind 'sid' is not supported yet; use 'fm'", .{});
-        }
+        const is_sid = std.mem.eql(u8, kind_tok.slice, "sid");
         try self.advance(); // consume ':'
 
         if (name.len == 0 or name.len > mml.MAX_INSTRUMENT_NAME) {
@@ -2054,71 +2058,384 @@ pub const Parser = struct {
         for (ast.fm_patches.items) |prior| {
             if (std.mem.eql(u8, prior.name, name)) return self.error_at(name_tok, "instrument '{s}' is declared twice", .{name});
         }
-        if (ast.fm_patches.items.len >= mml.MAX_CUSTOM_FM) {
-            return self.error_at(start, "a script declares at most {d} custom FM instruments", .{mml.MAX_CUSTOM_FM});
+        for (ast.sid_patches.items) |prior| {
+            if (std.mem.eql(u8, prior.name, name)) return self.error_at(name_tok, "instrument '{s}' is declared twice", .{name});
         }
 
+        if (is_sid) {
+            if (ast.sid_patches.items.len >= mml.MAX_CUSTOM_SID) {
+                return self.error_at(start, "a script declares at most {d} custom SID instruments", .{mml.MAX_CUSTOM_SID});
+            }
+            const patch = try self.parse_sid_instrument(name);
+            try ast.sid_patches.append(.{ .name = name, .patch = patch, .line = @intCast(start.line) });
+        } else {
+            if (ast.fm_patches.items.len >= mml.MAX_CUSTOM_FM) {
+                return self.error_at(start, "a script declares at most {d} custom FM instruments", .{mml.MAX_CUSTOM_FM});
+            }
+            const patch = try self.parse_fm_instrument(name);
+            try ast.fm_patches.append(.{ .name = name, .patch = patch, .line = @intCast(start.line) });
+        }
+        return true;
+    }
+
+    fn parse_fm_instrument(self: *Parser, name: []const u8) !mml.FmPatch {
         var patch = mml.FmPatch{};
         var seen_algo = false;
         var seen_fb = false;
         var seen_mod = false;
         var seen_car = false;
 
-        if (self.current.tag == .indent) {
-            try self.advance();
-            while (self.current.tag != .dedent and self.current.tag != .eof) {
-                const at = self.current;
-                if (at.tag != .identifier) {
-                    return self.error_at(at, "instrument '{s}' expects 'algorithm', 'feedback', 'modulator', or 'carrier', found '{s}'", .{ name, at.slice });
-                }
-                const field = at.slice;
-                try self.advance();
-                if (std.mem.eql(u8, field, "algorithm")) {
-                    if (seen_algo) return self.error_at(at, "instrument '{s}' declares 'algorithm' twice", .{name});
-                    seen_algo = true;
-                    const v_tok = self.current;
-                    if (v_tok.tag != .identifier or v_tok.line != at.line) {
-                        return self.error_at(v_tok, "instrument '{s}' algorithm must be 'fm' or 'additive'", .{name});
-                    }
-                    if (std.mem.eql(u8, v_tok.slice, "fm")) {
-                        patch.algorithm = .fm;
-                    } else if (std.mem.eql(u8, v_tok.slice, "additive")) {
-                        patch.algorithm = .additive;
-                    } else {
-                        return self.error_at(v_tok, "instrument '{s}' algorithm must be 'fm' or 'additive', found '{s}'", .{ name, v_tok.slice });
-                    }
-                    try self.advance();
-                    if (self.current.line == at.line and self.current.tag != .dedent and self.current.tag != .eof) {
-                        return self.error_at(self.current, "unexpected '{s}' after algorithm", .{self.current.slice});
-                    }
-                } else if (std.mem.eql(u8, field, "feedback")) {
-                    if (seen_fb) return self.error_at(at, "instrument '{s}' declares 'feedback' twice", .{name});
-                    seen_fb = true;
-                    if (self.current.line != at.line) return self.error_at(at, "instrument '{s}' feedback needs a number from 0 to 7", .{name});
-                    const fb_tok = self.current;
-                    const fb = try self.take_u32();
-                    if (fb > 7) return self.error_at(fb_tok, "instrument '{s}' feedback must be 0 to 7", .{name});
-                    patch.feedback = @intCast(fb);
-                    if (self.current.line == at.line and self.current.tag != .dedent and self.current.tag != .eof) {
-                        return self.error_at(self.current, "unexpected '{s}' after feedback", .{self.current.slice});
-                    }
-                } else if (std.mem.eql(u8, field, "modulator")) {
-                    if (seen_mod) return self.error_at(at, "instrument '{s}' declares 'modulator' twice", .{name});
-                    seen_mod = true;
-                    try self.parse_fm_op_params(name, at, &patch.modulator);
-                } else if (std.mem.eql(u8, field, "carrier")) {
-                    if (seen_car) return self.error_at(at, "instrument '{s}' declares 'carrier' twice", .{name});
-                    seen_car = true;
-                    try self.parse_fm_op_params(name, at, &patch.carrier);
-                } else {
-                    return self.error_at(at, "instrument '{s}' expects 'algorithm', 'feedback', 'modulator', or 'carrier', found '{s}'", .{ name, field });
-                }
+        if (self.current.tag != .indent) return patch;
+        try self.advance();
+        while (self.current.tag != .dedent and self.current.tag != .eof) {
+            const at = self.current;
+            if (at.tag != .identifier) {
+                return self.error_at(at, "instrument '{s}' expects 'algorithm', 'feedback', 'modulator', or 'carrier', found '{s}'", .{ name, at.slice });
             }
-            _ = try self.expect(.dedent);
+            const field = at.slice;
+            try self.advance();
+            if (std.mem.eql(u8, field, "algorithm")) {
+                if (seen_algo) return self.error_at(at, "instrument '{s}' declares 'algorithm' twice", .{name});
+                seen_algo = true;
+                const v_tok = self.current;
+                if (v_tok.tag != .identifier or v_tok.line != at.line) {
+                    return self.error_at(v_tok, "instrument '{s}' algorithm must be 'fm' or 'additive'", .{name});
+                }
+                if (std.mem.eql(u8, v_tok.slice, "fm")) {
+                    patch.algorithm = .fm;
+                } else if (std.mem.eql(u8, v_tok.slice, "additive")) {
+                    patch.algorithm = .additive;
+                } else {
+                    return self.error_at(v_tok, "instrument '{s}' algorithm must be 'fm' or 'additive', found '{s}'", .{ name, v_tok.slice });
+                }
+                try self.advance();
+                try self.expect_line_end(at.line, "algorithm");
+            } else if (std.mem.eql(u8, field, "feedback")) {
+                if (seen_fb) return self.error_at(at, "instrument '{s}' declares 'feedback' twice", .{name});
+                seen_fb = true;
+                if (self.current.line != at.line) return self.error_at(at, "instrument '{s}' feedback needs a number from 0 to 7", .{name});
+                const fb_tok = self.current;
+                const fb = try self.take_u32();
+                if (fb > 7) return self.error_at(fb_tok, "instrument '{s}' feedback must be 0 to 7", .{name});
+                patch.feedback = @intCast(fb);
+                try self.expect_line_end(at.line, "feedback");
+            } else if (std.mem.eql(u8, field, "modulator")) {
+                if (seen_mod) return self.error_at(at, "instrument '{s}' declares 'modulator' twice", .{name});
+                seen_mod = true;
+                try self.parse_fm_op_params(name, at, &patch.modulator);
+            } else if (std.mem.eql(u8, field, "carrier")) {
+                if (seen_car) return self.error_at(at, "instrument '{s}' declares 'carrier' twice", .{name});
+                seen_car = true;
+                try self.parse_fm_op_params(name, at, &patch.carrier);
+            } else {
+                return self.error_at(at, "instrument '{s}' expects 'algorithm', 'feedback', 'modulator', or 'carrier', found '{s}'", .{ name, field });
+            }
         }
+        _ = try self.expect(.dedent);
+        return patch;
+    }
 
-        try ast.fm_patches.append(.{ .name = name, .patch = patch, .line = @intCast(start.line) });
-        return true;
+    fn expect_line_end(self: *Parser, line: u32, label: []const u8) !void {
+        if (self.current.line == line and self.current.tag != .dedent and self.current.tag != .eof) {
+            return self.error_at(self.current, "unexpected '{s}' after {s}", .{ self.current.slice, label });
+        }
+    }
+
+    fn consume_param_comma(self: *Parser, line_tok: Token, k_tok: Token) !void {
+        if (self.current.tag == .comma and self.current.line == line_tok.line) {
+            try self.advance();
+            if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+                return self.error_at(k_tok, "expected parameter after ',' on {s} line", .{line_tok.slice});
+            }
+        }
+    }
+
+    fn take_u16_bounded(self: *Parser, min: u32, max: u32, msg: []const u8) !u16 {
+        const tok = self.current;
+        const v = try self.take_u32();
+        if (v < min or v > max) return self.error_at(tok, "{s}", .{msg});
+        return @intCast(v);
+    }
+
+    fn parse_sid_instrument(self: *Parser, name: []const u8) !mml.SidPatch {
+        var patch = mml.SidPatch{};
+        var seen: u8 = 0;
+        if (self.current.tag != .indent) return patch;
+        try self.advance();
+        while (self.current.tag != .dedent and self.current.tag != .eof) {
+            const at = self.current;
+            if (at.tag != .identifier) {
+                return self.error_at(at, "instrument '{s}' expects 'wave', 'duty', 'pwm', 'sync', 'filter', 'envelope', or 'arp', found '{s}'", .{ name, at.slice });
+            }
+            const field = at.slice;
+            try self.advance();
+            if (std.mem.eql(u8, field, "wave")) {
+                if (seen & 0x01 != 0) return self.error_at(at, "instrument '{s}' declares 'wave' twice", .{name});
+                seen |= 0x01;
+                patch.wave = try self.parse_sid_wave(name, at);
+            } else if (std.mem.eql(u8, field, "duty")) {
+                if (seen & 0x02 != 0) return self.error_at(at, "instrument '{s}' declares 'duty' twice", .{name});
+                seen |= 0x02;
+                if (self.current.line != at.line) return self.error_at(at, "instrument '{s}' duty must be 2048 to 63488", .{name});
+                patch.duty = try self.take_u16_bounded(2048, 63488, "SID duty must be 2048 to 63488");
+                try self.expect_line_end(at.line, "duty");
+            } else if (std.mem.eql(u8, field, "pwm")) {
+                if (seen & 0x04 != 0) return self.error_at(at, "instrument '{s}' declares 'pwm' twice", .{name});
+                seen |= 0x04;
+                try self.parse_sid_pwm(name, at, &patch);
+            } else if (std.mem.eql(u8, field, "sync")) {
+                if (seen & 0x08 != 0) return self.error_at(at, "instrument '{s}' declares 'sync' twice", .{name});
+                seen |= 0x08;
+                try self.parse_sid_sync(name, at, &patch);
+            } else if (std.mem.eql(u8, field, "filter")) {
+                if (seen & 0x10 != 0) return self.error_at(at, "instrument '{s}' declares 'filter' twice", .{name});
+                seen |= 0x10;
+                try self.parse_sid_filter(name, at, &patch);
+            } else if (std.mem.eql(u8, field, "envelope")) {
+                if (seen & 0x20 != 0) return self.error_at(at, "instrument '{s}' declares 'envelope' twice", .{name});
+                seen |= 0x20;
+                try self.parse_sid_envelope(name, at, &patch);
+            } else if (std.mem.eql(u8, field, "arp")) {
+                if (seen & 0x40 != 0) return self.error_at(at, "instrument '{s}' declares 'arp' twice", .{name});
+                seen |= 0x40;
+                try self.parse_sid_arp(name, at, &patch);
+            } else {
+                return self.error_at(at, "instrument '{s}' expects 'wave', 'duty', 'pwm', 'sync', 'filter', 'envelope', or 'arp', found '{s}'", .{ name, field });
+            }
+        }
+        _ = try self.expect(.dedent);
+        return patch;
+    }
+
+    fn parse_sid_wave(self: *Parser, inst_name: []const u8, line_tok: Token) !mml.SidWave {
+        if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+            return self.error_at(line_tok, "instrument '{s}' wave needs triangle, saw, pulse, or noise", .{inst_name});
+        }
+        var wave = mml.SidWave{ .pulse = false };
+        var any = false;
+        while (self.current.line == line_tok.line and self.current.tag != .dedent and self.current.tag != .eof) {
+            const w_tok = self.current;
+            if (w_tok.tag != .identifier) {
+                return self.error_at(w_tok, "wave must name triangle, saw, pulse, or noise, found '{s}'", .{w_tok.slice});
+            }
+            if (std.mem.eql(u8, w_tok.slice, "triangle")) {
+                if (wave.triangle) return self.error_at(w_tok, "duplicate SID waveform 'triangle'", .{});
+                wave.triangle = true;
+            } else if (std.mem.eql(u8, w_tok.slice, "saw")) {
+                if (wave.saw) return self.error_at(w_tok, "duplicate SID waveform 'saw'", .{});
+                wave.saw = true;
+            } else if (std.mem.eql(u8, w_tok.slice, "pulse")) {
+                if (wave.pulse) return self.error_at(w_tok, "duplicate SID waveform 'pulse'", .{});
+                wave.pulse = true;
+            } else if (std.mem.eql(u8, w_tok.slice, "noise")) {
+                if (wave.noise) return self.error_at(w_tok, "duplicate SID waveform 'noise'", .{});
+                wave.noise = true;
+            } else {
+                return self.error_at(w_tok, "unknown SID waveform '{s}'; use triangle, saw, pulse, or noise", .{w_tok.slice});
+            }
+            any = true;
+            try self.advance();
+            try self.consume_param_comma(line_tok, w_tok);
+        }
+        if (!any) return self.error_at(line_tok, "instrument '{s}' wave needs at least one waveform", .{inst_name});
+        return wave;
+    }
+
+    fn parse_sid_pwm(self: *Parser, inst_name: []const u8, line_tok: Token, patch: *mml.SidPatch) !void {
+        if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+            return self.error_at(line_tok, "instrument '{s}' pwm needs rate or depth", .{inst_name});
+        }
+        var seen: u8 = 0;
+        while (self.current.line == line_tok.line and self.current.tag != .dedent and self.current.tag != .eof) {
+            const k_tok = self.current;
+            if (k_tok.tag != .identifier) return self.error_at(k_tok, "expected pwm parameter 'rate' or 'depth', found '{s}'", .{k_tok.slice});
+            const key = k_tok.slice;
+            try self.advance();
+            if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+                return self.error_at(k_tok, "instrument '{s}' pwm parameter '{s}' needs a value", .{ inst_name, key });
+            }
+            if (std.mem.eql(u8, key, "rate")) {
+                if (seen & 0x01 != 0) return self.error_at(k_tok, "duplicate parameter 'rate'", .{});
+                seen |= 0x01;
+                patch.pwm_rate = try self.take_u32();
+            } else if (std.mem.eql(u8, key, "depth")) {
+                if (seen & 0x02 != 0) return self.error_at(k_tok, "duplicate parameter 'depth'", .{});
+                seen |= 0x02;
+                patch.pwm_depth = try self.take_u16_bounded(0, 65535, "pwm depth must be 0 to 65535");
+            } else {
+                return self.error_at(k_tok, "unknown pwm parameter '{s}'; use rate or depth", .{key});
+            }
+            try self.consume_param_comma(line_tok, k_tok);
+        }
+    }
+
+    fn parse_sid_sync(self: *Parser, inst_name: []const u8, line_tok: Token, patch: *mml.SidPatch) !void {
+        if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+            return self.error_at(line_tok, "instrument '{s}' sync needs hard, ring, semitones, or detune", .{inst_name});
+        }
+        var seen: u8 = 0;
+        while (self.current.line == line_tok.line and self.current.tag != .dedent and self.current.tag != .eof) {
+            const k_tok = self.current;
+            if (k_tok.tag != .identifier) return self.error_at(k_tok, "expected sync parameter name, found '{s}'", .{k_tok.slice});
+            const key = k_tok.slice;
+            try self.advance();
+            if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+                return self.error_at(k_tok, "instrument '{s}' sync parameter '{s}' needs a value", .{ inst_name, key });
+            }
+            if (std.mem.eql(u8, key, "hard")) {
+                if (seen & 0x01 != 0) return self.error_at(k_tok, "duplicate parameter 'hard'", .{});
+                seen |= 0x01;
+                patch.hard_sync = try self.take_bool();
+            } else if (std.mem.eql(u8, key, "ring")) {
+                if (seen & 0x02 != 0) return self.error_at(k_tok, "duplicate parameter 'ring'", .{});
+                seen |= 0x02;
+                patch.ring_mod = try self.take_bool();
+            } else if (std.mem.eql(u8, key, "semitones")) {
+                if (seen & 0x04 != 0) return self.error_at(k_tok, "duplicate parameter 'semitones'", .{});
+                seen |= 0x04;
+                const v_tok = self.current;
+                const v = try self.take_i32();
+                if (v < -24 or v > 24) return self.error_at(v_tok, "sync semitones must be -24 to 24", .{});
+                patch.sync_semitones = @intCast(v);
+            } else if (std.mem.eql(u8, key, "detune")) {
+                if (seen & 0x08 != 0) return self.error_at(k_tok, "duplicate parameter 'detune'", .{});
+                seen |= 0x08;
+                patch.sync_detune = try self.take_i32();
+            } else {
+                return self.error_at(k_tok, "unknown sync parameter '{s}'; use hard, ring, semitones, or detune", .{key});
+            }
+            try self.consume_param_comma(line_tok, k_tok);
+        }
+    }
+
+    fn parse_sid_filter(self: *Parser, inst_name: []const u8, line_tok: Token, patch: *mml.SidPatch) !void {
+        if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+            return self.error_at(line_tok, "instrument '{s}' filter needs mode, cutoff, sweep, or resonance", .{inst_name});
+        }
+        var seen: u8 = 0;
+        while (self.current.line == line_tok.line and self.current.tag != .dedent and self.current.tag != .eof) {
+            const k_tok = self.current;
+            if (k_tok.tag != .identifier) return self.error_at(k_tok, "expected filter parameter name, found '{s}'", .{k_tok.slice});
+            const key = k_tok.slice;
+            try self.advance();
+            if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+                return self.error_at(k_tok, "instrument '{s}' filter parameter '{s}' needs a value", .{ inst_name, key });
+            }
+            if (std.mem.eql(u8, key, "mode")) {
+                if (seen & 0x01 != 0) return self.error_at(k_tok, "duplicate parameter 'mode'", .{});
+                seen |= 0x01;
+                const m_tok = self.current;
+                if (m_tok.tag != .identifier) return self.error_at(m_tok, "filter mode must be off, low_pass, band_pass, or high_pass", .{});
+                if (std.mem.eql(u8, m_tok.slice, "off")) {
+                    patch.filter_mode = .off;
+                } else if (std.mem.eql(u8, m_tok.slice, "low_pass")) {
+                    patch.filter_mode = .low_pass;
+                } else if (std.mem.eql(u8, m_tok.slice, "band_pass")) {
+                    patch.filter_mode = .band_pass;
+                } else if (std.mem.eql(u8, m_tok.slice, "high_pass")) {
+                    patch.filter_mode = .high_pass;
+                } else {
+                    return self.error_at(m_tok, "unknown SID filter mode '{s}'; use off, low_pass, band_pass, or high_pass", .{m_tok.slice});
+                }
+                try self.advance();
+            } else if (std.mem.eql(u8, key, "cutoff")) {
+                if (seen & 0x02 != 0) return self.error_at(k_tok, "duplicate parameter 'cutoff'", .{});
+                seen |= 0x02;
+                patch.cutoff = try self.take_u16_bounded(128, 16384, "SID cutoff must be 128 to 16384");
+            } else if (std.mem.eql(u8, key, "sweep")) {
+                if (seen & 0x04 != 0) return self.error_at(k_tok, "duplicate parameter 'sweep'", .{});
+                seen |= 0x04;
+                const s_tok = self.current;
+                const v = try self.take_i32();
+                if (v < std.math.minInt(i16) or v > std.math.maxInt(i16)) return self.error_at(s_tok, "filter sweep must be -32768 to 32767", .{});
+                patch.cutoff_sweep = @intCast(v);
+            } else if (std.mem.eql(u8, key, "resonance")) {
+                if (seen & 0x08 != 0) return self.error_at(k_tok, "duplicate parameter 'resonance'", .{});
+                seen |= 0x08;
+                patch.resonance = @intCast(try self.take_u16_bounded(0, 255, "resonance must be 0 to 255"));
+            } else {
+                return self.error_at(k_tok, "unknown filter parameter '{s}'; use mode, cutoff, sweep, or resonance", .{key});
+            }
+            try self.consume_param_comma(line_tok, k_tok);
+        }
+    }
+
+    fn parse_sid_envelope(self: *Parser, inst_name: []const u8, line_tok: Token, patch: *mml.SidPatch) !void {
+        if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+            return self.error_at(line_tok, "instrument '{s}' envelope needs attack, decay, sustain, or release", .{inst_name});
+        }
+        var seen: u8 = 0;
+        while (self.current.line == line_tok.line and self.current.tag != .dedent and self.current.tag != .eof) {
+            const k_tok = self.current;
+            if (k_tok.tag != .identifier) return self.error_at(k_tok, "expected envelope parameter name, found '{s}'", .{k_tok.slice});
+            const key = k_tok.slice;
+            try self.advance();
+            if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+                return self.error_at(k_tok, "instrument '{s}' envelope parameter '{s}' needs a value", .{ inst_name, key });
+            }
+            if (std.mem.eql(u8, key, "attack")) {
+                if (seen & 0x01 != 0) return self.error_at(k_tok, "duplicate parameter 'attack'", .{});
+                seen |= 0x01;
+                patch.attack = try self.take_u16_bounded(0, 65535, "attack must be 0 to 65535");
+            } else if (std.mem.eql(u8, key, "decay")) {
+                if (seen & 0x02 != 0) return self.error_at(k_tok, "duplicate parameter 'decay'", .{});
+                seen |= 0x02;
+                patch.decay = try self.take_u16_bounded(0, 65535, "decay must be 0 to 65535");
+            } else if (std.mem.eql(u8, key, "sustain")) {
+                if (seen & 0x04 != 0) return self.error_at(k_tok, "duplicate parameter 'sustain'", .{});
+                seen |= 0x04;
+                patch.sustain = try self.take_u16_bounded(0, 256, "sustain must be 0 to 256");
+            } else if (std.mem.eql(u8, key, "release")) {
+                if (seen & 0x08 != 0) return self.error_at(k_tok, "duplicate parameter 'release'", .{});
+                seen |= 0x08;
+                patch.release = try self.take_u16_bounded(0, 65535, "release must be 0 to 65535");
+            } else {
+                return self.error_at(k_tok, "unknown envelope parameter '{s}'; use attack, decay, sustain, or release", .{key});
+            }
+            try self.consume_param_comma(line_tok, k_tok);
+        }
+    }
+
+    fn parse_sid_arp(self: *Parser, inst_name: []const u8, line_tok: Token, patch: *mml.SidPatch) !void {
+        if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+            return self.error_at(line_tok, "instrument '{s}' arp needs off, offsets, or samples", .{inst_name});
+        }
+        var seen: u8 = 0;
+        while (self.current.line == line_tok.line and self.current.tag != .dedent and self.current.tag != .eof) {
+            const k_tok = self.current;
+            if (k_tok.tag != .identifier) return self.error_at(k_tok, "expected arp parameter name, found '{s}'", .{k_tok.slice});
+            const key = k_tok.slice;
+            try self.advance();
+            if (std.mem.eql(u8, key, "off")) {
+                if (seen & 0x01 != 0) return self.error_at(k_tok, "duplicate arp pattern setting", .{});
+                seen |= 0x01;
+                patch.arp_offsets = .{ 0, 0, 0 };
+                patch.arp_len = 1;
+            } else if (std.mem.eql(u8, key, "offsets")) {
+                if (seen & 0x01 != 0) return self.error_at(k_tok, "duplicate arp pattern setting", .{});
+                seen |= 0x01;
+                if (self.current.line != line_tok.line) return self.error_at(k_tok, "arp offsets needs two numbers from -24 to 24", .{});
+                const t1 = self.current;
+                const o1 = try self.take_i32();
+                if (o1 < -24 or o1 > 24) return self.error_at(t1, "arp offsets must be -24 to 24", .{});
+                if (self.current.line != line_tok.line) return self.error_at(k_tok, "arp offsets needs two numbers from -24 to 24", .{});
+                const t2 = self.current;
+                const o2 = try self.take_i32();
+                if (o2 < -24 or o2 > 24) return self.error_at(t2, "arp offsets must be -24 to 24", .{});
+                patch.arp_offsets = .{ 0, @intCast(o1), @intCast(o2) };
+                patch.arp_len = 3;
+            } else if (std.mem.eql(u8, key, "samples")) {
+                if (seen & 0x02 != 0) return self.error_at(k_tok, "duplicate parameter 'samples'", .{});
+                seen |= 0x02;
+                if (self.current.line != line_tok.line or self.current.tag == .dedent or self.current.tag == .eof) {
+                    return self.error_at(k_tok, "instrument '{s}' arp parameter 'samples' needs a value", .{inst_name});
+                }
+                patch.arp_samples = try self.take_u16_bounded(1, 65535, "arp samples must be 1 to 65535");
+            } else {
+                return self.error_at(k_tok, "unknown arp parameter '{s}'; use off, offsets, or samples", .{key});
+            }
+            try self.consume_param_comma(line_tok, k_tok);
+        }
     }
 
     fn parse_fm_op_params(self: *Parser, inst_name: []const u8, line_tok: Token, op: *mml.FmOp) !void {
