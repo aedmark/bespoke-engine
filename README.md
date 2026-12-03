@@ -6,7 +6,7 @@
 
 BeSpoke runs games where the story comes from rules interacting: a guard who gets distracted, a rumour that spreads, a cup that leaks on the way to the door. You write the game as a script of scenes, characters, facts, and rules. The engine plays it one tick at a time, the same way every run, and can rewind to any recent moment.
 
-It suits point-and-click adventures and small simulations. It is not a 3D or physics engine.
+It suits point-and-click adventures, turn-based parser games, and small systemic simulations. It is not a 3D or physics engine.
 
 Drawing spiritual inspiration from the tight, deterministic simulation models of Chris Sawyer's *RollerCoaster Tycoon*, the actor/cue architecture of Sierra's *SCI* and LucasArts' *SCUMM*, and the emergent relationship graphs of *Dwarf Fortress*, BeSpoke treats **the language runtime as the spine of the engine**.
 
@@ -161,9 +161,9 @@ zig build test-proofs                     # every proof's tests
 
 - A one-shot `when` rule's body cannot use its trigger's variables (`D-161`); `when each` (`D-186`) and `on cue` handler bodies can.
 - A society has one enforcer.
-- BeSpoke Studio (new in 1.2.0) passed the maintainer's hand test well enough to release on 2026-11-28; its automated checks drive it in headless Chrome, and the steps for a fuller hand test are in `docs/runbooks/studio-hand-test.md`.
+- BeSpoke Studio includes tiled window management, the Art Editor, and the 4-channel Music Tracker; automated checks drive it in headless Chrome, and manual pointer/touch and file-picker steps live in [`docs/runbooks/studio-hand-test.md`](docs/runbooks/studio-hand-test.md).
 - All seventeen windowed proofs and both headless proofs passed the 1.0.0 [release hand-test](docs/runbooks/release-hand-test.md) on Linux (2026-11-26, `P48-05`); The Word Foundry and The Cinder Table are headless on desktop and interactive in the browser. A project made by `bespoke init` builds, tests, and runs on Linux and macOS in its own GitHub CI; Windows is not a release target until a Windows contributor maintains it (`D-143`). The uploaded showcase site is checked by hand by the maintainer (`D-074`).
-- The showcase homepage features The Harbour, and all nineteen proofs have their own standalone pages in `site/`. Those pages run their scripts from `file://` with the engine's audio; the manual is a static reference (`D-047`, `D-122`). Run `zig build wasm-proofs harbour` before `python3 tools/build_site.py`.
+- The showcase homepage features The Harbour and links [The Sunken Vault](site/sunken-vault.html), [BeSpoke Studio](site/studio.html), the [FM](site/fm-concert.html) and [SID](site/sid-concert.html) synth showcases, and standalone pages for all nineteen proofs in `site/`. Those pages run their scripts from `file://` with the engine's audio; the manual is a static reference (`D-047`, `D-122`). Run `zig build wasm wasm-proofs studio harbour` and `python3 tools/build_sunken_vault.py --force zig-out/sunken-vault/index.html` before `python3 tools/build_site.py` and `python3 tools/build_studio.py`.
 
 ---
 
@@ -175,7 +175,8 @@ The [documentation map](docs/README.md) says which document owns which fact. The
 | :--- | :--- |
 | [`AGENTS.md`](AGENTS.md) | Canonical instructions and standing conventions for coding agents |
 | [`ROADMAP.md`](ROADMAP.md) | Planned and finished work by phase, with stable IDs (`P<phase>-<nn>`) |
-| [`docs/AUTHORING.md`](docs/AUTHORING.md) | Authoring guide: scenes, dialogue, reactive puzzles, testing, and the host API |
+| [`docs/FIRST_GAME.md`](docs/FIRST_GAME.md) | Executable first-game tutorial from `bespoke init` to single-file web export |
+| [`docs/AUTHORING.md`](docs/AUTHORING.md) | Authoring guide: scenes, dialogue, reactive puzzles, parser games, testing, and the host API |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Component map, data flows, invariants, and trust boundaries |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | Append-only design decisions (`D-NNN`), held tensions, and open questions (`Q-NNN`) |
 | [`docs/GLOSSARY.md`](docs/GLOSSARY.md) | Plain-language definitions of the project's terms, and which word to use |
@@ -188,6 +189,8 @@ The [documentation map](docs/README.md) says which document owns which fact. The
 | [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | User-visible change notes |
 | [`docs/manual.html`](docs/manual.html) | Standalone interactive 3x What/How/Why manual and developer guide |
 | [`docs/state.html`](docs/state.html) | What the engine can do today, for newcomers and for development teams |
+| [`scenarios/README.md`](scenarios/README.md) | Index of full sample games (`harbour/`, `lantern_watch/`, `sunken_vault/`) and CLI scripts |
+| [`proofs/README.md`](proofs/README.md) | Feature-verification proofs built as `bespoke-proofs`, scripts, and goldens |
 | [`site/index.html`](site/index.html) | Public showcase website; its gallery links one standalone page per proof |
 | [`site/studio.html`](site/studio.html) | BeSpoke Studio, the browser workspace for editing, playing, and exporting a game |
 | [`docs/whitepaper.md`](docs/whitepaper.md) | The original vision statement (2026-11-04), kept as written |

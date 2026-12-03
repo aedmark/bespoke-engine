@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BeSpoke Engine Today</title>
-<meta name="description" content="What the BeSpoke Engine can do on 27 November 2026, in plain language for players and in enough depth for a development team.">
+<meta name="description" content="What the BeSpoke Engine can do on 2 December 2026, in plain language for players and in enough depth for a development team.">
 <style>
   :root {
     --page-width: 1160px;
@@ -234,7 +234,7 @@
 
 <div class="facts">
   <div class="fact"><b>24</b><span>playable demos and proofs, from a tavern heist to a sunken vault</span></div>
-  <div class="fact"><b>21</b><span>play on standalone web pages; all 24 open as examples in BeSpoke Studio</span></div>
+  <div class="fact"><b>23</b><span>play on standalone web pages; all 24 open as examples in BeSpoke Studio</span></div>
   <div class="fact"><b>94</b><span>language conformance cases, 19 recorded play-throughs, and full smoke suites</span></div>
   <div class="fact"><b>0</b><span>outside libraries in the core engine</span></div>
   <div class="fact"><b>100%</b><span>repeatable: same inputs, same game, every time</span></div>
@@ -243,7 +243,7 @@
 <h2 id="minute">In one minute</h2>
 <p>Most game engines are built around graphics and physics, and the story is a pile of small scripts attached to objects. BeSpoke turns that around. At its centre is a plain record of everything that is true in the game world, a clock that moves in counted steps, and characters who work through their own to-do lists. Pictures and sound only watch that world and show it.</p>
 <p>That one choice buys a lot. Saving is exact. Rewinding is instant. A game behaves identically on a laptop, in a browser, or on a test server with no screen at all. A whole village of characters can get hungry, steal, gossip, and make arrests without anyone writing those events down, and a writer can still say exactly what must happen for the story to move on.</p>
-<p>You write a game in a short, readable language (rooms, people, routines, conversations, rules), and the engine compiles it and runs it in a desktop window, a single web page, or a text-only test run. BeSpoke Studio, a workspace in one web page, opens all 24 demos as examples or edits your own folder with painting, room, cast, dilemma, and dialogue windows, plays the game beside them with live sound, autosaves drafts and restores your last project on refresh, and exports one self-contained page.</p>
+<p>You write a game in a short, readable language (rooms, people, routines, conversations, rules), and the engine compiles it and runs it in a desktop window, a single web page, or a text-only test run. BeSpoke Studio, a workspace in one web page, opens all 24 demos as examples or edits your own folder with pixel painting, 4-channel tracker music, room, cast, dilemma, and dialogue windows, plays the game beside them with live sound, autosaves drafts and restores your last project on refresh, and exports one self-contained page.</p>
 
 <h2 id="ideas">The four ideas everything rests on</h2>
 <div class="big">
@@ -307,7 +307,7 @@
   <div class="card"><h3>Several ways to solve it</h3><p>One puzzle, three approaches (by wits, by force, with a team). Choosing a path closes the others.</p><p class="hood"><b>Under the hood:</b> <code>path</code> blocks own their facts and routines; a locked route reroutes walkers.</p></div>
   <div class="card"><h3>Words of power</h3><p>Spells built from discovered words (a power, an element, a form). Unlearned words do nothing; wrong combinations fizzle.</p><p class="hood"><b>Under the hood:</b> one <code>spellbook</code> per script; its <code>at Crucible</code> line makes using that prop open a menu of the words the caster knows, and the command bar reads <code>cast kindle</code> and <code>combine forge ember bolt</code>.</p></div>
   <div class="card"><h3>Magic played as music</h3><p>Play a four-note tune on a staff to cast a spell; play it backwards for the opposite effect.</p><p class="hood"><b>Under the hood:</b> <code>draft</code> declarations and <code>weave</code> handlers; the note staff is a built-in heads-up display.</p></div>
-  <div class="card"><h3>Typed commands and clicks</h3><p>Play by pointing and clicking with verbs, by tapping on a phone, or by typing "take the slip" or "use match on lantern". Scripts add their own phrasings and synonyms.</p><p class="hood"><b>Under the hood:</b> built-in command frames plus <code>command</code> and <code>alias</code> lines; nouns in scope only; tab completion and history.</p></div>
+  <div class="card"><h3>Typed commands and clicks</h3><p>Play by pointing and clicking with verbs, by tapping on a phone, or by typing "take the slip" or "use match on lantern". Scripts add their own phrasings and synonyms, and empty Enter drives continuation prompts.</p><p class="hood"><b>Under the hood:</b> built-in command frames plus <code>command</code> and <code>alias</code> lines; nouns in scope only; tab completion and history; bare Enter fires <code>Continues</code>, and <code>ResetTurns</code> zeroes <code>#TurnCount</code> across saves and rewinds.</p></div>
 </div>
 
 <h3>Time, saves, and "what if"</h3>
@@ -322,7 +322,7 @@
 <div class="cards">
   <div class="card"><h3>Whole games in the script</h3><p>Buttons beside the stage, a party of characters to switch between, events one handler sends another, lines that name values and count facts, and checks of who stands where. Every demo is one script the Studio opens and plays as the showcase does, with no game code outside it.</p><p class="hood"><b>Under the hood:</b> <code>button Spits: "Spit" key P</code>, <code>party Ossie, Nell, Juno</code>, <code>fire</code>, <code>choose path</code> and <code>start</code>, <code>{count Played(_, _)}</code> in a line, <code>StandsAt</code> and <code>is near</code>, and <code>place</code>.</p></div>
   <div class="card"><h3>True-colour pixel art</h3><p>Draw scenes, characters, and props in scripts or import PNG files with no outside image library. Characters and props switch appearances as facts change, carry attached parts, and animate water, fire, and lights via 60 Hz palette colour cycling.</p><p class="hood"><b>Under the hood:</b> 320x180 RGBA art scaled 4x, QOI-compressed in <code>BSP1</code> packages, <code>look</code> appearances (<code>Looks</code>), clickable <code>area</code>s, <code>part</code> offsets, and <code>cycle</code> declarations stored in an optional <code>CYCL</code> section.</p></div>
-  <div class="card"><h3>Split scripts and clear names</h3><p>Keep large projects organized across files with <code>include</code>, give things readable player names, and replace every engine sentence for your own style or language. A game project rebuilds when any included script or picture changes.</p><p class="hood"><b>Under the hood:</b> canonical <code>include</code> expansion with per-file error maps, UTF-8 <code>name</code> lines, whole-sentence <code>phrase</code> templates, isolated <code>#</code> engine bookkeeping, and <code>bespoke compile --deps</code> dependency files.</p></div>
+  <div class="card"><h3>Split scripts and clear names</h3><p>Keep large projects organized across files with <code>include</code>, give things readable player names, and replace every engine sentence for your own style or language. A game project rebuilds when any included script or picture changes.</p><p class="hood"><b>Under the hood:</b> canonical <code>include</code> expansion resolving from the project root in <code>bespoke init</code> projects and Studio (<code>D-256</code>), UTF-8 <code>name</code> lines, whole-sentence <code>phrase</code> templates, isolated <code>#</code> engine bookkeeping, and <code>bespoke compile --deps</code> dependency files.</p></div>
   <div class="card"><h3>Rooms and conversations as blocks</h3><p>Place a room's spots and props by their pixel position on the art, join spots with walkways, and add doorways to other rooms. Write a conversation once as a named block and run it from anywhere it is needed. When the script changes room, the player goes along; a thing dropped in one room is found there by typed commands.</p><p class="hood"><b>Under the hood:</b> <code>room &lt;Scene&gt;:</code> blocks with <code>mark</code>, <code>prop</code>, <code>walkway</code>, and <code>exit</code> lines (exits in an <code>EXIT</code> package section); <code>dialogue &lt;Name&gt;:</code> blocks run by <code>talk</code>, compiled to exactly the code of the same lines written inline.</p></div>
 </div>
 
@@ -335,8 +335,8 @@
 <h3>Runs anywhere it is pointed</h3>
 <div class="cards">
   <div class="card"><h3>Desktop window</h3><p>A resizable window with verbs, an inventory, speech, a timeline, save slots, and a state inspector.</p><p class="hood"><b>Under the hood:</b> SDL2, a fixed 1280x720 frame letterboxed to any window size.</p></div>
-  <div class="card"><h3>One web page</h3><p>The same game in a single HTML file that works offline and on a phone, with touch-sized controls, as either a full stage canvas or a text-first transcript with an optional room picture.</p><p class="hood"><b>Under the hood:</b> a freestanding WebAssembly build (~777 KB for the stock engine, ~1,385 KB with all nineteen browser proof demos) embedded via the <code>stage</code> or <code>--template text</code> scaffold.</p></div>
-  <div class="card"><h3>No screen at all</h3><p>Run a game as text to see exactly what happens, tick by tick, or feed scripted commands and assert final facts. Ideal for testing and for tools.</p><p class="hood"><b>Under the hood:</b> <code>bespoke run game.bespoke --headless --ticks N</code> (with <code>--input</code>, <code>--facts</code>, and <code>--seed N</code>).</p></div>
+  <div class="card"><h3>One web page</h3><p>The same game in a single HTML file that works offline and on a phone, with touch-sized controls, as either a full stage canvas or a text-first transcript with an optional room picture.</p><p class="hood"><b>Under the hood:</b> a freestanding WebAssembly build (~789 KB for the stock engine, ~1,397 KB with all nineteen browser proof demos) embedded via the <code>stage</code> or <code>--template text</code> scaffold (<code>Deck.stage_chrome = false</code> hides stage HUD chrome on parser pages).</p></div>
+  <div class="card"><h3>No screen at all</h3><p>Run a game as text to see exactly what happens, tick by tick, or feed scripted commands and assert final facts. Ideal for testing and for tools.</p><p class="hood"><b>Under the hood:</b> <code>bespoke run game.bespoke --headless --ticks N</code> (with <code>--root</code>, <code>--no-audio</code>, <code>--input</code>, <code>--facts</code>, and <code>--seed N</code>).</p></div>
   <div class="card"><h3>See inside the world</h3><p>Pause and open the state inspector: a map of who relates to what, why each dialogue option is offered or hidden, and what is about to expire.</p><p class="hood"><b>Under the hood:</b> a fact graph with keyboard and mouse navigation and relation filters, in both window and browser.</p></div>
 </div>
 
@@ -410,7 +410,7 @@ routine Inspector(Moss):
   <li><strong>1.0 baseline file formats.</strong> Packages use tagged, length-prefixed <code>BSP1</code> format-1 sections (web builds link only the sections a game uses), saves use checksummed <code>BSV1</code> versions 1 and 2 with <code>save version N</code> migration, and pre-1.0 formats are retired ahead of the 1.0 freeze (<a href="https://github.com/aedmark/bespoke-engine/blob/main/docs/COMPATIBILITY.md">COMPATIBILITY.md</a>).</li>
   <li><strong>Hardened input.</strong> The lexer, parser, code generator, QOI and PNG decoders, include loader, music parser, command interpreter, and checksum-resealed package and save loaders run under bounded mutation tests, and malformed inputs fail cleanly before mutating game state.</li>
   <li><strong>Editor support.</strong> A VS Code syntax grammar generated from the compiler's own word list, so it cannot fall out of date, and BeSpoke Studio for window tiling, pixel art, rooms, cast, dilemmas, dialogue, and tracker music.</li>
-  <li><strong>A recorded decision trail.</strong> 255 numbered design decisions (through D-255), each with its context, the alternatives rejected, and when to revisit it.</li>
+  <li><strong>A recorded decision trail.</strong> 256 numbered design decisions (through D-256), each with its context, the alternatives rejected, and when to revisit it.</li>
 </ul>
 
 <h3>Platforms</h3>
@@ -444,7 +444,7 @@ routine Inspector(Moss):
 </ul>
 
 <h2 id="demos">The demo games</h2>
-<p>Each demo exists to prove one or more engine features in a small, complete story. All 24 demos (the 19 proofs, Lantern Watch, Night Watch, Guard Patrol, The Harbour, and The Sunken Vault) open from their scripts in BeSpoke Studio's Examples window, and these 21 play on standalone web pages in the <code>site/</code> folder of the repository.</p>
+<p>Each demo exists to prove one or more engine features in a small, complete story. All 24 demos (the 19 proofs, Lantern Watch, Night Watch, Guard Patrol, The Harbour, and The Sunken Vault) open from their scripts in BeSpoke Studio's Examples window, and these 23 pages (21 playable games and proofs plus the FM and SID synth showcases) run standalone in the <code>site/</code> folder of the repository.</p>
 <div class="table-wrap">
 <table>
   <tr><th>Demo</th><th>What it shows</th><th>Plays in</th></tr>
@@ -469,6 +469,8 @@ routine Inspector(Moss):
   <tr><td><a href="../tide-beacon.html">The Tide Beacon</a></td><td>Four palette colour cycles animate waterfall foam, ocean surf, embers, stars, and a lantern on one static 320x180 PNG backdrop.</td><td><span class="tag">Window</span><span class="tag">Web</span></td></tr>
   <tr><td><a href="../harbour.html">Lantern Watch: The Harbour</a></td><td>The reference game: ten connected harbour stops played by typed commands, with a six-person society running alongside.</td><td><span class="tag">Web</span><span class="tag">Text</span></td></tr>
   <tr><td><a href="../sunken-vault.html">The Sunken Vault</a></td><td>Six-room classic turn-based parser crawl built with <code>--template text</code>, timed torch and tide-surge events, and colour-cycled PNG rooms.</td><td><span class="tag">Web</span><span class="tag">Text</span></td></tr>
+  <tr><td><a href="../fm-concert.html">FM Concert Showcase</a></td><td>16-bar four-section overture and 8 solo audition scores demonstrating built-in OPL2-style 2-operator FM presets (<code>@f0</code>..<code>@f7</code>).</td><td><span class="tag">Web</span><span class="tag">Audio</span></td></tr>
+  <tr><td><a href="../sid-concert.html">SID Concert Showcase</a></td><td>16-bar C-minor showcase and 8 solo audition scores demonstrating 6581/8580 SID presets (<code>@s0</code>..<code>@s7</code>) and frame-rate <code>A</code> arpeggios.</td><td><span class="tag">Web</span><span class="tag">Audio</span></td></tr>
 </table>
 </div>
 
@@ -487,7 +489,7 @@ routine Inspector(Moss):
 <h2 id="next">What is next</h2>
 <ul>
   <li><strong>Custom synth patches and instrument drawer (optional):</strong> script-declared custom FM patches (<code>P53-04</code>), custom SID patches (<code>P54-04</code>), and a tracker instrument drawer (<code>P55-05</code>).</li>
-  <li><strong>Feedback on BeSpoke Studio 1.4.0,</strong> including tiled workspaces, layered pixel art, and tracker composition.</li>
+  <li><strong>Feedback on BeSpoke 1.4.3 and BeSpoke Studio,</strong> including parser workflows, tiled workspaces, layered pixel art, and tracker composition.</li>
   <li><strong>Windows,</strong> once a contributor who uses Windows can maintain it.</li>
 </ul>
 
