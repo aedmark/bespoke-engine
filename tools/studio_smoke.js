@@ -3148,6 +3148,22 @@ async function run(pageUrl) {
     if (s.requester || !s.result || !s.result.valid || s.project.main !== 'night_watch.bespoke') throw new Error(`night watch example: ${JSON.stringify({ req: s.requester, result: s.result, main: s.project && s.project.main })}`);
     // Every demo plays from its script now (P50-13, D-235), so none opens with a Zig note.
     if (manifest.some((e) => e.host.length > 0)) throw new Error(`examples with Zig hooks: ${manifest.filter((e) => e.host.length > 0).map((e) => e.id).join(', ')}`);
+    for (const [synthId, instCount] of [['fm_concert', 0], ['sid_concert', 0], ['custom_synth', 8]]) {
+      await evaluate(`window.bespokeStudio.openExample('${synthId}').then(() => true)`);
+      await noRequester();
+      s = await state();
+      if (!s.result || !s.result.valid) throw new Error(`${synthId} example invalid: ${JSON.stringify(s.result)}`);
+      await evaluate('window.bespokeStudio.openTracker()');
+      const stSynth = await waitFor(`${synthId} tracker scores`, async () => {
+        const ts = await evaluate('window.bespokeStudio.trackerState()');
+        return ts && ts.open && ts.scores && ts.scores.length === 9 ? ts : null;
+      });
+      const uneditable = stSynth.scores.filter((sc) => !sc.editable);
+      if (uneditable.length > 0 || (stSynth.instruments || []).length !== instCount) {
+        throw new Error(`${synthId} tracker editability mismatch: ${JSON.stringify(stSynth)}`);
+      }
+      await click('[data-window="tracker"] .g-close');
+    }
     await evaluate("window.bespokeStudio.openExample('weathercock').then(() => true)");
     await noRequester();
     s = await state();
