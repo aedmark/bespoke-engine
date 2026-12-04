@@ -3409,6 +3409,15 @@ Entities linked to a room by a `VisibleFrom(entity, room)` fact join that room's
 
 Alternatives: relaxing `D-214` so `look <Entity>:` applies to all entities (which breaks `D-214`'s rejection of `look` on cast names unless `look_texts` is stored outside scene hotspots) or duplicating scenery props in every adjacent room with manual state synchronization. Reading `VisibleFrom` purely through flat facts in `Scope` keeps one source of truth with zero save-format or bytecode changes.
 
+## D-268 Built-In Sensory, Turn-Pass, and Posture Verbs (2026-12-03, status: accepted)
+
+Standard interactive-fiction sensory, turn-pass, and posture commands now live directly in `DEFAULT_FRAMES` (`src/command.zig`) and `default_command_reply_into` (`src/host.zig`) so scenarios do not need boilerplate `command` declarations for routine verbs while retaining full `on cue` and script-frame override precedence:
+
+1. **Frames and ordering (`src/command.zig`):** `DEFAULT_FRAMES` adds `Waits` (`wait`, `z`), `Listens` (`listen to <thing>`, `listen <thing>`, `listen`), `Smells` (`smell <thing>`, `smell`), `Sits` (`sit on <thing>`, `sit in <thing>`, `sit down`, `sit`), `Stands` (`stand up`, `get up`, `stand`), and `Lies` (`lie down on <thing>`, `lie on <thing>`, `lie in <thing>`, `lie down`, `lie`). Placing multi-word frames ahead of single-word forms and placing `Stands` (`get up`) before `Takes` (`get <thing>`) avoids collision between `"get up"` and item taking, while targeted `listen to <thing>` / `smell <thing>` / `sit` / `lie` forms update the `it` pronoun and support `listen to` orphan prompts.
+2. **In-place execution and default replies (`src/host.zig`):** None of these cues belong to `is_interactive_cue`, so they execute in place without implicit auto-walk. When no script `on cue` handler fires, built-in fallbacks answer `"Time passes."` (`Waits`), `"You hear nothing unusual from the {Name}."` / `"You hear nothing out of the ordinary."` (`Listens`), `"The {Name} smells like nothing in particular."` / `"You smell nothing unusual."` (`Smells`), `"You sit in/on the {Name}."` / `"You sit down."` (`Sits`, choosing `in` for non-supporter containers), `"You stand up."` (`Stands`), and `"You lie down on the {Name}."` / `"You lie down."` (`Lies`).
+
+Alternatives: keeping these verbs script-declared per scenario (which forces every interactive-fiction script to declare `wait`/`z`/`listen`/`smell`/`sit`/`stand`/`lie` manually or reject standard player input) or emitting `"Nothing happens."` on unhandled sensory checks. Adding them to `DEFAULT_FRAMES` with built-in fallbacks keeps zero `.bspk`/`.sav` changes and remains reversible.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

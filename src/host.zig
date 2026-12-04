@@ -1200,6 +1200,53 @@ fn default_command_reply_into(vm: *VM, actor: EntityId, command: command_mod.Com
         return format_survey_reply(vm, actor, &w);
     }
 
+    if (std.mem.eql(u8, command.cue, "Waits")) {
+        w.writeAll("Time passes.") catch {};
+        return w.buffered();
+    }
+
+    if (std.mem.eql(u8, command.cue, "Listens")) {
+        if (command.a) |target| {
+            w.print("You hear nothing unusual from the {s}.", .{entity_label(world, target, &name_a)}) catch {};
+        } else {
+            w.writeAll("You hear nothing out of the ordinary.") catch {};
+        }
+        return w.buffered();
+    }
+
+    if (std.mem.eql(u8, command.cue, "Smells")) {
+        if (command.a) |target| {
+            w.print("The {s} smells like nothing in particular.", .{entity_label(world, target, &name_a)}) catch {};
+        } else {
+            w.writeAll("You smell nothing unusual.") catch {};
+        }
+        return w.buffered();
+    }
+
+    if (std.mem.eql(u8, command.cue, "Sits")) {
+        if (command.a) |target| {
+            const prep: []const u8 = if (is_container(world, target) and !is_supporter(world, target)) "in" else "on";
+            w.print("You sit {s} the {s}.", .{ prep, entity_label(world, target, &name_a) }) catch {};
+        } else {
+            w.writeAll("You sit down.") catch {};
+        }
+        return w.buffered();
+    }
+
+    if (std.mem.eql(u8, command.cue, "Stands")) {
+        w.writeAll("You stand up.") catch {};
+        return w.buffered();
+    }
+
+    if (std.mem.eql(u8, command.cue, "Lies")) {
+        if (command.a) |target| {
+            w.print("You lie down on the {s}.", .{entity_label(world, target, &name_a)}) catch {};
+        } else {
+            w.writeAll("You lie down.") catch {};
+        }
+        return w.buffered();
+    }
+
     if (std.mem.eql(u8, command.cue, "Opens")) {
         const box = command.a orelse return null;
         if (!is_openable(world, box)) return null;
@@ -6288,5 +6335,85 @@ test "P57-02: VisibleFrom shared doors, landmarks, and distant reach" {
     try testing.expectEqualStrings("The Iron Door is already open.", (try run_command(&vm, &compiled, &interp, hero, "open door", &buf)).text.?);
     try testing.expectEqualStrings("You close the Iron Door.", (try run_command(&vm, &compiled, &interp, hero, "close door", &buf)).text.?);
     try testing.expectEqualStrings("You take the Silver Coin.", (try run_command(&vm, &compiled, &interp, hero, "take coin", &buf)).text.?);
+}
+
+test "P57-03: Waits, Listens, Smells, and posture defaults and script overrides" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\player Hero
+        \\scene Cabin:
+        \\  cast: Hero
+        \\  marks: Hearth
+        \\  props: OldRadio, ArmChair, BunkBed
+        \\relation Openable(box)
+        \\relation Closed(box)
+        \\relation Supporter(surface)
+        \\relation Humid(room)
+        \\relation Playing(thing)
+        \\remember Openable(ArmChair)
+        \\remember Supporter(BunkBed)
+        \\remember Playing(OldRadio)
+        \\transition to scene Cabin
+        \\on cue Listens(Hero, OldRadio) where Playing(OldRadio):
+        \\  say Hero: "Static crackles over the weather band."
+        \\on cue Waits(Hero) where Humid(Cabin):
+        \\  say Hero: "The cabin air grows thick while you wait."
+        \\on cue AfterAct(Hero, Cabin) where Playing(OldRadio):
+        \\  say Hero: "A faint chime marks the minute."
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+    const cabin = world.lookup_entity("Cabin").?;
+    const radio = world.lookup_entity("OldRadio").?;
+    const humid_rel = world.lookup_relation("Humid").?;
+    const playing_rel = world.lookup_relation("Playing").?;
+
+    var interp = command_mod.Interpreter{};
+    var buf: [512]u8 = undefined;
+    var speech: [256]u8 = undefined;
+
+    // 1. Default Wait (`wait` / `z`) replies "Time passes." and fires AfterAct.
+    const r_wait = try run_command(&vm, &compiled, &interp, hero, "z", &buf);
+    try testing.expect(r_wait.fired and !r_wait.walking);
+    try testing.expectEqualStrings("Time passes.", r_wait.text.?);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"A faint chime marks the minute.\"", speech_this_tick(&world, &vm, &speech).?);
+
+    // 2. Script `on cue Listens(Hero, OldRadio)` overrides default; clearing Playing falls back to default.
+    const r_radio = try run_command(&vm, &compiled, &interp, hero, "listen to radio", &buf);
+    try testing.expect(r_radio.fired and r_radio.text == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"Static crackles over the weather band.\"  \"A faint chime marks the minute.\"", speech_this_tick(&world, &vm, &speech).?);
+
+    _ = world.forget(cabin, playing_rel, 0);
+    _ = world.forget(radio, playing_rel, 0);
+    try testing.expectEqualStrings("You hear nothing unusual from the Old Radio.", (try run_command(&vm, &compiled, &interp, hero, "listen radio", &buf)).text.?);
+    try testing.expectEqualStrings("You hear nothing out of the ordinary.", (try run_command(&vm, &compiled, &interp, hero, "listen", &buf)).text.?);
+    try testing.expectEqualStrings("You smell nothing unusual.", (try run_command(&vm, &compiled, &interp, hero, "smell", &buf)).text.?);
+    try testing.expectEqualStrings("The Bunk Bed smells like nothing in particular.", (try run_command(&vm, &compiled, &interp, hero, "smell bed", &buf)).text.?);
+
+    // 3. Posture defaults respect container-without-supporter ("sit in Arm Chair") vs supporter/bare.
+    try testing.expectEqualStrings("You sit in the Arm Chair.", (try run_command(&vm, &compiled, &interp, hero, "sit in chair", &buf)).text.?);
+    try testing.expectEqualStrings("You sit on the Bunk Bed.", (try run_command(&vm, &compiled, &interp, hero, "sit on bed", &buf)).text.?);
+    try testing.expectEqualStrings("You sit down.", (try run_command(&vm, &compiled, &interp, hero, "sit", &buf)).text.?);
+    try testing.expectEqualStrings("You stand up.", (try run_command(&vm, &compiled, &interp, hero, "get up", &buf)).text.?);
+    try testing.expectEqualStrings("You lie down.", (try run_command(&vm, &compiled, &interp, hero, "lie down", &buf)).text.?);
+    try testing.expectEqualStrings("You lie down on the Bunk Bed.", (try run_command(&vm, &compiled, &interp, hero, "lie on bed", &buf)).text.?);
+
+    // 4. Script `on cue Waits(Hero)` overrides built-in "Time passes." when Humid holds.
+    try world.remember(cabin, humid_rel, 0, 0);
+    const r_wait2 = try run_command(&vm, &compiled, &interp, hero, "wait", &buf);
+    try testing.expect(r_wait2.fired and r_wait2.text == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"The cabin air grows thick while you wait.\"", speech_this_tick(&world, &vm, &speech).?);
 }
 

@@ -185,6 +185,25 @@ pub const DEFAULT_FRAMES = [_]struct { cue: []const u8, text: []const u8 }{
     .{ .cue = "SwitchesOn", .text = "switch on <thing>" },
     .{ .cue = "SwitchesOff", .text = "turn off <thing>" },
     .{ .cue = "SwitchesOff", .text = "switch off <thing>" },
+    .{ .cue = "Waits", .text = "wait" },
+    .{ .cue = "Waits", .text = "z" },
+    .{ .cue = "Listens", .text = "listen to <thing>" },
+    .{ .cue = "Listens", .text = "listen <thing>" },
+    .{ .cue = "Listens", .text = "listen" },
+    .{ .cue = "Smells", .text = "smell <thing>" },
+    .{ .cue = "Smells", .text = "smell" },
+    .{ .cue = "Sits", .text = "sit on <thing>" },
+    .{ .cue = "Sits", .text = "sit in <thing>" },
+    .{ .cue = "Sits", .text = "sit down" },
+    .{ .cue = "Sits", .text = "sit" },
+    .{ .cue = "Stands", .text = "stand up" },
+    .{ .cue = "Stands", .text = "get up" },
+    .{ .cue = "Stands", .text = "stand" },
+    .{ .cue = "Lies", .text = "lie down on <thing>" },
+    .{ .cue = "Lies", .text = "lie on <thing>" },
+    .{ .cue = "Lies", .text = "lie in <thing>" },
+    .{ .cue = "Lies", .text = "lie down" },
+    .{ .cue = "Lies", .text = "lie" },
     .{ .cue = "Opens", .text = "open <thing>" },
     .{ .cue = "Closes", .text = "close <thing>" },
     .{ .cue = "TakesFrom", .text = "take <thing> from <thing>" },
@@ -2076,4 +2095,77 @@ test "P57-02: VisibleFrom cross-room scope, darkness, and distant take guard" {
     try testing.expect(!Scope.gather(&world, &spatial, hall, hero).contains(tower));
     try world.remember(tower, lit_rel, 0, 0);
     try testing.expect(Scope.gather(&world, &spatial, hall, hero).contains(tower));
+}
+
+test "P57-03: Waits, Listens, Smells, and posture frames" {
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+
+    const hero = try world.intern_entity("Hero");
+    const radio = try world.intern_entity("BrassRadio");
+    const soup = try world.intern_entity("HotSoup");
+    const bench = try world.intern_entity("ParkBench");
+    const chair = try world.intern_entity("ArmChair");
+    const cot = try world.intern_entity("CampCot");
+
+    var scope = Scope{ .actor = hero };
+    for ([_]EntityId{ radio, soup, bench, chair, cot }) |e| scope.include(e, hero);
+
+    const list = FrameList.build(&.{});
+    var interp = Interpreter{};
+    var msg_buf: [128]u8 = undefined;
+
+    for ([_][]const u8{ "wait", "z" }) |line| {
+        const res = interp.interpret(&world, &.{}, list.slice(), &scope, line);
+        try testing.expectEqualStrings("Waits", res.command.cue);
+        try testing.expect(res.command.a == null);
+    }
+
+    const r_listen0 = interp.interpret(&world, &.{}, list.slice(), &scope, "listen");
+    try testing.expectEqualStrings("Listens", r_listen0.command.cue);
+    try testing.expect(r_listen0.command.a == null);
+
+    const r_listen1 = interp.interpret(&world, &.{}, list.slice(), &scope, "listen to radio");
+    try testing.expectEqualStrings("Listens", r_listen1.command.cue);
+    try testing.expectEqual(radio, r_listen1.command.a.?);
+    // Targeted sensory command updates `it`.
+    try testing.expectEqual(radio, interp.interpret(&world, &.{}, list.slice(), &scope, "examine it").command.a.?);
+
+    try testing.expectEqual(radio, interp.interpret(&world, &.{}, list.slice(), &scope, "listen radio").command.a.?);
+    const o_listen = interp.interpret(&world, &.{}, list.slice(), &scope, "listen to");
+    try testing.expectEqualStrings("What do you want to listen to?", o_listen.message(&world, &msg_buf).?);
+    try testing.expectEqualStrings("Surveys", interp.interpret(&world, &.{}, list.slice(), &scope, "look").command.cue);
+
+    const r_smell0 = interp.interpret(&world, &.{}, list.slice(), &scope, "smell");
+    try testing.expectEqualStrings("Smells", r_smell0.command.cue);
+    try testing.expect(r_smell0.command.a == null);
+    const r_smell1 = interp.interpret(&world, &.{}, list.slice(), &scope, "smell soup");
+    try testing.expectEqualStrings("Smells", r_smell1.command.cue);
+    try testing.expectEqual(soup, r_smell1.command.a.?);
+
+    for ([_][]const u8{ "sit", "sit down" }) |line| {
+        const r = interp.interpret(&world, &.{}, list.slice(), &scope, line);
+        try testing.expectEqualStrings("Sits", r.command.cue);
+        try testing.expect(r.command.a == null);
+    }
+    try testing.expectEqual(bench, interp.interpret(&world, &.{}, list.slice(), &scope, "sit on bench").command.a.?);
+    try testing.expectEqual(chair, interp.interpret(&world, &.{}, list.slice(), &scope, "sit in chair").command.a.?);
+
+    // `"get up"` resolves `Stands` ahead of `Takes` (`get <thing>`).
+    for ([_][]const u8{ "stand", "stand up", "get up" }) |line| {
+        const r = interp.interpret(&world, &.{}, list.slice(), &scope, line);
+        try testing.expectEqualStrings("Stands", r.command.cue);
+        try testing.expect(r.command.a == null);
+    }
+
+    for ([_][]const u8{ "lie", "lie down" }) |line| {
+        const r = interp.interpret(&world, &.{}, list.slice(), &scope, line);
+        try testing.expectEqualStrings("Lies", r.command.cue);
+        try testing.expect(r.command.a == null);
+    }
+    for ([_][]const u8{ "lie on cot", "lie down on cot", "lie in cot" }) |line| {
+        const r = interp.interpret(&world, &.{}, list.slice(), &scope, line);
+        try testing.expectEqualStrings("Lies", r.command.cue);
+        try testing.expectEqual(cot, r.command.a.?);
+    }
 }
