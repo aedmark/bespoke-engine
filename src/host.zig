@@ -853,23 +853,35 @@ fn dispatch_spell(vm: *VM, compiled: *const CompiledProgram, caster: EntityId, s
     }
 }
 
-/// Runs an interpreted command. `WalksTo` starts a world-aware walk to a mark or to an agent's
-/// waypoint and also fires its cue if handled. `Presents` records the presentation and fires
-/// `Presents(actor, person, evidence)`. A command nothing answers replies "Nothing happens."
+/// Runs an interpreted command. `BeforeAct` intercepts before the action (`Inventory` exempt);
+/// `WalksTo` starts a world-aware walk to a mark or agent waypoint; `Presents` records the
+/// presentation; anything unhandled answers "Nothing happens." After non-intercepted commands
+/// (other than `Inventory`), `AfterAct(actor, room [, target])` fires against the actor's
+/// current room without overwriting any command reply text.
 pub fn dispatch_command(vm: *VM, compiled: *const CompiledProgram, actor: EntityId, command: command_mod.Command) !CommandReply {
-    const world = vm.world;
-    var reply = CommandReply{};
-    var blocked = false;
-    if (!std.mem.eql(u8, command.cue, "Inventory")) {
+    const is_inventory = std.mem.eql(u8, command.cue, "Inventory");
+    if (!is_inventory) {
         if (command_room(vm, actor)) |room| {
             const intercepted = (command.a != null and (try vm.fire_cue(compiled, "BeforeAct", actor, room, command.a)) != null) or
                 (try vm.fire_cue(compiled, "BeforeAct", actor, room, null)) != null;
-            if (intercepted) {
-                reply.fired = true;
-                return reply;
-            }
+            if (intercepted) return .{ .fired = true };
         }
     }
+    var reply = try dispatch_command_body(vm, compiled, actor, command);
+    if (!is_inventory) {
+        if (command_room(vm, actor)) |room| {
+            const after_fired = (command.a != null and (try vm.fire_cue(compiled, "AfterAct", actor, room, command.a)) != null) or
+                (try vm.fire_cue(compiled, "AfterAct", actor, room, null)) != null;
+            if (after_fired) reply.fired = true;
+        }
+    }
+    return reply;
+}
+
+fn dispatch_command_body(vm: *VM, compiled: *const CompiledProgram, actor: EntityId, command: command_mod.Command) !CommandReply {
+    const world = vm.world;
+    var reply = CommandReply{};
+    var blocked = false;
     if (std.mem.eql(u8, command.cue, "WalksTo")) {
         if (vm.spatial) |sp| {
             if (walk_target(world, sp, command_room(vm, actor), command.a)) |dest| {
@@ -6101,5 +6113,95 @@ test "P56-05: GWIM inferred targets and orphan prompt merging end to end" {
     // 3. Two-slot orphan prompt + merge (`put key in` -> `locker`).
     try testing.expectEqualStrings("What do you want to put the brass key in?", (try run_command(&vm, &compiled, &interp, hero, "put key in", &buf)).text.?);
     try testing.expectEqualStrings("(first taking the Brass Key) You put the Brass Key in the Steel Locker.", (try run_command(&vm, &compiled, &interp, hero, "locker", &buf)).text.?);
+}
+
+test "P57-01: AfterAct post-command room hook" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\player Hero
+        \\scene Cell:
+        \\  cast: Hero
+        \\  marks: Door
+        \\  props: Hatch, OakDesk, BrassKey
+        \\look BrassKey: "A heavy brass passkey."
+        \\relation Openable(box)
+        \\relation Closed(box)
+        \\relation Portable(item)
+        \\relation Carries(holder, item)
+        \\relation At(item, room)
+        \\relation Sealed(thing)
+        \\relation Alarm(room)
+        \\remember Openable(Hatch)
+        \\remember Closed(Hatch)
+        \\remember Portable(BrassKey)
+        \\remember Sealed(Hatch)
+        \\transition to scene Cell
+        \\on cue LooksAt(Hero, OakDesk):
+        \\  say Hero: "Solid oak."
+        \\on cue BeforeAct(Hero, Cell, Hatch) where Sealed(Hatch):
+        \\  say Hero: "The hatch is sealed."
+        \\on cue AfterAct(Hero, Cell, BrassKey) where Carries(Hero, BrassKey):
+        \\  say Hero: "Alarm hums around the brass key."
+        \\on cue AfterAct(Hero, Cell) where Alarm(Cell):
+        \\  say Hero: "Red strobes pulse in the cell."
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+    const cell = world.lookup_entity("Cell").?;
+    const alarm_rel = world.lookup_relation("Alarm").?;
+
+    var interp = command_mod.Interpreter{};
+    var buf: [512]u8 = undefined;
+    var speech: [256]u8 = undefined;
+
+    // 1. Built-in take mutates Carries before AfterAct guards evaluate, preserves reply.text, and ticks AfterAct.
+    const r_take = try run_command(&vm, &compiled, &interp, hero, "take key", &buf);
+    try testing.expect(r_take.fired);
+    try testing.expectEqualStrings("You take the Brass Key.", r_take.text.?);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"Alarm hums around the brass key.\"", speech_this_tick(&world, &vm, &speech).?);
+
+    // 2. 3-arg AfterAct(Hero, Cell, BrassKey) takes precedence over 2-arg AfterAct(Hero, Cell).
+    try world.remember(cell, alarm_rel, 0, 0);
+    const r_look_key = try run_command(&vm, &compiled, &interp, hero, "look key", &buf);
+    try testing.expect(r_look_key.fired);
+    try testing.expectEqualStrings("A heavy brass passkey.", r_look_key.text.?);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"Alarm hums around the brass key.\"", speech_this_tick(&world, &vm, &speech).?);
+
+    // 3. Primary script cue runs before AfterAct in FIFO order on the same tick.
+    const r_desk = try run_command(&vm, &compiled, &interp, hero, "examine desk", &buf);
+    try testing.expect(r_desk.fired and r_desk.text == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"Solid oak.\"  \"Red strobes pulse in the cell.\"", speech_this_tick(&world, &vm, &speech).?);
+
+    // 4. BeforeAct interception suppresses AfterAct.
+    const r_hatch = try run_command(&vm, &compiled, &interp, hero, "open hatch", &buf);
+    try testing.expect(r_hatch.fired and r_hatch.text == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"The hatch is sealed.\"", speech_this_tick(&world, &vm, &speech).?);
+
+    // 5. Inventory bypasses AfterAct even when Alarm holds.
+    const r_inv = try run_command(&vm, &compiled, &interp, hero, "i", &buf);
+    try testing.expect(!r_inv.fired);
+    try testing.expectEqualStrings("You are carrying: Brass Key.", r_inv.text.?);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(speech_this_tick(&world, &vm, &speech) == null);
+
+    // 6. Unhandled verb ("Nothing happens.") still runs AfterAct (matching ZIL M-END).
+    const r_use = try run_command(&vm, &compiled, &interp, hero, "use desk", &buf);
+    try testing.expect(r_use.fired);
+    try testing.expectEqualStrings("Nothing happens.", r_use.text.?);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"Red strobes pulse in the cell.\"", speech_this_tick(&world, &vm, &speech).?);
 }
 

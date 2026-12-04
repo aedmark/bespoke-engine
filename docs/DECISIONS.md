@@ -3390,6 +3390,15 @@ When a typed command matches a frame missing a trailing object slot (`verb`, or 
 
 Alternatives: treating bare verbs as syntax errors (`"Nothing happens."` or `"You can't see any such thing."`), which rejects natural ZIL-style elliptical commands (`open`, `take`, `put key in`) and follow-up noun replies; or inferring targets by recency rather than trait state, which guesses wrong when multiple props are nearby. Both mechanisms stay isolated in `src/command.zig` and `src/host.zig` with no save-format or script-syntax changes, and remain reversible.
 
+## D-266 Post-Command Room Hook (AfterAct) (2026-12-03, status: accepted)
+
+After any non-intercepted, non-`Inventory` typed command runs in `dispatch_command` (`src/host.zig`), the engine evaluates `command_room(vm, actor)` against the post-action state and fires `AfterAct(actor, room, target)` (when `command.a != null`) or `AfterAct(actor, room)` (when it exists and matches):
+
+1. **Scope and timing:** Recomputing `command_room(vm, actor)` after `dispatch_command_body` ensures room-entry reactions and escalations see the destination room on movement or transition commands, and matches ZIL `M-END` by running after both handled and `"Nothing happens."` commands (except `BeforeAct`-intercepted actions and `Inventory`).
+2. **Preserved command output and tick progression:** Firing `AfterAct` leaves any primary `reply.text` and `reply.walking` untouched while setting `reply.fired = true` so browser and desktop hosts advance the tick and run the spawned handler fiber in FIFO order after any primary cue handler. Built-in command mutations (such as `Takes`, `Drops`, `Opens`, `Closes`, `Wears`, `Removes`, `SwitchesOn`, `SwitchesOff`) occur synchronously in `dispatch_command_body` before `AfterAct` guards evaluate (`D-072`), whereas script primary-cue mutations run in fiber order ahead of `AfterAct` on the tick.
+
+Alternatives: firing `AfterAct` only when a script or built-in handler matched (which skips `M-END`-style room escalations during failed or unhandled player attempts), or checking the pre-command room rather than re-reading `command_room(vm, actor)` after the body runs. The mechanism lives solely in `dispatch_command` with zero save-format or compiler changes and remains reversible.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
