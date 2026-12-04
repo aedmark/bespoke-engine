@@ -860,6 +860,16 @@ pub fn dispatch_command(vm: *VM, compiled: *const CompiledProgram, actor: Entity
     const world = vm.world;
     var reply = CommandReply{};
     var blocked = false;
+    if (!std.mem.eql(u8, command.cue, "Inventory")) {
+        if (command_room(vm, actor)) |room| {
+            const intercepted = (command.a != null and (try vm.fire_cue(compiled, "BeforeAct", actor, room, command.a)) != null) or
+                (try vm.fire_cue(compiled, "BeforeAct", actor, room, null)) != null;
+            if (intercepted) {
+                reply.fired = true;
+                return reply;
+            }
+        }
+    }
     if (std.mem.eql(u8, command.cue, "WalksTo")) {
         if (vm.spatial) |sp| {
             if (walk_target(world, sp, command_room(vm, actor), command.a)) |dest| {
@@ -5926,5 +5936,94 @@ test "P56-03: multi-object dispatch for take all, drop all, exclusions, and chai
 
     // 6. `open all` refused cleanly.
     try testing.expectEqualStrings("You can't use multiple objects with that verb.", (try run_command(&vm, &compiled, &interp, hero, "open all", &buf)).text.?);
+}
+
+test "P56-04: BeforeAct room interception (ZIL M-BEG) and canonical verb synonyms" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\player Hero
+        \\scene Airlock:
+        \\  cast: Hero
+        \\  marks: Doorway, Bulkhead
+        \\  props: Hatch, OakDesk, BrassKey, WoolCoat
+        \\look BrassKey: "A heavy brass passkey."
+        \\relation Openable(box)
+        \\relation Closed(box)
+        \\relation Supporter(surface)
+        \\relation Supports(surface, item)
+        \\relation Portable(item)
+        \\relation Wearable(item)
+        \\relation Worn(actor, item)
+        \\relation Carries(holder, item)
+        \\relation At(item, room)
+        \\relation Vacuum(room)
+        \\relation Sealed(thing)
+        \\remember Openable(Hatch)
+        \\remember Closed(Hatch)
+        \\remember Supporter(OakDesk)
+        \\remember Portable(BrassKey)
+        \\remember Portable(WoolCoat)
+        \\remember Wearable(WoolCoat)
+        \\remember Vacuum(Airlock)
+        \\remember Sealed(Hatch)
+        \\transition to scene Airlock
+        \\on cue BeforeAct(Hero, Airlock) where Vacuum(Airlock):
+        \\  say Hero: "Zero pressure cuts off every move."
+        \\on cue BeforeAct(Hero, Airlock, Hatch) where Sealed(Hatch):
+        \\  say Hero: "The airlock hatch is magnetically sealed."
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+    const airlock = world.lookup_entity("Airlock").?;
+    const bulkhead = spatial.graph.find_waypoint_in_room(airlock, "Bulkhead").?;
+    try spatial.graph.move_waypoint(bulkhead, .{ .x = 80, .y = 80 });
+
+    var interp = command_mod.Interpreter{};
+    var buf: [512]u8 = undefined;
+    var speech: [256]u8 = undefined;
+
+    // 1. Room-wide BeforeAct blocks look, grab key, and go bulkhead without walking;
+    //    target-specific BeforeAct(Hero, Airlock, Hatch) takes precedence on Hatch.
+    for ([_][]const u8{ "look", "grab key", "go bulkhead" }) |line| {
+        const reply = try run_command(&vm, &compiled, &interp, hero, line, &buf);
+        try testing.expect(reply.fired and !reply.walking and reply.text == null);
+        _ = try tick(&vm, &compiled);
+        try testing.expectEqualStrings("Hero: \"Zero pressure cuts off every move.\"", speech_this_tick(&world, &vm, &speech).?);
+    }
+    const r_sealed = try run_command(&vm, &compiled, &interp, hero, "open hatch", &buf);
+    try testing.expect(r_sealed.fired and !r_sealed.walking and r_sealed.text == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"The airlock hatch is magnetically sealed.\"", speech_this_tick(&world, &vm, &speech).?);
+    // Inventory bypasses BeforeAct (matches ZIL).
+    try testing.expectEqualStrings("You are carrying nothing.", (try run_command(&vm, &compiled, &interp, hero, "i", &buf)).text.?);
+
+    // 2. Clearing Vacuum lets non-Hatch verbs run, while target-specific BeforeAct still guards Hatch.
+    _ = world.forget(airlock, world.lookup_relation("Vacuum").?, 0);
+    const r_hatch = try run_command(&vm, &compiled, &interp, hero, "open hatch", &buf);
+    try testing.expect(r_hatch.fired and r_hatch.text == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"The airlock hatch is magnetically sealed.\"", speech_this_tick(&world, &vm, &speech).?);
+
+    // Clear Sealed -> Hatch opens and shuts via synonym, and verb synonyms drive all defaults cleanly.
+    _ = world.forget(world.lookup_entity("Hatch").?, world.lookup_relation("Sealed").?, 0);
+    try testing.expectEqualStrings("You open the Hatch. It is empty.", (try run_command(&vm, &compiled, &interp, hero, "open hatch", &buf)).text.?);
+    try testing.expectEqualStrings("You close the Hatch.", (try run_command(&vm, &compiled, &interp, hero, "shut hatch", &buf)).text.?);
+    try testing.expectEqualStrings("You take the Brass Key.", (try run_command(&vm, &compiled, &interp, hero, "grab key", &buf)).text.?);
+    try testing.expectEqualStrings("You put the Brass Key on the Oak Desk.", (try run_command(&vm, &compiled, &interp, hero, "place key on desk", &buf)).text.?);
+    try testing.expectEqualStrings("A heavy brass passkey.", (try run_command(&vm, &compiled, &interp, hero, "inspect key", &buf)).text.?);
+    try testing.expectEqualStrings("You take the Brass Key from the Oak Desk.", (try run_command(&vm, &compiled, &interp, hero, "grab key", &buf)).text.?);
+    try testing.expectEqualStrings("You drop the Brass Key.", (try run_command(&vm, &compiled, &interp, hero, "discard key", &buf)).text.?);
+    try testing.expectEqualStrings("You take the Wool Coat.", (try run_command(&vm, &compiled, &interp, hero, "grab coat", &buf)).text.?);
+    try testing.expectEqualStrings("You put on the Wool Coat.", (try run_command(&vm, &compiled, &interp, hero, "don coat", &buf)).text.?);
+    try testing.expectEqualStrings("You take off the Wool Coat.", (try run_command(&vm, &compiled, &interp, hero, "doff coat", &buf)).text.?);
 }
 

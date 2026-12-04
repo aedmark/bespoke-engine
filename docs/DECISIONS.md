@@ -3369,6 +3369,18 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** allocating a dynamic `ArrayList(EntityId)` inside `Command` or stripping worn clothing during `drop all`; rejected for stack predictability and ZIL ergonomics.
 
+## D-264 Room-Level Pre-Action Interception and Canonical Verb Synonyms (2026-12-03, status: accepted)
+
+**Context.** In classic ZIL (`M-BEG`), a room routine runs before any object or default verb handler so environmental hazards (vacuum, alarm, darkness, curfew) can block or rewrite actions in one place without repeating checks inside every prop rule. Likewise, ZIL's `SYNONYM` declarations let authors avoid writing separate frames for common verbs.
+
+**Decision.**
+1. **Room-level interception (`BeforeAct` in `src/host.zig`):** At the start of `dispatch_command` for every typed cue other than `Inventory` (matching ZIL's `M-BEG` scope), if the actor stands in `room`, look for a script `on cue BeforeAct(actor, room, target)` handler (when `command.a != null`), then fall back to `BeforeAct(actor, room)`. When either fires, `dispatch_command` returns `CommandReply{ .fired = true }` immediately, skipping auto-walk, prop handlers, and default replies.
+2. **Canonical verb synonyms (`word_matches_literal` and `known_word` in `src/command.zig`):** Extend literal frame matching so `take` matches `grab`/`get`, `drop` matches `discard`, `put` matches `place`/`set`/`insert`, `close` matches `shut`, `examine` matches `inspect`/`check`, `talk` matches `speak`, `wear` matches `don`, and `remove` matches `doff` alongside preposition synonyms.
+
+**Consequences.** Room hazards and lockdowns require a single `BeforeAct` rule (or `where` guard) instead of per-prop checks, while typed input accepts natural verb synonyms without expanding `DEFAULT_FRAMES` limits or script boilerplate.
+
+**Alternatives:** hardcoding extra verb entries in `DEFAULT_FRAMES` (consuming more frame slots and missing multi-word combinations like `grab ... from ...`) or restricting `BeforeAct` to mutating cues only (diverging from ZIL `M-BEG`).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

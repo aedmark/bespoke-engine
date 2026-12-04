@@ -34,10 +34,24 @@ pub const PREPOSITIONS = [_][]const u8{
 
 fn word_matches_literal(lit: []const u8, word: []const u8) bool {
     if (std.mem.eql(u8, lit, word)) return true;
-    if (std.mem.eql(u8, lit, "on")) return std.mem.eql(u8, word, "onto");
-    if (std.mem.eql(u8, lit, "in")) return std.mem.eql(u8, word, "inside") or std.mem.eql(u8, word, "into");
-    if (std.mem.eql(u8, lit, "with")) return std.mem.eql(u8, word, "using");
-    if (std.mem.eql(u8, lit, "to")) return std.mem.eql(u8, word, "toward") or std.mem.eql(u8, word, "towards");
+    const Synonyms = [_]struct { canon: []const u8, alts: []const []const u8 }{
+        .{ .canon = "on", .alts = &.{"onto"} },
+        .{ .canon = "in", .alts = &.{ "inside", "into" } },
+        .{ .canon = "with", .alts = &.{"using"} },
+        .{ .canon = "to", .alts = &.{ "toward", "towards" } },
+        .{ .canon = "take", .alts = &.{ "grab", "get" } },
+        .{ .canon = "drop", .alts = &.{"discard"} },
+        .{ .canon = "put", .alts = &.{ "place", "set", "insert" } },
+        .{ .canon = "close", .alts = &.{"shut"} },
+        .{ .canon = "examine", .alts = &.{ "inspect", "check" } },
+        .{ .canon = "talk", .alts = &.{"speak"} },
+        .{ .canon = "wear", .alts = &.{"don"} },
+        .{ .canon = "remove", .alts = &.{"doff"} },
+    };
+    for (Synonyms) |entry| {
+        if (!std.mem.eql(u8, lit, entry.canon)) continue;
+        for (entry.alts) |alt| if (std.mem.eql(u8, word, alt)) return true;
+    }
     return false;
 }
 
@@ -546,7 +560,7 @@ pub fn known_word(world: *const World, aliases: []const AliasDecl, scope: *const
     if (std.mem.eql(u8, word, "it") or std.mem.eql(u8, word, "again") or std.mem.eql(u8, word, "g")) return true;
     if (is_multi_word(word)) return true;
     for (frames) |f| for (f.slice()) |e| switch (e) {
-        .word => |w| if (std.mem.eql(u8, w, word)) return true,
+        .word => |w| if (word_matches_literal(w, word)) return true,
         .thing => {},
     };
     for (scope.slice()) |entity| {
@@ -1664,4 +1678,38 @@ test "P56-03: multi-object clauses (all, everything, but/except, and/comma chain
     const r_bad = interp.interpret(&world, &.{}, list.slice(), &scope, "open all");
     try testing.expect(r_bad == .too_many_objects);
     try testing.expectEqualStrings("You can't use multiple objects with that verb.", r_bad.message(&world, &msg_buf).?);
+}
+
+test "P56-04: canonical verb synonyms match single and multi-slot frames" {
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+
+    const room = try world.intern_entity("Lab");
+    const hero = try world.intern_entity("Hero");
+    const crate = try world.intern_entity("SteelCrate");
+    const desk = try world.intern_entity("OakDesk");
+    const key = try world.intern_entity("BrassKey");
+    const coat = try world.intern_entity("WoolCoat");
+    const toby = try world.intern_entity("Toby");
+
+    var scope = Scope{ .actor = hero };
+    for ([_]EntityId{ crate, desk, key, coat, toby }) |e| scope.include(e, hero);
+    _ = room;
+
+    const list = FrameList.build(&.{});
+    var interp = Interpreter{};
+
+    try testing.expectEqualStrings("Takes", interp.interpret(&world, &.{}, list.slice(), &scope, "grab key").command.cue);
+    try testing.expectEqualStrings("TakesFrom", interp.interpret(&world, &.{}, list.slice(), &scope, "grab key from crate").command.cue);
+    try testing.expectEqualStrings("Drops", interp.interpret(&world, &.{}, list.slice(), &scope, "discard key").command.cue);
+    try testing.expectEqualStrings("PutsIn", interp.interpret(&world, &.{}, list.slice(), &scope, "insert key inside crate").command.cue);
+    try testing.expectEqualStrings("PutsOn", interp.interpret(&world, &.{}, list.slice(), &scope, "place key onto desk").command.cue);
+    try testing.expectEqualStrings("PutsOn", interp.interpret(&world, &.{}, list.slice(), &scope, "set key on desk").command.cue);
+    try testing.expectEqualStrings("Closes", interp.interpret(&world, &.{}, list.slice(), &scope, "shut crate").command.cue);
+    try testing.expectEqualStrings("LooksAt", interp.interpret(&world, &.{}, list.slice(), &scope, "inspect key").command.cue);
+    try testing.expectEqualStrings("LooksAt", interp.interpret(&world, &.{}, list.slice(), &scope, "check key").command.cue);
+    try testing.expectEqualStrings("TalksTo", interp.interpret(&world, &.{}, list.slice(), &scope, "speak to toby").command.cue);
+    try testing.expectEqualStrings("TalksTo", interp.interpret(&world, &.{}, list.slice(), &scope, "speak toby").command.cue);
+    try testing.expectEqualStrings("Wears", interp.interpret(&world, &.{}, list.slice(), &scope, "don coat").command.cue);
+    try testing.expectEqualStrings("Removes", interp.interpret(&world, &.{}, list.slice(), &scope, "doff coat").command.cue);
 }
