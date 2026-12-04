@@ -348,6 +348,9 @@ pub fn matches(world: *const World, aliases: []const AliasDecl, entity: EntityId
 /// left the room its scene declared. The actor itself is excluded.
 /// The relation a script writes to say where a thing is now: `At(thing, room)` (D-209).
 pub const LOCATION_RELATION = "At";
+/// The relation a script writes for scenery, doors, or landmarks visible across multiple rooms
+/// (`VisibleFrom(thing, room)`, P57-02, D-267).
+pub const VISIBLE_FROM_RELATION = "VisibleFrom";
 /// The relations that say who holds a thing; a held thing is in its holder's scope.
 pub const HOLD_RELATIONS = [_][]const u8{ "Carries", "InInventory" };
 /// Fact-backed container and trait relations (D-260, D-262).
@@ -392,6 +395,21 @@ pub fn is_dark(world: *const World, room: EntityId) bool {
     return has_trait(world, room, DARK_RELATION);
 }
 
+/// True when `entity` has one or more `At(entity, other)` facts and none matches `room`
+/// (`P57-02`, `D-267`): such an entity can be named via `VisibleFrom` from `room` without
+/// being reachable to pick up there.
+pub fn is_distant_at(world: *const World, entity: EntityId, room: EntityId) bool {
+    if (room == .none) return false;
+    const at_rel = world.lookup_relation(LOCATION_RELATION) orelse return false;
+    var q = world.query(entity, at_rel, null);
+    var saw_any = false;
+    while (q.next()) |fact| {
+        saw_any = true;
+        if (fact.object_or_value == room.to_int()) return false;
+    }
+    return saw_any;
+}
+
 /// True when `room` has ambient light, `Lit(room)`, or any reachable visible entity
 /// (including items on surfaces or inside open or `Transparent` containers) carries `Lit`.
 pub fn is_room_lit(world: *const World, spatial: ?*const SpatialSystem, room: ?EntityId, actor: EntityId) bool {
@@ -408,6 +426,7 @@ pub const Scope = struct {
     items: [MAX_SCOPE]EntityId = undefined,
     len: usize = 0,
     actor: EntityId = .none,
+    room: EntityId = .none,
 
     pub fn slice(self: *const Scope) []const EntityId {
         return self.items[0..self.len];
@@ -433,7 +452,7 @@ pub const Scope = struct {
 
     pub fn gather(world: *const World, spatial: ?*const SpatialSystem, room: ?EntityId, actor: EntityId) Scope {
         if (!is_room_lit(world, spatial, room, actor)) {
-            var dark_scope = Scope{ .actor = actor };
+            var dark_scope = Scope{ .actor = actor, .room = room orelse .none };
             dark_scope.add_holdings(world, actor);
             dark_scope.expand_held(world, actor);
             return dark_scope;
@@ -442,7 +461,7 @@ pub const Scope = struct {
     }
 
     fn gather_unfiltered(world: *const World, spatial: ?*const SpatialSystem, room: ?EntityId, actor: EntityId) Scope {
-        var scope = Scope{ .actor = actor };
+        var scope = Scope{ .actor = actor, .room = room orelse .none };
         if (spatial) |sp| {
             if (room) |r| {
                 var it = sp.agents.iterator();
@@ -463,6 +482,11 @@ pub const Scope = struct {
         // moved prop. Scripts write these facts; the engine only reads them (D-209).
         if (room) |r| if (world.lookup_relation(LOCATION_RELATION)) |at| {
             var q = world.query(null, at, r.to_int());
+            while (q.next()) |fact| scope.add(fact.subject, actor);
+        };
+        // Shared scenery, doors, and distant landmarks visible from this room (P57-02, D-267).
+        if (room) |r| if (world.lookup_relation(VISIBLE_FROM_RELATION)) |vf| {
+            var q = world.query(null, vf, r.to_int());
             while (q.next()) |fact| scope.add(fact.subject, actor);
         };
         scope.add_holdings(world, actor);
@@ -1017,7 +1041,7 @@ pub const Interpreter = struct {
 
         if (inc.len == 1 and (std.mem.eql(u8, inc[0], "all") or std.mem.eql(u8, inc[0], "everything"))) {
             for (scope.slice()) |entity| {
-                if (!eligible_for_all(world, scope.actor, cue, entity, second)) continue;
+                if (!eligible_for_all(world, scope.actor, scope.room, cue, entity, second)) continue;
                 add_unique_entity(&targets, &count, entity);
             }
         } else {
@@ -1029,7 +1053,7 @@ pub const Interpreter = struct {
                 if (sub.len > 0) {
                     if (sub.len == 1 and (std.mem.eql(u8, sub[0], "all") or std.mem.eql(u8, sub[0], "everything"))) {
                         for (scope.slice()) |entity| {
-                            if (!eligible_for_all(world, scope.actor, cue, entity, second)) continue;
+                            if (!eligible_for_all(world, scope.actor, scope.room, cue, entity, second)) continue;
                             add_unique_entity(&targets, &count, entity);
                         }
                     } else switch (self.resolve_phrase(world, aliases, scope, sub)) {
@@ -1198,7 +1222,7 @@ fn gwim_candidate(world: *const World, scope: *const Scope, cue: []const u8) ?En
     var found: ?EntityId = null;
     var count: usize = 0;
     for (scope.slice()) |entity| {
-        if (!gwim_matches(world, scope.actor, cue, entity)) continue;
+        if (!gwim_matches(world, scope.actor, scope.room, cue, entity)) continue;
         found = entity;
         count += 1;
         if (count > 1) return null;
@@ -1206,14 +1230,14 @@ fn gwim_candidate(world: *const World, scope: *const Scope, cue: []const u8) ?En
     return if (count == 1) found else null;
 }
 
-fn gwim_matches(world: *const World, actor: EntityId, cue: []const u8, entity: EntityId) bool {
+fn gwim_matches(world: *const World, actor: EntityId, room: EntityId, cue: []const u8, entity: EntityId) bool {
     const openable = has_trait(world, entity, OPENABLE_RELATION) or
         has_trait(world, entity, CLOSED_RELATION) or
         has_trait(world, entity, LOCKED_RELATION);
     if (std.mem.eql(u8, cue, "Opens")) return openable and is_closed(world, entity);
     if (std.mem.eql(u8, cue, "Closes")) return openable and !is_closed(world, entity);
-    if (std.mem.eql(u8, cue, "Takes")) return eligible_for_all(world, actor, "Takes", entity, null);
-    if (std.mem.eql(u8, cue, "Drops")) return eligible_for_all(world, actor, "Drops", entity, null);
+    if (std.mem.eql(u8, cue, "Takes")) return eligible_for_all(world, actor, room, "Takes", entity, null);
+    if (std.mem.eql(u8, cue, "Drops")) return eligible_for_all(world, actor, room, "Drops", entity, null);
     if (std.mem.eql(u8, cue, "Wears")) return held_by_actor(world, actor, entity) and has_trait(world, entity, WEARABLE_RELATION) and !is_worn_by_actor(world, actor, entity);
     if (std.mem.eql(u8, cue, "Removes")) return is_worn_by_actor(world, actor, entity);
     if (std.mem.eql(u8, cue, "SwitchesOn")) return has_trait(world, entity, SWITCHABLE_RELATION) and !has_trait(world, entity, ON_RELATION);
@@ -1313,9 +1337,10 @@ fn inside_closed_container(world: *const World, item: EntityId) bool {
     return false;
 }
 
-fn eligible_for_all(world: *const World, actor: EntityId, cue: []const u8, entity: EntityId, second: ?EntityId) bool {
+fn eligible_for_all(world: *const World, actor: EntityId, room: EntityId, cue: []const u8, entity: EntityId, second: ?EntityId) bool {
     if (std.mem.eql(u8, cue, "Takes")) {
         if (held_by_anyone_rel(world, entity) or inside_closed_container(world, entity)) return false;
+        if (is_distant_at(world, entity, room)) return false;
         return has_trait(world, entity, LOCATION_RELATION) or
             has_trait(world, entity, "Portable") or
             holder_subject(world, CONTAINS_RELATION, entity) != null or
@@ -1997,4 +2022,58 @@ test "P56-05: GWIM single-candidate inference and orphan prompt merging" {
     try testing.expectEqualStrings("What do you want to take the brass key from?", o_take_from.message(&world, &msg_buf).?);
     // Issuing a new command drops pending orphan cleanly.
     try testing.expectEqualStrings("Surveys", interp.interpret(&world, &.{}, list.slice(), &scope, "look").command.cue);
+}
+
+test "P57-02: VisibleFrom cross-room scope, darkness, and distant take guard" {
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const hero = try world.intern_entity("Hero");
+    const hall = try world.intern_entity("Hall");
+    const yard = try world.intern_entity("Yard");
+    const door = try world.intern_entity("IronDoor");
+    const tower = try world.intern_entity("BeaconTower");
+    const coin = try world.intern_entity("SilverCoin");
+
+    const at_rel = try world.intern_relation(LOCATION_RELATION, .set);
+    const vf_rel = try world.intern_relation(VISIBLE_FROM_RELATION, .set);
+    const dark_rel = try world.intern_relation(DARK_RELATION, .set);
+    const lit_rel = try world.intern_relation(LIT_RELATION, .set);
+    const portable_rel = try world.intern_relation("Portable", .set);
+
+    try world.remember(door, vf_rel, hall.to_int(), 0);
+    try world.remember(door, vf_rel, yard.to_int(), 0);
+    try world.remember(tower, vf_rel, hall.to_int(), 0);
+    try world.remember(coin, at_rel, yard.to_int(), 0);
+    try world.remember(coin, portable_rel, 0, 0);
+    try world.remember(coin, vf_rel, hall.to_int(), 0);
+
+    const list = FrameList.build(&.{});
+    var interp = Interpreter{};
+
+    // VisibleFrom brings door, tower, and coin into Hall's scope, while distant coin is blocked from take all / GWIM take.
+    const hall_scope = Scope.gather(&world, &spatial, hall, hero);
+    try testing.expect(hall_scope.contains(door));
+    try testing.expect(hall_scope.contains(tower));
+    try testing.expect(hall_scope.contains(coin));
+    try testing.expectEqual(coin, interp.interpret(&world, &.{}, list.slice(), &hall_scope, "look at coin").command.a.?);
+    try testing.expect(interp.interpret(&world, &.{}, list.slice(), &hall_scope, "take all") == .nothing_to_do);
+    try testing.expect(interp.interpret(&world, &.{}, list.slice(), &hall_scope, "take") == .orphan);
+
+    // In Yard, SilverCoin is local and eligible for GWIM / take all, while BeaconTower is absent.
+    const yard_scope = Scope.gather(&world, &spatial, yard, hero);
+    try testing.expect(yard_scope.contains(door));
+    try testing.expect(yard_scope.contains(coin));
+    try testing.expect(!yard_scope.contains(tower));
+    const gwim_take = interp.interpret(&world, &.{}, list.slice(), &yard_scope, "take");
+    try testing.expectEqualStrings("Takes", gwim_take.command.cue);
+    try testing.expectEqual(coin, gwim_take.command.a.?);
+
+    // Dark rooms hide VisibleFrom landmarks unless Lit(tower) illuminates the room.
+    try world.remember(hall, dark_rel, 0, 0);
+    try testing.expect(!Scope.gather(&world, &spatial, hall, hero).contains(tower));
+    try world.remember(tower, lit_rel, 0, 0);
+    try testing.expect(Scope.gather(&world, &spatial, hall, hero).contains(tower));
 }

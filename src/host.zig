@@ -1290,6 +1290,10 @@ fn default_command_reply_into(vm: *VM, actor: EntityId, command: command_mod.Com
             w.print("Someone else is holding the {s}.", .{iname}) catch {};
             return w.buffered();
         }
+        if (command_room(vm, actor)) |r| if (command_mod.is_distant_at(world, item, r)) {
+            w.print("You can't reach the {s} from here.", .{iname}) catch {};
+            return w.buffered();
+        };
         if (has_rel_fact(world, item, command_mod.LOCATION_RELATION) or has_rel_fact(world, item, "Portable")) {
             try take_into_inventory(world, actor, item);
             w.print("You take the {s}.", .{iname}) catch {};
@@ -6203,5 +6207,86 @@ test "P57-01: AfterAct post-command room hook" {
     try testing.expectEqualStrings("Nothing happens.", r_use.text.?);
     _ = try tick(&vm, &compiled);
     try testing.expectEqualStrings("Hero: \"Red strobes pulse in the cell.\"", speech_this_tick(&world, &vm, &speech).?);
+}
+
+test "P57-02: VisibleFrom shared doors, landmarks, and distant reach" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\player Hero
+        \\entity IronDoor, BeaconTower
+        \\look SilverCoin: "A silver coin glinting across the yard."
+        \\scene Hallway:
+        \\  cast: Hero
+        \\  marks: Gate
+        \\scene Courtyard:
+        \\  marks: YardSpot
+        \\  props: SilverCoin
+        \\relation Openable(box)
+        \\relation Closed(box)
+        \\relation Portable(item)
+        \\relation Carries(holder, item)
+        \\relation At(item, room)
+        \\relation VisibleFrom(thing, room)
+        \\relation Dark(room)
+        \\relation Lit(thing)
+        \\remember Openable(IronDoor)
+        \\remember Closed(IronDoor)
+        \\remember VisibleFrom(IronDoor, Hallway)
+        \\remember VisibleFrom(IronDoor, Courtyard)
+        \\remember VisibleFrom(BeaconTower, Hallway)
+        \\remember Portable(SilverCoin)
+        \\remember At(SilverCoin, Courtyard)
+        \\remember VisibleFrom(SilverCoin, Hallway)
+        \\transition to scene Hallway
+        \\on cue LooksAt(Hero, BeaconTower):
+        \\  say Hero: "A tall stone beacon tower."
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+    const hallway = world.lookup_entity("Hallway").?;
+    const courtyard = world.lookup_entity("Courtyard").?;
+    const yard_spot = spatial.graph.find_waypoint_in_room(courtyard, "YardSpot").?;
+    const tower = world.lookup_entity("BeaconTower").?;
+    const dark_rel = world.lookup_relation("Dark").?;
+    const lit_rel = world.lookup_relation("Lit").?;
+
+    var interp = command_mod.Interpreter{};
+    var buf: [512]u8 = undefined;
+    var speech: [256]u8 = undefined;
+
+    // 1. In Hallway, look omits VisibleFrom entities from Hotspots here, yet IronDoor can be examined & opened.
+    try testing.expectEqualStrings("Hallway.", (try run_command(&vm, &compiled, &interp, hero, "look", &buf)).text.?);
+    try testing.expectEqualStrings("Iron Door: It is closed.", (try run_command(&vm, &compiled, &interp, hero, "examine door", &buf)).text.?);
+    try testing.expectEqualStrings("You open the Iron Door. It is empty.", (try run_command(&vm, &compiled, &interp, hero, "open door", &buf)).text.?);
+
+    // 2. Distant SilverCoin in Courtyard is examinable from Hallway, refuses take, and is skipped by take all.
+    try testing.expectEqualStrings("A silver coin glinting across the yard.", (try run_command(&vm, &compiled, &interp, hero, "look coin", &buf)).text.?);
+    try testing.expectEqualStrings("You can't reach the Silver Coin from here.", (try run_command(&vm, &compiled, &interp, hero, "take coin", &buf)).text.?);
+    try testing.expectEqualStrings("There is nothing to do that with.", (try run_command(&vm, &compiled, &interp, hero, "take all", &buf)).text.?);
+
+    // 3. BeaconTower is hidden when Hallway becomes Dark until Lit(BeaconTower) illuminates it.
+    try world.remember(hallway, dark_rel, 0, 0);
+    try testing.expectEqualStrings("It is pitch dark. You can't see a thing.", (try run_command(&vm, &compiled, &interp, hero, "look", &buf)).text.?);
+    try testing.expectEqualStrings("I don't know the word \"tower\".", (try run_command(&vm, &compiled, &interp, hero, "examine tower", &buf)).text.?);
+    try world.remember(tower, lit_rel, 0, 0);
+    const r_tower = try run_command(&vm, &compiled, &interp, hero, "examine tower", &buf);
+    try testing.expect(r_tower.fired and r_tower.text == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"A tall stone beacon tower.\"", speech_this_tick(&world, &vm, &speech).?);
+
+    // 4. Moving to Courtyard keeps shared IronDoor open and lets Hero take SilverCoin normally.
+    _ = try spatial.transition_actor(hero, courtyard, yard_spot);
+    try testing.expectEqualStrings("The Iron Door is already open.", (try run_command(&vm, &compiled, &interp, hero, "open door", &buf)).text.?);
+    try testing.expectEqualStrings("You close the Iron Door.", (try run_command(&vm, &compiled, &interp, hero, "close door", &buf)).text.?);
+    try testing.expectEqualStrings("You take the Silver Coin.", (try run_command(&vm, &compiled, &interp, hero, "take coin", &buf)).text.?);
 }
 

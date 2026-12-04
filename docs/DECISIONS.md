@@ -3399,6 +3399,16 @@ After any non-intercepted, non-`Inventory` typed command runs in `dispatch_comma
 
 Alternatives: firing `AfterAct` only when a script or built-in handler matched (which skips `M-END`-style room escalations during failed or unhandled player attempts), or checking the pre-command room rather than re-reading `command_room(vm, actor)` after the body runs. The mechanism lives solely in `dispatch_command` with zero save-format or compiler changes and remains reversible.
 
+## D-267 Multi-Room Scenery and Landmarks (VisibleFrom) (2026-12-03, status: accepted)
+
+Entities linked to a room by a `VisibleFrom(entity, room)` fact join that room's `Scope` in `src/command.zig` without belonging to a single scene's `props:` or duplicating state across rooms:
+
+1. **Scope and illumination (`Scope.gather_unfiltered`):** In a lit room, `Scope.gather_unfiltered` queries `VisibleFrom(_, room)` alongside `At(_, room)` and scene fixtures; in a `Dark` room, `VisibleFrom` entities stay hidden unless a `VisibleFrom` entity itself carries `Lit` (and therefore illuminates the room during `is_room_lit`).
+2. **Distant reach guard (`is_distant_at`):** When an entity has one or more `At(entity, other)` facts and none matches the actor's current `Scope.room`, `Takes` (`src/host.zig`), `take all` (`eligible_for_all`), and GWIM `take` (`gwim_matches`) treat it as visible at range rather than reachable (`"You can't reach the {Name} from here."`).
+3. **Survey listing and `look` compatibility:** `format_survey_reply` leaves `VisibleFrom` facts out of `"Hotspots here:"` (matching ZIL `LOCAL-GLOBALS`), and `D-214` / `BSP1` stay untouched (`look <Prop>:` continues to apply to scene props, while room-independent `entity` landmarks use built-in trait descriptions or `on cue LooksAt`).
+
+Alternatives: relaxing `D-214` so `look <Entity>:` applies to all entities (which breaks `D-214`'s rejection of `look` on cast names unless `look_texts` is stored outside scene hotspots) or duplicating scenery props in every adjacent room with manual state synchronization. Reading `VisibleFrom` purely through flat facts in `Scope` keeps one source of truth with zero save-format or bytecode changes.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
