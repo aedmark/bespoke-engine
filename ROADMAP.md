@@ -30,3 +30,14 @@ Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with m
 ## Phase 42: Release Preparation (Deferred Item)
 
 - [ ] P42-07 Windows as a release target, once a contributor who uses Windows maintains it (D-143). Restore the template's Windows CI job, make the engine's SDL2 translation find MSYS2 headers through `--search-prefix`, and add Windows to the release hand-test. Deferred 2026-11-21 by the maintainer.
+
+## Phase 56: Classic Parser Ergonomics and World-Model Depth
+
+Goal: adapt proven Infocom/ZIL parser ergonomics and orthogonal world-model traits onto BeSpoke's flat-fact spine (`src/command.zig`, `src/host.zig`) with zero `.bspk` or `.sav` format changes and full script `on cue` override precedence, followed by a deeper study of historical ZIL scenario craft (`D-075` clean: mechanisms only, never third-party names or text).
+
+- [x] P56-01 Parser ergonomics bundle: `it` pronoun tracking and `again`/`g` command replay in `command.Interpreter`, preposition synonym normalization (`inside`/`onto`/`using`/`toward`), built-in `inventory`/`inv`/`i` and `drop <thing>` (`Drops`) default handlers, and implicit take (`ITAKE`) for accessible items.
+- [ ] P56-02 World-model fact traits bundle: `Supports` surfaces (`put <thing> on <thing>`), `Transparent` closed containers (visible to `look`/`examine`, blocked to `take`), `Wearable`/`Worn` (`wear`/`remove`), `Dark`/`Lit` room visibility gating, and `Switchable`/`On` (`turn on`/`turn off`).
+- [ ] P56-03 Multi-object clauses: `all`/`everything`, `all but`/`all except`, and `and`/comma-chained nouns for `Takes`, `TakesFrom`, `Drops`, and `PutsIn`.
+- [ ] P56-04 Pre-action room-level interception and verb synonyms: room-scoped pre-action interception before individual prop handlers (ZIL `M-BEG` / `PRE-VERB` pattern) and canonical verb/preposition synonym tables to cut repeated `command` frames.
+- [ ] P56-05 Orphan merging and GWIM ("Get What I Mean"): extend `Interpreter.pending` to prompt for missing noun slots and merge bare-noun answers, plus unique-trait GWIM inference for incomplete single-object verbs (`open`, `close`, `take`).
+- [ ] P56-06 Deeper ZIL scenario-craft study (after P56-01 through P56-05): study `earth.zil`, `vogon.zil`, `heart.zil`, and `unearth.zil` for timed daemon orchestration, sensory gating, `NOT-HERE-OBJECT` responses, and systemic puzzle patterns, translating generalizable ideas into BeSpoke engine or authoring patterns.

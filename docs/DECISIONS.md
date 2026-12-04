@@ -3325,6 +3325,20 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** introducing dedicated engine opcodes or `.bspk` sections for container objects, which would duplicate `World`'s flat fact store (`D-001`, `D-006`) and break format simplicity; or implementing containers per scenario in script boilerplate.
 
+## D-261 Classic Parser Ergonomics: Pronoun Tracking, Command Replay, Preposition Synonyms, Inventory/Drop Defaults, and Implicit Take (2026-12-03, status: accepted)
+
+**Context.** Adapting historical ZIL parser ergonomics (`P56-01`) onto BeSpoke's command parser and host dispatch removes everyday friction for parser-game players (`it`, `again`/`g`, natural prepositions, `inventory`, `drop`, and implicit take on `put ... in ...`) without changing `.bspk` or `.sav` binary formats or breaking existing script refusals.
+
+**Decision.**
+1. **Pronoun tracking and replay (`src/command.zig`):** `command.Interpreter` stores `last_target: ?EntityId` (updated on resolved object-targeting cues, excluding `WalksTo`, `Surveys`, `Inventory`, and `Appeals` values) and `last_input` (updated on direct command matches). Bare `"it"` resolves to `last_target` only when still in `Scope`; `"again"` / `"g"` re-runs `last_input` fresh against the current scope (`"Nothing to repeat."` when empty); `"it"`, `"again"`, and `"g"` register in `known_word`.
+2. **Preposition synonym normalization (`src/command.zig`):** `match_frame` treats `onto` as matching `on`, `inside` and `into` as matching `in`, `using` as matching `with`, and `toward`/`towards` as matching `to` (both for literal elements and `<thing>` slot boundaries) while preserving original words for error reporting.
+3. **Built-in `Inventory` and `Drops` (`src/command.zig`, `src/host.zig`):** `DEFAULT_FRAMES` includes `inventory`, `inv`, `i` (`Inventory`) and `drop <thing>` (`Drops`). When no script `on cue` handler fires, `Inventory` lists `Carries`/`InInventory` items (plus open carried containers' contents) and `Drops` moves a carried item to `At(item, room)`.
+4. **Scoped implicit take (`PutsIn` only, `src/host.zig`):** When no script `on cue PutsIn` handler fires and the player is not carrying `item`, if the destination container is open and valid and `item` is accessible (`At`, `Portable`, or inside another open container, not held by anyone), `default_command_reply` runs `take_into_inventory` first and prefixes `(first taking the <item>) ` before placing `item` in `box`. `Uses` and `Presents` stay explicit so custom script `"You do not have X in hand"` checks remain untouched.
+
+**Consequences.** Players can type natural classic-IF command sequences across any BeSpoke game with zero script boilerplate, while script-defined `command` frames and `on cue` handlers keep precedence.
+
+**Alternatives:** enabling implicit take globally across `Uses` and `Presents`; rejected by the maintainer so existing custom item-in-hand checks keep firing accurately.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

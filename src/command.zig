@@ -26,7 +26,19 @@ pub const MAX_CANDIDATES: usize = 8;
 pub const MAX_ALIAS_PHRASES: usize = 8;
 
 pub const ARTICLES = [_][]const u8{ "a", "an", "the" };
-pub const PREPOSITIONS = [_][]const u8{ "with", "on", "to", "about", "into", "in", "at", "from" };
+pub const PREPOSITIONS = [_][]const u8{
+    "with", "using", "on",   "onto",   "to",     "toward",
+    "towards", "about", "into", "in",  "inside", "at",     "from",
+};
+
+fn word_matches_literal(lit: []const u8, word: []const u8) bool {
+    if (std.mem.eql(u8, lit, word)) return true;
+    if (std.mem.eql(u8, lit, "on")) return std.mem.eql(u8, word, "onto");
+    if (std.mem.eql(u8, lit, "in")) return std.mem.eql(u8, word, "inside") or std.mem.eql(u8, word, "into");
+    if (std.mem.eql(u8, lit, "with")) return std.mem.eql(u8, word, "using");
+    if (std.mem.eql(u8, lit, "to")) return std.mem.eql(u8, word, "toward") or std.mem.eql(u8, word, "towards");
+    return false;
+}
 
 pub const Error = error{ InputTooLong, TooManyWords, InvalidFrame, InvalidAlias };
 
@@ -135,6 +147,10 @@ pub const DEFAULT_FRAMES = [_]struct { cue: []const u8, text: []const u8 }{
     .{ .cue = "Surveys", .text = "l" },
     .{ .cue = "LooksAt", .text = "examine <thing>" },
     .{ .cue = "LooksAt", .text = "x <thing>" },
+    .{ .cue = "Inventory", .text = "inventory" },
+    .{ .cue = "Inventory", .text = "inv" },
+    .{ .cue = "Inventory", .text = "i" },
+    .{ .cue = "Drops", .text = "drop <thing>" },
     .{ .cue = "Opens", .text = "open <thing>" },
     .{ .cue = "Closes", .text = "close <thing>" },
     .{ .cue = "TakesFrom", .text = "take <thing> from <thing>" },
@@ -321,6 +337,11 @@ pub const Scope = struct {
         return self.items[0..self.len];
     }
 
+    pub fn contains(self: *const Scope, entity: EntityId) bool {
+        for (self.slice()) |e| if (e == entity) return true;
+        return false;
+    }
+
     /// Adds something the actor can name that is not a thing in the room, such as a value axis
     /// (P45-05), so `appeal to mercy` and `ask Oswin about mercy` resolve.
     pub fn include(self: *Scope, entity: EntityId, actor: EntityId) void {
@@ -430,6 +451,7 @@ pub fn resolve(world: *const World, aliases: []const AliasDecl, scope: *const Sc
 /// scope. Used to report the first unknown word.
 pub fn known_word(world: *const World, aliases: []const AliasDecl, scope: *const Scope, frames: []const Frame, word: []const u8) bool {
     if (is_preposition(word)) return true;
+    if (std.mem.eql(u8, word, "it") or std.mem.eql(u8, word, "again") or std.mem.eql(u8, word, "g")) return true;
     for (frames) |f| for (f.slice()) |e| switch (e) {
         .word => |w| if (std.mem.eql(u8, w, word)) return true,
         .thing => {},
@@ -490,7 +512,7 @@ pub fn match_frame(frame: *const Frame, words: []const []const u8) ?Match {
     for (elements, 0..) |element, e| {
         switch (element) {
             .word => |lit| {
-                if (w >= words.len or !std.mem.eql(u8, words[w], lit)) return null;
+                if (w >= words.len or !word_matches_literal(lit, words[w])) return null;
                 w += 1;
             },
             .thing => {
@@ -498,7 +520,7 @@ pub fn match_frame(frame: *const Frame, words: []const []const u8) ?Match {
                 const stop: ?[]const u8 = if (e + 1 < elements.len) elements[e + 1].word else null;
                 const start = w;
                 while (w < words.len) : (w += 1) {
-                    if (stop) |st| if (std.mem.eql(u8, words[w], st)) break;
+                    if (stop) |st| if (word_matches_literal(st, words[w])) break;
                 }
                 if (w == start) return null;
                 if (stop != null and w == words.len) return null;
@@ -600,6 +622,7 @@ pub const Outcome = union(enum) {
     unknown_word: []const u8,
     not_understood,
     not_here,
+    nothing_to_repeat,
     ambiguous: struct { items: [MAX_CANDIDATES]EntityId, len: usize },
     command: Command,
 
@@ -612,6 +635,7 @@ pub const Outcome = union(enum) {
             .unknown_word => |word| phrase_mod.render(world, .unknown_word, &.{.{ .slot = "word", .value = word }}, buf) catch null,
             .not_understood => phrase_mod.render(world, .not_understood, &.{}, buf) catch null,
             .not_here => phrase_mod.render(world, .not_here, &.{}, buf) catch null,
+            .nothing_to_repeat => "Nothing to repeat.",
             .ambiguous => |amb| blk: {
                 // The list is built from the per-item and joining phrases, so a translation
                 // controls every word of it.
@@ -641,12 +665,16 @@ fn spoken_name(world: *const World, entity: EntityId, buf: []u8) []const u8 {
     return w.buffered();
 }
 
-/// Turns typed lines into commands, remembering one open "which do you mean" question.
+/// Turns typed lines into commands, remembering one open "which do you mean" question,
+/// the last pronoun target (`it`), and the last resolved line (`again`/`g`).
 pub const Interpreter = struct {
     /// The last line's words; `unknown_word` outcomes point here.
     words: Words = .{},
     answered_cue: [64]u8 = undefined,
     pending: ?Pending = null,
+    last_target: ?EntityId = null,
+    last_input: [MAX_INPUT]u8 = undefined,
+    last_input_len: usize = 0,
 
     /// An open "which do you mean" question: the command so far and the slot it is missing.
     const Pending = struct {
@@ -662,6 +690,10 @@ pub const Interpreter = struct {
     /// Interprets one line. A line matching no frame while a question is open is taken as
     /// the answer, a noun naming one of the candidates; any other line drops the question.
     pub fn interpret(self: *Interpreter, world: *const World, aliases: []const AliasDecl, frames: []const Frame, scope: *const Scope, input: []const u8) Outcome {
+        return self.interpret_inner(world, aliases, frames, scope, input, true);
+    }
+
+    fn interpret_inner(self: *Interpreter, world: *const World, aliases: []const AliasDecl, frames: []const Frame, scope: *const Scope, input: []const u8, allow_replay: bool) Outcome {
         tokenize(input, &self.words) catch return .not_understood;
         const words = self.words.slice();
         if (words.len == 0) return .empty;
@@ -682,12 +714,21 @@ pub const Interpreter = struct {
                     .one => |entity| {
                         p.resolved[p.open_slot] = entity;
                         const command = Command{ .cue = "", .a = p.resolved[0], .b = if (p.slots > 1) p.resolved[1] else null };
-                        return self.finish(command);
+                        const out = self.finish(command);
+                        self.record_target(out.command);
+                        return out;
                     },
                     else => {},
                 }
             }
             self.pending = null;
+            if (allow_replay and words.len == 1 and (std.mem.eql(u8, words[0], "again") or std.mem.eql(u8, words[0], "g"))) {
+                if (self.last_input_len == 0) return .nothing_to_repeat;
+                var prev: [MAX_INPUT]u8 = undefined;
+                const n = self.last_input_len;
+                @memcpy(prev[0..n], self.last_input[0..n]);
+                return self.interpret_inner(world, aliases, frames, scope, prev[0..n], false);
+            }
             for (words) |word| if (!known_word(world, aliases, scope, frames, word)) return .{ .unknown_word = word };
             return .not_understood;
         }
@@ -696,7 +737,7 @@ pub const Interpreter = struct {
         const m = matched.?;
         var resolved: [MAX_SLOTS]?EntityId = .{ null, null };
         for (0..m.slots) |i| {
-            switch (resolve(world, aliases, scope, m.phrases[i])) {
+            switch (self.resolve_phrase(world, aliases, scope, m.phrases[i])) {
                 .one => |entity| resolved[i] = entity,
                 .none => {
                     for (m.phrases[i]) |word| if (!known_word(world, aliases, scope, frames, word)) return .{ .unknown_word = word };
@@ -715,7 +756,7 @@ pub const Interpreter = struct {
                     // Later slots are resolved now so the answer completes the command.
                     var later = i + 1;
                     while (later < m.slots) : (later += 1) {
-                        switch (resolve(world, aliases, scope, m.phrases[later])) {
+                        switch (self.resolve_phrase(world, aliases, scope, m.phrases[later])) {
                             .one => |entity| p.resolved[later] = entity,
                             else => return .not_understood,
                         }
@@ -725,7 +766,32 @@ pub const Interpreter = struct {
                 },
             }
         }
-        return .{ .command = .{ .cue = m.frame.cue, .a = resolved[0], .b = resolved[1] } };
+        const cmd = Command{ .cue = m.frame.cue, .a = resolved[0], .b = resolved[1] };
+        self.record_target(cmd);
+        if (allow_replay and input.len <= MAX_INPUT) {
+            @memcpy(self.last_input[0..input.len], input);
+            self.last_input_len = input.len;
+        }
+        return .{ .command = cmd };
+    }
+
+    fn resolve_phrase(self: *const Interpreter, world: *const World, aliases: []const AliasDecl, scope: *const Scope, phrase: []const []const u8) Resolution {
+        if (phrase.len == 1 and std.mem.eql(u8, phrase[0], "it")) {
+            if (self.last_target) |target| {
+                if (scope.contains(target)) return .{ .one = target };
+            }
+            return .none;
+        }
+        return resolve(world, aliases, scope, phrase);
+    }
+
+    fn record_target(self: *Interpreter, cmd: Command) void {
+        const target = cmd.a orelse return;
+        if (std.mem.eql(u8, cmd.cue, "WalksTo") or
+            std.mem.eql(u8, cmd.cue, "Surveys") or
+            std.mem.eql(u8, cmd.cue, "Inventory") or
+            std.mem.eql(u8, cmd.cue, "Appeals")) return;
+        self.last_target = target;
     }
 
     /// Completes a command from the open question and closes it. The cue is copied to
@@ -1028,4 +1094,86 @@ test "D-260 containment hides closed items, reveals open and nested items, and d
     try testing.expectEqualStrings("PutsIn", r_put.command.cue);
     try testing.expectEqual(fuse, r_put.command.a.?);
     try testing.expectEqual(locker, r_put.command.b.?);
+}
+
+test "P56-01: pronoun it, again/g replay, preposition synonyms, and inventory/drop defaults" {
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+
+    const room = try world.intern_entity("Deck");
+    const hero = try world.intern_entity("Hero");
+    const locker = try world.intern_entity("SteelLocker");
+    const fuse = try world.intern_entity("SpareFuse");
+    const desk = try world.intern_entity("OakDesk");
+
+    const at_rel = try world.intern_relation(LOCATION_RELATION, .set);
+    try world.remember(locker, at_rel, room.to_int(), 0);
+    try world.remember(fuse, at_rel, room.to_int(), 0);
+
+    const scope = Scope.gather(&world, null, room, hero);
+    var other_scope = Scope{};
+    other_scope.add(desk, hero);
+
+    const custom = [_]CommandDecl{
+        .{ .cue = "Places", .text = "put <thing> on <thing>" },
+    };
+    const list = FrameList.build(&custom);
+    var interp = Interpreter{};
+    var msg_buf: [64]u8 = undefined;
+
+    // 1. Empty again/g reports Nothing to repeat.
+    const empty_again = interp.interpret(&world, &.{}, list.slice(), &scope, "again");
+    try testing.expectEqualStrings("Nothing to repeat.", empty_again.message(&world, &msg_buf).?);
+    try testing.expect(interp.interpret(&world, &.{}, list.slice(), &scope, "g") == .nothing_to_repeat);
+
+    // 2. Pronoun it before any target is not_here (recognized word, not unknown_word).
+    try testing.expect(interp.interpret(&world, &.{}, list.slice(), &scope, "take it") == .not_here);
+
+    // 3. Target resolution sets `it`; subsequent commands use `it`; `WalksTo`/`Inventory` preserve `it`.
+    const r_open = interp.interpret(&world, &.{}, list.slice(), &scope, "open locker");
+    try testing.expectEqualStrings("Opens", r_open.command.cue);
+    try testing.expectEqual(locker, r_open.command.a.?);
+
+    const r_look_it = interp.interpret(&world, &.{}, list.slice(), &scope, "look at it");
+    try testing.expectEqualStrings("LooksAt", r_look_it.command.cue);
+    try testing.expectEqual(locker, r_look_it.command.a.?);
+
+    // Inventory & drop frames match; Inventory does not clobber last_target.
+    try testing.expectEqualStrings("Inventory", interp.interpret(&world, &.{}, list.slice(), &scope, "i").command.cue);
+    try testing.expectEqualStrings("Inventory", interp.interpret(&world, &.{}, list.slice(), &scope, "inv").command.cue);
+    try testing.expectEqualStrings("Inventory", interp.interpret(&world, &.{}, list.slice(), &scope, "inventory").command.cue);
+
+    const r_close_it = interp.interpret(&world, &.{}, list.slice(), &scope, "close it");
+    try testing.expectEqualStrings("Closes", r_close_it.command.cue);
+    try testing.expectEqual(locker, r_close_it.command.a.?);
+
+    // 4. `again` and `g` replay the last resolved command against current scope.
+    const r_g = interp.interpret(&world, &.{}, list.slice(), &scope, "g");
+    try testing.expectEqualStrings("Closes", r_g.command.cue);
+    try testing.expectEqual(locker, r_g.command.a.?);
+    try testing.expect(interp.interpret(&world, &.{}, list.slice(), &other_scope, "again") == .not_here);
+
+    // 5. Drop & Preposition synonyms (`inside`, `onto`, `using`, `toward`).
+    const r_drop = interp.interpret(&world, &.{}, list.slice(), &scope, "drop fuse");
+    try testing.expectEqualStrings("Drops", r_drop.command.cue);
+    try testing.expectEqual(fuse, r_drop.command.a.?);
+
+    const r_inside = interp.interpret(&world, &.{}, list.slice(), &scope, "put fuse inside locker");
+    try testing.expectEqualStrings("PutsIn", r_inside.command.cue);
+    try testing.expectEqual(fuse, r_inside.command.a.?);
+    try testing.expectEqual(locker, r_inside.command.b.?);
+
+    const r_onto = interp.interpret(&world, &.{}, list.slice(), &scope, "put fuse onto locker");
+    try testing.expectEqualStrings("Places", r_onto.command.cue);
+    try testing.expectEqual(fuse, r_onto.command.a.?);
+    try testing.expectEqual(locker, r_onto.command.b.?);
+
+    const r_using = interp.interpret(&world, &.{}, list.slice(), &scope, "use fuse using locker");
+    try testing.expectEqualStrings("Uses", r_using.command.cue);
+    try testing.expectEqual(fuse, r_using.command.a.?);
+    try testing.expectEqual(locker, r_using.command.b.?);
+
+    const r_toward = interp.interpret(&world, &.{}, list.slice(), &scope, "walk toward locker");
+    try testing.expectEqualStrings("WalksTo", r_toward.command.cue);
+    try testing.expectEqual(locker, r_toward.command.a.?);
 }

@@ -1157,12 +1157,70 @@ fn default_command_reply(vm: *VM, actor: EntityId, command: command_mod.Command)
         return null;
     }
 
+    if (std.mem.eql(u8, command.cue, "Inventory")) {
+        var held: [command_mod.MAX_SCOPE]EntityId = undefined;
+        var count: usize = 0;
+        for (command_mod.HOLD_RELATIONS) |rel_name| {
+            const rel = world.lookup_relation(rel_name) orelse continue;
+            var q = world.query(actor, rel, null);
+            while (q.next()) |fact| {
+                const item = EntityId.from_int(fact.object_or_value);
+                var dup = false;
+                for (held[0..count]) |prev| if (prev == item) {
+                    dup = true;
+                    break;
+                };
+                if (!dup and count < held.len) {
+                    held[count] = item;
+                    count += 1;
+                }
+            }
+        }
+        if (count == 0) {
+            w.writeAll("You are carrying nothing.") catch {};
+            return w.buffered();
+        }
+        w.writeAll("You are carrying: ") catch {};
+        for (held[0..count], 0..) |item, i| {
+            if (i > 0) w.writeAll(", ") catch break;
+            w.writeAll(entity_label(world, item, &name_a)) catch break;
+            if (!command_mod.is_closed(world, item) and has_rel_fact(world, item, command_mod.CONTAINS_RELATION)) {
+                const snap = w.end;
+                w.writeAll(" (containing ") catch break;
+                if (write_contents_list(world, item, &w)) {
+                    w.writeByte(')') catch break;
+                } else {
+                    w.end = snap;
+                }
+            }
+        }
+        w.writeByte('.') catch {};
+        return w.buffered();
+    }
+
+    if (std.mem.eql(u8, command.cue, "Drops")) {
+        const item = command.a orelse return null;
+        const iname = entity_label(world, item, &name_a);
+        if (!actor_holds(world, actor, item)) {
+            w.print("You aren't carrying the {s}.", .{iname}) catch {};
+            return w.buffered();
+        }
+        for (command_mod.HOLD_RELATIONS) |rel_name| forget_any(world, actor, rel_name, item.to_int());
+        if (command_room(vm, actor)) |room| {
+            const at_rel = try world.intern_relation(command_mod.LOCATION_RELATION, .set);
+            try world.remember(item, at_rel, room.to_int(), 0);
+        }
+        w.print("You drop the {s}.", .{iname}) catch {};
+        return w.buffered();
+    }
+
     if (std.mem.eql(u8, command.cue, "PutsIn")) {
         const item = command.a orelse return null;
         const box = command.b orelse return null;
         const iname = entity_label(world, item, &name_a);
         const bname = entity_label(world, box, &name_b);
-        if (!actor_holds(world, actor, item)) {
+        const holds_item = actor_holds(world, actor, item);
+        if (!holds_item and !can_implicit_take(world, item, box)) {
             w.print("You aren't carrying the {s}.", .{iname}) catch {};
             return w.buffered();
         }
@@ -1174,6 +1232,10 @@ fn default_command_reply(vm: *VM, actor: EntityId, command: command_mod.Command)
             w.print("The {s} is closed.", .{bname}) catch {};
             return w.buffered();
         }
+        if (!holds_item) {
+            try take_into_inventory(world, actor, item);
+            w.print("(first taking the {s}) ", .{iname}) catch {};
+        }
         for (command_mod.HOLD_RELATIONS) |rel_name| forget_any(world, actor, rel_name, item.to_int());
         forget_any(world, item, command_mod.LOCATION_RELATION, null);
         const contains_rel = try world.intern_relation(command_mod.CONTAINS_RELATION, .set);
@@ -1183,6 +1245,12 @@ fn default_command_reply(vm: *VM, actor: EntityId, command: command_mod.Command)
     }
 
     return null;
+}
+
+fn can_implicit_take(world: *const World, item: EntityId, dest_box: EntityId) bool {
+    if (held_by_anyone(world, item)) return false;
+    if (holder_box(world, item)) |src| return src != dest_box and !command_mod.is_closed(world, src);
+    return has_rel_fact(world, item, command_mod.LOCATION_RELATION) or has_rel_fact(world, item, "Portable");
 }
 
 fn format_survey_reply(vm: *VM, actor: EntityId, w: *std.Io.Writer) ?[]const u8 {
@@ -5376,5 +5444,74 @@ test "D-260 script on cue Opens and Surveys override built-in fallbacks" {
     _ = try tick(&vm, &compiled);
     try testing.expectEqualStrings("Hero: \"The hinges shriek.\"", speech_this_tick(&world, &vm, &speech).?);
     try testing.expect(world.has_fact(world.lookup_entity("Chest").?, world.lookup_relation("Closed").?, 0));
+}
+
+test "P56-01: inventory, drop, pronoun it, again/g replay, and PutsIn implicit take" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\player Hero
+        \\scene Workshop:
+        \\  cast: Hero
+        \\  marks: Bench
+        \\  props: Crate, ToolBox, HeavyAnvil
+        \\entity BrassKey
+        \\entity SpareFuse
+        \\relation Openable(box)
+        \\relation Closed(box)
+        \\relation Contains(box, item)
+        \\relation Carries(holder, item)
+        \\relation At(item, room)
+        \\remember Openable(Crate)
+        \\remember Openable(ToolBox)
+        \\remember Closed(Crate)
+        \\remember Contains(ToolBox, SpareFuse)
+        \\remember At(BrassKey, Workshop)
+        \\transition to scene Workshop
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+
+    var interp = command_mod.Interpreter{};
+    var buf: [384]u8 = undefined;
+
+    // 1. Empty inventory & empty again.
+    try testing.expectEqualStrings("Nothing to repeat.", (try run_command(&vm, &compiled, &interp, hero, "again", &buf)).text.?);
+    try testing.expectEqualStrings("You are carrying nothing.", (try run_command(&vm, &compiled, &interp, hero, "i", &buf)).text.?);
+
+    // 2. Pronoun `it` + `again`: open crate -> close it -> g.
+    try testing.expectEqualStrings("You open the Crate. It is empty.", (try run_command(&vm, &compiled, &interp, hero, "open crate", &buf)).text.?);
+    try testing.expectEqualStrings("You close the Crate.", (try run_command(&vm, &compiled, &interp, hero, "close it", &buf)).text.?);
+    try testing.expectEqualStrings("The Crate is already closed.", (try run_command(&vm, &compiled, &interp, hero, "g", &buf)).text.?);
+
+    // 3. Implicit take in `PutsIn`: open crate, put BrassKey from floor and SpareFuse from open ToolBox inside, refuse fixed HeavyAnvil.
+    try testing.expectEqualStrings("You open the Crate. It is empty.", (try run_command(&vm, &compiled, &interp, hero, "open it", &buf)).text.?);
+    try testing.expectEqualStrings(
+        "(first taking the Brass Key) You put the Brass Key in the Crate.",
+        (try run_command(&vm, &compiled, &interp, hero, "put key in crate", &buf)).text.?,
+    );
+    try testing.expectEqualStrings(
+        "(first taking the Spare Fuse) You put the Spare Fuse in the Crate.",
+        (try run_command(&vm, &compiled, &interp, hero, "put fuse inside crate", &buf)).text.?,
+    );
+    try testing.expectEqualStrings(
+        "You aren't carrying the Heavy Anvil.",
+        (try run_command(&vm, &compiled, &interp, hero, "put anvil in crate", &buf)).text.?,
+    );
+
+    // 4. Take, Inventory (with carried open box contents), and Drop back to floor.
+    try testing.expectEqualStrings("You take the Brass Key from the Crate.", (try run_command(&vm, &compiled, &interp, hero, "take key", &buf)).text.?);
+    try testing.expectEqualStrings("You are carrying: Brass Key.", (try run_command(&vm, &compiled, &interp, hero, "inv", &buf)).text.?);
+    try testing.expectEqualStrings("You drop the Brass Key.", (try run_command(&vm, &compiled, &interp, hero, "drop it", &buf)).text.?);
+    try testing.expectEqualStrings("You are carrying nothing.", (try run_command(&vm, &compiled, &interp, hero, "i", &buf)).text.?);
+    try testing.expectEqualStrings("You take the Brass Key.", (try run_command(&vm, &compiled, &interp, hero, "take key", &buf)).text.?);
 }
 
