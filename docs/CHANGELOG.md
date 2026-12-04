@@ -4,6 +4,15 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.5.0 - 2026-12-04
+
+Classic interactive-fiction parser ergonomics, orthogonal world-model traits, room action hooks, cross-room scenery, sensory/posture verbs, and authoring patterns (Phases 56 and 57, `D-261` through `D-269`); `.bspk` and `.sav` formats remain `BSP1` format 1 and `BSV1` versions 1 and 2. Projects made by `bespoke init` now build in CI against `v1.5.0`.
+
+- **Parser ergonomics & multi-object clauses (`P56-01`, `P56-03`, `D-261`, `D-263`, `src/command.zig`, `src/host.zig`):** added `it` pronoun tracking (`last_target`), `again` / `g` command replay (`"Nothing to repeat."`), preposition synonyms (`onto`, `inside`/`into`, `using`, `toward`/`towards`), built-in `Inventory` (`inventory`/`inv`/`i`) and `Drops` (`drop <thing>`), scoped implicit taking on `PutsIn`, and `all` / `everything` / `but` / `except` / `and` / comma-chained clauses on `Takes`, `TakesFrom`, `Drops`, `PutsIn`, and `PutsOn` (excluding `Worn` items on bulk drop/put).
+- **World-model fact traits (`P56-02`, `D-262`, `src/command.zig`, `src/host.zig`):** added `Supporter` / `Supports` (`put <thing> on <thing>`), `Transparent` closed containers (visible to `look`/`examine`, refused on `take`), `Wearable` / `Worn` (`wear`/`remove`, requiring hold before wearing and auto-doffing on drop/put), `Switchable` / `On` (`turn on`/`turn off`), and `Dark` / `Lit` / `LightSource` darkness gating (`"It is pitch dark. You can't see a thing."`).
+- **Pre-action room interception, GWIM, & orphan merging (`P56-04`, `P56-05`, `D-264`, `D-265`, `src/command.zig`, `src/host.zig`):** added `BeforeAct(actor, room [, target])` room pre-action interception (skipping `Inventory`), canonical verb synonyms (`grab`/`get`, `discard`, `place`/`set`/`insert`, `shut`, `inspect`/`check`, `speak`, `don`, `doff`), trait-based single-candidate GWIM inference with `"(the <Name>) ..."` default prefixing, and `.orphan` missing-noun prompting with bare-noun merging into scope.
+- **Scenario-craft hooks, cross-room scope, & sensory/posture verbs (`P57-01` through `P57-05`, `D-266` through `D-269`, `src/command.zig`, `src/host.zig`, `docs/script_spec.md`):** added post-command `AfterAct(actor, room [, target])`, cross-room `VisibleFrom(entity, room)` scenery/landmarks with distant `Takes` guards (`"You can't reach the <Name> from here."`), built-in `Waits` (`wait`, `z`), `Listens` (`listen [to]`), `Smells` (`smell`), `Sits`/`Stands`/`Lies` frames and defaults, opt-in `NotHere(actor, room [, target])` absent-object hooks, automatic `it` sync on scripted inventory transfers (`sync_holdings`), and a classic scenario-craft patterns guide in `docs/script_spec.md`.
+
 ## 1.4.6 - 2026-12-03
 
 First-class engine containment, typed interactive auto-walk, and built-in room look fallback (`D-260`), with Signal 47 refactored onto native containers; `.bspk` and `.sav` formats remain `BSP1` format 1 and `BSV1` versions 1 and 2. Projects made by `bespoke init` now build in CI against `v1.4.6`.
