@@ -3,7 +3,7 @@
 Item IDs are permanent: `P<phase>-<nn>`. Never renumber; append new items at the end of their phase.
 `[ ]` open · `[~]` in progress · `[x]` done · `[-]` dropped.
 
-Phases 1 through 41 and 43 through 50 are complete and archived in [the November 2026 roadmap archive](docs/archive/ROADMAP_2026_11.md). Phases 51, 52, completed items of 42, core items of Phases 53 through 55, and Phase 56 are archived in [the December 2026 roadmap archive](docs/archive/ROADMAP_2026_12.md). Phase 42 retains `P42-07` while Windows waits on a contributor; Phases 53 through 55 retain only optional patch-extension items.
+Phases 1 through 41 and 43 through 50 are complete and archived in [the November 2026 roadmap archive](docs/archive/ROADMAP_2026_11.md). Phases 51, 52, completed items of 42, core items of Phases 53 through 55, and Phases 56 and 57 are archived in [the December 2026 roadmap archive](docs/archive/ROADMAP_2026_12.md). Phase 42 retains `P42-07` while Windows waits on a contributor; Phases 53 through 55 retain only optional patch-extension items.
 
 What recent phases taught:
 - Phase 34 (loose ends): deferrals inside finished items were real work, and each browser deck exposed host gaps (startup routines, lock-aware walks, typed command bars).
@@ -23,6 +23,7 @@ What recent phases taught:
 - Phases 53 and 54 (FM and SID synthesis): data-only patch banks and integer phase/filter math plug cleanly into the MML clock without perturbing `@0`..`@7` chiptune goldens or 1.0 `.bspk` compatibility.
 - Phase 55 (Music Tracker): fixed-step quantization with explicit refusal of free-form MML preserves byte-exact scripts under live pattern editing and AudioWorklet audition.
 - Phase 56 (classic parser ergonomics and world-model depth): pronouns, replay, multi-object clauses, trait-based world state, room pre-action hooks, and GWIM/orphan merging compose cleanly on flat facts in `src/command.zig` and `src/host.zig` with zero save-format changes and full script override precedence.
+- Phase 57 (scenario-craft hooks, sensory verbs, and cross-room scope): post-command room hooks (`AfterAct`), cross-room scenery (`VisibleFrom`), built-in sensory/posture verbs, opt-in absent-object cues (`NotHere`), and inventory-diff pronoun sync extend classic scenario craft cleanly without altering `D-214`, `BSP1`, or `BSV1`.
 
 ## Post-1.0 Maintenance and Optional Extensions
 
@@ -31,13 +32,3 @@ Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with m
 ## Phase 42: Release Preparation (Deferred Item)
 
 - [ ] P42-07 Windows as a release target, once a contributor who uses Windows maintains it (D-143). Restore the template's Windows CI job, make the engine's SDL2 translation find MSYS2 headers through `--search-prefix`, and add Windows to the release hand-test. Deferred 2026-11-21 by the maintainer.
-
-## Phase 57: Scenario-Craft Hooks, Sensory Verbs, and Cross-Room Scope
-
-Goal: translate the generalizable scenario-craft mechanisms from the `P56-06` study into orthogonal engine hooks, cross-room scope, built-in sensory/turn verbs, and authoring documentation on BeSpoke's flat-fact spine (`src/command.zig`, `src/host.zig`, `docs/script_spec.md`) with zero `.bspk` or `.sav` format changes.
-
-- [x] P57-01 Post-command room hook (`AfterAct`): fire `AfterAct(actor, room [, target])` after a resolved typed command completes (parallel to ZIL `M-END`), enabling room-end escalations, first-turn scene triggers, and post-action transitions without polling.
-- [x] P57-02 Multi-room scenery and landmarks (`VisibleFrom`): extend `Scope` discovery to include entities linked via `VisibleFrom(entity, room)` so shared doors, windows, and distant landmarks exist as one entity visible across multiple rooms (parallel to ZIL `LOCAL-GLOBALS`).
-- [x] P57-03 Built-in sensory, turn-pass, and posture verbs: add canonical parser frames and default handlers for `Waits` (`wait`, `z`), `Listens` (`listen`, `listen to <thing>`), `Smells` (`smell`, `smell <thing>`), and posture commands (`sit`, `stand`, `lie`).
-- [x] P57-04 Absent-object hook (`NotHere`) and pronoun continuity: fire a script-overridable `NotHere(actor, room, target)` cue when a typed command names a known world entity outside current `Scope` before falling back to `"You can't see any such thing."`, and keep `it` (`last_target`) synced when built-in or scripted events transfer items.
-- [ ] P57-05 Classic scenario-craft authoring patterns: document idiomatic BeSpoke patterns in `docs/script_spec.md` for timed escalating countdowns (`wait N` routines + `AfterAct`), bounded conversational/follow windows (`for N ticks` expiring facts), posture/impairment gating (`BeforeAct` + `where`), dynamic room descriptions (`on cue Surveys`), and multi-component physical puzzle chains.

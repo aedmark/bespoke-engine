@@ -435,6 +435,77 @@ remember Contains(SteelLocker, SpareFuse)
 - `Contains(box, item)` places `item` inside `box`; `Supports(surface, item)` places `item` on `surface`. `Scope.gather` hides items inside `Closed` opaque containers until opened, keeps items inside `Closed` `Transparent` containers visible to `look`/`examine` (while refusing `take`), and keeps `Dark` rooms hidden unless `Lit(room)` or a visible entity carries `Lit`.
 - Without custom `on cue` handlers, the built-in handlers update `Closed`, `Contains`, `Supports`, `Carries`, `Worn`, `On`, and `Lit` (`LightSource`), refusing `Locked` or `Closed` containers and requiring holding a `Wearable` before `wear`/`put on`. Any script declaring a custom `on cue` handler takes precedence.
 
+#### Classic scenario-craft authoring patterns (P57-05)
+
+These idiomatic patterns compose Phase 56 and Phase 57 mechanisms from flat facts and cues with no custom host hooks:
+
+1. **Timed escalating countdowns (`wait N` routines + `AfterAct`):** Use `on cue AfterAct(Hero, Room)` guarded by `!Escalating(Room)` to arm a multi-beat hazard the first time the player acts there, while the routine exits early if a counter-fact resolves it.
+
+```bespoke
+routine PumpFailure:
+  say EngineRoom: "Water rises around your ankles."
+  wait 3
+  if Drained(EngineRoom):
+    stop
+  say EngineRoom: "The bilge alarms shriek across the deck."
+
+on cue AfterAct(Hero, EngineRoom) where !Escalating(EngineRoom), !Drained(EngineRoom):
+  remember Escalating(EngineRoom)
+  start PumpFailure
+```
+
+2. **Bounded conversational and follow windows (`for N ticks`):** Assert expiring facts when an NPC asks a question or leaves a room so follow-up commands expire naturally with zero cleanup code.
+
+```bespoke
+on cue TalksTo(Hero, Gatekeeper) where !Answered(Hero):
+  remember AwaitingReply(Hero, Gatekeeper) for 3 ticks
+  say Gatekeeper: "Give the passphrase before the bell strikes."
+
+on cue AfterAct(Hero, Courtyard) where AwaitingReply(Hero, Gatekeeper):
+  say Gatekeeper: "Wait a moment longer and the gate shuts."
+```
+
+3. **Posture and impairment gating (`BeforeAct` + `where`):** Combine `BeforeAct(actor, room)` with posture facts toggled by `Sits`, `Lies`, and `Stands` (remember `Inventory` bypasses `BeforeAct` and `AfterAct` automatically).
+
+```bespoke
+on cue Lies(Hero, BunkBed):
+  remember LyingDown(Hero)
+  say Hero: "You stretch out on the bunk."
+
+on cue Stands(Hero) where LyingDown(Hero):
+  forget LyingDown(Hero)
+  say Hero: "You swing your boots back onto the floor."
+
+on cue BeforeAct(Hero, Cabin) where LyingDown(Hero):
+  say Hero: "You will have to stand up first."
+```
+
+4. **Dynamic room descriptions (`Surveys`), cross-room landmarks (`VisibleFrom`), and absent objects (`NotHere`):** Override `on cue Surveys(Hero):` when live world facts change the room overview, link shared doors or distant sights across rooms with `VisibleFrom`, and handle out-of-scope references cleanly with `NotHere`.
+
+```bespoke
+remember VisibleFrom(IronDoor, Hallway)
+remember VisibleFrom(IronDoor, Courtyard)
+
+on cue Surveys(Hero) where At(Hero, Hallway):
+  if Closed(IronDoor):
+    say Hallway: "A cold stone hall. The iron door stands shut."
+  else:
+    say Hallway: "A cold stone hall. Cold air blows through the open door."
+
+on cue NotHere(Hero, Hallway, SilverCoin):
+  say Hero: "The coin stays visible only from the yard parapet."
+```
+
+5. **Multi-component physical puzzle chains:** Express compound setups as independent facts updated by built-in verbs and joined by one `where` guard or `when` rule, keeping `it` synchronized when rewards are granted via `Carries(Hero, Item)`.
+
+```bespoke
+when Supports(Pedestal, Lantern), Lit(Lantern), !Unlocked(VaultDoor):
+  forget Closed(VaultDoor)
+  remember Unlocked(VaultDoor)
+  remember Carries(Hero, VaultBadge)
+  say VaultDoor: "Twin bolts draw back as the badge drops into your hand."
+```
+
 ### Presenting evidence (P44-03)
 
 `present <thing> to <thing>` and `show <thing> to <thing>` are engine frames for `Presents`. The first noun is the evidence and the second is the character, matching the cue's roles: `on cue Presents(Ines, Pell, ExposureSlip):`.
