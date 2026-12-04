@@ -878,6 +878,52 @@ pub const Interpreter = struct {
     last_target: ?EntityId = null,
     last_input: [MAX_INPUT]u8 = undefined,
     last_input_len: usize = 0,
+    known_holdings: [MAX_SCOPE]EntityId = undefined,
+    known_holdings_len: usize = 0,
+    holdings_initialized: bool = false,
+
+    pub fn set_pronoun(self: *Interpreter, entity: EntityId) void {
+        self.last_target = entity;
+    }
+
+    /// Syncs held entities (`Carries` / `InInventory`) and updates `last_target` (`it`)
+    /// whenever a scripted event or room action grants a new item to `actor` (`P57-04`, `D-269`).
+    pub fn sync_holdings(self: *Interpreter, world: *const World, actor: EntityId) void {
+        if (actor == .none) return;
+        var current: [MAX_SCOPE]EntityId = undefined;
+        var count: usize = 0;
+        for (HOLD_RELATIONS) |rel_name| {
+            const rel = world.lookup_relation(rel_name) orelse continue;
+            var q = world.query(actor, rel, null);
+            while (q.next()) |fact| {
+                const item = EntityId.from_int(fact.object_or_value);
+                if (item == .none) continue;
+                var dup = false;
+                for (current[0..count]) |prev| if (prev == item) {
+                    dup = true;
+                    break;
+                };
+                if (!dup and count < current.len) {
+                    current[count] = item;
+                    count += 1;
+                }
+            }
+        }
+        if (self.holdings_initialized) {
+            for (current[0..count]) |item| {
+                var existed = false;
+                for (self.known_holdings[0..self.known_holdings_len]) |prev| if (prev == item) {
+                    existed = true;
+                    break;
+                };
+                if (!existed) self.last_target = item;
+            }
+        } else {
+            self.holdings_initialized = true;
+        }
+        @memcpy(self.known_holdings[0..count], current[0..count]);
+        self.known_holdings_len = count;
+    }
 
     /// An open "which do you mean" question: the command so far and the slot it is missing.
     const Pending = struct {
@@ -1133,7 +1179,8 @@ pub const Interpreter = struct {
         if (std.mem.eql(u8, cmd.cue, "WalksTo") or
             std.mem.eql(u8, cmd.cue, "Surveys") or
             std.mem.eql(u8, cmd.cue, "Inventory") or
-            std.mem.eql(u8, cmd.cue, "Appeals")) return;
+            std.mem.eql(u8, cmd.cue, "Appeals") or
+            std.mem.eql(u8, cmd.cue, "NotHere")) return;
         self.last_target = target;
     }
 
@@ -1354,6 +1401,73 @@ fn inside_closed_container(world: *const World, item: EntityId) bool {
         cur = holder_subject(world, SUPPORTS_RELATION, cur) orelse break;
     }
     return false;
+}
+
+fn is_entity_identifier(name: []const u8) bool {
+    if (name.len == 0 or !std.ascii.isAlphabetic(name[0])) return false;
+    for (name[1..]) |ch| {
+        if (!std.ascii.isAlphanumeric(ch) and ch != '_') return false;
+    }
+    return true;
+}
+
+fn entity_in_world(world: *const World, spatial: ?*const SpatialSystem, aliases: []const AliasDecl, entity: EntityId) bool {
+    if (spatial) |sp| {
+        if (sp.agents.contains(entity)) return true;
+        for (sp.hotspots.items) |hs| if (hs.entity == entity) return true;
+    }
+    for (aliases) |a| if (a.entity == entity) return true;
+    var q_sub = world.query(entity, null, null);
+    if (q_sub.next() != null) return true;
+    var q_obj = world.query(null, null, entity.to_int());
+    while (q_obj.next()) |fact| {
+        const meta = world.get_relation_meta(fact.relation) orelse continue;
+        if (meta.object_kind == .entity or meta.object_kind == .unknown) return true;
+    }
+    return false;
+}
+
+/// Searches world entities outside `scope` when an otherwise-matched frame fails noun resolution
+/// (`P57-04`, `D-269`), returning the unique out-of-scope world entity named by the missing slot.
+pub fn find_absent_target(
+    world: *const World,
+    spatial: ?*const SpatialSystem,
+    aliases: []const AliasDecl,
+    frames: []const Frame,
+    scope: *const Scope,
+    input: []const u8,
+) ?EntityId {
+    var words = Words{};
+    tokenize(input, &words) catch return null;
+    const wslice = words.slice();
+    if (wslice.len == 0) return null;
+
+    var matched: ?Match = null;
+    for (frames) |*f| {
+        if (match_frame(f, wslice)) |m| {
+            matched = m;
+            break;
+        }
+    }
+    const m = matched orelse return null;
+    for (0..m.slots) |slot_idx| {
+        const phrase = m.phrases[slot_idx];
+        if (resolve(world, aliases, scope, phrase) != .none) continue;
+        var found: ?EntityId = null;
+        var count: usize = 0;
+        for (world.entity_names.items, 0..) |name, idx| {
+            const id = EntityId.from_int(@intCast(idx + 1));
+            if (id == scope.actor or scope.contains(id)) continue;
+            if (!is_entity_identifier(name)) continue;
+            if (!entity_in_world(world, spatial, aliases, id)) continue;
+            if (!matches(world, aliases, id, phrase)) continue;
+            found = id;
+            count += 1;
+            if (count > 1) return null;
+        }
+        return if (count == 1) found else null;
+    }
+    return null;
 }
 
 fn eligible_for_all(world: *const World, actor: EntityId, room: EntityId, cue: []const u8, entity: EntityId, second: ?EntityId) bool {
@@ -2168,4 +2282,47 @@ test "P57-03: Waits, Listens, Smells, and posture frames" {
         try testing.expectEqualStrings("Lies", r.command.cue);
         try testing.expectEqual(cot, r.command.a.?);
     }
+}
+
+test "P57-04: find_absent_target and sync_holdings pronoun continuity" {
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const hero = try world.intern_entity("Hero");
+    const hall = try world.intern_entity("Hall");
+    const yard = try world.intern_entity("Yard");
+    const key = try world.intern_entity("BrassKey");
+    const pass_card = try world.intern_entity("PassCard");
+    // Punctuated speech sentence should never be treated as an entity identifier.
+    _ = try world.intern_entity("Hero speaks about a brass key.");
+
+    const at_rel = try world.intern_relation(LOCATION_RELATION, .set);
+    const carries_rel = try world.intern_relation(HOLD_RELATIONS[0], .set);
+    try world.remember(key, at_rel, yard.to_int(), 0);
+    try world.remember(pass_card, at_rel, yard.to_int(), 0);
+
+    const list = FrameList.build(&.{});
+    const hall_scope = Scope.gather(&world, &spatial, hall, hero);
+
+    // Out-of-scope world entity resolves via find_absent_target; gibberish stays null.
+    try testing.expectEqual(key, find_absent_target(&world, &spatial, &.{}, list.slice(), &hall_scope, "examine brass key").?);
+    try testing.expect(find_absent_target(&world, &spatial, &.{}, list.slice(), &hall_scope, "examine blargle") == null);
+
+    // sync_holdings initializes cleanly on first call, then updates `it` (`last_target`) on new acquisitions.
+    var interp = Interpreter{};
+    interp.sync_holdings(&world, hero);
+    try testing.expect(interp.last_target == null);
+    try world.remember(hero, carries_rel, pass_card.to_int(), 0);
+    _ = world.forget(pass_card, at_rel, yard.to_int());
+    interp.sync_holdings(&world, hero);
+    try testing.expectEqual(pass_card, interp.last_target.?);
+
+    const updated_scope = Scope.gather(&world, &spatial, hall, hero);
+    try testing.expectEqual(pass_card, interp.interpret(&world, &.{}, list.slice(), &updated_scope, "examine it").command.a.?);
+
+    // Explicit set_pronoun updates `it` cleanly too.
+    interp.set_pronoun(key);
+    try testing.expectEqual(key, interp.last_target.?);
 }

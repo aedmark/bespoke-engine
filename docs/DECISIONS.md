@@ -3418,6 +3418,15 @@ Standard interactive-fiction sensory, turn-pass, and posture commands now live d
 
 Alternatives: keeping these verbs script-declared per scenario (which forces every interactive-fiction script to declare `wait`/`z`/`listen`/`smell`/`sit`/`stand`/`lie` manually or reject standard player input) or emitting `"Nothing happens."` on unhandled sensory checks. Adding them to `DEFAULT_FRAMES` with built-in fallbacks keeps zero `.bspk`/`.sav` changes and remains reversible.
 
+## D-269 Absent-Object Hook (NotHere) and Pronoun Continuity (2026-12-03, status: accepted)
+
+Two scenario-craft gaps from `P56-06` close in `src/command.zig` and `src/host.zig` with zero bytecode or save-format changes:
+
+1. **Absent-object cue (`NotHere(actor, room [, target])`):** When `interpret_command` receives `.not_here` or `.unknown_word`, `command.find_absent_target` checks whether the matched frame's missing `<thing>` slot uniquely names a declared world entity (`entity_in_world` plus identifier syntax filter, excluding punctuated speech text and out-of-world words) outside `Scope`. Only when the current room has a matching 3-arg `NotHere(actor, room, target)` or 2-arg `NotHere(actor, room)` script handler does `interpret_command` route to `NotHere`, bypassing `BeforeAct` and `AfterAct` in `dispatch_command`; rooms without `NotHere` handlers and unmapped gibberish preserve the exact existing `.unknown_word` / `.not_here` replies.
+2. **Scripted transfer pronoun continuity (`Interpreter.sync_holdings`, `set_pronoun`):** At the start of `interpret_command`, `interp.sync_holdings(world, actor)` compares `HOLD_RELATIONS` (`Carries`, `InInventory`) against the interpreter's snapshot and sets `last_target` (`it`) to any newly acquired entity (after the initial baseline snapshot). If a scripted rule or dialogue action hands an object to the player (`remember Carries(Hero, Card)`), `examine it` and `drop it` immediately target the new object without requiring an extra noun reference. `record_target` leaves `last_target` untouched on `NotHere`.
+
+Alternatives: expanding `Scope` or parser vocabulary globally for every world entity (which changes `"I don't know the word ..."` behavior in rooms with no `NotHere` handler and dark rooms) or tracking scripted transfers inside the VM bytecode runtime rather than the command interpreter snapshot. Keeping `find_absent_target` opt-in per `NotHere` cue match and `sync_holdings` inside `Interpreter` keeps all existing behavior intact and reversible.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

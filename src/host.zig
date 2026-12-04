@@ -486,9 +486,22 @@ pub fn interpret_command(
     const frames = command_mod.FrameList.build(compiled.commands.items);
     var scope = command_mod.Scope.gather(world, vm.spatial, room, actor);
     include_values(world, compiled, &scope, actor);
+    interp.sync_holdings(world, actor);
     const outcome = interp.interpret(world, compiled.aliases.items, frames.slice(), &scope, input);
     return switch (outcome) {
         .command => |c| .{ .command = c },
+        .not_here, .unknown_word => blk: {
+            if (room) |r| {
+                if (command_mod.find_absent_target(world, vm.spatial, compiled.aliases.items, frames.slice(), &scope, input)) |target| {
+                    if (compiled.select_cue_match(world, "NotHere", actor, r, target) != null or
+                        compiled.select_cue_match(world, "NotHere", actor, r, null) != null)
+                    {
+                        break :blk .{ .command = .{ .cue = "NotHere", .a = r, .b = target } };
+                    }
+                }
+            }
+            break :blk .{ .reply = outcome.message(world, buf) };
+        },
         else => .{ .reply = outcome.message(world, buf) },
     };
 }
@@ -853,14 +866,14 @@ fn dispatch_spell(vm: *VM, compiled: *const CompiledProgram, caster: EntityId, s
     }
 }
 
-/// Runs an interpreted command. `BeforeAct` intercepts before the action (`Inventory` exempt);
-/// `WalksTo` starts a world-aware walk to a mark or agent waypoint; `Presents` records the
-/// presentation; anything unhandled answers "Nothing happens." After non-intercepted commands
-/// (other than `Inventory`), `AfterAct(actor, room [, target])` fires against the actor's
-/// current room without overwriting any command reply text.
+/// Runs an interpreted command. `BeforeAct` intercepts before the action (`Inventory` and
+/// `NotHere` exempt); `WalksTo` starts a world-aware walk to a mark or agent waypoint;
+/// `Presents` records the presentation; anything unhandled answers "Nothing happens." After
+/// non-intercepted commands (other than `Inventory` and `NotHere`), `AfterAct(actor, room [, target])`
+/// fires against the actor's current room without overwriting any command reply text.
 pub fn dispatch_command(vm: *VM, compiled: *const CompiledProgram, actor: EntityId, command: command_mod.Command) !CommandReply {
-    const is_inventory = std.mem.eql(u8, command.cue, "Inventory");
-    if (!is_inventory) {
+    const skip_hooks = std.mem.eql(u8, command.cue, "Inventory") or std.mem.eql(u8, command.cue, "NotHere");
+    if (!skip_hooks) {
         if (command_room(vm, actor)) |room| {
             const intercepted = (command.a != null and (try vm.fire_cue(compiled, "BeforeAct", actor, room, command.a)) != null) or
                 (try vm.fire_cue(compiled, "BeforeAct", actor, room, null)) != null;
@@ -868,7 +881,7 @@ pub fn dispatch_command(vm: *VM, compiled: *const CompiledProgram, actor: Entity
         }
     }
     var reply = try dispatch_command_body(vm, compiled, actor, command);
-    if (!is_inventory) {
+    if (!skip_hooks) {
         if (command_room(vm, actor)) |room| {
             const after_fired = (command.a != null and (try vm.fire_cue(compiled, "AfterAct", actor, room, command.a)) != null) or
                 (try vm.fire_cue(compiled, "AfterAct", actor, room, null)) != null;
@@ -882,6 +895,11 @@ fn dispatch_command_body(vm: *VM, compiled: *const CompiledProgram, actor: Entit
     const world = vm.world;
     var reply = CommandReply{};
     var blocked = false;
+    if (std.mem.eql(u8, command.cue, "NotHere")) {
+        reply.fired = (try vm.fire_cue(compiled, "NotHere", actor, command.a, command.b)) != null or
+            (try vm.fire_cue(compiled, "NotHere", actor, command.a, null)) != null;
+        return reply;
+    }
     if (std.mem.eql(u8, command.cue, "WalksTo")) {
         if (vm.spatial) |sp| {
             if (walk_target(world, sp, command_room(vm, actor), command.a)) |dest| {
@@ -6415,5 +6433,89 @@ test "P57-03: Waits, Listens, Smells, and posture defaults and script overrides"
     try testing.expect(r_wait2.fired and r_wait2.text == null);
     _ = try tick(&vm, &compiled);
     try testing.expectEqualStrings("Hero: \"The cabin air grows thick while you wait.\"", speech_this_tick(&world, &vm, &speech).?);
+}
+
+test "P57-04: NotHere absent-object cue and scripted transfer pronoun sync" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\player Hero
+        \\look PassCard: "A stamped brass passcard."
+        \\scene Hallway:
+        \\  cast: Hero, Guard
+        \\  marks: Desk
+        \\scene Courtyard:
+        \\  marks: Gate
+        \\  props: BrassKey, SilverCoin, PassCard
+        \\relation At(item, room)
+        \\relation Carries(holder, item)
+        \\relation Portable(item)
+        \\relation Alerted(room)
+        \\relation Blocked(room)
+        \\remember Portable(BrassKey)
+        \\remember Portable(PassCard)
+        \\remember At(BrassKey, Courtyard)
+        \\remember At(SilverCoin, Courtyard)
+        \\remember Alerted(Hallway)
+        \\remember Blocked(Hallway)
+        \\transition to scene Hallway
+        \\on cue BeforeAct(Hero, Hallway) where Blocked(Hallway):
+        \\  say Hero: "BeforeAct ran."
+        \\on cue AfterAct(Hero, Hallway) where Alerted(Hallway):
+        \\  say Hero: "AfterAct ran."
+        \\on cue NotHere(Hero, Hallway, BrassKey):
+        \\  say Hero: "You left the brass key out in the courtyard."
+        \\on cue NotHere(Hero, Hallway):
+        \\  say Hero: "That belongs across the courtyard."
+        \\on cue TalksTo(Hero, Guard):
+        \\  remember Carries(Hero, PassCard)
+        \\  say Hero: "The guard hands you a passcard."
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+    const hallway = world.lookup_entity("Hallway").?;
+    const courtyard = world.lookup_entity("Courtyard").?;
+    const gate = spatial.graph.find_waypoint_in_room(courtyard, "Gate").?;
+    const alerted_rel = world.lookup_relation("Alerted").?;
+    const blocked_rel = world.lookup_relation("Blocked").?;
+
+    var interp = command_mod.Interpreter{};
+    var buf: [512]u8 = undefined;
+    var speech: [256]u8 = undefined;
+
+    // 1. NotHere(Hero, Hallway, BrassKey) takes precedence over 2-arg NotHere and bypasses BeforeAct/AfterAct.
+    const r_key = try run_command(&vm, &compiled, &interp, hero, "take brass key", &buf);
+    try testing.expect(r_key.fired and r_key.text == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"You left the brass key out in the courtyard.\"", speech_this_tick(&world, &vm, &speech).?);
+
+    // 2. 2-arg NotHere(Hero, Hallway) answers other absent world entities; nonsense stays .unknown_word.
+    const r_coin = try run_command(&vm, &compiled, &interp, hero, "examine coin", &buf);
+    try testing.expect(r_coin.fired and r_coin.text == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"That belongs across the courtyard.\"", speech_this_tick(&world, &vm, &speech).?);
+    try testing.expectEqualStrings("I don't know the word \"blargle\".", (try run_command(&vm, &compiled, &interp, hero, "examine blargle", &buf)).text.?);
+
+    // 3. Clearing Blocked lets TalksTo(Hero, Guard) grant PassCard, automatically syncing `it`.
+    _ = world.forget(hallway, alerted_rel, 0);
+    _ = world.forget(hallway, blocked_rel, 0);
+    const r_talk = try run_command(&vm, &compiled, &interp, hero, "talk to guard", &buf);
+    try testing.expect(r_talk.fired);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"The guard hands you a passcard.\"", speech_this_tick(&world, &vm, &speech).?);
+    try testing.expectEqualStrings("A stamped brass passcard.", (try run_command(&vm, &compiled, &interp, hero, "examine it", &buf)).text.?);
+    try testing.expectEqualStrings("You drop the Pass Card.", (try run_command(&vm, &compiled, &interp, hero, "drop it", &buf)).text.?);
+
+    // 4. In Courtyard (no NotHere handler), absent entity lookup keeps standard message.
+    _ = try spatial.transition_actor(hero, courtyard, gate);
+    try testing.expectEqualStrings("I don't know the word \"guard\".", (try run_command(&vm, &compiled, &interp, hero, "talk to guard", &buf)).text.?);
 }
 
