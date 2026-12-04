@@ -958,7 +958,17 @@ pub fn dispatch_command(vm: *VM, compiled: *const CompiledProgram, actor: Entity
         reply.fired = (try vm.fire_cue(compiled, command.cue, actor, command.a, command.b)) != null;
     }
     if (!reply.fired) {
-        if (try default_command_reply(vm, actor, command)) |text| {
+        var scratch: [384]u8 = undefined;
+        if (try default_command_reply_into(vm, actor, command, if (command.inferred) &scratch else &command_reply_buf)) |text| {
+            if (command.inferred) {
+                if (command.a) |inferred_entity| {
+                    var name_buf: [64]u8 = undefined;
+                    var w: std.Io.Writer = .fixed(&command_reply_buf);
+                    w.print("(the {s}) {s}", .{ entity_label(world, inferred_entity, &name_buf), text }) catch {};
+                    reply.text = w.buffered();
+                    return reply;
+                }
+            }
             reply.text = text;
             return reply;
         }
@@ -6025,5 +6035,71 @@ test "P56-04: BeforeAct room interception (ZIL M-BEG) and canonical verb synonym
     try testing.expectEqualStrings("You take the Wool Coat.", (try run_command(&vm, &compiled, &interp, hero, "grab coat", &buf)).text.?);
     try testing.expectEqualStrings("You put on the Wool Coat.", (try run_command(&vm, &compiled, &interp, hero, "don coat", &buf)).text.?);
     try testing.expectEqualStrings("You take off the Wool Coat.", (try run_command(&vm, &compiled, &interp, hero, "doff coat", &buf)).text.?);
+}
+
+test "P56-05: GWIM inferred targets and orphan prompt merging end to end" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\player Hero
+        \\scene Storage:
+        \\  cast: Hero
+        \\  marks: Door
+        \\  props: SteelLocker, OakCrate, BrassKey, WoolCoat, BrassLamp
+        \\relation Openable(box)
+        \\relation Closed(box)
+        \\relation Wearable(item)
+        \\relation Worn(actor, item)
+        \\relation Switchable(thing)
+        \\relation On(thing)
+        \\relation Portable(item)
+        \\relation Carries(holder, item)
+        \\relation At(item, room)
+        \\remember Openable(SteelLocker)
+        \\remember Closed(SteelLocker)
+        \\remember Openable(OakCrate)
+        \\remember Portable(BrassKey)
+        \\remember Portable(WoolCoat)
+        \\remember Wearable(WoolCoat)
+        \\remember Switchable(BrassLamp)
+        \\remember Carries(Hero, WoolCoat)
+        \\remember Carries(Hero, BrassLamp)
+        \\transition to scene Storage
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+
+    var interp = command_mod.Interpreter{};
+    var buf: [512]u8 = undefined;
+
+    // 1. GWIM unique matches prefix `(the <Name>) `.
+    try testing.expectEqualStrings("(the Steel Locker) You open the Steel Locker. It is empty.", (try run_command(&vm, &compiled, &interp, hero, "open", &buf)).text.?);
+    try testing.expectEqualStrings("(the Brass Key) You take the Brass Key.", (try run_command(&vm, &compiled, &interp, hero, "take", &buf)).text.?);
+    try testing.expectEqualStrings("(the Wool Coat) You put on the Wool Coat.", (try run_command(&vm, &compiled, &interp, hero, "wear", &buf)).text.?);
+    try testing.expectEqualStrings("(the Wool Coat) You take off the Wool Coat.", (try run_command(&vm, &compiled, &interp, hero, "remove", &buf)).text.?);
+    try testing.expectEqualStrings("(the Brass Lamp) You turn the Brass Lamp on.", (try run_command(&vm, &compiled, &interp, hero, "turn on", &buf)).text.?);
+
+    // Drop key explicitly, then close locker -> 2 openable boxes now open? Both locker and crate are closed after closing both.
+    _ = try run_command(&vm, &compiled, &interp, hero, "drop lamp", &buf);
+    _ = try run_command(&vm, &compiled, &interp, hero, "drop coat", &buf);
+    try testing.expectEqualStrings("(the Brass Key) You drop the Brass Key.", (try run_command(&vm, &compiled, &interp, hero, "drop", &buf)).text.?);
+
+    // 2. Ambiguous closed boxes fall through to 1-slot orphan prompt + merge.
+    _ = try run_command(&vm, &compiled, &interp, hero, "close locker", &buf);
+    _ = try run_command(&vm, &compiled, &interp, hero, "close crate", &buf);
+    try testing.expectEqualStrings("What do you want to open?", (try run_command(&vm, &compiled, &interp, hero, "open", &buf)).text.?);
+    try testing.expectEqualStrings("You open the Steel Locker. It is empty.", (try run_command(&vm, &compiled, &interp, hero, "locker", &buf)).text.?);
+
+    // 3. Two-slot orphan prompt + merge (`put key in` -> `locker`).
+    try testing.expectEqualStrings("What do you want to put the brass key in?", (try run_command(&vm, &compiled, &interp, hero, "put key in", &buf)).text.?);
+    try testing.expectEqualStrings("(first taking the Brass Key) You put the Brass Key in the Steel Locker.", (try run_command(&vm, &compiled, &interp, hero, "locker", &buf)).text.?);
 }
 

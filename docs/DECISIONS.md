@@ -3381,6 +3381,15 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** hardcoding extra verb entries in `DEFAULT_FRAMES` (consuming more frame slots and missing multi-word combinations like `grab ... from ...`) or restricting `BeforeAct` to mutating cues only (diverging from ZIL `M-BEG`).
 
+## D-265 Orphan Prompt Merging and Trait-Based GWIM Inference (2026-12-03, status: accepted)
+
+When a typed command matches a frame missing a trailing object slot (`verb`, or `verb obj prep`), `src/command.zig` checks for an unambiguous target or prompts for the missing noun:
+
+1. **Trait-based GWIM (`gwim_candidate` / `gwim_matches`):** For incomplete single-object verbs (`Takes`, `Drops`, `Opens`, `Closes`, `Wears`, `Removes`, `SwitchesOn`, `SwitchesOff`), if exactly one entity in `Scope` satisfies the matching world trait or relation (for example closed openable items for `open`, open closeable items for `close`, held wearable items not already worn for `wear`, worn items for `remove`), the interpreter resolves that unique target automatically and marks `Command.inferred = true`. When `Command.inferred` is set and no script handler overrides the reply, `dispatch_command` in `src/host.zig` prefixes the default reply with `"(the {Label}) {text}"`.
+2. **Orphan prompt and bare-noun merging (`OrphanPrompt` / `Interpreter.Pending`):** When GWIM does not find a unique target (zero or multiple candidates, or another verb missing its trailing slot such as `examine`, `look at`, `take ... from`, `use ... on`, `talk to`, or `go to`), the interpreter returns `.orphan` (`"What do you want to {verb}?"` or `"What do you want to {verb} the {name} {prep}?"`) and records pending context. A dangling preposition on a single-slot match (`phrases[0]` failing lookup during `.none` handling) also falls through to `try_incomplete` instead of reporting `.not_here`. When the player answers with bare noun words, `Pending` merges the reply into the incomplete slot and resolves against `Scope`, chaining into `.ambiguous` if multiple matches remain.
+
+Alternatives: treating bare verbs as syntax errors (`"Nothing happens."` or `"You can't see any such thing."`), which rejects natural ZIL-style elliptical commands (`open`, `take`, `put key in`) and follow-up noun replies; or inferring targets by recency rather than trait state, which guesses wrong when multiple props are nearby. Both mechanisms stay isolated in `src/command.zig` and `src/host.zig` with no save-format or script-syntax changes, and remain reversible.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

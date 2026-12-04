@@ -613,9 +613,20 @@ pub const Match = struct {
 /// Matches words against one frame. A word element must equal the next word; a slot takes
 /// every word up to the frame's next literal word (or the end) and must take at least one.
 pub fn match_frame(frame: *const Frame, words: []const []const u8) ?Match {
+    return match_elements(frame, frame.slice(), words);
+}
+
+/// Matches an incomplete trailing-slot frame against `words` (P56-05, D-265), e.g. `"open"` for
+/// `"open <thing>"` or `"put key in"` for `"put <thing> in <thing>"`.
+fn match_incomplete_frame(frame: *const Frame, words: []const []const u8) ?Match {
+    const elements = frame.slice();
+    if (elements.len < 2 or elements[elements.len - 1] != .thing) return null;
+    return match_elements(frame, elements[0 .. elements.len - 1], words);
+}
+
+fn match_elements(frame: *const Frame, elements: []const Element, words: []const []const u8) ?Match {
     var m = Match{ .frame = frame };
     var w: usize = 0;
-    const elements = frame.slice();
     for (elements, 0..) |element, e| {
         switch (element) {
             .word => |lit| {
@@ -723,6 +734,7 @@ pub const Command = struct {
     b: ?EntityId = null,
     extra: [MAX_MULTI]EntityId = undefined,
     extra_len: usize = 0,
+    inferred: bool = false,
 
     pub fn target_count(self: *const Command) usize {
         if (self.a == null) return 0;
@@ -737,8 +749,16 @@ pub const Command = struct {
     }
 };
 
-/// What a typed line produced (D-057 point 4). `ambiguous` keeps its candidates so the next
-/// line can answer the question with a bare noun.
+pub const OrphanPrompt = struct {
+    verb_buf: [32]u8 = undefined,
+    verb_len: u8 = 0,
+    prep_buf: [16]u8 = undefined,
+    prep_len: u8 = 0,
+    target: ?EntityId = null,
+};
+
+/// What a typed line produced (D-057 point 4). `ambiguous` and `orphan` keep open state in
+/// `Interpreter` so the next line can answer the question with a bare noun.
 pub const Outcome = union(enum) {
     empty,
     unknown_word: []const u8,
@@ -747,6 +767,7 @@ pub const Outcome = union(enum) {
     nothing_to_repeat,
     too_many_objects,
     nothing_to_do,
+    orphan: OrphanPrompt,
     ambiguous: struct { items: [MAX_CANDIDATES]EntityId, len: usize },
     command: Command,
 
@@ -762,6 +783,19 @@ pub const Outcome = union(enum) {
             .nothing_to_repeat => "Nothing to repeat.",
             .too_many_objects => "You can't use multiple objects with that verb.",
             .nothing_to_do => "There is nothing to do that with.",
+            .orphan => |p| blk: {
+                var w: std.Io.Writer = .fixed(buf);
+                const verb = p.verb_buf[0..p.verb_len];
+                if (p.target) |entity| {
+                    var name_buf: [64]u8 = undefined;
+                    const name = if (world.display_text(entity)) |text| text else spoken_name(world, entity, &name_buf);
+                    const prep = p.prep_buf[0..p.prep_len];
+                    w.print("What do you want to {s} the {s} {s}?", .{ verb, name, prep }) catch break :blk null;
+                } else {
+                    w.print("What do you want to {s}?", .{verb}) catch break :blk null;
+                }
+                break :blk w.buffered();
+            },
             .ambiguous => |amb| blk: {
                 // The list is built from the per-item and joining phrases, so a translation
                 // controls every word of it.
@@ -834,17 +868,35 @@ pub const Interpreter = struct {
 
         if (matched == null) {
             if (self.pending) |*p| {
-                var narrowed = Scope{};
-                for (p.candidates[0..p.candidate_count]) |c| narrowed.add(c, .none);
-                switch (resolve(world, aliases, &narrowed, words)) {
-                    .one => |entity| {
-                        p.resolved[p.open_slot] = entity;
-                        const command = Command{ .cue = "", .a = p.resolved[0], .b = if (p.slots > 1) p.resolved[1] else null };
-                        const out = self.finish(command);
-                        self.record_target(out.command);
-                        return out;
-                    },
-                    else => {},
+                if (p.candidate_count > 0) {
+                    var narrowed = Scope{ .actor = scope.actor };
+                    for (p.candidates[0..p.candidate_count]) |c| narrowed.add(c, .none);
+                    switch (self.resolve_phrase(world, aliases, &narrowed, words)) {
+                        .one => |entity| {
+                            p.resolved[p.open_slot] = entity;
+                            const command = Command{ .cue = "", .a = p.resolved[0], .b = if (p.slots > 1) p.resolved[1] else null };
+                            const out = self.finish(command);
+                            self.record_target(out.command);
+                            return out;
+                        },
+                        else => {},
+                    }
+                } else {
+                    switch (self.resolve_phrase(world, aliases, scope, words)) {
+                        .one => |entity| {
+                            p.resolved[p.open_slot] = entity;
+                            const command = Command{ .cue = "", .a = p.resolved[0], .b = if (p.slots > 1) p.resolved[1] else null };
+                            const out = self.finish(command);
+                            self.record_target(out.command);
+                            return out;
+                        },
+                        .many => |amb| {
+                            p.candidates = amb.items;
+                            p.candidate_count = amb.len;
+                            return .{ .ambiguous = .{ .items = amb.items, .len = amb.len } };
+                        },
+                        .none => {},
+                    }
                 }
             }
             self.pending = null;
@@ -854,6 +906,9 @@ pub const Interpreter = struct {
                 const n = self.last_input_len;
                 @memcpy(prev[0..n], self.last_input[0..n]);
                 return self.interpret_inner(world, aliases, frames, scope, prev[0..n], false);
+            }
+            if (self.try_incomplete(world, aliases, frames, scope, words, input, allow_replay)) |out| {
+                return out;
             }
             for (words) |word| if (!known_word(world, aliases, scope, frames, word)) return .{ .unknown_word = word };
             return .not_understood;
@@ -895,6 +950,11 @@ pub const Interpreter = struct {
             switch (self.resolve_phrase(world, aliases, scope, m.phrases[i])) {
                 .one => |entity| resolved[i] = entity,
                 .none => {
+                    // Check whether a trailing preposition (e.g. `look at`, `take fuse from`,
+                    // `use key on`) was swallowed by a 1-slot frame and actually prompts an orphan.
+                    if (self.try_incomplete(world, aliases, frames, scope, words, input, allow_replay)) |out| {
+                        return out;
+                    }
                     for (m.phrases[i]) |word| if (!known_word(world, aliases, scope, frames, word)) return .{ .unknown_word = word };
                     return .not_here;
                 },
@@ -1044,7 +1104,122 @@ pub const Interpreter = struct {
         c.cue = self.answered_cue[0..p.cue_len];
         return .{ .command = c };
     }
+
+    fn try_incomplete(
+        self: *Interpreter,
+        world: *const World,
+        aliases: []const AliasDecl,
+        frames: []const Frame,
+        scope: *const Scope,
+        words: []const []const u8,
+        input: []const u8,
+        allow_replay: bool,
+    ) ?Outcome {
+        for (frames) |*f| {
+            const inc = match_incomplete_frame(f, words) orelse continue;
+            if (inc.slots == 0) {
+                if (gwim_candidate(world, scope, f.cue)) |target| {
+                    const cmd = Command{ .cue = f.cue, .a = target, .inferred = true };
+                    self.record_target(cmd);
+                    if (allow_replay and input.len <= MAX_INPUT) {
+                        @memcpy(self.last_input[0..input.len], input);
+                        self.last_input_len = input.len;
+                    }
+                    return .{ .command = cmd };
+                }
+                var p = Pending{
+                    .cue_len = @min(f.cue.len, 64),
+                    .resolved = .{ null, null },
+                    .open_slot = 0,
+                    .slots = 1,
+                    .candidates = undefined,
+                    .candidate_count = 0,
+                };
+                @memcpy(p.cue_buf[0..p.cue_len], f.cue[0..p.cue_len]);
+                self.pending = p;
+                return .{ .orphan = build_orphan(words, null) };
+            }
+            if (inc.slots == 1) {
+                switch (self.resolve_phrase(world, aliases, scope, inc.phrases[0])) {
+                    .one => |entity| {
+                        var p = Pending{
+                            .cue_len = @min(f.cue.len, 64),
+                            .resolved = .{ entity, null },
+                            .open_slot = 1,
+                            .slots = 2,
+                            .candidates = undefined,
+                            .candidate_count = 0,
+                        };
+                        @memcpy(p.cue_buf[0..p.cue_len], f.cue[0..p.cue_len]);
+                        self.pending = p;
+                        return .{ .orphan = build_orphan(words, entity) };
+                    },
+                    .none => {
+                        for (inc.phrases[0]) |w| if (!known_word(world, aliases, scope, frames, w)) return .{ .unknown_word = w };
+                        return .not_here;
+                    },
+                    .many => return null,
+                }
+            }
+        }
+        return null;
+    }
 };
+
+fn expand_prompt_word(w: []const u8) []const u8 {
+    if (std.mem.eql(u8, w, "l")) return "look";
+    if (std.mem.eql(u8, w, "x")) return "examine";
+    return w;
+}
+
+fn build_orphan(words: []const []const u8, target: ?EntityId) OrphanPrompt {
+    var out = OrphanPrompt{ .target = target };
+    if (target == null) {
+        var w: std.Io.Writer = .fixed(&out.verb_buf);
+        for (words, 0..) |tok, i| {
+            if (i > 0) w.writeByte(' ') catch break;
+            w.writeAll(expand_prompt_word(tok)) catch break;
+        }
+        out.verb_len = @intCast(w.end);
+    } else if (words.len >= 3) {
+        const verb = expand_prompt_word(words[0]);
+        const vn = @min(verb.len, out.verb_buf.len);
+        @memcpy(out.verb_buf[0..vn], verb[0..vn]);
+        out.verb_len = @intCast(vn);
+        const prep = words[words.len - 1];
+        const pn = @min(prep.len, out.prep_buf.len);
+        @memcpy(out.prep_buf[0..pn], prep[0..pn]);
+        out.prep_len = @intCast(pn);
+    }
+    return out;
+}
+
+fn gwim_candidate(world: *const World, scope: *const Scope, cue: []const u8) ?EntityId {
+    var found: ?EntityId = null;
+    var count: usize = 0;
+    for (scope.slice()) |entity| {
+        if (!gwim_matches(world, scope.actor, cue, entity)) continue;
+        found = entity;
+        count += 1;
+        if (count > 1) return null;
+    }
+    return if (count == 1) found else null;
+}
+
+fn gwim_matches(world: *const World, actor: EntityId, cue: []const u8, entity: EntityId) bool {
+    const openable = has_trait(world, entity, OPENABLE_RELATION) or
+        has_trait(world, entity, CLOSED_RELATION) or
+        has_trait(world, entity, LOCKED_RELATION);
+    if (std.mem.eql(u8, cue, "Opens")) return openable and is_closed(world, entity);
+    if (std.mem.eql(u8, cue, "Closes")) return openable and !is_closed(world, entity);
+    if (std.mem.eql(u8, cue, "Takes")) return eligible_for_all(world, actor, "Takes", entity, null);
+    if (std.mem.eql(u8, cue, "Drops")) return eligible_for_all(world, actor, "Drops", entity, null);
+    if (std.mem.eql(u8, cue, "Wears")) return held_by_actor(world, actor, entity) and has_trait(world, entity, WEARABLE_RELATION) and !is_worn_by_actor(world, actor, entity);
+    if (std.mem.eql(u8, cue, "Removes")) return is_worn_by_actor(world, actor, entity);
+    if (std.mem.eql(u8, cue, "SwitchesOn")) return has_trait(world, entity, SWITCHABLE_RELATION) and !has_trait(world, entity, ON_RELATION);
+    if (std.mem.eql(u8, cue, "SwitchesOff")) return has_trait(world, entity, SWITCHABLE_RELATION) and has_trait(world, entity, ON_RELATION);
+    return false;
+}
 
 fn is_multi_word(word: []const u8) bool {
     const words = [_][]const u8{ "all", "everything", "and", ",", "but", "except" };
@@ -1712,4 +1887,114 @@ test "P56-04: canonical verb synonyms match single and multi-slot frames" {
     try testing.expectEqualStrings("TalksTo", interp.interpret(&world, &.{}, list.slice(), &scope, "speak toby").command.cue);
     try testing.expectEqualStrings("Wears", interp.interpret(&world, &.{}, list.slice(), &scope, "don coat").command.cue);
     try testing.expectEqualStrings("Removes", interp.interpret(&world, &.{}, list.slice(), &scope, "doff coat").command.cue);
+}
+
+test "P56-05: GWIM single-candidate inference and orphan prompt merging" {
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+
+    const room = try world.intern_entity("Workshop");
+    const hero = try world.intern_entity("Hero");
+    const crate = try world.intern_entity("SteelCrate");
+    const locker = try world.intern_entity("OakLocker");
+    const key = try world.intern_entity("BrassKey");
+    const coat = try world.intern_entity("WoolCoat");
+    const lamp = try world.intern_entity("BrassLamp");
+
+    const at_rel = try world.intern_relation(LOCATION_RELATION, .set);
+    const openable_rel = try world.intern_relation(OPENABLE_RELATION, .set);
+    const closed_rel = try world.intern_relation(CLOSED_RELATION, .set);
+    const wearable_rel = try world.intern_relation(WEARABLE_RELATION, .set);
+    const worn_rel = try world.intern_relation(WORN_RELATION, .set);
+    const switchable_rel = try world.intern_relation(SWITCHABLE_RELATION, .set);
+    const on_rel = try world.intern_relation(ON_RELATION, .set);
+    const carries_rel = try world.intern_relation(HOLD_RELATIONS[0], .set);
+
+    try world.remember(crate, openable_rel, 0, 0);
+    try world.remember(crate, closed_rel, 0, 0);
+    try world.remember(locker, openable_rel, 0, 0);
+    try world.remember(key, at_rel, room.to_int(), 0);
+    try world.remember(hero, carries_rel, coat.to_int(), 0);
+    try world.remember(coat, wearable_rel, 0, 0);
+    try world.remember(hero, carries_rel, lamp.to_int(), 0);
+    try world.remember(lamp, switchable_rel, 0, 0);
+
+    var scope = Scope{ .actor = hero };
+    for ([_]EntityId{ crate, locker, key, coat, lamp }) |e| scope.include(e, hero);
+
+    const list = FrameList.build(&.{});
+    var interp = Interpreter{};
+    var msg_buf: [128]u8 = undefined;
+
+    // 1. GWIM unique matches across all 8 trait verbs.
+    const r_open = interp.interpret(&world, &.{}, list.slice(), &scope, "open");
+    try testing.expect(r_open.command.inferred);
+    try testing.expectEqualStrings("Opens", r_open.command.cue);
+    try testing.expectEqual(crate, r_open.command.a.?);
+
+    const r_close = interp.interpret(&world, &.{}, list.slice(), &scope, "close");
+    try testing.expect(r_close.command.inferred);
+    try testing.expectEqualStrings("Closes", r_close.command.cue);
+    try testing.expectEqual(locker, r_close.command.a.?);
+
+    const r_take = interp.interpret(&world, &.{}, list.slice(), &scope, "grab");
+    try testing.expect(r_take.command.inferred);
+    try testing.expectEqualStrings("Takes", r_take.command.cue);
+    try testing.expectEqual(key, r_take.command.a.?);
+
+    const r_wear = interp.interpret(&world, &.{}, list.slice(), &scope, "wear");
+    try testing.expect(r_wear.command.inferred);
+    try testing.expectEqualStrings("Wears", r_wear.command.cue);
+    try testing.expectEqual(coat, r_wear.command.a.?);
+
+    try world.remember(hero, worn_rel, coat.to_int(), 0);
+    const r_remove = interp.interpret(&world, &.{}, list.slice(), &scope, "remove");
+    try testing.expect(r_remove.command.inferred);
+    try testing.expectEqualStrings("Removes", r_remove.command.cue);
+    try testing.expectEqual(coat, r_remove.command.a.?);
+
+    const r_drop = interp.interpret(&world, &.{}, list.slice(), &scope, "drop");
+    try testing.expect(r_drop.command.inferred);
+    try testing.expectEqualStrings("Drops", r_drop.command.cue);
+    try testing.expectEqual(lamp, r_drop.command.a.?); // coat is worn so lamp is unique droppable
+
+    const r_on = interp.interpret(&world, &.{}, list.slice(), &scope, "turn on");
+    try testing.expect(r_on.command.inferred);
+    try testing.expectEqualStrings("SwitchesOn", r_on.command.cue);
+    try testing.expectEqual(lamp, r_on.command.a.?);
+
+    try world.remember(lamp, on_rel, 0, 0);
+    const r_off = interp.interpret(&world, &.{}, list.slice(), &scope, "turn off");
+    try testing.expect(r_off.command.inferred);
+    try testing.expectEqualStrings("SwitchesOff", r_off.command.cue);
+    try testing.expectEqual(lamp, r_off.command.a.?);
+
+    // 2. Two closed containers disable GWIM and trigger 1-slot orphan prompt + merge + orphan->ambiguity.
+    try world.remember(locker, closed_rel, 0, 0);
+    const o_open = interp.interpret(&world, &.{}, list.slice(), &scope, "open");
+    try testing.expectEqualStrings("What do you want to open?", o_open.message(&world, &msg_buf).?);
+
+    // Partial noun matching 2 items ("brass") chains orphan -> ambiguous!
+    const o_brass = interp.interpret(&world, &.{}, list.slice(), &scope, "brass");
+    try testing.expect(o_brass == .ambiguous);
+    const r_key_open = interp.interpret(&world, &.{}, list.slice(), &scope, "key");
+    try testing.expectEqualStrings("Opens", r_key_open.command.cue);
+    try testing.expectEqual(key, r_key_open.command.a.?);
+
+    // 3. Bare `look at` and 2-slot `put key in` / `take key from` orphan prompts + merge.
+    const o_look = interp.interpret(&world, &.{}, list.slice(), &scope, "look at");
+    try testing.expectEqualStrings("What do you want to look at?", o_look.message(&world, &msg_buf).?);
+    try testing.expectEqualStrings("LooksAt", interp.interpret(&world, &.{}, list.slice(), &scope, "lamp").command.cue);
+
+    const o_put = interp.interpret(&world, &.{}, list.slice(), &scope, "put key in");
+    try testing.expectEqualStrings("What do you want to put the brass key in?", o_put.message(&world, &msg_buf).?);
+    const m_put = interp.interpret(&world, &.{}, list.slice(), &scope, "crate");
+    try testing.expectEqualStrings("PutsIn", m_put.command.cue);
+    try testing.expectEqual(key, m_put.command.a.?);
+    try testing.expectEqual(crate, m_put.command.b.?);
+
+    const o_take_from = interp.interpret(&world, &.{}, list.slice(), &scope, "take key from");
+    try testing.expectEqualStrings("What do you want to take the brass key from?", o_take_from.message(&world, &msg_buf).?);
+    // Issuing a new command drops pending orphan cleanly.
+    try testing.expectEqualStrings("Surveys", interp.interpret(&world, &.{}, list.slice(), &scope, "look").command.cue);
 }
