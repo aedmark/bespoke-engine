@@ -146,12 +146,18 @@ class GalleryTests(unittest.TestCase):
             build_site.render_gallery_block([{**entries[0], "page": "missing.html"}])
         self.assertTrue(block.startswith("      " + build_site.GALLERY_START))
 
-    def test_homepage_mounts_only_signal_47_and_links_every_proof_page(self):
+    def test_homepage_shows_its_games_as_screenshots_and_links_every_proof_page(self):
         homepage = build_site.HTML_PATH.read_text(encoding="utf-8")
-        self.assertEqual(['signal-47.html'], re.findall(r'<iframe[^>]+src="([^"]+)"', homepage))
+        self.assertNotIn('<iframe', homepage)
+        shots = re.findall(r'<a id="[^"]+" class="game-shot" href="([^"]+)" target="_blank" rel="noopener">\s*<img src="([^"]+)"', homepage)
+        self.assertEqual([('signal-47.html', 'shots/signal-47.webp'), ('paper-kingdom.html', 'shots/paper-kingdom.webp')], shots)
+        for _, image in shots:
+            self.assertTrue((build_site.HTML_PATH.parent / image).is_file(), image)
         self.assertIn('href="signal-47.html"', homepage)
+        self.assertIn('href="paper-kingdom.html"', homepage)
+        self.assertTrue(build_site.PAPER_KINGDOM_PATH.is_file())
         self.assertTrue(build_site.SIGNAL_47_PATH.is_file())
-        self.assertLess(homepage.index('id="signal-47-demo"'), homepage.index('id="scenarios"'))
+        self.assertLess(homepage.index('id="signal-47-shot"'), homepage.index('id="scenarios"'))
         self.assertNotIn(build_site.START_MARKER, homepage)
         self.assertNotIn("proof-lab", homepage)
         self.assertEqual(homepage, build_site.render_site(homepage))
@@ -204,5 +210,6 @@ class FreshBuildTests(unittest.TestCase):
     def test_game_pages_are_guarded(self):
         self.assertIn(ROOT / "scenarios" / "sunken_vault", build_site.SUNKEN_VAULT_INPUTS)
         self.assertIn(ROOT / "scenarios" / "signal_47", build_site.SIGNAL_47_INPUTS)
+        self.assertIn(ROOT / "scenarios" / "paper_kingdom", build_site.PAPER_KINGDOM_INPUTS)
         self.assertIn(ROOT / "scenarios" / "harbour", build_site.HARBOUR_INPUTS)
         self.assertIn(ROOT / "src", build_site.ENGINE_INPUTS)

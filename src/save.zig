@@ -842,6 +842,8 @@ pub fn read_vm_state(pr: anytype, vm: ?*VM, version: u32) !void {
             // world and a scene that are no longer there, so a load drops them.
             v.pending_fires.clearRetainingCapacity();
             v.pending_runs.clearRetainingCapacity();
+            // A loaded or rewound game starts settled (D-270).
+            v.queued_handlers = 0;
             v.pending_branch = null;
             v.script_transition = null;
             v.script_transition_mark = null;

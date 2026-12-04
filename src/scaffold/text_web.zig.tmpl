@@ -92,7 +92,6 @@ fn afterTick(rt: *Runtime) !void {
 fn typed(rt: *Runtime, line: []const u8) !void {
     const program = rt.compiled_program() orelse return;
     const actor = rt.player() orelse return;
-    const prev_scene = rt.virtual_machine().current_scene;
     var reply_buf: [256]u8 = undefined;
     const reply = try bespoke.host.run_command(rt.virtual_machine(), program, &interpreter, actor, line, &reply_buf);
     if (reply.text) |text| {
@@ -106,8 +105,6 @@ fn typed(rt: *Runtime, line: []const u8) !void {
         while (rt.spatial_system().is_moving(actor) and guard < 256) : (guard += 1) {
             try rt.step_tick();
         }
-        // If this turn changed the scene, run one settle tick so `on leave` / `on enter` fire now.
-        if (rt.virtual_machine().current_scene != prev_scene) try rt.step_tick();
     }
     updateScene(rt);
 }

@@ -4,6 +4,11 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **The Paper Kingdom** (P58-02 to P58-04): a text-only parser adventure in the classic mould, in `scenarios/paper_kingdom/`. Shrunk on a bookbinder's bench, you recover five brass ornaments and print a colophon across fourteen rooms, with darkness, containers, wearables, a status line, ranks, and fifteen points. Play it from the showcase homepage, on its own page (`site/paper-kingdom.html`), or open it in BeSpoke Studio.
+- **Showcase homepage games open in a new tab** (P58-03): Signal 47 and The Paper Kingdom appear as screenshots that open each game on its own page, in place of a playable frame, so the homepage loads no game engine.
+- **Negated guards, `else`, and `stop`** (P58-05, D-271): `on cue X where !Lit(Lamp), Ready(Hero):` and `when A, B, not C:` negate a fact and join facts with commas; `if ...:` takes an `else:` block; a bare `stop` ends a routine; `wait 3` means `wait 3 ticks`; and `routine Name:` needs no actor. A lone `!` used to be ignored, so `where !X` silently meant `where X`; it now always means `not`. A package that negates a fact carries a new required `NGRD` section and needs this release to load.
+- **A turn settles its fired cues** (P58-01, D-270): in a `clock: turns` game a cue fired during a turn now runs within that turn, so a move that fires `Surveys` describes the room it reaches at once. The move counter still counts one turn.
+
 ## 1.5.0 - 2026-12-04
 
 Classic interactive-fiction parser ergonomics, orthogonal world-model traits, room action hooks, cross-room scenery, sensory/posture verbs, and authoring patterns (Phases 56 and 57, `D-261` through `D-269`); `.bspk` and `.sav` formats remain `BSP1` format 1 and `BSV1` versions 1 and 2. Projects made by `bespoke init` now build in CI against `v1.5.0`.

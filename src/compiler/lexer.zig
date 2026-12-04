@@ -324,6 +324,9 @@ pub const Lexer = struct {
                         _ = self.advance_char();
                         return Token{ .tag = .neq, .slice = "!=", .line = self.line, .col = start_col };
                     }
+                    // A lone `!` is `not` (D-271). It was once skipped, so `where !X` read as
+                    // `where X`; it must never be dropped silently again.
+                    return Token{ .tag = .kw_not, .slice = "!", .line = self.line, .col = start_col };
                 },
                 '"' => {
                     const str_start = self.pos;

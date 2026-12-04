@@ -30,6 +30,7 @@ const Game = struct {
         try bespoke.host.initialize_subsystems(&self.world, &self.compiled);
         self.actor = try bespoke.host.start_script(&self.world, &self.spatial, &self.vm, &self.compiled);
         _ = try bespoke.host.tick(&self.vm, &self.compiled);
+        try self.settle();
     }
 
     fn deinit(self: *Game) void {
@@ -49,8 +50,18 @@ const Game = struct {
             while (self.spatial.is_moving(self.actor) and guard < 256) : (guard += 1) {
                 _ = try bespoke.host.tick(&self.vm, &self.compiled);
             }
+            try self.settle();
         }
         return reply;
+    }
+
+    /// Ticks while the last tick queued cue handlers, as every turn host does, so a cue the
+    /// command fired lands in the same turn (D-270).
+    fn settle(self: *Game) !void {
+        var settled: usize = 0;
+        while (bespoke.host.turn_unsettled(&self.vm, &self.compiled) and settled < bespoke.host.MAX_SETTLE_TICKS) : (settled += 1) {
+            _ = try bespoke.host.tick(&self.vm, &self.compiled);
+        }
     }
 
     fn holds(self: *const Game, relation: []const u8, subject: []const u8, object: ?[]const u8) bool {

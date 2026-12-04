@@ -34,12 +34,14 @@ A package is a 16-byte header (magic, format, a CRC32 of the payload, and the pa
 | `PRTY` | optional (`flags = 0`): the script's `party` line (P50-25, D-222); a reader without it plays the starting player alone. Written only when a script names a party |
 | `BTNS` | optional (`flags = 0`): the script's `button` lines (P50-24, D-221); a reader without it shows no buttons. Written only when a script declares one |
 | `PLYR` | optional (`flags = 0`): the script's `player` line (P50-14, D-214); a reader without it skips it and takes the first routine's actor. Written only when a script names its player |
+| `NGRD` | required: which cue guard and `when` rule clauses are negated (P58-05, D-271), as rising (guard, clause) then (rule, clause) pairs; a reader without it refuses the package by name rather than run the guards inverted. Written only when a script negates a fact |
 
 - A package writes only the sections its program uses; `NAME` and `CODE` are always present. Every 1.0 section is required.
 - A reader refuses a package with an unknown required section (`UnknownRequiredSection`) and skips an unknown optional one, so a later 1.x adds what it needs as a new section, optional where an older reader may safely ignore it, without a new format.
 - A known section may appear once; its reader must use every byte of it.
 - A reader refuses code with an opcode it does not know (`InvalidOpcode`). An optional section lets an older reader skip a new table, but a statement that compiles to a new opcode needs a reader that knows it: a 1.3 package whose script uses 1.3's statements (`fire`, `choose path`, `start`, `duel ... with`, `{...}` in lines, `watch`, `is near`, `open branch`, `place`; D-223 to D-235) loads only in 1.3 and later.
 - BeSpoke 1.4 adds no package section or opcode, so every 1.0 to 1.3 package and every version 1 or 2 save loads unchanged; a `SCOR` track that uses 1.4's FM presets (`@f0` to `@f7`, D-253), SID presets (`@s0` to `@s7`, D-254), or arpeggio offsets (`A<o1>,<o2>`) requires a 1.4 reader (`bespoke check` / `bespoke-studio` / runtime with MML validation).
+- Phase 58 adds one required section, `NGRD` (D-271), written only when a script negates a fact in a cue guard or `when` rule (`where !Lit(Lamp)`). Every package without negation is unchanged and loads in 1.0 and later; one with negation needs a reader that knows `NGRD`, and an older reader refuses it as an unknown required section instead of running the guards inverted. `else:`, a bare `stop`, `wait N`, and `routine Name:` compile to existing opcodes.
 - A browser build reads the packages its decks embed when it is built and links only the readers of the sections they hold (`package.sections_in`, `load_package_linked`).
 
 ## Saves
@@ -58,6 +60,6 @@ Readers reject a file they cannot read before allocating for or changing decoded
 
 ## Compatibility fixtures
 
-The 1.0 files live in `tests/fixtures/compat/` (`format-1-package.bspk` with its script `format-1.bespoke`, `format-1-save-dice.sav`, and `format-1-save-each.sav`), joined in 1.x by `format-1-cycles.bspk` (`format-1-cycles.bespoke`, `CYCL`, P49-01), in 1.2 by `format-1-exits.bspk` (`format-1-exits.bespoke`, `EXIT`, P47-11), and by `format-2-fibers.sav`, a version 2 save holding one plain and one hyper-temporal fiber (D-236). Tests and the fuzzer load them without rewriting them. When a 1.x release adds a section or a save version, add a fixture that uses it, and keep every earlier one. The fixtures from before 1.0 were retired with their readers (D-174); git history keeps them.
+The 1.0 files live in `tests/fixtures/compat/` (`format-1-package.bspk` with its script `format-1.bespoke`, `format-1-save-dice.sav`, and `format-1-save-each.sav`), joined in 1.x by `format-1-cycles.bspk` (`format-1-cycles.bespoke`, `CYCL`, P49-01), in 1.2 by `format-1-exits.bspk` (`format-1-exits.bespoke`, `EXIT`, P47-11), by `format-1-negation.bspk` (`format-1-negation.bespoke`, `NGRD`, D-271) with Phase 58, and by `format-2-fibers.sav`, a version 2 save holding one plain and one hyper-temporal fiber (D-236). Tests and the fuzzer load them without rewriting them. When a 1.x release adds a section or a save version, add a fixture that uses it, and keep every earlier one. The fixtures from before 1.0 were retired with their readers (D-174); git history keeps them.
 
 Decisions D-172, D-174, and D-187 own the policy. `src/package.zig` and `src/save.zig` own the executable checks.

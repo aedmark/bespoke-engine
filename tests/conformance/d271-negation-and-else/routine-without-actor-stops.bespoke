@@ -1,0 +1,18 @@
+# `routine Name:` belongs to the Scene, `wait 2` counts ticks, and a bare `stop` ends it.
+# pins: D-271; script_spec.md "Scenes and Execution Blocks"
+# ticks: 10
+# expect fact: Rose(Yard)
+# expect no fact: Flooded(Yard)
+
+scene: Yard
+cast: Scout
+props: Lamp, Cask, Coin
+marks: Gate
+
+routine Pump:
+  remember Rose(Yard)
+  remember Drained(Yard)
+  wait 2
+  if Drained(Yard):
+    stop
+  remember Flooded(Yard)

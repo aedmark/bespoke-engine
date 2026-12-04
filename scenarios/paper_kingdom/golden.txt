@@ -1,0 +1,255 @@
+THE PAPER KINGDOM
+An interactive fable in folded paper. Type HELP for instructions.
+You only meant to look. The binder had gone up to bed, and the book on the bench was open at a page of five strange marks. You touched the ink, still wet, and the bindery swung up around you like a theatre curtain. Now you are the height of a thimble, and the bench is a country.
+## The Workbench
+An oak plain stretches away under the glow of the binder's desk lamp, rutted with knife marks and stained with paste. North, a paper castle stands on a hill of folded card. East, a great inkwell rises like a black tower, a quill dripping above it. The edge of the bench lies west, and a half-open drawer gapes below the bench's lip.
+A green cutting mat lies here. On it sits a silver thimble.
+> look
+## The Workbench
+An oak plain stretches away under the glow of the binder's desk lamp, rutted with knife marks and stained with paste. North, a paper castle stands on a hill of folded card. East, a great inkwell rises like a black tower, a quill dripping above it. The edge of the bench lies west, and a half-open drawer gapes below the bench's lip.
+A green cutting mat lies here. On it sits a silver thimble.
+> take thimble
+You take the silver thimble from the green cutting mat.
+> wear it
+You put on the silver thimble.
+> east
+You march east under the quill with the thimble on your head. Plip! A drop rings off the silver like a bell, and runs harmlessly away.
+(Your score has gone up.)
+## The Inkwell Rim
+You stand on the lip of a glass inkwell, wide as a pond and black as a well. Above you the quill leans in its rest, letting fall a drop of ink every few moments. The workbench lies west.
+Far down in the ink, something brass glints.
+A long feather barb has fallen from the quill.
+An ink dabber lies here, a leather ball on a wooden handle.
+> take barb
+You tug the loose barb, and it comes away from the quill: a long, soft plume.
+> take dabber
+You take the ink dabber.
+> dip dabber in ink
+You lean over the rim and roll the dabber in the ink until the leather glistens black.
+(Your score has gone up.)
+> x inkwell
+Black ink, thick and still. Far down, something brass glints: a pilcrow, the paragraph mark, lying on the bottom. You could never reach it by hand.
+> west
+## The Workbench
+An oak plain stretches away under the glow of the binder's desk lamp, rutted with knife marks and stained with paste. North, a paper castle stands on a hill of folded card. East, a great inkwell rises like a black tower, a quill dripping above it. The edge of the bench lies west, and a half-open drawer gapes below the bench's lip.
+A green cutting mat lies here.
+> down
+You lower yourself over the lip of the bench and drop into the open drawer.
+## Inside the Drawer
+A wooden valley of oddments: pencil shavings, a rubber band, a lost button. The drawer front rises behind you; you could climb back up to the bench.
+A glass jar stands in one corner.
+There is a matchbox here.
+There is a paperclip here.
+There is a candle stub here.
+> open jar
+You open the glass jar. Inside: chocolate coin.
+> take coin
+You take the chocolate coin from the glass jar.
+> unwrap coin
+You peel off the gold foil and smooth it flat. The chocolate underneath is too good to leave, so you eat it. It takes you some time.
+> take clip
+You take the paperclip.
+> bend clip
+You brace the paperclip against your knee and bend one end out into a long hook.
+> open matchbox
+You open the matchbox. Inside: match.
+> take match
+You take the match from the matchbox.
+> take candle
+You take the candle stub.
+> strike match
+You drag the match head along the floor of the drawer like a man ploughing a field. It flares with a roar.
+> light candle with match
+You touch the flame to the wick. The candle catches and burns with a small, steady light. You shake out the match and, being tidy, put it back in its box.
+(Your score has gone up.)
+> up
+You climb the drawer front, using the brass pull as a step.
+## The Workbench
+An oak plain stretches away under the glow of the binder's desk lamp, rutted with knife marks and stained with paste. North, a paper castle stands on a hill of folded card. East, a great inkwell rises like a black tower, a quill dripping above it. The edge of the bench lies west, and a half-open drawer gapes below the bench's lip.
+A green cutting mat lies here.
+> east
+You march east under the quill with the thimble on your head. Plip! A drop rings off the silver like a bell, and runs harmlessly away.
+## The Inkwell Rim
+You stand on the lip of a glass inkwell, wide as a pond and black as a well. Above you the quill leans in its rest, letting fall a drop of ink every few moments. The workbench lies west.
+Far down in the ink, something brass glints.
+> fish in inkwell with clip
+You lower the hook into the black and drag it slowly across the bottom. Something catches. Up comes a brass pilcrow, dripping ink, which you wipe on your sleeve.
+(Your score has gone up.)
+> west
+## The Workbench
+An oak plain stretches away under the glow of the binder's desk lamp, rutted with knife marks and stained with paste. North, a paper castle stands on a hill of folded card. East, a great inkwell rises like a black tower, a quill dripping above it. The edge of the bench lies west, and a half-open drawer gapes below the bench's lip.
+A green cutting mat lies here.
+> north
+## Before the Paper Castle
+A moat of crinkled blue tissue runs around the castle walls. The gatehouse looms over you, two storeys of card with arrow slits drawn in ink. The bench lies south.
+The paper drawbridge is drawn up tight against the gate.
+> open drawbridge
+You find the paper tab at the drawbridge's edge and pull. It unfolds with a crisp snap and settles across the moat.
+> north
+You cross the drawbridge. It bounces underfoot.
+## Castle Courtyard
+A square of card paved with pencilled cobbles. A paper fountain spirals at its centre. The throne room lies north, a narrow stair climbs the tower, and the gate is south.
+An Origami Crane stands on one leg beside the fountain, folded from paper printed with tiny maps.
+> talk to crane
+Far above you, the binder's clock strikes a small hour.
+Origami Crane: "A visitor of the proper size, at last. You touched the binder's marks, I see. Ink has made you small; only ink can unmake it. Find the five brass marks, set them in the press, and print the colophon."
+Origami Crane: "Gold foil! Fold it twice lengthwise, then crimp the points. Our king lost his crown in the Great Draught, and he has sulked ever since."
+Origami Crane: "And the press stands on the floor, far below. Bring me something light and wide, and I will show you how to fall."
+> fold foil
+Twice lengthwise, then crimp the points, just as the Crane said. You hold up a small, bright, royal crown.
+(Your score has gone up.)
+> north
+## The Throne Room
+Paper banners hang from the rafters, and a matchbox throne stands on a dais of stacked stamps. The courtyard is south.
+The Paper King slumps on his throne, bare-headed, turning a brass pointing hand over and over in his lap.
+> give crown to king
+You hold up the foil crown. The king takes it in both hands and settles it on his head.
+Paper King: "Splendid! We are a king again. Take this, small one, and point it at whatever you like."
+He hands you the brass manicule.
+(Your score has gone up.)
+> south
+## Castle Courtyard
+A square of card paved with pencilled cobbles. A paper fountain spirals at its centre. The throne room lies north, a narrow stair climbs the tower, and the gate is south.
+An Origami Crane stands on one leg beside the fountain, folded from paper printed with tiny maps.
+> up
+You climb the narrow paper stair, round and round.
+## Top of the Paper Tower
+Wind from the gap under the door stirs the crenellations. From here you can see the whole bench: the inkwell, the lamp, the bookshelf across the ruler, and far below on the floor, the black bulk of the printing press. The stair leads down.
+A tissue banner flutters from a pin stuck through the tower roof.
+> take banner
+You pull the pin and the tissue banner comes free in your hands, light as a breath.
+> down
+## Castle Courtyard
+A square of card paved with pencilled cobbles. A paper fountain spirals at its centre. The throne room lies north, a narrow stair climbs the tower, and the gate is south.
+An Origami Crane stands on one leg beside the fountain, folded from paper printed with tiny maps.
+> talk to crane
+Origami Crane: "Tissue is for falling gently. Fold it in a square, then into a cup, and tie the corners. You will float down like a seed."
+Origami Crane: "Two folds is all I can teach you. The rest is up to your fingers."
+> fold banner
+A square, then a cup, then the corners twisted into a handle. You hold a tissue parachute.
+> south
+## Before the Paper Castle
+A moat of crinkled blue tissue runs around the castle walls. The gatehouse looms over you, two storeys of card with arrow slits drawn in ink. The bench lies south.
+The paper drawbridge lies across the moat, inviting you north into the castle.
+> south
+## The Workbench
+An oak plain stretches away under the glow of the binder's desk lamp, rutted with knife marks and stained with paste. North, a paper castle stands on a hill of folded card. East, a great inkwell rises like a black tower, a quill dripping above it. The edge of the bench lies west, and a half-open drawer gapes below the bench's lip.
+A green cutting mat lies here.
+> west
+## The Edge of the Bench
+The bench ends in a cliff. Far below, the floor is lost in shadow. The desk lamp towers here on its brass base, and a steel ruler bridges west to the bookshelf. The lamp's cord loops over the edge and down into the dark. The workbench is east.
+> push switch
+You put your shoulder to the brass switch and heave. Click! The lamp blazes, and the floor far below swims up out of the dark: floorboards, a wastepaper basket, and the hulking printing press.
+(Your score has gone up.)
+> west
+You walk the steel ruler across the gulf, arms out like a tightrope walker.
+## The Shelf Ledge
+Leather spines rise like cliffs. West, two volumes lean apart to leave a dark gap. North, the ledge runs on to a dictionary with a tunnel in its spine. The ruler bridge runs east to the bench.
+> west
+## Between the Books
+Your candle shows a cleft of leather and glue, papered with silverfish nests. The silverfish flee the light, rustling away into the dark. The ledge is east.
+A brass dagger mark lies in the fluff.
+> take dagger
+You pluck the brass dagger out of the fluff. The silverfish chitter at you from the shadows, but they will not come near the flame.
+(Your score has gone up.)
+> east
+## The Shelf Ledge
+Leather spines rise like cliffs. West, two volumes lean apart to leave a dark gap. North, the ledge runs on to a dictionary with a tunnel in its spine. The ruler bridge runs east to the bench.
+> east
+You walk the ruler back over the gulf, counting the inches.
+## The Edge of the Bench
+The bench ends in a cliff. Far below, the floor is lost in shadow. The desk lamp towers here on its brass base, and a steel ruler bridges west to the bookshelf. The lamp's cord loops over the edge and down into the dark. The workbench is east.
+The lamp is turned down low over the floor, which glows gold.
+> jump
+You hold the tissue parachute high and step off the edge. The canopy fills with a soft whump, and you drift down through the dark like a seed, landing on the floorboards with barely a bump.
+(Your score has gone up.)
+## The Floor Beneath the Bench
+The floorboards stretch away like a timber yard. North, a printing press squats beside a banked stove. East stands a wastepaper basket, its wicker sides tall as a barn. The lamp cord leads back up to the bench.
+> east
+You climb the wicker side and drop in among the scraps.
+## The Wastepaper Basket
+You have climbed in among drifts of offcuts and spoiled proofs. The wicker walls creak. The way out is west.
+A misprinted proof lies crumpled here.
+A blank visiting card lies here.
+> take proof
+You take the misprinted proof.
+> take card
+You take the visiting card.
+> west
+## The Floor Beneath the Bench
+The floorboards stretch away like a timber yard. North, a printing press squats beside a banked stove. East stands a wastepaper basket, its wicker sides tall as a barn. The lamp cord leads back up to the bench.
+> up
+Hand over hand, you haul yourself up the braided lamp cord and over the edge of the bench.
+Far above you, the binder's clock strikes a small hour.
+## The Edge of the Bench
+The bench ends in a cliff. Far below, the floor is lost in shadow. The desk lamp towers here on its brass base, and a steel ruler bridges west to the bookshelf. The lamp's cord loops over the edge and down into the dark. The workbench is east.
+The lamp is turned down low over the floor, which glows gold.
+> west
+You walk the steel ruler across the gulf, arms out like a tightrope walker.
+## The Shelf Ledge
+Leather spines rise like cliffs. West, two volumes lean apart to leave a dark gap. North, the ledge runs on to a dictionary with a tunnel in its spine. The ruler bridge runs east to the bench.
+> north
+## The Dictionary Nook
+The dictionary stands here, its spine bored through by a tunnel. The ledge runs south.
+A plump Bookworm lolls in the mouth of the tunnel, a brass asterism stuck to its back like a saddle.
+> give proof to worm
+The worm reads the crumpled proof, finds the word TEH, and gasps.
+Bookworm: "A word that does not exist! Oh, oh."
+It devours the proof in three gulps and rolls over in bliss. The brass asterism drops from its back, and you catch it.
+(Your score has gone up.)
+> south
+## The Shelf Ledge
+Leather spines rise like cliffs. West, two volumes lean apart to leave a dark gap. North, the ledge runs on to a dictionary with a tunnel in its spine. The ruler bridge runs east to the bench.
+> east
+You walk the ruler back over the gulf, counting the inches.
+## The Edge of the Bench
+The bench ends in a cliff. Far below, the floor is lost in shadow. The desk lamp towers here on its brass base, and a steel ruler bridges west to the bookshelf. The lamp's cord loops over the edge and down into the dark. The workbench is east.
+The lamp is turned down low over the floor, which glows gold.
+> jump
+You hold the tissue parachute high and step off the edge. The canopy fills with a soft whump, and you drift down through the dark like a seed, landing on the floorboards with barely a bump.
+## The Floor Beneath the Bench
+The floorboards stretch away like a timber yard. North, a printing press squats beside a banked stove. East stands a wastepaper basket, its wicker sides tall as a barn. The lamp cord leads back up to the bench.
+> north
+## Beside the Printing Press
+The iron press stands here, its bed flat and waiting, its lever raised. On the bed sits the chase, the iron frame that holds the type. A banked stove glows to one side. The floor lies south.
+A grey cat is curled asleep across the press bed, purring like a distant engine.
+> tickle cat with barb
+You reach up and draw the feather barb along her whiskers. Her nose wrinkles. An ear twitches. With a vast yawn the cat unrolls, steps down off the press bed, pads to the stove, and curls up again in its warmth.
+Where she lay, on the press bed, sits a brass fleuron.
+(Your score has gone up.)
+> take fleuron
+You lift the brass fleuron, still warm from the cat.
+(Your score has gone up.)
+> put manicule in chase
+The brass manicule slides into its slot with a click.
+> put pilcrow in chase
+The brass pilcrow slides into its slot with a click.
+> put dagger in chase
+The brass dagger slides into its slot with a click.
+> put asterism in chase
+The brass asterism slides into its slot with a click.
+> put fleuron in chase
+The brass fleuron slides into its slot with a click.
+As the fifth mark clicks home, the chase tightens around them all by itself, as if it had been waiting. The forme is set.
+(Your score has gone up.)
+> ink chase with dabber
+You dab the leather ball over the type until the five marks shine wet and black.
+> put card on bed
+You lay the card carefully over the chase, square to the type.
+> pull lever
+You hang your whole weight on the lever. It sinks, the platen thumps down onto the card, and as you let it rise you hear, under the iron groan, something like a long breath let out. The card on the bed is printed.
+(Your score has gone up.)
+> take card
+You peel the printed card off the forme. The ink is still wet and smells of lamp black.
+> score
+Your score is 14 of a possible 15.
+This gives you the rank of Journeyman.
+> read card
+You hold up the card and read the colophon aloud: 'What ink has made small, ink unmakes. Here ends the tale.'
+The bindery swings away from you like a theatre curtain falling. The floor drops, the stove shrinks to a toy, and the press is a little iron thing at your knee. You are standing in the binder's workshop at your own size, holding a visiting card with five marks on it, and the first grey light of morning is in the window.
+On the bench, the paper castle stands as it always did. But the king on his throne is wearing a crown of gold foil, and on the tower roof, a pin stands where a tissue banner used to be.
+*** You have been unfolded ***
+Your final score is 15 of 15. Thank you for playing The Paper Kingdom.
+> look
+The tale is told. Reload the page to play again.
+[score 15, turns 73]

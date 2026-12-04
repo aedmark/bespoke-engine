@@ -133,6 +133,8 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     // so this tick's handlers already read `Here` for the new scene (D-217).
     try fire_scene_events(vm, compiled);
     try vm.step_tick();
+    // Every handler started from here on runs on the next tick (D-270).
+    const spawns_after_step = vm.cue_spawns;
     for (compiled.degradations.items) |declaration| {
         const system = try container_mod.ContainerSystem.init(vm.world, declaration.config);
         try system.step(vm.world, vm.spatial);
@@ -190,7 +192,21 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     // A script's branch world steps, closes, or tears after everything else in the tick, as the
     // proofs' hosts stepped it; one `open branch` asked for opens last (D-235).
     try step_branches(vm, compiled);
+    vm.queued_handlers = @intCast(vm.cue_spawns - spawns_after_step);
     return woven;
+}
+
+/// The most extra ticks one turn settles (D-270). A chain of handlers that each `fire` the
+/// next answers within the turn up to this depth; past it, the rest wait for the next turn, so
+/// a script that fires every tick cannot hold a turn open.
+pub const MAX_SETTLE_TICKS: usize = 8;
+
+/// True when a turn game (D-188) has handlers the last `tick` queued for the next one: a
+/// `fire`, an `on enter` or `on leave`, an interception or a decision (D-270). A turn host ticks
+/// again, up to `MAX_SETTLE_TICKS` times, while this holds, so `fire Surveys(Hero)` after a
+/// move describes the new room in the same turn. A realtime game never settles.
+pub fn turn_unsettled(vm: *const VM, compiled: *const CompiledProgram) bool {
+    return compiled.turn_clock and vm.queued_handlers > 0;
 }
 
 /// The engine's countdown for an open branch, a property of its name in the branch world:
@@ -2666,9 +2682,20 @@ pub const Session = struct {
         self.step_requested = true;
     }
 
-    /// Advances one host tick, records it, and publishes the frame. Returns the weaves
-    /// re-dispatched. Advancing from a scrubbed-back cursor first discards the newer future.
+    /// Advances one host tick, records it, and publishes the frame; in a turn game it then
+    /// settles the turn, ticking again while handlers wait for the next tick (D-270). Returns
+    /// the weaves re-dispatched. Advancing from a scrubbed-back cursor first discards the newer
+    /// future.
     pub fn advance(self: *Session) !usize {
+        var dispatched = try self.advance_once();
+        var settled: usize = 0;
+        while (turn_unsettled(self.vm, self.compiled) and settled < MAX_SETTLE_TICKS) : (settled += 1) {
+            dispatched += try self.advance_once();
+        }
+        return dispatched;
+    }
+
+    fn advance_once(self: *Session) !usize {
         self.timeline.discard_after(self.cursor);
         self.sync_active_world();
         const walking_before = if (self.player) |p| self.spatial.is_moving(p) else false;
@@ -6519,3 +6546,209 @@ test "P57-04: NotHere absent-object cue and scripted transfer pronoun sync" {
     try testing.expectEqualStrings("I don't know the word \"guard\".", (try run_command(&vm, &compiled, &interp, hero, "talk to guard", &buf)).text.?);
 }
 
+
+test "D-270: a turn settles its fired cues in one advance, bounded, and a tick clock does not" {
+    const compiler = @import("compiler.zig");
+    const script =
+        \\clock: turns
+        \\scene: Hall
+        \\cast: Hero, Keeper
+        \\marks: Door
+        \\relation Answered(who, caller)
+        \\relation Echoed(who)
+        \\on cue Rings(Hero):
+        \\  fire Answers(Keeper, Hero)
+        \\on cue Answers(Keeper, caller):
+        \\  remember Answered(Keeper, caller)
+        \\  fire Echoes(Hero)
+        \\on cue Echoes(Hero):
+        \\  remember Echoed(Hero)
+        \\on cue Loops(Hero):
+        \\  fire Loops(Hero)
+    ;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    var bridge = display_mod.DisplayBridge.init();
+    var window = try display_mod.DisplayWindow.init_offscreen(testing.io, 320, 180);
+    defer window.deinit();
+    var session = try Session.init(testing.allocator, &world, &spatial, &vm, &compiled, &bridge, &window);
+    defer session.deinit();
+    session.player = hero;
+    _ = try session.advance();
+
+    // One advance runs Rings, then Answers, then Echoes: the whole chain lands in the turn.
+    const keeper = world.lookup_entity("Keeper").?;
+    _ = (try vm.fire_cue(&compiled, "Rings", hero, null, null)).?;
+    _ = try session.advance();
+    try testing.expect(world.has_fact(keeper, world.lookup_relation("Answered").?, hero.to_int()));
+    try testing.expect(world.has_fact(hero, world.lookup_relation("Echoed").?, null));
+    try testing.expect(!turn_unsettled(&vm, &compiled));
+
+    // A cue that fires itself forever is cut off after MAX_SETTLE_TICKS extra ticks.
+    const before = world.current_tick;
+    _ = (try vm.fire_cue(&compiled, "Loops", hero, null, null)).?;
+    _ = try session.advance();
+    try testing.expectEqual(before + 1 + MAX_SETTLE_TICKS, world.current_tick);
+    try testing.expect(turn_unsettled(&vm, &compiled));
+
+    // A tick-clock game never settles: the 1 Hz clock already brings the next tick.
+    compiled.turn_clock = false;
+    try testing.expect(!turn_unsettled(&vm, &compiled));
+}
+
+test "D-271: a negated guard holds when no fact matches, commas join clauses, and else runs on false" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Hall
+        \\cast: Hero, Lamp, Coin
+        \\marks: Door
+        \\relation Lit(x)
+        \\relation Answered(x)
+        \\relation Carries(holder, item)
+        \\relation Greeted(x)
+        \\relation Refused(x)
+        \\relation Dim(x)
+        \\relation Bright(x)
+        \\relation Kept(x)
+        \\on cue Rings(Hero) where !Answered(Hero), not Lit(Hall):
+        \\  remember Answered(Hero)
+        \\  remember Greeted(Hero)
+        \\on cue Rings(Hero):
+        \\  forget Greeted(Hero)
+        \\  remember Refused(Hero)
+        \\on cue Grabs(Hero, item) where !Carries(Hero, item):
+        \\  remember Carries(Hero, item)
+        \\on cue Grabs(Hero, item):
+        \\  remember Kept(item)
+        \\on cue Looks(Hero):
+        \\  if !Lit(Hall):
+        \\    remember Dim(Hall)
+        \\  else:
+        \\    remember Bright(Hall)
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    const hall = world.lookup_entity("Hall").?;
+    const coin = world.lookup_entity("Coin").?;
+    const rel = struct {
+        fn of(w: *World, name: []const u8) world_mod.RelationKind {
+            return w.lookup_relation(name).?;
+        }
+    };
+
+    // Negated clauses hold while no fact matches: the first ring is answered, the second is not.
+    _ = (try vm.fire_cue(&compiled, "Rings", hero, null, null)).?;
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(hero, rel.of(&world, "Greeted"), null));
+    _ = (try vm.fire_cue(&compiled, "Rings", hero, null, null)).?;
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(hero, rel.of(&world, "Refused"), null));
+    try testing.expect(!world.has_fact(hero, rel.of(&world, "Greeted"), null));
+
+    // A negated clause reads the cue's own argument.
+    _ = (try vm.fire_cue(&compiled, "Grabs", hero, coin, null)).?;
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(hero, rel.of(&world, "Carries"), coin.to_int()));
+    try testing.expect(!world.has_fact(coin, rel.of(&world, "Kept"), null));
+    _ = (try vm.fire_cue(&compiled, "Grabs", hero, coin, null)).?;
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(coin, rel.of(&world, "Kept"), null));
+
+    // `if !X:` with `else:` takes exactly one branch.
+    _ = (try vm.fire_cue(&compiled, "Looks", hero, null, null)).?;
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(hall, rel.of(&world, "Dim"), null));
+    try testing.expect(!world.has_fact(hall, rel.of(&world, "Bright"), null));
+    try world.remember(hall, rel.of(&world, "Lit"), 0, 0);
+    _ = world.forget(hall, rel.of(&world, "Dim"), null);
+    _ = (try vm.fire_cue(&compiled, "Looks", hero, null, null)).?;
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(hall, rel.of(&world, "Bright"), null));
+    try testing.expect(!world.has_fact(hall, rel.of(&world, "Dim"), null));
+}
+
+test "D-271: a routine needs no actor, wait takes a bare count, stop ends it, and when rules negate" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Hold
+        \\cast: Hero
+        \\props: Pedestal, Lantern, VaultDoor
+        \\marks: Door
+        \\relation Drained(room)
+        \\relation Flooded(room)
+        \\relation Rose(room)
+        \\relation Supports(surface, item)
+        \\relation Lit(x)
+        \\relation Unlocked(door)
+        \\relation Opened(door)
+        \\routine Pump:
+        \\  remember Rose(Hold)
+        \\  wait 2
+        \\  if Drained(Hold):
+        \\    stop
+        \\  remember Flooded(Hold)
+        \\on cue Floods(Hero):
+        \\  start Pump
+        \\when Supports(Pedestal, Lantern), Lit(Lantern), !Unlocked(VaultDoor):
+        \\  remember Unlocked(VaultDoor)
+        \\  remember Opened(VaultDoor)
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    const hold = world.lookup_entity("Hold").?;
+    const rel = struct {
+        fn of(w: *World, name: []const u8) world_mod.RelationKind {
+            return w.lookup_relation(name).?;
+        }
+    };
+
+    // `routine Pump:` belongs to the Scene; `stop` ends it before it floods the hold.
+    _ = (try vm.fire_cue(&compiled, "Floods", hero, null, null)).?;
+    var guard: usize = 0;
+    while (!world.has_fact(hold, rel.of(&world, "Rose"), null) and guard < 4) : (guard += 1) _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(hold, rel.of(&world, "Rose"), null));
+    try world.remember(hold, rel.of(&world, "Drained"), 0, 0);
+    for (0..4) |_| _ = try tick(&vm, &compiled);
+    try testing.expect(!world.has_fact(hold, rel.of(&world, "Flooded"), null));
+
+    // Without the counter-fact the same routine runs to its end.
+    _ = world.forget(hold, rel.of(&world, "Drained"), null);
+    _ = world.forget(hold, rel.of(&world, "Rose"), null);
+    _ = (try vm.fire_cue(&compiled, "Floods", hero, null, null)).?;
+    for (0..6) |_| _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(hold, rel.of(&world, "Flooded"), null));
+
+    // The rule waits for the lantern on the pedestal, lit, with the door still locked, and
+    // fires once: its own `Unlocked` ends the match.
+    const door = world.lookup_entity("VaultDoor").?;
+    const lantern = world.lookup_entity("Lantern").?;
+    const pedestal = world.lookup_entity("Pedestal").?;
+    try world.remember(pedestal, rel.of(&world, "Supports"), lantern.to_int(), 0);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(!world.has_fact(door, rel.of(&world, "Opened"), null));
+    try world.remember(lantern, rel.of(&world, "Lit"), 0, 0);
+    for (0..2) |_| _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(door, rel.of(&world, "Opened"), null));
+}

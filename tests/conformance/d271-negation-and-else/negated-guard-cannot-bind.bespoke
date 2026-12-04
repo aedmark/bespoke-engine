@@ -1,0 +1,13 @@
+# A negated fact binds nothing, so a variable only it names is refused.
+# pins: D-271
+# expect error: NegatedGuardUnboundVariable 12:48
+
+scene: Yard
+cast: Scout
+props: Lamp, Cask, Coin
+marks: Gate
+
+relation Carries(holder, item)
+
+on cue Uses(Scout, Lamp) where !Carries(Scout, loot):
+  remember Empty(Scout)

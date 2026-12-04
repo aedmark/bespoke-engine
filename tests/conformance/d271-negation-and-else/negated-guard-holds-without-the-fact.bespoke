@@ -1,0 +1,20 @@
+# A negated guard fact holds while no fact matches it, and `not` reads as `!`.
+# pins: D-271; script_spec.md "where guards"
+# input: 0 use lamp
+# input: 1 use lamp
+# expect fact: Warmed(Scout)
+# expect fact: Cold(Scout)
+
+scene: Yard
+cast: Scout
+props: Lamp, Cask, Coin
+marks: Gate
+
+on cue Uses(Scout, Lamp) where !Warmed(Scout), not Lit(Lamp):
+  remember Warmed(Scout)
+
+on cue Uses(Scout, thing):
+  remember Cold(Scout)
+
+routine Idle(Scout):
+  wait 20 ticks

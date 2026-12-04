@@ -3427,6 +3427,35 @@ Two scenario-craft gaps from `P56-06` close in `src/command.zig` and `src/host.z
 
 Alternatives: expanding `Scope` or parser vocabulary globally for every world entity (which changes `"I don't know the word ..."` behavior in rooms with no `NotHere` handler and dark rooms) or tracking scripted transfers inside the VM bytecode runtime rather than the command interpreter snapshot. Keeping `find_absent_target` opt-in per `NotHere` cue match and `sync_holdings` inside `Interpreter` keeps all existing behavior intact and reversible.
 
+## D-270 A Turn Settles Its Fired Cues (2026-12-04, status: accepted)
+
+In a turn-clock game (D-188) a command took exactly one tick, and `fire` queues its cue for the next tick (D-223), so a move handler that ended in `fire Surveys(Hero)` printed the room only after the player's next command. Every room description in a parser game was one turn late, or had to be copied into every movement handler.
+
+Decision (maintainer, 2026-12-04, P58-01): a turn host ticks again while the last tick queued cue handlers, up to `host.MAX_SETTLE_TICKS` (8) extra ticks. `VM.cue_spawns` counts handlers spawned; `host.tick` stores how many it queued in `VM.queued_handlers`, and `host.turn_unsettled` reads it for a turn-clock program only. `Session.advance`, `WasmRuntime.step_tick`, the headless turn loop, and the window loop apply the rule, so one player command remains one turn on the move counter however many ticks it settles. A realtime game is unchanged: its clock brings the next tick anyway. A loaded or rewound game starts settled (`save.read_vm_state` clears the count), and `queued_handlers` is not saved, so the save format is unchanged.
+
+Consequences: in a turn game `wait 3 ticks` and `for N ticks` still count ticks, and a settled turn may spend more than one; a handler chain longer than the bound finishes on the next command, and a cue that fires itself forever costs nine ticks a command rather than hanging. The text template's browser host no longer needs its own scene-change settle tick.
+
+Alternatives: printing the room description from the host on a scene change (it would bypass the script's own `Surveys` handlers and light rules), or running a fired cue inline in the tick that fires it (it would change D-223's ordering for every realtime game and every proof golden).
+
+## D-271 Negated Guards, Else, Stop, and Actorless Routines Match the Spec (2026-12-04, status: accepted)
+
+The P57-05 patterns in `docs/script_spec.md` were written in a language the engine did not accept: `where !X, !Y`, `if ...: else:`, `routine Name:` with `wait 3` and a bare `stop`, and `when A, B, !C:`. Worse, the lexer skipped a lone `!`, so `where !X` compiled as `where X` and ran each handler exactly when its author meant it not to (Q-035).
+
+Decision (maintainer, 2026-12-04, P58-05): the engine keeps the spec's promises rather than the spec being cut back to the engine.
+
+1. A lone `!` is the `not` keyword, everywhere a condition takes `not`; it is never dropped.
+2. A cue or verb handler's `where` guard and a `when` rule's trigger join facts with `and` or a comma, and any fact may be negated (`!Lit(Lamp)`, `not Lit(Lamp)`). A negated clause is negation as failure: it holds when no fact matches under the bindings so far, and binds nothing. The compiler tests negated clauses after positive ones, whatever order they are written in, and refuses a variable that only a negated clause names (`NegatedGuardUnboundVariable`); `_` matches anything. A choice's `where` stays positive, since its `if not` already says it.
+3. `if` takes an optional `else:` block at its own indentation.
+4. A bare `stop` ends the routine or handler running it (`halt`); `stop animate`, `stop score`, and `stop watching` are unchanged.
+5. `wait N` is `wait N ticks`; a word after the count on its line is still checked as `ticks`, so a typo keeps its hint.
+6. `routine Name:` with no actor belongs to the Scene, as `routine Name(Scene):` does (D-094).
+
+`PatternClause.negated` carries the flag; `World.match_multi_step` and `collect_multi_matches` test it. Packages carry it in a new required section, `NGRD`: the (guard, clause) pairs, then the (rule, clause) pairs, each strictly rising. It is written only when a script negates a fact, so every other package is byte-identical to 1.5's; a package that uses negation needs a reader that knows `NGRD`, and an older one refuses it as an unknown required section rather than running the guards inverted. Saves are unchanged.
+
+One pattern example was the doc's error, not the engine's: `on cue Surveys(Hero) where At(Hero, Hallway):` could never fire, because the engine says where the player is with `Here(room)` (D-217) and `At` places things (D-209). The example now reads `where Here(Hallway)`.
+
+Alternatives: rejecting a stray `!` and rewriting the examples without negation or `else` (the maintainer preferred the engine to match the promise); a negated clause that binds its variables existentially (it would read a value no fact supplies); encoding negation in the pattern term's tag (an older reader would fail with a corrupt-looking `InvalidPatternTermTag` instead of naming the section it lacks).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
@@ -3465,3 +3494,4 @@ Questions requiring maintainer or stakeholder input. This is their one home: HAN
 - **Q-032** ~~Studio browser persistence vs. D-151 item 6 (raised 2026-11-30, session 137).~~ Answered 2026-12-01 by the maintainer: amend D-151 item 6 and the docs to match the Studio (D-237).
 - **Q-033** ~~May the Studio rewrite a script's `frames WxH` (raised 2026-12-01, P52-11).~~ Answered 2026-12-01 by the maintainer: yes, and only the `frames` values of the image line being edited, kept with the re-sliced pixels as one edit the compiler checks (D-240).
 - **Q-034** ~~Who owns palette edits when a script declares `palette:` (raised 2026-12-01, P52-06, P52-07).~~ Answered 2026-12-01 by the maintainer: the declaration stays the author's and the editor edits pixels; Remap always, Spread and Mix only where no palette is declared, and cycling is a preview (D-241).
+- **Q-035** ~~A stray `!` in a script (raised 2026-12-04, session 149, P58-05).~~ Answered 2026-12-04 by the maintainer: make the engine match what the spec promises, D-271. The lexer reads `!=` and skips a lone `!` without an error, so `on cue X where !Lit(Hero):` compiles as `where Lit(Hero)`: the guard holds exactly when the author meant it not to. The P57-05 scenario-craft patterns in `docs/script_spec.md` use `where !X, !Y`, and one uses `else:`, which the parser rejects. Should the lexer reject a stray `!` (authors put the negation in the handler body, as The Paper Kingdom does), or should negated `where` guards become part of the language? Either way the spec examples are corrected with the answer.

@@ -54,10 +54,11 @@ const pageReady = `(async () => {
   if (document.querySelector('#game-canvas')) {
     return Boolean(window.bespokePageState && window.bespokePageState().ready);
   }
-  const frame = document.querySelector('#signal-47-demo');
-  if (frame) {
-    const inside = frame.contentDocument;
-    return Boolean(inside && inside.readyState === 'complete' && inside.querySelector('#stage'));
+  // The homepage shows its games as screenshots; it is ready once they have decoded.
+  const shots = [...document.querySelectorAll('.game-shot img')];
+  if (shots.length) {
+    shots.forEach((img) => { img.loading = 'eager'; });
+    return shots.every((img) => img.complete && img.naturalWidth > 0);
   }
   // A plain page has no deck to wait on: the document and its fonts are all there is to load.
   return true;
@@ -188,40 +189,29 @@ async function smoke(pageUrl, starter, layout = false, touchTargets = false, tou
       await cdp.send('Emulation.setDeviceMetricsOverride', {
         width: 375, height: 820, deviceScaleFactor: 1, mobile: false,
       });
-      const sig = "document.querySelector('#signal-47-demo').contentDocument";
-      await waitFor('Signal 47 canvas frame', () => evaluate(`(() => {
-        const canvas = ${sig}?.querySelector('#stage');
-        if (!canvas) return false;
-        const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-        const cols = new Set();
-        for (let i = 0; i < pixels.length; i += 4 * 101) {
-          if (pixels[i + 3]) cols.add((pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]);
-        }
-        return cols.size > 3;
-      })()`));
-      const sizes = await evaluate(`(() => {
+      // Each featured game is a screenshot linking to its own page in a new tab; the homepage
+      // runs no engine and holds no frame.
+      await waitFor('game screenshots', async () => (await evaluate(`location.href === ${JSON.stringify(pageUrl)} && document.querySelectorAll('a.game-shot').length > 0 && innerWidth === 375`)) && (await evaluate(pageReady)) === true, 30000);
+      const shots = await evaluate(`(() => {
         const root = document.documentElement;
-        const frame = document.querySelector('#signal-47-demo');
-        const inside = frame.contentDocument.documentElement;
+        const links = [...document.querySelectorAll('a.game-shot')];
         return { viewport: innerWidth, visible: root.clientWidth, content: root.scrollWidth,
-          stageRight: frame.getBoundingClientRect().right, gameVisible: inside.clientWidth, gameContent: inside.scrollWidth };
+          frames: document.querySelectorAll('iframe').length, canvas: Boolean(document.querySelector('#sim-canvas')),
+          links: links.map(a => ({ href: a.getAttribute('href'), target: a.target, rel: a.rel,
+            right: a.getBoundingClientRect().right, img: a.querySelector('img')?.naturalWidth || 0 })) };
       })()`);
-      if (sizes.viewport !== 375 || sizes.content > sizes.visible || sizes.stageRight > sizes.visible ||
-          sizes.gameContent > sizes.gameVisible) {
-        throw new Error(`375 px showcase overflows: ${JSON.stringify(sizes)}`);
+      const want = ['signal-47.html', 'paper-kingdom.html'];
+      if (shots.viewport !== 375 || shots.content > shots.visible || shots.frames || shots.canvas ||
+          JSON.stringify(shots.links.map(l => l.href)) !== JSON.stringify(want) ||
+          shots.links.some(l => l.target !== '_blank' || !l.rel.includes('noopener') || l.right > shots.visible || !l.img)) {
+        throw new Error(`375 px showcase game screenshots: ${JSON.stringify(shots)}`);
       }
-      await delay(300);
-      if (!await evaluate(`(() => {
-        const game = ${sig};
-        return document.querySelectorAll('iframe').length === 1 && !document.querySelector('#sim-canvas') &&
-          Boolean(game.querySelector('#stage')) && document.activeElement !== document.querySelector('#signal-47-demo');
-      })()`)) throw new Error('the only live demo must leave homepage focus alone on load');
       const route = await evaluate(`(() => {
         const links = [...document.querySelectorAll('#scenarios .gallery-actions a')];
         if (links.filter(a => a.textContent === 'Play this proof').length !== ${PROOF_PAGE_COUNT}) throw Error('missing standalone proof links');
         return links.find(a => a.getAttribute('href') === 'observatory.html').href;
       })()`);
-      console.log('ok  375 px showcase fits; Signal 47 draws inline without stealing focus');
+      console.log('ok  375 px showcase fits; Signal 47 and The Paper Kingdom show as screenshots that open in a new tab');
       await cdp.send('Page.navigate', { url: route });
       await waitFor('Observatory deck on its own page', () => evaluate(
         "document.querySelector('#game-canvas')?.dataset.deck === '12' && Boolean(window.bespokePageState && window.bespokePageState().ready)"
@@ -433,14 +423,16 @@ async function main() {
     return;
   }
   if (args.length === 1 && args[0] === '--showcase-layout') {
-    const names = ['index.html', 'signal-47.html', 'observatory.html'];
+    const names = ['index.html', 'signal-47.html', 'paper-kingdom.html', 'observatory.html'];
     const pages = new Map(names.map(name => [`/site/${name}`, fs.readFileSync(path.join(root, 'site', name))]));
+    addShots(pages);
     await servePages(pages, '/site/index.html', url => smoke(url, false, true));
     return;
   }
   if (args.length === 1 && args[0] === '--touch-targets') {
     const names = fs.readdirSync(path.join(root, 'site')).filter((name) => name.endsWith('.html')).sort();
     const pages = new Map(names.map(name => [`/site/${name}`, fs.readFileSync(path.join(root, 'site', name))]));
+    addShots(pages);
     await servePages(pages, '/site/index.html', url => smoke(url, false, false, true, names));
     return;
   }
@@ -453,6 +445,14 @@ async function main() {
   await servePages(new Map([['/game/', page]]), '/game/', url => smoke(url, true));
 }
 
+// The homepage's game screenshots (tools/capture_shots.js), served beside the pages.
+function addShots(pages) {
+  const dir = path.join(root, 'site', 'shots');
+  for (const name of fs.readdirSync(dir).filter((n) => n.endsWith('.webp'))) {
+    pages.set(`/site/shots/${name}`, fs.readFileSync(path.join(dir, name)));
+  }
+}
+
 async function servePages(pages, entry, run) {
   const server = http.createServer((req, res) => {
     const page = req.method === 'GET' && pages.get(new URL(req.url, 'http://localhost').pathname);
@@ -460,7 +460,8 @@ async function servePages(pages, entry, run) {
       res.writeHead(404).end();
       return;
     }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page);
+    const type = req.url.endsWith('.webp') ? 'image/webp' : 'text/html; charset=utf-8';
+    res.writeHead(200, { 'Content-Type': type }).end(page);
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);

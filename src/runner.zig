@@ -726,10 +726,19 @@ fn run_bytes_with_presenter(
         // spent. `--ticks` still bounds the run.
         var turn_lines = std.mem.splitScalar(u8, config.input, '\n');
         var tick_count: usize = 0;
+        // Ticks this turn has settled: handlers the last tick queued answer in the same turn,
+        // before the next line is typed (D-270).
+        var settled: usize = 0;
         while (tick_count < config.ticks) : (tick_count += 1) {
             if (compiled.turn_clock) {
                 const walking = player_entity != .none and spatial.is_moving(player_entity);
-                if (!walking and !try type_next_turn(&vm, &compiled, &interp, player_entity, &turn_lines, stdout)) break;
+                const settling = bespoke.host.turn_unsettled(&vm, &compiled) and settled < bespoke.host.MAX_SETTLE_TICKS;
+                if (settling) {
+                    settled += 1;
+                } else if (!walking) {
+                    settled = 0;
+                    if (!try type_next_turn(&vm, &compiled, &interp, player_entity, &turn_lines, stdout)) break;
+                }
             } else {
                 try type_inputs(&vm, &compiled, &interp, player_entity, config.input, tick_count, stdout);
             }
@@ -835,9 +844,13 @@ fn run_bytes_with_presenter(
             }
         }
 
+        // Ticks the current turn has settled (D-270).
+        var settled: usize = 0;
         while (true) {
             const action = window.poll_events(display_bridge.get_frame());
-            var should_step_now = false;
+            // A turn game ticks again at once while the last tick queued handlers (D-270).
+            var should_step_now = bespoke.host.turn_unsettled(&vm, &compiled) and settled < bespoke.host.MAX_SETTLE_TICKS;
+            if (should_step_now) settled += 1 else settled = 0;
             var pending_narration_buf: [160]u8 = undefined;
             var pending_narration_len: usize = 0;
 

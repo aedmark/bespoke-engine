@@ -744,7 +744,10 @@ pub fn dialogue_sources(arena: std.mem.Allocator, source: []const u8, files: ?Fi
             for (stmts) |st| switch (st) {
                 .say => |x| try b.nodes.append(b.a, .{ .choice = false, .depth = depth, .speaker = x.speaker, .text = x.text, .line = b.e.locate(x.line).line }),
                 .loop_stmt => |body| try b.walk(body, depth),
-                .if_stmt => |x| try b.walk(x.body, depth),
+                .if_stmt => |x| {
+                    try b.walk(x.body, depth);
+                    try b.walk(x.else_body, depth);
+                },
                 .interrupt_with => |x| try b.walk(x.body, depth),
                 .choice_block => |cs| {
                     b.any = true;
@@ -839,7 +842,10 @@ pub fn writer_sources(arena: std.mem.Allocator, source: []const u8, files: ?File
                     try w.out.append(w.a, .{ .relation = r.relation, .args = r.args, .at = .{ .script = at.file, .line = at.line, .end_line = at.line } });
                 },
                 .loop_stmt => |b| try w.walk(b),
-                .if_stmt => |x| try w.walk(x.body),
+                .if_stmt => |x| {
+                    try w.walk(x.body);
+                    try w.walk(x.else_body);
+                },
                 .interrupt_with => |x| try w.walk(x.body),
                 .choice_block => |cs| for (cs) |c| try w.walk(c.body),
                 else => {},
@@ -1026,6 +1032,7 @@ fn failure_message(err: anyerror) []const u8 {
         error.DialogueTooLarge => "too many options in one choice set",
         error.TooManyCueParameters => "a cue handler can have at most three parameters",
         error.InvalidCueGuardPattern => "a cue guard needs one or two arguments per fact",
+        error.NegatedGuardUnboundVariable => "a negated guard fact can only name a variable the cue or an earlier fact binds; write _ for any",
         error.TooManyCueGuardVariables => "a pattern or cue guard can bind at most eight variables",
         error.InvalidAgenda => "invalid agenda or too many agendas",
         error.UnknownHintRoom => "a need names no room, and no scene declares the prop or mark it names",
@@ -1116,7 +1123,9 @@ test "P15-03: check_source reports diagnostic on invalid script syntax" {
     try testing.expect(res.diagnostic() != null);
     try testing.expectEqual(@as(u32, 1), res.diagnostic().?.line);
     try testing.expectEqual(@as(u32, 21), res.diagnostic().?.column);
-    try testing.expect(std.mem.indexOf(u8, res.diagnostic().?.message, "expected '('") != null);
+    // `routine Name:` may leave out its actor (D-271), so the stray parenthesis is where the
+    // header goes wrong.
+    try testing.expect(std.mem.indexOf(u8, res.diagnostic().?.message, "expected ':'") != null);
 }
 
 test "P39-01: incomplete quoted names fail source validation" {
@@ -1201,7 +1210,7 @@ test "CheckResult owns its message after check_source returns" {
     @memset(noise, 0x55);
 
     const d = res.diagnostic().?;
-    try testing.expectEqualStrings("expected '(', found ')'", d.message);
+    try testing.expectEqualStrings("expected ':', found ')'", d.message);
     try testing.expectEqualStrings(d.message, res.message());
     try testing.expectEqual(@as(u32, 1), d.line);
     try testing.expectEqual(@as(u32, 21), d.column);
@@ -1209,7 +1218,7 @@ test "CheckResult owns its message after check_source returns" {
     // A copied result carries the bytes, not a slice into the original.
     const copy = res;
     _ = scribble_stack(0x33);
-    try testing.expectEqualStrings("expected '(', found ')'", copy.message());
+    try testing.expectEqualStrings("expected ':', found ')'", copy.message());
 }
 
 test "routine names are unique across top-level, path, and during declarations" {
@@ -3288,4 +3297,42 @@ test "P54-04: compiler parses instrument sid blocks before or after score and va
         try testing.expectEqual(c.line, res.line);
         try testing.expect(std.mem.indexOf(u8, res.message(), c.needle) != null);
     }
+}
+
+test "D-271: a negated guard may not bind a variable, and a choice's where may not be negated" {
+    const testing = std.testing;
+    const unbound = check_source(testing.allocator,
+        \\scene: Hall
+        \\cast: Hero
+        \\marks: Door
+        \\relation Has(a, b)
+        \\on cue Waits(Hero) where !Has(Hero, x):
+        \\  say Hero: "empty-handed"
+    );
+    try testing.expect(!unbound.is_valid);
+    try testing.expectEqualStrings("NegatedGuardUnboundVariable", unbound.kind());
+    // `_` reads as any value, and a variable a positive fact binds may be negated later.
+    const bound = check_source(testing.allocator,
+        \\scene: Hall
+        \\cast: Hero
+        \\marks: Door
+        \\relation Has(a, b)
+        \\relation Near(a, b)
+        \\on cue Waits(Hero) where !Has(Hero, _):
+        \\  say Hero: "empty-handed"
+        \\on cue Listens(Hero) where !Has(Hero, x), Near(Hero, x):
+        \\  say Hero: "something near"
+    );
+    try testing.expect(bound.is_valid);
+    const choice = check_source(testing.allocator,
+        \\scene: Hall
+        \\cast: Hero, Keeper
+        \\marks: Door
+        \\relation Met(a)
+        \\on cue TalksTo(Hero, Keeper):
+        \\  choice "Hello" where !Met(Hero):
+        \\    say Keeper: "Hi."
+    );
+    try testing.expect(!choice.is_valid);
+    try testing.expect(std.mem.indexOf(u8, choice.message(), "cannot be negated") != null);
 }

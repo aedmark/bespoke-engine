@@ -1,0 +1,20 @@
+# A negated fact tests the cue's own argument, bound before it.
+# pins: D-271
+# input: 0 use lamp
+# input: 1 use lamp
+# expect fact: Warmed(Lamp)
+# expect fact: Again(Lamp)
+
+scene: Yard
+cast: Scout
+props: Lamp, Cask, Coin
+marks: Gate
+
+on cue Uses(Scout, thing) where !Warmed(thing):
+  remember Warmed(thing)
+
+on cue Uses(Scout, thing):
+  remember Again(thing)
+
+routine Idle(Scout):
+  wait 20 ticks

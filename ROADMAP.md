@@ -25,6 +25,16 @@ What recent phases taught:
 - Phase 56 (classic parser ergonomics and world-model depth): pronouns, replay, multi-object clauses, trait-based world state, room pre-action hooks, and GWIM/orphan merging compose cleanly on flat facts in `src/command.zig` and `src/host.zig` with zero save-format changes and full script override precedence.
 - Phase 57 (scenario-craft hooks, sensory verbs, and cross-room scope): post-command room hooks (`AfterAct`), cross-room scenery (`VisibleFrom`), built-in sensory/posture verbs, opt-in absent-object cues (`NotHere`), and inventory-diff pronoun sync extend classic scenario craft cleanly without altering `D-214`, `BSP1`, or `BSV1`.
 
+## Phase 58: A Featured Text Adventure
+
+Goal (maintainer, 2026-12-04): a text-only demo that is a fully playable parser adventure in the classic mould, built on the Phase 56 and 57 world model, featured on the showcase and openable in the Studio.
+
+- [x] P58-01 Settle fired cues in a turn (D-270). In a turn-clock game every host ticks again, up to `host.MAX_SETTLE_TICKS`, while the last tick queued cue handlers, so a move's `fire Surveys(Hero)` describes the new room in the same turn. `host.turn_unsettled`, `Session.advance`, `WasmRuntime.step_tick`, the headless and window loops, and the text template's test helper share the rule; a loaded or rewound game starts settled.
+- [x] P58-02 The Paper Kingdom (`scenarios/paper_kingdom/`): fourteen rooms, five treasures, fifteen points with ranks, darkness and light, containers, supporters, wearables, scenery seen from other rooms, four characters, hints, and a 73-move walkthrough. Native tests, a Wasm transcript golden, and a Chrome play-through (`tools/build_paper_kingdom.py`).
+- [x] P58-03 `site/paper-kingdom.html`: a paper-styled text page with a status line (room, score, moves), room headings, command history, hints, and sound; featured on the showcase homepage (a hero button, a nav link, and a screenshot that opens the game in a new tab) and exported by `tools/deploy_site.py`. Signal 47's homepage frame becomes a screenshot the same way, so the homepage runs no engine; `tools/capture_shots.js` retakes both into `site/shots/`.
+- [x] P58-04 The Paper Kingdom opens in the Studio as its 29th example.
+- [x] P58-05 The engine keeps the spec's promises (Q-035, D-271): a lone `!` is `not`; cue guards and `when` rules join facts with `and` or commas and negate any of them (a new required `NGRD` package section, written only when used); `if` takes `else:`; a bare `stop` ends a routine; `wait N` needs no `ticks`; `routine Name:` belongs to the Scene. The P57-05 pattern examples compile and run as written (one wrong `At(Hero, ...)` guard now reads `Here(...)`), with conformance cases in `tests/conformance/d271-negation-and-else/` and the `format-1-negation.bspk` fixture.
+
 ## Post-1.0 Maintenance and Optional Extensions
 
 Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with macOS CI on generated projects), keeping 1.x `.bspk` and `.sav` compatibility intact while evaluating optional extensions below.

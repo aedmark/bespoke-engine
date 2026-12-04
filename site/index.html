@@ -1073,12 +1073,35 @@
     }
 
     .featured-watch { margin-bottom: 60px; }
-    .featured-watch iframe {
+    /* A game is shown as a screenshot that opens its own page in a new tab: the homepage
+       loads no engine, and a game never takes the reader's focus or scroll. */
+    .game-shot {
       display: block;
-      width: 100%;
-      height: 38rem;
+      max-width: 100%;
       border: 2px solid var(--line);
       background: #101821;
+      color: inherit;
+      text-decoration: none;
+    }
+    .game-shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .game-shot-cta {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 8px 14px;
+      font-family: var(--mono);
+      color: var(--link);
+      background: var(--surface);
+      border-top: 2px solid var(--line);
+    }
+    .game-shot:hover .game-shot-cta,
+    .game-shot:focus-visible .game-shot-cta {
+      background: var(--surface-hover);
+      color: var(--text-bright);
     }
 
     /* Architecture Section */
@@ -1271,6 +1294,7 @@
 
       <nav class="nav-links">
         <a href="#signal-47">Signal 47</a>
+        <a href="#paper-kingdom">Paper Kingdom</a>
         <a href="#studio">Studio</a>
         <a href="#tenets">Tenets</a>
         <a href="#scenarios">Proofs</a>
@@ -1312,6 +1336,9 @@
         <a href="#signal-47" class="btn-primary">
           <span>[►]</span> Play Signal 47
         </a>
+        <a href="#paper-kingdom" class="btn-secondary">
+          <span>[¶]</span> Play The Paper Kingdom
+        </a>
         <a href="studio.html" class="btn-secondary">
           <span>[✎]</span> Try BeSpoke Studio
         </a>
@@ -1326,16 +1353,30 @@
         <div class="section-eyebrow">Featured game</div>
         <h2 id="signal-47-title" class="section-title">Signal 47</h2>
         <p class="section-desc">Four acts in a winter 1986 alpine relay station, written entirely in pure <code>.bespoke</code> scripts. Switch between point-and-click stage verbs and the <code>/</code> typed parser across five 320x180 colour-cycled rooms, six custom FM &amp; SID patches, a cellular thermal grid, crew trust dilemmas, and a 120-tick magnetic tape loop branch world leading to four endings. Also openable and editable inside BeSpoke Studio.</p>
-        <p><a class="open-page" href="signal-47.html">Open Signal 47 on its own page</a></p>
       </div>
-      <iframe id="signal-47-demo" title="Play Signal 47" src="signal-47.html"></iframe>
+      <a id="signal-47-shot" class="game-shot" href="signal-47.html" target="_blank" rel="noopener">
+        <img src="shots/signal-47.webp" width="1280" height="720" loading="lazy" alt="Signal 47: the operator stands in the relay station's control room under a colour-cycled aurora, with the verb bar and command line below.">
+        <span class="game-shot-cta">[►] Play Signal 47 in a new tab ↗</span>
+      </a>
+    </section>
+
+    <section id="paper-kingdom" class="featured-watch" aria-labelledby="paper-kingdom-title">
+      <div class="section-title-wrap">
+        <div class="section-eyebrow">Featured text adventure</div>
+        <h2 id="paper-kingdom-title" class="section-title">The Paper Kingdom</h2>
+        <p class="section-desc">Shrunk to the height of a thimble on a bookbinder's bench, you have one night to find five brass printer's ornaments and set the colophon that wakes a cardboard king. A full parser game in the classic mould: fourteen rooms, dark corners and a candle, containers and things to wear, a folded crane, a hungry bookworm, a cat asleep by the press, fifteen points, and a status line. Every word is a <code>.bespoke</code> script on the turn clock, using the built-in world model (light, containers, supporters, wearables, scenery seen from other rooms) and its sensory and waiting verbs. Also openable and editable inside BeSpoke Studio.</p>
+      </div>
+      <a id="paper-kingdom-shot" class="game-shot" href="paper-kingdom.html" target="_blank" rel="noopener">
+        <img src="shots/paper-kingdom.webp" width="960" height="720" loading="lazy" alt="The Paper Kingdom: a transcript on cream paper, the player walking under the quill with a thimble on their head to reach the Inkwell Rim, with a status line showing score 1 of 15 after 3 moves.">
+        <span class="game-shot-cta">[¶] Play The Paper Kingdom in a new tab ↗</span>
+      </a>
     </section>
 
     <section id="studio" class="featured-watch" aria-labelledby="studio-title">
       <div class="section-title-wrap">
         <div class="section-eyebrow">In your browser: zero install</div>
         <h2 id="studio-title" class="section-title">BeSpoke Studio</h2>
-        <p class="section-desc">Make a game in your browser with nothing to install. Start a new project (stage or turn-based text parser), open any of the 28 example demos (including Signal 47), or open a folder on disk. Write scripts, paint pixel art in a Deluxe Paint II-inspired Art Editor (brushes, shapes, palette ranges, stencils, symmetry, frames, warps, and layers), compose four-channel MML in the Music Tracker (chiptune, FM, and SID presets with live AudioWorklet playback), lay out rooms and grids, set character values and dilemmas, map and write dialogue, tile windows (<code>Alt+Left</code>/<code>Right</code>/<code>G</code>/<code>F</code>), and play beside live facts. Edits autosave as browser drafts, your last saved project and window layout restore on refresh, and Export writes one self-contained stage or text HTML page.</p>
+        <p class="section-desc">Make a game in your browser with nothing to install. Start a new project (stage or turn-based text parser), open any of the 29 example demos (including Signal 47 and The Paper Kingdom), or open a folder on disk. Write scripts, paint pixel art in a Deluxe Paint II-inspired Art Editor (brushes, shapes, palette ranges, stencils, symmetry, frames, warps, and layers), compose four-channel MML in the Music Tracker (chiptune, FM, and SID presets with live AudioWorklet playback), lay out rooms and grids, set character values and dilemmas, map and write dialogue, tile windows (<code>Alt+Left</code>/<code>Right</code>/<code>G</code>/<code>F</code>), and play beside live facts. Edits autosave as browser drafts, your last saved project and window layout restore on refresh, and Export writes one self-contained stage or text HTML page.</p>
         <p><a class="open-page" href="studio.html">Open BeSpoke Studio</a></p>
       </div>
     </section>

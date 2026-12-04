@@ -1,0 +1,19 @@
+# `if` takes an `else:` block, run when the condition fails; `if !X` is `if not X`.
+# pins: D-271; script_spec.md "Statements and Conditions"
+# input: 0 use lamp
+# expect fact: Dark(Scout)
+# expect no fact: Bright(Scout)
+
+scene: Yard
+cast: Scout
+props: Lamp, Cask, Coin
+marks: Gate
+
+on cue Uses(Scout, Lamp):
+  if Lit(Lamp):
+    remember Bright(Scout)
+  else:
+    remember Dark(Scout)
+
+routine Idle(Scout):
+  wait 20 ticks

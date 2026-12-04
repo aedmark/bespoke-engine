@@ -95,6 +95,9 @@ pub const PatternClause = struct {
     relation: RelationKind,
     subject: PatternTerm,
     object: PatternTerm,
+    /// Holds when no fact matches under the bindings so far (negation as failure, D-271). It
+    /// binds nothing: a variable it names must already be bound, and an unbound one reads as `_`.
+    negated: bool = false,
 };
 
 /// Variable bindings result from relational pattern unification (P8-01, D-010).
@@ -663,6 +666,10 @@ pub const World = struct {
         }
 
         const clause = clauses[clause_idx];
+        if (clause.negated) {
+            if (self.clause_holds(clause, bindings)) return null;
+            return self.match_multi_step(clauses, clause_idx + 1, bindings);
+        }
         const slice = self.facts.slice();
         const subjects = slice.items(.subject);
         const relations = slice.items(.relation);
@@ -696,6 +703,30 @@ pub const World = struct {
         }
 
         return null;
+    }
+
+    /// True when some fact matches `clause` under `bindings`; an unbound variable matches any
+    /// value and is left unbound. A negated clause holds when this is false (D-271).
+    fn clause_holds(self: *const World, clause: PatternClause, bindings: VariableBindings) bool {
+        const slice = self.facts.slice();
+        const subjects = slice.items(.subject);
+        const relations = slice.items(.relation);
+        const objects = slice.items(.object_or_value);
+        for (0..self.facts.len) |i| {
+            if (relations[i] != clause.relation) continue;
+            if (!term_accepts(clause.subject, subjects[i].to_int(), bindings)) continue;
+            if (!term_accepts(clause.object, objects[i], bindings)) continue;
+            return true;
+        }
+        return false;
+    }
+
+    fn term_accepts(term: PatternTerm, value: u32, bindings: VariableBindings) bool {
+        return switch (term) {
+            .wildcard => true,
+            .constant => |c| value == c,
+            .variable => |v| if (bindings.get(v)) |bound| bound == value else true,
+        };
     }
 
     /// Finds the first satisfying set of variable bindings for a conjunction of relational clauses (P8-01).
@@ -732,6 +763,10 @@ pub const World = struct {
         }
 
         const clause = clauses[clause_idx];
+        if (clause.negated) {
+            if (self.clause_holds(clause, bindings)) return;
+            return self.collect_multi_matches(clauses, clause_idx + 1, bindings, results, limit);
+        }
         const slice = self.facts.slice();
         const subjects = slice.items(.subject);
         const relations = slice.items(.relation);

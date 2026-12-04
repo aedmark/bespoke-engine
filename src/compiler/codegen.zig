@@ -543,7 +543,10 @@ pub fn written_relations(allocator: std.mem.Allocator, ast: *const parser_mod.AS
             for (stmts) |st| switch (st) {
                 .remember => |r| try set.put(r.relation, {}),
                 .loop_stmt => |b| try remembers(set, b),
-                .if_stmt => |x| try remembers(set, x.body),
+                .if_stmt => |x| {
+                    try remembers(set, x.body);
+                    try remembers(set, x.else_body);
+                },
                 .interrupt_with => |x| try remembers(set, x.body),
                 .choice_block => |cs| for (cs) |c| try remembers(set, c.body),
                 else => {},
@@ -1367,8 +1370,23 @@ pub const Codegen = struct {
 
             var clauses = std.array_list.Managed(world_mod.PatternClause).init(mut_self.allocator);
             errdefer clauses.deinit();
-            for (rule.trigger_patterns) |pat| {
+            // Positive facts first, then negated ones, as in a cue guard (D-271).
+            const triggers = try mut_self.allocator.alloc(parser_mod.FactPattern, rule.trigger_patterns.len);
+            defer mut_self.allocator.free(triggers);
+            {
+                var at: usize = 0;
+                for (rule.trigger_patterns) |p| if (!p.negated) {
+                    triggers[at] = p;
+                    at += 1;
+                };
+                for (rule.trigger_patterns) |p| if (p.negated) {
+                    triggers[at] = p;
+                    at += 1;
+                };
+            }
+            for (triggers) |pat| {
                 mut_self.error_context = pat.relation;
+                if (pat.negated) try mut_self.check_negated_args(pat, &var_map);
                 const rel = try mut_self.resolve_relation(pat.relation);
                 if (rule.edge == .on_arrive) {
                     // An arrival trigger names an actor and a mark, not a fact: the object is
@@ -1392,6 +1410,7 @@ pub const Codegen = struct {
                     .relation = rel,
                     .subject = subj,
                     .object = obj,
+                    .negated = pat.negated,
                 });
             }
 
@@ -1711,7 +1730,10 @@ pub const Codegen = struct {
             fn walk(cg: *Codegen, w: *const std.StringHashMap(void), d: *const std.StringHashMap(void), stmts: []const parser_mod.Stmt) !void {
                 for (stmts) |st| switch (st) {
                     .loop_stmt => |b| try walk(cg, w, d, b),
-                    .if_stmt => |x| try walk(cg, w, d, x.body),
+                    .if_stmt => |x| {
+                        try walk(cg, w, d, x.body);
+                        try walk(cg, w, d, x.else_body);
+                    },
                     .interrupt_with => |x| try walk(cg, w, d, x.body),
                     .choice_block => |cs| for (cs) |c| {
                         var buf: [9]parser_mod.FactPattern = undefined;
@@ -2625,10 +2647,21 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                     try self.compile_stmt(s);
                 }
 
-                // Patch jump offset
+                // With an `else:` (D-271) the true branch jumps over it, and a false condition
+                // lands at its start; without one the code is as before.
+                var jump_end_pc: ?usize = null;
+                if (ifs.else_body.len > 0) {
+                    jump_end_pc = try self.chunk.emit_op(.jump);
+                    try self.chunk.emit_i16(0);
+                }
                 const dest_pc = self.chunk.count();
                 const offset = try check_jump_i16(jump_false_pc + 3, dest_pc);
                 std.mem.writeInt(i16, self.chunk.code.items[jump_false_pc + 1 ..][0..2], offset, .little);
+                if (jump_end_pc) |jp| {
+                    for (ifs.else_body) |s| try self.compile_stmt(s);
+                    const end_offset = try check_jump_i16(jp + 3, self.chunk.count());
+                    std.mem.writeInt(i16, self.chunk.code.items[jp + 1 ..][0..2], end_offset, .little);
+                }
             },
             .interrupt_with => |iw| {
                 const target = try self.entity_arg(iw.entity);
@@ -2810,6 +2843,9 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             },
             .resume_stmt => {
                 _ = try self.chunk.emit_op(.resume_routine);
+            },
+            .stop_routine => {
+                _ = try self.chunk.emit_op(.halt);
             },
             .watch_scene => |scene| try self.chunk.emit_named(.watch, if (scene) |name| try self.resolve_entity(name) else .none),
             .open_branch => |ob| try self.chunk.emit_named(.open_branch, try self.resolve_entity(ob.name)),
@@ -3241,10 +3277,26 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
 
         const clauses = try self.allocator.alloc(world_mod.PatternClause, cue.where_patterns.len);
         errdefer self.allocator.free(clauses);
-        for (cue.where_patterns, clauses) |pattern, *clause| {
+        // Positive facts first, then negated ones (D-271): a negated fact tests the bindings the
+        // cue and the positive facts made, so it must come after them whatever order it was
+        // written in, and it may not bind a variable of its own (there is no fact to read it from).
+        var ordered = try self.allocator.alloc(parser_mod.FactPattern, cue.where_patterns.len);
+        defer self.allocator.free(ordered);
+        var at: usize = 0;
+        for (cue.where_patterns) |p| if (!p.negated) {
+            ordered[at] = p;
+            at += 1;
+        };
+        for (cue.where_patterns) |p| if (p.negated) {
+            ordered[at] = p;
+            at += 1;
+        };
+        for (ordered, clauses) |pattern, *clause| {
             self.error_context = pattern.relation;
             if (pattern.args.len == 0 or pattern.args.len > 2) return error.InvalidCueGuardPattern;
+            if (pattern.negated) try self.check_negated_args(pattern, &var_map);
             clause.* = .{
+                .negated = pattern.negated,
                 .relation = try self.resolve_relation(pattern.relation),
                 .subject = try self.resolve_pattern_term(pattern.args[0], &var_map, &next_var),
                 .object = if (pattern.args.len == 2)
@@ -3263,6 +3315,19 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         }
         self.error_context = cue.cue_name;
         return guard;
+    }
+
+    /// A negated fact binds nothing (D-271), so every variable it names must already be bound
+    /// by the cue's arguments or a positive fact; `_` stands for any value.
+    fn check_negated_args(self: *Codegen, pattern: parser_mod.FactPattern, var_map: *const std.StringHashMap(u8)) !void {
+        for (pattern.args) |arg| {
+            if ((arg.len > 0 and arg[0] == '?') or is_variable_name(arg)) {
+                if (var_map.get(arg) == null) {
+                    self.error_context = arg;
+                    return error.NegatedGuardUnboundVariable;
+                }
+            }
+        }
     }
 
     /// A pattern's object term: an axis literal is encoded and range-checked like a written one;

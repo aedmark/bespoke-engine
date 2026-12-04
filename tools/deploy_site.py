@@ -175,6 +175,7 @@ def export(out_dir: Path, site_url: str | None, page_path: Path = SITE_HTML, che
             (build.HARBOUR_PATH, lambda _: build.load_harbour(), str.__eq__),
             (build.SUNKEN_VAULT_PATH, lambda _: build.load_sunken_vault(), str.__eq__),
             (build.SIGNAL_47_PATH, lambda _: build.load_signal_47(), str.__eq__),
+            (build.PAPER_KINGDOM_PATH, lambda _: build.load_paper_kingdom(), str.__eq__),
         ]
         inputs.extend((p, build.render_proof_page, build.pages_match) for p in build.PROOF_PAGE_PATHS)
         # The Studio goes out as a page to try (D-212), checked against a fresh build like the rest.
@@ -199,6 +200,13 @@ def export(out_dir: Path, site_url: str | None, page_path: Path = SITE_HTML, che
         path = out_dir / name
         path.write_text(text, encoding="utf-8")
         written.append(path)
+    # The homepage shows each featured game as a screenshot (tools/capture_shots.js).
+    if page_path == SITE_HTML:
+        for shot in sorted((SITE_HTML.parent / "shots").glob("*.webp")):
+            path = out_dir / "shots" / shot.name
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(shot.read_bytes())
+            written.append(path)
     return written
 
 

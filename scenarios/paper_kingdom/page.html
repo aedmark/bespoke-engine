@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Paper Kingdom - BeSpoke Engine</title>
+<meta name="description" content="The Paper Kingdom: a text adventure in folded paper, written in BeSpoke script and played in the browser.">
+<style>
+  :root {
+    --paper: #f4ecdc;
+    --paper-edge: #e6dac2;
+    --ink: #231d16;
+    --ink-soft: #5b5045;
+    --rule: #cbbb9c;
+    --accent: #8a2b1d;
+    --status-bg: #231d16;
+    --status-ink: #f4ecdc;
+    --input-bg: #fbf6ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #1b1813;
+      --paper-edge: #24201a;
+      --ink: #ece3d0;
+      --ink-soft: #a99c86;
+      --rule: #3d362b;
+      --accent: #e08a6a;
+      --status-bg: #ece3d0;
+      --status-ink: #1b1813;
+      --input-bg: #14120e;
+    }
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.6 Georgia, "Iowan Old Style", "Palatino Linotype", serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 0 16px 16px; display: flex; flex-direction: column; min-height: 100vh; }
+  #status { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin: 0 -16px; padding: 6px 16px; background: var(--status-bg); color: var(--status-ink); font: 14px/1.4 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+  #status .counts { display: flex; gap: 16px; }
+  header { padding: 20px 0 8px; border-bottom: 1px solid var(--rule); }
+  h1 { margin: 0; font-size: 1.6rem; font-weight: normal; letter-spacing: 0.08em; text-transform: uppercase; }
+  .byline { margin: 2px 0 0; color: var(--ink-soft); font-style: italic; }
+  #transcript { flex: 1 1 auto; padding: 12px 0; }
+  #turns p { margin: 0 0 0.75em; max-width: 68ch; overflow-wrap: anywhere; }
+  #turns p.room { margin-top: 1.1em; font-weight: bold; }
+  #turns p.command { margin-top: 1.1em; color: var(--accent); font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.94rem; }
+  #turns p.reply { color: var(--ink); }
+  #turns p.hint { color: var(--ink-soft); font-style: italic; }
+  #turns p.banner { text-align: center; letter-spacing: 0.06em; }
+  #command-form { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: center; padding: 10px 0; background: var(--paper); border-top: 1px solid var(--rule); }
+  #command-form .prompt { font: 18px ui-monospace, monospace; color: var(--accent); }
+  #command { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 8px 10px; font: 16px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; background: var(--input-bg); color: var(--ink); border: 1px solid var(--rule); border-radius: 3px; }
+  #command:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 8px; }
+  button { min-height: 44px; min-width: 44px; padding: 0 14px; font: 14px system-ui, sans-serif; background: var(--paper-edge); color: var(--ink); border: 1px solid var(--rule); border-radius: 3px; cursor: pointer; }
+  button:hover { border-color: var(--ink-soft); }
+  .note { margin: 0; font: 13px/1.5 system-ui, sans-serif; color: var(--ink-soft); }
+  .note a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <div id="status" aria-label="Status line">
+    <span id="room-name">The Paper Kingdom</span>
+    <span class="counts"><span>Score: <span id="score">0</span>/15</span><span>Moves: <span id="turn-count">0</span></span></span>
+  </div>
+  <header>
+    <h1>The Paper Kingdom</h1>
+    <p class="byline">An interactive fable in folded paper</p>
+  </header>
+  <div id="transcript" role="log" aria-live="polite" aria-label="Story transcript">
+    <div id="turns"></div>
+  </div>
+  <form id="command-form">
+    <span class="prompt" aria-hidden="true">&gt;</span>
+    <label for="command" hidden>Command</label>
+    <input id="command" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="240" placeholder="What do you do?">
+    <button type="submit">Enter</button>
+  </form>
+  <div class="actions">
+    <button id="hint-btn" type="button">Hint</button>
+    <button id="restart-btn" type="button">Restart</button>
+    <button id="sound" type="button">Sound: off</button>
+  </div>
+  <p class="note">Type commands in plain English, such as <em>look</em>, <em>take thimble</em>, or <em>north</em>. Type <em>help</em> for more. Up and down arrows recall earlier commands. Made with the BeSpoke Engine.</p>
+</main>
+<script>
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const turns = document.getElementById('turns');
+const roomName = document.getElementById('room-name');
+const turnCount = document.getElementById('turn-count');
+const scoreEl = document.getElementById('score');
+const commandInput = document.getElementById('command');
+
+WebAssembly.instantiateStreaming(fetch('paper_kingdom.wasm'), {}).then(({ instance }) => {
+  const w = instance.exports;
+  w.wasm_init(0, Date.now() >>> 0, (Math.random() * 0x100000000) >>> 0);
+
+  const showLine = (text, kind) => {
+    const row = document.createElement('p');
+    row.className = kind;
+    row.textContent = text;
+    turns.append(row);
+    if (turns.childElementCount > 400) turns.firstElementChild.remove();
+    // Scroll this page only: scrollIntoView would also scroll a homepage that embeds it.
+    // 160 px keeps the newest line clear of the sticky command bar.
+    const below = row.getBoundingClientRect().bottom - (window.innerHeight - 160);
+    if (below > 0) window.scrollBy(0, below);
+  };
+
+  const syncStatus = () => {
+    turnCount.textContent = String(w.game_turn_count());
+    scoreEl.textContent = String(w.game_score());
+    const slen = w.game_scene_len();
+    if (slen) roomName.textContent = decoder.decode(new Uint8Array(w.memory.buffer, w.game_scene_ptr(), slen));
+  };
+
+  // A line marked with U+0001 names the room on stage and is set as a heading; a line in
+  // capitals or between asterisks is a banner.
+  const drainText = (kind) => {
+    const len = w.game_text_len();
+    if (!len) return;
+    const text = decoder.decode(new Uint8Array(w.memory.buffer, w.game_text_ptr(), len));
+    w.game_text_clear();
+    for (const line of text.trimEnd().split('\n')) {
+      if (!line) continue;
+      if (line.startsWith('\u0001')) showLine(line.slice(1), 'room');
+      else if (/^\*\*\*.*\*\*\*$/.test(line) || line === 'THE PAPER KINGDOM') showLine(line, 'banner');
+      else showLine(line, kind);
+    }
+  };
+
+  const history = [];
+  let recall = 0;
+  commandInput.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp' && recall > 0) {
+      recall -= 1;
+      commandInput.value = history[recall];
+      e.preventDefault();
+    } else if (e.key === 'ArrowDown' && recall < history.length) {
+      recall += 1;
+      commandInput.value = recall < history.length ? history[recall] : '';
+      e.preventDefault();
+    }
+  });
+
+  document.getElementById('command-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const line = commandInput.value.trim();
+    commandInput.value = '';
+    if (!line) return;
+    history.push(line);
+    if (history.length > 100) history.shift();
+    recall = history.length;
+    showLine('> ' + line, 'command');
+    const bytes = encoder.encode(line);
+    if (bytes.length > 256) {
+      showLine('That command is too long.', 'reply');
+      return;
+    }
+    new Uint8Array(w.memory.buffer, w.wasm_query_ptr(), bytes.length).set(bytes);
+    w.wasm_submit_command(bytes.length);
+    drainText('reply');
+    syncStatus();
+    commandInput.focus();
+  });
+
+  let hintTier = 1;
+  document.getElementById('hint-btn').addEventListener('click', () => {
+    const len = w.wasm_hint(hintTier);
+    if (!len) {
+      showLine('[No further hints right now.]', 'hint');
+      return;
+    }
+    const text = decoder.decode(new Uint8Array(w.memory.buffer, w.wasm_query_ptr(), len));
+    showLine('[Hint: ' + text + ']', 'hint');
+    hintTier = hintTier < 3 ? hintTier + 1 : 1;
+  });
+
+  document.getElementById('restart-btn').addEventListener('click', () => {
+    if (window.confirm('Restart the story from the beginning?')) window.location.reload();
+  });
+
+  const PLAYER = `class P extends AudioWorkletProcessor {
+    constructor() { super(); this.q = []; this.o = 0; this.port.onmessage = (e) => this.q.push(e.data); }
+    process(_, outs) {
+      const l = outs[0][0], r = outs[0][1] || l; let i = 0;
+      while (i < l.length) {
+        const c = this.q[0]; if (!c) { l.fill(0, i); r.fill(0, i); break; }
+        const n = Math.min(l.length - i, c.l.length - this.o);
+        l.set(c.l.subarray(this.o, this.o + n), i); r.set(c.r.subarray(this.o, this.o + n), i);
+        i += n; this.o += n; if (this.o >= c.l.length) { this.q.shift(); this.o = 0; }
+      }
+      return true;
+    }
+  }
+  registerProcessor('bespoke-engine', P);`;
+  let audio = null;
+  let pump = null;
+  document.getElementById('sound').addEventListener('click', async (e) => {
+    if (audio) {
+      clearInterval(pump);
+      audio.close();
+      audio = null;
+      e.target.textContent = 'Sound: off';
+      return;
+    }
+    audio = new AudioContext({ sampleRate: w.wasm_audio_sample_rate() });
+    await audio.audioWorklet.addModule('data:text/javascript;charset=utf-8,' + encodeURIComponent(PLAYER));
+    const node = new AudioWorkletNode(audio, 'bespoke-engine', { numberOfInputs: 0, outputChannelCount: [2] });
+    const gain = new GainNode(audio, { gain: 0.3 });
+    node.connect(gain).connect(audio.destination);
+    const start = audio.currentTime;
+    let queued = 0;
+    pump = setInterval(() => {
+      const played = (audio.currentTime - start) * audio.sampleRate;
+      if (queued < played) queued = played;
+      while (queued - played < 0.2 * audio.sampleRate) {
+        const pcm = new Int16Array(w.memory.buffer, w.wasm_audio_render(1024), 2048);
+        const l = new Float32Array(1024), r = new Float32Array(1024);
+        for (let i = 0; i < 1024; i++) { l[i] = pcm[2 * i] / 32768; r[i] = pcm[2 * i + 1] / 32768; }
+        node.port.postMessage({ l, r }, [l.buffer, r.buffer]);
+        queued += 1024;
+      }
+    }, 25);
+    e.target.textContent = 'Sound: on';
+  });
+
+  drainText('reply');
+  syncStatus();
+  // Embedded in the showcase, the page waits for a click rather than taking the reader's focus.
+  if (window.self === window.top) commandInput.focus();
+});
+</script>
+</body>
+</html>

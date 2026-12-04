@@ -1,0 +1,75 @@
+# The Paper Kingdom: a complete winning walkthrough (P58-02).
+# One command per line; the leading 0 is the realtime schedule, unread in a turn game.
+0 look
+0 take thimble
+0 wear it
+0 east
+0 take barb
+0 take dabber
+0 dip dabber in ink
+0 x inkwell
+0 west
+0 down
+0 open jar
+0 take coin
+0 unwrap coin
+0 take clip
+0 bend clip
+0 open matchbox
+0 take match
+0 take candle
+0 strike match
+0 light candle with match
+0 up
+0 east
+0 fish in inkwell with clip
+0 west
+0 north
+0 open drawbridge
+0 north
+0 talk to crane
+0 fold foil
+0 north
+0 give crown to king
+0 south
+0 up
+0 take banner
+0 down
+0 talk to crane
+0 fold banner
+0 south
+0 south
+0 west
+0 push switch
+0 west
+0 west
+0 take dagger
+0 east
+0 east
+0 jump
+0 east
+0 take proof
+0 take card
+0 west
+0 up
+0 west
+0 north
+0 give proof to worm
+0 south
+0 east
+0 jump
+0 north
+0 tickle cat with barb
+0 take fleuron
+0 put manicule in chase
+0 put pilcrow in chase
+0 put dagger in chase
+0 put asterism in chase
+0 put fleuron in chase
+0 ink chase with dabber
+0 put card on bed
+0 pull lever
+0 take card
+0 score
+0 read card
+0 look

@@ -314,6 +314,14 @@ pub const VM = struct {
     pending_weaves: std.array_list.Managed(PendingWeave),
     /// Cues queued by the `fire` opcode, awaiting `dispatch_pending_fires` (D-223).
     pending_fires: std.ArrayListUnmanaged(PendingFire) = .empty,
+    /// Cue handlers started since the VM was made, counted so `host.tick` can tell how many it
+    /// queued after the VM step for the next tick (D-270). A count, never saved.
+    cue_spawns: u64 = 0,
+    /// Handlers the last `host.tick` started after its VM step (fired cues, scene entry and
+    /// leave, interceptions, decisions), which run on the next tick. A turn game's host ticks
+    /// again while this is non-zero, so they answer within the turn (D-270). Never saved: a
+    /// host settles before it saves, and a restored game starts settled.
+    queued_handlers: usize = 0,
     /// Paths and routines queued by `choose path` and `start`, in the order they ran, awaiting
     /// `dispatch_pending_runs` (D-225).
     pending_runs: std.ArrayListUnmanaged(PendingRun) = .empty,
@@ -870,6 +878,7 @@ pub const VM = struct {
         const code = self.chunk.code.items;
         const binds = found.pc < code.len and code[found.pc] == @intFromEnum(Opcode.bind_cue_args);
         const id = try self.spawn_routine(owner, if (binds) found.pc + 1 else found.pc);
+        self.cue_spawns += 1;
         if (binds) {
             const fiber = &self.fibers.items[self.fibers.items.len - 1];
             for (found.args) |v| try fiber.push(v);

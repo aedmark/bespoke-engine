@@ -67,6 +67,11 @@ jobs:
         env:
           CHROME: google-chrome
         run: python3 tools/build_signal_47.py --chrome --force zig-out/signal-47/index.html
+      - name: Build and play through The Paper Kingdom (P58-02)
+        timeout-minutes: 8
+        env:
+          CHROME: google-chrome
+        run: python3 tools/build_paper_kingdom.py --chrome --force zig-out/paper-kingdom/index.html
       - name: Build and smoke-test WebAssembly
         run: |
           zig build wasm wasm-proofs

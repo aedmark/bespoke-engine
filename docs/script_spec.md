@@ -28,7 +28,7 @@ on cue Steal(Cat, victim) where CharmedBy(victim, _) and Carries(victim, loot):
   remember Carries(Cat, loot)
 ```
 
-> **Implementation note (D-072, D-161):** the `where` guard is evaluated when the cue fires. `victim` is bound to the cue's target, both clauses must hold for that same victim, and `loot` matches any entity the victim carries. If the guard fails, dispatch tries the next handler (D-160), then a less specific one (such as `on cue Steal(thief, victim):`), and runs nothing if none is left. A guard pattern takes one argument (a state) or two (a fact), joined with `and`; up to eight distinct variables. The body reads the bindings: above, `victim` is the entity robbed and `loot` the thing the guard found it carrying. The runnable form of this slice is [`scenarios/scripts/tavern_heist.bespoke`](../scenarios/scripts/tavern_heist.bespoke).
+> **Implementation note (D-072, D-161):** the `where` guard is evaluated when the cue fires. `victim` is bound to the cue's target, both clauses must hold for that same victim, and `loot` matches any entity the victim carries. If the guard fails, dispatch tries the next handler (D-160), then a less specific one (such as `on cue Steal(thief, victim):`), and runs nothing if none is left. A guard pattern takes one argument (a state) or two (a fact), joined with `and` or a comma; up to eight distinct variables. A pattern written `!Lit(Lamp)` or `not Lit(Lamp)` is negated (D-271): it holds when no fact matches. A negated pattern binds nothing, so each variable it names must be bound by a parameter or by a positive pattern (`_` matches anything); it is tested after the positive ones, wherever it is written. The body reads the bindings: above, `victim` is the entity robbed and `loot` the thing the guard found it carrying. The runnable form of this slice is [`scenarios/scripts/tavern_heist.bespoke`](../scenarios/scripts/tavern_heist.bespoke).
 
 ## Declarations and Facts
 
@@ -55,7 +55,7 @@ during Crowd:
   wait 1 ticks
 ```
 
-`scene`, `cast`, `props`, and `marks` describe stages. A scene heading may put the colon before or after its name (`scene: Harbour Office` or `scene Harbour Office:`), and may end with the name players read, in quotes (`scene Reliquary: "Sunken Reliquary"`, D-216), which is the scene's `name` line and refuses a second one; the other three use `cast:`, `props:`, and `marks:`. Their visual indentation is optional. Each later `cast`, `props`, or `marks` line belongs to the most recent scene. `routine Name(Actor)` declares a fiber owned by that actor, and the name and the actor may be names with spaces. `during Name` is the stageplay shorthand for `routine Name(Name)`. Routine names are unique across top-level, path, and `during` declarations; a repeated name is a compile error at the second declaration. A top-level `transition to scene Name` seeds an initial transition; the same statement in a body changes scene when that fiber reaches it.
+`scene`, `cast`, `props`, and `marks` describe stages. A scene heading may put the colon before or after its name (`scene: Harbour Office` or `scene Harbour Office:`), and may end with the name players read, in quotes (`scene Reliquary: "Sunken Reliquary"`, D-216), which is the scene's `name` line and refuses a second one; the other three use `cast:`, `props:`, and `marks:`. Their visual indentation is optional. Each later `cast`, `props`, or `marks` line belongs to the most recent scene. `routine Name(Actor)` declares a fiber owned by that actor, and the name and the actor may be names with spaces; `routine Name:` with no actor belongs to the Scene, as `routine Name(Scene):` does (D-094, D-271), and suits a room hazard that `start Name` sets going. `during Name` is the stageplay shorthand for `routine Name(Name)`. Routine names are unique across top-level, path, and `during` declarations; a repeated name is a compile error at the second declaration. A top-level `transition to scene Name` seeds an initial transition; the same statement in a body changes scene when that fiber reaches it.
 
 `on enter <Scene>:` and `on leave <Scene>:` handle the stage changing scene (D-216), however it changes: a `transition`, a doorway, or a host. Leaving runs first, then entering, on the tick after the change; the opening scene's `transition` is an entry too. They are cue handlers for the engine's `EntersScene` and `LeavesScene` cues with the scene as the one argument, so a lowercase name (`on enter room:`) handles any scene that has no handler of its own, as every cue takes its most specific handler. The engine remembers `Visited(<Scene>)` when the stage leaves a scene, so `if not Visited(Reliquary):` in an `on enter` handler means a first visit; it keeps `Visited` only for a script that reads it and does not declare its own `relation Visited` (D-180). It also keeps `Here(<Scene>)`, true of the scene on stage and of no other, moved as the scene changes and before the leave and enter handlers run (D-217), on the same terms: `if Here(Courtyard):` replaces a script's own record of where the player is.
 
@@ -71,9 +71,10 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | --- | --- |
 | `remember`, `forget`, `now X is Y`, `X is Y` | Mutate facts as described above. |
 | `walk Actor to Mark`, `face Actor toward Target` | Emit spatial actions for the host. `towards` is also accepted. `walk Actor to <Scene> at <Mark>` names a mark in another scene (D-218): with no walkway to it, the actor is set down there and arrives, so `when Actor arrives at Mark` runs; marks joined by walkways are walked, and a walk whose only walkway is blocked is refused. The mark must be one of that scene's. |
-| `wait N ticks`, `wait until condition` | Suspend for time or until a condition holds. |
+| `wait N ticks`, `wait N`, `wait until condition` | Suspend for time or until a condition holds. `wait 3` is `wait 3 ticks` (D-271). |
 | `loop:` | Repeat its indented body. |
-| `if condition:` | Run its indented body when true. There is no `else` form. |
+| `if condition:`, then optionally `else:` | Run its indented body when true; an `else:` block at the same indentation runs when it is false (D-271). For more than two cases, nest an `if` inside the `else:`. |
+| `stop` | End the routine or handler running it, at once (D-271). `stop` followed by `animate`, `score`, or `watching` is one of those statements instead. |
 | `interrupt Actor with:` | Push its indented body over the actor's current routine. |
 | `say Speaker: "text"`, `say Speaker to Listener: "text"` | Emit speech; the listener phrase is narrative and does not change dispatch. Parenthesized or unquoted text is also accepted. The text may name values, read as the line is said (D-227): `{who}`, a handler's or a `when each` row's parameter, said by its display name; and `{count Rel(a, b)}`, how many facts match, `_` matching anything and a parameter its value. At most eight per line; any other `{...}` is refused. |
 | `animate Clip`, `animate(Target, Clip)`, `stop animate Clip` | Emit animation cues. The one-name forms target `Scene`. |
@@ -87,7 +88,7 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | `fire Cue(Actor)`, `fire Cue(Actor, Target)`, `fire Cue(Actor, Target, Target)` | Fire a cue, as a typed command or a click does (D-223). Its handler runs on the next tick; a cue no handler answers does nothing. Arguments may be the handler's own parameters. `fire` is a word, so a parameter named `fire` still reads `fire is lit`. |
 | `play score Name`, `stop score` | Override or clear script music. |
 
-A condition is a fact (`Carries(Hero, Key)` or `Carries[Hero, Key]`), its negation (`not Carries(Hero, Key)`), a unary state phrase (`Hero is Ready`, `Hero is not Ready`), a speech fact (`Hero says "Ready"`), a dice threshold (`roll 2d6 >= 8`), or an evidence threshold (P44-02).
+A condition is a fact (`Carries(Hero, Key)` or `Carries[Hero, Key]`), its negation (`not Carries(Hero, Key)` or `!Carries(Hero, Key)`; a lone `!` is always `not`, D-271), a unary state phrase (`Hero is Ready`, `Hero is not Ready`), a speech fact (`Hero says "Ready"`), a dice threshold (`roll 2d6 >= 8`), or an evidence threshold (P44-02).
 
 Dice (P48-14, D-168, D-184). Every `roll` in a run draws from one generator. A script never seeds it: a headless run starts from seed 42, `bespoke run --seed N` or a host chooses another, and a new game in the desktop window or a browser page takes one from the clock. A save keeps the seed and the generator's state, and so does each rewind snapshot, together with every routine where it stood, so a load or a rewind followed by the same action rolls the same. A script whose dice are for variety rather than risk declares `rewinds reroll` once, at the top level: a rewind then restores everything but the generator, which keeps going, so the same action may roll differently. Loads still restore it. A branch world rolls from dice of its own, seeded from the run's seed and the tick the branch opened, so nothing in a branch changes what the present rolls. `rewinds` and `reroll` stay usable as names.
 
@@ -112,7 +113,7 @@ when Hero arrives at Door:
   say Hero: "Here."
 ```
 
-`when` is edge-triggered. It accepts one or more fact patterns joined by `and`, a rising state phrase (`when currently X is Y` is equivalent), a falling state phrase (`stops being`; `being` is optional), an expiry rule (`forgets`), or arrival at a declared mark. A bare `when Ready:` is the unary pattern `Ready(Ready)` and exists only for compatibility; prefer an explicit fact or state phrase.
+`when` is edge-triggered. It accepts one or more fact patterns joined by `and` or a comma, any of them negated with `!` or `not` as in a cue guard (D-271), a rising state phrase (`when currently X is Y` is equivalent), a falling state phrase (`stops being`; `being` is optional), an expiry rule (`forgets`), or arrival at a declared mark. A bare `when Ready:` is the unary pattern `Ready(Ready)` and exists only for compatibility; prefer an explicit fact or state phrase.
 
 Where actors stand (D-229): the engine keeps `StandsAt(<Actor>, <Mark>)` for each actor at rest on a mark, and none while it walks, refreshed as each tick begins and ends, for a script that reads it. `if A is near B:` holds when the two stand on one mark or on marks a walkway joins (a walking actor counts from the mark it last reached); `if A is not near B:` is its negation. A one-room game uses them to say where an action must happen.
 
@@ -147,6 +148,7 @@ clock: turns
 - A click that acts on something takes one turn, as its typed form would. A walk advances the clock one tick at a time until it arrives, so crossing a room passes time, and the clock stops again on arrival.
 - Engine actions never take a turn: saving, loading, rewinding, scrubbing, asking for a hint, or opening the inspector.
 - `wait 3 ticks` in a turn game waits three turns, and `remember X for 3 ticks` lasts three turns.
+- A turn settles (D-270): a cue fired during a turn runs within that turn. While the last tick queued cue handlers, the host ticks again, up to eight more ticks, before it reads the next command; the move counter still counts one. So a movement handler can end with `fire Surveys(Hero)` and the new room is described at once. Each settle tick is a tick, so a timed fact or a `wait` can run out within a turn that settles.
 - `clock: realtime` may be written for the default. A game has one clock; a second `clock:` line is a compile error. `clock` stays usable as a name.
 - Headless (`bespoke run --headless --input`), a turn game types its input lines in order: each line that takes a turn runs one tick, a walk runs until it arrives, and the run stops when the lines are spent or `--ticks` is reached. A line's leading number is read only by a realtime game.
 - **Text template turn counter:** in a `--template text` browser shell, `#TurnCount` on `Scene` tracks displayed player turns across saves and rewinds (`game_turn_count()`), while `world.current_tick` stays monotonic; asserting `remember ResetTurns(Scene)` zeroes `#TurnCount` on that tick (for example when leaving an opening title screen).
@@ -486,7 +488,7 @@ on cue BeforeAct(Hero, Cabin) where LyingDown(Hero):
 remember VisibleFrom(IronDoor, Hallway)
 remember VisibleFrom(IronDoor, Courtyard)
 
-on cue Surveys(Hero) where At(Hero, Hallway):
+on cue Surveys(Hero) where Here(Hallway):
   if Closed(IronDoor):
     say Hallway: "A cold stone hall. The iron door stands shut."
   else:
@@ -947,6 +949,7 @@ The language conformance suite (P48-18, D-173) pins each frozen rule as runnable
 | Save version (D-162) | `d162-save-version/`: declared once, a whole number from 1, and adds no facts |
 | Cue signatures and defaults (D-037) | `d037-cue-signatures/`: specific beats variable, actor-only default, unmatched cue runs nothing |
 | `where` guards (D-072) | `d072-cue-guards/`: a failed guard falls to a broader signature, a holding guard runs, a guard binds its parameter |
+| Negation, `else`, `stop`, and actorless routines (D-271) | `d271-negation-and-else/`: a negated guard holds without its fact and reads the cue's argument, a negated fact that would bind is refused, `else:` runs when false, a `when` rule negates and takes commas, and `routine Name:` with `wait 2` and `stop` ends early |
 | Handlers sharing a signature (D-160) | `d160-ordered-handlers/`: first holding guard wins, fall-through within a signature, unguarded default last, a handler after an unguarded one is refused |
 | Case decides role; bound bodies (D-161) | `d161-case-and-binding/`: a body reads parameters and guard variables, a state word is the relation, lowercase declarations, unbound lowercase names, and `when` body variables are refused |
 | Case-only name twins (D-177) | `d177-case-twins/`: entity, relation, routine, and scene names differing only in case from an existing name are refused with help naming the existing spelling |

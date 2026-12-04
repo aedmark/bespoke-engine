@@ -49,6 +49,9 @@ pub const Notes = draft_mod.Notes;
 pub const FactPattern = struct {
     relation: []const u8,
     args: []const []const u8, // e.g. ["Holder", "Item"] or ["victim", "_"]
+    /// `!Lit(room)` or `not Lit(room)` in a cue guard or `when` rule: the clause holds when no
+    /// fact matches (D-271). A choice's `where` does not take it.
+    negated: bool = false,
 };
 
 pub const Expr = union(enum) {
@@ -119,6 +122,8 @@ pub const Stmt = union(enum) {
     if_stmt: struct {
         cond: Expr,
         body: []const Stmt,
+        /// The `else:` block, run when the condition fails (D-271); empty when there is none.
+        else_body: []const Stmt = &.{},
     },
     interrupt_with: struct {
         entity: []const u8,
@@ -147,6 +152,8 @@ pub const Stmt = union(enum) {
     },
     choice_block: []const DialogueChoice,
     resume_stmt: void,
+    /// A bare `stop`: ends the routine or handler running it, here (D-271).
+    stop_routine: void,
     /// `weave <Draft> on <Target>`: caster is the executing fiber's owner (P22-01, D-029).
     weave: struct {
         draft: []const u8,
@@ -1191,13 +1198,7 @@ pub const Parser = struct {
                         var where_patterns = std.array_list.Managed(FactPattern).init(self.allocator);
                         if (self.current.tag == .kw_where) {
                             try self.advance();
-                            while (true) {
-                                const pat = try self.parse_fact_pattern();
-                                try where_patterns.append(pat);
-                                if (self.current.tag == .kw_and) {
-                                    try self.advance();
-                                } else break;
-                            }
+                            try self.parse_where_clauses(&where_patterns, false);
                         }
                         _ = try self.expect(.colon);
                         _ = try self.expect(.indent);
@@ -1373,13 +1374,7 @@ pub const Parser = struct {
                     var where_patterns = std.array_list.Managed(FactPattern).init(self.allocator);
                     if (self.current.tag == .kw_where) {
                         try self.advance();
-                        while (true) {
-                            const pat = try self.parse_fact_pattern();
-                            try where_patterns.append(pat);
-                            if (self.current.tag == .kw_and) {
-                                try self.advance();
-                            } else break;
-                        }
+                        try self.parse_where_clauses(&where_patterns, true);
                     }
 
                     _ = try self.expect(.colon);
@@ -1414,13 +1409,7 @@ pub const Parser = struct {
                     var where_patterns = std.array_list.Managed(FactPattern).init(self.allocator);
                     if (self.current.tag == .kw_where) {
                         try self.advance();
-                        while (true) {
-                            const pat = try self.parse_fact_pattern();
-                            try where_patterns.append(pat);
-                            if (self.current.tag == .kw_and) {
-                                try self.advance();
-                            } else break;
-                        }
+                        try self.parse_where_clauses(&where_patterns, true);
                     }
 
                     _ = try self.expect(.colon);
@@ -1506,9 +1495,9 @@ pub const Parser = struct {
                         } else if (self.current.tag == .lparen or self.current.tag == .lbracket) {
                             const pat = try self.finish_fact_pattern(first_name);
                             try trigger_patterns.append(pat);
-                            while (self.current.tag == .kw_and) {
+                            if (self.current.tag == .kw_and or self.current.tag == .comma) {
                                 try self.advance();
-                                try trigger_patterns.append(try self.parse_fact_pattern());
+                                try self.parse_where_clauses(&trigger_patterns, true);
                             }
                         } else {
                             var pat_args = try self.allocator.alloc([]const u8, 1);
@@ -1519,13 +1508,7 @@ pub const Parser = struct {
                             });
                         }
                     } else {
-                        while (true) {
-                            const pat = try self.parse_fact_pattern();
-                            try trigger_patterns.append(pat);
-                            if (self.current.tag == .kw_and) {
-                                try self.advance();
-                            } else break;
-                        }
+                        try self.parse_where_clauses(&trigger_patterns, true);
                     }
 
                     if (each_tok) |tok| {
@@ -2662,10 +2645,7 @@ pub const Parser = struct {
                         var where_patterns = std.array_list.Managed(FactPattern).init(self.allocator);
                         if (self.current.tag == .kw_where) {
                             try self.advance();
-                            while (true) {
-                                try where_patterns.append(try self.parse_fact_pattern());
-                                if (self.current.tag == .kw_and) try self.advance() else break;
-                            }
+                            try self.parse_where_clauses(&where_patterns, false);
                         }
                         _ = try self.expect(.colon);
                         _ = try self.expect(.indent);
@@ -2749,7 +2729,7 @@ pub const Parser = struct {
                 }
                 try out.append(.{ .choice_block = copy });
             },
-            .if_stmt => |x| try out.append(.{ .if_stmt = .{ .cond = x.cond, .body = try self.expand_body(dialogues, stack, x.body) } }),
+            .if_stmt => |x| try out.append(.{ .if_stmt = .{ .cond = x.cond, .body = try self.expand_body(dialogues, stack, x.body), .else_body = try self.expand_body(dialogues, stack, x.else_body) } }),
             .loop_stmt => |b| try out.append(.{ .loop_stmt = try self.expand_body(dialogues, stack, b) }),
             .interrupt_with => |x| try out.append(.{ .interrupt_with = .{ .entity = x.entity, .body = try self.expand_body(dialogues, stack, x.body) } }),
             else => try out.append(st),
@@ -4803,9 +4783,14 @@ pub const Parser = struct {
         const name_line = self.current.line;
         const name_column = self.current.col;
         const name = try self.parse_name();
-        _ = try self.expect(.lparen);
-        const entity = try self.parse_name();
-        _ = try self.expect(.rparen);
+        // `routine Name:` with no actor belongs to the Scene (D-271), which runs it as it runs
+        // `routine Name(Scene):` (D-094).
+        var entity: []const u8 = "Scene";
+        if (self.current.tag == .lparen) {
+            try self.advance();
+            entity = try self.parse_name();
+            _ = try self.expect(.rparen);
+        }
         _ = try self.expect(.colon);
         _ = try self.expect(.indent);
 
@@ -4909,13 +4894,7 @@ pub const Parser = struct {
                         var where_patterns = std.array_list.Managed(FactPattern).init(self.allocator);
                         if (self.current.tag == .kw_where) {
                             try self.advance();
-                            while (true) {
-                                const pat = try self.parse_fact_pattern();
-                                try where_patterns.append(pat);
-                                if (self.current.tag == .kw_and) {
-                                    try self.advance();
-                                } else break;
-                            }
+                            try self.parse_where_clauses(&where_patterns, false);
                         }
                         _ = try self.expect(.colon);
                         _ = try self.expect(.indent);
@@ -4952,7 +4931,11 @@ pub const Parser = struct {
                     if (self.current.tag == .number) {
                         const num_tok = self.current;
                         try self.advance();
-                        _ = try self.expect(.kw_ticks);
+                        // `wait 3` and `wait 3 ticks` are the same (D-271). A word after the count
+                        // on its line is still read as `ticks`, so `wait 1 tikcs` keeps its hint.
+                        if (self.current.tag == .kw_ticks or (self.current.line == num_tok.line and self.current.tag == .identifier)) {
+                            _ = try self.expect(.kw_ticks);
+                        }
                         const ticks = try self.parse_number(u32, num_tok, "tick count", num_tok.slice);
                         try list.append(.{ .wait_ticks = ticks });
                     } else if (self.current.tag == .kw_until) {
@@ -4979,7 +4962,15 @@ pub const Parser = struct {
                     _ = try self.expect(.indent);
                     const if_body = try self.parse_stmt_list();
                     _ = try self.expect(.dedent);
-                    try list.append(.{ .if_stmt = .{ .cond = cond, .body = if_body } });
+                    var else_body: []const Stmt = &.{};
+                    if (self.current.tag == .kw_else) {
+                        try self.advance();
+                        _ = try self.expect(.colon);
+                        _ = try self.expect(.indent);
+                        else_body = try self.parse_stmt_list();
+                        _ = try self.expect(.dedent);
+                    }
+                    try list.append(.{ .if_stmt = .{ .cond = cond, .body = if_body, .else_body = else_body } });
                 },
                 .kw_interrupt => {
                     try self.advance();
@@ -5031,7 +5022,13 @@ pub const Parser = struct {
                 },
                 .kw_play => try list.append(try self.parse_music_stmt()),
                 .kw_stop => {
+                    const stop_line = self.current.line;
                     try self.advance();
+                    // A bare `stop` ends what is running (D-271); the other forms name what to stop.
+                    if (self.current.line != stop_line or self.current.tag == .newline or self.current.tag == .dedent or self.current.tag == .eof) {
+                        try list.append(.{ .stop_routine = {} });
+                        continue;
+                    }
                     // `stop watching` (D-228).
                     if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "watching")) {
                         try self.advance();
@@ -5278,6 +5275,26 @@ pub const Parser = struct {
             .relation = rel_name,
             .args = try args.toOwnedSlice(),
         };
+    }
+
+    /// The facts after `where` (or `when`), joined by `and` or a comma. A cue or verb handler's
+    /// clause, or a `when` rule's, may be negated with `!` or `not` (D-271); a choice's may not,
+    /// since its `if not` says it.
+    fn parse_where_clauses(self: *Parser, list: *std.array_list.Managed(FactPattern), allow_negation: bool) !void {
+        while (true) {
+            var negated = false;
+            if (self.current.tag == .kw_not) {
+                if (!allow_negation) return self.set_error("a choice's 'where' cannot be negated; write 'if not <Fact>' instead", .{});
+                negated = true;
+                try self.advance();
+            }
+            var pat = try self.parse_fact_pattern();
+            pat.negated = negated;
+            try list.append(pat);
+            if (self.current.tag == .kw_and or self.current.tag == .comma) {
+                try self.advance();
+            } else break;
+        }
     }
 
     fn parse_fact_pattern(self: *Parser) !FactPattern {
@@ -5762,7 +5779,7 @@ test "P15-03: parser captures accurate line and column diagnostics on syntax err
     try testing.expect(diag != null);
     try testing.expectEqual(@as(u32, 1), diag.?.line);
     try testing.expectEqual(@as(u32, 21), diag.?.column);
-    try testing.expect(std.mem.indexOf(u8, diag.?.message, "expected '('") != null);
+    try testing.expect(std.mem.indexOf(u8, diag.?.message, "expected ':'") != null);
 }
 
 fn expect_draft_error(source: []const u8, needle: []const u8, line: u32) !void {

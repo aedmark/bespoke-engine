@@ -1,0 +1,21 @@
+# A `when` rule may join facts with commas and negate one; it fires once the whole holds.
+# pins: D-271; script_spec.md "Reactive Rules"
+# ticks: 8
+# expect fact: Opened(Gate)
+
+scene: Yard
+cast: Scout
+props: Lamp, Cask, Coin
+marks: Gate
+
+relation Supports(surface, item)
+
+when Supports(Cask, Lamp), Lit(Lamp), !Unlocked(Gate):
+  remember Unlocked(Gate)
+  remember Opened(Gate)
+
+routine Setup(Scout):
+  remember Supports(Cask, Lamp)
+  wait 2
+  Lamp is lit
+  wait 20 ticks

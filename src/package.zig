@@ -125,6 +125,11 @@ pub const Section = enum(u8) {
     /// Script-declared custom SID instruments (P54-04, D-258). Optional: a reader without it
     /// skips it unless a score references `@(Name)`.
     sid_patches,
+    /// Which cue guard and `when` rule clauses are negated (`where !Lit(room)`, D-271), as
+    /// (guard, clause) pairs then (rule, clause) pairs. Required: a reader that skipped it
+    /// would run each such handler exactly when its author meant it not to. Written only when
+    /// a script negates a fact, so every other package is unchanged.
+    negated_guards,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -150,7 +155,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
-    "FMPT".*, "SDPT".*,
+    "FMPT".*, "SDPT".*, "NGRD".*,
 };
 
 comptime {
@@ -2181,6 +2186,28 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         },
         .fm_patches => return used(compiled.fm_patches.items.len) and try done(write_fm_patches(w, compiled.fm_patches.items)),
         .sid_patches => return used(compiled.sid_patches.items.len) and try done(write_sid_patches(w, compiled.sid_patches.items)),
+        .negated_guards => {
+            var guard_pairs: u32 = 0;
+            for (compiled.cue_guards.items) |guard| for (guard.clauses) |c| {
+                if (c.negated) guard_pairs += 1;
+            };
+            var rule_pairs: u32 = 0;
+            for (compiled.reactive_rules.items) |rule| for (rule.clauses) |c| {
+                if (c.negated) rule_pairs += 1;
+            };
+            if (guard_pairs + rule_pairs == 0) return false;
+            try w.writeInt(u32, guard_pairs, .little);
+            for (compiled.cue_guards.items, 0..) |guard, g| for (guard.clauses, 0..) |c, k| if (c.negated) {
+                try w.writeInt(u32, @intCast(g), .little);
+                try w.writeInt(u16, @intCast(k), .little);
+            };
+            try w.writeInt(u32, rule_pairs, .little);
+            for (compiled.reactive_rules.items, 0..) |rule, r| for (rule.clauses, 0..) |c, k| if (c.negated) {
+                try w.writeInt(u32, @intCast(r), .little);
+                try w.writeInt(u16, @intCast(k), .little);
+            };
+            return true;
+        },
     }
 }
 
@@ -2782,6 +2809,34 @@ pub fn load_package_linked(
             cue_guards.appendAssumeCapacity(guard);
         }
         try finish(pr);
+    };
+    if (comptime linked.contains(.negated_guards)) if (table.get(.negated_guards)) |bytes| {
+        // Untrusted: each pair names a guard (or rule) and a clause the package holds, in
+        // strictly rising order, so a clause is marked at most once; an empty section is
+        // never written (D-271).
+        var stream: std.Io.Reader = .fixed(bytes);
+        var total: u64 = 0;
+        inline for (.{ true, false }) |for_guards| {
+            const count = try stream.takeInt(u32, .little);
+            total += count;
+            var last: ?u64 = null;
+            for (0..count) |_| {
+                const i = try stream.takeInt(u32, .little);
+                const k = try stream.takeInt(u16, .little);
+                const len = if (for_guards) cue_guards.items.len else reactive_rules.items.len;
+                if (i >= len) return error.InvalidCueGuard;
+                const clauses = if (for_guards) cue_guards.items[i].clauses else reactive_rules.items[i].clauses;
+                // An arrival, expiry, or stop rule's one clause is never negated.
+                if (!for_guards and reactive_rules.items[i].edge != .rising) return error.InvalidCueGuard;
+                if (k >= clauses.len) return error.InvalidCueGuard;
+                const key = (@as(u64, i) << 16) | k;
+                if (last) |prev| if (key <= prev) return error.InvalidCueGuard;
+                last = key;
+                @constCast(clauses)[k].negated = true;
+            }
+        }
+        if (total == 0) return error.InvalidCueGuard;
+        try finish(&stream);
     };
     var goals = std.array_list.Managed(hint_mod.Declaration).init(allocator);
     errdefer {
@@ -4257,3 +4312,84 @@ test "P54-04: SDPT optional section round-trips custom SID patches and rejects c
     }
 }
 
+
+test "D-271: negated guard clauses ride in a required NGRD section, written only when used" {
+    const testing = std.testing;
+    const script =
+        \\scene: Hall
+        \\cast: Hero
+        \\marks: Door
+        \\relation Lit(x)
+        \\relation Answered(x)
+        \\on cue Rings(Hero) where Lit(Hall), !Answered(Hero):
+        \\  remember Answered(Hero)
+    ;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, script, &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const ngrd = table.get(.negated_guards).?;
+    const header_at = @intFromPtr(ngrd.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("NGRD", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(SECTION_REQUIRED, bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        const clauses = loaded.cue_guards.items[0].clauses;
+        try testing.expectEqual(@as(usize, 2), clauses.len);
+        try testing.expect(!clauses[0].negated);
+        try testing.expect(clauses[1].negated);
+    }
+    {
+        // A pair naming a clause the guard does not have is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(ngrd.ptr) - @intFromPtr(bytes.items.ptr) + 4 + 4;
+        std.mem.writeInt(u16, bad[at..][0..2], 9, .little);
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidCueGuard, load_package(testing.allocator, &stream, &world, &spatial));
+    }
+    {
+        // Without a negated fact there is no NGRD section, so the package is as 1.5 wrote it.
+        var plain = std.array_list.Managed(u8).init(testing.allocator);
+        defer plain.deinit();
+        try package_of(testing.allocator,
+            \\scene: Hall
+            \\cast: Hero
+            \\marks: Door
+            \\relation Lit(x)
+            \\on cue Rings(Hero) where Lit(Hall):
+            \\  say Hero: "lit"
+        , &plain);
+        const plain_table = try read_section_table(plain.items[@sizeOf(PackageHeader)..]);
+        try testing.expect(plain_table.get(.negated_guards) == null);
+    }
+}
+
+test "D-271: compatibility fixture format-1-negation.bspk loads with its negated guard and rule" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-negation.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.negated_guards));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const guard = loaded.cue_guards.items[0].clauses;
+    try testing.expect(!guard[0].negated and guard[1].negated);
+    const rule = loaded.reactive_rules.items[0].clauses;
+    try testing.expect(!rule[0].negated and rule[1].negated);
+}

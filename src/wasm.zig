@@ -1541,7 +1541,18 @@ pub const WasmRuntime = struct {
         return self.player_entity != .none and self.spatial.is_moving(self.player_entity);
     }
 
+    /// One tick, then, in a turn game, the ticks that settle the turn: while handlers the tick
+    /// queued wait for the next one, up to `MAX_SETTLE_TICKS` more (D-270).
     pub fn step_tick(self: *WasmRuntime) anyerror!void {
+        try self.step_tick_once();
+        const program = if (self.program) |*p| p else return;
+        var settled: usize = 0;
+        while (host_mod.turn_unsettled(&self.vm, program) and settled < host_mod.MAX_SETTLE_TICKS) : (settled += 1) {
+            try self.step_tick_once();
+        }
+    }
+
+    fn step_tick_once(self: *WasmRuntime) anyerror!void {
         self.bind();
         try self.release_approach();
         if (self.program) |*program| {
