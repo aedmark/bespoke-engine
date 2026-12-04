@@ -20,6 +20,7 @@ pub const MAX_INPUT: usize = 256;
 pub const MAX_WORDS: usize = 16;
 pub const MAX_ELEMENTS: usize = 8;
 pub const MAX_SLOTS: usize = 2;
+pub const MAX_MULTI: usize = 15;
 pub const MAX_SCOPE: usize = 64;
 pub const MAX_NAME_WORDS: usize = 8;
 pub const MAX_CANDIDATES: usize = 8;
@@ -63,15 +64,25 @@ pub const Words = struct {
     }
 };
 
-/// Splits on anything that is not a letter, digit, or apostrophe, so `>`, commas, and full
-/// stops separate words without becoming words.
+/// Splits on anything that is not a letter, digit, or apostrophe; commas between words stay
+/// as `","` separators for multi-object lists, while trailing or duplicate commas are dropped.
 pub fn tokenize(input: []const u8, out: *Words) !void {
     if (input.len > MAX_INPUT) return Error.InputTooLong;
     out.len = 0;
     for (input, 0..) |ch, i| out.buf[i] = std.ascii.toLower(ch);
     var i: usize = 0;
     while (i < input.len) {
-        while (i < input.len and !is_word_char(out.buf[i])) i += 1;
+        while (i < input.len and !is_word_char(out.buf[i]) and out.buf[i] != ',') i += 1;
+        if (i >= input.len) break;
+        if (out.buf[i] == ',') {
+            if (out.len > 0 and !std.mem.eql(u8, out.items[out.len - 1], ",")) {
+                if (out.len == MAX_WORDS) return Error.TooManyWords;
+                out.items[out.len] = out.buf[i .. i + 1];
+                out.len += 1;
+            }
+            i += 1;
+            continue;
+        }
         const start = i;
         while (i < input.len and is_word_char(out.buf[i])) i += 1;
         if (i == start) break;
@@ -81,6 +92,7 @@ pub fn tokenize(input: []const u8, out: *Words) !void {
         out.items[out.len] = word;
         out.len += 1;
     }
+    if (out.len > 0 and std.mem.eql(u8, out.items[out.len - 1], ",")) out.len -= 1;
 }
 
 fn is_word_char(ch: u8) bool {
@@ -381,6 +393,7 @@ pub fn is_room_lit(world: *const World, spatial: ?*const SpatialSystem, room: ?E
 pub const Scope = struct {
     items: [MAX_SCOPE]EntityId = undefined,
     len: usize = 0,
+    actor: EntityId = .none,
 
     pub fn slice(self: *const Scope) []const EntityId {
         return self.items[0..self.len];
@@ -406,7 +419,7 @@ pub const Scope = struct {
 
     pub fn gather(world: *const World, spatial: ?*const SpatialSystem, room: ?EntityId, actor: EntityId) Scope {
         if (!is_room_lit(world, spatial, room, actor)) {
-            var dark_scope = Scope{};
+            var dark_scope = Scope{ .actor = actor };
             dark_scope.add_holdings(world, actor);
             dark_scope.expand_held(world, actor);
             return dark_scope;
@@ -415,7 +428,7 @@ pub const Scope = struct {
     }
 
     fn gather_unfiltered(world: *const World, spatial: ?*const SpatialSystem, room: ?EntityId, actor: EntityId) Scope {
-        var scope = Scope{};
+        var scope = Scope{ .actor = actor };
         if (spatial) |sp| {
             if (room) |r| {
                 var it = sp.agents.iterator();
@@ -531,6 +544,7 @@ pub fn resolve(world: *const World, aliases: []const AliasDecl, scope: *const Sc
 pub fn known_word(world: *const World, aliases: []const AliasDecl, scope: *const Scope, frames: []const Frame, word: []const u8) bool {
     if (is_preposition(word)) return true;
     if (std.mem.eql(u8, word, "it") or std.mem.eql(u8, word, "again") or std.mem.eql(u8, word, "g")) return true;
+    if (is_multi_word(word)) return true;
     for (frames) |f| for (f.slice()) |e| switch (e) {
         .word => |w| if (std.mem.eql(u8, w, word)) return true,
         .thing => {},
@@ -687,11 +701,26 @@ pub fn completion_words(world: *const World, aliases: []const AliasDecl, frames:
     }
 }
 
-/// A resolved typed command: a cue and its targets.
+/// A resolved typed command: a cue and its targets. Multi-object clauses place additional
+/// direct objects in `extra[0..extra_len]` while preserving `a` and `b` for single-object callers.
 pub const Command = struct {
     cue: []const u8,
     a: ?EntityId = null,
     b: ?EntityId = null,
+    extra: [MAX_MULTI]EntityId = undefined,
+    extra_len: usize = 0,
+
+    pub fn target_count(self: *const Command) usize {
+        if (self.a == null) return 0;
+        return 1 + self.extra_len;
+    }
+
+    pub fn target_at(self: *const Command, idx: usize) ?EntityId {
+        if (idx == 0) return self.a;
+        const k = idx - 1;
+        if (k < self.extra_len) return self.extra[k];
+        return null;
+    }
 };
 
 /// What a typed line produced (D-057 point 4). `ambiguous` keeps its candidates so the next
@@ -702,6 +731,8 @@ pub const Outcome = union(enum) {
     not_understood,
     not_here,
     nothing_to_repeat,
+    too_many_objects,
+    nothing_to_do,
     ambiguous: struct { items: [MAX_CANDIDATES]EntityId, len: usize },
     command: Command,
 
@@ -715,6 +746,8 @@ pub const Outcome = union(enum) {
             .not_understood => phrase_mod.render(world, .not_understood, &.{}, buf) catch null,
             .not_here => phrase_mod.render(world, .not_here, &.{}, buf) catch null,
             .nothing_to_repeat => "Nothing to repeat.",
+            .too_many_objects => "You can't use multiple objects with that verb.",
+            .nothing_to_do => "There is nothing to do that with.",
             .ambiguous => |amb| blk: {
                 // The list is built from the per-item and joining phrases, so a translation
                 // controls every word of it.
@@ -814,6 +847,35 @@ pub const Interpreter = struct {
 
         self.pending = null;
         const m = matched.?;
+        if (m.slots > 1) for (1..m.slots) |s| {
+            if (has_multi_syntax(m.phrases[s])) return .too_many_objects;
+        };
+        if (m.slots >= 1 and has_multi_syntax(m.phrases[0])) {
+            if (!is_multi_cue(m.frame.cue)) return .too_many_objects;
+            var second: ?EntityId = null;
+            if (m.slots == 2) {
+                switch (self.resolve_phrase(world, aliases, scope, m.phrases[1])) {
+                    .one => |entity| second = entity,
+                    .none => {
+                        for (m.phrases[1]) |word| if (!known_word(world, aliases, scope, frames, word)) return .{ .unknown_word = word };
+                        return .not_here;
+                    },
+                    .many => return .too_many_objects,
+                }
+            }
+            const out = self.resolve_multi_clause(world, aliases, frames, scope, m.frame.cue, m.phrases[0], second);
+            switch (out) {
+                .command => |cmd| {
+                    if (cmd.extra_len == 0) self.record_target(cmd);
+                    if (allow_replay and input.len <= MAX_INPUT) {
+                        @memcpy(self.last_input[0..input.len], input);
+                        self.last_input_len = input.len;
+                    }
+                },
+                else => {},
+            }
+            return out;
+        }
         var resolved: [MAX_SLOTS]?EntityId = .{ null, null };
         for (0..m.slots) |i| {
             switch (self.resolve_phrase(world, aliases, scope, m.phrases[i])) {
@@ -854,6 +916,91 @@ pub const Interpreter = struct {
         return .{ .command = cmd };
     }
 
+    fn resolve_multi_clause(
+        self: *const Interpreter,
+        world: *const World,
+        aliases: []const AliasDecl,
+        frames: []const Frame,
+        scope: *const Scope,
+        cue: []const u8,
+        phrase: []const []const u8,
+        second: ?EntityId,
+    ) Outcome {
+        var split_idx: ?usize = null;
+        for (phrase, 0..) |w, idx| {
+            if (std.mem.eql(u8, w, "but") or std.mem.eql(u8, w, "except")) {
+                split_idx = idx;
+                break;
+            }
+        }
+        const inc = if (split_idx) |idx| phrase[0..idx] else phrase;
+        const exc: ?[]const []const u8 = if (split_idx) |idx| phrase[idx + 1 ..] else null;
+        if (inc.len == 0) return .not_understood;
+        if (exc) |e| if (e.len == 0) return .not_understood;
+
+        var targets: [MAX_MULTI + 1]EntityId = undefined;
+        var count: usize = 0;
+
+        if (inc.len == 1 and (std.mem.eql(u8, inc[0], "all") or std.mem.eql(u8, inc[0], "everything"))) {
+            for (scope.slice()) |entity| {
+                if (!eligible_for_all(world, scope.actor, cue, entity, second)) continue;
+                add_unique_entity(&targets, &count, entity);
+            }
+        } else {
+            var pos: usize = 0;
+            while (pos < inc.len) {
+                var end = pos;
+                while (end < inc.len and !is_conjunction(inc[end])) : (end += 1) {}
+                const sub = inc[pos..end];
+                if (sub.len > 0) {
+                    if (sub.len == 1 and (std.mem.eql(u8, sub[0], "all") or std.mem.eql(u8, sub[0], "everything"))) {
+                        for (scope.slice()) |entity| {
+                            if (!eligible_for_all(world, scope.actor, cue, entity, second)) continue;
+                            add_unique_entity(&targets, &count, entity);
+                        }
+                    } else switch (self.resolve_phrase(world, aliases, scope, sub)) {
+                        .one => |entity| add_unique_entity(&targets, &count, entity),
+                        .none => {
+                            for (sub) |w| if (!known_word(world, aliases, scope, frames, w)) return .{ .unknown_word = w };
+                            return .not_here;
+                        },
+                        .many => return .too_many_objects,
+                    }
+                }
+                pos = end + 1;
+            }
+        }
+
+        if (exc) |excl| {
+            var pos: usize = 0;
+            var any_excl = false;
+            while (pos < excl.len) {
+                var end = pos;
+                while (end < excl.len and !is_conjunction(excl[end])) : (end += 1) {}
+                const sub = excl[pos..end];
+                if (sub.len > 0) {
+                    any_excl = true;
+                    switch (self.resolve_phrase(world, aliases, scope, sub)) {
+                        .one => |entity| remove_entity(&targets, &count, entity),
+                        .none => {
+                            for (sub) |w| if (!known_word(world, aliases, scope, frames, w)) return .{ .unknown_word = w };
+                            return .not_here;
+                        },
+                        .many => return .too_many_objects,
+                    }
+                }
+                pos = end + 1;
+            }
+            if (!any_excl) return .not_understood;
+        }
+
+        if (count == 0) return .nothing_to_do;
+        var cmd = Command{ .cue = cue, .a = targets[0], .b = second };
+        for (targets[1..count], 0..) |e, k| cmd.extra[k] = e;
+        cmd.extra_len = count - 1;
+        return .{ .command = cmd };
+    }
+
     fn resolve_phrase(self: *const Interpreter, world: *const World, aliases: []const AliasDecl, scope: *const Scope, phrase: []const []const u8) Resolution {
         if (phrase.len == 1 and std.mem.eql(u8, phrase[0], "it")) {
             if (self.last_target) |target| {
@@ -884,6 +1031,121 @@ pub const Interpreter = struct {
         return .{ .command = c };
     }
 };
+
+fn is_multi_word(word: []const u8) bool {
+    const words = [_][]const u8{ "all", "everything", "and", ",", "but", "except" };
+    for (words) |w| if (std.mem.eql(u8, word, w)) return true;
+    return false;
+}
+
+fn is_conjunction(word: []const u8) bool {
+    return std.mem.eql(u8, word, "and") or std.mem.eql(u8, word, ",");
+}
+
+fn has_multi_syntax(phrase: []const []const u8) bool {
+    for (phrase) |w| if (is_multi_word(w)) return true;
+    return false;
+}
+
+fn is_multi_cue(cue: []const u8) bool {
+    const cues = [_][]const u8{ "Takes", "TakesFrom", "Drops", "PutsIn", "PutsOn" };
+    for (cues) |c| if (std.mem.eql(u8, cue, c)) return true;
+    return false;
+}
+
+fn add_unique_entity(buf: *[MAX_MULTI + 1]EntityId, count: *usize, entity: EntityId) void {
+    for (buf[0..count.*]) |e| if (e == entity) return;
+    if (count.* >= buf.len) return;
+    buf[count.*] = entity;
+    count.* += 1;
+}
+
+fn remove_entity(buf: *[MAX_MULTI + 1]EntityId, count: *usize, entity: EntityId) void {
+    var i: usize = 0;
+    while (i < count.*) {
+        if (buf[i] == entity) {
+            var j = i;
+            while (j + 1 < count.*) : (j += 1) buf[j] = buf[j + 1];
+            count.* -= 1;
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn held_by_actor(world: *const World, actor: EntityId, entity: EntityId) bool {
+    if (actor == .none) return false;
+    for (HOLD_RELATIONS) |rel_name| {
+        const rel = world.lookup_relation(rel_name) orelse continue;
+        if (world.has_fact(actor, rel, entity.to_int())) return true;
+    }
+    return false;
+}
+
+fn held_by_anyone_rel(world: *const World, entity: EntityId) bool {
+    for (HOLD_RELATIONS) |rel_name| {
+        const rel = world.lookup_relation(rel_name) orelse continue;
+        var q = world.query(null, rel, entity.to_int());
+        if (q.next() != null) return true;
+    }
+    return false;
+}
+
+fn is_worn_by_actor(world: *const World, actor: EntityId, entity: EntityId) bool {
+    if (actor == .none) return false;
+    const rel = world.lookup_relation(WORN_RELATION) orelse return false;
+    var q = world.query(actor, rel, entity.to_int());
+    return q.next() != null;
+}
+
+fn holder_subject(world: *const World, rel_name: []const u8, entity: EntityId) ?EntityId {
+    const rel = world.lookup_relation(rel_name) orelse return null;
+    var q = world.query(null, rel, entity.to_int());
+    if (q.next()) |f| return f.subject;
+    return null;
+}
+
+fn has_rel_object(world: *const World, box: EntityId, rel_name: []const u8, entity: EntityId) bool {
+    const rel = world.lookup_relation(rel_name) orelse return false;
+    return world.has_fact(box, rel, entity.to_int());
+}
+
+fn inside_closed_container(world: *const World, item: EntityId) bool {
+    var cur = item;
+    var hop: usize = 0;
+    while (hop < 4) : (hop += 1) {
+        if (holder_subject(world, CONTAINS_RELATION, cur)) |box| {
+            if (is_closed(world, box)) return true;
+            cur = box;
+            continue;
+        }
+        cur = holder_subject(world, SUPPORTS_RELATION, cur) orelse break;
+    }
+    return false;
+}
+
+fn eligible_for_all(world: *const World, actor: EntityId, cue: []const u8, entity: EntityId, second: ?EntityId) bool {
+    if (std.mem.eql(u8, cue, "Takes")) {
+        if (held_by_anyone_rel(world, entity) or inside_closed_container(world, entity)) return false;
+        return has_trait(world, entity, LOCATION_RELATION) or
+            has_trait(world, entity, "Portable") or
+            holder_subject(world, CONTAINS_RELATION, entity) != null or
+            holder_subject(world, SUPPORTS_RELATION, entity) != null;
+    }
+    if (std.mem.eql(u8, cue, "TakesFrom")) {
+        const box = second orelse return false;
+        if (has_rel_object(world, box, CONTAINS_RELATION, entity) and !is_closed(world, box)) return true;
+        return has_rel_object(world, box, SUPPORTS_RELATION, entity);
+    }
+    if (std.mem.eql(u8, cue, "Drops")) {
+        return held_by_actor(world, actor, entity) and !is_worn_by_actor(world, actor, entity);
+    }
+    if (std.mem.eql(u8, cue, "PutsIn") or std.mem.eql(u8, cue, "PutsOn")) {
+        if (second) |b| if (entity == b) return false;
+        return held_by_actor(world, actor, entity) and !is_worn_by_actor(world, actor, entity);
+    }
+    return false;
+}
 const testing = std.testing;
 
 test "P26-01: tokenizer lowercases, drops articles and punctuation, keeps prepositions" {
@@ -1322,4 +1584,84 @@ test "P56-02: Supports, Transparent, Dark/Lit scope gating, and trait default fr
     try testing.expectEqualStrings("SwitchesOn", interp.interpret(&world, &.{}, list.slice(), &lit_scope, "switch on lamp").command.cue);
     try testing.expectEqualStrings("SwitchesOff", interp.interpret(&world, &.{}, list.slice(), &lit_scope, "turn off lamp").command.cue);
     try testing.expectEqualStrings("SwitchesOff", interp.interpret(&world, &.{}, list.slice(), &lit_scope, "switch off lamp").command.cue);
+}
+
+test "P56-03: multi-object clauses (all, everything, but/except, and/comma chains, worn skip)" {
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+
+    const room = try world.intern_entity("Studio");
+    const hero = try world.intern_entity("Hero");
+    const crate = try world.intern_entity("SteelCrate");
+    const desk = try world.intern_entity("OakDesk");
+    const anvil = try world.intern_entity("IronAnvil");
+    const key = try world.intern_entity("BrassKey");
+    const coin = try world.intern_entity("GoldCoin");
+    const gem = try world.intern_entity("BlueGem");
+    const coat = try world.intern_entity("WoolCoat");
+
+    const at_rel = try world.intern_relation(LOCATION_RELATION, .set);
+    const openable_rel = try world.intern_relation(OPENABLE_RELATION, .set);
+    const contains_rel = try world.intern_relation(CONTAINS_RELATION, .set);
+    const supporter_rel = try world.intern_relation(SUPPORTER_RELATION, .set);
+    const supports_rel = try world.intern_relation(SUPPORTS_RELATION, .set);
+    const carries_rel = try world.intern_relation(HOLD_RELATIONS[0], .set);
+    const worn_rel = try world.intern_relation(WORN_RELATION, .set);
+
+    try world.remember(anvil, at_rel, room.to_int(), 0); // Wait: anvil via Portable omitted? Use Portable vs non-At for fixed scenery
+    _ = world.forget(anvil, at_rel, room.to_int());
+    try world.remember(crate, openable_rel, 0, 0);
+    try world.remember(desk, supporter_rel, 0, 0);
+    try world.remember(crate, contains_rel, gem.to_int(), 0);
+    try world.remember(desk, supports_rel, key.to_int(), 0);
+    try world.remember(coin, at_rel, room.to_int(), 0);
+    try world.remember(hero, carries_rel, coat.to_int(), 0);
+    try world.remember(hero, worn_rel, coat.to_int(), 0);
+
+    var scope = Scope{ .actor = hero };
+    for ([_]EntityId{ crate, desk, anvil, key, coin, gem, coat }) |e| scope.include(e, hero);
+
+    const list = FrameList.build(&.{});
+    var interp = Interpreter{};
+    var msg_buf: [128]u8 = undefined;
+
+    // 1. `take all` collects coin, key (on desk), and gem (in open crate), skipping fixed scenery and carried coat.
+    const r_take_all = interp.interpret(&world, &.{}, list.slice(), &scope, "take all");
+    try testing.expectEqualStrings("Takes", r_take_all.command.cue);
+    try testing.expectEqual(@as(usize, 3), r_take_all.command.target_count());
+
+    // 2. `take all but coin` excludes coin.
+    const r_but = interp.interpret(&world, &.{}, list.slice(), &scope, "take all except coin");
+    try testing.expectEqual(@as(usize, 2), r_but.command.target_count());
+
+    // 3. `take gem from crate` vs `take all from crate`.
+    const r_from = interp.interpret(&world, &.{}, list.slice(), &scope, "take all from crate");
+    try testing.expectEqualStrings("TakesFrom", r_from.command.cue);
+    try testing.expectEqual(@as(usize, 1), r_from.command.target_count());
+    try testing.expectEqual(gem, r_from.command.a.?);
+    try testing.expectEqual(crate, r_from.command.b.?);
+
+    // 4. `take key, coin, and gem` comma + `and` chain.
+    const r_chain = interp.interpret(&world, &.{}, list.slice(), &scope, "take key, coin, and gem");
+    try testing.expectEqualStrings("Takes", r_chain.command.cue);
+    try testing.expectEqual(@as(usize, 3), r_chain.command.target_count());
+    try testing.expectEqual(key, r_chain.command.target_at(0).?);
+    try testing.expectEqual(coin, r_chain.command.target_at(1).?);
+    try testing.expectEqual(gem, r_chain.command.target_at(2).?);
+
+    // 5. `drop all` skips worn `coat` -> `.nothing_to_do` when nothing non-worn carried; adding `coin` drops only `coin`.
+    const r_drop_worn = interp.interpret(&world, &.{}, list.slice(), &scope, "drop all");
+    try testing.expect(r_drop_worn == .nothing_to_do);
+    try testing.expectEqualStrings("There is nothing to do that with.", r_drop_worn.message(&world, &msg_buf).?);
+
+    try world.remember(hero, carries_rel, coin.to_int(), 0);
+    const r_drop_one = interp.interpret(&world, &.{}, list.slice(), &scope, "drop everything");
+    try testing.expectEqualStrings("Drops", r_drop_one.command.cue);
+    try testing.expectEqual(@as(usize, 1), r_drop_one.command.target_count());
+    try testing.expectEqual(coin, r_drop_one.command.a.?);
+
+    // 6. `open all` refused cleanly via `.too_many_objects`.
+    const r_bad = interp.interpret(&world, &.{}, list.slice(), &scope, "open all");
+    try testing.expect(r_bad == .too_many_objects);
+    try testing.expectEqualStrings("You can't use multiple objects with that verb.", r_bad.message(&world, &msg_buf).?);
 }

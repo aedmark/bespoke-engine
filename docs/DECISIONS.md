@@ -3355,6 +3355,20 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** auto-taking loose wearables on `wear` or decoupling `Switchable` from `LightSource`; the maintainer chose explicit holding before `wear` and coupled `LightSource` toggling on `Switchable` lamps.
 
+## D-263 Multi-Object Command Clauses: All, Except, and Chained Nouns (2026-12-03, status: accepted)
+
+**Context.** Players in parser adventures routinely type `take all`, `drop all but key`, `take key, coin, and gem`, or `put all in crate`. `P56-03` adds multi-object resolution on top of BeSpoke's fixed-size stack `Command` and `dispatch_command` without heap allocation or binary format changes.
+
+**Decision.**
+1. **Fixed-capacity multi-target `Command` (`src/command.zig`):** Keep `Command.a` and `Command.b` intact and add `extra: [MAX_MULTI]EntityId` + `extra_len: usize` (`MAX_MULTI = 15`), allowing up to 16 resolved objects per command with backwards compatibility for all existing callers.
+2. **Tokenizer & clause resolution (`src/command.zig`):** Retain `","` separators between words in `tokenize`, recognize `all`, `everything`, `and`, `,`, `but`, and `except`, allow multi-object syntax only on slot 0 of multi-capable cues (`Takes`, `TakesFrom`, `Drops`, `PutsIn`, `PutsOn`; returning `"You can't use multiple objects with that verb."` elsewhere), and return `"There is nothing to do that with."` when empty.
+3. **Classic ZIL `Worn` exclusion (`src/command.zig`):** `drop all` and `put all in/on` automatically skip carried items carrying `Worn(actor, item)`, while `take all` collects only accessible non-held takeable items (`At`, `Portable`, open `Contains`, or `Supports`).
+4. **Sequential per-object dispatch (`src/host.zig`):** When `command.extra_len > 0`, `dispatch_command` executes each target in order (firing custom `on cue` handlers first, falling back to `default_command_reply_into`), formatting replies as `"{Item}: {reply}"` inside an expanded 512-byte `command_reply_buf`.
+
+**Consequences.** Classic mass manipulation commands work out of the box across every scenario while keeping existing single-target scripts and cue signatures untouched.
+
+**Alternatives:** allocating a dynamic `ArrayList(EntityId)` inside `Command` or stripping worn clothing during `drop all`; rejected for stack predictability and ZIL ergonomics.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

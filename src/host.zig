@@ -760,7 +760,7 @@ pub const CAST_COMMAND_CUE = "Casts";
 /// Holds a rendered spellbook reply that `dispatch_command` returns (D-231); the phrases it
 /// returns otherwise are static text. A host reads a reply before it runs the next command,
 /// and the stock hosts run one command at a time on one thread.
-var command_reply_buf: [384]u8 = undefined;
+var command_reply_buf: [512]u8 = undefined;
 
 /// The spellbook word or spell a typed word names, by identifier or display name, ignoring
 /// ASCII case.
@@ -923,6 +923,27 @@ pub fn dispatch_command(vm: *VM, compiled: *const CompiledProgram, actor: Entity
         if (command.a) |evidence| {
             if (command.b) |person| reply.fired = try present(vm, compiled, actor, evidence, person);
         }
+    } else if (command.extra_len > 0) {
+        var w: std.Io.Writer = .fixed(&command_reply_buf);
+        var item_buf: [192]u8 = undefined;
+        var name_buf: [64]u8 = undefined;
+        var idx: usize = 0;
+        const count = command.target_count();
+        while (idx < count) : (idx += 1) {
+            const target = command.target_at(idx) orelse continue;
+            const sub = command_mod.Command{ .cue = command.cue, .a = target, .b = command.b };
+            const sub_fired = (try vm.fire_cue(compiled, sub.cue, actor, sub.a, sub.b)) != null;
+            if (sub_fired) {
+                reply.fired = true;
+                continue;
+            }
+            const sub_text = (try default_command_reply_into(vm, actor, sub, &item_buf)) orelse
+                (if (!reply.walking) phrase_mod.text(world, if (blocked) .cannot_get_there else .nothing_happens) else continue);
+            if (w.end > 0) w.writeByte(' ') catch break;
+            w.print("{s}: {s}", .{ entity_label(world, target, &name_buf), sub_text }) catch break;
+        }
+        if (w.end > 0) reply.text = w.buffered();
+        return reply;
     } else {
         reply.fired = (try vm.fire_cue(compiled, command.cue, actor, command.a, command.b)) != null;
     }
@@ -1079,8 +1100,12 @@ fn write_supports_list(world: *const World, surface: EntityId, w: *std.Io.Writer
 }
 
 fn default_command_reply(vm: *VM, actor: EntityId, command: command_mod.Command) !?[]const u8 {
+    return default_command_reply_into(vm, actor, command, &command_reply_buf);
+}
+
+fn default_command_reply_into(vm: *VM, actor: EntityId, command: command_mod.Command, out_buf: []u8) !?[]const u8 {
     const world = vm.world;
-    var w: std.Io.Writer = .fixed(&command_reply_buf);
+    var w: std.Io.Writer = .fixed(out_buf);
     var name_a: [64]u8 = undefined;
     var name_b: [64]u8 = undefined;
 
@@ -5831,5 +5856,75 @@ test "P56-02: Supports, Transparent, Wearables, Switchables, LightSource, and Da
     try testing.expectEqualStrings("You turn the Brass Lamp off.", (try run_command(&vm, &compiled, &interp, hero, "turn off lamp", &buf)).text.?);
     try testing.expectEqualStrings("The Brass Lamp is already off.", (try run_command(&vm, &compiled, &interp, hero, "switch off lamp", &buf)).text.?);
     try testing.expectEqualStrings("It is pitch dark. You can't see a thing.", (try run_command(&vm, &compiled, &interp, hero, "look", &buf)).text.?);
+}
+
+test "P56-03: multi-object dispatch for take all, drop all, exclusions, and chained puts" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\player Hero
+        \\scene Vault:
+        \\  cast: Hero
+        \\  marks: Entry
+        \\  props: Crate, Anvil, BrassKey, WoolCoat
+        \\entity SpareFuse
+        \\relation Openable(box)
+        \\relation Closed(box)
+        \\relation Contains(box, item)
+        \\relation Wearable(item)
+        \\relation Worn(actor, item)
+        \\relation Portable(item)
+        \\relation Carries(holder, item)
+        \\relation At(item, room)
+        \\remember Openable(Crate)
+        \\remember Portable(BrassKey)
+        \\remember Portable(WoolCoat)
+        \\remember Wearable(WoolCoat)
+        \\remember Contains(Crate, SpareFuse)
+        \\transition to scene Vault
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+
+    var interp = command_mod.Interpreter{};
+    var buf: [512]u8 = undefined;
+
+    // 1. Put on WoolCoat first so we verify `drop all` and `put all in crate` skip worn clothes.
+    _ = try run_command(&vm, &compiled, &interp, hero, "take coat", &buf);
+    _ = try run_command(&vm, &compiled, &interp, hero, "wear coat", &buf);
+
+    // 2. `take all` picks up BrassKey and SpareFuse, ignoring bolted Anvil and Crate and already-worn WoolCoat.
+    try testing.expectEqualStrings(
+        "Brass Key: You take the Brass Key. Spare Fuse: You take the Spare Fuse from the Crate.",
+        (try run_command(&vm, &compiled, &interp, hero, "take all", &buf)).text.?,
+    );
+
+    // 3. `put all in crate` moves BrassKey and SpareFuse into Crate while leaving WoolCoat worn!
+    try testing.expectEqualStrings(
+        "Brass Key: You put the Brass Key in the Crate. Spare Fuse: You put the Spare Fuse in the Crate.",
+        (try run_command(&vm, &compiled, &interp, hero, "put all in crate", &buf)).text.?,
+    );
+    try testing.expectEqualStrings("You are carrying: Wool Coat (worn).", (try run_command(&vm, &compiled, &interp, hero, "i", &buf)).text.?);
+
+    // 4. `take key, fuse from crate` lifts both back out.
+    try testing.expectEqualStrings(
+        "Brass Key: You take the Brass Key from the Crate. Spare Fuse: You take the Spare Fuse from the Crate.",
+        (try run_command(&vm, &compiled, &interp, hero, "take key, fuse from crate", &buf)).text.?,
+    );
+
+    // 5. `drop all but key` drops only SpareFuse, keeping BrassKey carried and WoolCoat worn.
+    try testing.expectEqualStrings("You drop the Spare Fuse.", (try run_command(&vm, &compiled, &interp, hero, "drop all but key", &buf)).text.?);
+    try testing.expectEqualStrings("You are carrying: Brass Key, Wool Coat (worn).", (try run_command(&vm, &compiled, &interp, hero, "i", &buf)).text.?);
+
+    // 6. `open all` refused cleanly.
+    try testing.expectEqualStrings("You can't use multiple objects with that verb.", (try run_command(&vm, &compiled, &interp, hero, "open all", &buf)).text.?);
 }
 
