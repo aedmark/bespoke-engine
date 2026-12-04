@@ -393,24 +393,34 @@ alias ExposureSlip: "slip", "receipt"
 
 - One `command` line may give several phrases for its cue, separated by commas on that line; each is its own frame, as if written on its own line (D-210). A script may declare 51 phrases in all, the room the engine always had; `limit commands N` raises that, up to 408, and a phrase past the limit is a compile error rather than a frame dropped.
 
-- A frame is lowercase words and at most two `<thing>` slots, starting with a word and never with two slots side by side. Engine frames (`DEFAULT_FRAMES`): `look at <thing>`, `look <thing>`, `l <thing>`, `examine <thing>`, `x <thing>` (`LooksAt`); `look`, `l` (`Surveys`); `inventory`, `inv`, `i` (`Inventory`); `drop <thing>` (`Drops`); `open <thing>` (`Opens`); `close <thing>` (`Closes`); `take <thing> from <thing>`, `get <thing> from <thing>` (`TakesFrom`); `take <thing>`, `get <thing>` (`Takes`); `put <thing> in <thing>`, `put <thing> into <thing>` (`PutsIn`); `use <thing> with/on <thing>`, `use <thing>` (`Uses`); `ask <thing> about <thing>`, `talk to <thing>`, `talk <thing>` (`TalksTo`); `present <thing> to <thing>`, `show <thing> to <thing>` (`Presents`); `appeal to <thing>`, `appeal <thing>` (`Appeals`, P45-05); `go to <thing>`, `go <thing>`, `walk to <thing>` (`WalksTo`). Submitting an empty line (bare Enter, or `wasm_submit_command(0)`) fires `Continues(actor)` via `host.run_command` if declared, taking a turn when handled.
+- A frame is lowercase words and at most two `<thing>` slots, starting with a word and never with two slots side by side. Engine frames (`DEFAULT_FRAMES`): `look at <thing>`, `look <thing>`, `l <thing>`, `examine <thing>`, `x <thing>` (`LooksAt`); `look`, `l` (`Surveys`); `inventory`, `inv`, `i` (`Inventory`); `drop <thing>` (`Drops`); `wear <thing>`, `put on <thing>` (`Wears`); `remove <thing>`, `take off <thing>` (`Removes`); `turn on <thing>`, `switch on <thing>` (`SwitchesOn`); `turn off <thing>`, `switch off <thing>` (`SwitchesOff`); `open <thing>` (`Opens`); `close <thing>` (`Closes`); `take <thing> from <thing>`, `get <thing> from <thing>` (`TakesFrom`); `take <thing>`, `get <thing>` (`Takes`); `put <thing> on <thing>` (`PutsOn`); `put <thing> in <thing>`, `put <thing> into <thing>` (`PutsIn`); `use <thing> with/on <thing>`, `use <thing>` (`Uses`); `ask <thing> about <thing>`, `talk to <thing>`, `talk <thing>` (`TalksTo`); `present <thing> to <thing>`, `show <thing> to <thing>` (`Presents`); `appeal to <thing>`, `appeal <thing>` (`Appeals`, P45-05); `go to <thing>`, `go <thing>`, `walk to <thing>` (`WalksTo`). Submitting an empty line (bare Enter, or `wasm_submit_command(0)`) fires `Continues(actor)` via `host.run_command` if declared, taking a turn when handled.
 - Preposition synonyms and replay (`P56-01`, `D-261`): `onto` matches `on`, `inside` and `into` match `in`, `using` matches `with`, and `toward`/`towards` match `to` in frame matching. The pronoun `it` refers to the last resolved command target while still in scope, and `again` / `g` replays the last resolved line (`"Nothing to repeat."` if none).
 - Typed input ignores case, punctuation, and the articles `a`, `an`, `the`.
-- An entity answers to the words of its name, split at capitals, spaces, and underscores (`ExposureSlip` answers to "exposure slip" and "slip"), and to the words of its `alias` phrases. Only what is in the actor's room (or inside an open container there) or carried by the actor (`Carries` or `InInventory`) can be named. A script moves a thing between rooms with `At(thing, room)` facts (D-209): an `At` fact puts it in that room's scope, and a prop someone carries (`Carries` or `InInventory`), placed in a container (`Contains`), or whose `At` facts name only other rooms, is no longer in the room its scene listed. If two things match, the command is ambiguous and the game asks which.
+- An entity answers to the words of its name, split at capitals, spaces, and underscores (`ExposureSlip` answers to "exposure slip" and "slip"), and to the words of its `alias` phrases. Only what is in the actor's room (on surfaces or inside open or `Transparent` containers there) or carried by the actor (`Carries` or `InInventory`) can be named; in an unlit `Dark` room only carried entities and their visible contents are in scope. A script moves a thing between rooms with `At(thing, room)` facts (D-209): an `At` fact puts it in that room's scope, and a prop someone carries (`Carries` or `InInventory`), placed in a container (`Contains`) or on a surface (`Supports`), or whose `At` facts name only other rooms, is no longer in the room its scene listed. If two things match, the command is ambiguous and the game asks which.
 - Hosts that enable the window's command bar let the player type these lines: Enter focuses the bar, Esc leaves, Up/Down recall history, Tab completes a word. A browser deck turns on the same bar with `command_bar`, and the page made by `bespoke init` has it on.
-- Typed interactive verbs (`Opens`, `Closes`, `Takes`, `TakesFrom`, `PutsIn`, `Uses`, `TalksTo`, `Presents`, `Reads`, `Flips`) walk the actor to the target's mark (or the nearest mark to a room hotspot or its enclosing container) when the actor stands elsewhere, matching `D-092` stage clicks. `LooksAt`, `Surveys`, `Inventory`, `Drops`, `Appeals`, and `WalksTo` do not auto-walk implicitly (`WalksTo` resolves marks, cast, hotspots, and contained items to walk to them).
-- What the player sees: a matched, resolved command fires its cue, whose handler speaks on the next tick; if no script `on cue` handler answers, built-in handlers answer `Surveys` (room title, cast, hotspots, and open container contents), `Inventory` (`Carries`/`InInventory` list), `Drops` (moves carried item to `At(item, room)`), `LooksAt` (`look` text plus container status/contents), and `Opens`/`Closes`/`Takes`/`TakesFrom`/`PutsIn` (with implicit take on accessible items put into open containers) for declared containers. Otherwise the reply is one of "I don't know the word \"x\".", "I don't understand that.", "You don't see that here.", "Nothing to repeat.", "Which do you mean: the brass key or the iron key?" (answer with a noun such as "brass"), or "Nothing happens." when nothing answers.
+- Typed interactive verbs (`Opens`, `Closes`, `Takes`, `TakesFrom`, `PutsIn`, `PutsOn`, `SwitchesOn`, `SwitchesOff`, `Uses`, `TalksTo`, `Presents`, `Reads`, `Flips`) walk the actor to the target's mark (or the nearest mark to a room hotspot or its enclosing container/surface) when the actor stands elsewhere, matching `D-092` stage clicks. `LooksAt`, `Surveys`, `Inventory`, `Drops`, `Wears`, `Removes`, `Appeals`, and `WalksTo` do not auto-walk implicitly (`WalksTo` resolves marks, cast, hotspots, and contained items to walk to them).
+- What the player sees: a matched, resolved command fires its cue, whose handler speaks on the next tick; if no script `on cue` handler answers, built-in handlers answer `Surveys` (room title, cast, hotspots, open/transparent container contents, and surface items, or `"It is pitch dark. You can't see a thing."` in an unlit `Dark` room), `Inventory` (`Carries`/`InInventory` list with `(worn)` and box contents), `Drops` (moves carried item to `At(item, room)`), `Wears`/`Removes` (`Worn`), `SwitchesOn`/`SwitchesOff` (`On` and `Lit` on `LightSource`), `LooksAt` (`look` text plus switch/container/surface state), and `Opens`/`Closes`/`Takes`/`TakesFrom`/`PutsIn`/`PutsOn` (with implicit take on accessible items placed into boxes or onto surfaces). Otherwise the reply is one of "I don't know the word \"x\".", "I don't understand that.", "You don't see that here.", "Nothing to repeat.", "Which do you mean: the brass key or the iron key?" (answer with a noun such as "brass"), or "Nothing happens." when nothing answers.
 
-#### Containers (D-260)
+#### Containers, surfaces, and world traits (D-260, D-262)
 
-Containment is ordinary fact state with no extra syntax or package format changes. Declare whichever of these relations a script uses:
+Containment and object traits are ordinary fact state with no extra syntax or package format changes. Declare whichever of these relations a script uses:
 
 ```bespoke
-entity SpareFuse
+entity SpareFuse, RedRuby, PewterMug
 relation Openable(box)
 relation Closed(box)
 relation Locked(box)
+relation Transparent(box)
 relation Contains(box, item)
+relation Supporter(surface)
+relation Supports(surface, item)
+relation Wearable(item)
+relation Worn(actor, item)
+relation Switchable(thing)
+relation On(thing)
+relation Dark(room)
+relation Lit(thing)
+relation LightSource(thing)
 relation Carries(holder, item)
 
 remember Openable(SteelLocker)
@@ -418,8 +428,8 @@ remember Closed(SteelLocker)
 remember Contains(SteelLocker, SpareFuse)
 ```
 
-- `Contains(box, item)` places `item` inside `box`. `Scope.gather` hides contained items whenever `Closed(box)` holds and reveals them (up to nested open containers) once opened.
-- Without custom `on cue` handlers, `open`, `close`, `take`, `take ... from ...`, `put ... in ...`, `look <box>`, and `look` update `Closed`, `Contains`, and `Carries` automatically, refusing to open `Locked` boxes or reach into `Closed` ones. Any script declaring `on cue Opens`, `Closes`, `Takes`, `TakesFrom`, `PutsIn`, `LooksAt`, or `Surveys` takes precedence over the built-in default.
+- `Contains(box, item)` places `item` inside `box`; `Supports(surface, item)` places `item` on `surface`. `Scope.gather` hides items inside `Closed` opaque containers until opened, keeps items inside `Closed` `Transparent` containers visible to `look`/`examine` (while refusing `take`), and keeps `Dark` rooms hidden unless `Lit(room)` or a visible entity carries `Lit`.
+- Without custom `on cue` handlers, the built-in handlers update `Closed`, `Contains`, `Supports`, `Carries`, `Worn`, `On`, and `Lit` (`LightSource`), refusing `Locked` or `Closed` containers and requiring holding a `Wearable` before `wear`/`put on`. Any script declaring a custom `on cue` handler takes precedence.
 
 ### Presenting evidence (P44-03)
 

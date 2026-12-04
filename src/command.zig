@@ -151,12 +151,21 @@ pub const DEFAULT_FRAMES = [_]struct { cue: []const u8, text: []const u8 }{
     .{ .cue = "Inventory", .text = "inv" },
     .{ .cue = "Inventory", .text = "i" },
     .{ .cue = "Drops", .text = "drop <thing>" },
+    .{ .cue = "Wears", .text = "wear <thing>" },
+    .{ .cue = "Wears", .text = "put on <thing>" },
+    .{ .cue = "Removes", .text = "remove <thing>" },
+    .{ .cue = "Removes", .text = "take off <thing>" },
+    .{ .cue = "SwitchesOn", .text = "turn on <thing>" },
+    .{ .cue = "SwitchesOn", .text = "switch on <thing>" },
+    .{ .cue = "SwitchesOff", .text = "turn off <thing>" },
+    .{ .cue = "SwitchesOff", .text = "switch off <thing>" },
     .{ .cue = "Opens", .text = "open <thing>" },
     .{ .cue = "Closes", .text = "close <thing>" },
     .{ .cue = "TakesFrom", .text = "take <thing> from <thing>" },
     .{ .cue = "TakesFrom", .text = "get <thing> from <thing>" },
     .{ .cue = "Takes", .text = "take <thing>" },
     .{ .cue = "Takes", .text = "get <thing>" },
+    .{ .cue = "PutsOn", .text = "put <thing> on <thing>" },
     .{ .cue = "PutsIn", .text = "put <thing> in <thing>" },
     .{ .cue = "PutsIn", .text = "put <thing> into <thing>" },
     .{ .cue = "Uses", .text = "use <thing> with <thing>" },
@@ -315,18 +324,58 @@ pub fn matches(world: *const World, aliases: []const AliasDecl, entity: EntityId
 pub const LOCATION_RELATION = "At";
 /// The relations that say who holds a thing; a held thing is in its holder's scope.
 pub const HOLD_RELATIONS = [_][]const u8{ "Carries", "InInventory" };
-/// Fact-backed container relations (D-260): `Contains(box, item)`, `Openable(box)`,
-/// `Closed(box)`, and `Locked(box)`.
+/// Fact-backed container and trait relations (D-260, D-262).
 pub const CONTAINS_RELATION = "Contains";
 pub const CLOSED_RELATION = "Closed";
 pub const OPENABLE_RELATION = "Openable";
 pub const LOCKED_RELATION = "Locked";
+pub const SUPPORTER_RELATION = "Supporter";
+pub const SUPPORTS_RELATION = "Supports";
+pub const TRANSPARENT_RELATION = "Transparent";
+pub const WEARABLE_RELATION = "Wearable";
+pub const WORN_RELATION = "Worn";
+pub const SWITCHABLE_RELATION = "Switchable";
+pub const ON_RELATION = "On";
+pub const DARK_RELATION = "Dark";
+pub const LIT_RELATION = "Lit";
+pub const LIGHT_SOURCE_RELATION = "LightSource";
+
+fn has_trait(world: *const World, entity: EntityId, rel_name: []const u8) bool {
+    const rel = world.lookup_relation(rel_name) orelse return false;
+    var q = world.query(entity, rel, null);
+    return q.next() != null;
+}
 
 /// True when `entity` currently carries a `Closed(entity, _)` fact.
 pub fn is_closed(world: *const World, entity: EntityId) bool {
-    const rel = world.lookup_relation(CLOSED_RELATION) orelse return false;
-    var q = world.query(entity, rel, null);
-    return q.next() != null;
+    return has_trait(world, entity, CLOSED_RELATION);
+}
+
+/// True when `entity` currently carries a `Transparent(entity, _)` fact.
+pub fn is_transparent(world: *const World, entity: EntityId) bool {
+    return has_trait(world, entity, TRANSPARENT_RELATION);
+}
+
+/// True when `entity` currently carries a `Lit(entity, _)` fact.
+pub fn is_lit(world: *const World, entity: EntityId) bool {
+    return has_trait(world, entity, LIT_RELATION);
+}
+
+/// True when `room` currently carries a `Dark(room, _)` fact.
+pub fn is_dark(world: *const World, room: EntityId) bool {
+    return has_trait(world, room, DARK_RELATION);
+}
+
+/// True when `room` has ambient light, `Lit(room)`, or any reachable visible entity
+/// (including items on surfaces or inside open or `Transparent` containers) carries `Lit`.
+pub fn is_room_lit(world: *const World, spatial: ?*const SpatialSystem, room: ?EntityId, actor: EntityId) bool {
+    const r = room orelse return true;
+    if (!is_dark(world, r) or is_lit(world, r) or is_lit(world, actor)) return true;
+    const probe = Scope.gather_unfiltered(world, spatial, r, actor);
+    for (probe.slice()) |e| {
+        if (is_lit(world, e)) return true;
+    }
+    return false;
 }
 
 pub const Scope = struct {
@@ -356,6 +405,16 @@ pub const Scope = struct {
     }
 
     pub fn gather(world: *const World, spatial: ?*const SpatialSystem, room: ?EntityId, actor: EntityId) Scope {
+        if (!is_room_lit(world, spatial, room, actor)) {
+            var dark_scope = Scope{};
+            dark_scope.add_holdings(world, actor);
+            dark_scope.expand_held(world, actor);
+            return dark_scope;
+        }
+        return gather_unfiltered(world, spatial, room, actor);
+    }
+
+    fn gather_unfiltered(world: *const World, spatial: ?*const SpatialSystem, room: ?EntityId, actor: EntityId) Scope {
         var scope = Scope{};
         if (spatial) |sp| {
             if (room) |r| {
@@ -379,32 +438,48 @@ pub const Scope = struct {
             var q = world.query(null, at, r.to_int());
             while (q.next()) |fact| scope.add(fact.subject, actor);
         };
-        for (HOLD_RELATIONS) |relation_name| {
-            const relation = world.lookup_relation(relation_name) orelse continue;
-            var q = world.query(actor, relation, null);
-            while (q.next()) |fact| scope.add(EntityId.from_int(fact.object_or_value), actor);
-        }
-        // Items inside open containers already in scope (D-260). Iterate to a fixed point so
-        // nested open containers reveal their contents too.
-        if (world.lookup_relation(CONTAINS_RELATION)) |contains_rel| {
-            var pass: usize = 0;
-            while (pass < 4) : (pass += 1) {
-                const before = scope.len;
-                var i: usize = 0;
-                while (i < before) : (i += 1) {
-                    const box = scope.items[i];
-                    if (is_closed(world, box)) continue;
-                    var q = world.query(box, contains_rel, null);
-                    while (q.next()) |fact| scope.add(EntityId.from_int(fact.object_or_value), actor);
-                }
-                if (scope.len == before) break;
-            }
-        }
+        scope.add_holdings(world, actor);
+        scope.expand_held(world, actor);
         return scope;
     }
 
+    fn add_holdings(self: *Scope, world: *const World, actor: EntityId) void {
+        for (HOLD_RELATIONS) |relation_name| {
+            const relation = world.lookup_relation(relation_name) orelse continue;
+            var q = world.query(actor, relation, null);
+            while (q.next()) |fact| self.add(EntityId.from_int(fact.object_or_value), actor);
+        }
+    }
+
+    /// Items on surfaces (`Supports`) or inside open or `Transparent` containers already in scope
+    /// (D-260, D-262). Iterates to a fixed point so nested surfaces and boxes reveal contents too.
+    fn expand_held(self: *Scope, world: *const World, actor: EntityId) void {
+        const contains_rel = world.lookup_relation(CONTAINS_RELATION);
+        const supports_rel = world.lookup_relation(SUPPORTS_RELATION);
+        if (contains_rel == null and supports_rel == null) return;
+        var pass: usize = 0;
+        while (pass < 4) : (pass += 1) {
+            const before = self.len;
+            var i: usize = 0;
+            while (i < before) : (i += 1) {
+                const box = self.items[i];
+                if (contains_rel) |cr| {
+                    if (!is_closed(world, box) or is_transparent(world, box)) {
+                        var q = world.query(box, cr, null);
+                        while (q.next()) |fact| self.add(EntityId.from_int(fact.object_or_value), actor);
+                    }
+                }
+                if (supports_rel) |sr| {
+                    var q = world.query(box, sr, null);
+                    while (q.next()) |fact| self.add(EntityId.from_int(fact.object_or_value), actor);
+                }
+            }
+            if (self.len == before) break;
+        }
+    }
+
     /// True when a prop is no longer where its scene put it: someone holds it, a container
-    /// holds it, or it has `At` facts and none names `room`.
+    /// or surface holds it, or it has `At` facts and none names `room`.
     fn moved_away(world: *const World, entity: EntityId, room: EntityId) bool {
         for (HOLD_RELATIONS) |relation_name| {
             const relation = world.lookup_relation(relation_name) orelse continue;
@@ -414,6 +489,10 @@ pub const Scope = struct {
         if (world.lookup_relation(CONTAINS_RELATION)) |contains_rel| {
             var boxed = world.query(null, contains_rel, entity.to_int());
             if (boxed.next() != null) return true;
+        }
+        if (world.lookup_relation(SUPPORTS_RELATION)) |supports_rel| {
+            var rested = world.query(null, supports_rel, entity.to_int());
+            if (rested.next() != null) return true;
         }
         const at = world.lookup_relation(LOCATION_RELATION) orelse return false;
         var placed = world.query(entity, at, null);
@@ -1176,4 +1255,71 @@ test "P56-01: pronoun it, again/g replay, preposition synonyms, and inventory/dr
     const r_toward = interp.interpret(&world, &.{}, list.slice(), &scope, "walk toward locker");
     try testing.expectEqualStrings("WalksTo", r_toward.command.cue);
     try testing.expectEqual(locker, r_toward.command.a.?);
+}
+
+test "P56-02: Supports, Transparent, Dark/Lit scope gating, and trait default frames" {
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+
+    const room = try world.intern_entity("Cellar");
+    const hero = try world.intern_entity("Hero");
+    const desk = try world.intern_entity("OakDesk");
+    const glass_case = try world.intern_entity("GlassCase");
+    const ruby = try world.intern_entity("RedRuby");
+    const mug = try world.intern_entity("PewterMug");
+    const coat = try world.intern_entity("RainCoat");
+    const lamp = try world.intern_entity("BrassLamp");
+
+    const at_rel = try world.intern_relation(LOCATION_RELATION, .set);
+    const carries_rel = try world.intern_relation(HOLD_RELATIONS[0], .set);
+    const contains_rel = try world.intern_relation(CONTAINS_RELATION, .set);
+    const closed_rel = try world.intern_relation(CLOSED_RELATION, .set);
+    const supports_rel = try world.intern_relation(SUPPORTS_RELATION, .set);
+    const transparent_rel = try world.intern_relation(TRANSPARENT_RELATION, .set);
+    const dark_rel = try world.intern_relation(DARK_RELATION, .set);
+    const lit_rel = try world.intern_relation(LIT_RELATION, .set);
+
+    try world.remember(desk, at_rel, room.to_int(), 0);
+    try world.remember(glass_case, at_rel, room.to_int(), 0);
+    try world.remember(glass_case, closed_rel, 0, 0);
+    try world.remember(glass_case, transparent_rel, 0, 0);
+    try world.remember(glass_case, contains_rel, ruby.to_int(), 0);
+    try world.remember(desk, supports_rel, mug.to_int(), 0);
+    try world.remember(hero, carries_rel, coat.to_int(), 0);
+    try world.remember(hero, carries_rel, lamp.to_int(), 0);
+
+    // 1. Lit room: desk (room), glass_case (room), ruby (inside closed Transparent case),
+    //    mug (on Supports surface), coat (held), lamp (held) -> 6 items.
+    const lit_scope = Scope.gather(&world, null, room, hero);
+    try testing.expect(is_room_lit(&world, null, room, hero));
+    try testing.expectEqual(@as(usize, 6), lit_scope.len);
+    try testing.expect(lit_scope.contains(ruby));
+    try testing.expect(lit_scope.contains(mug));
+
+    // 2. Dark unlit room: only carried coat and lamp stay in scope (2 items).
+    try world.remember(room, dark_rel, 0, 0);
+    try testing.expect(!is_room_lit(&world, null, room, hero));
+    const dark_scope = Scope.gather(&world, null, room, hero);
+    try testing.expectEqual(@as(usize, 2), dark_scope.len);
+    try testing.expect(!dark_scope.contains(ruby));
+    try testing.expect(dark_scope.contains(lamp));
+
+    // Lighting carried lamp illuminates the dark room again (all 6 visible).
+    try world.remember(lamp, lit_rel, 0, 0);
+    try testing.expect(is_room_lit(&world, null, room, hero));
+    try testing.expectEqual(@as(usize, 6), Scope.gather(&world, null, room, hero).len);
+
+    // 3. New default frames parse without shadowing `take` or `put on` vs `put x on y`.
+    const list = FrameList.build(&.{});
+    var interp = Interpreter{};
+    try testing.expectEqualStrings("PutsOn", interp.interpret(&world, &.{}, list.slice(), &lit_scope, "put mug on desk").command.cue);
+    try testing.expectEqualStrings("Wears", interp.interpret(&world, &.{}, list.slice(), &lit_scope, "put on coat").command.cue);
+    try testing.expectEqualStrings("Wears", interp.interpret(&world, &.{}, list.slice(), &lit_scope, "wear coat").command.cue);
+    try testing.expectEqualStrings("Removes", interp.interpret(&world, &.{}, list.slice(), &lit_scope, "take off coat").command.cue);
+    try testing.expectEqualStrings("Removes", interp.interpret(&world, &.{}, list.slice(), &lit_scope, "remove coat").command.cue);
+    try testing.expectEqualStrings("Takes", interp.interpret(&world, &.{}, list.slice(), &lit_scope, "take mug").command.cue);
+    try testing.expectEqualStrings("SwitchesOn", interp.interpret(&world, &.{}, list.slice(), &lit_scope, "turn on lamp").command.cue);
+    try testing.expectEqualStrings("SwitchesOn", interp.interpret(&world, &.{}, list.slice(), &lit_scope, "switch on lamp").command.cue);
+    try testing.expectEqualStrings("SwitchesOff", interp.interpret(&world, &.{}, list.slice(), &lit_scope, "turn off lamp").command.cue);
+    try testing.expectEqualStrings("SwitchesOff", interp.interpret(&world, &.{}, list.slice(), &lit_scope, "switch off lamp").command.cue);
 }

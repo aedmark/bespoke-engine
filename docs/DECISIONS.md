@@ -3339,6 +3339,22 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** enabling implicit take globally across `Uses` and `Presents`; rejected by the maintainer so existing custom item-in-hand checks keep firing accurately.
 
+## D-262 World-Model Fact Traits: Surfaces, Transparent Containers, Wearables, Switchables, and Darkness (2026-12-03, status: accepted)
+
+**Context.** Classic interactive fiction relies on a handful of orthogonal world-model properties (supporting surfaces, transparent closed containers, wearable items, switchable devices/lights, and room darkness). Implementing `P56-02` over pure `World` relations keeps `.bspk` and `.sav` formats unchanged while giving any script ZIL-style behavior out of the box.
+
+**Decision.**
+1. **Canonical trait relations (`src/command.zig`):** Added `Supporter`, `Supports(surface, item)`, `Transparent`, `Wearable`, `Worn(actor, item)`, `Switchable`, `On`, `Dark(room)`, `Lit`, and `LightSource`.
+2. **Scope and darkness gating (`src/command.zig`):** `is_room_lit` holds when the room lacks `Dark`, carries `Lit`, or any reachable room/carried item (including items on `Supports` or inside open or `Transparent` containers) carries `Lit`. In an unlit dark room, `Scope.gather` returns only the actor's carried items and their open/transparent contents; `Surveys` (`look`) replies `"It is pitch dark. You can't see a thing."` `Scope.moved_away` excludes items resting on `Supports` from loose room scope, while `Scope.expand_held` reveals `Supports` items and `Contains` items inside open or `Transparent` boxes.
+3. **Default frames and trait handlers (`src/command.zig`, `src/host.zig`):** Added `wear <thing>`, `put on <thing>` (`Wears`), `remove <thing>`, `take off <thing>` (`Removes`), `turn on <thing>`, `switch on <thing>` (`SwitchesOn`), `turn off <thing>`, `switch off <thing>` (`SwitchesOff`), and `put <thing> on <thing>` (`PutsOn`) to `DEFAULT_FRAMES`. When no script `on cue` handler fires:
+   - `PutsOn` places an item on a `Supporter` (supporting implicit take and auto-doff); `Takes` and `TakesFrom` lift items off surfaces while still refusing anything inside a `Closed` container (including closed `Transparent` boxes).
+   - `Wears` requires holding the item first (no implicit take); `Drops`, `PutsIn`, and `PutsOn` automatically remove worn items before moving them; `Inventory` tags worn items `(worn)`.
+   - `SwitchesOn` and `SwitchesOff` toggle `On` on `Switchable` entities and automatically toggle `Lit` when `LightSource` holds.
+
+**Consequences.** Authors get surfaces, glass display cases, clothing, switches, and dark rooms merely by asserting relations in script, with full `on cue` override precedence.
+
+**Alternatives:** auto-taking loose wearables on `wear` or decoupling `Switchable` from `LightSource`; the maintainer chose explicit holding before `wear` and coupled `LightSource` toggling on `Switchable` lamps.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
