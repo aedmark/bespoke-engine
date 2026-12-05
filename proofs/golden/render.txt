@@ -359,11 +359,11 @@ clearance/lamplighter/Tallow Lane: 76
 lamplighter/Tallow Lane +lane_lamp_lit: c86f06dec9a7068d
 clearance/lamplighter/Tallow Lane +lane_lamp_lit: 76
 thumb/lamplighter/Market Steps: 51d74801f2946c77
-lamplighter/Market Steps: 9398fc47ba091352
+lamplighter/Market Steps: 8801ebaa6d1396c6
 clearance/lamplighter/Market Steps: 76
-lamplighter/Market Steps +steps_lamp_lit: ec670b3d6ed8314a
+lamplighter/Market Steps +steps_lamp_lit: 96e4ff7e483e2c87
 clearance/lamplighter/Market Steps +steps_lamp_lit: 76
-lamplighter/Market Steps +jackdaw_nesting: 75a8c34ca8e8dc0e
+lamplighter/Market Steps +jackdaw_nesting: 0b479b6ef19544a4
 clearance/lamplighter/Market Steps +jackdaw_nesting: 76
 accented_names/BistroRoom: 58b7b1151d99c3c5
 clearance/accented_names/BistroRoom: 95

@@ -3665,7 +3665,94 @@ def gp_courtyard_backdrop() -> Canvas:
     return cv
 
 
+def market_steps_backdrop() -> Canvas:
+    """The Lamplighter's Round, Market Steps (P60-06a): a cobbled square that recedes from the
+    front edge to the market wall, the fountain standing out in it so people can pass behind it
+    and in front of it, and the hall's steps coming forward on the right. The hall door, the
+    steps, and the lamp's place are where the flat version had them, so their areas still fit."""
+    rng = random.Random(6006)
+    cv = Canvas(W, H, (24, 26, 52))
+    # Dusk sky in four bands, with a few stars.
+    for y0, c in ((0, (24, 26, 52)), (10, (34, 32, 66)), (20, (52, 40, 80)), (30, (78, 50, 88))):
+        cv.rect(0, y0, W, 10, c)
+    for _ in range(9):
+        cv.put(rng.randrange(4, 236), rng.randrange(2, 24), (210, 210, 228))
+    # Rooftops beyond the wall.
+    roof = (20, 20, 34)
+    for x in range(W):
+        peak = 34 + abs((x % 80) - 40) // 3
+        cv.vline(x, peak, 51, roof)
+    # The market wall, bricks 8x4 in offset courses, its foot on row 83.
+    wall_top, wall_foot = 52, 83
+    for y in range(wall_top, wall_foot + 1):
+        course = (y - wall_top) // 4
+        for x in range(W):
+            if (y - wall_top) % 4 == 3:
+                c = (62, 38, 34)
+            elif (x + (course % 2) * 4) % 8 == 7:
+                c = (84, 46, 40)
+            else:
+                c = (98, 54, 44)
+            cv.put(x, y, c)
+    # The square: cobble courses that grow taller and wider toward the front edge, so the floor
+    # reads as depth from the wall foot to the bottom of the picture.
+    mortar, stones = (50, 48, 56), ((66, 64, 72), (82, 80, 88), (66, 64, 72))
+    y = wall_foot + 1
+    course = 0
+    while y < H:
+        h = 2 + (y - wall_foot) * 6 // (H - wall_foot)
+        w = 3 * h + 2
+        cv.hline(0, W - 1, y, mortar)
+        x = -((course % 2) * (w // 2))
+        while x < W:
+            c = stones[rng.randrange(len(stones))]
+            cv.rect(x + 1, y + 1, w - 1, h - 1, c)
+            cv.put(x + 1, y + 1, (92, 86, 84))
+            x += w
+        y += h
+        course += 1
+    # The wall casts a line of shadow along its foot.
+    cv.hline(0, W - 1, wall_foot + 1, (40, 38, 46))
+    # The market hall and its steps, as before: a lit door at the top, five steps down to row 104.
+    cv.rect(240, 30, 80, 26, (92, 86, 84))
+    cv.rect(252, 36, 48, 20, (42, 30, 22))
+    cv.rect(256, 40, 40, 16, (232, 172, 82))
+    for k in range(6):
+        top = 56 + k * 8
+        x0 = 230 - k * 10
+        cv.rect(x0, top, W - x0, 8, (112, 106, 102) if k % 2 == 0 else (92, 86, 84))
+        cv.hline(x0, W - 1, top, (134, 128, 122))
+    # The fountain, standing in the square: a pillar and spout over a round stone basin whose
+    # front wall meets the cobbles on row 141.
+    stone, stone_lit, stone_dark = (112, 106, 102), (134, 128, 122), (92, 86, 84)
+    cx = 140
+    # The basin's shadow on the cobbles, under and to the right of it.
+    for yy in range(139, 145):
+        for xx in range(cx - 30, cx + 36):
+            if ((xx - cx - 3) / 33) ** 2 + ((yy - 141) / 3.5) ** 2 <= 1.0 and cv.get(xx, yy) != (50, 48, 56):
+                cv.put(xx, yy, (50, 48, 56))
+    cv.ellipse(cx, 134, 31, 7, stone_dark)
+    cv.rect(cx - 31, 134, 63, 7, stone_dark)
+    cv.ellipse(cx, 141, 31, 2, stone_dark)
+    for x in range(cx - 30, cx + 31, 6):
+        cv.vline(x, 135, 141, stone)
+    cv.ellipse(cx, 132, 30, 6, stone_lit)
+    cv.ellipse(cx, 132, 26, 4, (60, 90, 132))
+    for x in range(cx - 20, cx + 21, 5):
+        cv.put(x, 132 + (x % 3) - 1, (96, 134, 172))
+    cv.rect(cx - 3, 102, 6, 29, stone)
+    cv.vline(cx - 3, 102, 130, stone_lit)
+    cv.vline(cx + 2, 102, 130, stone_dark)
+    cv.rect(cx - 7, 98, 14, 4, stone_lit)
+    cv.rect(cx - 6, 101, 12, 1, stone_dark)
+    for dy in range(4, 24, 3):
+        cv.put(cx - 5 - dy // 6, 102 + dy, (96, 134, 172))
+        cv.put(cx + 4 + dy // 6, 102 + dy, (96, 134, 172))
+    return cv
+
+
 ART = {
+    "proofs/scripts/lamplighter/market_steps.png": market_steps_backdrop,
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
     "proofs/scripts/art/spitting_contest/pegs.png": pegs_sheet,
