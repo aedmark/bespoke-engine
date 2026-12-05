@@ -372,6 +372,41 @@ pub const Layer = struct {
 /// The most colour lines one layer may map (D-279).
 pub const MAX_LAYER_RULES: usize = 64;
 
+/// The smallest and largest size a scaler may give, in percent (P60-03, D-280).
+pub const MIN_SCALE: u16 = 10;
+pub const MAX_SCALE: u16 = 400;
+
+/// A scene's scaler (P60-03, D-280): a person whose feet stand on art row `far_y` is drawn at
+/// `far_pct` percent, one on `near_y` at `near_pct`, sizes between in proportion, and rows past
+/// either end keep that end's size. Presentation only: the world never sees it.
+pub const Scaler = struct {
+    scene: EntityId,
+    far_y: u16,
+    far_pct: u16,
+    near_y: u16,
+    near_pct: u16,
+
+    /// The size, in percent, of feet standing on art row `row`. Integer arithmetic, so every
+    /// host draws the same frame.
+    pub fn percent_at(self: Scaler, row: i32) u16 {
+        const fy: i32 = self.far_y;
+        const ny: i32 = self.near_y;
+        const lo = @min(fy, ny);
+        const hi = @max(fy, ny);
+        const r = std.math.clamp(row, lo, hi);
+        const fp: i32 = self.far_pct;
+        const np: i32 = self.near_pct;
+        return @intCast(fp + @divTrunc((np - fp) * (r - fy), ny - fy));
+    }
+
+    pub fn valid(self: Scaler) bool {
+        return self.scene != .none and self.far_y != self.near_y and
+            self.far_y < ART_HEIGHT and self.near_y < ART_HEIGHT and
+            self.far_pct >= MIN_SCALE and self.far_pct <= MAX_SCALE and
+            self.near_pct >= MIN_SCALE and self.near_pct <= MAX_SCALE;
+    }
+};
+
 /// A game's images and what they are attached to. Empty for a game drawn by code.
 pub const Art = struct {
     images: []const Image = &.{},
@@ -383,6 +418,8 @@ pub const Art = struct {
     cycles: []const ColourCycle = &.{},
     /// Scenes' layer images (P60-02, D-279).
     layers: []const Layer = &.{},
+    /// Scenes' scalers (P60-03, D-280).
+    scalers: []const Scaler = &.{},
 
     pub fn is_empty(self: Art) bool {
         return self.images.len == 0 and self.areas.len == 0 and self.looks.len == 0 and self.parts.len == 0 and self.cycles.len == 0;
@@ -390,6 +427,11 @@ pub const Art = struct {
 
     pub fn layer_for(self: *const Art, scene: EntityId) ?*const Layer {
         for (self.layers) |*l| if (l.scene == scene) return l;
+        return null;
+    }
+
+    pub fn scaler_for(self: *const Art, scene: EntityId) ?Scaler {
+        for (self.scalers) |sc| if (sc.scene == scene) return sc;
         return null;
     }
 
@@ -512,6 +554,11 @@ pub const Art = struct {
             }
             for (self.layers[0..li]) |prior| if (prior.scene == layer.scene) return Error.InvalidImageBinding;
         }
+        if (self.scalers.len > MAX_BINDINGS) return Error.InvalidImageBinding;
+        for (self.scalers, 0..) |sc, si| {
+            if (!sc.valid()) return Error.InvalidImageBinding;
+            for (self.scalers[0..si]) |prior| if (prior.scene == sc.scene) return Error.InvalidImageBinding;
+        }
     }
 
     /// Validates, then copies everything into memory owned by `allocator`.
@@ -563,6 +610,7 @@ pub const Art = struct {
             copy.image = layer.image;
             copy.rules = try allocator.dupe(LayerRule, layer.rules);
         }
+        art.scalers = try allocator.dupe(Scaler, source.scalers);
         return art;
     }
 
@@ -583,6 +631,7 @@ pub const Art = struct {
         allocator.free(self.cycles);
         for (self.layers) |layer| allocator.free(layer.rules);
         allocator.free(self.layers);
+        allocator.free(self.scalers);
         self.* = .{};
     }
 };
@@ -781,4 +830,19 @@ test "P49-01: colour cycles rotate forward and validate bounds and disjoint RGBs
     var too_many: [MAX_CYCLES + 1]ColourCycle = undefined;
     for (&too_many) |*slot| slot.* = .{ .colours = &.{ a, b }, .every = 6 };
     try std.testing.expectError(Error.InvalidImageBinding, (Art{ .cycles = &too_many }).validate());
+}
+
+test "D-280: a scaler gives each feet row its size, in proportion between its rows and held past them" {
+    const sc = Scaler{ .scene = EntityId.from_int(2), .far_y = 60, .far_pct = 50, .near_y = 160, .near_pct = 100 };
+    try std.testing.expect(sc.valid());
+    try std.testing.expectEqual(@as(u16, 50), sc.percent_at(60));
+    try std.testing.expectEqual(@as(u16, 75), sc.percent_at(110));
+    try std.testing.expectEqual(@as(u16, 100), sc.percent_at(160));
+    try std.testing.expectEqual(@as(u16, 50), sc.percent_at(0));
+    try std.testing.expectEqual(@as(u16, 100), sc.percent_at(179));
+    // Growing up-screen works the same way round.
+    const up = Scaler{ .scene = EntityId.from_int(2), .far_y = 20, .far_pct = 200, .near_y = 120, .near_pct = 100 };
+    try std.testing.expectEqual(@as(u16, 150), up.percent_at(70));
+    try std.testing.expect(!(Scaler{ .scene = EntityId.from_int(2), .far_y = 60, .far_pct = 5, .near_y = 160, .near_pct = 100 }).valid());
+    try std.testing.expect(!(Scaler{ .scene = EntityId.from_int(2), .far_y = 60, .far_pct = 50, .near_y = 60, .near_pct = 100 }).valid());
 }

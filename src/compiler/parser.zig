@@ -274,6 +274,9 @@ pub const RoomExit = struct { mark: []const u8, to_scene: []const u8, to_mark: [
 /// `behind <r> <g> <b> at <y>`, `trigger <r> <g> <b>: <Prop>`, or `no-go <r> <g> <b>` (P60-02,
 /// D-279): what one colour of the scene's layer image means.
 pub const RoomLayerRule = struct { kind: image_mod.LayerKind, colour: image_mod.Colour, y: u16 = 0, prop: []const u8 = "", at: Token };
+/// `scale <percent> at <y> to <percent> at <y>` (P60-03, D-280): people's size by where their
+/// feet stand, `far` the end higher on the art.
+pub const RoomScale = struct { far_y: u16, far_pct: u16, near_y: u16, near_pct: u16, at: Token };
 /// `start <Actor> at <Mark>` (P50-07, D-215): the mark a cast member starts on.
 pub const RoomStart = struct { actor: []const u8, mark: []const u8, at: Token };
 /// `speed <Actor> <N>` (P50-07, D-215): an actor's walking speed.
@@ -303,6 +306,8 @@ pub const RoomDecl = struct {
     exits: []const RoomExit,
     /// The layer colour lines (D-279), checked against the scene's `layers:` image.
     layer_rules: []const RoomLayerRule = &.{},
+    /// The `scale` line (D-280), if any.
+    scale: ?RoomScale = null,
 };
 
 pub const SceneDef = struct {
@@ -781,7 +786,10 @@ pub const ArtDecl = struct {
     parts: []const PartBinding = &.{},
     cycles: []const image_mod.ColourCycle = &.{},
     layers: []const LayerBinding = &.{},
+    scalers: []const ScalerBinding = &.{},
 };
+/// A room's `scale` line, named by its scene (P60-03, D-280).
+pub const ScalerBinding = struct { scene: []const u8, far_y: u16, far_pct: u16, near_y: u16, near_pct: u16 };
 /// A scene's `layers:` image and its room's colour lines (P60-02, D-279), checked.
 pub const LayerBinding = struct { scene: []const u8, image: u16, rules: []const RoomLayerRule };
 /// One `cycle "a" "b" ... [every N]` declaration (P49-01, D-190).
@@ -3003,10 +3011,12 @@ pub const Parser = struct {
     /// lists.
     fn resolve_layers(self: *Parser, ast: *AST) !void {
         var layers: std.ArrayListUnmanaged(LayerBinding) = .empty;
+        var scalers: std.ArrayListUnmanaged(ScalerBinding) = .empty;
         for (ast.scene_defs.items) |scene| {
             const room: ?RoomDecl = for (ast.rooms) |r| {
                 if (std.mem.eql(u8, r.scene, scene.name)) break r;
             } else null;
+            if (room) |r| if (r.scale) |sc| try scalers.append(self.allocator, .{ .scene = scene.name, .far_y = sc.far_y, .far_pct = sc.far_pct, .near_y = sc.near_y, .near_pct = sc.near_pct });
             const rules: []const RoomLayerRule = if (room) |r| r.layer_rules else &.{};
             const tok = scene.layers orelse {
                 if (rules.len > 0) return self.error_at(rules[0].at, "room '{s}' maps a layer colour, but scene '{s}' names no layer image; add 'layers: <Image>' under the scene", .{ scene.name, scene.name });
@@ -3032,6 +3042,7 @@ pub const Parser = struct {
             try layers.append(self.allocator, .{ .scene = scene.name, .image = index, .rules = rules });
         }
         ast.art.layers = layers.items;
+        ast.art.scalers = scalers.items;
     }
 
     /// The grid `place` line that puts `mark` in `scene`'s grid, if one does.
@@ -3080,6 +3091,7 @@ pub const Parser = struct {
         var exits: std.ArrayListUnmanaged(RoomExit) = .empty;
         var starts: std.ArrayListUnmanaged(RoomStart) = .empty;
         var layer_rules: std.ArrayListUnmanaged(RoomLayerRule) = .empty;
+        var scale: ?RoomScale = null;
         var end_line: u32 = @intCast(start.line);
         while (self.current.tag != .dedent and self.current.tag != .eof) {
             const at = self.current;
@@ -3130,12 +3142,43 @@ pub const Parser = struct {
                 (std.mem.eql(u8, word, "behind") or std.mem.eql(u8, word, "trigger") or std.mem.eql(u8, word, "no-go")))
             {
                 try layer_rules.append(self.allocator, try self.parse_layer_rule(at));
-            } else return self.error_at(at, "a room line is 'mark', 'prop', 'area', 'walkway', 'exit', 'start', 'behind', 'trigger', or 'no-go'; found '{s}'", .{word});
+            } else if (at.tag == .identifier and std.mem.eql(u8, word, "scale") and self.current.line == at.line and self.current.tag == .number) {
+                if (scale != null) return self.error_at(at, "room '{s}' has two 'scale' lines; a room has one", .{scene});
+                scale = try self.parse_room_scale(at);
+            } else return self.error_at(at, "a room line is 'mark', 'prop', 'area', 'walkway', 'exit', 'start', 'behind', 'trigger', 'no-go', or 'scale'; found '{s}'", .{word});
             if (self.current.line == at.line and self.current.tag != .dedent and self.current.tag != .eof)
                 return self.set_error("unexpected '{s}' at the end of a room line", .{self.current.slice});
         }
         _ = try self.expect(.dedent);
-        try self.room_srcs.append(self.allocator, .{ .scene = scene, .at = start, .end_line = end_line, .places = places.items, .walkways = walkways.items, .exits = exits.items, .starts = starts.items, .layer_rules = layer_rules.items });
+        try self.room_srcs.append(self.allocator, .{ .scene = scene, .at = start, .end_line = end_line, .places = places.items, .walkways = walkways.items, .exits = exits.items, .starts = starts.items, .layer_rules = layer_rules.items, .scale = scale });
+    }
+
+    /// `scale <percent> at <y> to <percent> at <y>` (P60-03, D-280), `at` the consumed `scale`.
+    fn parse_room_scale(self: *Parser, at: Token) !RoomScale {
+        const shape = "'scale' expects 'scale <percent> at <y> to <percent> at <y>'";
+        var pct: [2]u32 = undefined;
+        var row: [2]u32 = undefined;
+        for (0..2) |i| {
+            if (i == 1) {
+                if (self.current.tag != .kw_to or self.current.line != at.line) return self.error_at(at, shape, .{});
+                try self.advance();
+            }
+            if (self.current.tag != .number or self.current.line != at.line) return self.error_at(at, shape, .{});
+            const ptok = self.current;
+            pct[i] = try self.take_u32();
+            if (pct[i] < image_mod.MIN_SCALE or pct[i] > image_mod.MAX_SCALE)
+                return self.error_at(ptok, "a scale of {d} percent is outside {d} to {d}", .{ pct[i], image_mod.MIN_SCALE, image_mod.MAX_SCALE });
+            if (!std.mem.eql(u8, self.current.slice, "at") or self.current.line != at.line) return self.error_at(at, shape, .{});
+            try self.advance();
+            if (self.current.tag != .number or self.current.line != at.line) return self.error_at(at, shape, .{});
+            const ytok = self.current;
+            row[i] = try self.take_u32();
+            if (row[i] >= image_mod.ART_HEIGHT) return self.error_at(ytok, "row {d} is outside the {d}x{d} art", .{ row[i], image_mod.ART_WIDTH, image_mod.ART_HEIGHT });
+        }
+        if (row[0] == row[1]) return self.error_at(at, "a scale's two rows must differ; both are {d}", .{row[0]});
+        const far: usize = if (row[0] < row[1]) 0 else 1;
+        const near = 1 - far;
+        return .{ .far_y = @intCast(row[far]), .far_pct = @intCast(pct[far]), .near_y = @intCast(row[near]), .near_pct = @intCast(pct[near]), .at = at };
     }
 
     /// One layer colour line (P60-02, D-279), `at` the consumed `behind`, `trigger`, or `no-go`:

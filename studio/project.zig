@@ -475,7 +475,16 @@ pub const Project = struct {
                 try w.string(lr.prop);
                 try w.raw("}");
             }
-            try w.raw("],\"areas\":[");
+            try w.raw("],\"scale\":");
+            if (sc.scale) |scl| {
+                try w.raw("{");
+                inline for (.{ "far_y", "far_pct", "near_y", "near_pct" }, 0..) |f, k| {
+                    try w.raw((if (k > 0) "," else "") ++ "\"" ++ f ++ "\":");
+                    try w.number(@field(scl, f));
+                }
+                try w.raw("}");
+            } else try w.raw("null");
+            try w.raw(",\"areas\":[");
             for (sc.areas, 0..) |ar, j| {
                 if (j > 0) try w.raw(",");
                 try w.raw("{\"prop\":");
@@ -625,6 +634,12 @@ pub const Project = struct {
             } else if (is(kind, "start") and n == 3) {
                 edit.room = true;
                 try edit.lines.append(a, try std.fmt.allocPrint(a, "  start {s} at {s}", .{ try room_name(a, f[1]), try room_name(a, f[2]) }));
+            } else if (is(kind, "scale") and n == 5) {
+                // The scaler (D-280), which the editor keeps as written.
+                var v: [4]u32 = undefined;
+                for (&v, f[1..5]) |*out, t| out.* = num(t) orelse return null;
+                edit.room = true;
+                try edit.lines.append(a, try std.fmt.allocPrint(a, "  scale {d} at {d} to {d} at {d}", .{ v[1], v[0], v[3], v[2] }));
             } else if ((is(kind, "behind") and n == 5) or (is(kind, "trigger") and n == 5) or (is(kind, "no-go") and n == 4)) {
                 // Layer colour lines (D-279), which the editor keeps as written.
                 var rgb: [3]u32 = undefined;
@@ -3714,6 +3729,16 @@ test "D-279: the room editor lists a room's layer colour lines and writes them b
     const records = "scene\tYard\nmark\tGate\t41\t121\nprop\tPuddle\t50\t120\ntrigger\t200\t40\t40\tPuddle\nno-go\t0\t0\t0\n";
     try std.testing.expect(try p.write_room("main.bespoke", records));
     try std.testing.expect(std.mem.indexOf(u8, p.find("main.bespoke").?, "  mark Gate at 41 121\n  prop Puddle at 50 120\n  trigger 200 40 40: Puddle\n  no-go 0 0 0\n") != null);
+}
+
+test "D-280: the room editor lists a room's scale line and writes it back" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+    try p.add("main.bespoke", "scene Yard:\n  marks: Gate\n\nroom Yard:\n  mark Gate at 40 120\n  scale 100 at 160 to 50 at 60\n");
+    try std.testing.expect(try p.rooms("main.bespoke"));
+    try std.testing.expect(result_has(&p, "\"scale\":{\"far_y\":60,\"far_pct\":50,\"near_y\":160,\"near_pct\":100}"));
+    try std.testing.expect(try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nscale\t60\t50\t160\t100\n"));
+    try std.testing.expect(std.mem.indexOf(u8, p.find("main.bespoke").?, "  mark Gate at 41 121\n  scale 50 at 60 to 100 at 160\n") != null);
 }
 
 test "a room edit the compiler refuses puts the script back" {

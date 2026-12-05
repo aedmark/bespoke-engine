@@ -1,0 +1,10 @@
+# A room has one scale line.
+# pins: D-280
+# expect error: UnexpectedToken 10:3
+
+scene Yard:
+  marks: Gate
+room Yard:
+  mark Gate at 40 120
+  scale 100 at 160 to 50 at 60
+  scale 100 at 170 to 60 at 50

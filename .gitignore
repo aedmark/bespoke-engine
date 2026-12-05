@@ -5,7 +5,6 @@ zig-out/
 .freebuff/
 __pycache__/
 *.pyc
-*.bspk
 *.swp
 .*.swp
 *.kate-swp

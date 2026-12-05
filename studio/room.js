@@ -156,6 +156,7 @@ function createRooms(desk, screen, hooks) {
       exits: sc.exits.map((e) => ({ ...e })),
       starts: (sc.starts || []).map((st) => ({ ...st })),
       layers: (sc.layers || []).map((l) => ({ ...l })),
+      scale: sc.scale ? { ...sc.scale } : null,
       chained: sc.chained,
       grid: gridOf(sc.grids[0]),
     };
@@ -220,7 +221,9 @@ function createRooms(desk, screen, hooks) {
     for (const e of model.exits) out.push(`exit\t${e.mark}\t${e.to_scene}\t${e.to_mark}`);
     // Start marks are kept as written (D-215); the editor does not move them yet.
     for (const st of model.starts || []) out.push(`start\t${st.actor}\t${st.mark}`);
-    // Layer colour lines (D-279) are kept as written; the editor does not change them.
+    // The scaler (D-280) and layer colour lines (D-279) are kept as written; the editor does
+    // not change them.
+    if (model.scale) out.push(`scale\t${model.scale.far_y}\t${model.scale.far_pct}\t${model.scale.near_y}\t${model.scale.near_pct}`);
     for (const l of model.layers || []) {
       if (l.kind === 'behind') out.push(`behind\t${l.r}\t${l.g}\t${l.b}\t${l.y}`);
       else if (l.kind === 'trigger') out.push(`trigger\t${l.r}\t${l.g}\t${l.b}\t${l.prop}`);

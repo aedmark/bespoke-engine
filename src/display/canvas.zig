@@ -358,6 +358,41 @@ pub const Canvas = struct {
         self.draw_image_cycled(img, frame, x, y, null);
     }
 
+    /// Draws `frame` of `img` stretched to `w`x`h` canvas pixels at (`x`, `y`), nearest pixel
+    /// (P60-03, D-280): a scaled person. Each canvas pixel samples the art pixel under its
+    /// centre in whole numbers, so the same size draws the same pixels on every host.
+    pub fn draw_image_scaled(self: *Canvas, img: *const image.Image, frame: u32, x: i32, y: i32, w: i32, h: i32, colour_map: ?*const image.ColourMap) void {
+        std.debug.assert(frame < img.frame_count());
+        if (w <= 0 or h <= 0) return;
+        const fw: i64 = img.frame_width;
+        const fh: i64 = img.frame_height;
+        const py0 = @max(0, y);
+        const py1 = @min(self.height, y + h);
+        const px0 = @max(0, x);
+        const px1 = @min(self.width, x + w);
+        if (px0 >= px1 or py0 >= py1) return;
+        var drawn = false;
+        var py = py0;
+        while (py < py1) : (py += 1) {
+            const ay: u16 = @intCast(@divTrunc((2 * @as(i64, py - y) + 1) * fh, 2 * @as(i64, h)));
+            var px = px0;
+            while (px < px1) : (px += 1) {
+                const ax: u16 = @intCast(@divTrunc((2 * @as(i64, px - x) + 1) * fw, 2 * @as(i64, w)));
+                var c = img.frame_pixel(frame, ax, ay);
+                if (c.a == 0) continue;
+                if (colour_map) |map| c = map.remap(c);
+                const idx: usize = @intCast((py * self.width + px) * 4);
+                self.pixels[idx..][0..4].* = .{ c.r, c.g, c.b, 255 };
+                drawn = true;
+            }
+        }
+        if (!drawn) return;
+        const name = self.rect_name;
+        if (name.len == 0) self.rect_name = img.name;
+        defer self.rect_name = name;
+        self.note_rect(px0, py0, px1 - px0, py1 - py0);
+    }
+
     /// Paints art pixel (`ax`, `ay`) of a full-frame image, scaled, in place (P60-02, D-279):
     /// a layer restores the backdrop over a walker this way. It records no rectangle, since the
     /// backdrop it repaints was recorded when it was drawn.

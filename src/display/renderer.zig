@@ -447,12 +447,50 @@ fn shown_anchor_bottom(art: *const image_mod.Art, frame: *const RenderFrame, ent
 /// Where a part of `host` hangs, and the box its sprite takes (D-181): its frame's bottom edge
 /// centred on the host's drawn bottom centre moved by the part's offset in art pixels.
 pub fn part_box(art: *const image_mod.Art, part: image_mod.Part, image: u16, host_bottom: Point) Rect {
+    return part_box_at(art, part, image, host_bottom, 100);
+}
+
+/// `part_box` for a host drawn at `pct` percent (D-280): the part's size and offset scale with
+/// its host.
+pub fn part_box_at(art: *const image_mod.Art, part: image_mod.Part, image: u16, host_bottom: Point, pct: u16) Rect {
     const img = art.images[image];
-    const w: i32 = @as(i32, img.frame_width) * image_mod.SCALE;
-    const h: i32 = @as(i32, img.frame_height) * image_mod.SCALE;
-    const x = host_bottom.x + @as(i32, part.dx) * image_mod.SCALE;
-    const y = host_bottom.y + @as(i32, part.dy) * image_mod.SCALE;
+    const w = scaled_px(img.frame_width, pct);
+    const h = scaled_px(img.frame_height, pct);
+    const x = host_bottom.x + scaled_offset(part.dx, pct);
+    const y = host_bottom.y + scaled_offset(part.dy, pct);
     return .{ .x = x - @divTrunc(w, 2), .y = y - h, .w = w, .h = h };
+}
+
+/// `n` art pixels on screen at `pct` percent of the 4x scale, rounded, at least one pixel.
+/// At 100 it is exactly `n * SCALE`, so an unscaled scene draws as before (D-280).
+pub fn scaled_px(n: u16, pct: u16) i32 {
+    if (pct == 100) return @as(i32, n) * image_mod.SCALE;
+    return @max(1, @divTrunc(@as(i32, n) * image_mod.SCALE * pct + 50, 100));
+}
+
+fn scaled_offset(n: i16, pct: u16) i32 {
+    const v = @as(i32, n) * image_mod.SCALE * pct;
+    return if (v >= 0) @divTrunc(v + 50, 100) else -@divTrunc(-v + 50, 100);
+}
+
+/// The size, in percent, of a person whose feet stand at screen row `feet` in `frame`'s scene
+/// (P60-03, D-280): its scaler's size for that art row, or 100 with no scaler.
+pub fn person_percent(art: ?*const image_mod.Art, frame: *const RenderFrame, feet: i32) u16 {
+    const a = art orelse return 100;
+    const sc = a.scaler_for(frame.scene_entity) orelse return 100;
+    return sc.percent_at(@divFloor(feet - 1, image_mod.SCALE));
+}
+
+/// The screen box of a person as drawn (D-280): `shown_box` at the size their feet give.
+pub fn actor_box(art: ?*const image_mod.Art, frame: *const RenderFrame, entity: EntityId, pt: Point) ?Rect {
+    const a = art orelse return null;
+    if (a.area_for(entity)) |area| return area_rect(area);
+    const shown = shown_for(a, frame, entity) orelse return null;
+    const img = a.images[shown.image];
+    const pct = person_percent(art, frame, pt.y);
+    const w = scaled_px(img.frame_width, pct);
+    const h = scaled_px(img.frame_height, pct);
+    return .{ .x = pt.x - @divTrunc(w, 2), .y = pt.y - h, .w = w, .h = h };
 }
 
 /// The bottom centre of a thing as drawn: its sprite box's when it has one, else its spot.
@@ -469,13 +507,13 @@ pub fn is_part(art: ?*const image_mod.Art, entity: EntityId) bool {
 }
 
 /// Whether a click at (x, y) lands on one of `host`'s parts, drawn from their active look or sprite.
-fn hits_part_in(art: ?*const image_mod.Art, frame: ?*const RenderFrame, host: EntityId, pt: Point, x: i32, y: i32) bool {
+fn hits_part_in(art: ?*const image_mod.Art, frame: ?*const RenderFrame, host: EntityId, pt: Point, x: i32, y: i32, pct: u16) bool {
     const a = art orelse return false;
     const bottom = if (frame) |f| shown_anchor_bottom(a, f, host, pt) else drawn_bottom(art, host, pt);
     for (a.parts) |part| {
         if (part.host != host) continue;
         const img_idx = if (frame) |f| (shown_for(a, f, part.entity) orelse continue).image else (a.sprite_for(part.entity) orelse continue).image;
-        if (part_box(a, part, img_idx, bottom).contains(x, y)) return true;
+        if (part_box_at(a, part, img_idx, bottom, pct).contains(x, y)) return true;
     }
     return false;
 }
@@ -535,11 +573,13 @@ fn hit_test_actor_impl(
         const pt = get_entity_screen_pos(idx, entities, screen_w, screen_h);
         // A sprite or active look answers anywhere in its frame and still at the disc on its spot
         // below it; its parts answer as it does (D-181).
-        const box_opt = if (frame) |f| shown_box(art, f, e.entity, pt) else sprite_box(art, e.entity, pt);
+        // A person in a scene with a scaler is hit where it is drawn, at its size (D-280).
+        const box_opt = if (frame) |f| actor_box(art, f, e.entity, pt) else sprite_box(art, e.entity, pt);
         if (box_opt) |box| {
             if (box.contains(screen_x, screen_y)) return idx;
         }
-        if (hits_part_in(art, frame, e.entity, pt, screen_x, screen_y)) return idx;
+        const pct: u16 = if (frame) |f| person_percent(art, f, pt.y) else 100;
+        if (hits_part_in(art, frame, e.entity, pt, screen_x, screen_y, pct)) return idx;
         const dx: i64 = screen_x - pt.x;
         const dy: i64 = screen_y - pt.y;
         const dist_sq = dx * dx + dy * dy;
@@ -592,10 +632,10 @@ fn hit_test_hotspot_impl(
         // region; a sprite answers in its frame and still at the disc on its spot (D-158).
         if (art) |a| if (a.area_for(hs.entity)) |area| {
             if (area_rect(area).contains(screen_x, screen_y)) return idx;
-            if (hits_part_in(art, frame, hs.entity, pt, screen_x, screen_y)) return idx;
+            if (hits_part_in(art, frame, hs.entity, pt, screen_x, screen_y, 100)) return idx;
             continue;
         };
-        if (hits_part_in(art, frame, hs.entity, pt, screen_x, screen_y)) return idx;
+        if (hits_part_in(art, frame, hs.entity, pt, screen_x, screen_y, 100)) return idx;
         const box_opt = if (frame) |f| shown_box(art, f, hs.entity, pt) else sprite_box(art, hs.entity, pt);
         if (box_opt) |box| {
             if (box.contains(screen_x, screen_y)) return idx;
@@ -1577,34 +1617,43 @@ pub const DisplayWindow = struct {
     /// art rather than on it. Returns the frame's height in frame pixels, for the label above it.
     /// Draws what `entity` shows, then its parts (P48-11, D-181). A thing with an area draws at
     /// the area's top-left; anything else stands bottom-centre on `pt`. Returns the height.
-    fn draw_parts(self: *DisplayWindow, frame: *const RenderFrame, host: EntityId, bottom: Point, anim: image_mod.Anim, labels: *TextLayoutResolver, colour_map: ?*const image_mod.ColourMap) void {
+    fn draw_parts(self: *DisplayWindow, frame: *const RenderFrame, host: EntityId, bottom: Point, anim: image_mod.Anim, labels: *TextLayoutResolver, colour_map: ?*const image_mod.ColourMap, pct: u16) void {
         const art = self.art.?;
         for (art.parts) |part| {
             if (part.host != host) continue;
             const part_shown = shown_for(art, frame, part.entity) orelse continue;
-            const box = part_box(art, part, part_shown.image, bottom);
-            if (self.canvas) |*cv| cv.draw_image_cycled(&art.images[part_shown.image], part_shown.frame_at(anim, self.animation_clock), box.x, box.y, colour_map);
+            const box = part_box_at(art, part, part_shown.image, bottom, pct);
+            if (self.canvas) |*cv| self.blit(cv, &art.images[part_shown.image], part_shown.frame_at(anim, self.animation_clock), box, pct, colour_map);
             // A part stands where its host stands, so its host's feet decide its depth.
             self.cover_behind(frame, box, bottom.y, colour_map);
             labels.add_obstacle(box.x, box.y, box.w, box.h);
         }
     }
 
-    fn draw_shown(self: *DisplayWindow, frame: *const RenderFrame, entity: EntityId, shown: Shown, anim: image_mod.Anim, pt: Point, labels: *TextLayoutResolver, colour_map: ?*const image_mod.ColourMap) i32 {
+    fn draw_shown(self: *DisplayWindow, frame: *const RenderFrame, entity: EntityId, shown: Shown, anim: image_mod.Anim, pt: Point, labels: *TextLayoutResolver, colour_map: ?*const image_mod.ColourMap, pct_in: u16) i32 {
         const art = self.art.?;
         const img = &art.images[shown.image];
-        const w: i32 = @as(i32, img.frame_width) * image_mod.SCALE;
-        const h: i32 = @as(i32, img.frame_height) * image_mod.SCALE;
+        // A thing anchored to an area is part of the art and keeps its size.
+        const pct: u16 = if (art.area_for(entity) != null) 100 else pct_in;
+        const w = scaled_px(img.frame_width, pct);
+        const h = scaled_px(img.frame_height, pct);
         const origin: Point = if (art.area_for(entity)) |area| blk: {
             const r = area_rect(area);
             break :blk .{ .x = r.x, .y = r.y };
         } else .{ .x = pt.x - @divTrunc(w, 2), .y = pt.y - h };
-        if (self.canvas) |*cv| cv.draw_image_cycled(img, shown.frame_at(anim, self.animation_clock), origin.x, origin.y, colour_map);
+        if (self.canvas) |*cv| self.blit(cv, img, shown.frame_at(anim, self.animation_clock), .{ .x = origin.x, .y = origin.y, .w = w, .h = h }, pct, colour_map);
         labels.add_obstacle(origin.x, origin.y, w, h);
         const bottom = Point{ .x = origin.x + @divTrunc(w, 2), .y = origin.y + h };
         self.cover_behind(frame, .{ .x = origin.x, .y = origin.y, .w = w, .h = h }, bottom.y, colour_map);
-        self.draw_parts(frame, entity, bottom, anim, labels, colour_map);
+        self.draw_parts(frame, entity, bottom, anim, labels, colour_map, pct);
         return h;
+    }
+
+    /// Draws one frame into `box`: at full size the 4x blit every scene used before scalers,
+    /// so their pixels and goldens are unchanged; otherwise stretched to the box (D-280).
+    fn blit(self: *DisplayWindow, cv: *Canvas, img: *const image_mod.Image, frame_index: u32, box: Rect, pct: u16, colour_map: ?*const image_mod.ColourMap) void {
+        _ = self;
+        if (pct == 100) cv.draw_image_cycled(img, frame_index, box.x, box.y, colour_map) else cv.draw_image_scaled(img, frame_index, box.x, box.y, box.w, box.h, colour_map);
     }
 
     /// Walk-behind depth (P60-02, D-279): repaints, over `box`, each backdrop pixel whose layer
@@ -1648,7 +1697,7 @@ pub const DisplayWindow = struct {
             const pbox = shown_box(art, frame, hs.entity, pt) orelse continue;
             if (pbox.y + pbox.h <= feet) continue;
             if (pbox.x >= box.x + box.w or box.x >= pbox.x + pbox.w or pbox.y >= box.y + box.h or box.y >= pbox.y + pbox.h) continue;
-            _ = self.draw_shown(frame, hs.entity, shown, .idle, pt, labels, colour_map);
+            _ = self.draw_shown(frame, hs.entity, shown, .idle, pt, labels, colour_map, 100);
         }
     }
 
@@ -3395,7 +3444,7 @@ pub const DisplayWindow = struct {
             }
 
             const prop_sprite: ?Shown = shown_for(self.art, frame, hs.entity);
-            if (prop_sprite) |shown| _ = self.draw_shown(frame, hs.entity, shown, .idle, pt, &layout_resolver, colour_map);
+            if (prop_sprite) |shown| _ = self.draw_shown(frame, hs.entity, shown, .idle, pt, &layout_resolver, colour_map, 100);
             const prop_drawn = prop_sprite != null or if (self.theme) |t| (if (t.prop) |draw| draw(&self.canvas.?, frame, .{
                 .hotspot = &hs,
                 .index = idx,
@@ -3405,7 +3454,7 @@ pub const DisplayWindow = struct {
             }) else false) else false;
             const prop_area: ?image_mod.Area = if (self.art) |a| a.area_for(hs.entity) else null;
             if (prop_sprite == null and prop_area != null) {
-                if (self.art) |a| self.draw_parts(frame, hs.entity, shown_anchor_bottom(a, frame, hs.entity, pt), .idle, &layout_resolver, colour_map);
+                if (self.art) |a| self.draw_parts(frame, hs.entity, shown_anchor_bottom(a, frame, hs.entity, pt), .idle, &layout_resolver, colour_map, 100);
             }
             // A prop with an area is part of the art: nothing more is drawn for it (D-158).
             if (!prop_drawn and prop_area == null) {
@@ -3649,8 +3698,8 @@ pub const DisplayWindow = struct {
 
             const actor_sprite: ?Shown = shown_for(self.art, frame, e.entity);
             if (actor_sprite) |shown| {
-                const h = self.draw_shown(frame, e.entity, shown, e.heading, pt, &layout_resolver, colour_map);
-                if (art_backdrop != null) if (shown_box(self.art, frame, e.entity, pt)) |box|
+                const h = self.draw_shown(frame, e.entity, shown, e.heading, pt, &layout_resolver, colour_map, person_percent(self.art, frame, pt.y));
+                if (art_backdrop != null) if (actor_box(self.art, frame, e.entity, pt)) |box|
                     self.redraw_props_in_front(frame, box, box.y + box.h, &layout_resolver, colour_map);
                 layout_resolver.submit(TextLabel.init(
                     name,
@@ -3692,7 +3741,7 @@ pub const DisplayWindow = struct {
             // The person a click would act on gets a gold ring and the action it would take
             // (D-093), as the browser does (D-088); before, only marks and props lit up.
             if (self.hover_target() == .person and self.hovered_actor.? == idx) {
-                if (shown_box(self.art, frame, e.entity, pt)) |box| {
+                if (actor_box(self.art, frame, e.entity, pt)) |box| {
                     if (self.show_debug_overlay) {
                         self.draw_rect_outline(box.x - 2, box.y - 2, box.w + 4, box.h + 4, Color.wp_target);
                         self.draw_rect_outline(box.x - 3, box.y - 3, box.w + 6, box.h + 6, Color.wp_target);
@@ -6018,4 +6067,49 @@ test "D-279: a layer's behind colour repaints the backdrop over feet above its b
     win.canvas.?.fill_rect(box.x, box.y, box.w, box.h, ink);
     win.cover_behind(&frame, box, 56 * 4, null);
     try std.testing.expectEqualSlices(u8, &.{ ink.r, ink.g, ink.b }, win.canvas.?.pixels[at..][0..3]);
+}
+
+test "D-280: a person in a scaled scene is drawn and clicked at the size their feet give" {
+    const ink = image_mod.Pixel{ .r = 9, .g = 9, .b = 9, .a = 255 };
+    var px: [12 * 24]image_mod.Pixel = @splat(ink);
+    const sheet = image_mod.Image{ .name = "Keeper", .width = 12, .height = 24, .frame_width = 12, .frame_height = 24, .pixels = &px };
+    const person = EntityId.from_int(7);
+    const scene = EntityId.from_int(3);
+    const art = image_mod.Art{
+        .images = &.{sheet},
+        .sprites = &.{.{ .entity = person, .image = 0 }},
+        .scalers = &.{.{ .scene = scene, .far_y = 0, .far_pct = 50, .near_y = 179, .near_pct = 100 }},
+    };
+    try art.validate();
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.scene_entity = scene;
+    frame.entities[0] = .{ .entity = person, .name = undefined, .name_len = 0, .x = 10, .y = -20, .current_wp = 1, .is_moving = false };
+    frame.entity_count = 1;
+    const feet = get_entity_screen_pos(0, frame.entities[0..1], 1280, 720);
+    const pct = person_percent(&art, &frame, feet.y);
+    try std.testing.expect(pct > 50 and pct < 100);
+    const box = actor_box(&art, &frame, person, feet).?;
+    try std.testing.expectEqual(scaled_px(24, pct), box.h);
+    try std.testing.expect(box.h < 24 * 4);
+    // Just above the scaled head is no longer the person, though a full-size frame reached it.
+    const above = box.y - 4;
+    try std.testing.expect(above > feet.y - 24 * 4);
+    try std.testing.expectEqual(@as(?usize, null), hit_test_actor_in(feet.x, above, &frame, 1280, 720, &art));
+    try std.testing.expectEqual(@as(?usize, 0), hit_test_actor_in(feet.x, box.y + 2, &frame, 1280, 720, &art));
+    // With no scaler the box is the full 4x frame, as before.
+    const plain = image_mod.Art{ .images = art.images, .sprites = art.sprites };
+    try std.testing.expectEqual(@as(i32, 24 * 4), actor_box(&plain, &frame, person, feet).?.h);
+}
+
+test "D-280: a scaled frame samples the art under each pixel's centre" {
+    // Two art pixels across, left red and right blue, drawn 4 pixels wide: two of each.
+    var px = [_]image_mod.Pixel{ .{ .r = 255, .g = 0, .b = 0, .a = 255 }, .{ .r = 0, .g = 0, .b = 255, .a = 255 } };
+    const img = image_mod.Image{ .name = "Pair", .width = 2, .height = 1, .frame_width = 2, .frame_height = 1, .pixels = &px };
+    var pixels: [8 * 2 * 4]u8 = @splat(0);
+    var cv = Canvas.init(&pixels, 8, 2);
+    cv.draw_image_scaled(&img, 0, 1, 0, 4, 2, null);
+    try std.testing.expectEqual(@as(u8, 0), pixels[0]);
+    for ([_]usize{ 1, 2 }) |x| try std.testing.expectEqual(@as(u8, 255), pixels[x * 4]);
+    for ([_]usize{ 3, 4 }) |x| try std.testing.expectEqual(@as(u8, 255), pixels[x * 4 + 2]);
+    try std.testing.expectEqual(@as(u8, 0), pixels[5 * 4 + 2]);
 }

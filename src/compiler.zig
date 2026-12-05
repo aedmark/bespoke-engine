@@ -287,6 +287,8 @@ pub const RoomExit = struct { mark: []const u8, to_scene: []const u8, to_mark: [
 pub const RoomStart = struct { actor: []const u8, mark: []const u8 };
 /// A room block's layer colour line (P60-02, D-279), kept as written so the room editor writes
 /// it back unchanged.
+/// A room block's `scale` line (P60-03, D-280), kept as written for the room editor.
+pub const RoomScale = struct { far_y: u16, far_pct: u16, near_y: u16, near_pct: u16 };
 pub const RoomLayer = struct { kind: image_mod.LayerKind, r: u8, g: u8, b: u8, y: u16 = 0, prop: []const u8 = "" };
 pub const RoomGridRect = struct { attribute: []const u8, x: u32, y: u32, width: u32, height: u32 };
 pub const RoomGridPlace = struct { mark: []const u8, x: u32, y: u32 };
@@ -323,6 +325,7 @@ pub const SceneRoom = struct {
     exits: []const RoomExit,
     starts: []const RoomStart = &.{},
     layers: []const RoomLayer = &.{},
+    scale: ?RoomScale = null,
     areas: []const RoomArea,
     grids: []const RoomGrid,
     block: ?ScriptLines,
@@ -427,6 +430,7 @@ pub fn room_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSo
             .exits = exits.items,
             .starts = starts.items,
             .layers = layers.items,
+            .scale = if (room) |r| (if (r.scale) |sc| RoomScale{ .far_y = sc.far_y, .far_pct = sc.far_pct, .near_y = sc.near_y, .near_pct = sc.near_pct } else null) else null,
             .areas = areas.items,
             .grids = grids.items,
             .block = if (room) |r| blk: {

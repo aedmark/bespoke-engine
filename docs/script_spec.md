@@ -625,6 +625,22 @@ on cue Steps(Hero, Puddle):
 - `no-go <r> <g> <b>`: a walkway whose line between its marks crosses that colour is never walked, whether a `walkway` line declared it or it is the default chain, so walks go round and a mark standing in it cannot be reached.
 - Every colour must be in the layer image, once. A scene with `layers:` needs colour lines, and colour lines need `layers:`. A layer maps at most 64 colours. The words start a room line only when a number follows.
 
+### Scalers (P60-03, D-280)
+
+A room's `scale` line draws people smaller the farther up the picture they stand:
+
+```bespoke
+room Yard:
+  mark Gate at 40 160
+  mark Well at 200 60
+  scale 100 at 160 to 50 at 60
+```
+
+- `scale <percent> at <y> to <percent> at <y>`: a person whose feet stand on the first row is drawn at the first size, one on the second row at the second, and one between at a size in proportion. Past either row a person keeps that row's size. Either end may be larger.
+- Sizes are 10 to 400 percent, the two rows must differ, and a room has one `scale` line.
+- Cast members drawn as sprites scale, with their parts. Props keep their size, as does anything drawn in an area. Clicks and the hover outline follow the drawn size.
+- Scaling is drawing only: walks, facts, saves, and replays are the same with or without it.
+
 ### Agendas (P33-01, D-038, D-056)
 
 An agenda is an actor's intention to intercept a target when its trigger lines hold.
@@ -1063,6 +1079,7 @@ The language conformance suite (P48-18, D-173) pins each frozen rule as runnable
 | Game over (D-275) | `d275-game-over/`: the prompt answers other lines, UNDO takes back the fatal move, and `game over` needs its words |
 | Spoken replies (D-276) | `d276-spoken-replies/`: a speaker says the line when they act, `Scene` and the table's own entity answer anyone, and `otherwise:` takes no speaker |
 | Movers (D-278) | `d278-movers/`: a chase catches and fires `Catches`, a follower stops one mark short, a wanderer leaves its mark from the dice, a walk or `stop` ends a mover, and `follow` needs `after` |
+| Scalers (D-280) | `d280-scalers/`: a scaled room plays as an unscaled one would, and a `scale` line needs `to`, two different rows, sizes from 10 to 400, and one per room |
 | Layer images (D-279) | `d279-layers/`: stepping into a trigger colour fires `Steps` once and leaving forgets `#SteppedIn`, a no-go colour sends a walk round, and a `behind` line needs its baseline, a colour must be in the image, a trigger names a scene prop, and colour lines need `layers:` |
 | Handlers sharing a signature (D-160) | `d160-ordered-handlers/`: first holding guard wins, fall-through within a signature, unguarded default last, a handler after an unguarded one is refused |
 | Case decides role; bound bodies (D-161) | `d161-case-and-binding/`: a body reads parameters and guard variables, a state word is the relation, lowercase declarations, unbound lowercase names, and `when` body variables are refused |

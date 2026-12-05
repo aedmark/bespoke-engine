@@ -1,0 +1,11 @@
+# Compatibility fixture for the optional SCAL section (P60-03, D-280): one room whose people
+# are drawn at half size on row 60 and full size on row 160.
+scene Yard:
+  cast: Hero
+  marks: Gate, Well
+
+room Yard:
+  mark Gate at 40 160
+  mark Well at 200 60
+  start Hero at Gate
+  scale 100 at 160 to 50 at 60

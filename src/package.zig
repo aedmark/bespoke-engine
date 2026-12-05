@@ -141,6 +141,10 @@ pub const Section = enum(u8) {
     /// Required: a reader that skipped it would fire no `Steps` cue and draw no walk-behind
     /// depth. Written only when a script names a layer image.
     layers,
+    /// Scenes' scalers (P60-03, D-280): each scene and its two rows and sizes. Optional: a
+    /// reader that skips it draws people at full size, which changes no fact, so an older
+    /// reader may play the package. Written only when a room has a `scale` line.
+    scalers,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -150,7 +154,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -166,7 +170,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
-    "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*,
+    "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*,
 };
 
 comptime {
@@ -2179,6 +2183,15 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         },
         .cycles => return used(compiled.art.cycles.len) and try done(write_art_cycles(w, compiled.art)),
         .layers => return used(compiled.art.layers.len) and try done(write_art_layers(w, compiled.art)),
+        .scalers => {
+            if (compiled.art.scalers.len == 0) return false;
+            try w.writeInt(u16, @intCast(compiled.art.scalers.len), .little);
+            for (compiled.art.scalers) |sc| {
+                try w.writeInt(u32, sc.scene.to_int(), .little);
+                for ([_]u16{ sc.far_y, sc.far_pct, sc.near_y, sc.near_pct }) |v| try w.writeInt(u16, v, .little);
+            }
+            return true;
+        },
         .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
         .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
@@ -3048,6 +3061,24 @@ pub fn load_package_linked(
     if (comptime linked.contains(.layers)) if (table.get(.layers)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
         try read_art_layers(allocator, world, &stream, &art);
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.scalers)) if (table.get(.scalers)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        // Untrusted: the count is bounded before allocating, each scene exists, and
+        // `art.validate()` checks rows, sizes, and one scaler per scene (D-280).
+        const count = try stream.takeInt(u16, .little);
+        if (count == 0 or count > image_mod.MAX_BINDINGS) return error.InvalidImageBinding;
+        const scalers = try allocator.alloc(image_mod.Scaler, count);
+        art.scalers = scalers;
+        for (scalers) |*sc| {
+            const scene = EntityId.from_int(try stream.takeInt(u32, .little));
+            if (world.get_entity_name(scene) == null) return error.InvalidImageBinding;
+            var v: [4]u16 = undefined;
+            for (&v) |*x| x.* = try stream.takeInt(u16, .little);
+            sc.* = .{ .scene = scene, .far_y = v[0], .far_pct = v[1], .near_y = v[2], .near_pct = v[3] };
+        }
+        try art.validate();
         try finish(&stream);
     };
     var exits: std.ArrayListUnmanaged(spatial_mod.Exit) = .empty;
@@ -4788,6 +4819,84 @@ test "D-279: layers ride in a required LAYR section, and a no-go colour drops th
         bad[at + 2 + 4 + 2 + 2] = 9;
         reseal_for_test(bad);
         var world = try World.init(testing.allocator, 1024 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
+    }
+}
+
+test "D-280: compatibility fixture format-1-scalers.bspk loads its scaler" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-scalers.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.scalers));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const sc = loaded.art.scaler_for(world.lookup_entity("Yard").?).?;
+    try testing.expectEqual(@as(u16, 75), sc.percent_at(110));
+}
+
+test "D-280: scalers ride in an optional SCAL section that an older reader skips" {
+    const testing = std.testing;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator,
+        \\scene Yard:
+        \\  cast: Hero
+        \\  marks: Gate
+        \\room Yard:
+        \\  mark Gate at 40 120
+        \\  scale 100 at 160 to 50 at 60
+    , &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const scal = table.get(.scalers).?;
+    const header_at = @intFromPtr(scal.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("SCAL", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        const sc = loaded.art.scaler_for(world.lookup_entity("Yard").?).?;
+        try testing.expectEqual(@as(u16, 60), sc.far_y);
+        try testing.expectEqual(@as(u16, 50), sc.far_pct);
+        try testing.expectEqual(@as(u16, 160), sc.near_y);
+        try testing.expectEqual(@as(u16, 100), sc.near_pct);
+    }
+    {
+        // A reader that does not know the tag skips it and draws people at full size.
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "SCA9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(usize, 0), loaded.art.scalers.len);
+    }
+    {
+        // A size past the limits is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(scal.ptr) - @intFromPtr(bytes.items.ptr);
+        std.mem.writeInt(u16, bad[at + 2 + 4 + 2 ..][0..2], 9, .little);
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
         defer world.deinit();
         var spatial = SpatialSystem.init(testing.allocator);
         defer spatial.deinit();

@@ -1,0 +1,9 @@
+# A scale names both ends, joined by 'to'.
+# pins: D-280
+# expect error: UnexpectedToken 9:3
+
+scene Yard:
+  marks: Gate
+room Yard:
+  mark Gate at 40 120
+  scale 100 at 160

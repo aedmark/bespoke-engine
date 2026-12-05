@@ -3560,6 +3560,19 @@ Decision (maintainer's choices, 2026-12-05):
 
 Consequences: in the backdrop scenes of The Tavern Heist, The Pip-Spitting Green, and the Drowned Lantern, actors now draw by their feet, which moves where name labels settle; 13 render golden frames and 11 browser golden frames changed, and no fact or tick did. The Studio room editor keeps colour lines as written when it rewrites a room block. No showcase uses a layer yet: the scene that paints a fountain (The Lamplighter's Round) stands every mark on one row, so walk-behind would never show.
 
+## D-280 A Room's Scale Line Sizes People by Where Their Feet Stand (2026-12-05, status: accepted)
+
+Classic adventure engines shrank a walking actor as it went up-screen, between a near row and size and a far row and size, so a room with depth read as one; BeSpoke drew every sprite at the art's 4x scale wherever it stood (P60-03).
+
+Decision:
+
+1. A room line, `scale <percent> at <y> to <percent> at <y>`, names two art rows and the size, in percent, of a person whose feet stand on each. Sizes between the rows are in proportion, in whole numbers; past either row a person keeps that row's size. The rows must differ, each size is 10 to 400 percent, and a room has one `scale` line. `scale` starts a room line only when a number follows. Either end may be the larger, so a script can grow people up-screen as easily as shrink them.
+2. Only people (cast members drawn as sprites) scale, with their parts, whose size and offset follow their host. Props keep the size their art was drawn at, since an author paints a prop for where it stands, and a thing anchored to an area is part of the art.
+3. Drawing, the hover outline, and clicks all use the scaled box (`renderer.actor_box`), so a click reaches what is drawn. At 100 percent the renderer uses the 4x blit it always has, so every scene without a scaler draws the same pixels; other sizes sample the art under each screen pixel's centre with integer arithmetic (`Canvas.draw_image_scaled`), so every host draws the same frame.
+4. Scaling is presentation only and never enters the world, saves, or replays. It rides in a new optional `SCAL` package section, written only when a room has a `scale` line; a reader that skips it draws people at full size, which changes nothing a player can do, so an older reader may play such a package.
+
+Consequences: no golden moved. No showcase uses a scaler yet, for the reason D-279 gives for layers: the scenes with sprite people stand their marks on one row. The Studio room editor keeps the `scale` line as written.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
