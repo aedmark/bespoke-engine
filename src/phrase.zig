@@ -50,6 +50,11 @@ pub const Key = enum {
     game_over_prompt_no_saves,
     no_undo,
     undone,
+    game_saved,
+    game_restored,
+    no_saved_game,
+    save_refused,
+    save_branched,
 };
 
 pub const Entry = struct {
@@ -106,6 +111,12 @@ pub const ENTRIES = [_]Entry{
     .{ .name = "GameOverPromptNoSaves", .english = "Would you like to RESTART, or UNDO your last move?" },
     .{ .name = "NoUndo", .english = "There is no move to undo." },
     .{ .name = "Undone", .english = "[Previous turn undone.]" },
+    // Browser saves, typed SAVE and RESTORE (P59-07, D-277).
+    .{ .name = "GameSaved", .english = "[Game saved.]" },
+    .{ .name = "GameRestored", .english = "[Game restored.]" },
+    .{ .name = "NoSavedGame", .english = "There is no saved game to restore." },
+    .{ .name = "SaveRefused", .english = "That saved game cannot be restored here." },
+    .{ .name = "SaveBranched", .english = "Not while time is branched." },
 };
 
 comptime {

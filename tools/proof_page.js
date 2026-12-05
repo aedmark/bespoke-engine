@@ -70,10 +70,38 @@
     draw();
   }
 
+  // Browser saves (P59-07, D-277): the runtime keeps one saved game, and the page keeps it in
+  // localStorage so typed SAVE and RESTORE (and RESTORE after the end) outlast a reload. A page
+  // whose storage is blocked leaves saves off, and SAVE stays the script's word.
+  const saveKey = 'bespoke-save:' + location.pathname + ':' + DECK;
+  const enableSaves = () => {
+    if (typeof exp.wasm_saves_enable !== 'function') return;
+    try {
+      localStorage.setItem(saveKey + ':probe', '1');
+      localStorage.removeItem(saveKey + ':probe');
+    } catch (e) { return; }
+    exp.wasm_saves_enable(1);
+    try {
+      const stored = localStorage.getItem(saveKey);
+      if (!stored) return;
+      const bytes = Uint8Array.from(atob(stored), (c) => c.charCodeAt(0));
+      const at = exp.wasm_save_reserve(bytes.length);
+      if (at) new Uint8Array(exp.memory.buffer, at, bytes.length).set(bytes);
+    } catch (e) { /* a damaged entry is refused by RESTORE */ }
+  };
+  const keepSave = () => {
+    if (typeof exp.wasm_save_changed !== 'function' || !exp.wasm_save_changed()) return;
+    const bytes = new Uint8Array(exp.memory.buffer, exp.wasm_save_ptr(), exp.wasm_save_len());
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    try { localStorage.setItem(saveKey, btoa(text)); } catch (e) { /* kept for this visit only */ }
+  };
+
   function restart() {
     if (!exp) return;
     // A new game rolls from the clock (D-184); the module keeps the seed through rewinds.
     exp.wasm_init(DECK, Date.now() >>> 0, (Math.random() * 0x100000000) >>> 0);
+    enableSaves();
     lastTickTime = performance.now();
     selectVerb(START_VERB);
   }
@@ -81,6 +109,7 @@
   function key(code) {
     if (!exp) return;
     exp.wasm_on_key_down(code);
+    keepSave();
     lastTickTime = performance.now();
     draw();
   }
@@ -175,7 +204,7 @@
     if (exp.wasm_command_bar_focused && exp.wasm_command_bar_focused()) {
       event.preventDefault();
       const edit = { Enter: 13, Backspace: 8, Escape: 27, Tab: 9, ArrowUp: 38, ArrowDown: 40 }[event.key];
-      if (edit) exp.wasm_on_key_down(edit);
+      if (edit) { exp.wasm_on_key_down(edit); keepSave(); }
       else if (event.key.length === 1) exp.wasm_on_char(event.key.charCodeAt(0));
       draw();
       return;

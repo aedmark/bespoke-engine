@@ -266,6 +266,17 @@ pub fn ending_choice(input: []const u8) ?Ending {
     return null;
 }
 
+/// A typed line that is only SAVE or RESTORE (any case), for a host that keeps a save slot
+/// (P59-07, D-277). A longer line, such as `save the cat`, is the script's to read.
+pub const SaveWord = enum { save, restore };
+
+pub fn save_word(input: []const u8) ?SaveWord {
+    const word = std.mem.trim(u8, input, " \t\r\n.");
+    if (std.ascii.eqlIgnoreCase(word, "save")) return .save;
+    if (std.ascii.eqlIgnoreCase(word, "restore")) return .restore;
+    return null;
+}
+
 /// The prompt a game that is over answers any other line with.
 pub fn game_over_prompt(vm: *const VM) []const u8 {
     return phrase_mod.text(vm.world, if (vm.offers_restore) .game_over_prompt else .game_over_prompt_no_saves);

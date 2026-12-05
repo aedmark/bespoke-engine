@@ -558,9 +558,10 @@ on cue Jumps(Hero) where Here(TowerTop):
 ```
 
 - `hands off` locks the player's input: typed lines answer "Not now; watch." and take no turn, and buttons and clicks on the world do nothing. `hands on` gives it back. Under `clock: turns` the clock keeps running while it holds, so the beat plays out within the turn that started it (up to 240 extra ticks).
-- `game over "text"` says the text as the stage, ends the routine or handler, and ends play. A typed RESTART, RESTORE, or UNDO picks an ending; any other line answers "Would you like to RESTART, RESTORE a saved game, or UNDO your last move?" (without RESTORE where the host keeps no saves, as in the browser). UNDO goes back one turn, to before the move that ended the game; RESTART goes back to the start of play.
+- `game over "text"` says the text as the stage, ends the routine or handler, and ends play. A typed RESTART, RESTORE, or UNDO picks an ending; any other line answers "Would you like to RESTART, RESTORE a saved game, or UNDO your last move?" (without RESTORE where the host keeps no saves, such as a browser page whose storage is blocked). UNDO goes back one turn, to before the move that ended the game; RESTART goes back to the start of play.
 - `hands` and `game` stay usable names: the statements match only as `hands off`, `hands on`, and `game over "..."`.
-- The phrases `HandsOff`, `GameOverPrompt`, `GameOverPromptNoSaves`, `NoUndo`, and `Undone` reword what the player reads.
+- In a browser page, a typed line that is only SAVE or RESTORE keeps or loads one saved game, held in the page's storage across reloads (P59-07, D-277); a longer line such as `save the cat` is the script's. The desktop window saves with its own keys and slots.
+- The phrases `HandsOff`, `GameOverPrompt`, `GameOverPromptNoSaves`, `NoUndo`, `Undone`, `GameSaved`, `GameRestored`, `NoSavedGame`, `SaveRefused`, and `SaveBranched` reword what the player reads.
 
 ### Presenting evidence (P44-03)
 

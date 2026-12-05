@@ -3520,6 +3520,19 @@ Decision (P59-06):
 
 No package section: a spoken line compiles to an ordinary handler, so `RESP` holds only reply lines. Converting the showcases moved one proof golden, The Well of Three Tides, whose fact digest hashes entity ids that the new declaration order interns differently; its transcript is unchanged.
 
+## D-277 Browser Pages Keep One Saved Game (2026-12-05, status: accepted)
+
+D-275 offered RESTORE only in the desktop window, since Wasm has no storage and the browser runtime kept no saves (P59-07).
+
+Decision:
+
+1. `WasmRuntime` keeps one save slot, a whole `BSV1` save naming the build (D-162). Once the page turns saves on (`wasm_saves_enable`), a typed line that is only SAVE or RESTORE (any case, `host.save_word`) writes or loads it and takes no turn; a longer line such as `save the cat` stays the script's. After `game over` the prompt offers RESTORE, and a line starting with RESTORE loads the slot. A game that is over is not saved, `hands off` answers both words with its lock, and a branch world refuses both (one plain slot cannot hold a branch's envelope).
+2. The page keeps the slot in `localStorage` under `bespoke-save:` and its path (and deck, on proof pages), base64 encoded: it hands the stored bytes back after `wasm_init` (`wasm_save_reserve`) and copies the slot out after a line that saved (`wasm_save_changed`, `wasm_save_ptr`, `wasm_save_len`). A page whose storage is blocked never turns saves on, so its prompt and words stay as before. The generated pages, The Paper Kingdom's page, and the proof pages do this; Node checks run without storage, so their transcripts are unchanged.
+3. Stored bytes are untrusted: RESTORE checks the save's checksum and build identity before touching state, and refuses a damaged save or one from another build whole ("That saved game cannot be restored here."). A slot is at most `MAX_SAVE_BYTES` (twice the browser world arena).
+4. Restoring clears the rewind timeline and UNDO, as the desktop's quick load does. The five new lines are phrases (`GameSaved`, `GameRestored`, `NoSavedGame`, `SaveRefused`, `SaveBranched`).
+
+One slot, as the classic parser games' single SAVE file read in practice; the desktop window keeps its numbered slots. The Studio's play window does not turn saves on: its game changes as it is edited, so a save would rarely match the build.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -96,6 +96,34 @@ WebAssembly.instantiateStreaming(fetch('paper_kingdom.wasm'), {}).then(({ instan
   const w = instance.exports;
   w.wasm_init(0, Date.now() >>> 0, (Math.random() * 0x100000000) >>> 0);
 
+  // Browser saves (P59-07, D-277): the runtime keeps one saved game, and the page keeps it in
+  // localStorage so typed SAVE and RESTORE (and RESTORE after the end) outlast a reload. A page
+  // whose storage is blocked leaves saves off, and SAVE stays the script's word.
+  const saveKey = 'bespoke-save:' + location.pathname;
+  const enableSaves = () => {
+    if (typeof w.wasm_saves_enable !== 'function') return;
+    try {
+      localStorage.setItem(saveKey + ':probe', '1');
+      localStorage.removeItem(saveKey + ':probe');
+    } catch (e) { return; }
+    w.wasm_saves_enable(1);
+    try {
+      const stored = localStorage.getItem(saveKey);
+      if (!stored) return;
+      const bytes = Uint8Array.from(atob(stored), (c) => c.charCodeAt(0));
+      const at = w.wasm_save_reserve(bytes.length);
+      if (at) new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);
+    } catch (e) { /* a damaged entry is refused by RESTORE */ }
+  };
+  const keepSave = () => {
+    if (typeof w.wasm_save_changed !== 'function' || !w.wasm_save_changed()) return;
+    const bytes = new Uint8Array(w.memory.buffer, w.wasm_save_ptr(), w.wasm_save_len());
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    try { localStorage.setItem(saveKey, btoa(text)); } catch (e) { /* kept for this visit only */ }
+  };
+  enableSaves();
+
   const showLine = (text, kind) => {
     const row = document.createElement('p');
     row.className = kind;
@@ -160,6 +188,7 @@ WebAssembly.instantiateStreaming(fetch('paper_kingdom.wasm'), {}).then(({ instan
     }
     new Uint8Array(w.memory.buffer, w.wasm_query_ptr(), bytes.length).set(bytes);
     w.wasm_submit_command(bytes.length);
+    keepSave();
     // RESTART after the story ends begins it again from the opening.
     if (w.game_restart_requested && w.game_restart_requested()) { window.location.reload(); return; }
     drainText('reply');

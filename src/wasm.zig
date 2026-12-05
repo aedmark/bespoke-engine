@@ -51,6 +51,7 @@ const CompiledProgram = compiler_mod.codegen.CompiledProgram;
 const canvas_mod = @import("display/canvas.zig");
 const dialogue_panel = @import("display/dialogue_panel.zig");
 const phrase_mod = @import("phrase.zig");
+const ListWriter = @import("list_writer.zig").ListWriter;
 const renderer = @import("display/renderer.zig");
 const save_mod = @import("save.zig");
 const beats_mod = @import("display/beats.zig");
@@ -477,8 +478,19 @@ pub const WasmRuntime = struct {
     /// Typed-command state for decks whose bar has no handler of their own (P34-04).
     command_interp: command_mod.Interpreter = .{},
     /// RESTART and UNDO after a script's `game over` (P59-05, D-275): the run as the deck
-    /// began and before the last typed turn. The browser keeps no saves, so no RESTORE.
+    /// began and before the last typed turn. RESTORE loads `save_slot`.
     endings: ?host_mod.Endings = null,
+    /// The page's one saved game (P59-07, D-277), a whole `BSV1` save naming this build. The
+    /// runtime writes it on a typed SAVE and reads it on RESTORE; the page copies it to and
+    /// from its own storage, since Wasm has none. Bytes the page hands back are untrusted:
+    /// the save's checksum and build identity are checked before any state is touched.
+    save_slot: std.ArrayListUnmanaged(u8) = .empty,
+    save_held: bool = false,
+    /// Set by SAVE, cleared when the page reads it (`wasm_save_changed`).
+    save_changed: bool = false,
+    /// The page turns saves on once it knows its storage works; until then SAVE and RESTORE
+    /// are the script's words and `game over` offers no RESTORE.
+    saves_enabled: bool = false,
     window: *renderer.DisplayWindow = undefined,
     saves: *save_mod.SaveManager = undefined,
     /// The run's seed (D-184): 42 unless the page passes one to `wasm_init`. Every deck the
@@ -553,6 +565,7 @@ pub const WasmRuntime = struct {
         self.allocator.destroy(self.frame_bridge);
         if (self.owns_framebuffer) self.allocator.free(self.framebuffer);
         if (self.endings) |*e| e.deinit();
+        self.save_slot.deinit(self.allocator);
         // Declarations borrow World text, so the program goes before the World.
         self.drop_program();
         self.vm.deinit();
@@ -666,8 +679,12 @@ pub const WasmRuntime = struct {
     /// world the VM is bound to may have changed; the VM is rebound after an ending.
     pub fn run_turn(self: *WasmRuntime, interp: *command_mod.Interpreter, actor: EntityId, line: []const u8, buf: []u8) !host_mod.CommandReply {
         const program = self.compiled_program() orelse return .{};
+        if (try self.typed_save(line)) |text| return .{ .text = text };
+        self.vm.offers_restore = self.saves_enabled;
         const endings = if (self.endings) |*e| e else return host_mod.run_command(&self.vm, program, interp, actor, line, buf);
-        const reply = try host_mod.run_turn(&self.vm, program, interp, endings, actor, line, buf);
+        var reply = try host_mod.run_turn(&self.vm, program, interp, endings, actor, line, buf);
+        // A line that starts with RESTORE after `game over` loads the slot, as RESTORE does.
+        if (reply.ending == .restore) reply.text = try self.restore_saved();
         if (reply.ending) |ending| if (ending != .restore) {
             self.approach = null;
             self.bind();
@@ -675,6 +692,77 @@ pub const WasmRuntime = struct {
             self.is_paused = false;
         };
         return reply;
+    }
+
+    /// The most bytes the page may hand back as a saved game (D-277); a browser world is
+    /// `WASM_WORLD_ARENA_SIZE`, and its save is smaller than its arena.
+    pub const MAX_SAVE_BYTES: usize = 2 * WASM_WORLD_ARENA_SIZE;
+
+    /// A typed SAVE or RESTORE once the page has turned saves on (P59-07, D-277), and RESTORE
+    /// after `game over`; the line to show, or null when the line is not one of them. Neither
+    /// takes a turn. During `hands off` both fall through to the lock's answer, and a game
+    /// that is over is not saved.
+    pub fn typed_save(self: *WasmRuntime, line: []const u8) !?[]const u8 {
+        if (!self.saves_enabled) return null;
+        const word = host_mod.save_word(line) orelse return null;
+        const world = self.active_world();
+        if (host_mod.hands_off(world)) return null;
+        switch (word) {
+            .save => {
+                if (host_mod.game_over(world)) return null;
+                return try self.save_now();
+            },
+            .restore => return try self.restore_saved(),
+        }
+    }
+
+    /// Writes the run into the save slot (D-277).
+    pub fn save_now(self: *WasmRuntime) ![]const u8 {
+        const program = self.compiled_program() orelse return phrase_mod.text(self.active_world(), .save_refused);
+        // A branch world's save needs the hypervisor's envelope; the browser keeps one plain
+        // slot, so it saves only the real world.
+        if (self.active_world() != &self.world) return phrase_mod.text(self.active_world(), .save_branched);
+        var bytes: std.array_list.Managed(u8) = .init(self.allocator);
+        defer bytes.deinit();
+        var lw = ListWriter.init(&bytes);
+        _ = try save_mod.write_save_state(self.allocator, &lw.writer, &self.world, &self.spatial, &self.vm, .{ .program = program.identity() });
+        self.save_slot.clearRetainingCapacity();
+        try self.save_slot.appendSlice(self.allocator, bytes.items);
+        self.save_held = true;
+        self.save_changed = true;
+        return phrase_mod.text(&self.world, .game_saved);
+    }
+
+    /// Restores the save slot (D-277). The checksum and this build's identity are checked
+    /// before any state is written, so a stale or damaged save from the page is refused whole.
+    pub fn restore_saved(self: *WasmRuntime) ![]const u8 {
+        const program = self.compiled_program() orelse return phrase_mod.text(self.active_world(), .save_refused);
+        if (self.active_world() != &self.world) return phrase_mod.text(self.active_world(), .save_branched);
+        if (!self.save_held) return phrase_mod.text(&self.world, .no_saved_game);
+        var stream: std.Io.Reader = .fixed(self.save_slot.items);
+        _ = save_mod.read_save_state_for(self.allocator, &stream, &self.world, &self.spatial, &self.vm, program.identity()) catch
+            return phrase_mod.text(&self.world, .save_refused);
+        self.vm.queued_handlers = 0;
+        self.approach = null;
+        self.bind();
+        self.vm.sync_dialogue();
+        self.is_paused = false;
+        // The rewind timeline and UNDO belong to the run that was replaced, as the desktop's
+        // quick load clears its timeline.
+        self.max_history_tick = 0;
+        self.snapshot_head = 0;
+        self.snapshot_count = 0;
+        if (self.endings) |*e| e.turn.held = false;
+        return phrase_mod.text(&self.world, .game_restored);
+    }
+
+    /// Room for `len` bytes of a saved game the page hands back (D-277), held from now on;
+    /// null when `len` is zero or past `MAX_SAVE_BYTES`.
+    pub fn reserve_save(self: *WasmRuntime, len: usize) ?[*]u8 {
+        if (len == 0 or len > MAX_SAVE_BYTES) return null;
+        self.save_slot.resize(self.allocator, len) catch return null;
+        self.save_held = true;
+        return self.save_slot.items.ptr;
     }
 
     fn drop_program(self: *WasmRuntime) void {
@@ -872,6 +960,10 @@ pub const WasmRuntime = struct {
         const program = if (self.program) |*p| p else return;
         if (self.player_entity == .none) return;
         var buf: [160]u8 = undefined;
+        if (try self.typed_save(line)) |text| {
+            self.set_banner(text);
+            return;
+        }
         // After `game over` a line picks an ending (D-275).
         if (host_mod.game_over(self.active_world())) {
             const reply = try self.run_turn(&self.command_interp, self.player_entity, line, &buf);
@@ -2215,6 +2307,40 @@ pub fn export_runtime(comptime decks: []const Deck) void {
 
         /// 1 while a script deck's dialogue is open, so a page can send number keys to it
         /// instead of switching decks (D-069).
+        /// Turns typed SAVE and RESTORE on (P59-07, D-277); a page calls it once it knows its
+        /// storage works, and `game over` then offers RESTORE.
+        fn wasm_saves_enable(on: u8) callconv(.c) void {
+            if (runtime()) |rt| {
+                rt.saves_enabled = on != 0;
+                rt.vm.offers_restore = rt.saves_enabled;
+            }
+        }
+
+        /// 1 once after a typed SAVE wrote the slot, so the page copies it to its storage.
+        fn wasm_save_changed() callconv(.c) u8 {
+            const rt = runtime() orelse return 0;
+            defer rt.save_changed = false;
+            return @intFromBool(rt.save_changed);
+        }
+
+        fn wasm_save_ptr() callconv(.c) [*]const u8 {
+            const rt = runtime() orelse return @ptrCast(&query_buf);
+            return rt.save_slot.items.ptr;
+        }
+
+        fn wasm_save_len() callconv(.c) u32 {
+            const rt = runtime() orelse return 0;
+            return if (rt.save_held) @intCast(rt.save_slot.items.len) else 0;
+        }
+
+        /// Room for a saved game the page read from its storage; the page writes `len` bytes
+        /// there before its next call. Returns 0 when `len` is zero or too large.
+        fn wasm_save_reserve(len: u32) callconv(.c) usize {
+            const rt = runtime() orelse return 0;
+            const ptr = rt.reserve_save(len) orelse return 0;
+            return @intFromPtr(ptr);
+        }
+
         fn wasm_message_pending() callconv(.c) u8 {
             if (runtime()) |rt| return @intFromBool(rt.messages.pending());
             return 0;
@@ -2399,6 +2525,11 @@ pub fn export_runtime(comptime decks: []const Deck) void {
     @export(&Exports.wasm_submit_command, .{ .name = "wasm_submit_command" });
     @export(&Exports.wasm_dialogue_open, .{ .name = "wasm_dialogue_open" });
     @export(&Exports.wasm_message_pending, .{ .name = "wasm_message_pending" });
+    @export(&Exports.wasm_saves_enable, .{ .name = "wasm_saves_enable" });
+    @export(&Exports.wasm_save_changed, .{ .name = "wasm_save_changed" });
+    @export(&Exports.wasm_save_ptr, .{ .name = "wasm_save_ptr" });
+    @export(&Exports.wasm_save_len, .{ .name = "wasm_save_len" });
+    @export(&Exports.wasm_save_reserve, .{ .name = "wasm_save_reserve" });
     @export(&Exports.wasm_inspector_open, .{ .name = "wasm_inspector_open" });
     @export(&Exports.wasm_active_verb, .{ .name = "wasm_active_verb" });
     @export(&Exports.wasm_set_verb, .{ .name = "wasm_set_verb" });
@@ -3719,4 +3850,65 @@ test "P49-02: submit_command runs on_typed and default_typed and honours turn cl
     try rt.load_deck(1);
     try rt.submit_command("look");
     try testing.expectEqual(@as(u64, 1), rt.world.current_tick);
+}
+
+test "P59-07: typed SAVE and RESTORE keep one slot, game over offers RESTORE, and bad bytes are refused" {
+    const testing = std.testing;
+    const script =
+        \\clock: turns
+        \\player Hero
+        \\scene Shore:
+        \\  cast: Hero
+        \\  props: Lamp, Shell
+        \\  marks: Pier
+        \\on cue Takes(Hero, Lamp):
+        \\  remember Lit(Lamp)
+        \\on cue Takes(Hero, Shell):
+        \\  game over "The sea takes you."
+    ;
+    const decks = [_]Deck{script_deck("SAVES", script)};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    const lamp = rt.world.lookup_entity("Lamp").?;
+    const hero = rt.world.lookup_entity("Hero").?;
+    const lit = struct {
+        fn f(r: *WasmRuntime, l: EntityId) bool {
+            const rel = r.world.lookup_relation("Lit") orelse return false;
+            return r.world.find_first(l, rel, null) != null;
+        }
+    }.f;
+
+    // Until the page turns saves on, SAVE is the script's word.
+    try testing.expect((try rt.typed_save("save")) == null);
+    rt.saves_enabled = true;
+    try testing.expectEqualStrings("There is no saved game to restore.", (try rt.typed_save("restore")).?);
+    try testing.expectEqualStrings("[Game saved.]", (try rt.typed_save("SAVE")).?);
+    try testing.expect(rt.save_changed);
+    try testing.expect((try rt.typed_save("save the lamp")) == null);
+
+    try rt.submit_command("take lamp");
+    try testing.expect(lit(rt, lamp));
+    try testing.expectEqualStrings("[Game restored.]", (try rt.typed_save("restore")).?);
+    try testing.expect(!lit(rt, lamp));
+
+    // After game over the prompt offers RESTORE, and RESTORE loads the slot.
+    try rt.submit_command("take shell");
+    try testing.expect(host_mod.game_over(&rt.world));
+    var buf: [160]u8 = undefined;
+    const prompt = try rt.run_turn(&rt.command_interp, hero, "look", &buf);
+    try testing.expectEqualStrings("Would you like to RESTART, RESTORE a saved game, or UNDO your last move?", prompt.text.?);
+    try testing.expect((try rt.typed_save("save")) == null);
+    try testing.expectEqualStrings("[Game restored.]", (try rt.run_turn(&rt.command_interp, hero, "restore", &buf)).text.?);
+    try testing.expect(!host_mod.game_over(&rt.world));
+
+    // Bytes from the page that are not this build's save are refused whole.
+    const tick = rt.world.current_tick;
+    const ptr = rt.reserve_save(16).?;
+    @memset(ptr[0..16], 0xAB);
+    try testing.expectEqualStrings("That saved game cannot be restored here.", (try rt.typed_save("restore")).?);
+    try testing.expectEqual(tick, rt.world.current_tick);
+    try testing.expect(rt.reserve_save(0) == null);
+    try testing.expect(rt.reserve_save(WasmRuntime.MAX_SAVE_BYTES + 1) == null);
 }

@@ -147,6 +147,19 @@ async function main() {
       "[...document.querySelectorAll('#turns p.room')].some(p => p.textContent === 'The Edge of the Bench') && document.querySelector('#turn-count').textContent === '1'"
     ));
 
+    // SAVE keeps the game in the page's storage, and RESTORE brings it back after a reload
+    // (P59-07, D-277).
+    await submit('save');
+    await waitFor('saved', async () => (await replies()).includes('[Game saved.]'));
+    await submit('east');
+    await waitFor('back on the workbench', () => evalJs("document.querySelector('#room-name').textContent === 'The Workbench'"));
+    await evalJs('location.reload()');
+    await waitFor('reload before restore', () => evalJs("document.querySelectorAll('#turns p.room').length === 1 && document.querySelector('#turn-count').textContent === '0'"));
+    await submit('restore');
+    await waitFor('restored to the bench edge', () => evalJs(
+      "document.querySelector('#room-name').textContent === 'The Edge of the Bench' && document.querySelector('#turn-count').textContent === '1'"
+    ));
+
     // The full walkthrough wins with every point.
     await evalJs('location.reload()');
     await waitFor('Paper Kingdom reboot', () => evalJs("document.querySelectorAll('#turns p.room').length === 1 && document.querySelector('#turn-count').textContent === '0'"));
@@ -159,8 +172,15 @@ async function main() {
       return document.documentElement.scrollWidth <= document.documentElement.clientWidth && b.bottom <= window.innerHeight + 1;
     })()`);
     if (!still) throw new Error('after the walkthrough the page overflows or the command bar is off screen');
+    // The end offers RESTORE, which loads the game saved at the bench edge.
+    await submit('look');
+    await waitFor('prompt with restore', async () => (await replies()).includes('RESTART, RESTORE a saved game, or UNDO'));
+    await submit('restore');
+    await waitFor('restored after the end', () => evalJs(
+      "document.querySelector('#room-name').textContent === 'The Edge of the Bench' && document.querySelector('#score').textContent === '0'"
+    ));
 
-    console.log(`ok  Paper Kingdom Chrome: 375px touch targets, hint, same-move room text, and ${walkthrough.length}-move win at 15/15`);
+    console.log(`ok  Paper Kingdom Chrome: 375px touch targets, hint, same-move room text, save and restore across a reload, ${walkthrough.length}-move win at 15/15, and RESTORE after the end`);
     cdp.close();
   } finally {
     proc.kill('SIGTERM');

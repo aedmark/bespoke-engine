@@ -45,7 +45,7 @@ Goal (maintainer, 2026-12-04): borrow four authoring forms that classic graphica
 - [x] P59-04 Hands off / hands on (D-274): `hands off` locks player input during a scripted beat and `hands on` returns it. Hosts refuse typed commands, clicks, and buttons while it holds; a turn-clock host keeps ticking until the beat ends (`host.settle_more`, up to `MAX_HANDS_OFF_TICKS`).
 - [x] P59-05 Game over (D-275): `game over "text"` ends play with a prompt; every host offers RESTART and UNDO (`host.Endings`, `host.run_turn`) and the desktop window RESTORE from its quick save, and refuses other input until the player picks one.
 - [x] P59-06 Simplify the showcases: rewrite the existing showcase games and demos with P59-02 to P59-05 wherever a handler only says a line, repeats a room hook across rooms, or hand-rolls an input lock or ending; goldens follow any change in output. Done: The Paper Kingdom (`look` lines, `respond` tables, and `game over`; its walkthrough is 72 moves), then, after D-276 answered Q-036, 146 one-line handlers in seventeen scripts (nine more in The Paper Kingdom, Signal 47, Sunken Vault, Lantern Watch, Night Watch, and twelve proof decks) became spoken `respond` lines. Duel outcomes, appeals, guarded handlers, and catch-alls stay handlers.
-- [ ] P59-07 Browser saves, so a page's `game over` prompt offers RESTORE as the desktop window's does (D-275): save and load slots in the Wasm runtime, kept in the page's storage.
+- [x] P59-07 Browser saves, so a page's `game over` prompt offers RESTORE as the desktop window's does (D-275): one save slot in the Wasm runtime, typed SAVE and RESTORE, kept in the page's `localStorage` (D-277).
 
 ## Phase 60: Adventure-Engine Motion and Depth
 
