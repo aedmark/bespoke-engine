@@ -1246,7 +1246,7 @@ fn dispatch_command_body(vm: *VM, compiled: *const CompiledProgram, actor: Entit
 /// A `respond` line that answers before any handler (P59-02, D-272): its prop's line, when no
 /// handler names one of the command's objects itself. A handler that names an object wins
 /// over the table; the table wins over handlers that reach the objects through variables.
-fn table_answers_first(vm: *const VM, compiled: *const CompiledProgram, actor: EntityId, cue: []const u8, a: ?EntityId, b: ?EntityId) ?[]const u8 {
+pub fn table_answers_first(vm: *const VM, compiled: *const CompiledProgram, actor: EntityId, cue: []const u8, a: ?EntityId, b: ?EntityId) ?[]const u8 {
     const hit = command_mod.response_hit(compiled.responses.items, cue, a, b) orelse return null;
     if (compiled.handler_names_target(vm.world, cue, actor, a, b)) return null;
     return hit.text;

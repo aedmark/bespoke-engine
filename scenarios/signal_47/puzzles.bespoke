@@ -269,8 +269,8 @@ on cue LooksAt(Operator, GenEastDoor):
   if not ActOneComplete(Operator):
     say Operator: "Heavy insulated bulkhead east to the Battery Bay, locked down for Act II."
 
-on cue LooksAt(Operator, BayWestDoor):
-  say Operator: "Steel pressure bulkhead leading west back to Generator Room."
+respond BayWestDoor:
+  LooksAt: Operator: "Steel pressure bulkhead leading west back to Generator Room."
 
 on cue LooksAt(Operator, CoolantValve):
   if CoolantChilled(BrineCan):
@@ -284,19 +284,19 @@ on cue LooksAt(Operator, ThermalBus):
   if not ThermalCooled(BatteryBay):
     say Operator: "Three heavy cell racks along the floor grid are venting heat sparks."
 
-on cue LooksAt(Operator, ResetSwitch):
-  say Operator: "Thermal reset relay: re-arms tripped rack cells if they scorch before cooling."
+respond ResetSwitch:
+  LooksAt: Operator: "Thermal reset relay: re-arms tripped rack cells if they scorch before cooling."
 
 on cue LooksAt(Operator, ShuntLever):
   if ActTwoComplete(Operator):
     say Operator: "The main Shunt Lever sits latched green, holding backup power for Act III."
   if not ActTwoComplete(Operator):
     say Operator: "A heavy copper Shunt Lever linking Battery Bay reserve to Radio Booth transmission."
-on cue LooksAt(Operator, StormWindow):
-  say Operator: "Green-blue aurora sheets pulse across the alpine ridge while wind drives horizontal snow."
+respond StormWindow:
+  LooksAt: Operator: "Green-blue aurora sheets pulse across the alpine ridge while wind drives horizontal snow."
 
-on cue LooksAt(Operator, WeatherScope):
-  say Operator: "Barometric trace sits at a record trough. Static spikes kick the CRT phosphor every five frames."
+respond WeatherScope:
+  LooksAt: Operator: "Barometric trace sits at a record trough. Static spikes kick the CRT phosphor every five frames."
 
 on cue LooksAt(Operator, SteelLocker):
   if Closed(SteelLocker):
@@ -313,11 +313,11 @@ on cue LooksAt(Operator, SpareFuse):
   if not Carries(Operator, SpareFuse):
     say Operator: "A 30-amp ceramic bus fuse clipped neatly inside the open Emergency Locker."
 
-on cue LooksAt(Operator, Maren):
-  say Operator: "Chief engineer Maren, wool cap pulled low, wrench tucked in her belt."
+respond Maren:
+  LooksAt: Operator: "Chief engineer Maren, wool cap pulled low, wrench tucked in her belt."
 
-on cue LooksAt(Operator, Toby):
-  say Operator: "Night archivist Toby, clutching a thermos beside the ticking tape reels."
+respond Toby:
+  LooksAt: Operator: "Night archivist Toby, clutching a thermos beside the ticking tape reels."
 
 on cue LooksAt(Operator, DieselGen):
   if PowerStable(RelayHall):
@@ -341,8 +341,8 @@ on cue LooksAt(Operator, Logbook):
   remember KnowsOverride(Operator)
   say Operator: "Toby's penciled margin note reads: 'If mainframe eats the code, try 4719 or press I.'"
 
-on cue LooksAt(Operator, StormScope):
-  say Operator: "The CRT waveform jitter matches geomagnetic bursts straight off the ridge mast."
+respond StormScope:
+  LooksAt: Operator: "The CRT waveform jitter matches geomagnetic bursts straight off the ridge mast."
 
 on cue LooksAt(Operator, Transceiver):
   if ActThreeComplete(Operator):
@@ -357,8 +357,8 @@ on cue LooksAt(Operator, Transceiver):
         say Operator: "A 1986 Collins-style shortwave rig awaiting clean bus power and SPINE-47 calibration."
 
 # Signal 47 stage click handlers for the Emergency Locker (typed open/close/take/put use D-260 defaults)
-on cue Takes(Operator, SteelLocker):
-  say Operator: "The Emergency Locker is bolted to the Observation Deck wall."
+respond SteelLocker:
+  Takes: Operator: "The Emergency Locker is bolted to the Observation Deck wall."
 
 on cue Uses(Operator, SteelLocker):
   if Here(ObsDeck):

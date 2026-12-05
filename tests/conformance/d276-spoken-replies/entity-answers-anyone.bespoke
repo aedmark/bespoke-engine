@@ -1,0 +1,14 @@
+# A line the table's own entity speaks answers whoever acts.
+# pins: D-276
+# ticks: 3
+# input: 0 talk to keeper
+# expect line: Keeper: "Ring the bell if a ship comes in."
+
+player Scout
+
+scene: Yard
+cast: Scout, Keeper
+marks: Gate
+
+respond Keeper:
+  TalksTo: Keeper: "Ring the bell if a ship comes in."

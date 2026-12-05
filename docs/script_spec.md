@@ -522,7 +522,8 @@ respond Door:
 - Each line names one or more cues (an engine verb from the frames above, or a script `command`) and the words to answer with. `otherwise:` answers any other verb whose object is the prop. A table names a scene's prop and answers each cue once.
 - A line answers as the command's reply, takes the turn the command takes, and fires nothing; `AfterAct` still runs. The command's first object's table is tried, then its second's.
 - Most specific wins: a handler that names one of the command's objects (`on cue Takes(Hero, Door)`) answers first when its guard holds; the table answers before handlers that reach the objects only through variables (`on cue Pushes(Hero, thing)`) and before the engine's own verb, so `Takes:` refuses a take.
-- `LooksAt` belongs to the `look` line: a table may not name it, and `otherwise:` never answers it, nor `WalksTo`, `Surveys`, or `Inventory`.
+- `LooksAt` belongs to the `look` line: a reply line may not name it, and `otherwise:` never answers it, nor `WalksTo`, `Surveys`, or `Inventory`.
+- A line with a speaker is spoken instead of shown (D-276): `Takes: Scout: "Too hot to hold."` is said by Scout, after the tick, when Scout takes it, as `on cue Takes(Scout, Lamp): say Scout: "..."` would. `Scene: "..."` narrates for anyone, and the table's own entity (`respond Keeper: TalksTo: Keeper: "..."`) answers anyone. A spoken line may name `LooksAt` and an item or mark; `otherwise:` takes no speaker. One cue may have a reply and several speakers' lines; a speaker's line answers first when that speaker acts. Clicks consult the table as typed lines do.
 
 #### Regions (P59-03, D-273)
 
@@ -1007,6 +1008,7 @@ The language conformance suite (P48-18, D-173) pins each frozen rule as runnable
 | Regions (D-273) | `d273-regions/`: entering fires once at the edge and `Here` holds for the region, a region's `BeforeAct` guards a member room, and a region lists only scenes |
 | Hands off (D-274) | `d274-hands-off/`: typed lines are refused while it holds, and under a turn clock the beat runs within its turn |
 | Game over (D-275) | `d275-game-over/`: the prompt answers other lines, UNDO takes back the fatal move, and `game over` needs its words |
+| Spoken replies (D-276) | `d276-spoken-replies/`: a speaker says the line when they act, `Scene` and the table's own entity answer anyone, and `otherwise:` takes no speaker |
 | Handlers sharing a signature (D-160) | `d160-ordered-handlers/`: first holding guard wins, fall-through within a signature, unguarded default last, a handler after an unguarded one is refused |
 | Case decides role; bound bodies (D-161) | `d161-case-and-binding/`: a body reads parameters and guard variables, a state word is the relation, lowercase declarations, unbound lowercase names, and `when` body variables are refused |
 | Case-only name twins (D-177) | `d177-case-twins/`: entity, relation, routine, and scene names differing only in case from an existing name are refused with help naming the existing spelling |

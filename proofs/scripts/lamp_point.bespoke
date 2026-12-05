@@ -67,17 +67,17 @@ Tangled is a state, which can be tangled or untangled. The donkey is untangled i
 AnchorMoved is a state, which can be moved or unmoved. The anchor is unmoved in the scene.
 TamsinStatus is a state, which can be standing or knocked_down. Tamsin is standing in the scene.
 
-on cue LooksAt(Tamsin, Cudgel):
-  say Tamsin: "The lighthouse keeper's donkey, on a long rope tied to a post. He has decided he hates me."
+respond Cudgel:
+  LooksAt: Tamsin: "The lighthouse keeper's donkey, on a long rope tied to a post. He has decided he hates me."
 
-on cue LooksAt(Tamsin, CellarHatch):
-  say Tamsin: "A trapdoor in the turf, propped open. Steps go down into the dark."
+respond CellarHatch:
+  LooksAt: Tamsin: "A trapdoor in the turf, propped open. Steps go down into the dark."
 
-on cue LooksAt(Tamsin, OldAnchor):
-  say Tamsin: "A rusted ship's anchor sunk in the thrift. It would hold a schooner in a gale."
+respond OldAnchor:
+  LooksAt: Tamsin: "A rusted ship's anchor sunk in the thrift. It would hold a schooner in a gale."
 
-on cue LooksAt(Tamsin, MooringPost):
-  say Tamsin: "An old mooring post, driven deep. The rope won't come off it."
+respond MooringPost:
+  LooksAt: Tamsin: "An old mooring post, driven deep. The rope won't come off it."
 
 on cue TalksTo(Tamsin, Cudgel):
   choice "Who's a good donkey?":
@@ -126,11 +126,11 @@ when Tamsin arrives at AnchorMark:
 when Tamsin arrives at CellarSteps:
   transition to scene: Lamp Point at HatchMark
 
-on cue LooksAt(Tamsin, WreckersChart):
-  say Tamsin: "A wreckers' chart scratched into the cellar wall, with every reef on the Point marked. Odell would give a year's pay for this."
+respond WreckersChart:
+  LooksAt: Tamsin: "A wreckers' chart scratched into the cellar wall, with every reef on the Point marked. Odell would give a year's pay for this."
 
-on cue LooksAt(Tamsin, SeaChest):
-  say Tamsin: "A sea chest, its lid rotted through. Empty, apart from sand."
+respond SeaChest:
+  LooksAt: Tamsin: "A sea chest, its lid rotted through. Empty, apart from sand."
 
 score LampPointTheme:
   lead "t116 @0 v15 l16 L r1 r1 r1 r1 e g b8 > d8 < b a f+8 a8 d4 e g > c8 < a8 f+ d e2 b8 > d8 e8 < b g b8 > d8 < a4 f+8 b8 a8 f+ d e2 > g8 d < b > d8 g8 f+8 d < a > d8 f+8 e8 < b g > d8 < b8 b2 > e8 c < g > f+8 d < a > g8 e < b > f+8 d8 e8 f+8 e4 < e2 e g b8 > d8 < b a f+8 a8 d4 e g > c8 < a8 f+ d e2 b8 > d8 e8 < b g b8 > d8 < a4 f+8 b8 a8 f+ d e2 b4 > e8 < b8 a4 f+4 g8 e8 c8 e8 f+2 > e8 d8 < b8 g8 a8 f+8 > d8 < b8 > c8 d8 e2. e8 d8 < b8 g8 > d8 c8 < a8 f+8 e8 g8 > c8 e8 d8 < b8 f+8 b8 > e8 g8 < b8 > d8 c8 e8 d8 f+8 < b8 > d8 e4 e2 g8 d < b > d8 g8 f+8 d < a > d8 f+8 e8 < b g > d8 < b8 b2 > e8 c < g > f+8 d < a > g8 e < b > f+8 d8 e8 f+8 e4 < e2 d f a8 > c8 < a g e8 g8 c4 d f a+8 g8 e c d2 a8 > c8 d8 < a f a8 > c8 < g4 e8 a8 g8 e c d2 b4 > e8 < b8 a4 f+4 g8 e8 c8 e8 f+2 > e8 d8 < b8 g8 a8 f+8 > d8 < b8 > c8 d8 e1 r1 r2. e8 g8 < b8 > d8 c8 e8 d8 f+8 < b8 > d8 e4 e2 g8 d < b > d8 g8 f+8 d < a > d8 f+8 e8 < b g > d8 < b8 b2 > e8 c < g > f+8 d < a > g8 e < b > f+8 d8 e8 f+8 e4 < e2 e g b8 > d8 < b a f+8 a8 d4 e g > c8 < a8 f+ d e2 b8 > d8 e8 < b g b8 > d8 < a4 f+8 b8 a8 f+ d e2 > a8 e c+ e8 a8 g+8 e < b > e8 g+8 f+8 c+ < a > e8 c+8 c+2 f+8 d < a > g+8 e < b > a8 f+ c+ g+8 e8 f+8 g+8 f+4 < f+2 > e8 d8 < b8 g8 > d8 c8 < a8 f+8 e8 g8 > c8 e8 d8 < b8 f+8 b8 > e8 g8 < b8 > d8 c8 e8 d8 f+8 < b8 > d8 e4 e2 < e g b8 > d8 < b a f+8 a8 d4 e g > c8 < a8 f+ d e1 r1 r2"

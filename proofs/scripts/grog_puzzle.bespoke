@@ -51,8 +51,8 @@ degradation CausticGrogCups:
   vessel CupC 10 0 GrogSound
   spill 1
 
-on cue LooksAt(Mara, GrogBarrel):
-  say Mara: "The dockmaster's grog is strong enough to etch iron. The cups are less fortunate."
+respond GrogBarrel:
+  LooksAt: Mara: "The dockmaster's grog is strong enough to etch iron. The cups are less fortunate."
 
 on cue LooksAt(Mara, CellLock):
   if CellLock is dissolved:

@@ -1,32 +1,30 @@
 # The Lamplighter's Round: what Nell sees and hears when she looks at and talks to things
 # (P48-15). Included where these handlers stood, so their source order is unchanged (D-160).
 
-on cue LooksAt(Nell, Hobb):
-  say Nell: "Hobb the chandler. Forty years of candles and not one lit for himself."
+respond Hobb:
+  LooksAt: Nell: "Hobb the chandler. Forty years of candles and not one lit for himself."
 
-on cue LooksAt(Nell, Pike):
-  say Nell: "Constable Pike. He polishes his buttons twice a round."
+respond Pike:
+  LooksAt: Nell: "Constable Pike. He polishes his buttons twice a round."
 
-on cue LooksAt(Nell, Nell):
-  say Nell: "One can, one taper, two lamps, and the dark coming on."
+respond Nell:
+  LooksAt: Nell: "One can, one taper, two lamps, and the dark coming on."
 
-on cue LooksAt(Nell, ShopWindow):
-  say Nell: "Hobb's candles, row on row, every one of them unlit. He says it's good for trade."
+respond ShopWindow:
+  LooksAt: Nell: "Hobb's candles, row on row, every one of them unlit. He says it's good for trade."
 
-on cue LooksAt(Nell, ShopDoor):
-  say Nell: "The chandlery door, propped open while Hobb waits for custom."
+respond ShopDoor:
+  LooksAt: Nell: "The chandlery door, propped open while Hobb waits for custom."
+  Uses: Nell: "Hobb's closing up. What I need is out here."
 
-on cue Uses(Nell, ShopDoor):
-  say Nell: "Hobb's closing up. What I need is out here."
+respond Archway:
+  LooksAt: Nell: "The arch through to Market Steps."
 
-on cue LooksAt(Nell, Archway):
-  say Nell: "The arch through to Market Steps."
+respond Fountain:
+  LooksAt: Nell: "The market fountain. Wishes in the bottom, mostly buttons."
 
-on cue LooksAt(Nell, Fountain):
-  say Nell: "The market fountain. Wishes in the bottom, mostly buttons."
-
-on cue LooksAt(Nell, MarketHall):
-  say Nell: "The hall lights its own lamps. The street's are mine."
+respond MarketHall:
+  LooksAt: Nell: "The hall lights its own lamps. The street's are mine."
 
 # Nell's things say what state they are in.
 on cue LooksAt(Nell, OilCan):
@@ -35,17 +33,17 @@ on cue LooksAt(Nell, OilCan):
   if not CanFull(Nell):
     say Nell: "My oil can, empty. Hobb's cask will fill it."
 
-on cue LooksAt(Nell, Taper):
-  say Nell: "Hobb's taper, burning steady. It lights a wick, not an empty lamp."
+respond Taper:
+  LooksAt: Nell: "Hobb's taper, burning steady. It lights a wick, not an empty lamp."
 
-on cue LooksAt(Nell, Thimble):
-  say Nell: "Hobb's brass thimble, polished till it winks. Mrs Jessop would trade her nest for it."
+respond Thimble:
+  LooksAt: Nell: "Hobb's brass thimble, polished till it winks. Mrs Jessop would trade her nest for it."
 
-on cue LooksAt(Nell, OilCask):
-  say Nell: "Hobb's lamp oil. One fill of my can lights one lamp."
+respond OilCask:
+  LooksAt: Nell: "Hobb's lamp oil. One fill of my can lights one lamp."
 
-on cue LooksAt(Nell, LaneLamp):
-  say Nell: "The Tallow Lane lamp. Its wick wants oil and a flame."
+respond LaneLamp:
+  LooksAt: Nell: "The Tallow Lane lamp. Its wick wants oil and a flame."
 
 on cue LooksAt(Nell, StepsLamp):
   if Nesting(Jackdaw, StepsLamp):

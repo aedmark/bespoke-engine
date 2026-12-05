@@ -941,23 +941,19 @@ on cue Folds(Hero, Banner):
       remember Carries(Hero, Parachute)
       say Scene: "A square, then a cup, then the corners twisted into a handle. You hold a tissue parachute."
 
-on cue Folds(Hero, Crown):
-  say Scene: "It is folded quite enough."
+respond Crown:
+  Folds: Scene: "It is folded quite enough."
+  LooksAt: Scene: "A crown of crimped gold foil, fit for a paper king."
 
-on cue Folds(Hero, Parachute):
-  say Scene: "It is folded quite enough."
+respond Parachute:
+  Folds: Scene: "It is folded quite enough."
+  LooksAt: Scene: "A canopy of tissue with its corners twisted into a handle. It would carry something your size gently down."
 
 on cue Folds(Hero, thing):
   say Scene: "You can't fold that."
 
-on cue LooksAt(Hero, Crown):
-  say Scene: "A crown of crimped gold foil, fit for a paper king."
-
-on cue LooksAt(Hero, Parachute):
-  say Scene: "A canopy of tissue with its corners twisted into a handle. It would carry something your size gently down."
-
-on cue LooksAt(Hero, Foil):
-  say Scene: "A square of gold foil, smoothed flat. It would fold well, in the right hands."
+respond Foil:
+  LooksAt: Scene: "A square of gold foil, smoothed flat. It would fold well, in the right hands."
 
 # ---------------------------------------------------------------- the tower
 
@@ -1048,8 +1044,8 @@ on cue LooksAt(Hero, Paperclip):
   if not Bent(Paperclip):
     say Scene: "A steel paperclip, as long as your arm. Steel bends, if you put your back into it."
 
-on cue LooksAt(Hero, Pilcrow):
-  say Scene: "A brass pilcrow, the reversed P that marks a paragraph, cast in type metal and still faintly inky."
+respond Pilcrow:
+  LooksAt: Scene: "A brass pilcrow, the reversed P that marks a paragraph, cast in type metal and still faintly inky."
 
 on cue Takes(Hero, Barb) where At(Barb, InkwellRim):
   forget At(Barb, InkwellRim)
@@ -1160,8 +1156,8 @@ on cue Gives(Hero, thing, Bookworm):
 on cue Takes(Hero, Asterism) where Carries(Bookworm, Asterism):
   say Bookworm: "Paws off. Bring me something worth eating, and we can talk about my saddle."
 
-on cue LooksAt(Hero, Asterism):
-  say Scene: "A brass asterism, three stars in a triangle, cast in type metal."
+respond Asterism:
+  LooksAt: Scene: "A brass asterism, three stars in a triangle, cast in type metal."
 
 # ---------------------------------------------------------------- the drawer
 
@@ -1339,11 +1335,11 @@ on cue Takes(Hero, Fleuron) where Supports(Bed, Fleuron):
   remember Scored(PointFleuron)
   say Scene: "(Your score has gone up.)"
 
-on cue LooksAt(Hero, Fleuron):
-  say Scene: "A brass fleuron, a little printer's flower with a curling leaf, cast in type metal."
+respond Fleuron:
+  LooksAt: Scene: "A brass fleuron, a little printer's flower with a curling leaf, cast in type metal."
 
-on cue LooksAt(Hero, Manicule):
-  say Scene: "A brass manicule, a little pointing hand with a frilled cuff, cast in type metal."
+respond Manicule:
+  LooksAt: Scene: "A brass manicule, a little pointing hand with a frilled cuff, cast in type metal."
 
 on cue LooksAt(Hero, Bed):
   if not Moved(Cat):

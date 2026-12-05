@@ -66,7 +66,7 @@ The words BeSpoke uses, in plain language, and which word to use where. This is 
 | scene | A room or location, with its cast, props, and marks | `scene` | room (fine in the map code) |
 | cast | The characters in a scene | `cast:` | actors (fine in code) |
 | prop | An object in a scene the player can look at or use | `props:`; a hotspot in the map code | hotspot (in user copy) |
-| respond table | A prop's list of answers to verbs no handler takes, beside its LOOK text | `respond <Prop>:`, `CompiledProgram.responses`, `RESP` (D-272) | message table, noun table |
+| respond table | A prop's list of answers to verbs, beside its LOOK text: shown as a reply, or said by a named speaker | `respond <Prop>:`, `CompiledProgram.responses`, `RESP` (D-272, D-276) | message table, noun table |
 | region | A named group of rooms that share `Here`, enter and leave at the group's edge, and room hooks | `region <Name>: <Room>, ...`, `CompiledProgram.regions`, `REGN` (D-273) | zone (a Zone is a repository) |
 | hands off | A scripted beat during which the player watches and cannot act | `hands off` / `hands on`, `#HandsOff`, `host.input_locked` (D-274) | cutscene lock |
 | game over | The end of play, after which the player chooses RESTART, RESTORE, or UNDO | `game over "text"`, `#GameOver`, `host.Endings` (D-275) | death screen |

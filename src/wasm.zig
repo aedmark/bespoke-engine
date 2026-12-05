@@ -1043,10 +1043,18 @@ pub const WasmRuntime = struct {
             }
             return .actor_interacted;
         }
-        if ((try self.vm.fire_cue(program, cue, self.player_entity, target, null)) != null) {
+        // A prop's reply table answers a click as it answers a typed line (P59-06, D-276).
+        if (host_mod.table_answers_first(&self.vm, program, self.player_entity, cue, target, null) == null and
+            (try self.vm.fire_cue(program, cue, self.player_entity, target, null)) != null)
+        {
             self.narrate(self.active_verb, .none, target);
             self.audio.enqueue_sfx(.click);
             if (run_tick) try self.step_tick();
+            return .cue_fired;
+        }
+        if (command_mod.response_for(program.responses.items, cue, target, null)) |text| {
+            self.set_banner(text);
+            if (run_tick and self.turn_clock()) try self.step_tick();
             return .cue_fired;
         }
         if (self.active_verb == .look_at) {

@@ -161,8 +161,8 @@ on cue BellLook(Watcher):
     if not Seized(Bell):
       say Scene: "The pivot turns freely when you put a little weight on the rope."
 
-on cue LooksAt(Watcher, Oilcan):
-  say Scene: "A squat tin oilcan with a long spout, greasy around the cap."
+respond Oilcan:
+  LooksAt: Scene: "A squat tin oilcan with a long spout, greasy around the cap."
 
 on cue Takes(Watcher, Oilcan):
   if Carries(Watcher, Oilcan):
@@ -188,11 +188,11 @@ on cue Oils(Watcher):
         say Scene: "The oil runs black down the iron. You work the rope until the pivot gives."
         say Scene: "The clapper touches the bell with a small, clear note."
 
-on cue LooksAt(Watcher, Shutter):
-  say Watcher: "The lamp is burning behind an iron shutter."
+respond Shutter:
+  LooksAt: Watcher: "The lamp is burning behind an iron shutter."
 
-on cue LooksAt(Watcher, Logbook):
-  say Watcher: "Two pages are marked. I should read the logbook."
+respond Logbook:
+  LooksAt: Watcher: "Two pages are marked. I should read the logbook."
 
 on cue Reads(Watcher, Logbook):
   if not Here(WatchRoom):
@@ -205,14 +205,10 @@ on cue Reads(Watcher, Logbook):
     say Watcher: "It came in against the sea. I shut the lamp."
     say Watcher: "It waited there till dawn."
 
-on cue TalksTo(Watcher, Keeper):
-  say Keeper: "Leave the shutter be. Ring the bell if a ship comes in."
-
-on cue Advice(Watcher, Keeper):
-  say Keeper: "I've stood this watch a long time. Use the bell."
-
-on cue AsksHelp(Watcher, Keeper):
-  say Keeper: "The ships know to listen for the bell. They can hear the bell. They don't need the light to see where the shore is; they know better than that. And soon you will too."
+respond Keeper:
+  TalksTo: Keeper: "Leave the shutter be. Ring the bell if a ship comes in."
+  Advice: Keeper: "I've stood this watch a long time. Use the bell."
+  AsksHelp: Keeper: "The ships know to listen for the bell. They can hear the bell. They don't need the light to see where the shore is; they know better than that. And soon you will too."
 
 on cue Shows(Watcher, Logbook, Keeper):
   if not Read(Watcher, Logbook):

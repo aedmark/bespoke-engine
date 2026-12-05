@@ -187,11 +187,11 @@ on cue TalksTo(Ines, Pell):
   if Ines is near Pell:
     say Pell: "Not now, Miss Varga. Some of us have plates to measure."
 
-on cue TalksTo(Ines, Halloran):
-  say Halloran: "It is late, Miss Varga. Whatever it is can wait for morning."
+respond Halloran:
+  TalksTo: Halloran: "It is late, Miss Varga. Whatever it is can wait for morning."
 
-on cue TalksTo(Ines, Moss):
-  say Moss: "Evening, miss. Cold one on the mountain tonight."
+respond Moss:
+  TalksTo: Moss: "Evening, miss. Cold one on the mountain tonight."
 
 command Takes: "take <thing>"
 command Takes: "pick up <thing>"
@@ -201,11 +201,11 @@ alias Halloran: "director"
 alias Pell: "rival"
 alias Moss: "porter"
 
-on cue LooksAt(Ines, TelescopeLog):
-  say Ines: "The night's log, open at plate 41."
+respond TelescopeLog:
+  LooksAt: Ines: "The night's log, open at plate 41."
 
-on cue LooksAt(Ines, StainedGlove):
-  say Ines: "Developer stains, and an H stitched at the cuff."
+respond StainedGlove:
+  LooksAt: Ines: "Developer stains, and an H stitched at the cuff."
 
 on cue Presents(Ines, Pell, StainedGlove):
   if Ines is not near Pell:

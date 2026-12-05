@@ -1711,6 +1711,8 @@ pub const Codegen = struct {
         }
         // The parser has checked every table names a scene's prop and a cue a verb produces.
         for (ast.responses.items) |rd| {
+            // A spoken line is a handler the parser added (D-276), not a reply.
+            if (rd.speaker.len > 0) continue;
             const a = mut_self.chunk.allocator;
             const entity = mut_self.world.lookup_entity(rd.entity) orelse try mut_self.intern_entity_checked(rd.entity);
             const cue = try a.dupe(u8, rd.cue);

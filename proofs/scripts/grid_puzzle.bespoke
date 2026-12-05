@@ -92,14 +92,14 @@ grid GalleryFloor in "Hollin Keep Gallery":
   dissipate 4
   flow 1
 
-on cue LooksAt(Wren, Trough):
-  say Wren: "Rainwater, cold and deep enough for a bucket."
+respond Trough:
+  LooksAt: Wren: "Rainwater, cold and deep enough for a bucket."
 
-on cue LooksAt(Wren, Tapestry):
-  say Wren: "A moth-eaten hunting scene over dry rushes. Air moves behind it."
+respond Tapestry:
+  LooksAt: Wren: "A moth-eaten hunting scene over dry rushes. Air moves behind it."
 
-on cue LooksAt(Wren, WallTorch):
-  say Wren: "The only light in the gallery, and the only flame."
+respond WallTorch:
+  LooksAt: Wren: "The only light in the gallery, and the only flame."
 
 # Wren's three actions, as buttons beside the stage (D-221). Each says why it cannot happen
 # and changes nothing when it cannot.

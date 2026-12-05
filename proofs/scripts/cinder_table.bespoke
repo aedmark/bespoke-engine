@@ -242,17 +242,17 @@ on cue LooksAt(Maren, TallyBoard):
   if Void(Ossic, Cinder):
     say Scene: "Ossic is void in Cinder."
 
-on cue LooksAt(Maren, Tokens):
-  say Scene: "Private cards remaining: Maren {count Knows(Maren, _)}, Ossic {count Knows(Ossic, _)}, Ines {count Knows(Ines, _)}."
+respond Tokens:
+  LooksAt: Scene: "Private cards remaining: Maren {count Knows(Maren, _)}, Ossic {count Knows(Ossic, _)}, Ines {count Knows(Ines, _)}."
 
-on cue LooksAt(Maren, Maren):
-  say Scene: "Maren holds {count Knows(Maren, _)} cards."
+respond Maren:
+  LooksAt: Scene: "Maren holds {count Knows(Maren, _)} cards."
 
-on cue LooksAt(Maren, Ossic):
-  say Scene: "Ossic holds {count Knows(Ossic, _)} cards."
+respond Ossic:
+  LooksAt: Scene: "Ossic holds {count Knows(Ossic, _)} cards."
 
-on cue LooksAt(Maren, Ines):
-  say Scene: "Ines holds {count Knows(Ines, _)} cards."
+respond Ines:
+  LooksAt: Scene: "Ines holds {count Knows(Ines, _)} cards."
 
 score CinderTableTheme:
   lead "t114 @0 v15 l16 L r1 r1 r1 r1 g8 a+ > d+ c8 < g d+ g+8 > c d+ < f8 > d < a+ g8 b > d c8 < g8 d+2 > d+8 < a+ g > d8 < b g > c8 d+ c d8 < a+ f g+ > c < a+ > d d+4 < d+2 > c d+ g d+ c < g d+ g f g+ > c < g+ f c f g+ a+ > d f d d+ < a+ g d+ > d2 < g+ > c d+ g+ < a+ > d f a+ g d+ c < g > d < b g d > c d+ d f d+2. < g8 a+ > d+ c8 < g d+ g+8 > c d+ < f8 > d < a+ g8 b > d c8 < g8 d+2 > d+8 < a+ g > d8 < b g > c8 d+ c d8 < a+ f g+ > c < a+ > d d+4 < d+2 g8 > c d+ < f8 a+ > d < d+8 g+ > c < d8 g b f8 g+8 g8 b8 > c2 c8 d+8 < b8 > d8 < g+8 > c8 d8 < a+8 > c8 d8 d+2. d+8 < a+8 > c8 < g8 g+8 d+8 a+8 > d8 < g8 > d8 c8 d+8 < f8 g+8 a+8 > d8 c8 d+8 < g+8 > c8 < a+8 > d8 < g8 b8 > c8 d8 d+4 d+2 c d+ g d+ c < g d+ g f g+ > c < g+ f c f g+ a+ > d f d d+ < a+ g d+ > d2 < g+ > c d+ g+ < a+ > d f a+ g d+ c < g > d < b g d > c d+ d f d+2. < f8 g+ > c+ < a+8 f c+ f+8 a+ > c+ < d+8 > c < g+ f8 a > c < a+8 f8 c+2 > c+8 < g+ f > c8 < a f a+8 > c+ < a+ > c8 < g+ d+ f+ a+ g+ > c c+4 < c+2 g8 > c d+ < f8 a+ > d < d+8 g+ > c < d8 g b f8 g+8 g8 b8 > c2 c8 d+8 < b8 > d8 < g+8 > c8 d8 < a+8 > c8 d8 d+1 r1 r2. c8 d+8 < g+8 > c8 < a+8 > d8 < g8 b8 > c8 d8 d+4 d+2 < g8 a+ > d+ c8 < g d+ g+8 > c d+ < f8 > d < a+ g8 b > d c8 < g8 d+2 > d+8 < a+ g > d8 < b g > c8 d+ c d8 < a+ f g+ > c < a+ > d d+4 < d+2 > c d+ g d+ c < g d+ g f g+ > c < g+ f c f g+ a+ > d f d d+ < a+ g d+ > d2 < g+ > c d+ g+ < a+ > d f a+ g d+ c < g > d < b g d > c d+ d f d+2. < g8 > c d+ < f8 a+ > d < d+8 g+ > c < d8 g b f8 g+8 g8 b8 > c2 c8 d+8 < b8 > d8 < g+8 > c8 d8 < a+8 > c8 d8 d+2. d+8 < a+8 > c8 < g8 g+8 d+8 a+8 > d8 < g8 > d8 c8 d+8 < f8 g+8 a+8 > d8 c8 d+8 < g+8 > c8 < a+8 > d8 < g8 b8 > c8 d8 d+4 d+2 < g8 a+ > d+ c8 < g d+ g+8 > c d+ < f8 > d < a+ g8 b > d c8 < g8 d+1 r1 r2"

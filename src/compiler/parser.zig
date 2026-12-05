@@ -798,12 +798,14 @@ pub const NameDecl = struct {
 /// starting value in place (P47-05, D-202).
 pub const InitialFactLine = struct { relation: []const u8, args: []const []const u8, line: u32 };
 pub const PhraseDecl = struct { key: []const u8, text: []const u8 };
-/// One line of a `respond <Prop>:` table (P59-02, D-272): what the prop answers a cue with
-/// when no handler fires. An empty `cue` is the `otherwise:` line.
 /// `region <Name>: <Room>, <Room>...` (P59-03, D-273): rooms that share `Here(<Name>)`,
 /// `on enter`/`on leave` at the region's edge, and room hooks.
 pub const RegionDecl = struct { name: []const u8, rooms: []const []const u8, line: u32 };
-pub const ResponseDecl = struct { entity: []const u8, cue: []const u8, text: []const u8, line: u32 };
+/// One line of a `respond <Prop>:` table (P59-02, D-272): what the prop answers a cue with
+/// when no handler fires. An empty `cue` is the `otherwise:` line. A line with a `speaker`
+/// (D-276) is spoken instead: the parser also adds the one-line handler it stands for, and
+/// codegen leaves it out of the reply table.
+pub const ResponseDecl = struct { entity: []const u8, cue: []const u8, text: []const u8, line: u32, speaker: []const u8 = "" };
 
 pub const AST = struct {
     /// Pixel art and what it is attached to (P46-03, D-155).
@@ -2002,18 +2004,46 @@ pub const Parser = struct {
             }
             if (self.current.tag != .colon) return self.error_at(self.current, "expected ':' and the words '{s}' answers", .{prop});
             try self.advance();
+            // `Cue: Speaker: "text"` (D-276): the speaker says it, after the tick, as a handler's
+            // `say` would; with no speaker the reply goes straight to the banner or transcript.
+            var speaker: []const u8 = "";
+            if (self.current.tag == .identifier) {
+                const speaker_tok = self.current;
+                speaker = speaker_tok.slice;
+                try self.advance();
+                if (self.current.tag != .colon) return self.error_at(self.current, "expected ':' after speaker '{s}', such as 'LooksAt: {s}: \"...\"'", .{ speaker, speaker });
+                try self.advance();
+            }
             if (self.current.tag != .string_literal) return self.error_at(self.current, "respond '{s}' needs its answer in quotes", .{prop});
             const text = (try self.expect(.string_literal)).slice;
             if (text.len == 0) return self.error_at(line_tok, "respond '{s}' needs words to say", .{prop});
             for (cues[0..n]) |cue| {
+                if (speaker.len > 0 and cue.len == 0) return self.error_at(line_tok, "respond '{s}' otherwise: answers on the banner; give the speaker a cue, such as 'Takes: {s}: \"...\"'", .{ prop, speaker });
                 for (ast.responses.items[first..]) |prior| {
-                    if (std.mem.eql(u8, prior.cue, cue)) return self.error_at(line_tok, "respond '{s}' answers {s} twice", .{ prop, if (cue.len == 0) "otherwise" else cue });
+                    if (std.mem.eql(u8, prior.cue, cue) and std.mem.eql(u8, prior.speaker, speaker)) {
+                        if (speaker.len > 0) return self.error_at(line_tok, "respond '{s}' gives {s} two lines for {s}", .{ prop, speaker, cue });
+                        return self.error_at(line_tok, "respond '{s}' answers {s} twice", .{ prop, if (cue.len == 0) "otherwise" else cue });
+                    }
                 }
-                try ast.responses.append(self.allocator, .{ .entity = prop, .cue = cue, .text = text, .line = @intCast(line_tok.line) });
+                try ast.responses.append(self.allocator, .{ .entity = prop, .cue = cue, .text = text, .line = @intCast(line_tok.line), .speaker = speaker });
+                if (speaker.len > 0) try self.add_spoken_response(ast, prop, cue, speaker, text, @intCast(line_tok.line));
             }
         }
         if (self.current.tag == .dedent) try self.advance();
         return true;
+    }
+
+    /// The handler a spoken respond line stands for (D-276): `on cue Cue(Speaker, Prop):` with
+    /// `say Speaker: "text"`, so a character says it when they act; `Scene` narrating, or the
+    /// table's own entity answering, does so for any actor (`Cue(who, Prop)`). It names the
+    /// prop, so it wins over the prop's reply table when it fires.
+    fn add_spoken_response(self: *Parser, ast: *AST, prop: []const u8, cue: []const u8, speaker: []const u8, text: []const u8, line: u32) !void {
+        const params = try self.allocator.alloc([]const u8, 2);
+        params[0] = if (std.mem.eql(u8, speaker, "Scene") or std.mem.eql(u8, speaker, prop)) "who" else speaker;
+        params[1] = prop;
+        const body = try self.allocator.alloc(Stmt, 1);
+        body[0] = .{ .say = .{ .speaker = speaker, .text = text, .line = line } };
+        try ast.cue_handlers.append(.{ .cue_name = cue, .params = params, .where_patterns = &.{}, .body = body, .line = line });
     }
 
     /// `region <Name>: <Room>, <Room>...` on one line (P59-03, D-273). Matched only when a name
@@ -4536,9 +4566,10 @@ pub const Parser = struct {
         // A response answers a cue the parser can produce: an engine verb or a script command
         // (P59-02, D-272). `LooksAt` belongs to `look <Prop>: "text"`.
         for (ast.responses.items) |r| {
-            if (!listed_in(ast, r.entity, .props)) return self.error_line(r.line, "respond names '{s}', which is no scene's prop", .{r.entity});
+            // A spoken line is a handler (D-276), which may name an item or a mark, as any can.
+            if (r.speaker.len == 0 and !listed_in(ast, r.entity, .props) and !listed_in(ast, r.entity, .cast)) return self.error_line(r.line, "respond names '{s}', which is no scene's prop or cast", .{r.entity});
             if (r.cue.len == 0) continue;
-            if (std.mem.eql(u8, r.cue, "LooksAt")) return self.error_line(r.line, "'{s}' answers LooksAt with a look line, such as look {s}: \"...\"", .{ r.entity, r.entity });
+            if (std.mem.eql(u8, r.cue, "LooksAt") and r.speaker.len == 0) return self.error_line(r.line, "'{s}' answers LooksAt with a look line, such as look {s}: \"...\"", .{ r.entity, r.entity });
             if (!response_cue_known(ast, r.cue)) return self.error_line(r.line, "respond '{s}' names cue '{s}', which no verb produces; declare a 'command {s}: \"...\"' line or use an engine verb such as Takes", .{ r.entity, r.cue, r.cue });
         }
         for (ast.speeds.items) |sp| {

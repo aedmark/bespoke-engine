@@ -122,14 +122,14 @@ on cue Counselled(Valerius, HearTheCase):
   say Valerius: "Put the rope away, Sergeant. He is a child, and I will hear it."
   remember Hearing(Tam)
 
-on cue LooksAt(Hesper, Loaf):
-  say Hesper: "One grey loaf. Tam had not eaten in three days."
+respond Loaf:
+  LooksAt: Hesper: "One grey loaf. Tam had not eaten in three days."
 
-on cue TalksTo(Hesper, Tam):
-  say Tam: "I only took the one loaf, Hes."
+respond Tam:
+  TalksTo: Tam: "I only took the one loaf, Hes."
 
-on cue TalksTo(Hesper, Brann):
-  say Brann: "The captain decides. I only caught him."
+respond Brann:
+  TalksTo: Brann: "The captain decides. I only caught him."
 
 on cue TalksTo(Hesper, Valerius, Mercy):
   say Valerius: "I was a hungry boy in a hard winter once. Someone fed me."

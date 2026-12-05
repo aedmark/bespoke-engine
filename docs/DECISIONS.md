@@ -3508,6 +3508,18 @@ Decision (P59-05): `game over "text"`.
 
 No package section: the statement compiles to `say` and the ordinary fact opcodes. A 1.5 engine plays such a package and lets play continue after the end.
 
+## D-276 A Respond Line Is Shown or Spoken by Context (2026-12-04, status: accepted)
+
+Q-036 asked whether the graphical showcases should convert their one-line `say` handlers to `respond` lines, which answer on the banner at once, or keep the stage narration those handlers give after the tick. The maintainer answered that a reply belongs in either place, depending on context.
+
+Decision (P59-06):
+
+1. `Cue: "text"` stays a reply (D-272): the banner in a graphical host, the transcript line in a text host. Clicks now consult the table too, as typed lines do.
+2. `Cue: Speaker: "text"` is spoken: the parser adds the handler it stands for, `on cue Cue(Speaker, Prop):` with `say Speaker: "text"`, so a character says it when they are the one acting. `Scene` narrating, or the table's own entity answering (`respond Keeper: TalksTo: Keeper: "..."`), does so for any actor. A table may give one cue a reply and several speakers' lines; the speaker's line names the prop, so it answers first when that speaker acts.
+3. A spoken line may name `LooksAt`, and an item or mark that is no scene's prop; `otherwise:` takes no speaker, since it has no handler to stand for. Its cue must still be a verb the player can produce.
+
+No package section: a spoken line compiles to an ordinary handler, so `RESP` holds only reply lines. Converting the showcases moved one proof golden, The Well of Three Tides, whose fact digest hashes entity ids that the new declaration order interns differently; its transcript is unchanged.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
@@ -3547,4 +3559,4 @@ Questions requiring maintainer or stakeholder input. This is their one home: HAN
 - **Q-033** ~~May the Studio rewrite a script's `frames WxH` (raised 2026-12-01, P52-11).~~ Answered 2026-12-01 by the maintainer: yes, and only the `frames` values of the image line being edited, kept with the re-sliced pixels as one edit the compiler checks (D-240).
 - **Q-034** ~~Who owns palette edits when a script declares `palette:` (raised 2026-12-01, P52-06, P52-07).~~ Answered 2026-12-01 by the maintainer: the declaration stays the author's and the editor edits pixels; Remap always, Spread and Mix only where no palette is declared, and cycling is a preview (D-241).
 - **Q-035** ~~A stray `!` in a script (raised 2026-12-04, session 149, P58-05).~~ Answered 2026-12-04 by the maintainer: make the engine match what the spec promises, D-271. The lexer reads `!=` and skips a lone `!` without an error, so `on cue X where !Lit(Hero):` compiles as `where Lit(Hero)`: the guard holds exactly when the author meant it not to. The P57-05 scenario-craft patterns in `docs/script_spec.md` use `where !X, !Y`, and one uses `else:`, which the parser rejects. Should the lexer reject a stray `!` (authors put the negation in the handler body, as The Paper Kingdom does), or should negated `where` guards become part of the language? Either way the spec examples are corrected with the answer.
-- **Q-036** Converting the graphical showcases to P59 forms (raised 2026-12-04, P59-06). In The Paper Kingdom a `respond` line or `look` line reads exactly as the handler it replaced, since every line is text. In the graphical games and proof decks (Sunken Vault, The Long Gallery, The Lantern Watch, The Cinder Table, and others), a one-line `say Scene:` handler shows as stage narration after the tick, while a `respond` or `look` reply shows on the banner at once. Converting them simplifies the scripts but changes how those lines appear and moves the proof goldens. Should they convert (accepting the banner), stay as handlers, or should a reply be shown as narration in graphical hosts?
+- **Q-036** ~~Converting the graphical showcases to P59 forms (raised 2026-12-04, P59-06).~~ Answered 2026-12-04 by the maintainer: either, depending on context (D-276). In The Paper Kingdom a `respond` line or `look` line reads exactly as the handler it replaced, since every line is text. In the graphical games and proof decks (Sunken Vault, The Long Gallery, The Lantern Watch, The Cinder Table, and others), a one-line `say Scene:` handler shows as stage narration after the tick, while a `respond` or `look` reply shows on the banner at once. Converting them simplifies the scripts but changes how those lines appear and moves the proof goldens. Should they convert (accepting the banner), stay as handlers, or should a reply be shown as narration in graphical hosts?

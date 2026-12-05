@@ -1575,9 +1575,14 @@ fn runner_act(
             else => .{},
         };
     }
-    if ((try vm.fire_cue(compiled, runner_verb_cue(verb), actor, target, null)) != null) {
+    // A prop's reply table answers a click as it answers a typed line (P59-06, D-276).
+    const cue = runner_verb_cue(verb);
+    if (bespoke.host.table_answers_first(vm, compiled, actor, cue, target, null) == null and
+        (try vm.fire_cue(compiled, cue, actor, target, null)) != null)
+    {
         return .{ .fired = true, .text = runner_narrate(world, actor, verb, .none, target, narration_buf) };
     }
+    if (bespoke.command.response_for(compiled.responses.items, cue, target, null)) |text| return .{ .fired = false, .text = text };
     if (verb == .look_at) {
         if (examine_text) |et| {
             const tname = world.get_entity_name(target) orelse "";

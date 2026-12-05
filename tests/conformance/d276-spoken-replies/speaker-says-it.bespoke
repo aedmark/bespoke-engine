@@ -1,0 +1,20 @@
+# A respond line with a speaker is said by that speaker when they act, and the banner
+# line answers everyone else.
+# pins: D-276
+# ticks: 4
+# input: 0 take lamp
+# input: 2 look lamp
+# expect line: Scout: "Too hot to hold."
+# expect line: Scout: "A brass lamp, still warm."
+
+player Scout
+
+scene: Yard
+cast: Scout
+props: Lamp
+marks: Gate
+
+respond Lamp:
+  Takes: Scout: "Too hot to hold."
+  LooksAt: Scout: "A brass lamp, still warm."
+  Takes: "It will not come free."

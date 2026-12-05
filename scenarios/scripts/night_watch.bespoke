@@ -70,22 +70,22 @@ routine Watch(Warden):
   say Warden: "Coast is clear. Back down to the gatehouse."
   transition to scene Gatehouse
 
-on cue LooksAt(Warden, WatchBell):
-  say Warden: "A brass watch bell. Use it to sound the alarm."
+respond WatchBell:
+  LooksAt: Warden: "A brass watch bell. Use it to sound the alarm."
 
 on cue Uses(Warden, WatchBell):
   say Warden: "Clanging the bell!"
   remember Alarm(Warden) for 10 ticks
 
-on cue LooksAt(Warden, StairDoor):
-  say Warden: "A narrow stone stair up to the rampart."
+respond StairDoor:
+  LooksAt: Warden: "A narrow stone stair up to the rampart."
 
 on cue Uses(Warden, StairDoor):
   say Warden: "Climbing to the rampart."
   transition to scene Rampart
 
-on cue LooksAt(Warden, Beacon):
-  say Warden: "An iron cresset overlooking the harbour. Use it to go back down."
+respond Beacon:
+  LooksAt: Warden: "An iron cresset overlooking the harbour. Use it to go back down."
 
 on cue Uses(Warden, Beacon):
   say Warden: "Returning to the gatehouse."

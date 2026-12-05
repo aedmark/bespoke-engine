@@ -1,0 +1,15 @@
+# A Scene speaker narrates for whoever acts.
+# pins: D-276
+# ticks: 3
+# input: 0 open cask
+# expect line: The cask's lid is nailed shut.
+
+player Scout
+
+scene: Yard
+cast: Scout
+props: Cask
+marks: Gate
+
+respond Cask:
+  Opens: Scene: "The cask's lid is nailed shut."

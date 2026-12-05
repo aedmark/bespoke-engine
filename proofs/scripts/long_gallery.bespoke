@@ -67,11 +67,8 @@ on cue Watches(Audra):
     watch Locked Studio
     say Scene: "Watching the Locked Studio (read-only)."
 
-on cue Uses(Audra, VelvetRope):
-  say Scene: "The velvet rope blocks the studio arch. Press V to watch through the transom."
-
-on cue Takes(Audra, VelvetRope):
-  say Scene: "The velvet rope blocks the studio arch. Press V to watch through the transom."
+respond VelvetRope:
+  Uses, Takes: Scene: "The velvet rope blocks the studio arch. Press V to watch through the transom."
 
 on cue LooksAt(Audra, Audra):
   if Found(Pell):

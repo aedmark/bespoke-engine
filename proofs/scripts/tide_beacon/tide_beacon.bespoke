@@ -110,8 +110,8 @@ routine Watch(CoveKeeper):
   loop:
     wait 20 ticks
 
-on cue LooksAt(CoveKeeper, CoveKeeper):
-  say CoveKeeper: "Oilskin cloak and brass storm lantern; the flame dances with the brazier."
+respond CoveKeeper:
+  LooksAt: CoveKeeper: "Oilskin cloak and brass storm lantern; the flame dances with the brazier."
 
 on cue LooksAt(CoveKeeper, Brazier):
   if Stoked(Brazier):
@@ -126,8 +126,8 @@ on cue Uses(CoveKeeper, Brazier):
     remember Stoked(Brazier)
     say CoveKeeper: "You stir the embers and pour a measure of lantern oil over the coals."
 
-on cue LooksAt(CoveKeeper, Waterfall):
-  say CoveKeeper: "Cold cliffwater pours down the basalt face and churns into foam."
+respond Waterfall:
+  LooksAt: CoveKeeper: "Cold cliffwater pours down the basalt face and churns into foam."
 
-on cue LooksAt(CoveKeeper, TidePool):
-  say CoveKeeper: "Moonlight shivers across the incoming swell."
+respond TidePool:
+  LooksAt: CoveKeeper: "Moonlight shivers across the incoming swell."

@@ -1,0 +1,10 @@
+# otherwise: answers on the banner, so it takes no speaker.
+# pins: D-276
+# expect error: UnexpectedToken 10:3
+
+scene: Yard
+cast: Scout
+props: Lamp
+marks: Gate
+respond Lamp:
+  otherwise: Scout: "Hm."

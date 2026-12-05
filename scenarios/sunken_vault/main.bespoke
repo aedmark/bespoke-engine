@@ -382,17 +382,13 @@ on cue Takes(Scene, TideCrown):
       remember SealBroken(Vault)
       say Scene: "You lift the Crown of Tides from the altar. Beneath the flagstones, an ancient seal cracks!"
 
-on cue Takes(Scene, Ledger):
-  say Scene: "The heavy ledger is chained to the oak table."
+respond Ledger:
+  Takes: Scene: "The heavy ledger is chained to the oak table."
+  LooksAt: Scene: "A damp guardhouse ledger bound in salt-stained leather."
+  Reads: Scene: "The final entry reads: 'Disturbing the crown breaks the sea-seal; the vault floods in nine turns unless the east sluice wheel is turned first.'"
 
-on cue LooksAt(Scene, Ledger):
-  say Scene: "A damp guardhouse ledger bound in salt-stained leather."
-
-on cue Reads(Scene, Ledger):
-  say Scene: "The final entry reads: 'Disturbing the crown breaks the sea-seal; the vault floods in nine turns unless the east sluice wheel is turned first.'"
-
-on cue LooksAt(Scene, Flint):
-  say Scene: "A heavy steel striker and shard of flint."
+respond Flint:
+  LooksAt: Scene: "A heavy steel striker and shard of flint."
 
 on cue LooksAt(Scene, Torch):
   if Burning(Torch):
@@ -400,14 +396,14 @@ on cue LooksAt(Scene, Torch):
   if not Burning(Torch):
     say Scene: "A stout wooden torch wrapped in dry pitch."
 
-on cue LooksAt(Scene, IronKey):
-  say Scene: "A cold iron key cut with deep wards."
+respond IronKey:
+  LooksAt: Scene: "A cold iron key cut with deep wards."
 
-on cue LooksAt(Scene, RainStair):
-  say Scene: "Slick stone steps descend from the courtyard into the cistern."
+respond RainStair:
+  LooksAt: Scene: "Slick stone steps descend from the courtyard into the cistern."
 
-on cue LooksAt(Scene, CisternPool):
-  say Scene: "Dark water churns beneath the subterranean waterfall."
+respond CisternPool:
+  LooksAt: Scene: "Dark water churns beneath the subterranean waterfall."
 
 on cue LooksAt(Scene, SluiceWheel):
   if SluiceDrained(SluiceWheel):
