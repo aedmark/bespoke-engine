@@ -150,10 +150,10 @@ fn after_text_tick(rt: *wasm.WasmRuntime) anyerror!void {
 }
 
 fn typed_text(rt: *wasm.WasmRuntime, line: []const u8) anyerror!void {
-    const program = rt.compiled_program() orelse return;
+    _ = rt.compiled_program() orelse return;
     const actor = rt.player() orelse return;
     var reply_buf: [256]u8 = undefined;
-    const reply = try bespoke.host.run_command(rt.virtual_machine(), program, &interpreter, actor, line, &reply_buf);
+    const reply = try rt.run_turn(&interpreter, actor, line, &reply_buf);
     if (reply.text) |text| {
         append("{s}", .{text});
         rt.set_banner(text);

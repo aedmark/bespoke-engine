@@ -476,6 +476,9 @@ pub const WasmRuntime = struct {
     frame_bridge: *display_mod.DisplayBridge = undefined,
     /// Typed-command state for decks whose bar has no handler of their own (P34-04).
     command_interp: command_mod.Interpreter = .{},
+    /// RESTART and UNDO after a script's `game over` (P59-05, D-275): the run as the deck
+    /// began and before the last typed turn. The browser keeps no saves, so no RESTORE.
+    endings: ?host_mod.Endings = null,
     window: *renderer.DisplayWindow = undefined,
     saves: *save_mod.SaveManager = undefined,
     /// The run's seed (D-184): 42 unless the page passes one to `wasm_init`. Every deck the
@@ -549,6 +552,7 @@ pub const WasmRuntime = struct {
         self.allocator.destroy(self.saves);
         self.allocator.destroy(self.frame_bridge);
         if (self.owns_framebuffer) self.allocator.free(self.framebuffer);
+        if (self.endings) |*e| e.deinit();
         // Declarations borrow World text, so the program goes before the World.
         self.drop_program();
         self.vm.deinit();
@@ -651,8 +655,26 @@ pub const WasmRuntime = struct {
         self.snapshot_count = 0;
 
         if (self.decks.len > 0) try self.decks[self.deck_index].load(self);
+        if (self.endings == null) self.endings = host_mod.Endings.init(self.allocator);
+        try self.endings.?.begin(&self.vm);
         self.record_snapshot();
         self.render_frame();
+    }
+
+    /// A typed turn for a deck's own `on_typed` hook (P59-05, D-275): `host.run_turn` with the
+    /// deck's endings, so after `game over` RESTART and UNDO work in every browser deck. The
+    /// world the VM is bound to may have changed; the VM is rebound after an ending.
+    pub fn run_turn(self: *WasmRuntime, interp: *command_mod.Interpreter, actor: EntityId, line: []const u8, buf: []u8) !host_mod.CommandReply {
+        const program = self.compiled_program() orelse return .{};
+        const endings = if (self.endings) |*e| e else return host_mod.run_command(&self.vm, program, interp, actor, line, buf);
+        const reply = try host_mod.run_turn(&self.vm, program, interp, endings, actor, line, buf);
+        if (reply.ending) |ending| if (ending != .restore) {
+            self.approach = null;
+            self.bind();
+            self.vm.sync_dialogue();
+            self.is_paused = false;
+        };
+        return reply;
     }
 
     fn drop_program(self: *WasmRuntime) void {
@@ -850,6 +872,13 @@ pub const WasmRuntime = struct {
         const program = if (self.program) |*p| p else return;
         if (self.player_entity == .none) return;
         var buf: [160]u8 = undefined;
+        // After `game over` a line picks an ending (D-275).
+        if (host_mod.game_over(self.active_world())) {
+            const reply = try self.run_turn(&self.command_interp, self.player_entity, line, &buf);
+            if (reply.text) |text| self.set_banner(text);
+            return;
+        }
+        if (self.endings) |*e| if (!host_mod.input_locked(self.active_world())) try e.turn.record(&self.vm);
         switch (host_mod.interpret_command(&self.vm, program, &self.command_interp, self.player_entity, line, &buf)) {
             .reply => |text| if (text) |t| self.set_banner(t),
             .command => |command| {
@@ -1547,7 +1576,7 @@ pub const WasmRuntime = struct {
         try self.step_tick_once();
         const program = if (self.program) |*p| p else return;
         var settled: usize = 0;
-        while (host_mod.turn_unsettled(&self.vm, program) and settled < host_mod.MAX_SETTLE_TICKS) : (settled += 1) {
+        while (host_mod.settle_more(&self.vm, program, settled)) : (settled += 1) {
             try self.step_tick_once();
         }
     }
@@ -1692,6 +1721,9 @@ pub const WasmRuntime = struct {
 
                 // A waiting message takes any other click as "continue" (D-080).
                 if (self.messages.advance()) return .message_dismissed;
+
+                // A scripted beat or an ended game takes no click on the world (D-274, D-275).
+                if (host_mod.input_locked(self.active_world())) return .none;
 
                 // A click on an offered choice answers it (D-077); elsewhere on the panel does
                 // nothing.

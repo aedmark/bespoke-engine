@@ -242,6 +242,7 @@ fn type_inputs(
     vm: *VM,
     compiled: *const CompiledProgram,
     interp: *bespoke.command.Interpreter,
+    endings: *bespoke.host.Endings,
     player: bespoke.EntityId,
     input: []const u8,
     ticks: usize,
@@ -259,7 +260,7 @@ fn type_inputs(
         try write_diagnostic_text(stdout, command);
         try stdout.print("\n", .{});
         var buf: [256]u8 = undefined;
-        const reply = try bespoke.host.run_command(vm, compiled, interp, player, command, &buf);
+        const reply = try bespoke.host.run_turn(vm, compiled, interp, endings, player, command, &buf);
         if (reply.text) |text| {
             try stdout.print("[Tick {d:>3}] < ", .{vm.world.current_tick});
             try write_diagnostic_text(stdout, text);
@@ -275,6 +276,7 @@ fn type_next_turn(
     vm: *VM,
     compiled: *const CompiledProgram,
     interp: *bespoke.command.Interpreter,
+    endings: *bespoke.host.Endings,
     player: bespoke.EntityId,
     lines: *std.mem.SplitIterator(u8, .scalar),
     stdout: anytype,
@@ -291,7 +293,7 @@ fn type_next_turn(
         try write_diagnostic_text(stdout, command);
         try stdout.print("\n", .{});
         var buf: [256]u8 = undefined;
-        const reply = try bespoke.host.run_command(vm, compiled, interp, actor, command, &buf);
+        const reply = try bespoke.host.run_turn(vm, compiled, interp, endings, actor, command, &buf);
         if (reply.text) |text| {
             try stdout.print("[Tick {d:>3}] < ", .{vm.world.current_tick});
             try write_diagnostic_text(stdout, text);
@@ -721,6 +723,10 @@ fn run_bytes_with_presenter(
         try story.report(&world, &vm, stdout);
 
         var interp = bespoke.command.Interpreter{};
+        // RESTART and UNDO after `game over` (D-275); a headless run keeps no saves.
+        var endings = bespoke.host.Endings.init(allocator);
+        defer endings.deinit();
+        try endings.begin(&vm);
         // A turn game (D-188) runs its input lines in order: the clock moves one tick for each
         // line that takes a turn, and on while the player walks, and stops when the lines are
         // spent. `--ticks` still bounds the run.
@@ -732,15 +738,15 @@ fn run_bytes_with_presenter(
         while (tick_count < config.ticks) : (tick_count += 1) {
             if (compiled.turn_clock) {
                 const walking = player_entity != .none and spatial.is_moving(player_entity);
-                const settling = bespoke.host.turn_unsettled(&vm, &compiled) and settled < bespoke.host.MAX_SETTLE_TICKS;
+                const settling = bespoke.host.settle_more(&vm, &compiled, settled);
                 if (settling) {
                     settled += 1;
                 } else if (!walking) {
                     settled = 0;
-                    if (!try type_next_turn(&vm, &compiled, &interp, player_entity, &turn_lines, stdout)) break;
+                    if (!try type_next_turn(&vm, &compiled, &interp, &endings, player_entity, &turn_lines, stdout)) break;
                 }
             } else {
-                try type_inputs(&vm, &compiled, &interp, player_entity, config.input, tick_count, stdout);
+                try type_inputs(&vm, &compiled, &interp, &endings, player_entity, config.input, tick_count, stdout);
             }
             const walking_before = player_entity != .none and spatial.is_moving(player_entity);
             _ = try bespoke.host.tick(&vm, &compiled);
@@ -818,6 +824,11 @@ fn run_bytes_with_presenter(
         bespoke.display.dialogue_panel.use_display_names(&world);
         defer bespoke.display.dialogue_panel.clear_display_names_for(&world);
         var interp = bespoke.command.Interpreter{};
+        // After `game over` (D-275): RESTART and UNDO from memory, RESTORE from the quick save.
+        var endings = bespoke.host.Endings.init(allocator);
+        defer endings.deinit();
+        vm.offers_restore = true;
+        var pending_restore = false;
 
         // The script's party draws its portraits; 1 to 4 and a click switch (D-222).
         display_bridge.set_party(compiled.party.items);
@@ -846,10 +857,13 @@ fn run_bytes_with_presenter(
 
         // Ticks the current turn has settled (D-270).
         var settled: usize = 0;
+        try endings.begin(&vm);
         while (true) {
-            const action = window.poll_events(display_bridge.get_frame());
+            // RESTORE chosen after `game over` loads the quick save as its key would (D-275).
+            const action: bespoke.display.UserAction = if (pending_restore) .quick_load else window.poll_events(display_bridge.get_frame());
+            pending_restore = false;
             // A turn game ticks again at once while the last tick queued handlers (D-270).
-            var should_step_now = bespoke.host.turn_unsettled(&vm, &compiled) and settled < bespoke.host.MAX_SETTLE_TICKS;
+            var should_step_now = bespoke.host.settle_more(&vm, &compiled, settled);
             if (should_step_now) settled += 1 else settled = 0;
             var pending_narration_buf: [160]u8 = undefined;
             var pending_narration_len: usize = 0;
@@ -880,6 +894,8 @@ fn run_bytes_with_presenter(
                     should_step_now = true;
                 },
                 .walk_player => |wp_id| {
+                    // A scripted beat or an ended game takes no click (D-274, D-275).
+                    if (bespoke.host.input_locked(&world)) continue;
                     // A walk over to act on something ends without arriving (D-220).
                     const planned = (if (window.approach != null) spatial.walk_to_act(&world, player_entity, wp_id) else spatial.walk_to_with_world(&world, player_entity, wp_id)) catch false;
                     // A click on the exit mark underfoot leaves at once, as on every host (D-094).
@@ -910,6 +926,8 @@ fn run_bytes_with_presenter(
                 // A click or number key answers the open dialogue. A scripted choice resumes its
                 // fiber, so the chosen body runs on the tick that follows at once.
                 .dialogue_choice => |index| {
+                    // A scripted beat or an ended game takes no click (D-274, D-275).
+                    if (bespoke.host.input_locked(&world)) continue;
                     if (try vm.choose(index)) |selection| {
                         if (selection.is_scripted()) {
                             should_step_now = true;
@@ -926,6 +944,8 @@ fn run_bytes_with_presenter(
                     }
                 },
                 .switch_party_member => |index| {
+                    // A scripted beat or an ended game takes no click (D-274, D-275).
+                    if (bespoke.host.input_locked(&world)) continue;
                     if (index < compiled.party.items.len and compiled.party.items[index] != player_entity) {
                         const member = compiled.party.items[index];
                         try bespoke.host.switch_player(&vm, &compiled, member);
@@ -943,13 +963,26 @@ fn run_bytes_with_presenter(
                 },
                 .typed_command => |typed| {
                     var reply_buf: [160]u8 = undefined;
-                    const reply = try bespoke.host.run_command(&vm, &compiled, &interp, player_entity, typed.buf[0..typed.len], &reply_buf);
+                    const reply = try bespoke.host.run_turn(&vm, &compiled, &interp, &endings, player_entity, typed.buf[0..typed.len], &reply_buf);
                     if (reply.text) |text| window.set_cue_banner(text, 180);
+                    if (reply.ending) |ending| switch (ending) {
+                        .restore => pending_restore = true,
+                        .restart, .undo => {
+                            vm.sync_dialogue();
+                            timeline.reset();
+                            try timeline.record_run(&world, &spatial, &vm, null);
+                            cursor = 0;
+                            display_bridge.capture_frame(&world, &spatial, &vm);
+                            display_bridge.set_max_history_tick(timeline.last_index());
+                            display_bridge.swap();
+                        },
+                    };
                     // Under a turn clock every resolved command is a turn (D-188).
                     if (if (compiled.turn_clock) reply.turn else reply.fired) should_step_now = true;
                     bespoke.host.command_words(&vm, &compiled, player_entity, &window.command_words);
                 },
                 .examine_hotspot => |hs_idx| {
+                    if (bespoke.host.input_locked(&world)) continue;
                     const frame = display_bridge.get_frame();
                     if (hs_idx < frame.hotspot_count) {
                         const hs = frame.hotspots[hs_idx];
@@ -966,6 +999,7 @@ fn run_bytes_with_presenter(
                     }
                 },
                 .interact_hotspot => |act| {
+                    if (bespoke.host.input_locked(&world)) continue;
                     const frame = display_bridge.get_frame();
                     if (act.hotspot_index < frame.hotspot_count) {
                         const hs = frame.hotspots[act.hotspot_index];

@@ -209,6 +209,165 @@ pub fn turn_unsettled(vm: *const VM, compiled: *const CompiledProgram) bool {
     return compiled.turn_clock and vm.queued_handlers > 0;
 }
 
+/// The most extra ticks one turn runs while `hands off` holds (P59-04, D-274): a scripted beat
+/// plays out within the turn that started it, and a beat that never says `hands on` hands the
+/// player back the clock after this many.
+pub const MAX_HANDS_OFF_TICKS: usize = 240;
+
+/// Whether a turn host ticks again after `settled` extra ticks this turn: while handlers are
+/// queued (D-270), up to `MAX_SETTLE_TICKS`, and while `hands off` holds (D-274), up to
+/// `MAX_HANDS_OFF_TICKS`. Never once the game is over, and never in a realtime game, whose
+/// clock runs on its own. Every turn host's loop asks this.
+pub fn settle_more(vm: *const VM, compiled: *const CompiledProgram, settled: usize) bool {
+    if (!compiled.turn_clock or game_over(vm.world)) return false;
+    if (hands_off(vm.world) and settled < MAX_HANDS_OFF_TICKS) return true;
+    return vm.queued_handlers > 0 and settled < MAX_SETTLE_TICKS;
+}
+
+/// Engine bookkeeping for `hands off` (D-274) and `game over` (D-275): a fact of the stage's
+/// `Scene` entity. A `#` name no script can write, held in the world, so a save, a rewind, and
+/// an undo carry it.
+pub const HANDS_OFF_RELATION = codegen.HANDS_OFF_RELATION;
+pub const GAME_OVER_RELATION = codegen.GAME_OVER_RELATION;
+
+fn flag_holds(world: *const World, name: []const u8) bool {
+    const rel = world.lookup_relation(name) orelse return false;
+    return world.has_fact(null, rel, null);
+}
+
+/// True while a script's `hands off` holds: hosts refuse typed commands, clicks, and buttons.
+pub fn hands_off(world: *const World) bool {
+    return flag_holds(world, HANDS_OFF_RELATION);
+}
+
+/// True once a script has said `game over`: hosts take only an ending choice.
+pub fn game_over(world: *const World) bool {
+    return flag_holds(world, GAME_OVER_RELATION);
+}
+
+/// True when the player may not act: `hands off` or `game over`.
+pub fn input_locked(world: *const World) bool {
+    return hands_off(world) or game_over(world);
+}
+
+/// What a player picks after `game over` (D-275); the host carries it out.
+pub const Ending = enum { restart, restore, undo };
+
+/// The ending a typed line picks, by its first word, or null.
+pub fn ending_choice(input: []const u8) ?Ending {
+    var it = std.mem.tokenizeAny(u8, input, " \t\r\n");
+    const word = it.next() orelse return null;
+    var lower: [16]u8 = undefined;
+    if (word.len > lower.len) return null;
+    const w = std.ascii.lowerString(&lower, word);
+    if (std.mem.eql(u8, w, "restart")) return .restart;
+    if (std.mem.eql(u8, w, "restore")) return .restore;
+    if (std.mem.eql(u8, w, "undo")) return .undo;
+    return null;
+}
+
+/// The prompt a game that is over answers any other line with.
+pub fn game_over_prompt(vm: *const VM) []const u8 {
+    return phrase_mod.text(vm.world, if (vm.offers_restore) .game_over_prompt else .game_over_prompt_no_saves);
+}
+
+/// A whole run as a save holds it (P59-05, D-275), kept in memory for RESTART and UNDO.
+pub const RunSnapshot = struct {
+    bytes: std.array_list.Managed(u8),
+    held: bool = false,
+
+    pub fn init(allocator: std.mem.Allocator) RunSnapshot {
+        return .{ .bytes = std.array_list.Managed(u8).init(allocator) };
+    }
+
+    pub fn deinit(self: *RunSnapshot) void {
+        self.bytes.deinit();
+    }
+
+    pub fn record(self: *RunSnapshot, vm: *const VM) !void {
+        self.bytes.clearRetainingCapacity();
+        var lw = ListWriter.init(&self.bytes);
+        _ = try save_mod.write_save_state(self.bytes.allocator, &lw.writer, vm.world, vm.spatial, vm, .{});
+        self.held = true;
+    }
+
+    /// Restores the run recorded last; false when none is held.
+    pub fn restore(self: *const RunSnapshot, vm: *VM) !bool {
+        if (!self.held) return false;
+        var stream: std.Io.Reader = .fixed(self.bytes.items);
+        _ = try save_mod.read_save_state(self.bytes.allocator, &stream, vm.world, vm.spatial, vm);
+        vm.queued_handlers = 0;
+        return true;
+    }
+};
+
+/// What a host keeps to carry out RESTART and UNDO after `game over` (P59-05, D-275): the run
+/// as play began, and the run before the last turn, one turn deep as the classic parser games
+/// kept it. RESTORE is the host's own load, since only a host knows where its saves are.
+pub const Endings = struct {
+    start: RunSnapshot,
+    turn: RunSnapshot,
+
+    pub fn init(allocator: std.mem.Allocator) Endings {
+        return .{ .start = RunSnapshot.init(allocator), .turn = RunSnapshot.init(allocator) };
+    }
+
+    pub fn deinit(self: *Endings) void {
+        self.start.deinit();
+        self.turn.deinit();
+    }
+
+    /// Records the run as play begins; call once the opening has settled.
+    pub fn begin(self: *Endings, vm: *const VM) !void {
+        try self.start.record(vm);
+        self.turn.held = false;
+    }
+
+    /// Carries out RESTART or UNDO and returns the line to show; null for RESTORE, which the
+    /// host carries out itself.
+    pub fn carry_out(self: *Endings, vm: *VM, ending: Ending) !?[]const u8 {
+        switch (ending) {
+            .restart => {
+                _ = try self.start.restore(vm);
+                self.turn.held = false;
+                return "";
+            },
+            .undo => {
+                if (!try self.turn.restore(vm)) return phrase_mod.text(vm.world, .no_undo);
+                self.turn.held = false;
+                return phrase_mod.text(vm.world, .undone);
+            },
+            .restore => return null,
+        }
+    }
+};
+
+/// `run_command` for a host that offers RESTART and UNDO (P59-05, D-275): records the run
+/// before a line that may take a turn, and carries out RESTART and UNDO itself, leaving
+/// `reply.ending` set so the host can redraw (and, for RESTORE, load).
+pub fn run_turn(
+    vm: *VM,
+    compiled: *const CompiledProgram,
+    interp: *command_mod.Interpreter,
+    endings: *Endings,
+    actor: EntityId,
+    input: []const u8,
+    buf: []u8,
+) !CommandReply {
+    if (!input_locked(vm.world)) try endings.turn.record(vm);
+    var reply = try run_command(vm, compiled, interp, actor, input, buf);
+    if (reply.ending) |ending| {
+        if (try endings.carry_out(vm, ending)) |text| {
+            reply.text = if (text.len == 0) null else text;
+        } else if (!vm.offers_restore) {
+            // RESTORE where the host keeps no saves asks again (D-275).
+            reply.ending = null;
+            reply.text = game_over_prompt(vm);
+        }
+    }
+    return reply;
+}
+
 /// The engine's countdown for an open branch, a property of its name in the branch world:
 /// `BranchTicksLeft(<Branch>, <N>)` (P50-13, D-235). Hosts draw it; scripts may read it.
 pub const BRANCH_TICKS_LEFT_RELATION = "BranchTicksLeft";
@@ -410,20 +569,69 @@ fn fire_scene_events(vm: *VM, compiled: *const CompiledProgram) !void {
     vm.scene_entered = .none;
     if (left) |l| if (l == entered) return;
     // `Here` moves with the stage (D-217), before any handler runs, so a leave or enter
-    // handler already reads the scene now on stage.
+    // handler already reads the scene now on stage. A region moves only at its edge: walking
+    // between two of its rooms neither leaves nor enters it (P59-03, D-273).
     if (vm.world.lookup_relation(HERE_RELATION)) |here| {
         if (reserved_mod.engine_may_use(vm.world, HERE_RELATION)) {
             if (left) |l| _ = vm.world.forget(l, here, 0);
+            for (compiled.regions.items) |rg| if (region_left(rg, left, entered)) {
+                _ = vm.world.forget(rg.entity, here, 0);
+            };
+            for (compiled.regions.items) |rg| if (region_entered(rg, left, entered)) {
+                try vm.world.remember(rg.entity, here, 0, 0);
+            };
             if (entered != .none) try vm.world.remember(entered, here, 0, 0);
         }
     }
+    // Handlers queue nested: the room's leave, its regions' leaves, the new regions' enters,
+    // then the new room's enter.
     if (left) |l| {
         _ = try vm.fire_cue(compiled, parser_mod.SCENE_LEAVE_CUE, l, null, null);
         if (vm.world.lookup_relation(VISITED_RELATION)) |visited| {
             if (reserved_mod.engine_may_use(vm.world, VISITED_RELATION)) try vm.world.remember(l, visited, 0, 0);
         }
     }
+    for (compiled.regions.items) |rg| if (region_left(rg, left, entered)) {
+        _ = try vm.fire_cue(compiled, parser_mod.SCENE_LEAVE_CUE, rg.entity, null, null);
+    };
+    for (compiled.regions.items) |rg| if (region_entered(rg, left, entered)) {
+        _ = try vm.fire_cue(compiled, parser_mod.SCENE_ENTER_CUE, rg.entity, null, null);
+    };
     if (entered != .none) _ = try vm.fire_cue(compiled, parser_mod.SCENE_ENTER_CUE, entered, null, null);
+}
+
+fn region_left(rg: codegen.Region, left: ?EntityId, entered: EntityId) bool {
+    const l = left orelse return false;
+    return rg.holds(l) and !(entered != .none and rg.holds(entered));
+}
+
+fn region_entered(rg: codegen.Region, left: ?EntityId, entered: EntityId) bool {
+    if (entered == .none or !rg.holds(entered)) return false;
+    return if (left) |l| !rg.holds(l) else true;
+}
+
+/// Fires a room hook (`BeforeAct`, `AfterAct`, `NotHere`) for the most specific handler that
+/// matches: the room with the target, the room alone, then each region holding the room in
+/// source order, with the target and alone (P59-03, D-273). True when one fired.
+fn fire_room_hook(vm: *VM, compiled: *const CompiledProgram, cue: []const u8, actor: EntityId, room: EntityId, target: ?EntityId) !bool {
+    if (target != null and (try vm.fire_cue(compiled, cue, actor, room, target)) != null) return true;
+    if ((try vm.fire_cue(compiled, cue, actor, room, null)) != null) return true;
+    for (compiled.regions.items) |rg| if (rg.holds(room)) {
+        if (target != null and (try vm.fire_cue(compiled, cue, actor, rg.entity, target)) != null) return true;
+        if ((try vm.fire_cue(compiled, cue, actor, rg.entity, null)) != null) return true;
+    };
+    return false;
+}
+
+/// Whether some handler would answer a room hook in `room` or one of its regions.
+fn room_hook_matches(world: *const World, compiled: *const CompiledProgram, cue: []const u8, actor: EntityId, room: EntityId, target: ?EntityId) bool {
+    if (compiled.select_cue_match(world, cue, actor, room, target) != null or
+        compiled.select_cue_match(world, cue, actor, room, null) != null) return true;
+    for (compiled.regions.items) |rg| if (rg.holds(room)) {
+        if (compiled.select_cue_match(world, cue, actor, rg.entity, target) != null or
+            compiled.select_cue_match(world, cue, actor, rg.entity, null) != null) return true;
+    };
+    return false;
 }
 
 /// What a typed line did (P26-02, D-057). `text` is a reply to show now; when `fired` is set,
@@ -435,6 +643,8 @@ pub const CommandReply = struct {
     /// The parser resolved the line to an action, so it takes a turn under a turn clock
     /// (D-188), whether or not a handler answered; a refusal takes none.
     turn: bool = false,
+    /// After `game over`, the ending the line picked; the host carries it out (D-275).
+    ending: ?Ending = null,
 };
 
 /// Interprets one typed line for `actor` and dispatches it: `interpret_command` then
@@ -448,6 +658,12 @@ pub fn run_command(
     input: []const u8,
     buf: []u8,
 ) !CommandReply {
+    // A game that is over takes only an ending; a scripted beat takes nothing (D-274, D-275).
+    if (game_over(vm.world)) {
+        if (ending_choice(input)) |ending| return .{ .ending = ending };
+        return .{ .text = game_over_prompt(vm) };
+    }
+    if (hands_off(vm.world)) return .{ .text = phrase_mod.text(vm.world, .hands_off) };
     if (std.mem.trim(u8, input, " \t\r\n").len == 0) {
         if ((try vm.fire_cue(compiled, "Continues", actor, null, null)) != null) return .{ .turn = true };
         return .{};
@@ -497,6 +713,8 @@ pub fn interpret_command(
     buf: []u8,
 ) Interpreted {
     const world = vm.world;
+    if (game_over(world)) return .{ .reply = game_over_prompt(vm) };
+    if (hands_off(world)) return .{ .reply = phrase_mod.text(world, .hands_off) };
     if (interpret_spell_line(vm, compiled, actor, input, buf)) |spelled| return spelled;
     const room = command_room(vm, actor);
     const frames = command_mod.FrameList.build(compiled.commands.items);
@@ -509,9 +727,7 @@ pub fn interpret_command(
         .not_here, .unknown_word => blk: {
             if (room) |r| {
                 if (command_mod.find_absent_target(world, vm.spatial, compiled.aliases.items, frames.slice(), &scope, input)) |target| {
-                    if (compiled.select_cue_match(world, "NotHere", actor, r, target) != null or
-                        compiled.select_cue_match(world, "NotHere", actor, r, null) != null)
-                    {
+                    if (room_hook_matches(world, compiled, "NotHere", actor, r, target)) {
                         break :blk .{ .command = .{ .cue = "NotHere", .a = r, .b = target } };
                     }
                 }
@@ -891,17 +1107,13 @@ pub fn dispatch_command(vm: *VM, compiled: *const CompiledProgram, actor: Entity
     const skip_hooks = std.mem.eql(u8, command.cue, "Inventory") or std.mem.eql(u8, command.cue, "NotHere");
     if (!skip_hooks) {
         if (command_room(vm, actor)) |room| {
-            const intercepted = (command.a != null and (try vm.fire_cue(compiled, "BeforeAct", actor, room, command.a)) != null) or
-                (try vm.fire_cue(compiled, "BeforeAct", actor, room, null)) != null;
-            if (intercepted) return .{ .fired = true };
+            if (try fire_room_hook(vm, compiled, "BeforeAct", actor, room, command.a)) return .{ .fired = true };
         }
     }
     var reply = try dispatch_command_body(vm, compiled, actor, command);
     if (!skip_hooks) {
         if (command_room(vm, actor)) |room| {
-            const after_fired = (command.a != null and (try vm.fire_cue(compiled, "AfterAct", actor, room, command.a)) != null) or
-                (try vm.fire_cue(compiled, "AfterAct", actor, room, null)) != null;
-            if (after_fired) reply.fired = true;
+            if (try fire_room_hook(vm, compiled, "AfterAct", actor, room, command.a)) reply.fired = true;
         }
     }
     return reply;
@@ -912,8 +1124,8 @@ fn dispatch_command_body(vm: *VM, compiled: *const CompiledProgram, actor: Entit
     var reply = CommandReply{};
     var blocked = false;
     if (std.mem.eql(u8, command.cue, "NotHere")) {
-        reply.fired = (try vm.fire_cue(compiled, "NotHere", actor, command.a, command.b)) != null or
-            (try vm.fire_cue(compiled, "NotHere", actor, command.a, null)) != null;
+        const room = command.a orelse return reply;
+        reply.fired = try fire_room_hook(vm, compiled, "NotHere", actor, room, command.b);
         return reply;
     }
     if (std.mem.eql(u8, command.cue, "WalksTo")) {
@@ -988,24 +1200,30 @@ fn dispatch_command_body(vm: *VM, compiled: *const CompiledProgram, actor: Entit
         while (idx < count) : (idx += 1) {
             const target = command.target_at(idx) orelse continue;
             const sub = command_mod.Command{ .cue = command.cue, .a = target, .b = command.b };
-            const sub_fired = (try vm.fire_cue(compiled, sub.cue, actor, sub.a, sub.b)) != null;
+            const sub_fired = table_answers_first(vm, compiled, actor, sub.cue, sub.a, sub.b) == null and
+                (try vm.fire_cue(compiled, sub.cue, actor, sub.a, sub.b)) != null;
             if (sub_fired) {
                 reply.fired = true;
                 continue;
             }
-            const sub_text = (try default_command_reply_into(vm, actor, sub, &item_buf)) orelse
+            const sub_text = command_mod.response_for(compiled.responses.items, sub.cue, sub.a, sub.b) orelse
+                (try default_command_reply_into(vm, actor, sub, &item_buf)) orelse
                 (if (!reply.walking) phrase_mod.text(world, if (blocked) .cannot_get_there else .nothing_happens) else continue);
             if (w.end > 0) w.writeByte(' ') catch break;
             w.print("{s}: {s}", .{ entity_label(world, target, &name_buf), sub_text }) catch break;
         }
         if (w.end > 0) reply.text = w.buffered();
         return reply;
-    } else {
+    } else if (table_answers_first(vm, compiled, actor, command.cue, command.a, command.b) == null) {
         reply.fired = (try vm.fire_cue(compiled, command.cue, actor, command.a, command.b)) != null;
     }
     if (!reply.fired) {
         var scratch: [384]u8 = undefined;
-        if (try default_command_reply_into(vm, actor, command, if (command.inferred) &scratch else &command_reply_buf)) |text| {
+        // A prop's `respond` line answers before the engine's default, so a table can refuse a
+        // verb the engine would otherwise carry out (P59-02, D-272).
+        const answer = command_mod.response_for(compiled.responses.items, command.cue, command.a, command.b) orelse
+            try default_command_reply_into(vm, actor, command, if (command.inferred) &scratch else &command_reply_buf);
+        if (answer) |text| {
             if (command.inferred) {
                 if (command.a) |inferred_entity| {
                     var name_buf: [64]u8 = undefined;
@@ -1023,6 +1241,15 @@ fn dispatch_command_body(vm: *VM, compiled: *const CompiledProgram, actor: Entit
         }
     }
     return reply;
+}
+
+/// A `respond` line that answers before any handler (P59-02, D-272): its prop's line, when no
+/// handler names one of the command's objects itself. A handler that names an object wins
+/// over the table; the table wins over handlers that reach the objects through variables.
+fn table_answers_first(vm: *const VM, compiled: *const CompiledProgram, actor: EntityId, cue: []const u8, a: ?EntityId, b: ?EntityId) ?[]const u8 {
+    const hit = command_mod.response_hit(compiled.responses.items, cue, a, b) orelse return null;
+    if (compiled.handler_names_target(vm.world, cue, actor, a, b)) return null;
+    return hit.text;
 }
 
 fn is_interactive_cue(cue: []const u8) bool {
@@ -1965,6 +2192,7 @@ pub fn switch_player(vm: *VM, compiled: *const CompiledProgram, member: EntityId
 /// Returns whether a handler answered; the host then takes a tick, as for a typed command.
 pub fn press_button(vm: *VM, compiled: *const CompiledProgram, actor: EntityId, index: usize) !bool {
     if (index >= compiled.buttons.items.len) return error.UnknownButton;
+    if (input_locked(vm.world)) return false;
     if (dialogue_mod.view(vm.world)) |open| try dialogue_mod.clear_open(vm.world, open.speaker);
     return (try vm.fire_cue(compiled, compiled.buttons.items[index].cue, actor, null, null)) != null;
 }
@@ -1981,6 +2209,7 @@ pub fn act(
     buf: []u8,
 ) !?[]const u8 {
     var log = SpeechLog.init(buf);
+    if (input_locked(world)) return null;
     _ = try vm.fire_cue(compiled, cue, actor, target, null);
     _ = try tick(vm, compiled);
     log.collect(world, vm);
@@ -2689,7 +2918,7 @@ pub const Session = struct {
     pub fn advance(self: *Session) !usize {
         var dispatched = try self.advance_once();
         var settled: usize = 0;
-        while (turn_unsettled(self.vm, self.compiled) and settled < MAX_SETTLE_TICKS) : (settled += 1) {
+        while (settle_more(self.vm, self.compiled, settled)) : (settled += 1) {
             dispatched += try self.advance_once();
         }
         return dispatched;
@@ -6751,4 +6980,348 @@ test "D-271: a routine needs no actor, wait takes a bare count, stop ends it, an
     try world.remember(lantern, rel.of(&world, "Lit"), 0, 0);
     for (0..2) |_| _ = try tick(&vm, &compiled);
     try testing.expect(world.has_fact(door, rel.of(&world, "Opened"), null));
+}
+
+test "P59-02: a prop's respond table answers verbs no handler takes" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\player Hero
+        \\command Pushes: "push <thing>"
+        \\look Door: "A door of black oak."
+        \\respond Door:
+        \\  Takes: "It is bolted to the wall."
+        \\  Pushes, Uses: "It does not move."
+        \\  otherwise: "The door ignores you."
+        \\scene Hall:
+        \\  cast: Hero
+        \\  props: Door, Coin
+        \\relation At(item, room)
+        \\relation Carries(holder, item)
+        \\relation Portable(item)
+        \\remember Portable(Door)
+        \\remember Portable(Coin)
+        \\remember At(Door, Hall)
+        \\remember At(Coin, Hall)
+        \\transition to scene Hall
+        \\on cue Closes(Hero, Door):
+        \\  say Hero: "You lean on the door."
+        \\on cue Pushes(Hero, thing):
+        \\  say Hero: "You push it."
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    const door = world.lookup_entity("Door").?;
+    const carries = world.lookup_relation("Carries").?;
+
+    var interp = command_mod.Interpreter{};
+    var buf: [512]u8 = undefined;
+    var speech: [256]u8 = undefined;
+
+    // 1. A cue line beats the engine's take, which never happens.
+    try testing.expectEqualStrings("It is bolted to the wall.", (try run_command(&vm, &compiled, &interp, hero, "take door", &buf)).text.?);
+    try testing.expect(!world.has_fact(hero, carries, door.to_int()));
+    // 2. One line answers several cues, a script command's among them.
+    try testing.expectEqualStrings("It does not move.", (try run_command(&vm, &compiled, &interp, hero, "push door", &buf)).text.?);
+    try testing.expectEqualStrings("It does not move.", (try run_command(&vm, &compiled, &interp, hero, "use door", &buf)).text.?);
+    // 3. `otherwise:` answers the rest, but never LOOK, which the look line owns.
+    try testing.expectEqualStrings("The door ignores you.", (try run_command(&vm, &compiled, &interp, hero, "open door", &buf)).text.?);
+    try testing.expectEqualStrings("A door of black oak.", (try run_command(&vm, &compiled, &interp, hero, "examine door", &buf)).text.?);
+    // 4. A handler still wins over the table.
+    const closed = try run_command(&vm, &compiled, &interp, hero, "close door", &buf);
+    try testing.expect(closed.fired and closed.text == null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Hero: \"You lean on the door.\"", speech_this_tick(&world, &vm, &speech).?);
+    // 5. A handler that reaches the prop through a variable does not; it answers the rest.
+    try testing.expectEqualStrings("It does not move.", (try run_command(&vm, &compiled, &interp, hero, "push door", &buf)).text.?);
+    const pushed = try run_command(&vm, &compiled, &interp, hero, "push coin", &buf);
+    try testing.expect(pushed.fired);
+    _ = try tick(&vm, &compiled);
+    // 6. A prop without a table keeps the engine's verbs.
+    _ = try run_command(&vm, &compiled, &interp, hero, "take coin", &buf);
+    try testing.expect(world.has_fact(hero, carries, world.lookup_entity("Coin").?.to_int()));
+}
+
+test "P59-02: respond tables are checked as they compile" {
+    const compiler = @import("compiler.zig");
+    const cases = [_]struct { src: []const u8, message: []const u8 }{
+        .{ .src = "respond Door:\n  Takes: \"No.\"\nscene Hall:\n  props: Coin\n", .message = "respond names 'Door', which is no scene's prop" },
+        .{ .src = "respond Door:\n  Pokes: \"No.\"\nscene Hall:\n  props: Door\n", .message = "respond 'Door' names cue 'Pokes', which no verb produces" },
+        .{ .src = "respond Door:\n  LooksAt: \"No.\"\nscene Hall:\n  props: Door\n", .message = "'Door' answers LooksAt with a look line" },
+        .{ .src = "respond Door:\n  Takes: \"No.\"\n  Opens, Takes: \"No.\"\nscene Hall:\n  props: Door\n", .message = "respond 'Door' answers Takes twice" },
+        .{ .src = "respond Door:\n  Takes: \"No.\"\nrespond Door:\n  Opens: \"No.\"\nscene Hall:\n  props: Door\n", .message = "respond 'Door' is declared twice" },
+    };
+    for (cases) |case| {
+        const res = compiler.check_source(testing.allocator, case.src);
+        if (std.mem.indexOf(u8, res.message(), case.message) == null) {
+            std.debug.print("got: {s}\n", .{res.message()});
+            return error.TestUnexpectedDiagnostic;
+        }
+    }
+}
+
+test "P59-03: a region shares Here, edge-only enter and leave, and room hooks" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\clock: turns
+        \\player Hero
+        \\command Down: "down"
+        \\command Deeper: "deeper"
+        \\command Up: "up"
+        \\region Deep: Cellar, Vault
+        \\scene Hall:
+        \\  cast: Hero
+        \\  props: Lamp
+        \\  marks: HallMark
+        \\scene Cellar:
+        \\  props: Barrel
+        \\  marks: CellarMark
+        \\scene Vault:
+        \\  props: Chest
+        \\  marks: VaultMark
+        \\relation Entries(x)
+        \\relation Cold(x)
+        \\transition to scene Hall
+        \\on cue Down(Hero):
+        \\  transition to scene Cellar
+        \\on cue Deeper(Hero):
+        \\  transition to scene Vault
+        \\on cue Up(Hero):
+        \\  transition to scene Hall
+        \\on enter Deep:
+        \\  say Hero: "The air turns cold."
+        \\on leave Deep:
+        \\  say Hero: "Warm air again."
+        \\on cue BeforeAct(Hero, Deep, Chest):
+        \\  say Hero: "The chest is too cold to touch."
+        \\on cue BeforeAct(Hero, Vault, Chest) where Cold(Vault):
+        \\  say Hero: "The vault itself forbids it."
+        \\on cue AfterAct(Hero, Deep):
+        \\  say Hero: "Water drips."
+        \\on cue NotHere(Hero, Deep):
+        \\  say Hero: "Nothing like that down here."
+        \\on cue Listens(Hero) where Here(Deep):
+        \\  say Hero: "Dripping, somewhere below."
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+    const deep = world.lookup_entity("Deep").?;
+    const vault = world.lookup_entity("Vault").?;
+    const here = world.lookup_relation(HERE_RELATION).?;
+    const cold = world.lookup_relation("Cold").?;
+
+    var interp = command_mod.Interpreter{};
+    var buf: [512]u8 = undefined;
+    var lines: [16]SpeechLine = undefined;
+    var said: [1024]u8 = undefined;
+
+    const Turn = struct {
+        fn run(v: *VM, c: *const CompiledProgram, i: *command_mod.Interpreter, who: EntityId, line: []const u8, b: []u8, out: []SpeechLine, text: []u8) ![]const u8 {
+            _ = try run_command(v, c, i, who, line, b);
+            var w: std.Io.Writer = .fixed(text);
+            var n: usize = 0;
+            while (n < 1 + MAX_SETTLE_TICKS) : (n += 1) {
+                _ = try tick(v, c);
+                _ = try follow_transition(v, v.spatial.?, who);
+                const count = speech_lines(v.world, v, out);
+                for (out[0..count]) |sl| {
+                    var one: [256]u8 = undefined;
+                    try w.print("{s}|", .{format_speech_line(v.world, sl, &one)});
+                }
+                if (!turn_unsettled(v, c)) break;
+            }
+            return w.buffered();
+        }
+    };
+    _ = try tick(&vm, &compiled);
+    try testing.expect(!world.has_fact(deep, here, null));
+
+    // 1. Crossing into the region enters it once; Here holds for the room and the region.
+    try testing.expectEqualStrings("Hero: \"The air turns cold.\"|", try Turn.run(&vm, &compiled, &interp, hero, "down", &buf, &lines, &said));
+    try testing.expect(world.has_fact(deep, here, null));
+    // 2. Moving inside the region neither leaves nor enters it; the region's AfterAct runs.
+    try testing.expectEqualStrings("Hero: \"Water drips.\"|", try Turn.run(&vm, &compiled, &interp, hero, "deeper", &buf, &lines, &said));
+    try testing.expect(world.has_fact(deep, here, null) and world.has_fact(vault, here, null));
+    try testing.expectEqualStrings("Hero: \"Dripping, somewhere below.\"|Hero: \"Water drips.\"|", try Turn.run(&vm, &compiled, &interp, hero, "listen", &buf, &lines, &said));
+    // 3. The region's BeforeAct guards a target in any member room; the room's own wins.
+    try testing.expectEqualStrings("Hero: \"The chest is too cold to touch.\"|", try Turn.run(&vm, &compiled, &interp, hero, "open chest", &buf, &lines, &said));
+    try world.remember(vault, cold, 0, 0);
+    try testing.expectEqualStrings("Hero: \"The vault itself forbids it.\"|", try Turn.run(&vm, &compiled, &interp, hero, "open chest", &buf, &lines, &said));
+    // 4. The region's NotHere answers a thing from another room.
+    try testing.expectEqualStrings("Hero: \"Nothing like that down here.\"|", try Turn.run(&vm, &compiled, &interp, hero, "take lamp", &buf, &lines, &said));
+    // 5. Leaving the region's edge leaves it.
+    const left = try Turn.run(&vm, &compiled, &interp, hero, "up", &buf, &lines, &said);
+    try testing.expect(std.mem.indexOf(u8, left, "Warm air again.") != null);
+    try testing.expect(!world.has_fact(deep, here, null));
+}
+
+test "P59-03: regions are checked as they compile" {
+    const compiler = @import("compiler.zig");
+    const cases = [_]struct { src: []const u8, message: []const u8 }{
+        .{ .src = "region Deep: Cellar, Attic\nscene Cellar:\n  marks: A\n", .message = "region 'Deep' lists 'Attic', which is no scene" },
+        .{ .src = "region Cellar: Cellar\nscene Cellar:\n  marks: A\n", .message = "region 'Cellar' has a scene's name" },
+        .{ .src = "region Deep: Cellar, Cellar\nscene Cellar:\n  marks: A\n", .message = "region 'Deep' lists 'Cellar' twice" },
+        .{ .src = "region Deep: Cellar\nregion Deep: Cellar\nscene Cellar:\n  marks: A\n", .message = "region 'Deep' is declared twice" },
+    };
+    for (cases) |case| {
+        const res = compiler.check_source(testing.allocator, case.src);
+        if (std.mem.indexOf(u8, res.message(), case.message) == null) {
+            std.debug.print("got: {s}\n", .{res.message()});
+            return error.TestUnexpectedDiagnostic;
+        }
+    }
+}
+
+test "P59-04, P59-05: hands off holds a turn through a beat; game over takes only an ending" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\clock: turns
+        \\entity Scene
+        \\player Hero
+        \\command Pulls: "pull <thing>"
+        \\command Jumps: "jump"
+        \\button Rings: "Ring"
+        \\scene Hall:
+        \\  cast: Hero
+        \\  props: Lever, Bell
+        \\  marks: M
+        \\relation At(item, room)
+        \\relation Carries(holder, item)
+        \\relation Portable(item)
+        \\remember Portable(Bell)
+        \\remember At(Bell, Hall)
+        \\transition to scene Hall
+        \\on cue Pulls(Hero, Lever):
+        \\  hands off
+        \\  say Scene: "The floor tilts."
+        \\  wait 3
+        \\  say Scene: "It settles."
+        \\  hands on
+        \\on cue Rings(Hero):
+        \\  say Scene: "Ding."
+        \\on cue Jumps(Hero):
+        \\  game over "You fall into the dark."
+        \\  say Scene: "This line is never said."
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    var endings = Endings.init(testing.allocator);
+    defer endings.deinit();
+    try endings.begin(&vm);
+
+    var interp = command_mod.Interpreter{};
+    var buf: [512]u8 = undefined;
+    var lines: [16]SpeechLine = undefined;
+    var said: [1024]u8 = undefined;
+    const bell = world.lookup_entity("Bell").?;
+    const carries = world.lookup_relation("Carries").?;
+
+    const Turn = struct {
+        fn settle(v: *VM, c: *const CompiledProgram, out: []SpeechLine, text: []u8) ![]const u8 {
+            var w: std.Io.Writer = .fixed(text);
+            var settled: usize = 0;
+            while (true) : (settled += 1) {
+                _ = try tick(v, c);
+                const count = speech_lines(v.world, v, out);
+                for (out[0..count]) |sl| {
+                    var one: [256]u8 = undefined;
+                    try w.print("{s}|", .{format_speech_line(v.world, sl, &one)});
+                }
+                if (!settle_more(v, c, settled)) break;
+            }
+            return w.buffered();
+        }
+    };
+
+    // 1. A beat under hands off refuses the player's input, ticks on within its turn, and
+    //    gives the input back with `hands on`.
+    const pulled = try run_turn(&vm, &compiled, &interp, &endings, hero, "pull lever", &buf);
+    try testing.expect(pulled.turn and pulled.fired);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(hands_off(&world));
+    const refused = try run_turn(&vm, &compiled, &interp, &endings, hero, "take bell", &buf);
+    try testing.expectEqualStrings("Not now; watch.", refused.text.?);
+    try testing.expect(!refused.turn and !world.has_fact(hero, carries, bell.to_int()));
+    try testing.expect(!try press_button(&vm, &compiled, hero, 0));
+    const rest = try Turn.settle(&vm, &compiled, &lines, &said);
+    try testing.expect(std.mem.indexOf(u8, rest, "It settles.") != null);
+    try testing.expect(!hands_off(&world));
+
+    // 2. `game over` says its words, ends the handler, and takes only an ending.
+    _ = try run_turn(&vm, &compiled, &interp, &endings, hero, "take bell", &buf);
+    _ = try Turn.settle(&vm, &compiled, &lines, &said);
+    try testing.expect(world.has_fact(hero, carries, bell.to_int()));
+    _ = try run_turn(&vm, &compiled, &interp, &endings, hero, "jump", &buf);
+    const ended = try Turn.settle(&vm, &compiled, &lines, &said);
+    try testing.expectEqualStrings("You fall into the dark.|", ended);
+    try testing.expect(game_over(&world));
+    try testing.expectEqualStrings("Would you like to RESTART, or UNDO your last move?", (try run_turn(&vm, &compiled, &interp, &endings, hero, "take bell", &buf)).text.?);
+    vm.offers_restore = true;
+    try testing.expectEqualStrings("Would you like to RESTART, RESTORE a saved game, or UNDO your last move?", (try run_turn(&vm, &compiled, &interp, &endings, hero, "look", &buf)).text.?);
+    try testing.expectEqual(Ending.restore, (try run_turn(&vm, &compiled, &interp, &endings, hero, "RESTORE", &buf)).ending.?);
+
+    // 3. UNDO returns to the move before the fatal one, once.
+    const undone = try run_turn(&vm, &compiled, &interp, &endings, hero, "undo", &buf);
+    try testing.expectEqualStrings("[Previous turn undone.]", undone.text.?);
+    try testing.expect(!game_over(&world) and world.has_fact(hero, carries, bell.to_int()));
+
+    // 4. RESTART returns to the start of play.
+    _ = try run_turn(&vm, &compiled, &interp, &endings, hero, "jump", &buf);
+    _ = try Turn.settle(&vm, &compiled, &lines, &said);
+    try testing.expect(game_over(&world));
+    const restarted = try run_turn(&vm, &compiled, &interp, &endings, hero, "restart", &buf);
+    try testing.expectEqual(Ending.restart, restarted.ending.?);
+    try testing.expect(!game_over(&world) and !world.has_fact(hero, carries, bell.to_int()));
+    try testing.expectEqualStrings("There is no move to undo.", (try endings.carry_out(&vm, .undo)).?);
+}
+
+test "P59-04, P59-05: hands and game over parse as words, and stay usable names" {
+    const compiler = @import("compiler.zig");
+    try testing.expect(compiler.check_source(testing.allocator,
+        \\entity Scene
+        \\relation Hands(x)
+        \\scene Hall:
+        \\  marks: M
+        \\routine Beat:
+        \\  hands off
+        \\  remember Hands(Hall)
+        \\  hands on
+        \\  game over "The end."
+        \\
+    ).is_valid);
+    const res = compiler.check_source(testing.allocator,
+        \\entity Scene
+        \\routine Beat:
+        \\  game over
+        \\
+    );
+    try testing.expect(std.mem.indexOf(u8, res.message(), "'game over' needs the words") != null);
 }

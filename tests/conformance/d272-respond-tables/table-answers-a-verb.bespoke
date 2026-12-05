@@ -1,0 +1,25 @@
+# A prop's respond table answers a verb no handler takes, and refuses the engine's own take.
+# pins: D-272; script_spec.md "Verb Responses"
+# ticks: 4
+# input: 0 take lamp
+# input: 1 open lamp
+# expect line: The lamp is bolted to the post.
+# expect line: The lamp ignores you.
+# expect no fact: Carries(Scout, Lamp)
+
+player Scout
+
+scene: Yard
+cast: Scout
+props: Lamp
+marks: Gate
+
+relation At(item, room)
+relation Carries(holder, item)
+relation Portable(item)
+remember Portable(Lamp)
+remember At(Lamp, Yard)
+
+respond Lamp:
+  Takes: "The lamp is bolted to the post."
+  otherwise: "The lamp ignores you."

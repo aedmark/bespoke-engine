@@ -70,7 +70,7 @@ const Game = struct {
     /// Ticks while the last tick queued handlers, as every turn host does (D-270).
     fn settle(self: *Game) !void {
         var settled: usize = 0;
-        while (bespoke.host.turn_unsettled(&self.vm, &self.compiled) and settled < bespoke.host.MAX_SETTLE_TICKS) : (settled += 1) {
+        while (bespoke.host.settle_more(&self.vm, &self.compiled, settled)) : (settled += 1) {
             try self.tick();
         }
     }
@@ -139,6 +139,11 @@ test "the walkthrough wins with all fifteen points" {
     }
     try testing.expect(game.holds("Restored", "Hero", null));
     try testing.expectEqual(@as(usize, 15), game.score());
+    // The win ends the game (D-275): any other line asks for an ending and takes no turn.
+    try testing.expect(bespoke.host.game_over(&game.world));
+    const after = try game.command("look");
+    try testing.expect(!after.turn);
+    try testing.expectEqualStrings("Would you like to RESTART, or UNDO your last move?", after.text.?);
 }
 
 test "a move describes the new room in the same turn, and refusals take none" {

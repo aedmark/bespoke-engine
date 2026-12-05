@@ -1,0 +1,40 @@
+# A region's enter fires once at its edge, and Here holds for it in any member room.
+# pins: D-273; script_spec.md "Regions"
+# ticks: 10
+# input: 0 down
+# input: 3 deeper
+# input: 6 listen
+# expect fact: Entered(Deep)
+# expect no fact: EnteredTwice(Deep)
+# expect line: Dripping, somewhere below.
+
+player Scout
+
+region Deep: Cellar, Vault
+
+scene Hall:
+  cast: Scout
+  marks: HallMark
+scene Cellar:
+  marks: CellarMark
+scene Vault:
+  marks: VaultMark
+
+command Descends: "down"
+command Delves: "deeper"
+
+on cue Descends(Scout):
+  transition to scene Cellar
+
+on cue Delves(Scout):
+  transition to scene Vault
+
+on enter Deep:
+  if Entered(Deep):
+    remember EnteredTwice(Deep)
+  remember Entered(Deep)
+
+on cue Listens(Scout) where Here(Deep):
+  say Scene: "Dripping, somewhere below."
+
+transition to scene Hall

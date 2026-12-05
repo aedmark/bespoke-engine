@@ -91,6 +91,23 @@ pub const CueMatch = struct {
 /// first (D-161).
 pub const CUE_BINDING_BASE: u8 = MAX_CUE_PARAMS;
 
+/// A `region` line (P59-03, D-273): a name entity and the scene entities it groups, in source
+/// order. `rooms` is owned by the program's allocator.
+pub const Region = struct {
+    entity: EntityId,
+    rooms: []const EntityId,
+
+    pub fn holds(self: Region, room: EntityId) bool {
+        return std.mem.indexOfScalar(EntityId, self.rooms, room) != null;
+    }
+};
+
+/// The stage's entity, which `say Scene:` narrates as and `hands off` and `game over` mark.
+const STAGE_ENTITY = "Scene";
+/// Engine bookkeeping relations; `host.zig` reads them by the same names (D-274, D-275).
+pub const HANDS_OFF_RELATION = "#HandsOff";
+pub const GAME_OVER_RELATION = "#GameOver";
+
 pub const CompiledProgram = struct {
     chunk: BytecodeChunk,
     routine_entries: std.StringHashMap(usize),
@@ -163,6 +180,12 @@ pub const CompiledProgram = struct {
     /// The script's `button` lines (P50-24, D-221), in source order, carried in the optional
     /// `BTNS` package section. Strings are owned.
     buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty,
+    /// The script's `respond` tables (P59-02, D-272), carried in the required `RESP`
+    /// package section. Strings are owned.
+    responses: std.ArrayListUnmanaged(command_mod.Response) = .empty,
+    /// The script's `region` lines (P59-03, D-273), carried in the required `REGN` package
+    /// section.
+    regions: std.ArrayListUnmanaged(Region) = .empty,
     /// The script's `party` line (P50-25, D-222): the characters the player switches between,
     /// in portrait order, carried in the optional `PRTY` package section.
     party: std.ArrayListUnmanaged(EntityId) = .empty,
@@ -195,6 +218,10 @@ pub const CompiledProgram = struct {
         self.speeds.deinit(self.chunk.allocator);
         for (self.buttons.items) |*b| b.deinit_owned(self.chunk.allocator);
         self.buttons.deinit(self.chunk.allocator);
+        for (self.responses.items) |*r| r.deinit_owned(self.chunk.allocator);
+        self.responses.deinit(self.chunk.allocator);
+        for (self.regions.items) |rg| self.chunk.allocator.free(rg.rooms);
+        self.regions.deinit(self.chunk.allocator);
         self.party.deinit(self.chunk.allocator);
         self.branches.deinit(self.chunk.allocator);
         for (self.scores.items) |*score| score.deinit_owned(self.chunk.allocator);
@@ -445,6 +472,45 @@ pub const CompiledProgram = struct {
         if (self.first_admitted(world, self.lookup_cue(cue_name, &.{who}), straight[0..1])) |pc| return pc;
         if (self.first_admitted(world, self.lookup_cue(cue_name, &.{CUE_WILDCARD}), straight[0..1])) |pc| return pc;
         return null;
+    }
+
+    /// Whether a handler that names one of the command's objects itself (not through a
+    /// variable) would answer the cue (P59-02, D-272). A prop's `respond` line answers before
+    /// handlers that reach every object only through variables, and after one that names any.
+    pub fn handler_names_target(
+        self: *const CompiledProgram,
+        world: *const World,
+        cue_name: []const u8,
+        actor: EntityId,
+        target_a: ?EntityId,
+        target_b: ?EntityId,
+    ) bool {
+        const who = world.get_entity_name(actor) orelse return false;
+        const a = target_a orelse return false;
+        const na = world.get_entity_name(a) orelse return false;
+        const straight = [3]EntityId{ actor, a, target_b orelse .none };
+        const W = CUE_WILDCARD;
+        if (target_b) |b| {
+            const nb = world.get_entity_name(b) orelse return false;
+            const swapped = [3]EntityId{ actor, b, a };
+            const Form = struct { parts: [3][]const u8, args: *const [3]EntityId };
+            const forms = [_]Form{
+                .{ .parts = .{ who, na, nb }, .args = &straight }, .{ .parts = .{ who, nb, na }, .args = &swapped },
+                .{ .parts = .{ who, na, W }, .args = &straight },  .{ .parts = .{ who, W, nb }, .args = &straight },
+                .{ .parts = .{ who, nb, W }, .args = &swapped },   .{ .parts = .{ who, W, na }, .args = &swapped },
+                .{ .parts = .{ W, na, nb }, .args = &straight },   .{ .parts = .{ W, nb, na }, .args = &swapped },
+                .{ .parts = .{ W, na, W }, .args = &straight },    .{ .parts = .{ W, W, nb }, .args = &straight },
+                .{ .parts = .{ W, nb, W }, .args = &swapped },     .{ .parts = .{ W, W, na }, .args = &swapped },
+            };
+            for (forms) |f| {
+                if (self.first_admitted(world, self.lookup_cue(cue_name, &f.parts), f.args) != null) return true;
+            }
+        }
+        // A two-parameter handler answers a two-object command through its first object too.
+        for ([_][]const u8{ who, W }) |first| {
+            if (self.first_admitted(world, self.lookup_cue(cue_name, &.{ first, na }), straight[0..2]) != null) return true;
+        }
+        return false;
     }
 
     fn earliest_match(candidates: []const ?CueMatch) ?CueMatch {
@@ -787,6 +853,12 @@ pub const Codegen = struct {
     /// The script's `button` lines (P50-24, D-221), in source order, carried in the optional
     /// `BTNS` package section. Strings are owned.
     buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty,
+    /// The script's `respond` tables (P59-02, D-272), carried in the required `RESP`
+    /// package section. Strings are owned.
+    responses: std.ArrayListUnmanaged(command_mod.Response) = .empty,
+    /// The script's `region` lines (P59-03, D-273), carried in the required `REGN` package
+    /// section.
+    regions: std.ArrayListUnmanaged(Region) = .empty,
     /// The script's `party` line (P50-25, D-222): the characters the player switches between,
     /// in portrait order, carried in the optional `PRTY` package section.
     party: std.ArrayListUnmanaged(EntityId) = .empty,
@@ -836,6 +908,10 @@ pub const Codegen = struct {
         self.speeds.deinit(self.chunk.allocator);
         for (self.buttons.items) |*b| b.deinit_owned(self.chunk.allocator);
         self.buttons.deinit(self.chunk.allocator);
+        for (self.responses.items) |*r| r.deinit_owned(self.chunk.allocator);
+        self.responses.deinit(self.chunk.allocator);
+        for (self.regions.items) |rg| self.chunk.allocator.free(rg.rooms);
+        self.regions.deinit(self.chunk.allocator);
         self.party.deinit(self.chunk.allocator);
         for (self.scores.items) |*score| score.deinit_owned(self.chunk.allocator);
         self.scores.deinit();
@@ -1633,6 +1709,25 @@ pub const Codegen = struct {
             errdefer a.free(label);
             try mut_self.buttons.append(a, .{ .cue = cue, .label = label, .key = bd.key });
         }
+        // The parser has checked every table names a scene's prop and a cue a verb produces.
+        for (ast.responses.items) |rd| {
+            const a = mut_self.chunk.allocator;
+            const entity = mut_self.world.lookup_entity(rd.entity) orelse try mut_self.intern_entity_checked(rd.entity);
+            const cue = try a.dupe(u8, rd.cue);
+            errdefer a.free(cue);
+            const text = try a.dupe(u8, rd.text);
+            errdefer a.free(text);
+            try mut_self.responses.append(a, .{ .entity = entity, .cue = cue, .text = text });
+        }
+        // The parser has checked every region lists scenes and is not one.
+        for (ast.regions.items) |rd| {
+            const a = mut_self.chunk.allocator;
+            const entity = mut_self.world.lookup_entity(rd.name) orelse try mut_self.intern_entity_checked(rd.name);
+            const rooms = try a.alloc(EntityId, rd.rooms.len);
+            errdefer a.free(rooms);
+            for (rd.rooms, rooms) |name, *slot| slot.* = mut_self.world.lookup_entity(name) orelse try mut_self.intern_entity_checked(name);
+            try mut_self.regions.append(a, .{ .entity = entity, .rooms = rooms });
+        }
         var branches: std.ArrayListUnmanaged(hypervisor_mod.Branch) = .empty;
         for (ast.branches.items) |bd| {
             mut_self.error_line = bd.line;
@@ -1676,6 +1771,8 @@ pub const Codegen = struct {
             .branches = branches,
             .speeds = mut_self.speeds,
             .buttons = mut_self.buttons,
+            .responses = mut_self.responses,
+            .regions = mut_self.regions,
             .party = mut_self.party,
             .chunk = mut_self.chunk,
             .routine_entries = mut_self.routine_entries,
@@ -2847,6 +2944,16 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             .stop_routine => {
                 _ = try self.chunk.emit_op(.halt);
             },
+            // `hands off`/`hands on` and `game over` write engine bookkeeping on the stage's
+            // `Scene` entity with the ordinary fact opcodes, so a 1.5 engine loads the package
+            // and only lacks the lock (D-274, D-275).
+            .hands => |off| try self.emit_stage_flag(HANDS_OFF_RELATION, off),
+            .game_over => |text| {
+                try self.compile_stmt(.{ .say = .{ .speaker = STAGE_ENTITY, .text = text } });
+                try self.emit_stage_flag(HANDS_OFF_RELATION, false);
+                try self.emit_stage_flag(GAME_OVER_RELATION, true);
+                _ = try self.chunk.emit_op(.halt);
+            },
             .watch_scene => |scene| try self.chunk.emit_named(.watch, if (scene) |name| try self.resolve_entity(name) else .none),
             .open_branch => |ob| try self.chunk.emit_named(.open_branch, try self.resolve_entity(ob.name)),
             .place_thing => |pt| {
@@ -3159,6 +3266,19 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     fn entity_arg(self: *Codegen, name: []const u8) !?EntityId {
         if (self.local_index(name) != null) return null;
         return try self.resolve_entity(name);
+    }
+
+    fn emit_stage_flag(self: *Codegen, relation: []const u8, on: bool) !void {
+        const rel = try self.world.intern_relation(relation, .set);
+        try self.chunk.emit_push_entity(try self.world.intern_entity(STAGE_ENTITY));
+        try self.chunk.emit_push_relation(rel);
+        if (on) {
+            try self.chunk.emit_push_const(0);
+            try self.chunk.emit_remember(0);
+        } else {
+            _ = try self.chunk.emit_op(.forget);
+            try self.chunk.emit_u8(0);
+        }
     }
 
     fn resolve_relation(self: *Codegen, name: []const u8) !RelationKind {

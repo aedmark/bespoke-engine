@@ -1,0 +1,33 @@
+# A region's BeforeAct guards every member room; the room's own hook answers first.
+# pins: D-273
+# ticks: 8
+# input: 0 down
+# input: 3 use barrel
+# expect fact: RegionBlocked(Barrel)
+# expect no fact: Opened(Barrel)
+
+player Scout
+
+region Deep: Cellar, Vault
+
+scene Hall:
+  cast: Scout
+  marks: HallMark
+scene Cellar:
+  props: Barrel
+  marks: CellarMark
+scene Vault:
+  marks: VaultMark
+
+command Descends: "down"
+
+on cue Descends(Scout):
+  transition to scene Cellar
+
+on cue BeforeAct(Scout, Deep, thing):
+  remember RegionBlocked(thing)
+
+on cue Uses(Scout, Barrel):
+  remember Opened(Barrel)
+
+transition to scene Hall

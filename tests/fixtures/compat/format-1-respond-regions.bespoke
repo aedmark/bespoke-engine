@@ -1,0 +1,16 @@
+region Deep: Cellar, Vault
+
+respond Barrel:
+  Takes: "It is too heavy."
+  otherwise: "The barrel ignores you."
+
+scene Cellar:
+  cast: Hero
+  props: Barrel
+  marks: Steps
+
+scene Vault:
+  marks: Arch
+
+routine Idle(Hero):
+  wait 1 ticks

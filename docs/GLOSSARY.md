@@ -66,6 +66,10 @@ The words BeSpoke uses, in plain language, and which word to use where. This is 
 | scene | A room or location, with its cast, props, and marks | `scene` | room (fine in the map code) |
 | cast | The characters in a scene | `cast:` | actors (fine in code) |
 | prop | An object in a scene the player can look at or use | `props:`; a hotspot in the map code | hotspot (in user copy) |
+| respond table | A prop's list of answers to verbs no handler takes, beside its LOOK text | `respond <Prop>:`, `CompiledProgram.responses`, `RESP` (D-272) | message table, noun table |
+| region | A named group of rooms that share `Here`, enter and leave at the group's edge, and room hooks | `region <Name>: <Room>, ...`, `CompiledProgram.regions`, `REGN` (D-273) | zone (a Zone is a repository) |
+| hands off | A scripted beat during which the player watches and cannot act | `hands off` / `hands on`, `#HandsOff`, `host.input_locked` (D-274) | cutscene lock |
+| game over | The end of play, after which the player chooses RESTART, RESTORE, or UNDO | `game over "text"`, `#GameOver`, `host.Endings` (D-275) | death screen |
 | mark | A named spot in a scene where characters stand and walk to | `marks:`; a waypoint in the map code | waypoint (in user copy) |
 | room block | A scene's layout in art pixels: where each mark and prop stands, the walkways between marks, and the exits to other scenes | `room <Scene>:` (D-199) | layout file, room script |
 | verb | A player action from the verb bar: Walk, Look, Talk, Take, Use | `verb` | |

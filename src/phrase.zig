@@ -45,6 +45,11 @@ pub const Key = enum {
     spell_unlearned,
     spell_word_unknown,
     spell_combine_how,
+    hands_off,
+    game_over_prompt,
+    game_over_prompt_no_saves,
+    no_undo,
+    undone,
 };
 
 pub const Entry = struct {
@@ -95,6 +100,12 @@ pub const ENTRIES = [_]Entry{
     .{ .name = "SpellUnlearned", .english = "{caster} does not know the words for {spell}.", .slots = &.{ "caster", "spell" } },
     .{ .name = "SpellWordUnknown", .english = "{caster} does not know the word {word}.", .slots = &.{ "caster", "word" } },
     .{ .name = "SpellCombineHow", .english = "Combine a power, an element, and a form word." },
+    // `hands off` and `game over` (P59-04, P59-05, D-274, D-275).
+    .{ .name = "HandsOff", .english = "Not now; watch." },
+    .{ .name = "GameOverPrompt", .english = "Would you like to RESTART, RESTORE a saved game, or UNDO your last move?" },
+    .{ .name = "GameOverPromptNoSaves", .english = "Would you like to RESTART, or UNDO your last move?" },
+    .{ .name = "NoUndo", .english = "There is no move to undo." },
+    .{ .name = "Undone", .english = "[Previous turn undone.]" },
 };
 
 comptime {

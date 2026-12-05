@@ -3456,6 +3456,58 @@ One pattern example was the doc's error, not the engine's: `on cue Surveys(Hero)
 
 Alternatives: rejecting a stray `!` and rewriting the examples without negation or `else` (the maintainer preferred the engine to match the promise); a negated clause that binds its variables existentially (it would read a value no fact supplies); encoding negation in the pattern term's tag (an older reader would fail with a corrupt-looking `InvalidPatternTermTag` instead of naming the section it lacks).
 
+## D-272 A Prop Answers Verbs From a Respond Table (2026-12-04, status: accepted)
+
+Classic graphical adventure engines gave each noun a table of messages per verb, so most refusals ("It's bolted down.") were data, not code (P59-01). A BeSpoke script wrote a one-line handler for each.
+
+Decision (P59-02): `respond <Prop>:` holds indented `<Cue>[, <Cue>...]: "text"` lines and an optional `otherwise: "text"`.
+
+1. A line answers a command whose first or second object is the prop, as the command's reply, when no handler answers first. The first object's table is tried before the second's; a cue line beats the prop's `otherwise:`.
+2. Most specific wins. A handler that names one of the command's objects itself (`on cue Takes(Hero, Door)`, guarded or not) answers before the table when its guard admits; the table answers before handlers that reach the objects only through variables (`on cue Pushes(Hero, thing)`). A handler that declines leaves the table to answer.
+3. A table line answers before the engine's built-in verb, so `Takes:` on a portable prop refuses the take.
+4. `otherwise:` never answers `LooksAt` (the `look <Prop>: "text"` line owns it, D-214), `WalksTo`, `Surveys`, or `Inventory`; a `LooksAt:` line is refused for the same reason. Each cue must be an engine verb or a script `command`, and each table names a scene's prop.
+5. A reply takes the turn the parsed command takes (D-188) and fires nothing; `AfterAct` still runs.
+
+Packages carry the tables in a new required section, `RESP` (entity, cue, text rows; an empty cue is `otherwise:`), written only when a script has one. An older reader refuses such a package rather than carrying out verbs the script refuses. Saves are unchanged.
+
+Alternatives: keying lines by the typed verb word (`take:`), which is ambiguous where one word starts several frames (`take` and `take ... from`, `put ... on` and `put ... in`); letting any handler beat the table, which made a game's catch-all handlers (`Pushes(Hero, thing)`) silence every table.
+
+## D-273 Regions Group Rooms (2026-12-04, status: accepted)
+
+The same engines grouped rooms into regions whose code ran in every member room (P59-01).
+
+Decision (P59-03): `region <Name>: <Room>, <Room>...` on one line. Members are scenes; a region is not a scene and lists a room at most once; a room may belong to several regions.
+
+1. `Here(<Region>)` holds while the stage is in any member room, set and cleared with the room's own `Here` (D-217).
+2. `on enter <Region>:` and `on leave <Region>:` (the `EntersScene` and `LeavesScene` cues) fire only when the stage crosses the region's edge. Handlers queue nested: the room's leave, its regions' leaves, the new regions' enters, then the new room's enter.
+3. `BeforeAct`, `AfterAct`, and `NotHere` try the room with the target, the room alone, then each region holding the room in source order, with the target and alone; the first that answers is the only one that runs.
+
+Packages carry regions in a new required section, `REGN`, written only when a script declares one. Saves are unchanged: `Here(<Region>)` is an ordinary fact.
+
+## D-274 Hands Off Locks the Player's Input (2026-12-04, status: accepted)
+
+A scripted beat (a collapse, a cutscene) needs the player to watch, not act (P59-01).
+
+Decision (P59-04): the statements `hands off` and `hands on`.
+
+1. They remember and forget `#HandsOff(Scene)`, engine bookkeeping no script can write (D-164), so a save, a rewind, and an undo carry the lock. A 1.5 engine loads such a package and runs it without the lock.
+2. While it holds, `host.run_command` and `interpret_command` answer "Not now; watch." (phrase `HandsOff`) and take no turn, `press_button` and `act` do nothing, and the desktop window and browser runtime ignore clicks on the world. Saving, loading, pausing, and the timeline still work.
+3. A turn-clock host keeps ticking while it holds, so the beat plays out in the turn that started it, up to `host.MAX_HANDS_OFF_TICKS` (240) extra ticks; then the player has the clock back. `host.settle_more` is the one rule every turn host's loop asks (it also carries D-270's settle).
+4. `hands` stays a usable name: the words match only with `off` or `on` after them on the line.
+
+## D-275 Game Over Offers Restart, Restore, and Undo (2026-12-04, status: accepted)
+
+Classic adventures ended a lost or won game with a prompt to restart, restore, or undo, where BeSpoke scripts hand-rolled an ending with a room hook that refused every command (P59-01).
+
+Decision (P59-05): `game over "text"`.
+
+1. It says the text as the stage (`say Scene:`, templates allowed), releases `hands off`, remembers `#GameOver(Scene)`, and ends the routine or handler running it.
+2. After it, a typed line that starts with RESTART, RESTORE, or UNDO (any case) picks that ending (`CommandReply.ending`); any other answers the prompt and takes no turn. Buttons and clicks do nothing, and turn hosts stop settling.
+3. Every host offers RESTART and UNDO: `host.Endings` keeps the run as play began and the run before the last turn (one turn deep), and `host.run_turn` records the turn and carries both out. RESTORE is offered only where the host keeps saves (`vm.offers_restore`); the desktop window loads its quick save. The browser keeps no saves today, so its prompt reads "Would you like to RESTART, or UNDO your last move?" and RESTORE asks again. The Paper Kingdom's page reloads for RESTART, so its opening prints again.
+4. The prompt is two phrases (`GameOverPrompt`, `GameOverPromptNoSaves`), with `NoUndo` and `Undone`, so a script can reword them.
+
+No package section: the statement compiles to `say` and the ordinary fact opcodes. A 1.5 engine plays such a package and lets play continue after the end.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
@@ -3495,3 +3547,4 @@ Questions requiring maintainer or stakeholder input. This is their one home: HAN
 - **Q-033** ~~May the Studio rewrite a script's `frames WxH` (raised 2026-12-01, P52-11).~~ Answered 2026-12-01 by the maintainer: yes, and only the `frames` values of the image line being edited, kept with the re-sliced pixels as one edit the compiler checks (D-240).
 - **Q-034** ~~Who owns palette edits when a script declares `palette:` (raised 2026-12-01, P52-06, P52-07).~~ Answered 2026-12-01 by the maintainer: the declaration stays the author's and the editor edits pixels; Remap always, Spread and Mix only where no palette is declared, and cycling is a preview (D-241).
 - **Q-035** ~~A stray `!` in a script (raised 2026-12-04, session 149, P58-05).~~ Answered 2026-12-04 by the maintainer: make the engine match what the spec promises, D-271. The lexer reads `!=` and skips a lone `!` without an error, so `on cue X where !Lit(Hero):` compiles as `where Lit(Hero)`: the guard holds exactly when the author meant it not to. The P57-05 scenario-craft patterns in `docs/script_spec.md` use `where !X, !Y`, and one uses `else:`, which the parser rejects. Should the lexer reject a stray `!` (authors put the negation in the handler body, as The Paper Kingdom does), or should negated `where` guards become part of the language? Either way the spec examples are corrected with the answer.
+- **Q-036** Converting the graphical showcases to P59 forms (raised 2026-12-04, P59-06). In The Paper Kingdom a `respond` line or `look` line reads exactly as the handler it replaced, since every line is text. In the graphical games and proof decks (Sunken Vault, The Long Gallery, The Lantern Watch, The Cinder Table, and others), a one-line `say Scene:` handler shows as stage narration after the tick, while a `respond` or `look` reply shows on the banner at once. Converting them simplifies the scripts but changes how those lines appear and moves the proof goldens. Should they convert (accepting the banner), stay as handlers, or should a reply be shown as narration in graphical hosts?

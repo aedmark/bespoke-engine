@@ -59,7 +59,7 @@ const Game = struct {
     /// command fired lands in the same turn (D-270).
     fn settle(self: *Game) !void {
         var settled: usize = 0;
-        while (bespoke.host.turn_unsettled(&self.vm, &self.compiled) and settled < bespoke.host.MAX_SETTLE_TICKS) : (settled += 1) {
+        while (bespoke.host.settle_more(&self.vm, &self.compiled, settled)) : (settled += 1) {
             _ = try bespoke.host.tick(&self.vm, &self.compiled);
         }
     }

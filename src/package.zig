@@ -130,6 +130,13 @@ pub const Section = enum(u8) {
     /// would run each such handler exactly when its author meant it not to. Written only when
     /// a script negates a fact, so every other package is unchanged.
     negated_guards,
+    /// Props' `respond` tables (P59-02, D-272): (entity, cue, text) rows, an empty cue for a
+    /// table's `otherwise:` line. Required: a reader that skipped it would let the engine carry
+    /// out verbs the script refuses. Written only when a script has a table.
+    responses,
+    /// `region` lines (P59-03, D-273): a region entity and its room entities. Required: a
+    /// reader that skipped it would never move `Here(<Region>)` or fire its hooks.
+    regions,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -155,7 +162,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
-    "FMPT".*, "SDPT".*, "NGRD".*,
+    "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*,
 };
 
 comptime {
@@ -2186,6 +2193,26 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         },
         .fm_patches => return used(compiled.fm_patches.items.len) and try done(write_fm_patches(w, compiled.fm_patches.items)),
         .sid_patches => return used(compiled.sid_patches.items.len) and try done(write_sid_patches(w, compiled.sid_patches.items)),
+        .regions => {
+            if (compiled.regions.items.len == 0) return false;
+            try w.writeInt(u32, @intCast(compiled.regions.items.len), .little);
+            for (compiled.regions.items) |rg| {
+                try w.writeInt(u32, rg.entity.to_int(), .little);
+                try w.writeInt(u16, @intCast(rg.rooms.len), .little);
+                for (rg.rooms) |room| try w.writeInt(u32, room.to_int(), .little);
+            }
+            return true;
+        },
+        .responses => {
+            if (compiled.responses.items.len == 0) return false;
+            try w.writeInt(u32, @intCast(compiled.responses.items.len), .little);
+            for (compiled.responses.items) |r| {
+                try w.writeInt(u32, r.entity.to_int(), .little);
+                try write_str(w, r.cue);
+                try write_str(w, r.text);
+            }
+            return true;
+        },
         .negated_guards => {
             var guard_pairs: u32 = 0;
             for (compiled.cue_guards.items) |guard| for (guard.clauses) |c| {
@@ -3075,6 +3102,73 @@ pub fn load_package_linked(
         }
         try finish(&stream);
     };
+    var responses: std.ArrayListUnmanaged(command_mod.Response) = .empty;
+    errdefer {
+        for (responses.items) |*r| r.deinit_owned(allocator);
+        responses.deinit(allocator);
+    }
+    if (comptime linked.contains(.responses)) if (table.get(.responses)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        const count = try stream.takeInt(u32, .little);
+        // Untrusted: each row names an entity the package holds, a cue in the words a script
+        // may write, and words to say; a cue appears once per entity, and an empty section is
+        // never written (D-272).
+        if (count == 0 or count > MAX_RESPONSES) return error.InvalidResponse;
+        try responses.ensureTotalCapacity(allocator, count);
+        for (0..count) |_| {
+            const entity = EntityId.from_int(try stream.takeInt(u32, .little));
+            if (world.get_entity_name(entity) == null) return error.InvalidResponse;
+            const cue = try read_str(allocator, &stream);
+            const text = read_str(allocator, &stream) catch |err| {
+                allocator.free(cue);
+                return err;
+            };
+            var row: command_mod.Response = .{ .entity = entity, .cue = cue, .text = text };
+            var valid = text.len > 0;
+            for (cue) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '_') {
+                valid = false;
+            };
+            for (responses.items) |prior| {
+                if (prior.entity == entity and std.mem.eql(u8, prior.cue, cue)) valid = false;
+            }
+            if (!valid) {
+                row.deinit_owned(allocator);
+                return error.InvalidResponse;
+            }
+            responses.appendAssumeCapacity(row);
+        }
+        try finish(&stream);
+    };
+    var regions: std.ArrayListUnmanaged(codegen_mod.Region) = .empty;
+    errdefer {
+        for (regions.items) |rg| allocator.free(rg.rooms);
+        regions.deinit(allocator);
+    }
+    if (comptime linked.contains(.regions)) if (table.get(.regions)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        const count = try stream.takeInt(u32, .little);
+        // Untrusted: each region and room names an entity the package holds, a region is not
+        // one of its own rooms nor listed twice, and a room appears once per region (D-273).
+        if (count == 0 or count > MAX_REGIONS) return error.InvalidRegion;
+        try regions.ensureTotalCapacity(allocator, count);
+        for (0..count) |_| {
+            const entity = EntityId.from_int(try stream.takeInt(u32, .little));
+            if (world.get_entity_name(entity) == null) return error.InvalidRegion;
+            for (regions.items) |prior| if (prior.entity == entity) return error.InvalidRegion;
+            const n = try stream.takeInt(u16, .little);
+            if (n == 0 or n > parser_mod.MAX_REGION_ROOMS) return error.InvalidRegion;
+            const rooms = try allocator.alloc(EntityId, n);
+            errdefer allocator.free(rooms);
+            for (rooms, 0..) |*slot, k| {
+                const room = EntityId.from_int(try stream.takeInt(u32, .little));
+                if (world.get_entity_name(room) == null or room == entity or
+                    std.mem.indexOfScalar(EntityId, rooms[0..k], room) != null) return error.InvalidRegion;
+                slot.* = room;
+            }
+            regions.appendAssumeCapacity(.{ .entity = entity, .rooms = rooms });
+        }
+        try finish(&stream);
+    };
     var speeds: std.ArrayListUnmanaged(codegen_mod.ActorSpeed) = .empty;
     errdefer speeds.deinit(allocator);
     if (comptime linked.contains(.speeds)) if (table.get(.speeds)) |bytes| {
@@ -3133,9 +3227,16 @@ pub fn load_package_linked(
         .branches = branches,
         .speeds = speeds,
         .buttons = buttons,
+        .responses = responses,
+        .regions = regions,
         .party = party,
     };
 }
+
+/// The most `respond` rows a package may hold (D-272): far past any table a script writes.
+const MAX_RESPONSES: u32 = 65_536;
+/// The most regions a package may hold (D-273).
+const MAX_REGIONS: u32 = 4096;
 
 /// The fastest speed a package may hold: the most a script may write (D-215).
 const parser_speed_cap = @import("compiler/parser.zig").MAX_SPEED;
@@ -4392,4 +4493,130 @@ test "D-271: compatibility fixture format-1-negation.bspk loads with its negated
     try testing.expect(!guard[0].negated and guard[1].negated);
     const rule = loaded.reactive_rules.items[0].clauses;
     try testing.expect(!rule[0].negated and rule[1].negated);
+}
+
+test "D-272: respond tables ride in a required RESP section, written only when used" {
+    const testing = std.testing;
+    const script =
+        \\respond Door:
+        \\  Takes: "It is bolted."
+        \\  otherwise: "The door ignores you."
+        \\scene Hall:
+        \\  cast: Hero
+        \\  props: Door
+    ;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, script, &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const resp = table.get(.responses).?;
+    const header_at = @intFromPtr(resp.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("RESP", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(SECTION_REQUIRED, bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        const door = world.lookup_entity("Door").?;
+        try testing.expectEqual(@as(usize, 2), loaded.responses.items.len);
+        try testing.expectEqualStrings("It is bolted.", command_mod.response_for(loaded.responses.items, "Takes", door, null).?);
+        try testing.expectEqualStrings("The door ignores you.", command_mod.response_for(loaded.responses.items, "Opens", door, null).?);
+        try testing.expect(command_mod.response_for(loaded.responses.items, "LooksAt", door, null) == null);
+    }
+    {
+        // A row naming an entity the package does not hold is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(resp.ptr) - @intFromPtr(bytes.items.ptr) + 4;
+        std.mem.writeInt(u32, bad[at..][0..4], 0xFFFF_0000, .little);
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidResponse, load_package(testing.allocator, &stream, &world, &spatial));
+    }
+    {
+        var plain = std.array_list.Managed(u8).init(testing.allocator);
+        defer plain.deinit();
+        try package_of(testing.allocator,
+            \\scene Hall:
+            \\  cast: Hero
+            \\  props: Door
+        , &plain);
+        const plain_table = try read_section_table(plain.items[@sizeOf(PackageHeader)..]);
+        try testing.expect(plain_table.get(.responses) == null);
+    }
+}
+
+test "D-273: regions ride in a required REGN section, written only when used" {
+    const testing = std.testing;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator,
+        \\region Deep: Cellar, Vault
+        \\scene Cellar:
+        \\  cast: Hero
+        \\  marks: A
+        \\scene Vault:
+        \\  marks: B
+    , &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const regn = table.get(.regions).?;
+    const header_at = @intFromPtr(regn.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("REGN", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(SECTION_REQUIRED, bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(usize, 1), loaded.regions.items.len);
+        const rg = loaded.regions.items[0];
+        try testing.expectEqual(world.lookup_entity("Deep").?, rg.entity);
+        try testing.expect(rg.holds(world.lookup_entity("Vault").?));
+    }
+    {
+        // A region listing itself as a room is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(regn.ptr) - @intFromPtr(bytes.items.ptr);
+        const region_id = std.mem.readInt(u32, bad[at + 4 ..][0..4], .little);
+        std.mem.writeInt(u32, bad[at + 4 + 4 + 2 ..][0..4], region_id, .little);
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidRegion, load_package(testing.allocator, &stream, &world, &spatial));
+    }
+}
+
+test "D-272, D-273: compatibility fixture format-1-respond-regions.bspk loads its table and region" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-respond-regions.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    const sections = try sections_of(fixture);
+    try testing.expect(sections.contains(.responses) and sections.contains(.regions));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const barrel = world.lookup_entity("Barrel").?;
+    try testing.expectEqualStrings("It is too heavy.", command_mod.response_for(loaded.responses.items, "Takes", barrel, null).?);
+    try testing.expectEqualStrings("The barrel ignores you.", command_mod.response_for(loaded.responses.items, "Opens", barrel, null).?);
+    try testing.expectEqual(@as(usize, 1), loaded.regions.items.len);
+    try testing.expect(loaded.regions.items[0].holds(world.lookup_entity("Vault").?));
 }

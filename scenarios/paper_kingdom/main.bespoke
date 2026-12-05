@@ -334,6 +334,33 @@ look PrintingPress: "A little iron hand press, the binder's pride. Its bed lies 
 look Lever: "A long iron lever. Pulling it brings the platen down on whatever lies on the bed."
 look Stove: "A pot-bellied stove, banked for the night. Its embers give the only light down here."
 look Cord: "The lamp's braided cord runs from the floor up over the edge of the bench. It has plenty of handholds."
+look Crane: "A crane folded from a page of a road atlas, so that tiny roads and rivers wander over its wings. Its eye is a pencil dot, and it is looking at you."
+look Banner: "A square of pale blue tissue paper, thin as breath, pinned to the tower roof."
+look Barb: "A single barb of goose feather, long and soft as a plume. Ticklish, if anything is."
+look Dagger: "A brass dagger, the printer's obelus that marks a footnote, cast in type metal."
+look ChocolateCoin: "A chocolate coin wrapped in gold foil and stamped with a lion. It would be a shame to waste the foil."
+look Proof: "A crumpled proof of a sermon, struck through with the binder's red pencil. In the third line the word THE is printed as TEH. It is circled, twice."
+
+# What a prop answers a verb no handler takes (P59-02): one table per prop.
+respond Quill:
+  Takes: "The quill is as tall as a tree and wet at the tip. Its loose barb, though, you could pull free."
+respond Dabber:
+  Dips: "There is no ink here."
+respond BinderLamp:
+  SwitchesOn: "The switch is on the lamp's base, at the edge of the bench."
+  SwitchesOff: "You would rather not be in the dark."
+  Takes: "It weighs as much as a house."
+respond Jar:
+  Takes: "It is as big as a cottage, and made of glass."
+respond Proof:
+  Reads: "'...and TEH meek shall inherit...' The binder has written 'Rubbish!' in the margin."
+respond Cat:
+  Takes: "You would sooner take a mountain."
+  Wakes: "You consider waking a cat when you are the size of a mouse, and decide against it."
+  Pushes: "You lean against her flank. It is like pushing a hillside, a warm one. She does not notice."
+  TalksTo: "She is asleep. You would like her to stay that way."
+respond PrintingPress:
+  Takes: "Ha."
 
 # ---------------------------------------------------------------- music
 
@@ -826,9 +853,6 @@ on cue LooksAt(Hero, Drawbridge):
   if not Closed(Drawbridge):
     say Scene: "The drawbridge lies flat across the moat."
 
-on cue LooksAt(Hero, Crane):
-  say Scene: "A crane folded from a page of a road atlas, so that tiny roads and rivers wander over its wings. Its eye is a pencil dot, and it is looking at you."
-
 on cue TalksTo(Hero, Crane, thing):
   fire TalksTo(Hero, Crane)
 
@@ -890,9 +914,6 @@ on cue Gives(Hero, thing, King):
 
 on cue Takes(Hero, Manicule) where Carries(King, Manicule):
   say King: "Unhand our sceptre!"
-
-on cue LooksAt(Hero, Banner):
-  say Scene: "A square of pale blue tissue paper, thin as breath, pinned to the tower roof."
 
 # ---------------------------------------------------------------- folding
 
@@ -1030,12 +1051,6 @@ on cue LooksAt(Hero, Paperclip):
 on cue LooksAt(Hero, Pilcrow):
   say Scene: "A brass pilcrow, the reversed P that marks a paragraph, cast in type metal and still faintly inky."
 
-on cue Takes(Hero, Quill):
-  say Scene: "The quill is as tall as a tree and wet at the tip. Its loose barb, though, you could pull free."
-
-on cue LooksAt(Hero, Barb):
-  say Scene: "A single barb of goose feather, long and soft as a plume. Ticklish, if anything is."
-
 on cue Takes(Hero, Barb) where At(Barb, InkwellRim):
   forget At(Barb, InkwellRim)
   remember Carries(Hero, Barb)
@@ -1061,9 +1076,6 @@ on cue Dips(Hero, Dabber) where Here(InkwellRim):
       say Scene: "You lean over the rim and roll the dabber in the ink until the leather glistens black."
       remember Scored(PointInk)
       say Scene: "(Your score has gone up.)"
-
-on cue Dips(Hero, Dabber):
-  say Scene: "There is no ink here."
 
 on cue Dips(Hero, Paperclip, Inkwell):
   fire Fishes(Hero, Paperclip)
@@ -1104,19 +1116,7 @@ on cue SwitchesOn(Hero, BinderLamp) where Here(BenchEdge):
     remember Scored(PointLamp)
     say Scene: "(Your score has gone up.)"
 
-on cue SwitchesOn(Hero, BinderLamp):
-  say Scene: "The switch is on the lamp's base, at the edge of the bench."
-
-on cue SwitchesOff(Hero, BinderLamp):
-  say Scene: "You would rather not be in the dark."
-
-on cue Takes(Hero, BinderLamp):
-  say Scene: "It weighs as much as a house."
-
 # ---------------------------------------------------------------- the shelf and the books
-
-on cue LooksAt(Hero, Dagger):
-  say Scene: "A brass dagger, the printer's obelus that marks a footnote, cast in type metal."
 
 on cue Takes(Hero, Dagger) where At(Dagger, BookGap):
   forget At(Dagger, BookGap)
@@ -1170,12 +1170,6 @@ on cue LooksAt(Hero, Jar):
     say Scene: "A squat glass jar, its lid screwed on. Inside, a chocolate coin in gold foil."
   if not Contains(Jar, ChocolateCoin):
     say Scene: "A squat glass jar, empty."
-
-on cue Takes(Hero, Jar):
-  say Scene: "It is as big as a cottage, and made of glass."
-
-on cue LooksAt(Hero, ChocolateCoin):
-  say Scene: "A chocolate coin wrapped in gold foil and stamped with a lion. It would be a shame to waste the foil."
 
 on cue Unwraps(Hero, ChocolateCoin):
   if not Carries(Hero, ChocolateCoin):
@@ -1278,12 +1272,6 @@ when Candle forgets Lit:
 
 # ---------------------------------------------------------------- the floor and the basket
 
-on cue LooksAt(Hero, Proof):
-  say Scene: "A crumpled proof of a sermon, struck through with the binder's red pencil. In the third line the word THE is printed as TEH. It is circled, twice."
-
-on cue Reads(Hero, Proof):
-  say Scene: "'...and TEH meek shall inherit...' The binder has written 'Rubbish!' in the margin."
-
 on cue LooksAt(Hero, Card):
   if Printed(Card):
     say Scene: "A visiting card, printed in crisp black with five marks: a pointing hand, a pilcrow, a dagger, three stars, and a flower. Beneath them, in letters you could swear were not in the forme, is a single line of text."
@@ -1314,7 +1302,7 @@ on cue Reads(Hero, Card):
         say Scene: "The bindery swings away from you like a theatre curtain falling. The floor drops, the stove shrinks to a toy, and the press is a little iron thing at your knee. You are standing in the binder's workshop at your own size, holding a visiting card with five marks on it, and the first grey light of morning is in the window."
         say Scene: "On the bench, the paper castle stands as it always did. But the king on his throne is wearing a crown of gold foil, and on the tower roof, a pin stands where a tissue banner used to be."
         say Scene: "*** You have been unfolded ***"
-        say Scene: "Your final score is {count Scored(_)} of 15. Thank you for playing The Paper Kingdom."
+        game over "Your final score is {count Scored(_)} of 15. Thank you for playing The Paper Kingdom."
 
 # ---------------------------------------------------------------- the press
 
@@ -1323,15 +1311,6 @@ on cue LooksAt(Hero, Cat):
     say Scene: "A large grey cat, curled across the press bed with her tail over her nose. A brass corner pokes out from under her side. She purrs like a ship's engine. You are, you realise, exactly the size of a mouse."
   if Moved(Cat):
     say Scene: "The grey cat sleeps by the stove, one paw twitching."
-
-on cue Takes(Hero, Cat):
-  say Scene: "You would sooner take a mountain."
-
-on cue Wakes(Hero, Cat):
-  say Scene: "You consider waking a cat when you are the size of a mouse, and decide against it."
-
-on cue Pushes(Hero, Cat):
-  say Scene: "You lean against her flank. It is like pushing a hillside, a warm one. She does not notice."
 
 on cue Tickles(Hero, Cat, Barb):
   fire Tickles(Hero, Cat)
@@ -1481,9 +1460,6 @@ on cue Pulls(Hero, thing):
 on cue Pushes(Hero, thing):
   say Scene: "Nothing happens."
 
-on cue Takes(Hero, PrintingPress):
-  say Scene: "Ha."
-
 # ---------------------------------------------------------------- distant and absent things
 
 on cue NotHere(Hero, room, PrintingPress):
@@ -1530,9 +1506,6 @@ on cue Smells(Hero) where Here(Drawer):
 on cue Smells(Hero):
   say Scene: "Paste, paper, and old leather."
 
-on cue TalksTo(Hero, Cat):
-  say Scene: "She is asleep. You would like her to stay that way."
-
 on cue TalksTo(Hero, thing):
   say Scene: "There is no answer."
 
@@ -1566,9 +1539,6 @@ on cue Helps(Hero):
   say Scene: "Other useful verbs: FOLD, UNWRAP, BEND, FISH, DIP, INK, LIGHT, BLOW OUT, TICKLE, PULL, PUSH, CLIMB, JUMP, READ, GIVE, LISTEN, SMELL, WAIT, and SCORE. Press H for a hint."
 
 # ---------------------------------------------------------------- the end
-
-on cue BeforeAct(Hero, room) where Restored(Hero):
-  say Scene: "The tale is told. Reload the page to play again."
 
 # The binder's clock keeps time above, whatever you do.
 routine Clockwork(Hero):

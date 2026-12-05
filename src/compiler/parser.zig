@@ -67,6 +67,11 @@ pub const Expr = union(enum) {
 };
 
 pub const Stmt = union(enum) {
+    /// `hands off` (true) or `hands on` (false) (P59-04, D-274): locks the player's input for
+    /// a scripted beat, and gives it back.
+    hands: bool,
+    /// `game over "text"` (P59-05, D-275): says the text, ends play, and ends the routine.
+    game_over: []const u8,
     remember: struct {
         relation: []const u8,
         args: []const []const u8,
@@ -268,6 +273,8 @@ pub const SCENE_LEAVE_CUE = "LeavesScene";
 pub const MAX_SPEED: u32 = 100;
 /// The most party members a script may list: the portraits and number keys the window has.
 pub const MAX_PARTY: usize = 4;
+/// The most rooms one `region` line lists (P59-03, D-273).
+pub const MAX_REGION_ROOMS: usize = 64;
 /// `room <Scene>:`: where the scene's marks and props stand, which marks walkways join, and
 /// where exits lead. Checked against the scene's lists before codegen sees it.
 pub const RoomDecl = struct {
@@ -791,6 +798,12 @@ pub const NameDecl = struct {
 /// starting value in place (P47-05, D-202).
 pub const InitialFactLine = struct { relation: []const u8, args: []const []const u8, line: u32 };
 pub const PhraseDecl = struct { key: []const u8, text: []const u8 };
+/// One line of a `respond <Prop>:` table (P59-02, D-272): what the prop answers a cue with
+/// when no handler fires. An empty `cue` is the `otherwise:` line.
+/// `region <Name>: <Room>, <Room>...` (P59-03, D-273): rooms that share `Here(<Name>)`,
+/// `on enter`/`on leave` at the region's edge, and room hooks.
+pub const RegionDecl = struct { name: []const u8, rooms: []const []const u8, line: u32 };
+pub const ResponseDecl = struct { entity: []const u8, cue: []const u8, text: []const u8, line: u32 };
 
 pub const AST = struct {
     /// Pixel art and what it is attached to (P46-03, D-155).
@@ -809,6 +822,10 @@ pub const AST = struct {
     display_names: std.ArrayListUnmanaged(NameDecl) = .empty,
     /// `look <Thing>: "text"` (P50-14, D-214): what LOOK says of a prop no handler answers.
     look_texts: std.ArrayListUnmanaged(NameDecl) = .empty,
+    /// `respond <Prop>:` tables (P59-02, D-272), one entry per cue named, in source order.
+    responses: std.ArrayListUnmanaged(ResponseDecl) = .empty,
+    /// `region` lines (P59-03, D-273), in source order; room lists in the parser's allocator.
+    regions: std.ArrayListUnmanaged(RegionDecl) = .empty,
     /// `player <Name>` (P50-14, D-214): the actor clicks and typed commands act for.
     player: ?NameDecl = null,
     speeds: std.ArrayListUnmanaged(SpeedDecl) = .empty,
@@ -894,6 +911,8 @@ pub const AST = struct {
     pub fn deinit(self: *AST) void {
         self.display_names.deinit(self.allocator);
         self.look_texts.deinit(self.allocator);
+        self.responses.deinit(self.allocator);
+        self.regions.deinit(self.allocator);
         self.speeds.deinit(self.allocator);
         self.buttons.deinit(self.allocator);
         self.party.deinit(self.allocator);
@@ -1686,6 +1705,10 @@ pub const Parser = struct {
                         ast.party_line = @intCast(start.line);
                         continue;
                     }
+                    // `respond <Prop>:` (P59-02, D-272), matched by the name and colon after it.
+                    if (try self.take_respond_decl(&ast, start)) continue;
+                    // `region <Name>: <Room>, <Room>` (P59-03, D-273), matched like `respond`.
+                    if (try self.take_region_decl(&ast, start)) continue;
                     // `branch <Name>:` (P50-13, D-235), matched by the colon after the name, so
                     // `branch` stays a usable name.
                     if (try self.take_branch_decl(&ast, start)) continue;
@@ -1940,6 +1963,114 @@ pub const Parser = struct {
     /// stream untouched so `talk` stays usable as a name.
     /// `branch <Name>:` and its lines, with `start` the consumed `branch` (D-235). Returns false,
     /// leaving the tokens alone, when no name and colon follow on its line.
+    /// `respond <Prop>:` and its indented `<Cue>[, <Cue>...]: "text"` and `otherwise: "text"`
+    /// lines (P59-02, D-272). Matched only when a name and a colon follow on the same line, so
+    /// `respond` stays a usable name.
+    fn take_respond_decl(self: *Parser, ast: *AST, start: Token) !bool {
+        if (!std.mem.eql(u8, start.slice, "respond") or self.current.line != start.line or
+            (self.current.tag != .identifier and self.current.tag != .string_literal)) return false;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        const prop = try self.parse_name();
+        if (self.current.tag != .colon) {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            return false;
+        }
+        try self.advance();
+        if (self.current.tag != .indent) return self.error_at(start, "respond '{s}' needs indented lines, such as 'Takes: \"It is bolted down.\"'", .{prop});
+        try self.advance();
+        for (ast.responses.items) |prior| {
+            if (std.mem.eql(u8, prior.entity, prop)) return self.error_at(start, "respond '{s}' is declared twice; give it one table", .{prop});
+        }
+        const first = ast.responses.items.len;
+        while (self.current.tag != .dedent and self.current.tag != .eof) {
+            const line_tok = self.current;
+            var cues: [16][]const u8 = undefined;
+            var n: usize = 0;
+            while (true) {
+                const cue_tok = self.current;
+                if (cue_tok.tag != .identifier) return self.error_at(cue_tok, "respond '{s}' lines start with a cue, such as 'Takes:', or 'otherwise:'", .{prop});
+                try self.advance();
+                if (n == cues.len) return self.error_at(cue_tok, "one respond line names at most {d} cues", .{cues.len});
+                cues[n] = if (std.mem.eql(u8, cue_tok.slice, "otherwise")) "" else cue_tok.slice;
+                n += 1;
+                if (self.current.tag != .comma) break;
+                try self.advance();
+            }
+            if (self.current.tag != .colon) return self.error_at(self.current, "expected ':' and the words '{s}' answers", .{prop});
+            try self.advance();
+            if (self.current.tag != .string_literal) return self.error_at(self.current, "respond '{s}' needs its answer in quotes", .{prop});
+            const text = (try self.expect(.string_literal)).slice;
+            if (text.len == 0) return self.error_at(line_tok, "respond '{s}' needs words to say", .{prop});
+            for (cues[0..n]) |cue| {
+                for (ast.responses.items[first..]) |prior| {
+                    if (std.mem.eql(u8, prior.cue, cue)) return self.error_at(line_tok, "respond '{s}' answers {s} twice", .{ prop, if (cue.len == 0) "otherwise" else cue });
+                }
+                try ast.responses.append(self.allocator, .{ .entity = prop, .cue = cue, .text = text, .line = @intCast(line_tok.line) });
+            }
+        }
+        if (self.current.tag == .dedent) try self.advance();
+        return true;
+    }
+
+    /// `region <Name>: <Room>, <Room>...` on one line (P59-03, D-273). Matched only when a name
+    /// and a colon follow, so `region` stays a usable name.
+    fn take_region_decl(self: *Parser, ast: *AST, start: Token) !bool {
+        if (!std.mem.eql(u8, start.slice, "region") or self.current.line != start.line or
+            (self.current.tag != .identifier and self.current.tag != .string_literal)) return false;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        const name = try self.parse_name();
+        if (self.current.tag != .colon) {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            return false;
+        }
+        try self.advance();
+        var rooms: std.ArrayListUnmanaged([]const u8) = .empty;
+        while (true) {
+            if (self.current.line != start.line or (self.current.tag != .identifier and self.current.tag != .string_literal))
+                return self.error_at(start, "region '{s}' lists its rooms on the same line, such as 'region {s}: Cellar, Vault'", .{ name, name });
+            const room = try self.parse_name();
+            for (rooms.items) |prior| if (std.mem.eql(u8, prior, room)) return self.error_at(start, "region '{s}' lists '{s}' twice", .{ name, room });
+            if (rooms.items.len == MAX_REGION_ROOMS) return self.error_at(start, "a region holds at most {d} rooms", .{MAX_REGION_ROOMS});
+            try rooms.append(self.allocator, room);
+            if (self.current.tag != .comma or self.current.line != start.line) break;
+            try self.advance();
+        }
+        for (ast.regions.items) |prior| {
+            if (std.mem.eql(u8, prior.name, name)) return self.error_at(start, "region '{s}' is declared twice", .{name});
+        }
+        try ast.regions.append(self.allocator, .{ .name = name, .rooms = try rooms.toOwnedSlice(self.allocator), .line = @intCast(start.line) });
+        return true;
+    }
+
+    /// When the token after `start` is `start`'s current token and one of two words on the same
+    /// line, that word; the caller has not yet consumed `start`.
+    fn next_word_on_line(self: *Parser, start: Token, a: []const u8, b: []const u8) ?[]const u8 {
+        if (self.current.tag != .identifier or self.current.slice.ptr != start.slice.ptr) return null;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        defer {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+        }
+        self.advance() catch return null;
+        if (self.current.line != start.line) return null;
+        // `on` is a keyword; `off` and `over` are words.
+        const slice = self.current.slice;
+        if (std.mem.eql(u8, slice, a)) return a;
+        if (std.mem.eql(u8, slice, b)) return b;
+        return null;
+    }
+
     fn take_branch_decl(self: *Parser, ast: *AST, start: Token) !bool {
         if (!std.mem.eql(u8, start.slice, "branch") or self.current.tag != .identifier or self.current.line != start.line) return false;
         const save_lexer = self.lexer.*;
@@ -4393,6 +4524,23 @@ pub const Parser = struct {
         for (ast.look_texts.items) |lt| {
             if (!listed_in(ast, lt.entity, .props)) return self.error_line(lt.line, "LOOK text names '{s}', which is no scene's prop", .{lt.entity});
         }
+        // A region groups scenes and is not one itself (P59-03, D-273).
+        for (ast.regions.items) |rg| {
+            if (is_scene(ast, rg.name)) return self.error_line(rg.line, "region '{s}' has a scene's name; name the region apart from its rooms", .{rg.name});
+            for (ast.regions.items) |other| if (std.mem.eql(u8, other.name, rg.name) and other.line != rg.line)
+                return self.error_line(rg.line, "region '{s}' is declared twice", .{rg.name});
+            for (rg.rooms) |room| {
+                if (!is_scene(ast, room)) return self.error_line(rg.line, "region '{s}' lists '{s}', which is no scene", .{ rg.name, room });
+            }
+        }
+        // A response answers a cue the parser can produce: an engine verb or a script command
+        // (P59-02, D-272). `LooksAt` belongs to `look <Prop>: "text"`.
+        for (ast.responses.items) |r| {
+            if (!listed_in(ast, r.entity, .props)) return self.error_line(r.line, "respond names '{s}', which is no scene's prop", .{r.entity});
+            if (r.cue.len == 0) continue;
+            if (std.mem.eql(u8, r.cue, "LooksAt")) return self.error_line(r.line, "'{s}' answers LooksAt with a look line, such as look {s}: \"...\"", .{ r.entity, r.entity });
+            if (!response_cue_known(ast, r.cue)) return self.error_line(r.line, "respond '{s}' names cue '{s}', which no verb produces; declare a 'command {s}: \"...\"' line or use an engine verb such as Takes", .{ r.entity, r.cue, r.cue });
+        }
         for (ast.speeds.items) |sp| {
             if (!listed_in(ast, sp.actor, .cast)) return self.error_line(sp.line, "speed names '{s}', who is in no scene's cast", .{sp.actor});
         }
@@ -4402,6 +4550,17 @@ pub const Parser = struct {
     fn routine_declared(ast: *const AST, name: []const u8) bool {
         for (ast.routines.items) |r| if (std.mem.eql(u8, r.name, name)) return true;
         for (ast.paths.items) |p| for (p.routines) |r| if (std.mem.eql(u8, r.name, name)) return true;
+        return false;
+    }
+
+    fn is_scene(ast: *const AST, name: []const u8) bool {
+        for (ast.scenes.items) |sc| if (std.mem.eql(u8, sc, name)) return true;
+        return false;
+    }
+
+    fn response_cue_known(ast: *const AST, cue: []const u8) bool {
+        for (command_mod.DEFAULT_FRAMES) |f| if (std.mem.eql(u8, f.cue, cue)) return true;
+        for (ast.commands.items) |c| if (std.mem.eql(u8, c.cue, cue)) return true;
         return false;
     }
 
@@ -5135,6 +5294,25 @@ pub const Parser = struct {
                         } else {
                             try list.append(.{ .start_routine = .{ .name = name, .line = line, .col = col } });
                         }
+                        continue;
+                    }
+                    // `hands off` / `hands on` (P59-04, D-274) and `game over "text"` (P59-05,
+                    // D-275): words, matched with the word after them on the line, so `hands`
+                    // and `game` stay usable names.
+                    if (std.mem.eql(u8, start.slice, "hands")) if (self.next_word_on_line(start, "off", "on")) |word| {
+                        try self.advance();
+                        try self.advance();
+                        try list.append(.{ .hands = std.mem.eql(u8, word, "off") });
+                        continue;
+                    };
+                    if (std.mem.eql(u8, start.slice, "game") and self.next_word_on_line(start, "over", "over") != null) {
+                        try self.advance();
+                        try self.advance();
+                        if (self.current.tag != .string_literal or self.current.line != start.line)
+                            return self.error_at(start, "'game over' needs the words that end the game, such as game over \"You have died.\"", .{});
+                        const text = (try self.expect(.string_literal)).slice;
+                        if (text.len == 0) return self.error_at(start, "'game over' needs words to say", .{});
+                        try list.append(.{ .game_over = text });
                         continue;
                     }
                     // `fire <Cue>(...)` (D-223): `fire` is a word, so `fire is lit` still reads

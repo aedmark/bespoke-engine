@@ -17,7 +17,7 @@ The builder generates a project with `bespoke init paper_kingdom --template text
 | File | Purpose |
 | --- | --- |
 | `main.bespoke` | The whole game |
-| `walkthrough.txt` | A 73-move winning route, one command per line |
+| `walkthrough.txt` | A 72-move winning route, one command per line |
 | `golden.txt` | The browser transcript of the walkthrough; `--update-golden` rewrites it for an intended change |
 | `game_test.zig` | Native tests: the win, same-move room text, refusals, the drip, the silverfish, and save and restore |
 | `web.zig` | The browser host: no picture, speaker display names, a heading mark on room names, and `game_score()` |

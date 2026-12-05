@@ -1,0 +1,30 @@
+# After game over a line asks for an ending; UNDO takes back the fatal move.
+# pins: D-275; script_spec.md "Hands Off and Game Over"
+# ticks: 20
+# input: 0 use coin
+# input: 0 jump
+# input: 0 look
+# input: 0 undo
+# expect line: You fall into the dark.
+# expect line: Would you like to RESTART, or UNDO your last move?
+# expect line: [Previous turn undone.]
+# expect fact: Kept(Coin)
+# expect no fact: Fell(Scout)
+
+clock: turns
+player Scout
+entity Scene
+
+scene: Yard
+cast: Scout
+props: Coin
+marks: Gate
+
+command Jumps: "jump"
+
+on cue Uses(Scout, Coin):
+  remember Kept(Coin)
+
+on cue Jumps(Scout):
+  remember Fell(Scout)
+  game over "You fall into the dark."

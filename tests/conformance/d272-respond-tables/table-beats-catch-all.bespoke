@@ -1,0 +1,21 @@
+# The table answers before a handler that reaches the prop only through a variable.
+# pins: D-272
+# ticks: 4
+# input: 0 use lamp
+# input: 1 use cask
+# expect line: Nothing happens to the lamp.
+# expect no fact: Used(Lamp)
+# expect fact: Used(Cask)
+
+player Scout
+
+scene: Yard
+cast: Scout
+props: Lamp, Cask
+marks: Gate
+
+respond Lamp:
+  Uses: "Nothing happens to the lamp."
+
+on cue Uses(Scout, thing):
+  remember Used(thing)

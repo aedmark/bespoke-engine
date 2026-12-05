@@ -14,6 +14,12 @@ var output_len: usize = 0;
 var scene_buf: [128]u8 = undefined;
 var scene_len: usize = 0;
 var runtime_ptr: ?*Runtime = null;
+/// RESTART after `game over` (D-275) reloads the page, so the opening prints as it did.
+var restart_requested: bool = false;
+
+export fn game_restart_requested() u8 {
+    return @intFromBool(restart_requested);
+}
 
 /// The page sets a line that starts with this byte as a room heading. It is a control
 /// character, so no line a script says can begin with it.
@@ -108,10 +114,11 @@ fn afterTick(rt: *Runtime) !void {
 }
 
 fn typed(rt: *Runtime, line: []const u8) !void {
-    const program = rt.compiled_program() orelse return;
+    _ = rt.compiled_program() orelse return;
     const actor = rt.player() orelse return;
     var reply_buf: [256]u8 = undefined;
-    const reply = try bespoke.host.run_command(rt.virtual_machine(), program, &interpreter, actor, line, &reply_buf);
+    const reply = try rt.run_turn(&interpreter, actor, line, &reply_buf);
+    if (reply.ending == .restart) restart_requested = true;
     if (reply.text) |text| {
         append("{s}", .{text});
         rt.set_banner(text);

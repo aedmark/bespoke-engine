@@ -228,6 +228,51 @@ pub const DEFAULT_FRAMES = [_]struct { cue: []const u8, text: []const u8 }{
     .{ .cue = "WalksTo", .text = "walk to <thing>" },
 };
 
+/// One line of a prop's `respond` table (P59-02, D-272): the words `entity` answers `cue`
+/// with when no handler fires. An empty `cue` is the table's `otherwise:` line. Strings are
+/// owned by the program.
+pub const Response = struct {
+    entity: EntityId,
+    cue: []const u8,
+    text: []const u8,
+
+    pub fn deinit_owned(self: *Response, allocator: std.mem.Allocator) void {
+        allocator.free(self.cue);
+        allocator.free(self.text);
+        self.* = undefined;
+    }
+};
+
+/// A `respond` line that answers a command, and the prop whose table holds it.
+pub const ResponseHit = struct { entity: EntityId, text: []const u8 };
+
+/// What a prop's `respond` table answers `cue` with, trying the command's first object and
+/// then its second; a cue line beats the prop's `otherwise:`, and `LooksAt`, `WalksTo`,
+/// `Surveys`, and `Inventory` never reach `otherwise:` (LOOK text, walking, and the room and
+/// holdings lists own them). Null when no table answers.
+pub fn response_hit(responses: []const Response, cue: []const u8, a: ?EntityId, b: ?EntityId) ?ResponseHit {
+    if (responses.len == 0) return null;
+    const general = !std.mem.eql(u8, cue, "LooksAt") and !std.mem.eql(u8, cue, "WalksTo") and
+        !std.mem.eql(u8, cue, "Surveys") and !std.mem.eql(u8, cue, "Inventory");
+    for ([_]?EntityId{ a, b }) |maybe| {
+        const thing = maybe orelse continue;
+        var fallback: ?[]const u8 = null;
+        for (responses) |r| {
+            if (r.entity != thing) continue;
+            if (r.cue.len == 0) {
+                if (general) fallback = r.text;
+            } else if (std.mem.eql(u8, r.cue, cue)) return .{ .entity = thing, .text = r.text };
+        }
+        if (fallback) |text| return .{ .entity = thing, .text = text };
+    }
+    return null;
+}
+
+/// The words of `response_hit`, or null.
+pub fn response_for(responses: []const Response, cue: []const u8, a: ?EntityId, b: ?EntityId) ?[]const u8 {
+    return if (response_hit(responses, cue, a, b)) |hit| hit.text else null;
+}
+
 /// The most `button` lines a script may write (P50-24, D-221): a row a page and a phone fit.
 pub const MAX_BUTTONS: usize = 8;
 /// The longest button label, in bytes.

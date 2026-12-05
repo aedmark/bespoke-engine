@@ -508,6 +508,59 @@ when Supports(Pedestal, Lantern), Lit(Lantern), !Unlocked(VaultDoor):
   say VaultDoor: "Twin bolts draw back as the badge drops into your hand."
 ```
 
+#### Verb Responses (P59-02, D-272)
+
+A prop answers verbs from a table, beside its `look <Prop>: "text"` line, with no handler:
+
+```bespoke
+respond Door:
+  Takes: "It is bolted to the wall."
+  Pushes, Pulls: "It does not move."
+  otherwise: "The door ignores you."
+```
+
+- Each line names one or more cues (an engine verb from the frames above, or a script `command`) and the words to answer with. `otherwise:` answers any other verb whose object is the prop. A table names a scene's prop and answers each cue once.
+- A line answers as the command's reply, takes the turn the command takes, and fires nothing; `AfterAct` still runs. The command's first object's table is tried, then its second's.
+- Most specific wins: a handler that names one of the command's objects (`on cue Takes(Hero, Door)`) answers first when its guard holds; the table answers before handlers that reach the objects only through variables (`on cue Pushes(Hero, thing)`) and before the engine's own verb, so `Takes:` refuses a take.
+- `LooksAt` belongs to the `look` line: a table may not name it, and `otherwise:` never answers it, nor `WalksTo`, `Surveys`, or `Inventory`.
+
+#### Regions (P59-03, D-273)
+
+`region <Name>: <Room>, <Room>...` groups scenes. A room may be in several regions; a region is not a scene.
+
+```bespoke
+region Castle: CastleGate, Courtyard, ThroneRoom
+
+on enter Castle:
+  say Scene: "Paper banners stir as you pass under the gate."
+
+on cue BeforeAct(Hero, Castle, thing) where Asleep(King):
+  say Scene: "A paper guard raises a finger to his lips."
+```
+
+- `Here(<Region>)` holds while the stage is in any of its rooms.
+- `on enter <Region>:` and `on leave <Region>:` fire only on crossing the region's edge, nested around the room's own: the room's leave, the region's leave, the new region's enter, the new room's enter.
+- `BeforeAct`, `AfterAct`, and `NotHere` try the room (with the target, then alone), then each region holding the room in source order; the first that answers is the only one.
+
+#### Hands Off and Game Over (P59-04, P59-05, D-274, D-275)
+
+```bespoke
+on cue Pulls(Hero, Lever):
+  hands off
+  say Scene: "The floor tilts."
+  wait 3
+  say Scene: "It settles, and so do you."
+  hands on
+
+on cue Jumps(Hero) where Here(TowerTop):
+  game over "You fall a long way. *** You have been flattened ***"
+```
+
+- `hands off` locks the player's input: typed lines answer "Not now; watch." and take no turn, and buttons and clicks on the world do nothing. `hands on` gives it back. Under `clock: turns` the clock keeps running while it holds, so the beat plays out within the turn that started it (up to 240 extra ticks).
+- `game over "text"` says the text as the stage, ends the routine or handler, and ends play. A typed RESTART, RESTORE, or UNDO picks an ending; any other line answers "Would you like to RESTART, RESTORE a saved game, or UNDO your last move?" (without RESTORE where the host keeps no saves, as in the browser). UNDO goes back one turn, to before the move that ended the game; RESTART goes back to the start of play.
+- `hands` and `game` stay usable names: the statements match only as `hands off`, `hands on`, and `game over "..."`.
+- The phrases `HandsOff`, `GameOverPrompt`, `GameOverPromptNoSaves`, `NoUndo`, and `Undone` reword what the player reads.
+
 ### Presenting evidence (P44-03)
 
 `present <thing> to <thing>` and `show <thing> to <thing>` are engine frames for `Presents`. The first noun is the evidence and the second is the character, matching the cue's roles: `on cue Presents(Ines, Pell, ExposureSlip):`.
@@ -950,6 +1003,10 @@ The language conformance suite (P48-18, D-173) pins each frozen rule as runnable
 | Cue signatures and defaults (D-037) | `d037-cue-signatures/`: specific beats variable, actor-only default, unmatched cue runs nothing |
 | `where` guards (D-072) | `d072-cue-guards/`: a failed guard falls to a broader signature, a holding guard runs, a guard binds its parameter |
 | Negation, `else`, `stop`, and actorless routines (D-271) | `d271-negation-and-else/`: a negated guard holds without its fact and reads the cue's argument, a negated fact that would bind is refused, `else:` runs when false, a `when` rule negates and takes commas, and `routine Name:` with `wait 2` and `stop` ends early |
+| Verb responses (D-272) | `d272-respond-tables/`: a table answers a verb and refuses the engine's take, `otherwise:` answers the rest, a handler naming the prop beats the table, the table beats a catch-all handler, and a `LooksAt:` line is refused |
+| Regions (D-273) | `d273-regions/`: entering fires once at the edge and `Here` holds for the region, a region's `BeforeAct` guards a member room, and a region lists only scenes |
+| Hands off (D-274) | `d274-hands-off/`: typed lines are refused while it holds, and under a turn clock the beat runs within its turn |
+| Game over (D-275) | `d275-game-over/`: the prompt answers other lines, UNDO takes back the fatal move, and `game over` needs its words |
 | Handlers sharing a signature (D-160) | `d160-ordered-handlers/`: first holding guard wins, fall-through within a signature, unguarded default last, a handler after an unguarded one is refused |
 | Case decides role; bound bodies (D-161) | `d161-case-and-binding/`: a body reads parameters and guard variables, a state word is the relation, lowercase declarations, unbound lowercase names, and `when` body variables are refused |
 | Case-only name twins (D-177) | `d177-case-twins/`: entity, relation, routine, and scene names differing only in case from an existing name are refused with help naming the existing spelling |

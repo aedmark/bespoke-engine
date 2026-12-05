@@ -1,0 +1,10 @@
+# LOOK text belongs to a look line, so a respond table may not answer LooksAt.
+# pins: D-272
+# expect error: UnexpectedToken 10:1
+
+scene: Yard
+cast: Scout
+props: Lamp
+marks: Gate
+respond Lamp:
+  LooksAt: "A lamp."

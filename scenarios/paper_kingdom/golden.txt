@@ -250,6 +250,4 @@ The bindery swings away from you like a theatre curtain falling. The floor drops
 On the bench, the paper castle stands as it always did. But the king on his throne is wearing a crown of gold foil, and on the tower roof, a pin stands where a tissue banner used to be.
 *** You have been unfolded ***
 Your final score is 15 of 15. Thank you for playing The Paper Kingdom.
-> look
-The tale is told. Reload the page to play again.
-[score 15, turns 73]
+[score 15, turns 72]

@@ -1,0 +1,7 @@
+# game over says the words that end the game.
+# pins: D-275
+# expect error: UnexpectedToken 7:3
+
+entity Scene
+routine Ending:
+  game over

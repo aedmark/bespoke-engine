@@ -1,0 +1,18 @@
+# A handler that names the prop answers before its table.
+# pins: D-272
+# ticks: 3
+# input: 0 use lamp
+# expect fact: Lit(Lamp)
+
+player Scout
+
+scene: Yard
+cast: Scout
+props: Lamp
+marks: Gate
+
+respond Lamp:
+  Uses: "Nothing happens to the lamp."
+
+on cue Uses(Scout, Lamp):
+  remember Lit(Lamp)

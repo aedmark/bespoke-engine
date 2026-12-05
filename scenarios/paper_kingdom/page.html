@@ -160,6 +160,8 @@ WebAssembly.instantiateStreaming(fetch('paper_kingdom.wasm'), {}).then(({ instan
     }
     new Uint8Array(w.memory.buffer, w.wasm_query_ptr(), bytes.length).set(bytes);
     w.wasm_submit_command(bytes.length);
+    // RESTART after the story ends begins it again from the opening.
+    if (w.game_restart_requested && w.game_restart_requested()) { window.location.reload(); return; }
     drainText('reply');
     syncStatus();
     commandInput.focus();

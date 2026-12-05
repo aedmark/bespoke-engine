@@ -1,0 +1,29 @@
+# While hands off holds, typed commands are refused; hands on gives them back.
+# pins: D-274; script_spec.md "Hands Off and Game Over"
+# ticks: 10
+# input: 0 pull lever
+# input: 2 use bell
+# input: 7 use bell
+# expect line: Not now; watch.
+# expect fact: Rang(Bell)
+# expect no fact: RangTwice(Bell)
+
+player Scout
+entity Scene
+
+scene: Yard
+cast: Scout
+props: Lever, Bell
+marks: Gate
+
+command Pulls: "pull <thing>"
+
+on cue Pulls(Scout, Lever):
+  hands off
+  wait 4
+  hands on
+
+on cue Uses(Scout, Bell):
+  if Rang(Bell):
+    remember RangTwice(Bell)
+  remember Rang(Bell)

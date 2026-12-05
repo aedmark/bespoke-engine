@@ -1,0 +1,7 @@
+# A region lists scenes only.
+# pins: D-273
+# expect error: UnexpectedToken 7:1
+
+scene Cellar:
+  marks: A
+region Deep: Cellar, Attic

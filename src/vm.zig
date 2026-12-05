@@ -322,6 +322,9 @@ pub const VM = struct {
     /// again while this is non-zero, so they answer within the turn (D-270). Never saved: a
     /// host settles before it saves, and a restored game starts settled.
     queued_handlers: usize = 0,
+    /// Set by a host that keeps saves the player can load, so a `game over` prompt offers
+    /// RESTORE only where it works (P59-05, D-275). Host configuration, never saved.
+    offers_restore: bool = false,
     /// Paths and routines queued by `choose path` and `start`, in the order they ran, awaiting
     /// `dispatch_pending_runs` (D-225).
     pending_runs: std.ArrayListUnmanaged(PendingRun) = .empty,

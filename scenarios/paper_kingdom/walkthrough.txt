@@ -72,4 +72,3 @@
 0 take card
 0 score
 0 read card
-0 look

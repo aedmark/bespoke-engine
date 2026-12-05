@@ -35,6 +35,28 @@ Goal (maintainer, 2026-12-04): a text-only demo that is a fully playable parser 
 - [x] P58-04 The Paper Kingdom opens in the Studio as its 29th example.
 - [x] P58-05 The engine keeps the spec's promises (Q-035, D-271): a lone `!` is `not`; cue guards and `when` rules join facts with `and` or commas and negate any of them (a new required `NGRD` package section, written only when used); `if` takes `else:`; a bare `stop` ends a routine; `wait N` needs no `ticks`; `routine Name:` belongs to the Scene. The P57-05 pattern examples compile and run as written (one wrong `At(Hero, ...)` guard now reads `Here(...)`), with conformance cases in `tests/conformance/d271-negation-and-else/` and the `format-1-negation.bspk` fixture.
 
+## Phase 59: Adventure-Engine Authoring Forms
+
+Goal (maintainer, 2026-12-04): borrow four authoring forms that classic graphical adventure engines made routine, so a scenario says in one line what now takes a handler. Borrowed clean-room: from published fan documentation of those engines and from play behaviour, never from their code, and with no borrowed names in the engine or docs (D-075).
+
+- [x] P59-01 Study: which forms the classic engines' script layers shared (per-noun verb messages, room groups, input locks, a death prompt) and which BeSpoke already covers (room hooks, `look` text, turn settle, rewind). Items 2 to 5 follow from it; motion and depth forms go to Phase 60.
+- [x] P59-02 Verb responses (D-272): `respond <Prop>:` with `<Cue>[, <Cue>]: "text"` lines and `otherwise:` answers verbs with no handler, beside the prop's `look` text. Most specific wins: a handler naming an object beats the table, and the table beats catch-all handlers and the built-in verb. A new required `RESP` package section, written only when used.
+- [x] P59-03 Regions (D-273): `region <Name>: <Room>, <Room>` groups rooms. `Here(<Region>)` holds in any member room; `on enter`/`on leave` fire for a region only on crossing its edge; `BeforeAct`, `AfterAct`, and `NotHere` try the region after the room. A new required `REGN` package section, written only when used.
+- [x] P59-04 Hands off / hands on (D-274): `hands off` locks player input during a scripted beat and `hands on` returns it. Hosts refuse typed commands, clicks, and buttons while it holds; a turn-clock host keeps ticking until the beat ends (`host.settle_more`, up to `MAX_HANDS_OFF_TICKS`).
+- [x] P59-05 Game over (D-275): `game over "text"` ends play with a prompt; every host offers RESTART and UNDO (`host.Endings`, `host.run_turn`) and the desktop window RESTORE from its quick save, and refuses other input until the player picks one.
+- [~] P59-06 Simplify the showcases: rewrite the existing showcase games and demos (The Paper Kingdom first, then Signal 47, Harbour, and the proof decks) with P59-02 to P59-05 wherever a handler only says a line, repeats a room hook across rooms, or hand-rolls an input lock or ending, with goldens kept byte for byte unless a change is intended and called out. Done: The Paper Kingdom (six `look` lines and seven `respond` tables replace 18 handlers, and `game over` replaces its hand-rolled ending, so its walkthrough is 72 moves). Waiting on Q-036 for the graphical games and proof decks.
+- [ ] P59-07 Browser saves, so a page's `game over` prompt offers RESTORE as the desktop window's does (D-275): save and load slots in the Wasm runtime, kept in the page's storage.
+
+## Phase 60: Adventure-Engine Motion and Depth
+
+Goal (maintainer, 2026-12-04): the motion and depth forms from the same study (P59-01), for scenes with walking actors. Same clean-room rule as Phase 59.
+
+- [ ] P60-01 Movers: `wander`, `follow <Actor>`, and `chase <Actor>` as routine statements that keep an actor moving across waypoints until stopped, on the tick clock.
+- [ ] P60-02 Depth and control layers: a scene's walk-behind depth (actors pass behind foreground art by their y position) and control colours that mark trigger and no-go areas, read from a layer image.
+- [ ] P60-03 Scalers: an actor's sprite shrinks as it walks up-screen, between two declared y rows and sizes.
+- [ ] P60-04 Direction loops: an actor's walk picks the animation loop facing its heading (four or eight directions) with no per-walk script.
+- [ ] P60-05 Walk polygons: a scene declares walkable polygons, so a click anywhere inside walks there and a click outside walks to the nearest edge point.
+
 ## Post-1.0 Maintenance and Optional Extensions
 
 Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with macOS CI on generated projects), keeping 1.x `.bspk` and `.sav` compatibility intact while evaluating optional extensions below.

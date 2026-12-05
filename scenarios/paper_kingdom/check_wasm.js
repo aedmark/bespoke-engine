@@ -64,6 +64,17 @@ function makeGame() {
       assert.fail(`transcript differs from golden at line ${i + 1}:\n  golden: ${a[i]}\n  actual: ${b[i]}\n(rerun the builder with --update-golden for an intended change)`);
     }
   }
+  // The win ends the game (D-275): a line asks for an ending, UNDO takes back the winning
+  // move, and RESTART asks the page to reload.
+  const turns = w.game_turn_count();
+  assert.deepEqual(submit('look'), ['Would you like to RESTART, or UNDO your last move?']);
+  assert.equal(w.game_turn_count(), turns, 'a line after the end takes no turn');
+  assert.deepEqual(submit('undo'), ['[Previous turn undone.]']);
+  assert.equal(w.game_turn_count(), turns - 1, 'UNDO takes back the winning move');
+  assert.match(submit('read card').join('\n'), /You have been unfolded/);
+  assert.equal(w.game_restart_requested(), 0);
+  submit('restart');
+  assert.equal(w.game_restart_requested(), 1, 'RESTART asks the page to reload');
 }
 
 // 2. A move describes the room it reaches in the same turn (D-270), and a refusal takes none.

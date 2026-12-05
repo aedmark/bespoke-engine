@@ -1,0 +1,29 @@
+# Under a turn clock the beat plays out within the turn that started it.
+# pins: D-274
+# ticks: 20
+# input: 0 pull lever
+# input: 0 use bell
+# expect fact: Settled(Lever)
+# expect fact: Rang(Bell)
+# expect line: It settles.
+
+clock: turns
+player Scout
+entity Scene
+
+scene: Yard
+cast: Scout
+props: Lever, Bell
+marks: Gate
+
+command Pulls: "pull <thing>"
+
+on cue Pulls(Scout, Lever):
+  hands off
+  wait 5
+  say Scene: "It settles."
+  remember Settled(Lever)
+  hands on
+
+on cue Uses(Scout, Bell):
+  remember Rang(Bell)
