@@ -70,6 +70,7 @@ The words BeSpoke uses, in plain language, and which word to use where. This is 
 | region | A named group of rooms that share `Here`, enter and leave at the group's edge, and room hooks | `region <Name>: <Room>, ...`, `CompiledProgram.regions`, `REGN` (D-273) | zone (a Zone is a repository) |
 | hands off | A scripted beat during which the player watches and cannot act | `hands off` / `hands on`, `#HandsOff`, `host.input_locked` (D-274) | cutscene lock |
 | game over | The end of play, after which the player chooses RESTART, RESTORE, or UNDO | `game over "text"`, `#GameOver`, `host.Endings` (D-275) | death screen |
+| mover | A motion an actor keeps up on its own: wandering, following, or chasing someone | `wander`, `follow ... after`, `chase ... after`, `stop`, `#Wanders`/`#Follows`/`#Chases`, `Catches` (D-278) | motion, AI |
 | mark | A named spot in a scene where characters stand and walk to | `marks:`; a waypoint in the map code | waypoint (in user copy) |
 | room block | A scene's layout in art pixels: where each mark and prop stands, the walkways between marks, and the exits to other scenes | `room <Scene>:` (D-199) | layout file, room script |
 | verb | A player action from the verb bar: Walk, Look, Talk, Take, Use | `verb` | |

@@ -40,10 +40,10 @@
    -> Tamsin: "I'll peel the tape off. One strip of genuine grey dog fur."
 
 [Step 11: Make a Grey Beard with the Honey]
-   -> Bramble: "Wuff..."  Tamsin: "I dab honey on my chin and press the fur firmly in place."
+   -> Tamsin: "I dab honey on my chin and press the fur firmly in place."
 
 [Step 12: Don the Disguise]
-   -> Tamsin: "With Rook's papers and my bristling grey beard, the likeness is uncanny!"
+   -> Bramble: "Wuff..."  Tamsin: "With Rook's papers and my bristling grey beard, the likeness is uncanny!"
    -> Tamsin is now DISGUISED as Captain Ansel Rook!
    -> Evaluate Disguise: VALID DISGUISE
 
@@ -68,4 +68,4 @@
 ===================================================================
           The Borrowed Beard Vertical Slice Succeeded!              
 ===================================================================
-final facts: 1, digest b9b96f944cc1b317
+final facts: 2, digest 14ea251fe09e4803

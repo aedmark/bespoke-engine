@@ -1,0 +1,9 @@
+# follow and chase name who they go after with 'after'.
+# pins: D-278
+# expect error: UnexpectedToken 9:16
+
+scene Yard:
+  cast: Guard, Hero
+  marks: Gate
+routine Tag(Guard):
+  follow Guard Hero

@@ -105,6 +105,8 @@ routine RookPacing(CaptainRook):
     wait 30 ticks
 
 routine DogNapping(Bramble):
+  ~ Bramble trots after Tamsin between naps, staying a mark behind her (D-278).
+  follow Bramble after Tamsin
   loop:
     wait 40 ticks
     say Bramble: "Wuff..."

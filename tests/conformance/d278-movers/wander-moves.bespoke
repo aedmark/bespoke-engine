@@ -1,0 +1,32 @@
+# A wanderer leaves its mark on its own and keeps wandering, from the game's dice.
+# pins: D-278
+# ticks: 40
+# seed: 7
+# expect fact: Left(Guard)
+# expect fact: #Wanders(Guard)
+
+scene Yard:
+  cast: Guard, Hero
+  marks: Gate, Shed, Well, Barn
+
+room Yard:
+  mark Gate at 40 120
+  mark Shed at 100 60
+  mark Well at 160 132
+  mark Barn at 240 100
+  start Guard at Gate
+  start Hero at Barn
+
+relation Left(who)
+
+when Guard arrives at Shed:
+  remember Left(Guard)
+
+when Guard arrives at Well:
+  remember Left(Guard)
+
+when Guard arrives at Barn:
+  remember Left(Guard)
+
+routine Roam(Guard):
+  wander Guard

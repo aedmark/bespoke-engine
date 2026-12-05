@@ -1,0 +1,32 @@
+# An explicit walk ends the mover, and stop ends it with no walk.
+# pins: D-278
+# ticks: 60
+# expect fact: AtShed(Guard)
+# expect no fact: #Wanders(Guard)
+# expect no fact: #Follows(Hero, Guard)
+
+scene Yard:
+  cast: Guard, Hero
+  marks: Gate, Shed, Well, Barn
+
+room Yard:
+  mark Gate at 40 120
+  mark Shed at 100 60
+  mark Well at 160 132
+  mark Barn at 240 100
+  start Guard at Gate
+  start Hero at Barn
+
+relation AtShed(who)
+
+when Guard arrives at Shed:
+  remember AtShed(Guard)
+
+routine Roam(Guard):
+  wander Guard
+  wait 5 ticks
+  walk Guard to Shed
+
+routine Shadow(Hero):
+  follow Hero after Guard
+  stop Hero

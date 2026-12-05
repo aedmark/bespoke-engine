@@ -1,0 +1,25 @@
+# A follower walks until it is near its target, one mark short, and keeps its mover.
+# pins: D-278
+# ticks: 60
+# expect fact: Near(Guard)
+# expect fact: #Follows(Guard, Hero)
+
+scene Yard:
+  cast: Guard, Hero
+  marks: Gate, Shed, Well, Barn
+
+room Yard:
+  mark Gate at 40 120
+  mark Shed at 100 60
+  mark Well at 160 132
+  mark Barn at 240 100
+  start Guard at Gate
+  start Hero at Barn
+
+routine Tag(Guard):
+  follow Guard after Hero
+
+relation Near(who)
+
+when Guard arrives at Well:
+  remember Near(Guard)

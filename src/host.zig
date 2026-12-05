@@ -21,6 +21,7 @@ const dice_mod = @import("dice.zig");
 const container_mod = @import("container.zig");
 const grid_mod = @import("grid.zig");
 const agency_mod = @import("agency.zig");
+const mover_mod = @import("mover.zig");
 const command_mod = @import("command.zig");
 const spell_mod = @import("spell.zig");
 const decision_mod = @import("decision.zig");
@@ -156,6 +157,13 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
             const n = try agency_mod.pursue(vm.world, sp, compiled.agendas.items, &met);
             for (met[0..n]) |m| _ = try vm.fire_cue(compiled, "Intercepts", m.actor, m.target, m.agenda);
         }
+    }
+    // Movers step after agendas, so an actor an agenda pursues with is left to it (D-278). A
+    // chase that caught its target fires `Catches(Actor, Target)`, run next tick.
+    if (vm.spatial) |sp| {
+        var caught: [mover_mod.MAX_MOVERS]mover_mod.Catch = undefined;
+        const n = try mover_mod.step(vm.world, sp, &vm.dice, &caught);
+        for (caught[0..n]) |c| _ = try vm.fire_cue(compiled, mover_mod.CATCHES_CUE, c.actor, c.target, null);
     }
     // Decisions run after agendas, so an arriving actor can decide on the tick it arrives
     // (P44-05). The chosen option's cue runs on the next tick like any fired cue.

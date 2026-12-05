@@ -66,12 +66,23 @@ pub const Expr = union(enum) {
     near: struct { a: []const u8, b: []const u8, negated: bool = false },
 };
 
+pub const MoverKind = enum { wander, follow, chase, stop };
+
 pub const Stmt = union(enum) {
     /// `hands off` (true) or `hands on` (false) (P59-04, D-274): locks the player's input for
     /// a scripted beat, and gives it back.
     hands: bool,
     /// `game over "text"` (P59-05, D-275): says the text, ends play, and ends the routine.
     game_over: []const u8,
+    /// `wander <Actor>`, `follow <Actor> after <Target>`, `chase <Actor> after <Target>`, and
+    /// `stop <Actor>` (P60-01, D-278): set or clear the actor's mover and carry on at once.
+    mover: struct {
+        kind: MoverKind,
+        entity: []const u8,
+        target: []const u8 = "",
+        line: u32 = 0,
+        col: u32 = 0,
+    },
     remember: struct {
         relation: []const u8,
         args: []const []const u8,
@@ -2078,6 +2089,29 @@ pub const Parser = struct {
         }
         try ast.regions.append(self.allocator, .{ .name = name, .rooms = try rooms.toOwnedSlice(self.allocator), .line = @intCast(start.line) });
         return true;
+    }
+
+    fn mover_word(word: []const u8) ?MoverKind {
+        if (std.mem.eql(u8, word, "wander")) return .wander;
+        if (std.mem.eql(u8, word, "follow")) return .follow;
+        if (std.mem.eql(u8, word, "chase")) return .chase;
+        return null;
+    }
+
+    /// True when `start` is the current token and a name (a word or a quoted name) follows it
+    /// on the same line; the caller has not yet consumed `start`.
+    fn name_follows_on_line(self: *Parser, start: Token) bool {
+        if (self.current.tag != .identifier or self.current.slice.ptr != start.slice.ptr) return false;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        defer {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+        }
+        self.advance() catch return false;
+        return self.current.line == start.line and (self.current.tag == .identifier or self.current.tag == .string_literal);
     }
 
     /// When the token after `start` is `start`'s current token and one of two words on the same
@@ -5230,6 +5264,13 @@ pub const Parser = struct {
                         try list.append(.{ .play_score = null });
                         continue;
                     }
+                    // `stop <Actor>` ends the actor's mover (D-278).
+                    if (self.current.tag == .identifier or self.current.tag == .string_literal) {
+                        const at = self.current;
+                        const who = try self.parse_name();
+                        try list.append(.{ .mover = .{ .kind = .stop, .entity = who, .line = @intCast(at.line), .col = @intCast(at.col) } });
+                        continue;
+                    }
                     _ = try self.expect(.kw_animate);
                     const clip = try self.parse_name();
                     try list.append(.{ .animate = .{ .target = "Scene", .clip = clip, .is_stop = true } });
@@ -5334,6 +5375,27 @@ pub const Parser = struct {
                         try self.advance();
                         try self.advance();
                         try list.append(.{ .hands = std.mem.eql(u8, word, "off") });
+                        continue;
+                    };
+                    // `wander <Actor>`, `follow <Actor> after <Target>`, `chase <Actor> after
+                    // <Target>` (P60-01, D-278): words, matched only with a name after them on
+                    // the line, so `wander`, `follow`, and `chase` stay usable names.
+                    if (mover_word(start.slice)) |kind| if (self.name_follows_on_line(start)) {
+                        try self.advance();
+                        // One word or one quoted name: a name may run to several words, and
+                        // `after` would read as part of it.
+                        const who = self.current.slice;
+                        try self.advance();
+                        var target: []const u8 = "";
+                        if (kind != .wander) {
+                            if (self.current.tag != .identifier or !std.mem.eql(u8, self.current.slice, "after") or self.current.line != start.line)
+                                return self.error_at(self.current, "'{s} {s}' needs 'after' and who to {s}, such as {s} {s} after Hero", .{ start.slice, who, start.slice, start.slice, who });
+                            try self.advance();
+                            if (self.current.line != start.line or (self.current.tag != .identifier and self.current.tag != .string_literal))
+                                return self.error_at(self.current, "'{s} {s} after' needs who to {s}", .{ start.slice, who, start.slice });
+                            target = try self.parse_name();
+                        }
+                        try list.append(.{ .mover = .{ .kind = kind, .entity = who, .target = target, .line = @intCast(start.line), .col = @intCast(start.col) } });
                         continue;
                     };
                     if (std.mem.eql(u8, start.slice, "game") and self.next_word_on_line(start, "over", "over") != null) {

@@ -573,6 +573,27 @@ The script decides what the character reveals, usually by branching on `Knows(pe
 
 Cue dispatch still tries the two target arguments in either order, as it does for `Uses`. The typed frames and `host.present` are what fix person-second, so a handler should declare that order: `Presents(Ines, Pell, ExposureSlip)`.
 
+### Movers (P60-01, D-278)
+
+A mover keeps an actor moving on its own, with no routine waiting on it:
+
+```bespoke
+routine Kennel(Dog):
+  follow Dog after Hero
+
+routine Watch(Guard):
+  wait until Alarmed(Guard)
+  chase Guard after Hero
+
+on cue Catches(Guard, Hero):
+  say Guard: "Got you."
+```
+
+- `wander <Actor>` walks the actor to a mark of its room chosen by the game's dice, rests a few ticks, and goes again. `follow <Actor> after <Target>` keeps it near the target (one mark, or marks a walkway joins), walking to the mark one short of it when it is not. `chase <Actor> after <Target>` walks it to the mark the target last reached, re-planning as the target moves; when both stand still on one mark the chase ends and the engine fires `Catches(Actor, Target)`.
+- `stop <Actor>` ends the mover; a `walk` statement on the actor ends it too. Each statement sets or clears the mover and carries on at once.
+- An actor holds one mover at a time: the newest replaces the last. Movers stay in the actor's room, plan around blocked marks, and wait while an agenda pursues with the actor. They are facts (`#Wanders`, `#Follows`, `#Chases`), so saves and rewinds carry them.
+- The actor is one word or a quoted name. `wander`, `follow`, and `chase` are statements only with a name after them on the line.
+
 ### Agendas (P33-01, D-038, D-056)
 
 An agenda is an actor's intention to intercept a target when its trigger lines hold.
@@ -1010,6 +1031,7 @@ The language conformance suite (P48-18, D-173) pins each frozen rule as runnable
 | Hands off (D-274) | `d274-hands-off/`: typed lines are refused while it holds, and under a turn clock the beat runs within its turn |
 | Game over (D-275) | `d275-game-over/`: the prompt answers other lines, UNDO takes back the fatal move, and `game over` needs its words |
 | Spoken replies (D-276) | `d276-spoken-replies/`: a speaker says the line when they act, `Scene` and the table's own entity answer anyone, and `otherwise:` takes no speaker |
+| Movers (D-278) | `d278-movers/`: a chase catches and fires `Catches`, a follower stops one mark short, a wanderer leaves its mark from the dice, a walk or `stop` ends a mover, and `follow` needs `after` |
 | Handlers sharing a signature (D-160) | `d160-ordered-handlers/`: first holding guard wins, fall-through within a signature, unguarded default last, a handler after an unguarded one is refused |
 | Case decides role; bound bodies (D-161) | `d161-case-and-binding/`: a body reads parameters and guard variables, a state word is the relation, lowercase declarations, unbound lowercase names, and `when` body variables are refused |
 | Case-only name twins (D-177) | `d177-case-twins/`: entity, relation, routine, and scene names differing only in case from an existing name are refused with help naming the existing spelling |

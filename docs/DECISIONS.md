@@ -3533,6 +3533,19 @@ Decision:
 
 One slot, as the classic parser games' single SAVE file read in practice; the desktop window keeps its numbered slots. The Studio's play window does not turn saves on: its game changes as it is edited, so a save would rarely match the build.
 
+## D-278 Movers Keep an Actor Moving Until Stopped (2026-12-05, status: accepted)
+
+Classic adventure engines gave an actor a motion (wander, follow, chase) that ran on its own until replaced, where BeSpoke scripts wrote a `loop:` of walks and waits, and agendas (D-056) pursue only from declared triggers (P60-01).
+
+Decision:
+
+1. Four routine and handler statements: `wander <Actor>`, `follow <Actor> after <Target>`, `chase <Actor> after <Target>`, and `stop <Actor>`. Each sets or clears the actor's mover and carries on at once; nothing waits on the motion. `wander`, `follow`, and `chase` are words, matched only with a name after them on the line (as `hands off` is), and the actor is one word or one quoted name, since `after` would otherwise read as part of a longer name.
+2. A mover is one bookkeeping fact on the actor (D-164): `#Wanders(Actor)`, `#Follows(Actor, Target)`, or `#Chases(Actor, Target)`. A statement forgets the other two first, so an actor holds at most one. The statements compile to the ordinary fact opcodes, so a package needs no new section and a 1.5 engine loads one (its actors then stand still); saves, rewinds, and undo carry movers as they carry any fact.
+3. `host.tick` steps movers after agendas, for actors at rest. A wanderer sets off one idle tick in `WANDER_REST_ODDS` (3), to a mark of its room chosen by the game's dice (D-184), so a seeded run wanders the same way. A follower that is not near its target (D-229) walks to the mark one short of it. A chaser heads for the mark its target last reached and re-plans as an agenda's pursuer does; when both stand still on one mark the mover ends and the engine fires `Catches(Actor, Target)`, run next tick. Movers stay in their room, honour blocked marks, and wait while an agenda pursues with the actor.
+4. A `walk` statement on the actor ends its mover, so an explicit walk always wins.
+
+The Borrowed Beard's dog now follows Tamsin between naps; its golden moved (one line of the dog's later, and the `#Follows` fact at the end).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

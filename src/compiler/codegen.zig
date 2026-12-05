@@ -34,6 +34,7 @@ const value_mod = @import("../value.zig");
 const dilemma_mod = @import("../dilemma.zig");
 const image_mod = @import("../image.zig");
 const command_mod = @import("../command.zig");
+const mover_mod = @import("../mover.zig");
 const mml = @import("../mml.zig");
 const dialogue_lifecycle = @import("../dialogue.zig");
 pub const CompiledDraft = draft_mod.CompiledDraft;
@@ -2950,6 +2951,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             // `Scene` entity with the ordinary fact opcodes, so a 1.5 engine loads the package
             // and only lacks the lock (D-274, D-275).
             .hands => |off| try self.emit_stage_flag(HANDS_OFF_RELATION, off),
+            .mover => |m| try self.compile_mover(m),
             .game_over => |text| {
                 try self.compile_stmt(.{ .say = .{ .speaker = STAGE_ENTITY, .text = text } });
                 try self.emit_stage_flag(HANDS_OFF_RELATION, false);
@@ -3268,6 +3270,38 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     fn entity_arg(self: *Codegen, name: []const u8) !?EntityId {
         if (self.local_index(name) != null) return null;
         return try self.resolve_entity(name);
+    }
+
+    /// A mover statement (P60-01, D-278): forgets the actor's mover facts, then, unless it is
+    /// `stop`, remembers the one it names. They are bookkeeping (D-164), so saves carry them,
+    /// and they compile to the ordinary fact opcodes, so a package needs no new section.
+    fn compile_mover(self: *Codegen, m: anytype) !void {
+        const actor = try self.entity_arg(m.entity);
+        const target: ?EntityId = if (m.kind == .follow or m.kind == .chase) try self.entity_arg(m.target) else null;
+        const wanders = try self.world.intern_relation(mover_mod.WANDERS_RELATION, .set);
+        const follows = try self.world.intern_relation_kind(mover_mod.FOLLOWS_RELATION, .property, .entity);
+        const chases = try self.world.intern_relation_kind(mover_mod.CHASES_RELATION, .property, .entity);
+        for ([_]RelationKind{ wanders, follows, chases }) |rel| {
+            try self.emit_entity_arg(m.entity, actor);
+            try self.chunk.emit_push_relation(rel);
+            _ = try self.chunk.emit_op(.forget);
+            try self.chunk.emit_u8(0);
+        }
+        switch (m.kind) {
+            .stop => {},
+            .wander => {
+                try self.emit_entity_arg(m.entity, actor);
+                try self.chunk.emit_push_relation(wanders);
+                try self.chunk.emit_push_const(0);
+                try self.chunk.emit_remember(0);
+            },
+            .follow, .chase => {
+                try self.emit_entity_arg(m.entity, actor);
+                try self.chunk.emit_push_relation(if (m.kind == .follow) follows else chases);
+                try self.emit_entity_arg(m.target, target);
+                try self.chunk.emit_remember(0);
+            },
+        }
     }
 
     fn emit_stage_flag(self: *Codegen, relation: []const u8, on: bool) !void {

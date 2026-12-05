@@ -3,6 +3,7 @@ const dice_mod = @import("dice.zig");
 const world_mod = @import("world.zig");
 const bytecode_mod = @import("bytecode.zig");
 const spatial_mod = @import("spatial.zig");
+const mover_mod = @import("mover.zig");
 const parser_mod = @import("compiler/parser.zig");
 const draft_mod = @import("draft.zig");
 const society_mod = @import("society.zig");
@@ -1703,6 +1704,8 @@ pub const VM = struct {
                     const dest = try f.pop();
                     const entity = try f.pop();
                     const dest_wp = try to_u16_operand(dest);
+                    // An explicit walk ends the actor's mover (D-278).
+                    try mover_mod.clear(self.world, EntityId.from_int(entity));
                     if (self.spatial) |sp| {
                         _ = try sp.walk_to_with_world(self.world, EntityId.from_int(entity), dest_wp);
                         f.state = .{ .waiting_motor = EntityId.from_int(entity) };

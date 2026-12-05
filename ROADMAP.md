@@ -51,7 +51,7 @@ Goal (maintainer, 2026-12-04): borrow four authoring forms that classic graphica
 
 Goal (maintainer, 2026-12-04): the motion and depth forms from the same study (P59-01), for scenes with walking actors. Same clean-room rule as Phase 59.
 
-- [ ] P60-01 Movers: `wander`, `follow <Actor>`, and `chase <Actor>` as routine statements that keep an actor moving across waypoints until stopped, on the tick clock.
+- [x] P60-01 Movers (D-278): `wander <Actor>`, `follow <Actor> after <Target>`, `chase <Actor> after <Target>`, and `stop <Actor>` keep an actor moving across its room's marks until stopped, on the tick clock; a chase fires `Catches(Actor, Target)`. The Borrowed Beard's dog follows Tamsin.
 - [ ] P60-02 Depth and control layers: a scene's walk-behind depth (actors pass behind foreground art by their y position) and control colours that mark trigger and no-go areas, read from a layer image.
 - [ ] P60-03 Scalers: an actor's sprite shrinks as it walks up-screen, between two declared y rows and sizes.
 - [ ] P60-04 Direction loops: an actor's walk picks the animation loop facing its heading (four or eight directions) with no per-walk script.
