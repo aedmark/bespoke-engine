@@ -3546,6 +3546,20 @@ Decision:
 
 The Borrowed Beard's dog now follows Tamsin between naps; its golden moved (one line of the dog's later, and the `#Follows` fact at the end).
 
+## D-279 A Layer Image Gives a Scene Walk-Behind Depth, Triggers, and No-Go Areas (2026-12-05, status: accepted)
+
+Classic adventure engines kept a second picture beside each room whose colours said where actors pass behind the scenery and where control areas fire or block, where BeSpoke drew every sprite over its backdrop in entity order and had no area a walker could step into (P60-02).
+
+Decision (maintainer's choices, 2026-12-05):
+
+1. `layers: <Image>` under a scene names one 320x180 frame laid pixel for pixel over the backdrop and never drawn. The room block maps its colours by RGB, so PNG and inline art both work: `behind <r> <g> <b> at <y>`, `trigger <r> <g> <b>: <Prop>`, and `no-go <r> <g> <b>`. Every mapped colour must appear in the image and be named once, a trigger names a prop the scene lists, a scene with a layer image needs colour lines and colour lines need a layer image, and a layer maps at most 64 colours. The three words start a room line only when a number follows.
+2. **Depth.** Over a declared backdrop, the renderer repaints each backdrop pixel under a `behind` colour over any sprite whose feet (its frame's bottom edge) stand above that colour's baseline, so an actor walks behind a hedge until its feet pass the hedge's foot. Actors in a backdrop scene draw in order of their feet, farthest first, and a prop sprite standing in front of an actor is drawn again over it. A part takes its host's depth. Themed scenes without a backdrop keep entity order. Depth is presentation only.
+3. **Triggers.** `host.tick` reads, after movers and agendas, the layer pixel under each walker's world position and keeps the trigger prop there as `#SteppedIn(Walker, Prop)` (a bookkeeping property, D-164). When that prop changes to a new one, the engine fires `Steps(Walker, Prop)`, run next tick: once per entry, including arriving in one. Reading world positions on the tick clock, never the display's, keeps saves, rewinds, and replays exact; a restored world holds the fact and fires no second entry.
+4. **No-go.** The compiler leaves out of the walk graph any walkway, declared or chained, whose line between its two marks crosses a no-go pixel, so walks route around the area and a mark standing in it is unreachable. Walk polygons (P60-05) will exclude it too.
+5. A new required `LAYR` package section, written only when a script names a layer image, holds each scene, its image, and its rules; the image travels in `IMGS` as any image does. `image.Art.layers` and `Art.layer_for` carry it. A reader that skipped the section would draw no depth and fire no trigger, so an older reader refuses such a package.
+
+Consequences: in the backdrop scenes of The Tavern Heist, The Pip-Spitting Green, and the Drowned Lantern, actors now draw by their feet, which moves where name labels settle; 13 render golden frames and 11 browser golden frames changed, and no fact or tick did. The Studio room editor keeps colour lines as written when it rewrites a room block. No showcase uses a layer yet: the scene that paints a fountain (The Lamplighter's Round) stands every mark on one row, so walk-behind would never show.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

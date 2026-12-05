@@ -285,6 +285,9 @@ pub const RoomWalkway = struct { a: []const u8, b: []const u8 };
 pub const RoomExit = struct { mark: []const u8, to_scene: []const u8, to_mark: []const u8 };
 /// A room block's `start <Actor> at <Mark>` line (D-215).
 pub const RoomStart = struct { actor: []const u8, mark: []const u8 };
+/// A room block's layer colour line (P60-02, D-279), kept as written so the room editor writes
+/// it back unchanged.
+pub const RoomLayer = struct { kind: image_mod.LayerKind, r: u8, g: u8, b: u8, y: u16 = 0, prop: []const u8 = "" };
 pub const RoomGridRect = struct { attribute: []const u8, x: u32, y: u32, width: u32, height: u32 };
 pub const RoomGridPlace = struct { mark: []const u8, x: u32, y: u32 };
 pub const RoomGrid = struct {
@@ -319,6 +322,7 @@ pub const SceneRoom = struct {
     walkways: []const RoomWalkway,
     exits: []const RoomExit,
     starts: []const RoomStart = &.{},
+    layers: []const RoomLayer = &.{},
     areas: []const RoomArea,
     grids: []const RoomGrid,
     block: ?ScriptLines,
@@ -374,8 +378,10 @@ pub fn room_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSo
         var walkways: std.ArrayList(RoomWalkway) = .empty;
         var exits: std.ArrayList(RoomExit) = .empty;
         var starts: std.ArrayList(RoomStart) = .empty;
+        var layers: std.ArrayList(RoomLayer) = .empty;
         if (room) |r| {
             for (r.starts) |st| try starts.append(arena, .{ .actor = st.actor, .mark = st.mark });
+            for (r.layer_rules) |lr| try layers.append(arena, .{ .kind = lr.kind, .r = lr.colour.r, .g = lr.colour.g, .b = lr.colour.b, .y = lr.y, .prop = lr.prop });
             for (r.walkways) |w| try walkways.append(arena, .{ .a = w.a, .b = w.b });
             for (r.exits) |e| try exits.append(arena, .{ .mark = e.mark, .to_scene = e.to_scene, .to_mark = e.to_mark });
         }
@@ -420,6 +426,7 @@ pub fn room_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSo
             .walkways = walkways.items,
             .exits = exits.items,
             .starts = starts.items,
+            .layers = layers.items,
             .areas = areas.items,
             .grids = grids.items,
             .block = if (room) |r| blk: {

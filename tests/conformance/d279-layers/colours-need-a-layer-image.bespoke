@@ -1,0 +1,10 @@
+# Colour lines in a room need a layer image under its scene.
+# pins: D-279
+# expect error: UnexpectedToken 10:3
+
+scene Yard:
+  marks: Gate
+
+room Yard:
+  mark Gate at 40 120
+  no-go 0 0 0

@@ -137,6 +137,10 @@ pub const Section = enum(u8) {
     /// `region` lines (P59-03, D-273): a region entity and its room entities. Required: a
     /// reader that skipped it would never move `Here(<Region>)` or fire its hooks.
     regions,
+    /// Scenes' layer images (P60-02, D-279): each scene, its image, and its colour rules.
+    /// Required: a reader that skipped it would fire no `Steps` cue and draw no walk-behind
+    /// depth. Written only when a script names a layer image.
+    layers,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -162,7 +166,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
-    "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*,
+    "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*,
 };
 
 comptime {
@@ -955,6 +959,52 @@ fn read_art_cycles(allocator: std.mem.Allocator, reader: anytype, art: *image_mo
         error.InvalidImageBinding => error.InvalidImageBinding,
         else => err,
     };
+}
+
+/// Version 1 `LAYR` (D-279): per layer its scene and image, then each rule's kind, colour,
+/// baseline, and prop.
+fn write_art_layers(writer: anytype, art: image_mod.Art) !void {
+    try writer.writeInt(u16, @intCast(art.layers.len), .little);
+    for (art.layers) |layer| {
+        try writer.writeInt(u32, layer.scene.to_int(), .little);
+        try writer.writeInt(u16, layer.image, .little);
+        try writer.writeInt(u16, @intCast(layer.rules.len), .little);
+        for (layer.rules) |rule| {
+            try writer.writeAll(&.{ @intFromEnum(rule.kind), rule.colour.r, rule.colour.g, rule.colour.b });
+            try writer.writeInt(u16, rule.y, .little);
+            try writer.writeInt(u32, rule.prop.to_int(), .little);
+        }
+    }
+}
+
+/// Untrusted input: counts are bounded before allocating, every entity must exist, a kind is
+/// one the reader knows, and `art.validate()` checks images, sizes, rules, and duplicates.
+fn read_art_layers(allocator: std.mem.Allocator, world: *const World, reader: anytype, art: *image_mod.Art) !void {
+    const count = try reader.takeInt(u16, .little);
+    if (count == 0 or count > image_mod.MAX_BINDINGS) return error.InvalidImageBinding;
+    const layers = try allocator.alloc(image_mod.Layer, count);
+    for (layers) |*l| l.* = .{ .scene = .none, .image = 0, .rules = &.{} };
+    art.layers = layers;
+    for (layers) |*layer| {
+        layer.scene = EntityId.from_int(try reader.takeInt(u32, .little));
+        if (world.get_entity_name(layer.scene) == null) return error.InvalidImageBinding;
+        layer.image = try reader.takeInt(u16, .little);
+        const n = try reader.takeInt(u16, .little);
+        if (n == 0 or n > image_mod.MAX_LAYER_RULES) return error.InvalidImageBinding;
+        const rules = try allocator.alloc(image_mod.LayerRule, n);
+        layer.rules = rules;
+        for (rules) |*rule| {
+            var head: [4]u8 = undefined;
+            try reader.readSliceAll(&head);
+            if (head[0] > @intFromEnum(image_mod.LayerKind.no_go)) return error.InvalidImageBinding;
+            const kind: image_mod.LayerKind = @enumFromInt(head[0]);
+            const y = try reader.takeInt(u16, .little);
+            const prop = EntityId.from_int(try reader.takeInt(u32, .little));
+            if (prop != .none and world.get_entity_name(prop) == null) return error.InvalidImageBinding;
+            rule.* = .{ .kind = kind, .colour = .{ .r = head[1], .g = head[2], .b = head[3] }, .y = y, .prop = prop };
+        }
+    }
+    try art.validate();
 }
 
 /// Untrusted input: entities must exist; `dilemma.validate` checks the axis, the axis entity,
@@ -2128,6 +2178,7 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             return true;
         },
         .cycles => return used(compiled.art.cycles.len) and try done(write_art_cycles(w, compiled.art)),
+        .layers => return used(compiled.art.layers.len) and try done(write_art_layers(w, compiled.art)),
         .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
         .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
@@ -2992,6 +3043,11 @@ pub fn load_package_linked(
     if (comptime linked.contains(.cycles)) if (table.get(.cycles)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
         try read_art_cycles(allocator, &stream, &art);
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.layers)) if (table.get(.layers)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        try read_art_layers(allocator, world, &stream, &art);
         try finish(&stream);
     };
     var exits: std.ArrayListUnmanaged(spatial_mod.Exit) = .empty;
@@ -4619,4 +4675,123 @@ test "D-272, D-273: compatibility fixture format-1-respond-regions.bspk loads it
     try testing.expectEqualStrings("The barrel ignores you.", command_mod.response_for(loaded.responses.items, "Opens", barrel, null).?);
     try testing.expectEqual(@as(usize, 1), loaded.regions.items.len);
     try testing.expect(loaded.regions.items[0].holds(world.lookup_entity("Vault").?));
+}
+
+test "D-279: compatibility fixture format-1-layers.bspk loads its layer" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-layers.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    const sections = try sections_of(fixture);
+    try testing.expect(sections.contains(.layers));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const layer = loaded.art.layer_for(world.lookup_entity("Yard").?).?;
+    try testing.expectEqual(@as(usize, 3), layer.rules.len);
+    try testing.expectEqual(image_mod.LayerKind.behind, layer.rules[0].kind);
+    try testing.expectEqual(@as(u16, 50), layer.rules[0].y);
+    try testing.expectEqual(world.lookup_entity("Puddle").?, layer.rules[1].prop);
+    try testing.expectEqual(image_mod.LayerKind.no_go, layer.rules[2].kind);
+}
+
+/// A script whose scene has a 320x180 layer image written as rows: a red puddle around Well and
+/// a black wall between Shed and Barn (D-279).
+fn layered_yard_source(allocator: std.mem.Allocator) ![]u8 {
+    var src = std.array_list.Managed(u8).init(allocator);
+    errdefer src.deinit();
+    try src.appendSlice(
+        \\scene Yard:
+        \\  cast: Hero
+        \\  props: Puddle
+        \\  marks: Shed, Well, Barn
+        \\  layers: Ground
+        \\palette:
+        \\  "." transparent
+        \\  "r" 200 40 40
+        \\  "k" 0 0 0
+        \\image Ground:
+        \\
+    );
+    for (0..image_mod.ART_HEIGHT) |y| {
+        try src.appendSlice("  \"");
+        for (0..image_mod.ART_WIDTH) |x| {
+            const puddle = x >= 150 and x <= 170 and y >= 124 and y <= 140;
+            const wall = x >= 168 and x <= 172 and y <= 92;
+            try src.append(if (puddle) 'r' else if (wall) 'k' else '.');
+        }
+        try src.appendSlice("\"\n");
+    }
+    try src.appendSlice(
+        \\room Yard:
+        \\  mark Shed at 100 60
+        \\  mark Well at 160 132
+        \\  mark Barn at 240 100
+        \\  prop Puddle at 160 132
+        \\  walkway Shed to Barn
+        \\  walkway Shed to Well
+        \\  walkway Well to Barn
+        \\  trigger 200 40 40: Puddle
+        \\  no-go 0 0 0
+        \\
+    );
+    return src.toOwnedSlice();
+}
+
+test "D-279: layers ride in a required LAYR section, and a no-go colour drops the walkway it crosses" {
+    const testing = std.testing;
+    const source = try layered_yard_source(testing.allocator);
+    defer testing.allocator.free(source);
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, source, &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const layr = table.get(.layers).?;
+    const header_at = @intFromPtr(layr.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("LAYR", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(SECTION_REQUIRED, bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 1024 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        const yard = world.lookup_entity("Yard").?;
+        const layer = loaded.art.layer_for(yard).?;
+        try testing.expectEqual(@as(usize, 2), layer.rules.len);
+        try testing.expectEqual(image_mod.LayerKind.trigger, layer.rules[0].kind);
+        try testing.expectEqual(world.lookup_entity("Puddle").?, layer.rules[0].prop);
+        try testing.expect(world.lookup_relation("#SteppedIn") != null);
+        // Shed to Barn crosses the wall and is gone; the walkways round by Well remain.
+        const shed = spatial.graph.find_waypoint_in_room(yard, "Shed").?;
+        const well = spatial.graph.find_waypoint_in_room(yard, "Well").?;
+        const barn = spatial.graph.find_waypoint_in_room(yard, "Barn").?;
+        var shed_barn = false;
+        var shed_well = false;
+        for (spatial.graph.edges.items) |e| {
+            if ((e.from == shed and e.to == barn) or (e.from == barn and e.to == shed)) shed_barn = true;
+            if ((e.from == shed and e.to == well) or (e.from == well and e.to == shed)) shed_well = true;
+        }
+        try testing.expect(!shed_barn);
+        try testing.expect(shed_well);
+    }
+    {
+        // A rule kind the reader does not know is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(layr.ptr) - @intFromPtr(bytes.items.ptr);
+        bad[at + 2 + 4 + 2 + 2] = 9;
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 1024 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
+    }
 }

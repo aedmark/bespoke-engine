@@ -594,6 +594,37 @@ on cue Catches(Guard, Hero):
 - An actor holds one mover at a time: the newest replaces the last. Movers stay in the actor's room, plan around blocked marks, and wait while an agenda pursues with the actor. They are facts (`#Wanders`, `#Follows`, `#Chases`), so saves and rewinds carry them.
 - The actor is one word or a quoted name. `wander`, `follow`, and `chase` are statements only with a name after them on the line.
 
+### Layer images (P60-02, D-279)
+
+A scene's layer image is a second 320x180 picture, never drawn, whose colours mean something. The room block says what each colour does:
+
+```bespoke
+scene Yard:
+  cast: Hero
+  props: Puddle
+  marks: Gate, Well, Barn
+  backdrop: YardArt
+  layers: YardLayers
+
+room Yard:
+  mark Gate at 40 120
+  mark Well at 160 132
+  mark Barn at 240 100
+  prop Puddle at 160 132
+  behind 40 40 200 at 132
+  trigger 200 40 40: Puddle
+  no-go 0 0 0
+
+on cue Steps(Hero, Puddle):
+  say Hero: "My boots!"
+```
+
+- `layers: <Image>` under a scene names one 320x180 frame, from rows or a PNG, laid pixel for pixel over the backdrop.
+- `behind <r> <g> <b> at <y>`: the backdrop's pixels under that colour are drawn over anyone whose feet stand above art row `y`, so a person walks behind a hedge until their feet pass the hedge's foot. Paint the colour over the scenery that should hide people and set `y` to the row where that scenery meets the ground. Depth needs a backdrop. In a scene with a backdrop, people are drawn farthest first by their feet, and a prop's sprite standing in front of someone is drawn over them.
+- `trigger <r> <g> <b>: <Prop>`: a walker whose feet enter that colour fires `Steps(Walker, Prop)` on the next tick, once per entry. The prop must be one the scene lists; it need not have a sprite. While the feet are inside, `#SteppedIn(Walker, Prop)` holds. The check reads each walker's position on the tick clock, so a replay fires the same cues.
+- `no-go <r> <g> <b>`: a walkway whose line between its marks crosses that colour is never walked, whether a `walkway` line declared it or it is the default chain, so walks go round and a mark standing in it cannot be reached.
+- Every colour must be in the layer image, once. A scene with `layers:` needs colour lines, and colour lines need `layers:`. A layer maps at most 64 colours. The words start a room line only when a number follows.
+
 ### Agendas (P33-01, D-038, D-056)
 
 An agenda is an actor's intention to intercept a target when its trigger lines hold.
@@ -1032,6 +1063,7 @@ The language conformance suite (P48-18, D-173) pins each frozen rule as runnable
 | Game over (D-275) | `d275-game-over/`: the prompt answers other lines, UNDO takes back the fatal move, and `game over` needs its words |
 | Spoken replies (D-276) | `d276-spoken-replies/`: a speaker says the line when they act, `Scene` and the table's own entity answer anyone, and `otherwise:` takes no speaker |
 | Movers (D-278) | `d278-movers/`: a chase catches and fires `Catches`, a follower stops one mark short, a wanderer leaves its mark from the dice, a walk or `stop` ends a mover, and `follow` needs `after` |
+| Layer images (D-279) | `d279-layers/`: stepping into a trigger colour fires `Steps` once and leaving forgets `#SteppedIn`, a no-go colour sends a walk round, and a `behind` line needs its baseline, a colour must be in the image, a trigger names a scene prop, and colour lines need `layers:` |
 | Handlers sharing a signature (D-160) | `d160-ordered-handlers/`: first holding guard wins, fall-through within a signature, unguarded default last, a handler after an unguarded one is refused |
 | Case decides role; bound bodies (D-161) | `d161-case-and-binding/`: a body reads parameters and guard variables, a state word is the relation, lowercase declarations, unbound lowercase names, and `when` body variables are refused |
 | Case-only name twins (D-177) | `d177-case-twins/`: entity, relation, routine, and scene names differing only in case from an existing name are refused with help naming the existing spelling |

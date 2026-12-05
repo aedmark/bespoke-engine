@@ -6,7 +6,7 @@ tavern_heist/Tavern +branch_active: 28cc08be75c7653f
 clearance/tavern_heist/Tavern +branch_active: 99
 tavern_heist/Tavern +branch_collapsed: 8c61afaf81ff1c1c
 clearance/tavern_heist/Tavern +branch_collapsed: 99
-tavern_heist/Tavern +cheese_holder: b24e69fc68a42d84
+tavern_heist/Tavern +cheese_holder: 53c709659f8815c4
 clearance/tavern_heist/Tavern +cheese_holder: 99
 tavern_heist/Tavern +countdown: 0be13720bc3010a7
 clearance/tavern_heist/Tavern +countdown: 99
@@ -17,17 +17,17 @@ clearance/tavern_heist/CellarRoom +branch_active: 95
 tavern_heist/CellarRoom +branch_collapsed: 3721f81a900b24df
 clearance/tavern_heist/CellarRoom +branch_collapsed: 95
 thumb/spitting_contest/Pip-Spitting Green: 99d7a570ceeaa2f5
-spitting_contest/Pip-Spitting Green: 20abbeaab2413cfb
+spitting_contest/Pip-Spitting Green: f042686f9ea5bdc1
 clearance/spitting_contest/Pip-Spitting Green: 71
 spitting_contest/Pip-Spitting Green +spit_is_thick: 24f28ba5207906ce
 clearance/spitting_contest/Pip-Spitting Green +spit_is_thick: 71
 spitting_contest/Pip-Spitting Green +judge_distracted: 47dae36d9c855a56
 clearance/spitting_contest/Pip-Spitting Green +judge_distracted: 59
-spitting_contest/Pip-Spitting Green +branch_active: 2222cd0b04054271
+spitting_contest/Pip-Spitting Green +branch_active: f6c038eb593aa347
 clearance/spitting_contest/Pip-Spitting Green +branch_active: 71
-spitting_contest/Pip-Spitting Green +branch_collapsed: aea325ddc90e4279
+spitting_contest/Pip-Spitting Green +branch_collapsed: 3d61166896b2d31f
 clearance/spitting_contest/Pip-Spitting Green +branch_collapsed: 71
-spitting_contest/Pip-Spitting Green +countdown: ecd4d59aeca979fc
+spitting_contest/Pip-Spitting Green +countdown: 7b22a97e09975187
 clearance/spitting_contest/Pip-Spitting Green +countdown: 71
 thumb/borrowed_beard/Inn Landing: cd13adbb58a40c14
 borrowed_beard/Inn Landing: 56eef25b3f897789
@@ -85,14 +85,14 @@ clearance/sword_fighting/Fencing Yard +branch_collapsed: 95
 sword_fighting/Fencing Yard +countdown: f02923bba1328ac0
 clearance/sword_fighting/Fencing Yard +countdown: 95
 thumb/sword_fighting/Drowned Lantern: 593cbd5023f9e234
-sword_fighting/Drowned Lantern: 76bd855e59120d99
-clearance/sword_fighting/Drowned Lantern: 74
-sword_fighting/Drowned Lantern +branch_active: ac86e0e59413cc1c
-clearance/sword_fighting/Drowned Lantern +branch_active: 74
-sword_fighting/Drowned Lantern +branch_collapsed: 713088a2bdaee66e
-clearance/sword_fighting/Drowned Lantern +branch_collapsed: 74
-sword_fighting/Drowned Lantern +countdown: 5b7f3c82c1df736b
-clearance/sword_fighting/Drowned Lantern +countdown: 74
+sword_fighting/Drowned Lantern: e2482305c7775c53
+clearance/sword_fighting/Drowned Lantern: 78
+sword_fighting/Drowned Lantern +branch_active: 4e9e00e8248cb1f2
+clearance/sword_fighting/Drowned Lantern +branch_active: 78
+sword_fighting/Drowned Lantern +branch_collapsed: 69b14ec3d3a6ebfd
+clearance/sword_fighting/Drowned Lantern +branch_collapsed: 78
+sword_fighting/Drowned Lantern +countdown: b8030e08d06fb476
+clearance/sword_fighting/Drowned Lantern +countdown: 78
 thumb/village/Living Village: 566b6184d69fa2d0
 village/Living Village: 1fc8d616bf511123
 clearance/village/Living Village: 9

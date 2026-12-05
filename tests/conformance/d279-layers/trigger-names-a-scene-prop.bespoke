@@ -1,0 +1,13 @@
+# A trigger names a prop the scene lists.
+# pins: D-279
+# expect error: UnexpectedToken 13:3
+
+scene Yard:
+  marks: Gate
+  layers: YardLayers
+
+image YardLayers from "yard_layers.png"
+
+room Yard:
+  mark Gate at 40 120
+  trigger 200 40 40: Puddle

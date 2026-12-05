@@ -1,0 +1,38 @@
+# A walkway whose line crosses a no-go colour is not walked: the walk to Barn goes round by
+# Well, whose puddle shows the route taken.
+# pins: D-279
+# ticks: 80
+# expect fact: Wet(Hero)
+# expect fact: AtBarn(Hero)
+
+scene Yard:
+  cast: Hero
+  props: Puddle
+  marks: Shed, Well, Barn
+  layers: YardLayers
+
+image YardLayers from "yard_layers.png"
+
+room Yard:
+  mark Shed at 100 60
+  mark Well at 160 132
+  mark Barn at 240 100
+  prop Puddle at 160 132
+  walkway Shed to Barn
+  walkway Shed to Well
+  walkway Well to Barn
+  start Hero at Shed
+  trigger 200 40 40: Puddle
+  no-go 0 0 0
+
+relation Wet(who)
+relation AtBarn(who)
+
+on cue Steps(Hero, Puddle):
+  remember Wet(Hero)
+
+when Hero arrives at Barn:
+  remember AtBarn(Hero)
+
+routine Go(Hero):
+  walk Hero to Barn

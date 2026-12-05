@@ -358,6 +358,25 @@ pub const Canvas = struct {
         self.draw_image_cycled(img, frame, x, y, null);
     }
 
+    /// Paints art pixel (`ax`, `ay`) of a full-frame image, scaled, in place (P60-02, D-279):
+    /// a layer restores the backdrop over a walker this way. It records no rectangle, since the
+    /// backdrop it repaints was recorded when it was drawn.
+    pub fn put_art_pixel(self: *Canvas, ax: i32, ay: i32, c: image.Pixel) void {
+        const s: i32 = image.SCALE;
+        const px0 = @max(0, ax * s);
+        const py0 = @max(0, ay * s);
+        const px1 = @min(self.width, ax * s + s);
+        const py1 = @min(self.height, ay * s + s);
+        var py = py0;
+        while (py < py1) : (py += 1) {
+            var px = px0;
+            while (px < px1) : (px += 1) {
+                const idx: usize = @intCast((py * self.width + px) * 4);
+                self.pixels[idx..][0..4].* = .{ c.r, c.g, c.b, 255 };
+            }
+        }
+    }
+
     pub fn draw_image_cycled(self: *Canvas, img: *const image.Image, frame: u32, x: i32, y: i32, colour_map: ?*const image.ColourMap) void {
         std.debug.assert(frame < img.frame_count());
         const s: i32 = image.SCALE;

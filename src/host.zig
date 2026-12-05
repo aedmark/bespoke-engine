@@ -22,6 +22,7 @@ const container_mod = @import("container.zig");
 const grid_mod = @import("grid.zig");
 const agency_mod = @import("agency.zig");
 const mover_mod = @import("mover.zig");
+const layers_mod = @import("layers.zig");
 const command_mod = @import("command.zig");
 const spell_mod = @import("spell.zig");
 const decision_mod = @import("decision.zig");
@@ -165,6 +166,14 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
         const n = try mover_mod.step(vm.world, sp, &vm.dice, &caught);
         for (caught[0..n]) |c| _ = try vm.fire_cue(compiled, mover_mod.CATCHES_CUE, c.actor, c.target, null);
     }
+    // Layer triggers (P60-02, D-279): a walker whose feet entered a trigger colour this tick
+    // fires `Steps(Walker, Prop)`, run next tick. Read after every mover and agenda planned its
+    // walk, from the positions this tick's step reached.
+    if (compiled.art.layers.len > 0) if (vm.spatial) |sp| {
+        var entries: [layers_mod.MAX_STEPS]layers_mod.Entry = undefined;
+        const n = try layers_mod.step(vm.world, sp, &compiled.art, &entries);
+        for (entries[0..n]) |e| _ = try vm.fire_cue(compiled, layers_mod.STEPS_CUE, e.walker, e.prop, null);
+    };
     // Decisions run after agendas, so an arriving actor can decide on the tick it arrives
     // (P44-05). The chosen option's cue runs on the next tick like any fired cue.
     if (compiled.decisions.items.len > 0) {

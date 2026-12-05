@@ -155,6 +155,7 @@ function createRooms(desk, screen, hooks) {
       walkways: sc.walkways.map(([a, b]) => [a, b]),
       exits: sc.exits.map((e) => ({ ...e })),
       starts: (sc.starts || []).map((st) => ({ ...st })),
+      layers: (sc.layers || []).map((l) => ({ ...l })),
       chained: sc.chained,
       grid: gridOf(sc.grids[0]),
     };
@@ -219,6 +220,12 @@ function createRooms(desk, screen, hooks) {
     for (const e of model.exits) out.push(`exit\t${e.mark}\t${e.to_scene}\t${e.to_mark}`);
     // Start marks are kept as written (D-215); the editor does not move them yet.
     for (const st of model.starts || []) out.push(`start\t${st.actor}\t${st.mark}`);
+    // Layer colour lines (D-279) are kept as written; the editor does not change them.
+    for (const l of model.layers || []) {
+      if (l.kind === 'behind') out.push(`behind\t${l.r}\t${l.g}\t${l.b}\t${l.y}`);
+      else if (l.kind === 'trigger') out.push(`trigger\t${l.r}\t${l.g}\t${l.b}\t${l.prop}`);
+      else out.push(`no-go\t${l.r}\t${l.g}\t${l.b}`);
+    }
     return `${out.join('\n')}\n`;
   }
 

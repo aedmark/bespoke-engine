@@ -1,0 +1,13 @@
+# A behind line gives the art row of the colour's baseline after 'at'.
+# pins: D-279
+# expect error: UnexpectedToken 13:3
+
+scene Yard:
+  marks: Gate
+  layers: YardLayers
+
+image YardLayers from "yard_layers.png"
+
+room Yard:
+  mark Gate at 40 120
+  behind 40 40 200

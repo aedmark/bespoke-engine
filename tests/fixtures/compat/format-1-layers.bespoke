@@ -1,0 +1,27 @@
+# Compatibility fixture for the required LAYR section (P60-02, D-279): one scene's layer image
+# with a behind, a trigger, and a no-go colour.
+scene Yard:
+  cast: Hero
+  props: Puddle
+  marks: Shed, Well, Barn
+  layers: YardLayers
+
+image YardLayers from "format-1-layers.png"
+
+room Yard:
+  mark Shed at 100 60
+  mark Well at 160 132
+  mark Barn at 240 100
+  prop Puddle at 160 132
+  walkway Shed to Barn
+  walkway Shed to Well
+  walkway Well to Barn
+  start Hero at Shed
+  behind 40 40 200 at 50
+  trigger 200 40 40: Puddle
+  no-go 0 0 0
+
+relation Wet(who)
+
+on cue Steps(Hero, Puddle):
+  remember Wet(Hero)

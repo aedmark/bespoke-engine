@@ -10,7 +10,10 @@
 //!
 //! Art is presentation data. It is never written to the World, never saved in `.sav`, and never
 //! rewound, so it cannot change a replay (D-151). Names are plain text for the same reason:
-//! interning them would add entities to the fact table that no rule can use.
+//! interning them would add entities to the fact table that no rule can use. The one exception
+//! is a layer's trigger colours (D-279): the host reads them against world positions on the tick
+//! clock, and the fact it writes follows from the world and the package alone, so a replay still
+//! matches.
 //!
 //! Every value here may come from a package file, which is untrusted input. `Art.validate` is the
 //! one gate: the package loader and `Art.dupe` both pass through it, so a renderer can index a
@@ -310,6 +313,65 @@ pub const Part = struct {
 /// The furthest a part may sit from its host's anchor, in art pixels.
 pub const MAX_PART_OFFSET: i16 = ART_WIDTH;
 
+/// What one colour of a scene's layer image does (P60-02, D-279).
+pub const LayerKind = enum(u8) {
+    /// Backdrop pixels under this colour are drawn over anything whose feet stand above `y`:
+    /// walk-behind depth.
+    behind,
+    /// A walker whose feet enter this colour fires `Steps(Walker, prop)` once per entry.
+    trigger,
+    /// Walkways whose line crosses this colour are not walked; the compiler leaves them out of
+    /// the graph, so this rule never reaches a host's per-tick work.
+    no_go,
+};
+
+/// One room line mapping a layer colour to its meaning (P60-02, D-279).
+pub const LayerRule = struct {
+    kind: LayerKind,
+    colour: Colour,
+    /// `behind`: the art row of the colour's baseline; feet above it are behind.
+    y: u16 = 0,
+    /// `trigger`: the prop the cue names.
+    prop: EntityId = .none,
+};
+
+/// A scene's layer image and what its colours mean (P60-02, D-279). The image is one 320x180
+/// frame laid over the backdrop and never drawn itself. Depth is presentation; triggers are
+/// read on the tick clock from the walker's world position, so they are as deterministic as
+/// any other fact the host writes.
+pub const Layer = struct {
+    scene: EntityId,
+    image: u16,
+    rules: []const LayerRule,
+
+    /// The rule for the layer pixel at art (x, y), if its colour has one. A transparent pixel
+    /// has none.
+    pub fn rule_at(self: Layer, art: *const Art, x: u32, y: u32) ?LayerRule {
+        if (x >= ART_WIDTH or y >= ART_HEIGHT) return null;
+        const img = art.images[self.image];
+        const p = img.pixels[y * @as(usize, ART_WIDTH) + x];
+        if (p.a == 0) return null;
+        for (self.rules) |rule| {
+            if (rule.colour.r == p.r and rule.colour.g == p.g and rule.colour.b == p.b) return rule;
+        }
+        return null;
+    }
+
+    /// Whether the backdrop pixel at art (x, y) is in front of feet standing on art row `foot`.
+    pub fn covers(self: Layer, art: *const Art, x: u32, y: u32, foot: i32) bool {
+        const rule = self.rule_at(art, x, y) orelse return false;
+        return rule.kind == .behind and @as(i32, rule.y) > foot;
+    }
+
+    pub fn has(self: Layer, kind: LayerKind) bool {
+        for (self.rules) |rule| if (rule.kind == kind) return true;
+        return false;
+    }
+};
+
+/// The most colour lines one layer may map (D-279).
+pub const MAX_LAYER_RULES: usize = 64;
+
 /// A game's images and what they are attached to. Empty for a game drawn by code.
 pub const Art = struct {
     images: []const Image = &.{},
@@ -319,9 +381,16 @@ pub const Art = struct {
     looks: []const Look = &.{},
     parts: []const Part = &.{},
     cycles: []const ColourCycle = &.{},
+    /// Scenes' layer images (P60-02, D-279).
+    layers: []const Layer = &.{},
 
     pub fn is_empty(self: Art) bool {
         return self.images.len == 0 and self.areas.len == 0 and self.looks.len == 0 and self.parts.len == 0 and self.cycles.len == 0;
+    }
+
+    pub fn layer_for(self: *const Art, scene: EntityId) ?*const Layer {
+        for (self.layers) |*l| if (l.scene == scene) return l;
+        return null;
     }
 
     pub fn look_named(self: *const Art, name: []const u8) ?*const Look {
@@ -426,6 +495,23 @@ pub const Art = struct {
                 }
             }
         }
+        if (self.layers.len > MAX_BINDINGS) return Error.InvalidImageBinding;
+        for (self.layers, 0..) |layer, li| {
+            if (layer.scene == .none or layer.image >= self.images.len) return Error.InvalidImageBinding;
+            const image = self.images[layer.image];
+            // A layer lies pixel for pixel over the backdrop, so it is one 320x180 frame too.
+            if (image.width != ART_WIDTH or image.height != ART_HEIGHT or image.frame_count() != 1) return Error.InvalidImageBinding;
+            if (layer.rules.len == 0 or layer.rules.len > MAX_LAYER_RULES) return Error.InvalidImageBinding;
+            for (layer.rules, 0..) |rule, ri| {
+                switch (rule.kind) {
+                    .behind => if (rule.y > ART_HEIGHT or rule.prop != .none) return Error.InvalidImageBinding,
+                    .trigger => if (rule.prop == .none or rule.y != 0) return Error.InvalidImageBinding,
+                    .no_go => if (rule.prop != .none or rule.y != 0) return Error.InvalidImageBinding,
+                }
+                for (layer.rules[0..ri]) |prior| if (std.meta.eql(prior.colour, rule.colour)) return Error.InvalidImageBinding;
+            }
+            for (self.layers[0..li]) |prior| if (prior.scene == layer.scene) return Error.InvalidImageBinding;
+        }
     }
 
     /// Validates, then copies everything into memory owned by `allocator`.
@@ -469,6 +555,14 @@ pub const Art = struct {
             copy.every = cycle.every;
             copy.colours = try allocator.dupe(Colour, cycle.colours);
         }
+        const layers = try allocator.alloc(Layer, source.layers.len);
+        for (layers) |*layer| layer.* = .{ .scene = .none, .image = 0, .rules = &.{} };
+        art.layers = layers;
+        for (source.layers, layers) |layer, *copy| {
+            copy.scene = layer.scene;
+            copy.image = layer.image;
+            copy.rules = try allocator.dupe(LayerRule, layer.rules);
+        }
         return art;
     }
 
@@ -487,6 +581,8 @@ pub const Art = struct {
         allocator.free(self.sprites);
         for (self.cycles) |cycle| allocator.free(cycle.colours);
         allocator.free(self.cycles);
+        for (self.layers) |layer| allocator.free(layer.rules);
+        allocator.free(self.layers);
         self.* = .{};
     }
 };

@@ -52,7 +52,7 @@ Goal (maintainer, 2026-12-04): borrow four authoring forms that classic graphica
 Goal (maintainer, 2026-12-04): the motion and depth forms from the same study (P59-01), for scenes with walking actors. Same clean-room rule as Phase 59.
 
 - [x] P60-01 Movers (D-278): `wander <Actor>`, `follow <Actor> after <Target>`, `chase <Actor> after <Target>`, and `stop <Actor>` keep an actor moving across its room's marks until stopped, on the tick clock; a chase fires `Catches(Actor, Target)`. The Borrowed Beard's dog follows Tamsin.
-- [ ] P60-02 Depth and control layers: a scene's walk-behind depth (actors pass behind foreground art by their y position) and control colours that mark trigger and no-go areas, read from a layer image.
+- [x] P60-02 Depth and control layers (D-279): `layers: <Image>` under a scene and `behind`, `trigger`, and `no-go` colour lines in its room give walk-behind depth by feet position, a `Steps(Walker, Prop)` cue on entering a trigger colour, and walkways that do not cross no-go colours. A new required `LAYR` section.
 - [ ] P60-03 Scalers: an actor's sprite shrinks as it walks up-screen, between two declared y rows and sizes.
 - [ ] P60-04 Direction loops: an actor's walk picks the animation loop facing its heading (four or eight directions) with no per-walk script.
 - [ ] P60-05 Walk polygons: a scene declares walkable polygons, so a click anywhere inside walks there and a click outside walks to the nearest edge point.

@@ -271,6 +271,9 @@ pub const RelationDecl = struct {
 pub const RoomPlace = struct { name: []const u8, x: u32, y: u32, prop: bool, at: Token };
 pub const RoomWalkway = struct { a: []const u8, b: []const u8, at: Token };
 pub const RoomExit = struct { mark: []const u8, to_scene: []const u8, to_mark: []const u8, at: Token };
+/// `behind <r> <g> <b> at <y>`, `trigger <r> <g> <b>: <Prop>`, or `no-go <r> <g> <b>` (P60-02,
+/// D-279): what one colour of the scene's layer image means.
+pub const RoomLayerRule = struct { kind: image_mod.LayerKind, colour: image_mod.Colour, y: u16 = 0, prop: []const u8 = "", at: Token };
 /// `start <Actor> at <Mark>` (P50-07, D-215): the mark a cast member starts on.
 pub const RoomStart = struct { actor: []const u8, mark: []const u8, at: Token };
 /// `speed <Actor> <N>` (P50-07, D-215): an actor's walking speed.
@@ -298,6 +301,8 @@ pub const RoomDecl = struct {
     walkways: []const RoomWalkway,
     starts: []const RoomStart = &.{},
     exits: []const RoomExit,
+    /// The layer colour lines (D-279), checked against the scene's `layers:` image.
+    layer_rules: []const RoomLayerRule = &.{},
 };
 
 pub const SceneDef = struct {
@@ -307,6 +312,8 @@ pub const SceneDef = struct {
     marks: std.array_list.Managed([]const u8),
     /// `backdrop: <Image>` (P46-03): the image's name as written, resolved after parsing.
     backdrop: ?Token = null,
+    /// `layers: <Image>` (P60-02, D-279): the layer image's name as written.
+    layers: ?Token = null,
     /// The `scene` line and the last line of its `cast:`, `props:`, `marks:`, and `backdrop:`
     /// lines, in the expanded text; the room editor adds a first room block after `end_line`
     /// (D-200).
@@ -773,7 +780,10 @@ pub const ArtDecl = struct {
     looks: []const LookBinding = &.{},
     parts: []const PartBinding = &.{},
     cycles: []const image_mod.ColourCycle = &.{},
+    layers: []const LayerBinding = &.{},
 };
+/// A scene's `layers:` image and its room's colour lines (P60-02, D-279), checked.
+pub const LayerBinding = struct { scene: []const u8, image: u16, rules: []const RoomLayerRule };
 /// One `cycle "a" "b" ... [every N]` declaration (P49-01, D-190).
 pub const CycleSource = struct {
     at: Token,
@@ -1966,6 +1976,7 @@ pub const Parser = struct {
         try self.check_player_and_looks(&ast);
         try self.resolve_art(&ast);
         try self.resolve_rooms(&ast);
+        try self.resolve_layers(&ast);
         try self.check_spellbook_props(&ast);
         try self.expand_talks(&ast);
         return ast;
@@ -2986,6 +2997,43 @@ pub const Parser = struct {
         ast.rooms = self.room_srcs.items;
     }
 
+    /// Pairs each scene's `layers:` image with its room's colour lines (P60-02, D-279): the image
+    /// is one 320x180 frame, a scene with one has colour lines and a scene with colour lines has
+    /// one, every colour is in the image and named once, and a trigger names a prop the scene
+    /// lists.
+    fn resolve_layers(self: *Parser, ast: *AST) !void {
+        var layers: std.ArrayListUnmanaged(LayerBinding) = .empty;
+        for (ast.scene_defs.items) |scene| {
+            const room: ?RoomDecl = for (ast.rooms) |r| {
+                if (std.mem.eql(u8, r.scene, scene.name)) break r;
+            } else null;
+            const rules: []const RoomLayerRule = if (room) |r| r.layer_rules else &.{};
+            const tok = scene.layers orelse {
+                if (rules.len > 0) return self.error_at(rules[0].at, "room '{s}' maps a layer colour, but scene '{s}' names no layer image; add 'layers: <Image>' under the scene", .{ scene.name, scene.name });
+                continue;
+            };
+            const index = try self.image_index(tok, "scene", scene.name);
+            const image = ast.art.images[index];
+            if (image.width != image_mod.ART_WIDTH or image.height != image_mod.ART_HEIGHT or image.frame_count() != 1)
+                return self.error_at(tok, "layer image '{s}' of scene '{s}' is {d}x{d}; a layer image is one {d}x{d} frame (D-279)", .{ tok.slice, scene.name, image.width, image.height, image_mod.ART_WIDTH, image_mod.ART_HEIGHT });
+            if (rules.len == 0) return self.error_at(tok, "scene '{s}' names layer image '{s}', but its room block maps no colours; add 'behind', 'trigger', or 'no-go' lines to 'room {s}:'", .{ scene.name, tok.slice, scene.name });
+            if (rules.len > image_mod.MAX_LAYER_RULES) return self.error_at(rules[image_mod.MAX_LAYER_RULES].at, "a layer maps at most {d} colours", .{image_mod.MAX_LAYER_RULES});
+            for (rules, 0..) |rule, i| {
+                const c = rule.colour;
+                for (rules[0..i]) |prior| if (std.meta.eql(prior.colour, c))
+                    return self.error_at(rule.at, "colour {d} {d} {d} is mapped twice in room '{s}'; a colour means one thing", .{ c.r, c.g, c.b, scene.name });
+                const present = for (image.pixels) |p| {
+                    if (p.a != 0 and p.r == c.r and p.g == c.g and p.b == c.b) break true;
+                } else false;
+                if (!present) return self.error_at(rule.at, "colour {d} {d} {d} is not in layer image '{s}'", .{ c.r, c.g, c.b, tok.slice });
+                if (rule.kind == .trigger and !contains(scene.props.items, rule.prop))
+                    return self.error_at(rule.at, "trigger names '{s}', which scene '{s}' does not list under 'props:'", .{ rule.prop, scene.name });
+            }
+            try layers.append(self.allocator, .{ .scene = scene.name, .image = index, .rules = rules });
+        }
+        ast.art.layers = layers.items;
+    }
+
     /// The grid `place` line that puts `mark` in `scene`'s grid, if one does.
     fn grid_place(ast: *const AST, scene: []const u8, mark: []const u8) ?struct { grid: []const u8, place: GridPlaceDecl } {
         for (ast.grids.items) |g| {
@@ -3031,6 +3079,7 @@ pub const Parser = struct {
         var walkways: std.ArrayListUnmanaged(RoomWalkway) = .empty;
         var exits: std.ArrayListUnmanaged(RoomExit) = .empty;
         var starts: std.ArrayListUnmanaged(RoomStart) = .empty;
+        var layer_rules: std.ArrayListUnmanaged(RoomLayerRule) = .empty;
         var end_line: u32 = @intCast(start.line);
         while (self.current.tag != .dedent and self.current.tag != .eof) {
             const at = self.current;
@@ -3077,12 +3126,48 @@ pub const Parser = struct {
                 try self.advance();
                 const mark = try self.take_room_name("");
                 try starts.append(self.allocator, .{ .actor = actor, .mark = mark, .at = at });
-            } else return self.error_at(at, "a room line is 'mark', 'prop', 'area', 'walkway', 'exit', or 'start'; found '{s}'", .{word});
+            } else if (at.tag == .identifier and self.current.line == at.line and self.current.tag == .number and
+                (std.mem.eql(u8, word, "behind") or std.mem.eql(u8, word, "trigger") or std.mem.eql(u8, word, "no-go")))
+            {
+                try layer_rules.append(self.allocator, try self.parse_layer_rule(at));
+            } else return self.error_at(at, "a room line is 'mark', 'prop', 'area', 'walkway', 'exit', 'start', 'behind', 'trigger', or 'no-go'; found '{s}'", .{word});
             if (self.current.line == at.line and self.current.tag != .dedent and self.current.tag != .eof)
                 return self.set_error("unexpected '{s}' at the end of a room line", .{self.current.slice});
         }
         _ = try self.expect(.dedent);
-        try self.room_srcs.append(self.allocator, .{ .scene = scene, .at = start, .end_line = end_line, .places = places.items, .walkways = walkways.items, .exits = exits.items, .starts = starts.items });
+        try self.room_srcs.append(self.allocator, .{ .scene = scene, .at = start, .end_line = end_line, .places = places.items, .walkways = walkways.items, .exits = exits.items, .starts = starts.items, .layer_rules = layer_rules.items });
+    }
+
+    /// One layer colour line (P60-02, D-279), `at` the consumed `behind`, `trigger`, or `no-go`:
+    /// three colour numbers, then `at <y>` for `behind` or `: <Prop>` for `trigger`.
+    fn parse_layer_rule(self: *Parser, at: Token) !RoomLayerRule {
+        const word = at.slice;
+        const shape: []const u8 = if (std.mem.eql(u8, word, "behind")) "behind <red> <green> <blue> at <y>" else if (std.mem.eql(u8, word, "trigger")) "trigger <red> <green> <blue>: <Prop>" else "no-go <red> <green> <blue>";
+        var rgb: [3]u8 = undefined;
+        for (&rgb) |*c| {
+            if (self.current.tag != .number or self.current.line != at.line) return self.error_at(at, "'{s}' expects '{s}'", .{ word, shape });
+            const tok = self.current;
+            const v = try self.take_u32();
+            if (v > 255) return self.error_at(tok, "colour value {d} is past 255", .{v});
+            c.* = @intCast(v);
+        }
+        var rule = RoomLayerRule{ .kind = .no_go, .colour = .{ .r = rgb[0], .g = rgb[1], .b = rgb[2] }, .at = at };
+        if (std.mem.eql(u8, word, "behind")) {
+            rule.kind = .behind;
+            if (!std.mem.eql(u8, self.current.slice, "at") or self.current.line != at.line) return self.error_at(at, "'{s}' expects '{s}'", .{ word, shape });
+            try self.advance();
+            if (self.current.tag != .number or self.current.line != at.line) return self.error_at(at, "'{s}' expects '{s}'", .{ word, shape });
+            const tok = self.current;
+            const y = try self.take_u32();
+            if (y >= image_mod.ART_HEIGHT) return self.error_at(tok, "baseline y {d} is outside the {d}x{d} art", .{ y, image_mod.ART_WIDTH, image_mod.ART_HEIGHT });
+            rule.y = @intCast(y);
+        } else if (std.mem.eql(u8, word, "trigger")) {
+            rule.kind = .trigger;
+            if (self.current.tag != .colon or self.current.line != at.line) return self.error_at(at, "'{s}' expects '{s}'", .{ word, shape });
+            try self.advance();
+            rule.prop = try self.take_room_name("");
+        }
+        return rule;
     }
 
     fn mark_declared(ast: *const AST, name: []const u8) bool {
@@ -4205,6 +4290,15 @@ pub const Parser = struct {
             const scene = &ast.scene_defs.items[ast.scene_defs.items.len - 1];
             if (scene.backdrop != null) return self.error_at(start, "scene '{s}' declares a backdrop twice", .{scene.name});
             scene.backdrop = try self.take_image_name();
+            scene.end_line = @max(scene.end_line, @as(u32, @intCast(start.line)));
+            return true;
+        }
+        if (std.mem.eql(u8, word, "layers") and same_line and self.current.tag == .colon) {
+            try self.advance();
+            if (ast.scene_defs.items.len == 0) return self.error_at(start, "a layer image belongs to a scene; put it under a 'scene:' line", .{});
+            const scene = &ast.scene_defs.items[ast.scene_defs.items.len - 1];
+            if (scene.layers != null) return self.error_at(start, "scene '{s}' declares a layer image twice", .{scene.name});
+            scene.layers = try self.take_image_name();
             scene.end_line = @max(scene.end_line, @as(u32, @intCast(start.line)));
             return true;
         }

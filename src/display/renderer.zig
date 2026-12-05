@@ -1584,6 +1584,8 @@ pub const DisplayWindow = struct {
             const part_shown = shown_for(art, frame, part.entity) orelse continue;
             const box = part_box(art, part, part_shown.image, bottom);
             if (self.canvas) |*cv| cv.draw_image_cycled(&art.images[part_shown.image], part_shown.frame_at(anim, self.animation_clock), box.x, box.y, colour_map);
+            // A part stands where its host stands, so its host's feet decide its depth.
+            self.cover_behind(frame, box, bottom.y, colour_map);
             labels.add_obstacle(box.x, box.y, box.w, box.h);
         }
     }
@@ -1600,8 +1602,54 @@ pub const DisplayWindow = struct {
         if (self.canvas) |*cv| cv.draw_image_cycled(img, shown.frame_at(anim, self.animation_clock), origin.x, origin.y, colour_map);
         labels.add_obstacle(origin.x, origin.y, w, h);
         const bottom = Point{ .x = origin.x + @divTrunc(w, 2), .y = origin.y + h };
+        self.cover_behind(frame, .{ .x = origin.x, .y = origin.y, .w = w, .h = h }, bottom.y, colour_map);
         self.draw_parts(frame, entity, bottom, anim, labels, colour_map);
         return h;
+    }
+
+    /// Walk-behind depth (P60-02, D-279): repaints, over `box`, each backdrop pixel whose layer
+    /// colour is a `behind` colour with its baseline below feet standing at screen row `feet`.
+    /// The feet are the frame's bottom edge, so they stand on the art row just above it. Only a
+    /// scene with both a backdrop and a layer has anything to repaint.
+    fn cover_behind(self: *DisplayWindow, frame: *const RenderFrame, box: Rect, feet: i32, colour_map: ?*const image_mod.ColourMap) void {
+        const art = self.art orelse return;
+        const layer = art.layer_for(frame.scene_entity) orelse return;
+        if (!layer.has(.behind)) return;
+        const backdrop = art.backdrop_for(frame.scene_entity) orelse return;
+        const cv = if (self.canvas) |*canvas| canvas else return;
+        const s: i32 = image_mod.SCALE;
+        const foot = @divFloor(feet - 1, s);
+        const ax0: i32 = @max(0, @divFloor(box.x, s));
+        const ay0: i32 = @max(0, @divFloor(box.y, s));
+        const ax1: i32 = @min(@as(i32, image_mod.ART_WIDTH), @divFloor(box.x + box.w + s - 1, s));
+        const ay1: i32 = @min(@as(i32, image_mod.ART_HEIGHT), @divFloor(box.y + box.h + s - 1, s));
+        var ay = ay0;
+        while (ay < ay1) : (ay += 1) {
+            var ax = ax0;
+            while (ax < ax1) : (ax += 1) {
+                if (!layer.covers(art, @intCast(ax), @intCast(ay), foot)) continue;
+                var px = backdrop.pixels[@as(usize, @intCast(ay)) * image_mod.ART_WIDTH + @as(usize, @intCast(ax))];
+                if (px.a == 0) continue;
+                if (colour_map) |map| px = map.remap(px);
+                cv.put_art_pixel(ax, ay, px);
+            }
+        }
+    }
+
+    /// Redraws every prop sprite that stands in front of an actor drawn in `box` with feet at
+    /// screen row `feet` and overlaps it (D-279): props are drawn before actors, so without this
+    /// an actor walking behind a barrel would be drawn over it.
+    fn redraw_props_in_front(self: *DisplayWindow, frame: *const RenderFrame, box: Rect, feet: i32, labels: *TextLayoutResolver, colour_map: ?*const image_mod.ColourMap) void {
+        const art = self.art orelse return;
+        for (frame.hotspots[0..frame.hotspot_count]) |hs| {
+            if (is_part(art, hs.entity)) continue;
+            const shown = shown_for(art, frame, hs.entity) orelse continue;
+            const pt = world_to_screen(hs.x, hs.y, self.width, self.height);
+            const pbox = shown_box(art, frame, hs.entity, pt) orelse continue;
+            if (pbox.y + pbox.h <= feet) continue;
+            if (pbox.x >= box.x + box.w or box.x >= pbox.x + pbox.w or pbox.y >= box.y + box.h or box.y >= pbox.y + pbox.h) continue;
+            _ = self.draw_shown(frame, hs.entity, shown, .idle, pt, labels, colour_map);
+        }
     }
 
     pub fn set_theme(self: *DisplayWindow, theme: ?*const Theme) void {
@@ -3571,7 +3619,27 @@ pub const DisplayWindow = struct {
 
         // 5. Render Actors
         if (self.canvas) |*cv| cv.rect_kind = .actor;
-        for (frame.entities[0..frame.entity_count], 0..) |e, idx| {
+        // Over a declared backdrop, actors are drawn from the farthest (feet highest on the
+        // art) to the nearest, so one walking behind another passes behind it (D-279). A
+        // theme's stage keeps the entity order its goldens were taken in.
+        var actor_order: [64]usize = undefined;
+        const actor_count = @min(frame.entity_count, actor_order.len);
+        for (actor_order[0..actor_count], 0..) |*slot, k| slot.* = k;
+        if (art_backdrop != null) {
+            const Feet = struct {
+                entities: []const RenderEntity,
+                width: i32,
+                height: i32,
+                fn lt(ctx: @This(), a: usize, b: usize) bool {
+                    const ya = get_entity_screen_layout(a, ctx.entities, ctx.width, ctx.height).pos.y;
+                    const yb = get_entity_screen_layout(b, ctx.entities, ctx.width, ctx.height).pos.y;
+                    return ya < yb or (ya == yb and a < b);
+                }
+            };
+            std.mem.sort(usize, actor_order[0..actor_count], Feet{ .entities = frame.entities[0..frame.entity_count], .width = self.width, .height = self.height }, Feet.lt);
+        }
+        for (actor_order[0..actor_count]) |idx| {
+            const e = frame.entities[idx];
             if (is_part(self.art, e.entity)) continue;
             const name = words(e.get_name());
             if (self.canvas) |*cv| cv.rect_name = e.get_name();
@@ -3582,6 +3650,8 @@ pub const DisplayWindow = struct {
             const actor_sprite: ?Shown = shown_for(self.art, frame, e.entity);
             if (actor_sprite) |shown| {
                 const h = self.draw_shown(frame, e.entity, shown, e.heading, pt, &layout_resolver, colour_map);
+                if (art_backdrop != null) if (shown_box(self.art, frame, e.entity, pt)) |box|
+                    self.redraw_props_in_front(frame, box, box.y + box.h, &layout_resolver, colour_map);
                 layout_resolver.submit(TextLabel.init(
                     name,
                     pt.x,
@@ -5902,4 +5972,50 @@ test "P48-05: save drawer tabs and slot card text stay inside their bounds" {
     }
     try testing.expect(checked_drawer_texts >= 20);
     try testing.expect(saw_empty_desc_line);
+}
+
+test "D-279: a layer's behind colour repaints the backdrop over feet above its baseline" {
+    const sky = image_mod.Pixel{ .r = 20, .g = 90, .b = 160, .a = 255 };
+    const hedge = image_mod.Pixel{ .r = 40, .g = 40, .b = 200, .a = 255 };
+    const clear = image_mod.Pixel{ .r = 0, .g = 0, .b = 0, .a = 0 };
+    const n = @as(usize, image_mod.ART_WIDTH) * image_mod.ART_HEIGHT;
+    const back_px = try std.testing.allocator.alloc(image_mod.Pixel, n);
+    defer std.testing.allocator.free(back_px);
+    @memset(back_px, sky);
+    const layer_px = try std.testing.allocator.alloc(image_mod.Pixel, n);
+    defer std.testing.allocator.free(layer_px);
+    @memset(layer_px, clear);
+    // A hedge on the layer: art columns 60 to 90, rows 20 to 50, with its baseline at row 50.
+    for (20..51) |y| for (60..91) |x| {
+        layer_px[y * image_mod.ART_WIDTH + x] = hedge;
+    };
+    const scene = EntityId.from_int(3);
+    const rules = [_]image_mod.LayerRule{.{ .kind = .behind, .colour = .{ .r = 40, .g = 40, .b = 200 }, .y = 50 }};
+    const art = image_mod.Art{
+        .images = &.{
+            .{ .name = "Back", .width = 320, .height = 180, .frame_width = 320, .frame_height = 180, .pixels = back_px },
+            .{ .name = "Layer", .width = 320, .height = 180, .frame_width = 320, .frame_height = 180, .pixels = layer_px },
+        },
+        .backdrops = &.{.{ .scene = scene, .image = 0 }},
+        .layers = &.{.{ .scene = scene, .image = 1, .rules = &rules }},
+    };
+    try art.validate();
+    var win = try DisplayWindow.init_offscreen(std.testing.io, 1280, 720);
+    defer win.deinit();
+    win.set_art(&art);
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.scene_entity = scene;
+    const box = Rect{ .x = 70 * 4, .y = 30 * 4, .w = 8 * 4, .h = 16 * 4 };
+    const ink = Color{ .r = 9, .g = 9, .b = 9, .a = 255 };
+    const at: usize = @intCast(((30 * 4 + 2) * 1280 + 72 * 4) * 4);
+
+    // Feet on row 45, above the baseline: the walker is behind, so the hedge shows over it.
+    win.canvas.?.fill_rect(box.x, box.y, box.w, box.h, ink);
+    win.cover_behind(&frame, box, 46 * 4, null);
+    try std.testing.expectEqualSlices(u8, &.{ sky.r, sky.g, sky.b }, win.canvas.?.pixels[at..][0..3]);
+
+    // Feet on row 55, below the baseline: the walker is in front and stays drawn.
+    win.canvas.?.fill_rect(box.x, box.y, box.w, box.h, ink);
+    win.cover_behind(&frame, box, 56 * 4, null);
+    try std.testing.expectEqualSlices(u8, &.{ ink.r, ink.g, ink.b }, win.canvas.?.pixels[at..][0..3]);
 }

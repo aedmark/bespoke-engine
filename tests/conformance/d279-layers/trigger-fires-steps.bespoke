@@ -1,0 +1,37 @@
+# A walker whose feet enter a trigger colour fires Steps(Walker, Prop) once, and the fact that
+# records it is forgotten when the feet leave.
+# pins: D-279
+# ticks: 60
+# expect fact: Wet(Hero)
+# expect fact: AtBarn(Hero)
+# expect no fact: #SteppedIn(Hero, Puddle)
+
+scene Yard:
+  cast: Hero
+  props: Puddle
+  marks: Gate, Well, Barn
+  layers: YardLayers
+
+image YardLayers from "yard_layers.png"
+
+room Yard:
+  mark Gate at 40 120
+  mark Well at 160 132
+  mark Barn at 240 100
+  prop Puddle at 160 132
+  walkway Gate to Well
+  walkway Well to Barn
+  start Hero at Gate
+  trigger 200 40 40: Puddle
+
+relation Wet(who)
+relation AtBarn(who)
+
+on cue Steps(Hero, Puddle):
+  remember Wet(Hero)
+
+when Hero arrives at Barn:
+  remember AtBarn(Hero)
+
+routine Go(Hero):
+  walk Hero to Barn

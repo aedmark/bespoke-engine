@@ -458,6 +458,23 @@ pub const Project = struct {
                 try w.string(st.mark);
                 try w.raw("}");
             }
+            try w.raw("],\"layers\":[");
+            for (sc.layers, 0..) |lr, j| {
+                if (j > 0) try w.raw(",");
+                try w.raw("{\"kind\":");
+                try w.string(switch (lr.kind) {
+                    .behind => "behind",
+                    .trigger => "trigger",
+                    .no_go => "no-go",
+                });
+                inline for (.{ "r", "g", "b", "y" }) |f| {
+                    try w.raw(",\"" ++ f ++ "\":");
+                    try w.number(@field(lr, f));
+                }
+                try w.raw(",\"prop\":");
+                try w.string(lr.prop);
+                try w.raw("}");
+            }
             try w.raw("],\"areas\":[");
             for (sc.areas, 0..) |ar, j| {
                 if (j > 0) try w.raw(",");
@@ -608,6 +625,21 @@ pub const Project = struct {
             } else if (is(kind, "start") and n == 3) {
                 edit.room = true;
                 try edit.lines.append(a, try std.fmt.allocPrint(a, "  start {s} at {s}", .{ try room_name(a, f[1]), try room_name(a, f[2]) }));
+            } else if ((is(kind, "behind") and n == 5) or (is(kind, "trigger") and n == 5) or (is(kind, "no-go") and n == 4)) {
+                // Layer colour lines (D-279), which the editor keeps as written.
+                var rgb: [3]u32 = undefined;
+                for (&rgb, f[1..4]) |*out, t| {
+                    out.* = num(t) orelse return null;
+                    if (out.* > 255) return null;
+                }
+                edit.room = true;
+                const line = if (is(kind, "behind"))
+                    try std.fmt.allocPrint(a, "  behind {d} {d} {d} at {d}", .{ rgb[0], rgb[1], rgb[2], num(f[4]) orelse return null })
+                else if (is(kind, "trigger"))
+                    try std.fmt.allocPrint(a, "  trigger {d} {d} {d}: {s}", .{ rgb[0], rgb[1], rgb[2], try room_name(a, f[4]) })
+                else
+                    try std.fmt.allocPrint(a, "  no-go {d} {d} {d}", .{ rgb[0], rgb[1], rgb[2] });
+                try edit.lines.append(a, line);
             } else if (is(kind, "grid") and n == 2) {
                 if (edit.grid != null or !is_image_word(f[1])) return null;
                 edit.grid = .{ .name = f[1] };
@@ -3663,6 +3695,25 @@ test "the room editor writes a first room block after its scene, then rewrites i
     const again = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, p.result.items, .{});
     again.deinit();
     try std.testing.expect(result_has(&p, "\"comments\":false"));
+}
+
+test "D-279: the room editor lists a room's layer colour lines and writes them back" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+    // A layer with one red and one black pixel, the rest clear.
+    const rgba = try std.testing.allocator.alloc(u8, 320 * 180 * 4);
+    defer std.testing.allocator.free(rgba);
+    @memset(rgba, 0);
+    rgba[0..4].* = .{ 200, 40, 40, 255 };
+    rgba[4..8].* = .{ 0, 0, 0, 255 };
+    try p.encode(320, 180, rgba);
+    try p.add("yard.png", p.blob.items);
+    try p.add("main.bespoke", "scene Yard:\n  props: Puddle\n  marks: Gate\n  layers: Ground\n\nimage Ground from \"yard.png\"\n\nroom Yard:\n  mark Gate at 40 120\n  prop Puddle at 50 120\n  trigger 200 40 40: Puddle\n  no-go 0 0 0\n");
+    try std.testing.expect(try p.rooms("main.bespoke"));
+    try std.testing.expect(result_has(&p, "\"layers\":[{\"kind\":\"trigger\",\"r\":200,\"g\":40,\"b\":40,\"y\":0,\"prop\":\"Puddle\"},{\"kind\":\"no-go\""));
+    const records = "scene\tYard\nmark\tGate\t41\t121\nprop\tPuddle\t50\t120\ntrigger\t200\t40\t40\tPuddle\nno-go\t0\t0\t0\n";
+    try std.testing.expect(try p.write_room("main.bespoke", records));
+    try std.testing.expect(std.mem.indexOf(u8, p.find("main.bespoke").?, "  mark Gate at 41 121\n  prop Puddle at 50 120\n  trigger 200 40 40: Puddle\n  no-go 0 0 0\n") != null);
 }
 
 test "a room edit the compiler refuses puts the script back" {

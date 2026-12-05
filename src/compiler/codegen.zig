@@ -35,6 +35,7 @@ const dilemma_mod = @import("../dilemma.zig");
 const image_mod = @import("../image.zig");
 const command_mod = @import("../command.zig");
 const mover_mod = @import("../mover.zig");
+const layers_mod = @import("../layers.zig");
 const mml = @import("../mml.zig");
 const dialogue_lifecycle = @import("../dialogue.zig");
 pub const CompiledDraft = draft_mod.CompiledDraft;
@@ -1102,6 +1103,19 @@ pub const Codegen = struct {
                         if (std.mem.eql(u8, r.scene, sc_def.name)) break r;
                     } else null;
                     const chained = if (room) |r| r.walkways.len == 0 else true;
+                    // A layer's no-go colours (P60-02, D-279): a walkway whose line crosses
+                    // one is left out of the graph, so walks route around it.
+                    var no_go_buf: [image_mod.MAX_LAYER_RULES]image_mod.Colour = undefined;
+                    var no_go_len: usize = 0;
+                    var no_go_image: ?*const image_mod.Image = null;
+                    for (ast.art.layers) |lb| if (std.mem.eql(u8, lb.scene, sc_def.name)) {
+                        no_go_image = &ast.art.images[lb.image];
+                        for (lb.rules) |rule| if (rule.kind == .no_go) {
+                            no_go_buf[no_go_len] = rule.colour;
+                            no_go_len += 1;
+                        };
+                    };
+                    const no_go = no_go_buf[0..no_go_len];
                     var prev_wp: ?u16 = null;
                     var first_wp: ?u16 = null;
                     for (sc_def.marks.items, 0..) |mname, idx| {
@@ -1120,7 +1134,7 @@ pub const Codegen = struct {
                         if (!found) {
                             const wp_id = try sp.graph.add_waypoint(sent, at.x, at.y, mname);
                             if (prev_wp) |p| {
-                                if (chained) sp.graph.connect(p, wp_id, null) catch {};
+                                if (chained and !crosses_no_go(sp, no_go_image, no_go, p, wp_id)) sp.graph.connect(p, wp_id, null) catch {};
                             }
                             prev_wp = wp_id;
                         }
@@ -1129,6 +1143,7 @@ pub const Codegen = struct {
                     if (room) |r| for (r.walkways) |w| {
                         const a = sp.graph.find_waypoint_in_room(sent, w.a) orelse continue;
                         const b = sp.graph.find_waypoint_in_room(sent, w.b) orelse continue;
+                        if (crosses_no_go(sp, no_go_image, no_go, a, b)) continue;
                         sp.graph.connect(a, b, null) catch {};
                     };
 
@@ -1888,6 +1903,25 @@ pub const Codegen = struct {
         const parts = try self.allocator.alloc(image_mod.Part, decl.parts.len);
         defer self.allocator.free(parts);
         for (decl.parts, parts) |pt, *out| out.* = .{ .entity = try self.intern_entity_checked(pt.part), .host = try self.intern_entity_checked(pt.host), .dx = pt.dx, .dy = pt.dy };
+        // Layers (P60-02, D-279). A trigger colour interns the bookkeeping relation the host's
+        // trigger step looks for, so a program with none pays nothing per tick.
+        const layers = try self.allocator.alloc(image_mod.Layer, decl.layers.len);
+        defer self.allocator.free(layers);
+        var rule_count: usize = 0;
+        for (decl.layers) |lb| rule_count += lb.rules.len;
+        const rules = try self.allocator.alloc(image_mod.LayerRule, rule_count);
+        defer self.allocator.free(rules);
+        var next_rule: usize = 0;
+        for (decl.layers, layers) |lb, *out| {
+            const start = next_rule;
+            for (lb.rules) |r| {
+                const prop: EntityId = if (r.kind == .trigger) try self.intern_entity_checked(r.prop) else .none;
+                if (r.kind == .trigger) _ = try self.world.intern_relation_kind(layers_mod.STEPPED_IN_RELATION, .property, .entity);
+                rules[next_rule] = .{ .kind = r.kind, .colour = r.colour, .y = r.y, .prop = prop };
+                next_rule += 1;
+            }
+            out.* = .{ .scene = try self.intern_entity_checked(lb.scene), .image = lb.image, .rules = rules[start..next_rule] };
+        }
         return image_mod.Art.dupe(self.allocator, .{
             .images = decl.images,
             .backdrops = backdrops,
@@ -1896,11 +1930,20 @@ pub const Codegen = struct {
             .looks = looks,
             .parts = parts,
             .cycles = decl.cycles,
+            .layers = layers,
         }) catch |err| switch (err) {
             error.OutOfMemory => error.OutOfMemory,
             // The parser checked everything `validate` checks, so this is a compiler fault.
             else => error.InvalidArt,
         };
+    }
+
+    /// Whether the walkway between waypoints `a` and `b` crosses a no-go colour (D-279).
+    fn crosses_no_go(sp: *spatial_mod.SpatialSystem, image: ?*const image_mod.Image, colours: []const image_mod.Colour, a: u16, b: u16) bool {
+        const img = image orelse return false;
+        const wa = sp.graph.get_waypoint(a) orelse return false;
+        const wb = sp.graph.get_waypoint(b) orelse return false;
+        return layers_mod.line_crosses(img, colours, wa.pos, wb.pos);
     }
 
     fn intern_program_text(self: *Codegen, text_value: []const u8) ![]const u8 {
