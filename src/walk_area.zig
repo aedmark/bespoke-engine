@@ -10,6 +10,9 @@
 //! The player's walks route across the floor (P61-05, D-285): `plan_route` finds the shortest
 //! way over the floor, round its corners and people's feet, and the world walks its turns.
 //!
+//! A search that finds no route remembers which pixels it reached (D-289, `NoRoute`), so a
+//! walker that cannot get round need not search again until someone moves.
+//!
 //! This is input mapping, read by the window and the browser when a click lands: the world only
 //! ever sees a mark to walk to and the spot past it (`MotorAgent.spot`). Every test here is
 //! integer arithmetic on art pixels, so every host picks the same spot for the same click.
@@ -367,14 +370,7 @@ const Grid = struct {
             while (x < w) : (x += 1) {
                 const ax = x0 + x;
                 const ay = y0 + y;
-                var ok = on_floor(floor.areas, ax, ay);
-                if (ok) for (floor.holes) |hole| {
-                    if (hole.covers(ax, ay) and !hole.covers(from.x, from.y)) {
-                        ok = false;
-                        break;
-                    }
-                };
-                open[@intCast(y * w + x)] = @intFromBool(ok);
+                open[@intCast(y * w + x)] = @intFromBool(open_px(floor, from, ax, ay));
             }
         }
         return .{ .x0 = x0, .y0 = y0, .w = w, .h = h, .open = open };
@@ -413,6 +409,87 @@ const Grid = struct {
     }
 };
 
+/// Whether a walker from `from` may cross art pixel (`x`, `y`), as `Grid` holds it: on the art
+/// and the floor, and in no footprint but one that holds `from`.
+fn open_px(floor: Floor, from: ArtPoint, x: i32, y: i32) bool {
+    if (x < 0 or y < 0 or x >= image_mod.ART_WIDTH or y >= image_mod.ART_HEIGHT) return false;
+    if (!on_floor(floor.areas, x, y)) return false;
+    for (floor.holes) |hole| if (hole.covers(x, y) and !hole.covers(from.x, from.y)) return false;
+    return true;
+}
+
+/// `Grid.sees` without the grid: whether every pixel a one-pixel step along `a`-`b` reaches is
+/// open to a walker from `from`.
+fn sees_open(floor: Floor, from: ArtPoint, a: ArtPoint, b: ArtPoint) bool {
+    const dx: i32 = @as(i32, b.x) - @as(i32, a.x);
+    const dy: i32 = @as(i32, b.y) - @as(i32, a.y);
+    const steps: i32 = @intCast(@max(@abs(dx), @abs(dy)));
+    if (steps == 0) return open_px(floor, from, a.x, a.y);
+    var s: i32 = 0;
+    while (s <= steps) : (s += 1) {
+        const x = @as(i32, a.x) + @as(i32, @intCast(round_div(@as(i64, dx) * s, steps)));
+        const y = @as(i32, a.y) + @as(i32, @intCast(round_div(@as(i64, dy) * s, steps)));
+        if (!open_px(floor, from, x, y)) return false;
+    }
+    return true;
+}
+
+/// Where a search from `from` starts, as `plan_route` picks it: `from` itself when it is open,
+/// or the free point nearest it when the world's rounding left it off the floor.
+fn search_start(floor: Floor, from: ArtPoint) ?ArtPoint {
+    if (open_px(floor, from, from.x, from.y)) return from;
+    const start = nearest_free(floor, from.x, from.y) orelse return null;
+    return if (open_px(floor, from, start.x, start.y)) start else null;
+}
+
+/// What decides which pixels a search from `from` to `goal` may cross: the floor, the goal,
+/// each footprint, and which footprints hold `from` (they stay open, `Grid.build`).
+fn search_key(floor: Floor, from: ArtPoint, goal: ArtPoint) u64 {
+    var h = std.hash.Wyhash.init(0);
+    const head = [_]i64{ @intCast(@intFromPtr(floor.areas.ptr)), @intCast(floor.areas.len), goal.x, goal.y };
+    h.update(std.mem.asBytes(&head));
+    for (floor.holes) |hole| {
+        const row = [_]i32{ hole.x, hole.y, hole.hw, hole.hh, @intFromBool(hole.covers(from.x, from.y)) };
+        h.update(std.mem.asBytes(&row));
+    }
+    return h.final();
+}
+
+/// What a search that found no route learned (D-289). `reached` is every open pixel joined to
+/// the search's start, over the floor's bounding box, or null when the goal itself was not
+/// open, so no start reached it. A search under the same key from any reached pixel explores
+/// the same pixels and fails the same way, so a walker that found no route need not search
+/// again while the key holds and it stands on them. It is a cache, never saved: a world
+/// without it searches again and finds the same.
+pub const NoRoute = struct {
+    key: u64,
+    x0: i32 = 0,
+    y0: i32 = 0,
+    w: i32 = 0,
+    h: i32 = 0,
+    reached: ?[]bool = null,
+
+    pub fn deinit(self: *NoRoute, allocator: std.mem.Allocator) void {
+        if (self.reached) |r| allocator.free(r);
+        self.reached = null;
+    }
+
+    /// Whether `plan_route(floor, from, goal)` finds no route, as this search learned. False
+    /// when it cannot tell: the search must run.
+    pub fn holds(self: NoRoute, floor: Floor, from: ArtPoint, goal: ArtPoint) bool {
+        if (self.key != search_key(floor, from, goal)) return false;
+        const reached = self.reached orelse return true;
+        const start = search_start(floor, from) orelse return false;
+        // The straight look comes before the search (`plan_route`), and a line may slip
+        // between corners a step never cuts.
+        if (sees_open(floor, from, start, goal)) return false;
+        const gx = @as(i32, start.x) - self.x0;
+        const gy = @as(i32, start.y) - self.y0;
+        if (gx < 0 or gy < 0 or gx >= self.w or gy >= self.h) return false;
+        return reached[@intCast(gy * self.w + gx)];
+    }
+};
+
 /// One entry of the search's open list: its estimated total, its distance still to go (the
 /// first tie-break, so the search leans toward the goal), and its pixel (the last).
 const Open = struct { f: u32, h: u32, i: u32 };
@@ -447,10 +524,25 @@ fn octile(a: ArtPoint, b: ArtPoint) u32 {
 /// `MAX_ROUTE` points. Integer arithmetic throughout, with every tie broken by pixel order,
 /// so every host finds the same route. `allocator` holds the search for the call only.
 pub fn plan_route(allocator: std.mem.Allocator, floor: Floor, from: ArtPoint, goal: ArtPoint) !?Route {
+    return plan_route_learning(allocator, floor, from, goal, null);
+}
+
+/// `plan_route`, which also puts in `learned`, when given, what a search that finds no route
+/// learned (D-289): the pixels it reached, or that the goal is shut. Anything `learned` held
+/// is freed first; it is left null when the search finds a route or fails for another reason
+/// (a start it cannot place, too many turns).
+pub fn plan_route_learning(allocator: std.mem.Allocator, floor: Floor, from: ArtPoint, goal: ArtPoint, learned: ?*?NoRoute) !?Route {
+    if (learned) |l| if (l.*) |*old| {
+        old.deinit(allocator);
+        l.* = null;
+    };
     if (floor.areas.len == 0) return null;
     const grid = (try Grid.build(allocator, floor, from)) orelse return null;
     defer allocator.free(grid.open);
-    if (!grid.at(goal.x, goal.y)) return null;
+    if (!grid.at(goal.x, goal.y)) {
+        if (learned) |l| l.* = .{ .key = search_key(floor, from, goal) };
+        return null;
+    }
     var route: Route = .{};
     // A walker the world's rounding left off the open floor steps onto it first.
     var start = from;
@@ -471,7 +563,9 @@ pub fn plan_route(allocator: std.mem.Allocator, floor: Floor, from: ArtPoint, go
     const came = try allocator.alloc(u32, n);
     defer allocator.free(came);
     const done = try allocator.alloc(bool, n);
-    defer allocator.free(done);
+    // A failed search hands `done`, the pixels it reached, to `learned`.
+    var keep_done = false;
+    defer if (!keep_done) allocator.free(done);
     @memset(cost, std.math.maxInt(u32));
     @memset(done, false);
     var heap = std.ArrayList(Open).empty;
@@ -510,7 +604,13 @@ pub fn plan_route(allocator: std.mem.Allocator, floor: Floor, from: ArtPoint, go
             try heap_push(allocator, &heap, .{ .f = c + h, .h = h, .i = qi });
         }
     }
-    if (!found) return null;
+    if (!found) {
+        if (learned) |l| {
+            l.* = .{ .key = search_key(floor, from, goal), .x0 = grid.x0, .y0 = grid.y0, .w = grid.w, .h = grid.h, .reached = done };
+            keep_done = true;
+        }
+        return null;
+    }
 
     // The chain from start to goal, then pulled taut: from each turn, the farthest pixel of
     // the chain it still sees in a straight line is the next turn.
@@ -580,9 +680,10 @@ pub fn art_of(p: Point2D) ArtPoint {
 /// rounds (D-199), which can put a turn that hugs a corner or a person's feet just inside
 /// them, so each turn takes the nearest world point, itself first, whose legs from the turn
 /// before and to the turn after stay clear on the floor; with none, it keeps its own. The
-/// count of turns written to `out`, or null when `plan_route` finds no route.
-pub fn route_world(allocator: std.mem.Allocator, floor: Floor, from: Point2D, goal_art: ArtPoint, goal: Point2D, out: *[MAX_ROUTE]Point2D) !?usize {
-    const route = (try plan_route(allocator, floor, art_of(from), goal_art)) orelse return null;
+/// count of turns written to `out`, or null when `plan_route` finds no route; `learned` is as
+/// `plan_route_learning` fills it.
+pub fn route_world(allocator: std.mem.Allocator, floor: Floor, from: Point2D, goal_art: ArtPoint, goal: Point2D, out: *[MAX_ROUTE]Point2D, learned: ?*?NoRoute) !?usize {
+    const route = (try plan_route_learning(allocator, floor, art_of(from), goal_art, learned)) orelse return null;
     var n: usize = 0;
     var last = from;
     for (route.slice()) |p| {
@@ -780,6 +881,34 @@ test "D-285: a floor route turns round a concave corner and round a person's fee
     // The same click finds the same route.
     const again = (try plan_route(testing.allocator, floor, .{ .x = 20, .y = 30 }, .{ .x = 80, .y = 30 })).?;
     try testing.expectEqualSlices(ArtPoint, round.slice(), again.slice());
+}
+
+test "D-289: a search that finds no route knows every start that finds none, and nothing more" {
+    const lane = [_]ArtPoint{ .{ .x = 0, .y = 10 }, .{ .x = 100, .y = 10 }, .{ .x = 100, .y = 14 }, .{ .x = 0, .y = 14 } };
+    const areas = [_]WalkArea{.{ .scene = EntityId.from_int(1), .points = &lane }};
+    // Pike stands in the lane and shuts it; a child further on leaves room to pass.
+    const shut = Floor{ .areas = &areas, .holes = &.{ footprint(50, 12, 100), footprint(75, 12, 50) } };
+    const goal: ArtPoint = .{ .x = 90, .y = 12 };
+    var learned: ?NoRoute = null;
+    defer if (learned) |*l| l.deinit(testing.allocator);
+    try testing.expectEqual(@as(?Route, null), try plan_route_learning(testing.allocator, shut, .{ .x = 10, .y = 12 }, goal, &learned));
+    const nr = learned.?;
+    // Further along on the same side: no route, as the search would find.
+    try testing.expect(nr.holds(shut, .{ .x = 30, .y = 11 }, goal));
+    try testing.expectEqual(@as(?Route, null), try plan_route(testing.allocator, shut, .{ .x = 30, .y = 11 }, goal));
+    // Past Pike (round the child, out of sight of the goal), or with Pike smaller, or to
+    // another goal: the search must run, and finds one.
+    try testing.expect(!nr.holds(shut, .{ .x = 60, .y = 12 }, goal));
+    try testing.expect(try plan_route(testing.allocator, shut, .{ .x = 60, .y = 12 }, goal) != null);
+    const narrow = Floor{ .areas = &areas, .holes = &.{footprint(50, 12, 50)} };
+    try testing.expect(!nr.holds(narrow, .{ .x = 10, .y = 12 }, goal));
+    try testing.expect(try plan_route(testing.allocator, narrow, .{ .x = 10, .y = 12 }, goal) != null);
+    try testing.expect(!nr.holds(shut, .{ .x = 10, .y = 12 }, .{ .x = 20, .y = 12 }));
+    // A goal inside a footprint: no start reaches it. A route found clears what was learned.
+    try testing.expectEqual(@as(?Route, null), try plan_route_learning(testing.allocator, shut, .{ .x = 10, .y = 12 }, .{ .x = 50, .y = 12 }, &learned));
+    try testing.expect(learned.?.reached == null and learned.?.holds(shut, .{ .x = 95, .y = 12 }, .{ .x = 50, .y = 12 }));
+    try testing.expect(try plan_route_learning(testing.allocator, shut, .{ .x = 10, .y = 12 }, .{ .x = 20, .y = 12 }, &learned) != null);
+    try testing.expect(learned == null);
 }
 
 test "D-285: no route to another floor or into a footprint; a walker inside one steps out" {

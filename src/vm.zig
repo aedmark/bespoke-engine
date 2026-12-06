@@ -1351,7 +1351,7 @@ pub const VM = struct {
 
         // 2. Step spatial motor navigation (P3-02)
         if (self.spatial) |sp| {
-            sp.step_tick();
+            sp.step_tick_in(self.world);
         }
 
         // 3. Clear peripheral cue buffer from prior tick

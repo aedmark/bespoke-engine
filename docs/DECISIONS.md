@@ -3667,6 +3667,31 @@ Decision:
 
 Consequences: the Lamplighter golden's final digest moved: Pike faces a different way at the end, because his round now turns along routes on Market Steps (2026-12-06, the only changed fact). A `WaypointBlocked` mark inside a floor room still refuses walks to it, but a route across the floor does not avoid it; nothing uses that today. A walker replans every tick its next leg stays blocked, which costs one search a tick on a small floor.
 
+## D-288 Other Engines' Code May Be Read for Ideas, Never Copied (2026-12-06, status: accepted)
+
+Phases 59 to 61 studied other adventure engines clean-room: their published manuals and play behaviour, never their source (D-284), because the engines worth learning from are under licences other than MIT. Some questions, such as how a blocked walker waits or how two walkers pass, are answered best in an engine's code. The maintainer widened the rule on 2026-12-06.
+
+Decision:
+
+1. A contributor may read another engine's or game's source, under any licence, to learn how it solves a problem.
+2. Nothing is copied into BeSpoke: no code, data tables, comments, text, or identifiers, and no line-by-line translation into Zig that keeps the source's structure. BeSpoke's code is written to its own design, from an understanding of the idea.
+3. Borrowed names stay out of the repository (D-075); the third-party lint still runs. Naming an engine as an inspiration is attribution (D-075 point 4).
+4. A decision that drew on a study says what was studied (the engine and the idea, in prose), without quoting its code.
+
+Consequences: AGENTS.md states the rule beside the third-party lint. D-284, which says its study was clean-room, stays as written: it records what was studied then.
+
+## D-289 Blocked Marks Take Room on the Floor, and a Walker with No Way Round Searches Once (2026-12-06, status: accepted)
+
+D-287 left two gaps. A route across a floor replaced the marks it passed, so it could cross a mark that a `WaypointBlocked` fact or a blocking grid cell shuts (P24-02, D-054), which the mark graph avoids. And a walker whose next leg stayed blocked with no way round searched the floor again every tick while it walked on through. The maintainer chose on 2026-12-06 to close both.
+
+Decision:
+
+1. A blocked mark in a room with a floor takes room as a person standing on it would: a footprint at the mark (D-284, D-286), sized by the room's `scale` line (`SpatialSystem.blocked_marks`). Every floor plan made with a world sees them, other than the mark the walk is going to: a walk planned by `walk_to_with_world` (and so `walk_to_act`) or `walk_to_spot`, and the tick's replan round people, since the VM steps the spatial system with its world (`step_tick_in`). They are read when a walk is planned, as the graph reads them, so a mark shut mid-walk does not stop a walk already planned. `step_tick` and `walk_to` without a world see none.
+2. A search that finds no route records what it learned on the walker (`MotorAgent.no_route`, `walk_area.NoRoute`): a key for what decides which pixels are open (the floor, the goal, each footprint, and which of them hold the start), and every open pixel joined to the start, or that the goal itself is shut. A later plan with the same key, from a start among those pixels that does not see the goal in a straight line, is the same failed search, so it is not run (`NoRoute.holds`). Any change to the people the walker yields to, or a new goal, runs the search again.
+3. It is a cache, never saved. A world without it, after a load, runs the search once and finds the same, so every result matches a world that searched every tick. The record is dropped when the walk ends or a search finds a route; it holds a byte a pixel of the floor's bounding box.
+
+Consequences: no golden moved; nothing is saved. A walker with no way round still walks on through, as D-287 point 3 says; waiting before it does would need saved state and is not part of this. `SpatialSystem.floor_searches` counts searches, for tests.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
