@@ -678,7 +678,7 @@ routine Trot(Dog):
 - Layers (D-279): `layers: <Image>` names a 320x180 frame laid over the backdrop. Its `behind` colour draws over anyone whose feet stand above the given row, a `trigger` colour fires `Steps(Walker, Prop)` when a walker's feet enter it, and a walkway that crosses a `no-go` colour is never walked.
 - Scalers (D-280): `scale <percent> at <y> to <percent> at <y>` draws a person at the size the row under their feet gives, so people shrink as they walk away from the front.
 - Direction loops (D-281): a walk shows the loop for its heading in four or eight directions, `stand` loops show the way a person faces at rest, and `mirror` draws one loop as another flipped. The facing is kept as `Faces(Actor, Direction)`, which `face` also turns.
-- Walk areas (D-282): `walk area` corner lines mark the floor, so a WALK click anywhere on it walks the player there by the shortest way over the floor, round its corners and other people's feet (D-285); a click off it walks to the nearest point on it. Scripts still walk to marks.
+- Walk areas (D-282): `walk area` corner lines mark the floor, so a WALK click anywhere on it walks the player there by the shortest way over the floor, round its corners and other people's feet (D-285); a click off it walks to the nearest point on it. Scripts still name marks, and their walks route over the floor too (D-287).
 
 ### Music and synth voices
 

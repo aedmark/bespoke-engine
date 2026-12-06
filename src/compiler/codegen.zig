@@ -1788,6 +1788,8 @@ pub const Codegen = struct {
         // writes (D-281), interned now so a tick never adds one. One that declared its own
         // `Faces` keeps it whole (D-180).
         if (mut_self.world.lookup_relation(facing_mod.FACES_RELATION) != null and reserved_mod.engine_may_use(mut_self.world, facing_mod.FACES_RELATION)) try facing_mod.intern(mut_self.world);
+        // Every walk in a room with a floor routes over it (D-287).
+        if (mut_self.spatial) |sp| try sp.set_floors(&art);
         return CompiledProgram{
             .player = player,
             .spell_prop = spell_prop,

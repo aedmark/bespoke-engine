@@ -2699,20 +2699,6 @@ pub fn follow_transition(vm: *VM, spatial: *SpatialSystem, player: EntityId) !bo
 
 /// Takes an exit on the mark `player` stands on: the host's own `exits` first, then the
 /// exits the script declares in its room blocks (P47-11, D-199). Returns the exit taken.
-/// Walks the player across the floor to mark `mark`, or on past it to `spot` (P61-05, D-285),
-/// by a route round the floor's corners and the feet of everyone on stage, planned from where
-/// the player stands as the click lands. Null when the route does not apply (no walk areas, a
-/// mark off this stage, no way across the floor), so the host walks the marks as before;
-/// otherwise whether the walk started. `to_act` holds the arrival for the action a walk to a
-/// mark brings the player over to do (D-220). Every host calls this for the walks a player
-/// asks for, so they all walk the same route.
-pub fn walk_player_floor(spatial: *SpatialSystem, world: ?*const World, frame: *const display_mod.RenderFrame, art: ?*const @import("image.zig").Art, player: EntityId, mark: spatial_mod.WaypointId, spot: ?spatial_mod.Point2D, to_act: bool) !?bool {
-    const agent = spatial.agents.get(player) orelse return null;
-    // A search the heap cannot hold is no route: the walk takes the marks instead.
-    const walk = (display_mod.renderer.plan_floor_walk(spatial.allocator, frame, art, agent.pos, mark, spot) catch return null) orelse return null;
-    return try spatial.walk_floor(world, player, mark, walk.turns(), spot, to_act);
-}
-
 pub fn take_any_exit_here(world: *const World, spatial: *SpatialSystem, vm: *VM, exits: []const Exit, compiled: *const CompiledProgram, player: EntityId) !?Exit {
     if (try take_exit_here(world, spatial, vm, exits, player)) |exit| return exit;
     return take_exit_here(world, spatial, vm, compiled.exits.items, player);
@@ -3029,9 +3015,7 @@ pub const Session = struct {
         // ends without arriving (D-220).
         // A click on a walk area's floor walks on past the mark to its spot (D-282).
         const spot = self.window.take_walk_spot();
-        // On a walk area's floor the walk takes a route round its corners and people (D-285).
-        const floor = try walk_player_floor(self.spatial, null, self.frame(), self.window.art, p, wp, if (spot) |s| s.spot else null, spot == null and self.window.approach != null);
-        const ok = if (floor) |f| f else if (spot) |s|
+        const ok = if (spot) |s|
             try self.spatial.walk_to_spot(null, p, wp, s.spot, s.direct)
         else if (self.window.approach != null) try self.spatial.walk_to_act(null, p, wp) else try self.spatial.walk_to(p, wp);
         // A walk the player asks for resumes a paused clock, whatever the clock (D-283).

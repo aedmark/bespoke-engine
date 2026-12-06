@@ -57,7 +57,7 @@
 > TalksTo Pike
   Pike: "Every lamp burning, and not a button missing. A quiet night ahead."
 
-final facts: 12, digest 0aa8d37830751cb6
+final facts: 12, digest 1cee901a6894989a
 
 ===================================================================
   VERIFICATION COMPLETE: dusk to nightfall, drawn from imported art. 

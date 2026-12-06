@@ -899,10 +899,7 @@ fn run_bytes_with_presenter(
                     // A walk over to act on something ends without arriving (D-220).
                     // A click on a walk area's floor walks on past the mark to its spot (D-282).
                     const spot = window.take_walk_spot();
-                    // On a walk area's floor the walk takes a route round its corners and
-                    // people (D-285).
-                    const floor = bespoke.host.walk_player_floor(&spatial, &world, display_bridge.get_frame(), window.art, player_entity, wp_id, if (spot) |s| s.spot else null, spot == null and window.approach != null) catch null;
-                    const planned = if (floor) |f| f else (if (spot) |s|
+                    const planned = (if (spot) |s|
                         spatial.walk_to_spot(&world, player_entity, wp_id, s.spot, s.direct)
                     else if (window.approach != null) spatial.walk_to_act(&world, player_entity, wp_id) else spatial.walk_to_with_world(&world, player_entity, wp_id)) catch false;
                     // A click on the exit mark underfoot leaves at once, as on every host (D-094).

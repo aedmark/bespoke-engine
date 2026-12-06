@@ -3653,6 +3653,20 @@ Decision: a footprint reaches 4 art pixels up and down of the feet at full size 
 
 Consequences: a walker passes a person at least 4 rows in front or behind at full size, so the two read as one in front of the other; tall sprites still overlap while one passes. A click on someone's feet goes up to 4 rows to the footprint's edge. A narrow strip of floor a person stands in is blocked sooner: on Market Steps, Pike at the basin's left closes 5 of the 27 rows there. No golden moved; nothing is saved.
 
+## D-287 Floors Live in the World, and Every Walk on One Routes Round People (2026-12-06, status: accepted)
+
+D-285 planned only the player's clicks, on the host, from the drawn frame: script walks, Pike's round, movers, and typed walks still followed the marks and passed through people, and a person who stepped into a route after the click was walked through. The maintainer chose on 2026-12-06 to move the floor into the world, with walkers stepping round anyone who steps into their way.
+
+Decision:
+
+1. The spatial system holds each room's floor (`SpatialSystem.floors`): its walk areas and its scaler, copied from the art when a program compiles or loads (`set_floors`, called by the code generator and the package loader). It is program data, like the graph and the grids, and is never saved. Art enters the simulation here and nowhere else: the polygons and the scale line, not images.
+2. Every walk in a room with a floor routes over it: a script's or a mover's `walk to`, a walk over to act, a typed walk, and the player's clicks. The walk's unbroken run of marks inside the walker's room is replaced by a route to the last of them (`SpatialSystem.route_on_floor`), and the walk goes on from that mark as before, so exits and walks to other rooms keep the graph past it. A walk to a spot routes straight to the spot (`walk_to_spot`). Arrival rules fire on the walk's last mark only, as before; marks the route passes are no arrival. The planner and footprints are D-285's and D-284's, with footprints from where each agent stands in the world, scaled by the room's `scale` line.
+3. Each tick, before anyone moves, the world takes where everyone stands. A walker whose next leg on a floor crosses the footprint of someone it yields to plans a new route from there (`leg_blocked`). A walker under way yields to people standing still and to walkers with a lower entity id; the lower id keeps its way, so two walkers never both step aside. With no route round, it walks on through. Taking positions before anyone moves keeps every plan independent of the order walkers step in, and the rule needs no saved state.
+4. The host no longer plans routes: `host.walk_player_floor` and `renderer.plan_floor_walk` (D-285) are gone, and each host calls the same spatial walk it called before D-285. Turning a click into a mark and a spot (`walk_area_target`, `approach_target`) stays input mapping.
+5. Save version 4 (D-285) already holds the turns; nothing new is saved.
+
+Consequences: the Lamplighter golden's final digest moved: Pike faces a different way at the end, because his round now turns along routes on Market Steps (2026-12-06, the only changed fact). A `WaypointBlocked` mark inside a floor room still refuses walks to it, but a route across the floor does not avoid it; nothing uses that today. A walker replans every tick its next leg stays blocked, which costs one search a tick on a small floor.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -946,23 +946,16 @@ pub const WasmRuntime = struct {
     /// cells), as the desktop hosts that lock routes do (P24-02, D-054); with no such facts it is
     /// a plain walk. Plans in the active world, the branch while one is live.
     fn plan_walk(self: *WasmRuntime, wp: u16) !bool {
-        const ok = (try self.floor_walk(wp, null, false)) orelse try self.spatial.walk_to_with_world(self.active_world(), self.player_entity, wp);
+        const ok = try self.spatial.walk_to_with_world(self.active_world(), self.player_entity, wp);
         // A walk the player asks for plays on, whatever the clock: a scrub or a pause holds
         // the world still to look at, and a click on it means carry on (D-283).
         if (ok) self.is_paused = false;
         return ok;
     }
 
-    /// The player's walk across a walk area's floor to mark `wp`, or on past it to `spot`, by a
-    /// route round the floor's corners and people (P61-05, D-285); null when no route applies,
-    /// so the caller walks the marks as before.
-    fn floor_walk(self: *WasmRuntime, wp: u16, spot: ?spatial_mod.Point2D, to_act: bool) !?bool {
-        return host_mod.walk_player_floor(&self.spatial, self.active_world(), self.capture(), self.window.art, self.player_entity, wp, spot, to_act);
-    }
-
     /// `plan_walk` for the walk over to act on something, whose end is not an arrival (D-220).
     fn plan_walk_to_act(self: *WasmRuntime, wp: u16) !bool {
-        const ok = (try self.floor_walk(wp, null, true)) orelse try self.spatial.walk_to_act(self.active_world(), self.player_entity, wp);
+        const ok = try self.spatial.walk_to_act(self.active_world(), self.player_entity, wp);
         // A walk the player asks for plays on, whatever the clock: a scrub or a pause holds
         // the world still to look at, and a click on it means carry on (D-283).
         if (ok) self.is_paused = false;
@@ -1066,7 +1059,7 @@ pub const WasmRuntime = struct {
         }
         const t = at.target;
         const planned = if (t.spot) |spot| blk: {
-            const ok = (try self.floor_walk(t.mark, spot, false)) orelse try self.spatial.walk_to_spot(self.active_world(), self.player_entity, t.mark, spot, t.direct);
+            const ok = try self.spatial.walk_to_spot(self.active_world(), self.player_entity, t.mark, spot, t.direct);
             if (ok) self.is_paused = false;
             break :blk ok;
         } else try self.plan_walk_to_act(t.mark);
@@ -1988,7 +1981,7 @@ pub const WasmRuntime = struct {
                     if (renderer.walk_area_target(frame, self.window.art, ev.x, ev.y, CANVAS_WIDTH, CANVAS_HEIGHT)) |t| {
                         self.approach = null;
                         const planned = if (t.spot) |spot| blk: {
-                            const ok = (try self.floor_walk(t.mark, spot, false)) orelse try self.spatial.walk_to_spot(self.active_world(), self.player_entity, t.mark, spot, t.direct);
+                            const ok = try self.spatial.walk_to_spot(self.active_world(), self.player_entity, t.mark, spot, t.direct);
                             if (ok) self.is_paused = false;
                             break :blk ok;
                         } else try self.plan_walk(t.mark);

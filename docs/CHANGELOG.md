@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Everyone routes across the floor** (P61-07, D-287): in a room with walk areas, script walks, wandering and following characters, and typed walks take the shortest way over the floor round people too, not only the player's clicks, and a walker steps round someone who walks into its way. Constable Pike's round on Market Steps now goes round the basin and round Nell.
 - **Deeper footprints** (D-286): the room people take on the floor reaches 4 pixels in front and behind their feet at full size, up from 2, so a walk passes a person a step clear and reads as one in front of the other.
 - **Walks route across the floor** (P61-05, D-285): in a scene with walk areas, a walk you ask for takes the shortest way over the floor, round its corners and round other people's feet, rather than following the marks and then going straight. On Market Steps Nell walks round the basin and steps round Constable Pike instead of through him. Saves are now `BSV1` version 4, which keeps a walk's turns; versions 1 to 3 still load. Script and character walks still follow their marks.
 - **People take room on the floor** (P61-04, D-284): in a scene with walk areas, walking to a person to talk to them or use something on them stops beside them, on the side you come from, and the two turn to face each other; a click on someone's feet walks to the edge of where they stand. Nell no longer stands on top of Constable Pike.

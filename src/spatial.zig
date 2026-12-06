@@ -4,6 +4,8 @@ const EntityId = world_mod.EntityId;
 const RelationKind = world_mod.RelationKind;
 const World = world_mod.World;
 const grid_mod = @import("grid.zig");
+const image_mod = @import("image.zig");
+const walk_area_mod = @import("walk_area.zig");
 pub const Grid = grid_mod.Grid;
 pub const GridCell = grid_mod.Cell;
 
@@ -551,6 +553,19 @@ pub const SpatialSystem = struct {
     /// Discrete grid overlays, at most one per room (P25-01, D-054). Geometry only: cell
     /// attributes live in World facts, so this list is program data and is never saved.
     grids: std.array_list.Managed(Grid),
+    /// Each room's floor (P61-07, D-287): its walk areas and its scaler, copied from the art
+    /// when a program compiles or loads (`set_floors`). Program data, like the graph and the
+    /// grids, so it is never saved; every walk in a room with a floor routes over it.
+    floors: std.array_list.Managed(RoomFloor),
+
+    /// A room's floor (D-287): the walk areas a script's `walk area` lines give it (D-282) and
+    /// the `scale` line that sizes the people on it (D-280), so their footprints (D-284) match
+    /// how they are drawn.
+    pub const RoomFloor = struct {
+        room: EntityId,
+        areas: []image_mod.WalkArea,
+        scaler: ?image_mod.Scaler,
+    };
 
     pub fn init(allocator: std.mem.Allocator) SpatialSystem {
         return SpatialSystem{
@@ -560,7 +575,159 @@ pub const SpatialSystem = struct {
             .hotspots = std.array_list.Managed(Hotspot).init(allocator),
             .portals = std.array_list.Managed(Portal).init(allocator),
             .grids = std.array_list.Managed(Grid).init(allocator),
+            .floors = std.array_list.Managed(RoomFloor).init(allocator),
         };
+    }
+
+    /// Takes each room's floor from `art` (D-287), replacing any held before. The compiler and
+    /// the package loader call this, so every host that runs a program walks its floors.
+    pub fn set_floors(self: *SpatialSystem, art: *const image_mod.Art) !void {
+        self.clear_floors();
+        for (art.walk_areas, 0..) |wa, i| {
+            var seen = false;
+            for (art.walk_areas[0..i]) |prior| if (prior.scene == wa.scene) {
+                seen = true;
+            };
+            if (seen) continue;
+            var count: usize = 0;
+            for (art.walk_areas) |other| if (other.scene == wa.scene) {
+                count += 1;
+            };
+            const areas = try self.allocator.alloc(image_mod.WalkArea, count);
+            var filled: usize = 0;
+            errdefer {
+                for (areas[0..filled]) |a| self.allocator.free(a.points);
+                self.allocator.free(areas);
+            }
+            for (art.walk_areas) |other| if (other.scene == wa.scene) {
+                areas[filled] = .{ .scene = other.scene, .points = try self.allocator.dupe(image_mod.ArtPoint, other.points) };
+                filled += 1;
+            };
+            try self.floors.append(.{ .room = wa.scene, .areas = areas, .scaler = art.scaler_for(wa.scene) });
+        }
+    }
+
+    fn clear_floors(self: *SpatialSystem) void {
+        for (self.floors.items) |f| {
+            for (f.areas) |a| self.allocator.free(a.points);
+            self.allocator.free(f.areas);
+        }
+        self.floors.clearRetainingCapacity();
+    }
+
+    /// The floor of `room`, or null when it has no walk area (D-287).
+    pub fn floor_in_room(self: *const SpatialSystem, room: EntityId) ?*const RoomFloor {
+        for (self.floors.items) |*f| if (f.room == room) return f;
+        return null;
+    }
+
+    /// The room an agent stands in: its last mark's.
+    fn agent_room(self: *const SpatialSystem, agent: *const MotorAgent) ?EntityId {
+        const wp = self.graph.get_waypoint(agent.current_wp) orelse return null;
+        return wp.room;
+    }
+
+    /// Where one person stands as a tick begins, for the footprints a walker plans round
+    /// (D-287). Taken for every agent before anyone moves, so no walker's plan depends on the
+    /// order the others step in.
+    const Person = struct { entity: EntityId, room: EntityId, pos: Point2D, moving: bool };
+
+    fn people_now(self: *const SpatialSystem, out: *std.array_list.Managed(Person)) !void {
+        var it = self.agents.iterator();
+        while (it.next()) |e| {
+            const room = self.agent_room(e.value_ptr) orelse continue;
+            try out.append(.{ .entity = e.key_ptr.*, .room = room, .pos = e.value_ptr.pos, .moving = e.value_ptr.is_moving });
+        }
+    }
+
+    /// The footprints `walker` routes round in `floor`'s room (D-284, D-287). Planning a walk,
+    /// everyone else counts. A walker already under way yields only to people who stand still
+    /// and to walkers with a lower entity id: the lower id keeps its way, so two walkers never
+    /// both step aside for each other, and the higher id goes round.
+    fn footprints(floor: *const RoomFloor, walker: EntityId, people: []const Person, under_way: bool, out: *[walk_area_mod.MAX_HOLES]walk_area_mod.Hole) []walk_area_mod.Hole {
+        var n: usize = 0;
+        for (people) |p| {
+            if (p.room != floor.room or p.entity == walker) continue;
+            if (under_way and p.moving and p.entity.to_int() > walker.to_int()) continue;
+            if (n == out.len) break;
+            const at = walk_area_mod.art_of(p.pos);
+            const pct: u16 = if (floor.scaler) |sc| sc.percent_at(at.y) else 100;
+            out[n] = walk_area_mod.footprint(at.x, at.y, pct);
+            n += 1;
+        }
+        return out[0..n];
+    }
+
+    /// The turns from where `agent` stands to `goal` over its room's floor (D-287), into
+    /// `out`; null when the room has no floor or no route reaches the goal. A walk to a mark
+    /// (`to_mark`) ends at the free floor point nearest it, and a last leg steps onto it.
+    fn plan_turns(self: *const SpatialSystem, floor: *const RoomFloor, entity: EntityId, agent: *const MotorAgent, goal: Point2D, to_mark: bool, people: []const Person, under_way: bool, out: *[MotorAgent.MAX_VIA]Point2D) ?usize {
+        var holes_buf: [walk_area_mod.MAX_HOLES]walk_area_mod.Hole = undefined;
+        const fl: walk_area_mod.Floor = .{ .areas = floor.areas, .holes = footprints(floor, entity, people, under_way, &holes_buf) };
+        const at = walk_area_mod.art_of(goal);
+        const goal_at = if (to_mark or !fl.contains(at.x, at.y)) (walk_area_mod.nearest_free(fl, at.x, at.y) orelse return null) else at;
+        // A search the heap cannot hold is no route: the walk keeps its marks.
+        return walk_area_mod.route_world(self.allocator, fl, agent.pos, goal_at, goal, out) catch null;
+    }
+
+    /// Routes the part of `agent`'s walk inside its room over the room's floor (D-287): to the
+    /// last mark of the walk's unbroken run of marks in this room, or to its spot. The turns
+    /// replace those marks; the walk goes on from that mark as before. Leaves the walk as it
+    /// is when the room has no floor or no route reaches the goal.
+    fn route_on_floor(self: *SpatialSystem, entity: EntityId, agent: *MotorAgent, people: []const Person, under_way: bool) void {
+        if (!agent.is_moving) return;
+        const room = self.agent_room(agent) orelse return;
+        const floor = self.floor_in_room(room) orelse return;
+        var goal: Point2D = undefined;
+        var mark_at: ?usize = null;
+        if (agent.path) |path| if (agent.path_index < path.len) {
+            var k = agent.path_index;
+            const first = self.graph.get_waypoint(path[k]) orelse return;
+            if (first.room != room) return;
+            while (k + 1 < path.len) : (k += 1) {
+                const next = self.graph.get_waypoint(path[k + 1]) orelse break;
+                if (next.room != room) break;
+            }
+            mark_at = k;
+            goal = (self.graph.get_waypoint(path[k]) orelse return).pos;
+        };
+        if (mark_at == null) goal = agent.spot orelse return;
+        var turns: [MotorAgent.MAX_VIA]Point2D = undefined;
+        const n = self.plan_turns(floor, entity, agent, goal, mark_at != null, people, under_way, &turns) orelse return;
+        agent.clear_via();
+        for (turns[0..n], 0..) |t, i| agent.via[i] = t;
+        agent.via_len = @intCast(n);
+        if (mark_at) |k| agent.path_index = k;
+    }
+
+    /// `route_on_floor` for a walk just set, with everyone where they stand now.
+    fn route_new_walk(self: *SpatialSystem, entity: EntityId) void {
+        const agent = self.agents.getPtr(entity) orelse return;
+        if (self.floors.items.len == 0) return;
+        var people = std.array_list.Managed(Person).init(self.allocator);
+        defer people.deinit();
+        self.people_now(&people) catch return;
+        self.route_on_floor(entity, agent, people.items, false);
+    }
+
+    /// Whether the next leg of `agent`'s walk crosses the footprint of someone it yields to
+    /// (D-287). Only a leg inside its room's floor counts.
+    fn leg_blocked(self: *const SpatialSystem, entity: EntityId, agent: *const MotorAgent, people: []const Person) bool {
+        const room = self.agent_room(agent) orelse return false;
+        const floor = self.floor_in_room(room) orelse return false;
+        const next = agent.next_point(&self.graph) orelse return false;
+        if (agent.via_index >= agent.via_len) if (agent.path) |path| if (agent.path_index < path.len) {
+            const wp = self.graph.get_waypoint(path[agent.path_index]) orelse return false;
+            if (wp.room != room) return false;
+        };
+        var holes_buf: [walk_area_mod.MAX_HOLES]walk_area_mod.Hole = undefined;
+        const fl: walk_area_mod.Floor = .{ .areas = floor.areas, .holes = footprints(floor, entity, people, true, &holes_buf) };
+        if (fl.holes.len == 0) return false;
+        // The floor's own edges are the route's business; only people make a leg blocked.
+        const bare: walk_area_mod.Floor = .{ .areas = floor.areas };
+        const a = walk_area_mod.art_of(agent.pos);
+        const b = walk_area_mod.art_of(next);
+        return walk_area_mod.line_clear(bare, a, b) and !walk_area_mod.line_clear(fl, a, b);
     }
 
     pub fn deinit(self: *SpatialSystem) void {
@@ -574,6 +741,8 @@ pub const SpatialSystem = struct {
         self.hotspots.deinit();
         self.portals.deinit();
         self.grids.deinit();
+        self.clear_floors();
+        self.floors.deinit();
     }
 
     /// Registers a grid overlay over a room. A room has at most one grid so every waypoint
@@ -849,6 +1018,7 @@ pub const SpatialSystem = struct {
                 agent.is_moving = true;
                 agent.arrived = false;
                 agent.arrival_pending = false;
+                self.route_new_walk(entity);
                 return true;
             }
             agent.arrived = true;
@@ -867,6 +1037,8 @@ pub const SpatialSystem = struct {
             // A walk from a walk area's spot (D-282) goes back to the mark it came through
             // first, along the line it came by, instead of cutting straight to the next mark.
             if (resting_off_mark and agent.path_index == 1) agent.path_index = 0;
+            // On a floor, the walk routes over it instead (D-287).
+            self.route_new_walk(entity);
             return true;
         }
         // A walk to a mark in another scene that no walkway reaches, even through blocked marks
@@ -901,6 +1073,10 @@ pub const SpatialSystem = struct {
     /// no way there.
     pub fn walk_to_spot(self: *SpatialSystem, world_opt: ?*const World, entity: EntityId, dest: WaypointId, spot: Point2D, direct: bool) !bool {
         const here = self.agents.getPtr(entity) orelse return false;
+        // On a floor, the walk routes over it straight to the spot, past no mark (D-287).
+        if (self.spot_route(entity, here, dest, spot)) |route| {
+            return self.walk_floor(world_opt, entity, dest, route.turns[0..route.len], spot, false);
+        }
         if (direct and !here.is_moving) {
             const wp = self.graph.get_waypoint(dest) orelse return false;
             const from = self.graph.get_waypoint(here.current_wp) orelse return false;
@@ -934,6 +1110,23 @@ pub const SpatialSystem = struct {
             if (agent.path) |p| agent.path_index = p.len;
         }
         return true;
+    }
+
+    const SpotRoute = struct { turns: [MotorAgent.MAX_VIA]Point2D, len: usize };
+
+    /// The turns of a walk from where `agent` stands over its room's floor to `spot`, past mark
+    /// `dest` in the same room (D-287); null when there is no floor or no route.
+    fn spot_route(self: *SpatialSystem, entity: EntityId, agent: *const MotorAgent, dest: WaypointId, spot: Point2D) ?SpotRoute {
+        const room = self.agent_room(agent) orelse return null;
+        const floor = self.floor_in_room(room) orelse return null;
+        const wp = self.graph.get_waypoint(dest) orelse return null;
+        if (wp.room != room) return null;
+        var people = std.array_list.Managed(Person).init(self.allocator);
+        defer people.deinit();
+        self.people_now(&people) catch return null;
+        var route: SpotRoute = .{ .turns = undefined, .len = 0 };
+        route.len = self.plan_turns(floor, entity, agent, spot, false, people.items, false, &route.turns) orelse return null;
+        return route;
     }
 
     /// Walks `entity` across its scene's floor (P61-05, D-285): through the turns `via` of a
@@ -1019,6 +1212,21 @@ pub const SpatialSystem = struct {
 
     /// Advances all motor agents by 1 tick (P3-02).
     pub fn step_tick(self: *SpatialSystem) void {
+        // A walker whose next leg on a floor now crosses someone it yields to routes round
+        // them, planned from where everyone stood as the tick began (D-287). With no route
+        // round, it walks on.
+        if (self.floors.items.len > 0) {
+            var people = std.array_list.Managed(Person).init(self.allocator);
+            defer people.deinit();
+            if (self.people_now(&people)) {
+                var walkers = self.agents.iterator();
+                while (walkers.next()) |e| {
+                    const agent = e.value_ptr;
+                    if (!agent.is_moving or !self.leg_blocked(e.key_ptr.*, agent, people.items)) continue;
+                    self.route_on_floor(e.key_ptr.*, agent, people.items, true);
+                }
+            } else |_| {}
+        }
         var it = self.agents.valueIterator();
         while (it.next()) |agent| {
             agent.step_tick(&self.graph);
@@ -1949,6 +2157,89 @@ test "D-220: a walk over to act ends without arriving; the next walk, even in pl
     try testing.expect(try spatial.walk_to(hero, gate));
     spatial.step_tick();
     try testing.expect(spatial.agents.get(hero).?.arrival_pending);
+}
+
+test "D-287: every walk in a room with a floor routes round the people on it, and steps round one who steps in" {
+    const testing = std.testing;
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const yard = EntityId.from_int(1);
+    const floor_pts = [_]image_mod.ArtPoint{ .{ .x = 0, .y = 60 }, .{ .x = 319, .y = 60 }, .{ .x = 319, .y = 179 }, .{ .x = 0, .y = 179 } };
+    const art: image_mod.Art = .{ .walk_areas = &.{.{ .scene = yard, .points = &floor_pts }} };
+    try spatial.set_floors(&art);
+    try testing.expect(spatial.floor_in_room(yard) != null);
+    try testing.expect(spatial.floor_in_room(EntityId.from_int(2)) == null);
+
+    // Gate (-10, 0) and Well (10, 0) on one row; Pike stands halfway, on the line.
+    const gate = try spatial.graph.add_waypoint(yard, -10, 0, "Gate");
+    const well = try spatial.graph.add_waypoint(yard, 10, 0, "Well");
+    const middle = try spatial.graph.add_waypoint(yard, 0, 0, "Middle");
+    try spatial.graph.connect(gate, well, null);
+    const hero = EntityId.from_int(7);
+    const pike = EntityId.from_int(9);
+    try spatial.register_entity(hero, gate, 2);
+    try spatial.register_entity(pike, middle, 2);
+    const at = walk_area_mod.art_of(.{ .x = 0, .y = 0 });
+    const feet = walk_area_mod.footprint(at.x, at.y, 100);
+
+    // A plain walk, as a script asks for, goes round Pike's feet and arrives on Well.
+    try testing.expect(try spatial.walk_to(hero, well));
+    try testing.expect(spatial.agents.get(hero).?.via_left().len >= 1);
+    var ticks: usize = 0;
+    while (spatial.is_moving(hero) and ticks < 40) : (ticks += 1) {
+        spatial.step_tick();
+        const here = walk_area_mod.art_of(spatial.agents.get(hero).?.pos);
+        try testing.expect(!feet.covers(here.x, here.y));
+    }
+    var agent = spatial.agents.get(hero).?;
+    try testing.expectEqual(well, agent.current_wp);
+    try testing.expect(agent.arrival_pending and spatial.on_mark(&agent));
+
+    // Back to Gate with Pike out of the way: a straight walk. Pike steps onto the line after
+    // the walk starts; the next tick the walker goes round him.
+    spatial.clear_arrivals();
+    const aside = try spatial.graph.add_waypoint(yard, 0, -8, "Aside");
+    _ = try spatial.transition_actor(pike, yard, aside);
+    try testing.expect(try spatial.walk_to(hero, gate));
+    try testing.expectEqual(@as(usize, 0), spatial.agents.get(hero).?.via_left().len);
+    spatial.step_tick();
+    _ = try spatial.transition_actor(pike, yard, middle);
+    spatial.step_tick();
+    try testing.expect(spatial.agents.get(hero).?.via_left().len >= 1);
+    ticks = 0;
+    while (spatial.is_moving(hero) and ticks < 40) : (ticks += 1) {
+        spatial.step_tick();
+        const here = walk_area_mod.art_of(spatial.agents.get(hero).?.pos);
+        try testing.expect(!feet.covers(here.x, here.y));
+    }
+    try testing.expectEqual(gate, spatial.agents.get(hero).?.current_wp);
+
+    // Right of way: under way, a walker yields to people standing still and to walkers with a
+    // lower id. The hero (7) walks through Middle while Pike (9) walks there too: the hero
+    // keeps on, and Pike would step round the hero.
+    const south = try spatial.graph.add_waypoint(yard, 0, 6, "South");
+    try spatial.graph.connect(middle, south, null);
+    try testing.expect(try spatial.walk_to(pike, south));
+    try testing.expect(try spatial.walk_to(hero, well));
+    const h = spatial.agents.getPtr(hero).?;
+    h.clear_via();
+    h.path_index = h.path.?.len - 1;
+    spatial.agents.getPtr(pike).?.pos = .{ .x = 0, .y = 0 };
+    var people = std.array_list.Managed(SpatialSystem.Person).init(testing.allocator);
+    defer people.deinit();
+    try spatial.people_now(&people);
+    try testing.expect(!spatial.leg_blocked(hero, h, people.items));
+    const yard_floor = spatial.floor_in_room(yard).?;
+    var holes: [walk_area_mod.MAX_HOLES]walk_area_mod.Hole = undefined;
+    try testing.expectEqual(@as(usize, 0), SpatialSystem.footprints(yard_floor, hero, people.items, true, &holes).len);
+    try testing.expectEqual(@as(usize, 1), SpatialSystem.footprints(yard_floor, pike, people.items, true, &holes).len);
+    // Planning a walk, everyone counts; and Pike standing still blocks the hero's leg.
+    try testing.expectEqual(@as(usize, 1), SpatialSystem.footprints(yard_floor, hero, people.items, false, &holes).len);
+    spatial.agents.getPtr(pike).?.is_moving = false;
+    people.clearRetainingCapacity();
+    try spatial.people_now(&people);
+    try testing.expect(spatial.leg_blocked(hero, h, people.items));
+    _ = &holes;
 }
 
 test "D-285: a floor walk takes its turns in order, then arrives on its mark or rests on its spot" {

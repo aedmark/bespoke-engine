@@ -568,6 +568,59 @@ fn leg(a: ArtPoint, b: ArtPoint) u64 {
     return std.math.sqrt(256 * (dx * dx + dy * dy));
 }
 
+/// The art pixel a world point is drawn at (D-199), clamped to the art.
+pub fn art_of(p: Point2D) ArtPoint {
+    const at = spatial_mod.world_to_art(p);
+    return .{ .x = @intCast(at.x), .y = @intCast(at.y) };
+}
+
+/// A route from world point `from` to `goal_art` as world points to walk through before the
+/// walk's end, `goal` (D-285, D-287): `plan_route`, with each point in world units. The goal
+/// itself is not among them. A world point lands within a few art pixels of the turn it
+/// rounds (D-199), which can put a turn that hugs a corner or a person's feet just inside
+/// them, so each turn takes the nearest world point, itself first, whose legs from the turn
+/// before and to the turn after stay clear on the floor; with none, it keeps its own. The
+/// count of turns written to `out`, or null when `plan_route` finds no route.
+pub fn route_world(allocator: std.mem.Allocator, floor: Floor, from: Point2D, goal_art: ArtPoint, goal: Point2D, out: *[MAX_ROUTE]Point2D) !?usize {
+    const route = (try plan_route(allocator, floor, art_of(from), goal_art)) orelse return null;
+    var n: usize = 0;
+    var last = from;
+    for (route.slice()) |p| {
+        const w = spatial_mod.art_to_world(p.x, p.y);
+        if (w.x == last.x and w.y == last.y) continue;
+        out[n] = w;
+        n += 1;
+        last = w;
+    }
+    if (n > 0 and last.x == goal.x and last.y == goal.y) n -= 1;
+    var prev = from;
+    for (out[0..n], 0..) |*turn, i| {
+        const next = if (i + 1 < n) out[i + 1] else goal;
+        const want = art_of(turn.*);
+        var best = turn.*;
+        var best_d: i64 = std.math.maxInt(i64);
+        var dy: i32 = -1;
+        while (dy <= 1) : (dy += 1) {
+            var dx: i32 = -1;
+            while (dx <= 1) : (dx += 1) {
+                const cand: Point2D = .{ .x = turn.x + dx, .y = turn.y + dy };
+                const ca = art_of(cand);
+                const ex = @as(i64, ca.x) - want.x;
+                const ey = @as(i64, ca.y) - want.y;
+                const d = ex * ex + ey * ey + @intFromBool(dx != 0 or dy != 0);
+                if (d >= best_d) continue;
+                if (!line_clear(floor, art_of(prev), ca)) continue;
+                if (!line_clear(floor, ca, art_of(next))) continue;
+                best = cand;
+                best_d = d;
+            }
+        }
+        turn.* = best;
+        prev = best;
+    }
+    return n;
+}
+
 fn heap_push(allocator: std.mem.Allocator, heap: *std.ArrayList(Open), item: Open) !void {
     try heap.append(allocator, item);
     var i = heap.items.len - 1;

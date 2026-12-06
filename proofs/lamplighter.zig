@@ -581,6 +581,9 @@ test "P61-05: Nell's walks route across the floor, round the fountain and round 
     const w = bespoke.spatial.art_to_world;
     var areas_buf: [bespoke.image.MAX_WALK_AREAS]bespoke.image.WalkArea = undefined;
     const areas = wa.for_scene(&stage.compiled.art, steps, &areas_buf);
+    // The package gave the world Market Steps' floor, so every walk there routes (D-287).
+    try std.testing.expectEqual(areas.len, stage.spatial.floor_in_room(steps).?.areas.len);
+    try std.testing.expect(stage.spatial.floor_in_room(stage.world.lookup_entity("Tallow Lane").?) == null);
 
     // Behind the basin from in front of it: the route turns round the basin's corners and
     // never leaves the cobbles (within the world's rounding of a point, D-199), and the walk

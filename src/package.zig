@@ -3397,6 +3397,8 @@ pub fn load_package_linked(
         try finish(&stream);
     };
 
+    // Every walk in a room with a floor routes over it (D-287).
+    if (spatial) |sp| try sp.set_floors(&art);
     return CompiledProgram{
         .drafts = drafts,
         .chunk = chunk,
