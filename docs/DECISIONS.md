@@ -3645,6 +3645,14 @@ Decision:
 
 Consequences: no golden moved, since only the player's clicks plan routes. D-284 point 2's remark that walkways ignore footprints no longer holds for the player's own walks. A search allocates up to 10 bytes a floor pixel for the call (under 600 KiB for a full-screen floor) from the spatial system's allocator.
 
+## D-286 Footprints Are Four Rows Deep Either Way (2026-12-06, status: accepted)
+
+D-284 point 1 made a footprint 2 rows up and down of a person's feet at full size. With D-285's routes, the player passed people that close, and at Constable Pike's size (87 percent, a footprint 2 rows each way) Nell walked in front of him with her body over his. The maintainer asked for deeper footprints on 2026-12-06.
+
+Decision: a footprint reaches 4 art pixels up and down of the feet at full size (`walk_area.FOOT_HALF_H`), scaled as before (3 at 87 percent, 2 at half size, never under 1). Its width stays 5 either side, so the spot beside a person (D-284 point 3), which uses only the width, is unchanged.
+
+Consequences: a walker passes a person at least 4 rows in front or behind at full size, so the two read as one in front of the other; tall sprites still overlap while one passes. A click on someone's feet goes up to 4 rows to the footprint's edge. A narrow strip of floor a person stands in is blocked sooner: on Market Steps, Pike at the basin's left closes 5 of the 27 rows there. No golden moved; nothing is saved.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

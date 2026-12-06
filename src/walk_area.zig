@@ -155,9 +155,11 @@ pub fn resolve(areas: []const WalkArea, marks: []const Mark, x: i32, y: i32, fro
 }
 
 /// A person's footprint at full size, in art pixels either side of their feet (D-284): about a
-/// pair of boots, so two people side by side stand a sprite's width apart.
+/// pair of boots across, so two people side by side stand a sprite's width apart, and deep
+/// enough (D-286) that a walker passing in front or behind keeps a few rows clear, so the two
+/// sprites read as one in front of the other rather than one standing in the other.
 pub const FOOT_HALF_W: i32 = 5;
-pub const FOOT_HALF_H: i32 = 2;
+pub const FOOT_HALF_H: i32 = 4;
 /// The most footprints one click weighs: the people on one stage.
 pub const MAX_HOLES: usize = 32;
 
@@ -658,16 +660,18 @@ test "D-284: a footprint takes its inside off the floor, and a click in it goes 
     const square = [_]ArtPoint{ .{ .x = 0, .y = 0 }, .{ .x = 100, .y = 0 }, .{ .x = 100, .y = 60 }, .{ .x = 0, .y = 60 } };
     const areas = [_]WalkArea{.{ .scene = EntityId.from_int(1), .points = &square }};
     const pike = footprint(50, 30, 100);
-    try testing.expectEqual(Hole{ .x = 50, .y = 30, .hw = 5, .hh = 2 }, pike);
+    try testing.expectEqual(Hole{ .x = 50, .y = 30, .hw = 5, .hh = 4 }, pike);
     // At half size the footprint halves, never below a pixel.
-    try testing.expectEqual(Hole{ .x = 50, .y = 30, .hw = 3, .hh = 1 }, footprint(50, 30, 50));
+    try testing.expectEqual(Hole{ .x = 50, .y = 30, .hw = 3, .hh = 2 }, footprint(50, 30, 50));
+    try testing.expectEqual(Hole{ .x = 50, .y = 30, .hw = 1, .hh = 1 }, footprint(50, 30, 10));
     const floor = Floor{ .areas = &areas, .holes = &.{pike} };
     try testing.expect(!floor.contains(50, 30));
     try testing.expect(!floor.contains(54, 31));
     try testing.expect(floor.contains(55, 30));
-    try testing.expect(floor.contains(50, 32));
-    // A click on the feet goes to the nearest side: down, two rows.
-    try testing.expectEqual(ArtPoint{ .x = 50, .y = 28 }, nearest_free(floor, 50, 29).?);
+    try testing.expect(!floor.contains(50, 33));
+    try testing.expect(floor.contains(50, 34));
+    // A click on the feet goes to the nearest side: up, three rows.
+    try testing.expectEqual(ArtPoint{ .x = 50, .y = 26 }, nearest_free(floor, 50, 29).?);
     try testing.expectEqual(ArtPoint{ .x = 55, .y = 30 }, nearest_free(floor, 54, 30).?);
     // A line through the footprint is not clear; one past it is, and so is one leaving it.
     try testing.expect(!line_clear(floor, .{ .x = 30, .y = 30 }, .{ .x = 70, .y = 30 }));
