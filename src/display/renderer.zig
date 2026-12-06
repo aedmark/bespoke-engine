@@ -1193,6 +1193,9 @@ pub const Approach = struct {
     /// Set by `approach_then` for the poll that started the walk, so that poll's own
     /// `walk_player` does not cancel it.
     fresh: bool = false,
+    /// A walk to a floor spot beside a person (D-284) ends on a mark the player may already
+    /// have come through, so only a stop after the walk was seen moving counts as arrival.
+    to_spot: bool = false,
 };
 
 /// Ticks to wait for the player to start walking before acting where it stands. A host
@@ -1230,26 +1233,80 @@ pub const WalkSpot = struct { spot: spatial_mod.Point2D, direct: bool };
 /// Resolves a WALK click at screen (`x`, `y`) on the frame's scene's walk areas (P60-05,
 /// D-282): the mark to walk to and the spot past it. Null when the scene has no walk area.
 pub fn walk_area_target(frame: *const RenderFrame, art: ?*const image_mod.Art, x: i32, y: i32, screen_w: i32, screen_h: i32) ?walk_area_mod.Target {
-    const a = art orelse return null;
-    var areas_buf: [image_mod.MAX_WALK_AREAS]image_mod.WalkArea = undefined;
-    const areas = walk_area_mod.for_scene(a, frame.scene_entity, &areas_buf);
-    if (areas.len == 0 or screen_w <= 0 or screen_h <= 0) return null;
-    var marks_buf: [32]walk_area_mod.Mark = undefined;
-    var n: usize = 0;
-    for (frame.waypoints[0..frame.waypoint_count]) |wp| {
-        if (n == marks_buf.len) break;
-        const at = spatial_mod.world_to_art(.{ .x = wp.x, .y = wp.y });
-        marks_buf[n] = .{ .id = wp.id, .at = .{ .x = @intCast(at.x), .y = @intCast(at.y) } };
-        n += 1;
-    }
+    var st: StageFloor = undefined;
+    const floor = st.build(frame, art) orelse return null;
+    if (screen_w <= 0 or screen_h <= 0) return null;
     const ax = @divFloor(x * image_mod.ART_WIDTH, screen_w);
     const ay = @divFloor(y * image_mod.ART_HEIGHT, screen_h);
-    // The player resting in this scene may walk straight to the spot (D-282).
-    const from: ?image_mod.ArtPoint = if (player_on_stage(frame)) |p| (if (p.is_moving) null else blk: {
-        const at = spatial_mod.world_to_art(.{ .x = p.x, .y = p.y });
-        break :blk .{ .x = @intCast(at.x), .y = @intCast(at.y) };
-    }) else null;
-    return walk_area_mod.resolve(areas, marks_buf[0..n], ax, ay, from);
+    return walk_area_mod.resolve_floor(floor, st.marks(), ax, ay, resting_player_at(frame));
+}
+
+/// Where a walk to act on person `actor_idx` stops (P61-04, D-284), in a scene with walk areas:
+/// the floor point beside them, and the walk that reaches it. `at` is that point in art pixels.
+pub const ApproachTarget = struct { target: walk_area_mod.Target, at: image_mod.ArtPoint };
+
+pub fn approach_target(frame: *const RenderFrame, art: ?*const image_mod.Art, actor_idx: usize) ?ApproachTarget {
+    if (actor_idx >= frame.entity_count) return null;
+    var st: StageFloor = undefined;
+    const floor = st.build(frame, art) orelse return null;
+    const person = person_footprint(art, frame, frame.entities[actor_idx]);
+    const from: ?image_mod.ArtPoint = if (player_on_stage(frame)) |p| art_point(p.x, p.y) else null;
+    const at = walk_area_mod.beside(floor, person, from) orelse return null;
+    const t = walk_area_mod.resolve_floor(floor, st.marks(), at.x, at.y, resting_player_at(frame)) orelse return null;
+    return .{ .target = t, .at = at };
+}
+
+/// A scene's floor as one click sees it (D-282, D-284): its walk areas, its marks, and the
+/// footprint of every person on stage but the player, each at the size it is drawn.
+const StageFloor = struct {
+    areas_buf: [image_mod.MAX_WALK_AREAS]image_mod.WalkArea,
+    holes_buf: [walk_area_mod.MAX_HOLES]walk_area_mod.Hole,
+    marks_buf: [32]walk_area_mod.Mark,
+    mark_count: usize,
+
+    fn build(self: *StageFloor, frame: *const RenderFrame, art: ?*const image_mod.Art) ?walk_area_mod.Floor {
+        const a = art orelse return null;
+        const areas = walk_area_mod.for_scene(a, frame.scene_entity, &self.areas_buf);
+        if (areas.len == 0) return null;
+        self.mark_count = 0;
+        for (frame.waypoints[0..frame.waypoint_count]) |wp| {
+            if (self.mark_count == self.marks_buf.len) break;
+            self.marks_buf[self.mark_count] = .{ .id = wp.id, .at = art_point(wp.x, wp.y) };
+            self.mark_count += 1;
+        }
+        var holes: usize = 0;
+        for (frame.entities[0..frame.entity_count]) |e| {
+            if (frame.player) |pid| if (pid.to_int() == e.entity.to_int()) continue;
+            if (holes == self.holes_buf.len) break;
+            self.holes_buf[holes] = person_footprint(art, frame, e);
+            holes += 1;
+        }
+        return .{ .areas = areas, .holes = self.holes_buf[0..holes] };
+    }
+
+    fn marks(self: *const StageFloor) []const walk_area_mod.Mark {
+        return self.marks_buf[0..self.mark_count];
+    }
+};
+
+fn art_point(x: i32, y: i32) image_mod.ArtPoint {
+    const at = spatial_mod.world_to_art(.{ .x = x, .y = y });
+    return .{ .x = @intCast(std.math.clamp(at.x, 0, image_mod.ART_WIDTH - 1)), .y = @intCast(std.math.clamp(at.y, 0, image_mod.ART_HEIGHT - 1)) };
+}
+
+/// A person's footprint where their feet stand, at the size their scaler draws them (D-280).
+fn person_footprint(art: ?*const image_mod.Art, frame: *const RenderFrame, e: RenderEntity) walk_area_mod.Hole {
+    const at = art_point(e.x, e.y);
+    const pct: u16 = if (art) |a| (if (a.scaler_for(frame.scene_entity)) |sc| sc.percent_at(at.y) else 100) else 100;
+    return walk_area_mod.footprint(at.x, at.y, pct);
+}
+
+/// Where the player rests in this scene; null while it walks, so only a resting player may
+/// walk straight to a spot (D-282).
+fn resting_player_at(frame: *const RenderFrame) ?image_mod.ArtPoint {
+    const p = player_on_stage(frame) orelse return null;
+    if (p.is_moving) return null;
+    return art_point(p.x, p.y);
 }
 
 pub fn player_on_stage(frame: *const RenderFrame) ?RenderEntity {
@@ -2630,6 +2687,29 @@ pub const DisplayWindow = struct {
         return .{ .walk_player = wp };
     }
 
+    /// Walks the player to stand beside person `actor_idx` (P61-04, D-284) and holds `action`
+    /// until it gets there; with no action it is a plain walk. In a scene without walk areas it
+    /// is `approach_then` to the person's mark, as before. A player already resting within two
+    /// art pixels of the spot acts at once.
+    pub fn approach_person(self: *DisplayWindow, frame: *const RenderFrame, action: ?UserAction, actor_idx: usize, name: []const u8) UserAction {
+        const target = frame.entities[actor_idx];
+        const at = approach_target(frame, self.art, actor_idx) orelse {
+            const act = action orelse return .{ .walk_player = target.current_wp };
+            return self.approach_then(frame, act, target.current_wp, name);
+        };
+        const player = player_on_stage(frame) orelse return action orelse .none;
+        const here = art_point(player.x, player.y);
+        if (!player.is_moving and @abs(@as(i32, here.x) - at.at.x) <= 2 and @abs(@as(i32, here.y) - at.at.y) <= 2) return action orelse .none;
+        const t = at.target;
+        self.walk_spot = if (t.spot) |spot| .{ .spot = spot, .direct = t.direct } else null;
+        self.target_wp = if (t.spot == null) t.mark else null;
+        if (action) |act| self.approach = .{ .action = act, .wp = t.mark, .asked_tick = frame.tick, .fresh = true, .to_spot = t.spot != null };
+        var buf: [64]u8 = undefined;
+        const banner = std.fmt.bufPrint(&buf, "Walking to {s}...", .{name}) catch "Walking...";
+        self.set_cue_banner(banner, 60);
+        return .{ .walk_player = t.mark };
+    }
+
     /// The held action, once the player has arrived; null while it walks. A walk that ends
     /// somewhere else drops the action with a banner. A host that never starts the walk gets
     /// the action after `APPROACH_GRACE_TICKS`, so nothing is lost.
@@ -2644,7 +2724,8 @@ pub const DisplayWindow = struct {
             a.seen_moving = true;
             return null;
         }
-        if (player.current_wp == a.wp or (!a.seen_moving and frame.tick >= a.asked_tick + APPROACH_GRACE_TICKS)) {
+        const arrived = player.current_wp == a.wp and (a.seen_moving or !a.to_spot);
+        if (arrived or (!a.seen_moving and frame.tick >= a.asked_tick + APPROACH_GRACE_TICKS)) {
             const held = a.action;
             self.approach = null;
             return held;
@@ -2927,6 +3008,15 @@ pub const DisplayWindow = struct {
                             );
                             if (clicked_actor) |actor_idx| {
                                 const act_ent = frame.entities[actor_idx];
+                                const is_player = if (frame.player) |pid| pid.to_int() == act_ent.entity.to_int() else false;
+                                if (!is_player) {
+                                    if (approach_target(frame, self.art, actor_idx) != null) {
+                                        self.play_sfx(.footstep);
+                                        const walk = self.approach_person(frame, null, actor_idx, words(act_ent.get_name()));
+                                        if (walk == .walk_player) return walk;
+                                        return .none;
+                                    }
+                                }
                                 const layout = get_entity_screen_layout(actor_idx, frame.entities[0..frame.entity_count], self.width, self.height);
                                 if (find_nearest_waypoint(layout.pos.x, layout.pos.y, frame.waypoints[0..frame.waypoint_count], self.width, self.height)) |wp_id| {
                                     self.target_wp = wp_id;
@@ -2977,12 +3067,14 @@ pub const DisplayWindow = struct {
                                 if (self.selected_inventory_item) |item_idx| {
                                     self.selected_inventory_item = null;
                                     self.play_sfx(.combine);
-                                    return self.approach_then(frame, .{
+                                    const use: UserAction = .{
                                         .use_inventory_on_actor = .{
                                             .item_index = item_idx,
                                             .actor_index = actor_idx,
                                         },
-                                    }, reach, words(target.get_name()));
+                                    };
+                                    if (is_player) return self.approach_then(frame, use, reach, words(target.get_name()));
+                                    return self.approach_person(frame, use, actor_idx, words(target.get_name()));
                                 } else {
                                     switch (self.active_verb) {
                                         .talk_to => self.play_sfx(.dialogue_blip),
@@ -2990,7 +3082,7 @@ pub const DisplayWindow = struct {
                                         else => self.play_sfx(.click),
                                     }
                                     const act: UserAction = .{ .interact_actor = .{ .verb = self.active_verb, .actor_index = actor_idx } };
-                                    action = if (self.active_verb == .look_at) act else self.approach_then(frame, act, reach, words(target.get_name()));
+                                    action = if (self.active_verb == .look_at or is_player) act else self.approach_person(frame, act, actor_idx, words(target.get_name()));
                                 }
                             } else {
                                 // 5. Check Hotspots / Props

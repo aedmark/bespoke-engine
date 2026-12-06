@@ -3616,6 +3616,20 @@ Decision:
 
 Consequences: `Session.walk_player`, the runner's walk click, and the browser's `plan_walk`, `plan_walk_to_act`, floor-spot walk, and typed walks clear `is_paused` when the walk starts. Tests in `src/host.zig` and `src/wasm.zig` pin a real-time game resuming after a scrub.
 
+## D-284 People Take Room on the Floor, and a Walk to a Person Stops Beside Them (2026-12-05, status: accepted)
+
+D-092 walks the player to the mark beside a person before a verb acts, and for a person that mark is the one they stand on, so the two share a mark and the window's standoff draws them apart. On Market Steps after D-282 this read badly: Nell stood on Constable Pike, and a second click near him landed on the floor and walked her to a spot inside him. The maintainer asked to settle how people share a floor, studying a classic adventure engine that is strong at it. Its source is under a licence other than MIT, so the study is clean-room as in Phases 59 and 60 (D-075): its published manual and play behaviour, never its code. There, characters may be solid, with a blocking box at their feet that other walkers route round and stop against, and scripts walk one character to an offset beside another. The maintainer chose on 2026-12-05: stop beside the person on the near side, give people a footprint, and keep D-282's marks-then-straight pathing.
+
+Decision:
+
+1. In a scene with walk areas, each person on stage but the player blocks a footprint: the art pixels strictly within 5 across and 2 down of their feet at full size, scaled by the room's `scale` line (D-280), never under a pixel. Its edge is floor.
+2. A ground click inside a footprint goes to the nearest free point (`walk_area.nearest_free`), and the mark a walk leaves the graph from needs a straight line to the spot that crosses no footprint but one holding the line's start (`line_clear`, `resolve_floor`). Walkways between marks ignore footprints, so a walk may still pass through a person standing on a mark; full floor pathfinding is not part of this.
+3. A verb other than LOOK on a person, in such a scene, walks the player to a floor spot beside them (`walk_area.beside`): left or right on the person's row, the side the player stands on (left when level), feet `2 * hw + 2` apart, where `hw` is the person's footprint half-width; the other side when the first is taken or off the floor; failing both, the free point nearest the first. The held verb acts when the walk stops there (`Approach.to_spot` waits for the walk to have moved). A player already resting within two art pixels of the spot acts at once. WALK on a person walks there with no verb. Without walk areas, the player walks to the person's mark as before.
+4. When a verb other than LOOK reaches a person, the player turns to face them and a resting person turns to face the player (`host.face_each_other`), in a program that keeps `Faces` (D-281). A walking person keeps their heading.
+5. Footprints and the spot are input mapping, worked out from positions when a click lands, in integer art pixels, the same on every host. Nothing is saved: the spot rides in the walker's existing `MotorAgent.spot` (D-282).
+
+Consequences: no golden moved. The window's standoff still separates people who share a mark, which now happens only in scenes without walk areas or by script. The desktop proofs that act on people themselves call `host.face_each_other` where they act; The Lamplighter's Round does, and the others keep no `Faces`.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

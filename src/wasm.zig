@@ -332,6 +332,9 @@ pub const Approach = struct {
     seen_moving: bool = false,
     /// The item in hand when the verb was given, used on the target on arrival (D-094).
     item: EntityId = .none,
+    /// A walk to a floor spot beside a person (D-284): it ends on a mark the player may have
+    /// stood on already, so only a stop after it was seen moving is an arrival.
+    to_spot: bool = false,
 };
 
 pub const BrowserActionTag = enum(u8) {
@@ -920,6 +923,8 @@ pub const WasmRuntime = struct {
         self.selected_item = .none;
         // Walk to the person or prop first (D-092); LOOK acts from where the player stands.
         if (self.active_verb != .look_at and self.player_entity != .none and target != self.player_entity) {
+            // A person in a scene with walk areas is reached beside them, on the floor (D-284).
+            if (try self.approach_person(target, examine, item)) |tag| return tag;
             if (self.reach_mark(target)) |wp| {
                 const at = self.spatial.agents.get(self.player_entity);
                 const there = if (at) |a| a.current_wp == wp and !self.spatial.is_moving(self.player_entity) else true;
@@ -1032,6 +1037,43 @@ pub const WasmRuntime = struct {
         }
     }
 
+    /// Walks the player to stand beside person `target` (P61-04, D-284) and holds the verb until
+    /// it arrives. Null when `target` is no person on stage or the scene has no walk areas, so
+    /// the caller walks to the person's mark as before; `.walk_issued` once the walk starts; a
+    /// player already resting within two art pixels of the spot gets null too and acts at once
+    /// from the caller's own check.
+    fn approach_person(self: *WasmRuntime, target: EntityId, examine: ?[]const u8, item: EntityId) anyerror!?BrowserActionTag {
+        if (self.spatial.agents.get(target) == null) return null;
+        const frame = self.capture();
+        var idx: ?usize = null;
+        for (frame.entities[0..frame.entity_count], 0..) |e, i| {
+            if (e.entity == target) idx = i;
+        }
+        const at = renderer.approach_target(frame, self.window.art, idx orelse return null) orelse return null;
+        const walker = self.spatial.agents.get(self.player_entity) orelse return null;
+        const here = spatial_mod.world_to_art(walker.pos);
+        const off_x = @as(i32, @intCast(here.x)) - at.at.x;
+        const off_y = @as(i32, @intCast(here.y)) - at.at.y;
+        if (!walker.is_moving and @abs(off_x) <= 2 and @abs(off_y) <= 2) {
+            return try self.act_now(target, examine, item, true);
+        }
+        const t = at.target;
+        const planned = if (t.spot) |spot| blk: {
+            const ok = try self.spatial.walk_to_spot(self.active_world(), self.player_entity, t.mark, spot, t.direct);
+            if (ok) self.is_paused = false;
+            break :blk ok;
+        } else try self.plan_walk_to_act(t.mark);
+        if (!planned) return null;
+        self.window.target_wp = if (t.spot == null) t.mark else null;
+        self.approach = .{ .verb = self.active_verb, .target = target, .examine = examine, .wp = t.mark, .asked_tick = self.clock(), .item = item, .to_spot = t.spot != null };
+        const world = self.active_world();
+        var name_buf: [48]u8 = undefined;
+        const name = dialogue_panel.entity_name(world, target, &name_buf) orelse phrase_mod.text(world, .thing_fallback);
+        var buf: [80]u8 = undefined;
+        self.set_banner(phrase_mod.render(world, .walking_to, &.{.{ .slot = "mark", .value = name }}, &buf) catch "Walking...");
+        return .walk_issued;
+    }
+
     /// The mark beside a target: where a person stands, else the mark nearest a prop in its room.
     fn reach_mark(self: *const WasmRuntime, target: EntityId) ?u16 {
         if (self.spatial.agents.get(target)) |agent| return agent.current_wp;
@@ -1084,7 +1126,8 @@ pub const WasmRuntime = struct {
             return;
         }
         const wp = if (self.spatial.agents.get(self.player_entity)) |agent| agent.current_wp else a.wp;
-        if (wp == a.wp or (!a.seen_moving and self.clock() >= a.asked_tick + 2)) {
+        const arrived = wp == a.wp and (a.seen_moving or !a.to_spot);
+        if (arrived or (!a.seen_moving and self.clock() >= a.asked_tick + 2)) {
             const held = a.*;
             self.approach = null;
             const verb = self.active_verb;
@@ -1102,6 +1145,10 @@ pub const WasmRuntime = struct {
     fn act_now(self: *WasmRuntime, target: EntityId, examine: ?[]const u8, item: EntityId, run_tick: bool) anyerror!?BrowserActionTag {
         const program = if (self.program) |*p| p else return null;
         const world = self.active_world();
+        // A verb other than LOOK on a person turns the two toward each other (D-284).
+        if (self.player_entity != .none and (item != .none or self.active_verb != .look_at)) {
+            try host_mod.face_each_other(world, &self.spatial, self.player_entity, target);
+        }
         if (item != .none) {
             // An item used on a person or prop: `Uses(player, item, target)` (D-094).
             const cues: VerbCues = if (self.decks.len > 0) self.decks[self.deck_index].cues else .{};

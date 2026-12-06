@@ -80,6 +80,19 @@ pub fn step(world: *World, spatial: *const SpatialSystem, turns: []const Turn) !
     }
 }
 
+/// Turns `actor` toward `other`, and `other` toward `actor` while it stands still (P61-04,
+/// D-284): what a player's verb on a person does once the walk beside them ends, so the two
+/// face each other. A walking `other` keeps the way its walk heads. Nothing changes in a
+/// program that does not keep `Faces`.
+pub fn face_each_other(world: *World, spatial: *const SpatialSystem, actor: EntityId, other: EntityId) !void {
+    if (world.lookup_relation(FACES_RELATION) == null) return;
+    if (!reserved_mod.engine_may_use(world, FACES_RELATION)) return;
+    const a = spatial.agents.getPtr(actor) orelse return;
+    const b = spatial.agents.getPtr(other) orelse return;
+    if (Direction.eight_way(b.pos.x - a.pos.x, b.pos.y - a.pos.y)) |dir| try set(world, actor, dir);
+    if (!b.is_moving) if (Direction.eight_way(a.pos.x - b.pos.x, a.pos.y - b.pos.y)) |dir| try set(world, other, dir);
+}
+
 /// Where a `face` target stands: a person, a mark in the actor's room, or a prop's spot there.
 fn target_point(world: *const World, spatial: *const SpatialSystem, agent: *const spatial_mod.MotorAgent, target: EntityId) ?Point2D {
     if (spatial.agents.getPtr(target)) |other| return other.pos;

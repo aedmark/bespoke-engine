@@ -2242,6 +2242,13 @@ pub fn press_button(vm: *VM, compiled: *const CompiledProgram, actor: EntityId, 
     return (try vm.fire_cue(compiled, compiled.buttons.items[index].cue, actor, null, null)) != null;
 }
 
+/// Turns the player and a resting person toward each other (P61-04, D-284), as a host does
+/// when the player's verb (other than LOOK) reaches a person. A no-op for a program without
+/// `Faces` (D-281), or when either is not a person.
+pub fn face_each_other(world: *World, spatial: *const SpatialSystem, player: EntityId, person: EntityId) !void {
+    try facing_mod.face_each_other(world, spatial, player, person);
+}
+
 /// Fires a cue for `actor` (and an optional target), runs one tick, and returns what the
 /// script said in reply, if anything.
 pub fn act(

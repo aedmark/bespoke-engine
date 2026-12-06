@@ -657,6 +657,8 @@ room Yard:
 - A WALK click on open ground goes to the point clicked when it is on the floor, and to the nearest point on the floor's edge when it is not. The walk follows walkways to the mark nearest that point with a clear straight line to it on the floor, then walks the line. A player standing where the straight line to the point is all floor walks straight there.
 - Marks, people, and props still take a click first: a click on a prop's area walks over to the prop.
 - A person standing on a spot off the marks stands on no mark: no `when ... arrives at` rule fires there, no exit is taken, and `StandsAt` holds nothing. Their next walk goes back to the mark they came through first.
+- People take room on the floor (P61-04, D-284): everyone on stage but the player blocks a footprint at their feet, 5 art pixels either side and 2 up and down at full size, scaled as the room's `scale` line draws them. A click inside a footprint walks to its edge, and the straight leg from the last mark goes round it. Walks along walkways do not: a mark someone stands on is still walked through.
+- A verb other than LOOK on a person, in a scene with walk areas, walks the player to stand beside them rather than on their mark: on the side the player comes from, feet a sprite's width apart at the person's size, or the other side when that one is taken or off the floor. When the verb acts, the two turn to face each other (`Faces`, D-281); a person who is walking keeps their heading.
 - Scripts walk to marks as before; walk areas change only where clicks go.
 
 ### Agendas (P33-01, D-038, D-056)

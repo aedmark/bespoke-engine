@@ -227,7 +227,12 @@ const Play = struct {
         switch (action) {
             .walk_player => |wp| _ = try self.session.walk_player(wp),
             .interact_actor => |a| if (cue_for(a.verb)) |cue| {
-                if (a.actor_index < frame.entity_count) try self.act(cue, frame.entities[a.actor_index].entity);
+                if (a.actor_index < frame.entity_count) {
+                    const who = frame.entities[a.actor_index].entity;
+                    // Nell and the person she reaches face each other (D-284).
+                    if (a.verb != .look_at) try host.face_each_other(self.world, self.session.spatial, self.nell, who);
+                    try self.act(cue, who);
+                }
             },
             .interact_hotspot => |h| if (cue_for(h.verb)) |cue| {
                 if (h.hotspot_index < frame.hotspot_count) try self.act(cue, frame.hotspots[h.hotspot_index].entity);
@@ -481,6 +486,71 @@ test "P60-05: a WALK click on Market Steps' cobbles walks there, round the fount
     // A click in the message band goes to the floor's front edge, above it.
     const band = at.walk_area_target(session.frame(), window.art, 60 * 4 + 2, 140 * 4 + 2, 1280, 720).?;
     try std.testing.expectEqual(w(60, 118), band.spot.?);
+}
+
+test "P61-04: Nell walks to stand beside Pike, not on him, and the two face each other" {
+    const allocator = std.testing.allocator;
+    var stage: Stage = undefined;
+    try stage.init(allocator);
+    defer stage.deinit();
+    var window = try bespoke.display.DisplayWindow.init_offscreen(std.testing.io, 1280, 720);
+    defer window.deinit();
+    window.set_theme(&theme);
+    window.set_art(&stage.compiled.art);
+    var bridge = bespoke.DisplayBridge.init();
+    const nell = stage.world.lookup_entity("Nell").?;
+    const pike = stage.world.lookup_entity("Pike").?;
+    bridge.set_active_character(nell);
+    var session = try host.Session.init(allocator, &stage.world, &stage.spatial, &stage.vm, &stage.compiled, &bridge, &window);
+    defer session.deinit();
+    session.player = nell;
+    const p = Play{ .world = &stage.world, .vm = &stage.vm, .compiled = &stage.compiled, .session = &session, .window = &window, .nell = nell };
+
+    // Nell at the steps' foot, Pike on his mark beside the fountain.
+    const steps = stage.world.lookup_entity(STEPS).?;
+    const g = &stage.spatial.graph;
+    try stage.vm.transition_to_scene(steps);
+    _ = try stage.spatial.transition_actor(nell, steps, g.find_waypoint_in_room(steps, "StepsFoot").?);
+    session.refresh();
+    const at = bespoke.display.renderer;
+    const w = bespoke.spatial.art_to_world;
+    const pike_idx = blk: {
+        const f = session.frame();
+        for (f.entities[0..f.entity_count], 0..) |e, i| if (e.entity == pike) break :blk i;
+        unreachable;
+    };
+
+    // The spot is left of Pike (Nell comes from the left), a sprite's width at his size apart:
+    // he stands at 87 percent on his mark's row (the room line's 104, snapped to 103), so his
+    // footprint is 4 across and the gap 10.
+    const pike_at = bespoke.spatial.world_to_art(stage.spatial.agents.get(pike).?.pos);
+    try std.testing.expectEqual(@as(u32, 103), pike_at.y);
+    const there = at.approach_target(session.frame(), window.art, pike_idx).?;
+    try std.testing.expectEqual(bespoke.image.ArtPoint{ .x = @intCast(pike_at.x - 10), .y = @intCast(pike_at.y) }, there.at);
+    const talk: r.UserAction = .{ .interact_actor = .{ .verb = .talk_to, .actor_index = pike_idx } };
+    const walk = window.approach_person(session.frame(), talk, pike_idx, "Pike");
+    try std.testing.expectEqual(r.UserAction{ .walk_player = there.target.mark }, walk);
+    try std.testing.expect(window.approach.?.to_spot);
+    try p.handle(walk);
+    var ticks: usize = 0;
+    while (stage.spatial.is_moving(nell) and ticks < 60) : (ticks += 1) try p.advance();
+    try std.testing.expectEqual(w(there.at.x, there.at.y), stage.spatial.agents.get(nell).?.pos);
+    try std.testing.expect(stage.spatial.agents.get(nell).?.pos.x != stage.spatial.agents.get(pike).?.pos.x);
+
+    // Standing there, the verb acts at once; the window hands it back rather than walking.
+    session.refresh();
+    try std.testing.expectEqual(talk, window.approach_person(session.frame(), talk, pike_idx, "Pike"));
+    try p.handle(talk);
+    try std.testing.expectEqual(bespoke.image.Direction.right, bespoke.facing.facing(&stage.world, nell).?);
+    try std.testing.expectEqual(bespoke.image.Direction.left, bespoke.facing.facing(&stage.world, pike).?);
+
+    // A WALK click on Pike's feet lands on the edge of his footprint, not on him.
+    session.refresh();
+    const px: i32 = @intCast(pike_at.x);
+    const py: i32 = @intCast(pike_at.y);
+    const feet = at.walk_area_target(session.frame(), window.art, px * 4 + 2, py * 4 + 2, 1280, 720).?;
+    const spot = bespoke.spatial.world_to_art(feet.spot.?);
+    try std.testing.expect(!bespoke.walk_area.footprint(px, py, 87).covers(@intCast(spot.x), @intCast(spot.y)));
 }
 
 test "P46-05: the package carries the round's imported art" {

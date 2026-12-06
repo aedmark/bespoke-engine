@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **People take room on the floor** (P61-04, D-284): in a scene with walk areas, walking to a person to talk to them or use something on them stops beside them, on the side you come from, and the two turn to face each other; a click on someone's feet walks to the edge of where they stand. Nell no longer stands on top of Constable Pike.
+
 ## 1.6.0 - 2026-12-05
 
 The Paper Kingdom, one-line authoring forms, and scene motion and depth (Phases 58 to 60, `D-270` through `D-283`). Packages stay `BSP1` format 1 with new sections (`NGRD`, `RESP`, `REGN`, `LAYR`, `DIRS` required when used; `SCAL` and `WALK` optional); saves are `BSV1` version 3, and 1.6 reads versions 1 through 3. Projects made by `bespoke init` build against `v1.6.0`.

@@ -1022,6 +1022,8 @@ fn run_bytes_with_presenter(
                     const frame = display_bridge.get_frame();
                     if (act.actor_index < frame.entity_count) {
                         const target = frame.entities[act.actor_index].entity;
+                        // The two face each other for any verb but LOOK (D-284).
+                        if (act.verb != .look_at) try bespoke.host.face_each_other(&world, &spatial, player_entity, target);
                         var fallback_buf: [256]u8 = undefined;
                         const res = try runner_act(&world, &vm, &compiled, player_entity, act.verb, target, null, bespoke.EntityId.none, &pending_narration_buf, &fallback_buf);
                         if (res.fired) {
@@ -1048,6 +1050,7 @@ fn run_bytes_with_presenter(
                 .use_inventory_on_actor => |u| {
                     const frame = display_bridge.get_frame();
                     if (u.item_index < frame.inventory_count and u.actor_index < frame.entity_count) {
+                        try bespoke.host.face_each_other(&world, &spatial, player_entity, frame.entities[u.actor_index].entity);
                         var fallback_buf: [256]u8 = undefined;
                         const res = try runner_act(&world, &vm, &compiled, player_entity, .use_with, frame.entities[u.actor_index].entity, null, frame.inventory[u.item_index].entity, &pending_narration_buf, &fallback_buf);
                         if (res.fired) {
