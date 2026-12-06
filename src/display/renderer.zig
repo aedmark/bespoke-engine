@@ -1256,6 +1256,78 @@ pub fn approach_target(frame: *const RenderFrame, art: ?*const image_mod.Art, ac
     return .{ .target = t, .at = at };
 }
 
+/// The turns of the player's walk across the floor to mark `mark`, or on past it to `spot`
+/// (P61-05, D-285), as world points for `SpatialSystem.walk_floor`. The route leaves from
+/// `from`, where the player stands now, and goes round the floor's corners and the feet of
+/// everyone else on stage. Null when the scene has no walk areas, the player is not on stage,
+/// `mark` is not on this stage, or no route reaches the goal, so the host walks the marks as
+/// before. A walk to a mark ends at the free floor point nearest it, then steps onto it.
+pub const FloorWalk = struct {
+    via: [spatial_mod.MotorAgent.MAX_VIA]spatial_mod.Point2D = undefined,
+    via_len: usize = 0,
+
+    pub fn turns(self: *const FloorWalk) []const spatial_mod.Point2D {
+        return self.via[0..self.via_len];
+    }
+};
+
+pub fn plan_floor_walk(allocator: std.mem.Allocator, frame: *const RenderFrame, art: ?*const image_mod.Art, from: spatial_mod.Point2D, mark: WaypointId, spot: ?spatial_mod.Point2D) !?FloorWalk {
+    _ = player_on_stage(frame) orelse return null;
+    var st: StageFloor = undefined;
+    const floor = st.build(frame, art) orelse return null;
+    var mark_pos: ?spatial_mod.Point2D = null;
+    for (frame.waypoints[0..frame.waypoint_count]) |wp| {
+        if (wp.id == mark) mark_pos = .{ .x = wp.x, .y = wp.y };
+    }
+    const goal = spot orelse (mark_pos orelse return null);
+    const goal_at = if (spot) |s| art_point(s.x, s.y) else blk: {
+        const m = art_point(goal.x, goal.y);
+        break :blk walk_area_mod.nearest_free(floor, m.x, m.y) orelse return null;
+    };
+    const route = (try walk_area_mod.plan_route(allocator, floor, art_point(from.x, from.y), goal_at)) orelse return null;
+    var walk: FloorWalk = .{};
+    var last = from;
+    for (route.slice()) |p| {
+        const w = spatial_mod.art_to_world(p.x, p.y);
+        if (w.x == last.x and w.y == last.y) continue;
+        walk.via[walk.via_len] = w;
+        walk.via_len += 1;
+        last = w;
+    }
+    // The goal is the walk's end, not a turn.
+    if (walk.via_len > 0 and last.x == goal.x and last.y == goal.y) walk.via_len -= 1;
+    // A world point lands within a few art pixels of the turn it rounds (D-199), which can put
+    // a turn that hugs a corner or a person's feet just inside them. Each turn takes the
+    // nearest world point, itself first, whose legs from the turn before and to the turn after
+    // stay clear on the floor; with none, it keeps its own.
+    var prev = from;
+    for (walk.via[0..walk.via_len], 0..) |*turn, i| {
+        const next = if (i + 1 < walk.via_len) walk.via[i + 1] else goal;
+        const want = art_point(turn.x, turn.y);
+        var best = turn.*;
+        var best_d: i64 = std.math.maxInt(i64);
+        var dy: i32 = -1;
+        while (dy <= 1) : (dy += 1) {
+            var dx: i32 = -1;
+            while (dx <= 1) : (dx += 1) {
+                const cand: spatial_mod.Point2D = .{ .x = turn.x + dx, .y = turn.y + dy };
+                const ca = art_point(cand.x, cand.y);
+                const ex = @as(i64, ca.x) - want.x;
+                const ey = @as(i64, ca.y) - want.y;
+                const d = ex * ex + ey * ey + @intFromBool(dx != 0 or dy != 0);
+                if (d >= best_d) continue;
+                if (!walk_area_mod.line_clear(floor, art_point(prev.x, prev.y), ca)) continue;
+                if (!walk_area_mod.line_clear(floor, ca, art_point(next.x, next.y))) continue;
+                best = cand;
+                best_d = d;
+            }
+        }
+        turn.* = best;
+        prev = best;
+    }
+    return walk;
+}
+
 /// A scene's floor as one click sees it (D-282, D-284): its walk areas, its marks, and the
 /// footprint of every person on stage but the player, each at the size it is drawn.
 const StageFloor = struct {

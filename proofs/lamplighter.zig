@@ -553,6 +553,73 @@ test "P61-04: Nell walks to stand beside Pike, not on him, and the two face each
     try std.testing.expect(!bespoke.walk_area.footprint(px, py, 87).covers(@intCast(spot.x), @intCast(spot.y)));
 }
 
+test "P61-05: Nell's walks route across the floor, round the fountain and round Pike's feet" {
+    const allocator = std.testing.allocator;
+    var stage: Stage = undefined;
+    try stage.init(allocator);
+    defer stage.deinit();
+    var window = try bespoke.display.DisplayWindow.init_offscreen(std.testing.io, 1280, 720);
+    defer window.deinit();
+    window.set_theme(&theme);
+    window.set_art(&stage.compiled.art);
+    var bridge = bespoke.DisplayBridge.init();
+    const nell = stage.world.lookup_entity("Nell").?;
+    const pike = stage.world.lookup_entity("Pike").?;
+    bridge.set_active_character(nell);
+    var session = try host.Session.init(allocator, &stage.world, &stage.spatial, &stage.vm, &stage.compiled, &bridge, &window);
+    defer session.deinit();
+    session.player = nell;
+    const p = Play{ .world = &stage.world, .vm = &stage.vm, .compiled = &stage.compiled, .session = &session, .window = &window, .nell = nell };
+
+    const steps = stage.world.lookup_entity(STEPS).?;
+    const g = &stage.spatial.graph;
+    try stage.vm.transition_to_scene(steps);
+    _ = try stage.spatial.transition_actor(nell, steps, g.find_waypoint_in_room(steps, "FountainFront").?);
+    session.refresh();
+    const at = bespoke.display.renderer;
+    const wa = bespoke.walk_area;
+    const w = bespoke.spatial.art_to_world;
+    var areas_buf: [bespoke.image.MAX_WALK_AREAS]bespoke.image.WalkArea = undefined;
+    const areas = wa.for_scene(&stage.compiled.art, steps, &areas_buf);
+
+    // Behind the basin from in front of it: the route turns round the basin's corners and
+    // never leaves the cobbles (within the world's rounding of a point, D-199), and the walk
+    // holds its turns, rather than the marks' walkway.
+    const t = at.walk_area_target(session.frame(), window.art, 150 * 4 + 2, 95 * 4 + 2, 1280, 720).?;
+    window.walk_spot = .{ .spot = t.spot.?, .direct = t.direct };
+    try p.handle(.{ .walk_player = t.mark });
+    try std.testing.expect(stage.spatial.agents.get(nell).?.via_left().len >= 1);
+    var ticks: usize = 0;
+    while (stage.spatial.is_moving(nell) and ticks < 60) : (ticks += 1) {
+        try p.advance();
+        const here = bespoke.spatial.world_to_art(stage.spatial.agents.get(nell).?.pos);
+        const near = wa.nearest_floor(areas, @intCast(here.x), @intCast(here.y)).?;
+        try std.testing.expect(@abs(@as(i32, near.x) - @as(i32, @intCast(here.x))) <= 3 and @abs(@as(i32, near.y) - @as(i32, @intCast(here.y))) <= 2);
+    }
+    try std.testing.expectEqual(w(150, 95), stage.spatial.agents.get(nell).?.pos);
+
+    // From behind Pike to in front of him, on the cobbles left of the basin: the straight line
+    // runs through his feet, so the walk steps round them.
+    const pike_at = bespoke.spatial.world_to_art(stage.spatial.agents.get(pike).?.pos);
+    const px: i32 = @intCast(pike_at.x);
+    const py: i32 = @intCast(pike_at.y);
+    const feet = wa.footprint(px, py, 87);
+    stage.spatial.agents.getPtr(nell).?.pos = w(@intCast(px), @intCast(py - 9));
+    session.refresh();
+    const across = at.walk_area_target(session.frame(), window.art, px * 4 + 2, (py + 11) * 4 + 2, 1280, 720).?;
+    try std.testing.expectEqual(w(@intCast(px), @intCast(py + 11)), across.spot.?);
+    window.walk_spot = .{ .spot = across.spot.?, .direct = across.direct };
+    try p.handle(.{ .walk_player = across.mark });
+    try std.testing.expect(stage.spatial.agents.get(nell).?.via_left().len >= 1);
+    ticks = 0;
+    while (stage.spatial.is_moving(nell) and ticks < 60) : (ticks += 1) {
+        try p.advance();
+        const here = bespoke.spatial.world_to_art(stage.spatial.agents.get(nell).?.pos);
+        try std.testing.expect(!feet.covers(@intCast(here.x), @intCast(here.y)));
+    }
+    try std.testing.expectEqual(across.spot.?, stage.spatial.agents.get(nell).?.pos);
+}
+
 test "P46-05: the package carries the round's imported art" {
     var world = try bespoke.World.init(std.testing.allocator, bespoke.world.DEFAULT_ARENA_SIZE);
     defer world.deinit();

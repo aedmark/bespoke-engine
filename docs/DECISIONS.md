@@ -3630,6 +3630,21 @@ Decision:
 
 Consequences: no golden moved. The window's standoff still separates people who share a mark, which now happens only in scenes without walk areas or by script. The desktop proofs that act on people themselves call `host.face_each_other` where they act; The Lamplighter's Round does, and the others keep no `Faces`.
 
+## D-285 The Player's Walks Route Across the Floor (2026-12-06, status: accepted)
+
+D-282 walks a ground click along the mark graph to the mark nearest the spot with a clear line, then straight on, and D-284 keeps that and lets only the last straight leg go round people. A walk between marks still cut through a person standing on a mark, and a walk round a concave floor took the marks' long way. The maintainer asked for full floor pathfinding on 2026-12-06 and chose: the player's clicks first, with the host planning a route when the click lands and the world walking a saved list of points, script and character walks keeping their marks for now; and a route planned once, at the click, not replanned when someone steps into it.
+
+Decision:
+
+1. When the player asks for a walk in a scene with walk areas (a WALK click on the floor, a mark, or a person; a walk over to act on a prop or a person), the host plans a route over the floor from where the player stands to the goal (`walk_area.plan_route`): A* over art pixels on the floor less every other person's footprint (D-284), eight ways at 10 a straight step and 14 a diagonal, never cutting a blocked corner, every tie broken by pixel order. The pixel chain is pulled taut into straight legs that stay on that floor, and each turn then moves to the chain pixel that makes its two legs shortest, so a walk hugs the corners it rounds.
+2. The route's turns become world points (`renderer.plan_floor_walk`). A turn whose rounding to world units (D-199) would put a leg into a footprint or off the floor moves to the nearest world point whose legs stay clear. A walk to a mark ends at the free floor point nearest the mark, then steps onto it.
+3. `SpatialSystem.walk_floor` walks the turns in order, then the mark or the spot. Turns are no arrival. A walk that ends on its mark arrives there (or not, for a walk over to act, D-220); one that ends on a spot rests there with the mark `walk_area.resolve_floor` picked as the one it came through (D-282). Every host calls `host.walk_player_floor` for the walks a player asks for, so they walk the same route.
+4. The world holds the turns on the walker (`MotorAgent.via`, at most 16, with the index of the next). Every other walk, a scene change, and a script walk clear them. Save version 4 adds them; versions 1 to 3 read with none. Fixture `format-4-via.sav`.
+5. No route (another floor, a goal inside a footprint, more than 16 turns, or no heap for the search) leaves the walk to D-282 and D-284 as before. Typed walks keep the mark graph.
+6. Script and character walks keep the mark graph; their walkways may still pass through people. People who move after the click are not avoided. The planner works on the art grid, so moving it into the world for every walker later reuses the stored turns.
+
+Consequences: no golden moved, since only the player's clicks plan routes. D-284 point 2's remark that walkways ignore footprints no longer holds for the player's own walks. A search allocates up to 10 bytes a floor pixel for the call (under 600 KiB for a full-screen floor) from the spatial system's allocator.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

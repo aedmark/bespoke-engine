@@ -7,6 +7,9 @@
 //! small footprint at their feet, scaled as they are drawn, so a click inside one walks to its
 //! edge and the last straight leg goes round it. Walking to a person stops beside them.
 //!
+//! The player's walks route across the floor (P61-05, D-285): `plan_route` finds the shortest
+//! way over the floor, round its corners and people's feet, and the world walks its turns.
+//!
 //! This is input mapping, read by the window and the browser when a click lands: the world only
 //! ever sees a mark to walk to and the spot past it (`MotorAgent.spot`). Every test here is
 //! integer arithmetic on art pixels, so every host picks the same spot for the same click.
@@ -305,6 +308,294 @@ pub fn beside(floor: Floor, person: Hole, from: ?ArtPoint) ?ArtPoint {
     return nearest_free(floor, first_x, person.y);
 }
 
+/// The most points a floor route keeps (P61-05, D-285): the turns of a walk round the floor's
+/// corners and people's feet, the last of them its goal. A route that needs more is refused,
+/// and the click walks the marks as before.
+pub const MAX_ROUTE: usize = 16;
+
+/// A walk across the floor (D-285): straight lines from the walker through each point in turn.
+pub const Route = struct {
+    points: [MAX_ROUTE]ArtPoint = undefined,
+    len: usize = 0,
+
+    pub fn slice(self: *const Route) []const ArtPoint {
+        return self.points[0..self.len];
+    }
+
+    fn push(self: *Route, p: ArtPoint) bool {
+        if (self.len == MAX_ROUTE) return false;
+        self.points[self.len] = p;
+        self.len += 1;
+        return true;
+    }
+};
+
+/// The pixels a walker from `from` may cross: the floor less every footprint but one that
+/// holds `from`, so a walker standing in a crowd can step out of it (as `line_clear`). One
+/// byte a pixel over the areas' bounding box, which bounds every search.
+const Grid = struct {
+    x0: i32,
+    y0: i32,
+    w: i32,
+    h: i32,
+    open: []u8,
+
+    fn build(allocator: std.mem.Allocator, floor: Floor, from: ArtPoint) !?Grid {
+        var x0: i32 = image_mod.ART_WIDTH;
+        var y0: i32 = image_mod.ART_HEIGHT;
+        var x1: i32 = -1;
+        var y1: i32 = -1;
+        for (floor.areas) |a| for (a.points) |p| {
+            x0 = @min(x0, p.x);
+            y0 = @min(y0, p.y);
+            x1 = @max(x1, p.x);
+            y1 = @max(y1, p.y);
+        };
+        x0 = @max(x0, 0);
+        y0 = @max(y0, 0);
+        x1 = @min(x1, image_mod.ART_WIDTH - 1);
+        y1 = @min(y1, image_mod.ART_HEIGHT - 1);
+        if (x1 < x0 or y1 < y0) return null;
+        const w = x1 - x0 + 1;
+        const h = y1 - y0 + 1;
+        const open = try allocator.alloc(u8, @intCast(w * h));
+        var y: i32 = 0;
+        while (y < h) : (y += 1) {
+            var x: i32 = 0;
+            while (x < w) : (x += 1) {
+                const ax = x0 + x;
+                const ay = y0 + y;
+                var ok = on_floor(floor.areas, ax, ay);
+                if (ok) for (floor.holes) |hole| {
+                    if (hole.covers(ax, ay) and !hole.covers(from.x, from.y)) {
+                        ok = false;
+                        break;
+                    }
+                };
+                open[@intCast(y * w + x)] = @intFromBool(ok);
+            }
+        }
+        return .{ .x0 = x0, .y0 = y0, .w = w, .h = h, .open = open };
+    }
+
+    fn at(self: Grid, x: i32, y: i32) bool {
+        const gx = x - self.x0;
+        const gy = y - self.y0;
+        if (gx < 0 or gy < 0 or gx >= self.w or gy >= self.h) return false;
+        return self.open[@intCast(gy * self.w + gx)] != 0;
+    }
+
+    fn index(self: Grid, p: ArtPoint) u32 {
+        return @intCast((@as(i32, p.y) - self.y0) * self.w + (@as(i32, p.x) - self.x0));
+    }
+
+    fn point(self: Grid, i: u32) ArtPoint {
+        const w: u32 = @intCast(self.w);
+        return .{ .x = @intCast(self.x0 + @as(i32, @intCast(i % w))), .y = @intCast(self.y0 + @as(i32, @intCast(i / w))) };
+    }
+
+    /// Whether every pixel a one-pixel step along `a`-`b` reaches is open, sampled as
+    /// `line_on_floor` samples, so two neighbouring open pixels always see each other.
+    fn sees(self: Grid, a: ArtPoint, b: ArtPoint) bool {
+        const dx: i32 = @as(i32, b.x) - @as(i32, a.x);
+        const dy: i32 = @as(i32, b.y) - @as(i32, a.y);
+        const steps: i32 = @intCast(@max(@abs(dx), @abs(dy)));
+        if (steps == 0) return self.at(a.x, a.y);
+        var s: i32 = 0;
+        while (s <= steps) : (s += 1) {
+            const x = @as(i32, a.x) + @as(i32, @intCast(round_div(@as(i64, dx) * s, steps)));
+            const y = @as(i32, a.y) + @as(i32, @intCast(round_div(@as(i64, dy) * s, steps)));
+            if (!self.at(x, y)) return false;
+        }
+        return true;
+    }
+};
+
+/// One entry of the search's open list: its estimated total, its distance still to go (the
+/// first tie-break, so the search leans toward the goal), and its pixel (the last).
+const Open = struct { f: u32, h: u32, i: u32 };
+
+fn open_before(a: Open, b: Open) bool {
+    if (a.f != b.f) return a.f < b.f;
+    if (a.h != b.h) return a.h < b.h;
+    return a.i < b.i;
+}
+
+/// The eight steps to a neighbouring pixel, straight ones first, at 10 a straight step and 14 a
+/// diagonal one (the octile metric in whole numbers).
+const STEPS = [_]struct { dx: i32, dy: i32, cost: u32 }{
+    .{ .dx = 1, .dy = 0, .cost = 10 },  .{ .dx = -1, .dy = 0, .cost = 10 },
+    .{ .dx = 0, .dy = 1, .cost = 10 },  .{ .dx = 0, .dy = -1, .cost = 10 },
+    .{ .dx = 1, .dy = 1, .cost = 14 },  .{ .dx = -1, .dy = 1, .cost = 14 },
+    .{ .dx = 1, .dy = -1, .cost = 14 }, .{ .dx = -1, .dy = -1, .cost = 14 },
+};
+
+fn octile(a: ArtPoint, b: ArtPoint) u32 {
+    const dx: u32 = @abs(@as(i32, a.x) - @as(i32, b.x));
+    const dy: u32 = @abs(@as(i32, a.y) - @as(i32, b.y));
+    return 10 * @max(dx, dy) + 4 * @min(dx, dy);
+}
+
+/// A route across `floor` from where a walker stands, `from`, to `goal` (P61-05, D-285): the
+/// shortest chain of pixels on the floor that crosses no other person's footprint (A* over art
+/// pixels, eight ways, never cutting a blocked corner), pulled taut into straight legs that
+/// each stay on that floor. The points are the turns and then `goal`; the first is where a
+/// walker off the floor (by the world's rounding) steps on, when it is not `from` itself.
+/// Null when `goal` is not open floor or no route reaches it, or it needs more than
+/// `MAX_ROUTE` points. Integer arithmetic throughout, with every tie broken by pixel order,
+/// so every host finds the same route. `allocator` holds the search for the call only.
+pub fn plan_route(allocator: std.mem.Allocator, floor: Floor, from: ArtPoint, goal: ArtPoint) !?Route {
+    if (floor.areas.len == 0) return null;
+    const grid = (try Grid.build(allocator, floor, from)) orelse return null;
+    defer allocator.free(grid.open);
+    if (!grid.at(goal.x, goal.y)) return null;
+    var route: Route = .{};
+    // A walker the world's rounding left off the open floor steps onto it first.
+    var start = from;
+    if (!grid.at(from.x, from.y)) {
+        start = nearest_free(floor, from.x, from.y) orelse return null;
+        if (!grid.at(start.x, start.y)) return null;
+        _ = route.push(start);
+    }
+    if (grid.sees(start, goal)) {
+        if (start.x != goal.x or start.y != goal.y) _ = route.push(goal);
+        if (route.len == 0) _ = route.push(goal);
+        return route;
+    }
+
+    const n: usize = grid.open.len;
+    const cost = try allocator.alloc(u32, n);
+    defer allocator.free(cost);
+    const came = try allocator.alloc(u32, n);
+    defer allocator.free(came);
+    const done = try allocator.alloc(bool, n);
+    defer allocator.free(done);
+    @memset(cost, std.math.maxInt(u32));
+    @memset(done, false);
+    var heap = std.ArrayList(Open).empty;
+    defer heap.deinit(allocator);
+
+    const s = grid.index(start);
+    const g = grid.index(goal);
+    cost[s] = 0;
+    came[s] = s;
+    try heap_push(allocator, &heap, .{ .f = octile(start, goal), .h = octile(start, goal), .i = s });
+    var found = false;
+    while (heap.items.len > 0) {
+        const top = heap_pop(&heap);
+        if (done[top.i]) continue;
+        done[top.i] = true;
+        if (top.i == g) {
+            found = true;
+            break;
+        }
+        const p = grid.point(top.i);
+        for (STEPS) |st| {
+            const nx = @as(i32, p.x) + st.dx;
+            const ny = @as(i32, p.y) + st.dy;
+            if (!grid.at(nx, ny)) continue;
+            // A diagonal step needs both straight neighbours open, so a route never slips
+            // between two blocked pixels that touch at a corner.
+            if (st.dx != 0 and st.dy != 0 and !(grid.at(nx, p.y) and grid.at(p.x, ny))) continue;
+            const q: ArtPoint = .{ .x = @intCast(nx), .y = @intCast(ny) };
+            const qi = grid.index(q);
+            if (done[qi]) continue;
+            const c = cost[top.i] + st.cost;
+            if (c >= cost[qi]) continue;
+            cost[qi] = c;
+            came[qi] = top.i;
+            const h = octile(q, goal);
+            try heap_push(allocator, &heap, .{ .f = c + h, .h = h, .i = qi });
+        }
+    }
+    if (!found) return null;
+
+    // The chain from start to goal, then pulled taut: from each turn, the farthest pixel of
+    // the chain it still sees in a straight line is the next turn.
+    var chain = std.ArrayList(u32).empty;
+    defer chain.deinit(allocator);
+    var at_i = g;
+    while (true) {
+        try chain.append(allocator, at_i);
+        if (at_i == s) break;
+        at_i = came[at_i];
+    }
+    std.mem.reverse(u32, chain.items);
+    var turns: [MAX_ROUTE + 1]usize = undefined;
+    var count: usize = 1;
+    turns[0] = 0;
+    const last = chain.items.len - 1;
+    while (turns[count - 1] < last) {
+        const anchor = turns[count - 1];
+        var j = last;
+        const a = grid.point(chain.items[anchor]);
+        while (j > anchor + 1 and !grid.sees(a, grid.point(chain.items[j]))) j -= 1;
+        if (count == turns.len) return null;
+        turns[count] = j;
+        count += 1;
+    }
+    // Pulling from each turn overshoots a corner by the chain's slack; each turn between two
+    // others moves to the chain pixel between them that both still see and that makes the
+    // two legs shortest, so a walk hugs the corner it rounds.
+    var k: usize = 1;
+    while (k + 1 < count) : (k += 1) {
+        const prev = grid.point(chain.items[turns[k - 1]]);
+        const next = grid.point(chain.items[turns[k + 1]]);
+        var best = turns[k];
+        var best_len = leg(prev, grid.point(chain.items[best])) + leg(grid.point(chain.items[best]), next);
+        var c = turns[k - 1] + 1;
+        while (c < turns[k + 1]) : (c += 1) {
+            const q = grid.point(chain.items[c]);
+            const len = leg(prev, q) + leg(q, next);
+            if (len >= best_len) continue;
+            if (!grid.sees(prev, q) or !grid.sees(q, next)) continue;
+            best = c;
+            best_len = len;
+        }
+        turns[k] = best;
+    }
+    for (turns[1..count]) |t| if (!route.push(grid.point(chain.items[t]))) return null;
+    return route;
+}
+
+/// A leg's length in sixteenths of an art pixel, in whole numbers, so every host weighs it
+/// the same.
+fn leg(a: ArtPoint, b: ArtPoint) u64 {
+    const dx: u64 = @abs(@as(i64, a.x) - @as(i64, b.x));
+    const dy: u64 = @abs(@as(i64, a.y) - @as(i64, b.y));
+    return std.math.sqrt(256 * (dx * dx + dy * dy));
+}
+
+fn heap_push(allocator: std.mem.Allocator, heap: *std.ArrayList(Open), item: Open) !void {
+    try heap.append(allocator, item);
+    var i = heap.items.len - 1;
+    while (i > 0) {
+        const parent = (i - 1) / 2;
+        if (!open_before(heap.items[i], heap.items[parent])) break;
+        std.mem.swap(Open, &heap.items[i], &heap.items[parent]);
+        i = parent;
+    }
+}
+
+fn heap_pop(heap: *std.ArrayList(Open)) Open {
+    const top = heap.items[0];
+    const tail = heap.pop().?;
+    if (heap.items.len == 0) return top;
+    heap.items[0] = tail;
+    var i: usize = 0;
+    while (true) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        var m = i;
+        if (l < heap.items.len and open_before(heap.items[l], heap.items[m])) m = l;
+        if (r < heap.items.len and open_before(heap.items[r], heap.items[m])) m = r;
+        if (m == i) break;
+        std.mem.swap(Open, &heap.items[i], &heap.items[m]);
+        i = m;
+    }
+    return top;
+}
+
 /// The walk areas `art` gives `scene`, into `out`; the slice of `out` filled.
 pub fn for_scene(art: *const image_mod.Art, scene: @import("world.zig").EntityId, out: []WalkArea) []WalkArea {
     var n: usize = 0;
@@ -400,4 +691,52 @@ test "D-284: a walker stops beside a person, on the side it comes from" {
     const marks = [_]Mark{ .{ .id = 1, .at = .{ .x = 40, .y = 30 } }, .{ .id = 2, .at = .{ .x = 20, .y = 58 } } };
     try testing.expectEqual(@as(WaypointId, 2), resolve_floor(floor, &marks, 80, 30, null).?.mark);
     try testing.expectEqual(@as(WaypointId, 1), resolve(&areas, &marks, 80, 30, null).?.mark);
+}
+
+test "D-285: a floor route turns round a concave corner and round a person's feet" {
+    // The L from D-282's test: from the top arm to the bottom arm's far end, the straight line
+    // cuts the notch, so the route turns once, at the notch's corner, and then goes straight.
+    const ell = [_]ArtPoint{ .{ .x = 0, .y = 0 }, .{ .x = 40, .y = 0 }, .{ .x = 40, .y = 40 }, .{ .x = 160, .y = 40 }, .{ .x = 160, .y = 80 }, .{ .x = 0, .y = 80 } };
+    const areas = [_]WalkArea{.{ .scene = EntityId.from_int(1), .points = &ell }};
+    const r = (try plan_route(testing.allocator, .{ .areas = &areas }, .{ .x = 20, .y = 10 }, .{ .x = 150, .y = 50 })).?;
+    try testing.expectEqual(@as(usize, 2), r.len);
+    try testing.expect(@abs(@as(i32, r.points[0].x) - 40) <= 1 and @abs(@as(i32, r.points[0].y) - 40) <= 1);
+    try testing.expectEqual(ArtPoint{ .x = 150, .y = 50 }, r.points[1]);
+    for (r.slice()) |p| try testing.expect(on_floor(&areas, p.x, p.y));
+    // A clear line is one leg.
+    const straight = (try plan_route(testing.allocator, .{ .areas = &areas }, .{ .x = 20, .y = 70 }, .{ .x = 150, .y = 50 })).?;
+    try testing.expectEqual(@as(usize, 1), straight.len);
+
+    // A person standing on the line: the route steps round their footprint, every leg clear.
+    const square = [_]ArtPoint{ .{ .x = 0, .y = 0 }, .{ .x = 100, .y = 0 }, .{ .x = 100, .y = 60 }, .{ .x = 0, .y = 60 } };
+    const room = [_]WalkArea{.{ .scene = EntityId.from_int(1), .points = &square }};
+    const pike = footprint(50, 30, 100);
+    const floor = Floor{ .areas = &room, .holes = &.{pike} };
+    const round = (try plan_route(testing.allocator, floor, .{ .x = 20, .y = 30 }, .{ .x = 80, .y = 30 })).?;
+    try testing.expect(round.len >= 2);
+    var prev: ArtPoint = .{ .x = 20, .y = 30 };
+    for (round.slice()) |p| {
+        try testing.expect(line_clear(floor, prev, p));
+        prev = p;
+    }
+    try testing.expectEqual(ArtPoint{ .x = 80, .y = 30 }, prev);
+    // The same click finds the same route.
+    const again = (try plan_route(testing.allocator, floor, .{ .x = 20, .y = 30 }, .{ .x = 80, .y = 30 })).?;
+    try testing.expectEqualSlices(ArtPoint, round.slice(), again.slice());
+}
+
+test "D-285: no route to another floor or into a footprint; a walker inside one steps out" {
+    const left = [_]ArtPoint{ .{ .x = 0, .y = 0 }, .{ .x = 40, .y = 0 }, .{ .x = 40, .y = 40 }, .{ .x = 0, .y = 40 } };
+    const right = [_]ArtPoint{ .{ .x = 60, .y = 0 }, .{ .x = 100, .y = 0 }, .{ .x = 100, .y = 40 }, .{ .x = 60, .y = 40 } };
+    const areas = [_]WalkArea{ .{ .scene = EntityId.from_int(1), .points = &left }, .{ .scene = EntityId.from_int(1), .points = &right } };
+    try testing.expectEqual(@as(?Route, null), try plan_route(testing.allocator, .{ .areas = &areas }, .{ .x = 10, .y = 10 }, .{ .x = 80, .y = 10 }));
+    const pike = footprint(20, 20, 100);
+    const floor = Floor{ .areas = &areas, .holes = &.{pike} };
+    try testing.expectEqual(@as(?Route, null), try plan_route(testing.allocator, floor, .{ .x = 5, .y = 5 }, .{ .x = 20, .y = 20 }));
+    // Standing on Pike's feet, the walker may leave across them.
+    const out = (try plan_route(testing.allocator, floor, .{ .x = 20, .y = 20 }, .{ .x = 35, .y = 20 })).?;
+    try testing.expectEqual(@as(usize, 1), out.len);
+    // A walker the world's rounding left just off the floor steps on first.
+    const back = (try plan_route(testing.allocator, .{ .areas = &areas }, .{ .x = 42, .y = 20 }, .{ .x = 10, .y = 20 })).?;
+    try testing.expectEqual(ArtPoint{ .x = 40, .y = 20 }, back.points[0]);
 }

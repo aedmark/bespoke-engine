@@ -369,6 +369,16 @@ pub const MotorAgent = struct {
     /// agent rests on it, off its mark, with `current_wp` the mark it walked through, whose line
     /// to the spot is on the floor, so the next walk goes back along that line first.
     spot: ?Point2D = null,
+    /// The turns of a walk across a walk area's floor (P61-05, D-285), walked in order before
+    /// the walk's mark or spot: a route the host planned round the floor's corners and people's
+    /// feet when the player clicked. Held in place so a save and a snapshot copy it whole; only
+    /// `via[via_index..via_len]` is still to walk. Every other walk clears it.
+    via: [MAX_VIA]Point2D = @splat(.{ .x = 0, .y = 0 }),
+    via_len: u8 = 0,
+    via_index: u8 = 0,
+
+    /// The most turns a walk across the floor holds (D-285).
+    pub const MAX_VIA: usize = 16;
 
     pub fn init(entity: EntityId, start_wp: WaypointId, pos: Point2D, speed: u32) MotorAgent {
         return MotorAgent{
@@ -396,6 +406,7 @@ pub const MotorAgent = struct {
         if (self.path) |p| allocator.free(p);
         self.to_act = false;
         self.spot = null;
+        self.clear_via();
         self.path = path;
         // If first waypoint is current position, start moving toward second waypoint
         if (path.len > 0 and path[0] == self.current_wp) {
@@ -411,9 +422,22 @@ pub const MotorAgent = struct {
         }
     }
 
-    /// Where the walk heads next: the next mark on its path, else the spot past it (D-282).
+    /// Drops a route's turns (D-285), as every walk but a route across the floor does.
+    pub fn clear_via(self: *MotorAgent) void {
+        self.via_len = 0;
+        self.via_index = 0;
+    }
+
+    /// The turns of a route across the floor still to walk (D-285).
+    pub fn via_left(self: *const MotorAgent) []const Point2D {
+        return self.via[self.via_index..self.via_len];
+    }
+
+    /// Where the walk heads next: a route's next turn (D-285), else the next mark on its path,
+    /// else the spot past it (D-282).
     pub fn next_point(self: *const MotorAgent, graph: *const SpatialGraph) ?Point2D {
         if (!self.is_moving) return null;
+        if (self.via_index < self.via_len) return self.via[self.via_index];
         if (self.path) |path| if (self.path_index < path.len) {
             const wp = graph.get_waypoint(path[self.path_index]) orelse return null;
             return wp.pos;
@@ -424,6 +448,13 @@ pub const MotorAgent = struct {
     /// Advances movement by 1 tick (P3-02).
     pub fn step_tick(self: *MotorAgent, graph: *const SpatialGraph) void {
         if (!self.is_moving) return;
+        // A route's turns come first (D-285); reaching one is no arrival, and the walk's mark
+        // or spot follows them as it would a walk with no turns.
+        if (self.via_index < self.via_len) {
+            if (self.speed == 0) return;
+            if (self.step_toward(self.via[self.via_index])) self.via_index += 1;
+            return;
+        }
         const path: []const WaypointId = self.path orelse &.{};
         if (self.path == null and self.spot == null) return;
 
@@ -710,6 +741,7 @@ pub const SpatialSystem = struct {
             agent.current_wp = dest_wp_id;
             agent.target_wp = null;
             agent.spot = null;
+            agent.clear_via();
             agent.is_moving = false;
             agent.arrived = true;
             // Being placed is not arriving: arrival rules react to completed walks only (D-036).
@@ -807,6 +839,7 @@ pub const SpatialSystem = struct {
             if (agent.pos.x != wp.pos.x or agent.pos.y != wp.pos.y) {
                 agent.to_act = false;
                 agent.spot = null;
+                agent.clear_via();
                 const return_path = try self.allocator.alloc(WaypointId, 1);
                 return_path[0] = dest;
                 if (agent.path) |old_path| self.allocator.free(old_path);
@@ -879,6 +912,7 @@ pub const SpatialSystem = struct {
             here.target_wp = dest;
             here.to_act = false;
             here.arrival_pending = false;
+            here.clear_via();
             here.spot = spot;
             here.is_moving = here.pos.x != spot.x or here.pos.y != spot.y;
             here.arrived = !here.is_moving;
@@ -898,6 +932,51 @@ pub const SpatialSystem = struct {
             agent.arrived = false;
             // Resting on the mark already: the path is spent, so the spot is the only leg.
             if (agent.path) |p| agent.path_index = p.len;
+        }
+        return true;
+    }
+
+    /// Walks `entity` across its scene's floor (P61-05, D-285): through the turns `via` of a
+    /// route the host planned, then on to `spot`, or to mark `dest` when `spot` is null. Ending
+    /// on a spot, the walker rests off the marks with `dest` as the mark it came through, as
+    /// D-282's spot walks do; ending on the mark, it arrives there unless `to_act` (D-220).
+    /// The turns themselves are no arrival. False when `dest` is not in the walker's scene, is
+    /// blocked, or the route has more than `MotorAgent.MAX_VIA` turns.
+    pub fn walk_floor(self: *SpatialSystem, world_opt: ?*const World, entity: EntityId, dest: WaypointId, via: []const Point2D, spot: ?Point2D, to_act: bool) !bool {
+        if (via.len > MotorAgent.MAX_VIA) return false;
+        if (world_opt) |world| if (spot == null and self.waypoint_blocked(world, dest)) return false;
+        const agent = self.agents.getPtr(entity) orelse return false;
+        const wp = self.graph.get_waypoint(dest) orelse return false;
+        const from = self.graph.get_waypoint(agent.current_wp) orelse return false;
+        if (wp.room != from.room) return false;
+        const path: ?[]WaypointId = if (spot == null) blk: {
+            const p = try self.allocator.alloc(WaypointId, 1);
+            p[0] = dest;
+            break :blk p;
+        } else null;
+        if (agent.path) |p| self.allocator.free(p);
+        agent.path = path;
+        agent.path_index = 0;
+        agent.target_wp = dest;
+        agent.spot = spot;
+        agent.to_act = spot == null and to_act;
+        agent.arrival_pending = false;
+        agent.clear_via();
+        for (via, 0..) |p, i| agent.via[i] = p;
+        agent.via_len = @intCast(via.len);
+        const goal = spot orelse wp.pos;
+        // A walk across the floor to a spot passes no mark: the one it names is where a later
+        // walk from the spot leaves the floor for the marks (D-282).
+        if (spot != null) agent.current_wp = dest;
+        agent.is_moving = via.len > 0 or agent.pos.x != goal.x or agent.pos.y != goal.y;
+        agent.arrived = !agent.is_moving;
+        if (!agent.is_moving) {
+            if (agent.path) |p| agent.path_index = p.len;
+            agent.spot = null;
+            if (spot == null) {
+                agent.current_wp = dest;
+                agent.arrival_pending = !agent.to_act;
+            }
         }
         return true;
     }
@@ -1870,6 +1949,61 @@ test "D-220: a walk over to act ends without arriving; the next walk, even in pl
     try testing.expect(try spatial.walk_to(hero, gate));
     spatial.step_tick();
     try testing.expect(spatial.agents.get(hero).?.arrival_pending);
+}
+
+test "D-285: a floor walk takes its turns in order, then arrives on its mark or rests on its spot" {
+    const testing = std.testing;
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const yard = EntityId.from_int(1);
+    const gate = try spatial.graph.add_waypoint(yard, 0, 0, "Gate");
+    const well = try spatial.graph.add_waypoint(yard, 20, 0, "Well");
+    const hall = try spatial.graph.add_waypoint(EntityId.from_int(2), 0, 0, "Hall");
+    try spatial.graph.connect(gate, well, null);
+    const hero = EntityId.from_int(7);
+    try spatial.register_entity(hero, gate, 10);
+
+    // Round an obstacle: down, across, and up onto Well. The turns are no arrival.
+    const turns = [_]Point2D{ .{ .x = 0, .y = 10 }, .{ .x = 20, .y = 10 } };
+    try testing.expect(try spatial.walk_floor(null, hero, well, &turns, null, false));
+    try testing.expectEqual(Point2D{ .x = 0, .y = 10 }, spatial.agents.get(hero).?.next_point(&spatial.graph).?);
+    spatial.step_tick();
+    var agent = spatial.agents.get(hero).?;
+    try testing.expectEqual(Point2D{ .x = 0, .y = 10 }, agent.pos);
+    try testing.expect(agent.is_moving and !agent.arrival_pending);
+    try testing.expectEqual(gate, agent.current_wp);
+    // Two ticks across at speed 10, one up onto Well.
+    for (0..3) |_| spatial.step_tick();
+    agent = spatial.agents.get(hero).?;
+    try testing.expectEqual(Point2D{ .x = 20, .y = 0 }, agent.pos);
+    try testing.expectEqual(well, agent.current_wp);
+    try testing.expect(!agent.is_moving and agent.arrival_pending and spatial.on_mark(&agent));
+    try testing.expectEqual(@as(usize, 0), agent.via_left().len);
+
+    // On to a spot round the same way: it rests off the marks, through Well.
+    spatial.clear_arrivals();
+    try testing.expect(try spatial.walk_floor(null, hero, well, &.{.{ .x = 20, .y = 10 }}, .{ .x = 30, .y = 10 }, false));
+    spatial.step_tick();
+    spatial.step_tick();
+    agent = spatial.agents.get(hero).?;
+    try testing.expectEqual(Point2D{ .x = 30, .y = 10 }, agent.pos);
+    try testing.expect(!agent.is_moving and agent.arrived and !agent.arrival_pending);
+    try testing.expectEqual(well, agent.current_wp);
+
+    // A walk over to act ends without arriving (D-220); a script's walk drops any turns left.
+    try testing.expect(try spatial.walk_floor(null, hero, gate, &.{.{ .x = 0, .y = 10 }}, null, true));
+    try testing.expect(try spatial.walk_to(hero, well));
+    try testing.expectEqual(@as(usize, 0), spatial.agents.get(hero).?.via_left().len);
+    try testing.expect(try spatial.walk_floor(null, hero, gate, &.{}, null, true));
+    for (0..4) |_| spatial.step_tick();
+    agent = spatial.agents.get(hero).?;
+    try testing.expectEqual(gate, agent.current_wp);
+    try testing.expect(!agent.is_moving and !agent.arrival_pending);
+
+    // Another scene's mark, or more turns than a walk holds, is no floor walk.
+    try testing.expect(!try spatial.walk_floor(null, hero, hall, &.{}, null, false));
+    const many: [MotorAgent.MAX_VIA + 1]Point2D = @splat(.{ .x = 1, .y = 1 });
+    try testing.expect(!try spatial.walk_floor(null, hero, well, &many, null, false));
 }
 
 test "D-282: a walk goes on past its mark to a spot, rests off the mark, and walks back through it" {

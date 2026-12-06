@@ -24,12 +24,13 @@ pub const InterruptFrame = vm_mod.InterruptFrame;
 /// walking agents, and the VM with its fibers, rule edges, dice (D-168), and `when each` rows
 /// (D-186). The u32 after the magic is the layout version: version 1 is the 1.0 layout, and
 /// version 2 adds each fiber's hyper-temporal flag and routine entry (D-236), and version 3
-/// adds each walking agent's spot past its last mark (D-282). A later 1.x adds
+/// adds each walking agent's spot past its last mark (D-282), and version 4 the turns of a
+/// walk across the floor (D-285). A later 1.x adds
 /// versions and reads every earlier one; 1.0 reads no save written before it.
 pub const SAVE_MAGIC = [4]u8{ 'B', 'S', 'V', '1' };
 /// The magic of saves written before 1.0, which 1.0 does not read (D-174).
 pub const PRE_1_0_SAVE_MAGIC = [4]u8{ 'B', 'S', 'A', 'V' };
-pub const SAVE_VERSION: u32 = 3;
+pub const SAVE_VERSION: u32 = 4;
 pub const MIN_SAVE_VERSION: u32 = 1;
 
 /// Number of user-addressable save slots (1..8), plus slot 0 reserved for Quick-Save (P17-02, D-020).
@@ -511,7 +512,8 @@ fn write_save_state_versioned(
 
 /// The walking agents, as a save and a browser snapshot hold them: a presence byte, then each
 /// agent's position, route, and progress. Version 3 adds each agent's spot (D-282): a presence
-/// byte, then its world point.
+/// byte, then its world point. Version 4 adds the turns of a walk across the floor (D-285): a
+/// count, the index of the next, then each world point.
 pub fn write_spatial_state(pw: anytype, spatial: ?*const SpatialSystem, version: u32) !void {
     if (spatial) |sp| {
         try pw.writeByte(1);
@@ -543,6 +545,14 @@ pub fn write_spatial_state(pw: anytype, spatial: ?*const SpatialSystem, version:
                 if (agent.spot) |spot| {
                     try pw.writeInt(i32, spot.x, .little);
                     try pw.writeInt(i32, spot.y, .little);
+                }
+            }
+            if (version >= 4) {
+                try pw.writeByte(agent.via_len);
+                try pw.writeByte(agent.via_index);
+                for (agent.via[0..agent.via_len]) |p| {
+                    try pw.writeInt(i32, p.x, .little);
+                    try pw.writeInt(i32, p.y, .little);
                 }
             }
         }
@@ -675,6 +685,7 @@ pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem, version: u32) !
                 } else null;
                 errdefer if (path_slice) |pbuf| sp.allocator.free(pbuf);
                 const spot = try read_spot(pr, version);
+                const via = try read_via(pr, version);
 
                 const ent = EntityId.from_int(ent_raw);
                 try staged.append(.{
@@ -688,6 +699,9 @@ pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem, version: u32) !
                     .is_moving = is_moving,
                     .arrived = arrived,
                     .spot = spot,
+                    .via = via.points,
+                    .via_len = via.len,
+                    .via_index = via.index,
                 });
             }
 
@@ -727,9 +741,25 @@ pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem, version: u32) !
                     _ = try pr.takeInt(u16, .little);
                 }
                 _ = try read_spot(pr, version);
+                _ = try read_via(pr, version);
             }
         }
     }
+}
+
+/// The turns of an agent's walk across the floor (D-285): absent before version 4; then a
+/// count of at most `MotorAgent.MAX_VIA`, the index of the next turn, at most the count, and
+/// each world point.
+const SavedVia = struct { points: [MotorAgent.MAX_VIA]spatial_mod.Point2D = @splat(.{ .x = 0, .y = 0 }), len: u8 = 0, index: u8 = 0 };
+
+fn read_via(pr: anytype, version: u32) !SavedVia {
+    var via: SavedVia = .{};
+    if (version < 4) return via;
+    via.len = try pr.takeByte();
+    via.index = try pr.takeByte();
+    if (via.len > MotorAgent.MAX_VIA or via.index > via.len) return SaveError.InvalidTemporalState;
+    for (via.points[0..via.len]) |*p| p.* = .{ .x = try pr.takeInt(i32, .little), .y = try pr.takeInt(i32, .little) };
+    return via;
 }
 
 /// An agent's spot (D-282): absent before version 3; then a presence byte that is 0 or 1 and,
@@ -1099,6 +1129,8 @@ test "D-236: a save's fiber, rule, and agent counts are refused past their ceili
     try pw.writeInt(u16, 2, .little);
     try pw.writeInt(u16, 0, .little);
     try pw.writeByte(0); // no spot (version 3, D-282)
+    try pw.writeByte(0); // no turns (version 4, D-285)
+    try pw.writeByte(0);
     var pr: std.Io.Reader = .fixed(pw.buffered());
     try read_spatial_state(&pr, null, SAVE_VERSION);
 }
@@ -2364,7 +2396,7 @@ test "P17-01: .sav rejects corrupted CRC32, invalid magic, and unsupported versi
 
     var message_buf: [128]u8 = undefined;
     try testing.expectEqualStrings(
-        "unsupported .sav format version 99; this engine supports versions 1 through 3",
+        "unsupported .sav format version 99; this engine supports versions 1 through 4",
         format_unsupported_version(&message_buf, version_from_bytes(bad_ver).?),
     );
 }
@@ -2936,6 +2968,82 @@ test "D-282: a version 3 save keeps a walk's spot past its mark; a version 2 one
     try w.writeByte(2);
     var bad: std.Io.Reader = .fixed(w.buffered());
     try testing.expectError(SaveError.InvalidTemporalState, read_spatial_state(&bad, null, SAVE_VERSION));
+}
+
+test "D-285: the checked-in version 4 save restores a floor walk's turns" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-4-via.sav", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expectEqual(@as(u32, 4), version_from_bytes(fixture).?);
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var reader: std.Io.Reader = .fixed(fixture);
+    const meta = try read_save_state(testing.allocator, &reader, &world, &spatial, null);
+    try testing.expectEqualStrings("D-285 compatibility fixture", meta.get_description());
+    const hero = world.lookup_entity("Hero").?;
+    const agent = spatial.agents.get(hero).?;
+    // Saved two ticks into a floor walk from Gate (0, 0) by (0, 10) and (20, 10) to (24, 6).
+    try testing.expectEqual(spatial_mod.Point2D{ .x = 10, .y = 10 }, agent.pos);
+    try testing.expectEqualSlices(spatial_mod.Point2D, &.{.{ .x = 20, .y = 10 }}, agent.via_left());
+    try testing.expectEqual(@as(?spatial_mod.Point2D, .{ .x = 24, .y = 6 }), agent.spot);
+    try testing.expect(agent.is_moving);
+}
+
+test "D-285: a version 4 save keeps a floor walk's turns; a version 3 one reads with none" {
+    const testing = std.testing;
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const yard = EntityId.from_int(1);
+    const gate = try spatial.graph.add_waypoint(yard, 0, 0, "Gate");
+    const well = try spatial.graph.add_waypoint(yard, 20, 0, "Well");
+    try spatial.graph.connect(gate, well, null);
+    const hero = EntityId.from_int(7);
+    try spatial.register_entity(hero, gate, 4);
+    const turns = [_]spatial_mod.Point2D{ .{ .x = 0, .y = 10 }, .{ .x = 20, .y = 10 } };
+    try testing.expect(try spatial.walk_floor(null, hero, well, &turns, .{ .x = 24, .y = 6 }, false));
+    spatial.step_tick();
+    spatial.step_tick();
+    spatial.step_tick();
+
+    for ([_]u32{ 3, SAVE_VERSION }) |version| {
+        var bytes = std.array_list.Managed(u8).init(testing.allocator);
+        defer bytes.deinit();
+        var lw = ListWriter.init(&bytes);
+        try write_spatial_state(&lw.writer, &spatial, version);
+        var restored = SpatialSystem.init(testing.allocator);
+        defer restored.deinit();
+        var r: std.Io.Reader = .fixed(bytes.items);
+        try read_spatial_state(&r, &restored, version);
+        try testing.expectEqual(r.end, r.seek);
+        const agent = restored.agents.get(hero).?;
+        if (version >= 4) {
+            try testing.expectEqual(@as(u8, 2), agent.via_len);
+            try testing.expectEqual(@as(u8, 1), agent.via_index);
+            try testing.expectEqualSlices(spatial_mod.Point2D, turns[1..], agent.via_left());
+        } else try testing.expectEqual(@as(u8, 0), agent.via_len);
+    }
+
+    // A count past the most turns, or a next turn past the count, is refused.
+    for ([_][2]u8{ .{ 17, 0 }, .{ 1, 2 } }) |bad_via| {
+        var buf: [64]u8 = undefined;
+        var w: std.Io.Writer = .fixed(&buf);
+        try w.writeByte(1);
+        try w.writeInt(u32, 1, .little);
+        try w.writeInt(u32, 7, .little);
+        for ([_]i32{ 0, 0 }) |v| try w.writeInt(i32, v, .little);
+        for ([_]u16{ 0, 0 }) |v| try w.writeInt(u16, v, .little);
+        try w.writeInt(u32, 10, .little);
+        try w.writeByte(0);
+        try w.writeByte(1);
+        for ([_]u16{ 0, 0 }) |v| try w.writeInt(u16, v, .little);
+        try w.writeByte(0);
+        try w.writeByte(bad_via[0]);
+        try w.writeByte(bad_via[1]);
+        var bad: std.Io.Reader = .fixed(w.buffered());
+        try testing.expectError(SaveError.InvalidTemporalState, read_spatial_state(&bad, null, SAVE_VERSION));
+    }
 }
 
 test "D-282: the checked-in version 3 save restores a walk's spot past its mark" {
