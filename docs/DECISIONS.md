@@ -3717,6 +3717,19 @@ Decision:
 
 Consequences: no golden moved. Not pursued, by the maintainer's choice on 2026-12-06: a finer world unit than D-199's (world positions stay about 4.5 by 3 art pixels; nothing in play shows it), and wider room for tall sprites passing each other (the renderer already draws people in order of the row their feet stand on, so one passing behind another overlaps it as depth should).
 
+## D-292 Tallow Lane in Depth: a Stoop Hides Hobb, and the Lamp Post Takes Its Depth from Its Sprite (2026-12-06, status: accepted)
+
+P61-01 asked for Tallow Lane to recede like Market Steps, "with a layer image for its lamp post and stoop". Two facts shaped how. The lane lamp is a sprite with three looks (dark, lit, nesting), and the renderer already draws prop sprites in depth by their feet and draws one again over an actor behind it (D-279 point 2), so a layer cover for the post would add nothing. And a layer cover shows only on painted scenery tall enough to hide someone standing behind it: a step against the shop front has nobody behind it.
+
+Decision:
+
+1. Tallow Lane is painted from code (`tools/draw_art.py`, `tallow_lane_backdrop`), with the shop front and the lane wall along the back (foot on row 82) and cobbles that grow toward the front edge, as Market Steps is.
+2. Hobb's stoop is a waist-high stone block standing out in the lane under his window (`tallow_stoop`). Hobb stands behind it, so it hides his legs, and so it hides Nell when she walks behind it to talk to him. The layer image (`tallow_lane_layers.png`) paints the stoop's shape as a `behind` colour, baseline row 97 (between its back and front edge, so someone level with its side is not covered), and its footprint as no-go.
+3. The lamp post stays a sprite and takes its depth from its feet. The walk areas leave out the stoop's footprint and a small box round the post's foot, so nobody walks through either: seven areas, since a polygon has no hole.
+4. Marks stand on several rows (Hobb's stoop at the back, the doorstep at the door, the lamp post forward, the lane's end under the arch), with `start Hobb at Stoop` written out, and a `scale` line, 100 at row 120 to 70 at the wall's foot.
+
+Consequences: the Lamplighter transcript changes only its art line (nine images, 65 colours); its final facts and digest are as before. Every browser frame of the deck moved, and one step lands a tick later because the walks are different lengths. The Tallow Lane render frames moved. The exit is still a walk onto the LaneEnd mark; the archway prop describes the arch.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

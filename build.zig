@@ -177,6 +177,7 @@ pub fn build(b: *std.Build) void {
     // Full paths, so tests/test_draw_art.py can see that every painted image is an input.
     for ([_][]const u8{
         "proofs/scripts/lamplighter/tallow_lane.png",
+        "proofs/scripts/lamplighter/tallow_lane_layers.png",
         "proofs/scripts/lamplighter/market_steps.png",
         "proofs/scripts/lamplighter/market_steps_layers.png",
         "proofs/scripts/lamplighter/nell.png",

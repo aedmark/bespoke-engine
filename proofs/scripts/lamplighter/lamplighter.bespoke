@@ -14,6 +14,7 @@ cast: Nell, Hobb
 props: OilCask, LaneLamp, ShopWindow, ShopDoor, Archway
 marks: Stoop, Doorstep, LanePost, LaneEnd
 backdrop: TallowLane
+layers: TallowLaneLayers
 
 scene: Market Steps
 cast: Pike
@@ -22,24 +23,42 @@ marks: StepsFoot, FountainSide, FountainBack, FountainEast, FountainFront, Steps
 backdrop: MarketSteps
 layers: MarketStepsLayers
 
-# Tallow Lane in art pixels on one cobbled row (P50-18): Hobb's stoop under the shop window, the
-# doorstep under the painted door, and the lane's end under the archway. Market Steps is laid out
-# in depth (P60-06c): marks in front of the fountain, beside it, and behind it, where the layer
+# Both rooms are laid out in depth, in art pixels. Tallow Lane (P61-01): Hobb behind his stoop
+# under the shop window, where the layer image hides his legs, the doorstep at the chandlery door,
+# the lamp post out in the lane, and the lane's end under the archway. Market Steps (P60-06c): marks in front of the fountain, beside it, and behind it, where the layer
 # image hides the lower half of anyone standing there, and the hall door up the steps. Feet stay
 # clear of row 126, where the message log begins (D-124), hover discs included. The props' areas (in art.bespoke) are what
 # a click reaches.
 room Tallow Lane:
-  mark Stoop at 83 106
-  mark Doorstep at 105 106
-  mark LanePost at 177 106
-  mark LaneEnd at 285 106
-  prop OilCask at 132 106
-  prop LaneLamp at 200 106
-  prop ShopWindow at 69 106
-  prop ShopDoor at 105 106
-  prop Archway at 285 106
+  mark Stoop at 57 89
+  mark Doorstep at 108 86
+  mark LanePost at 186 112
+  mark LaneEnd at 289 85
+  prop OilCask at 132 90
+  prop LaneLamp at 200 104
+  prop ShopWindow at 56 82
+  prop ShopDoor at 108 82
+  prop Archway at 289 82
   start Nell at LanePost
+  start Hobb at Stoop
   exit LaneEnd to Market Steps at StepsFoot
+  # The layer image (D-279): the stoop hides anyone whose feet stand behind its front, and no
+  # walkway crosses its footprint. The lamp and the cask are sprites, drawn in depth by their feet.
+  behind 0 0 255 at 97
+  no-go 255 0 0
+  # People shrink toward the back of the lane: full size at the front, seven tenths at the wall.
+  scale 100 at 120 to 70 at 82
+  # The floor (D-282): the cobbles from the wall to above the message band, less the stoop's
+  # footprint and the lamp post's foot. Seven areas, since a polygon has no hole: a strip behind
+  # the stoop, the floor left of it, right of it, and in front of it, the floor right of the
+  # stoop split round the post, and a sliver behind and in front of the post.
+  walk area 4 83, 316 83, 316 93, 4 93
+  walk area 4 93, 34 93, 34 118, 4 118
+  walk area 34 100, 80 100, 80 118, 34 118
+  walk area 80 93, 197 93, 197 118, 80 118
+  walk area 203 93, 316 93, 316 118, 203 118
+  walk area 197 93, 203 93, 203 101, 197 101
+  walk area 197 105, 203 105, 203 118, 197 118
 
 room Market Steps:
   mark StepsFoot at 40 117

@@ -3796,6 +3796,136 @@ def market_steps_layers() -> Canvas:
     return cv
 
 
+# Tallow Lane in depth (P61-01): the shop front and the lane wall stand along the back, their
+# foot on TALLOW_WALL_FOOT, and the cobbles come forward from there to the front edge. Hobb's
+# stoop is a waist-high stone block standing out in the lane under his window; he stands behind
+# it, so it hides his legs, and so it hides anyone who walks behind it to talk to him. Its front
+# meets the cobbles on TALLOW_STOOP_FOOT and its back on TALLOW_STOOP_BACK.
+TALLOW_WALL_FOOT = 82
+TALLOW_STOOP_X0, TALLOW_STOOP_X1 = 34, 80
+TALLOW_STOOP_BACK, TALLOW_STOOP_FOOT = 94, 100
+TALLOW_STOOP_HEIGHT = 10
+
+
+def tallow_stoop(cv: Canvas, top: RGB, face: RGB, edge: RGB, shade: RGB) -> None:
+    """Hobb's stoop: a stone block seen from the front and a little above, its top running back
+    from the front edge to the back edge, its front face down to the cobbles. The backdrop paints
+    it in stone; the layer image paints the same shape in one colour, so the cover is exactly the
+    stoop."""
+    x0, x1 = TALLOW_STOOP_X0, TALLOW_STOOP_X1
+    h = TALLOW_STOOP_HEIGHT
+    back_top = TALLOW_STOOP_BACK - h
+    front_top = TALLOW_STOOP_FOOT - h
+    cv.rect(x0, back_top, x1 - x0 + 1, front_top - back_top, top)
+    cv.rect(x0, front_top, x1 - x0 + 1, h + 1, face)
+    cv.hline(x0, x1, front_top, edge)
+    cv.hline(x0, x1, back_top, shade)
+    # Two courses of dressed stone on the face, and the block's right end in shadow.
+    cv.hline(x0, x1, front_top + h // 2, shade)
+    for x in range(x0 + 8, x1, 12):
+        cv.vline(x, front_top + 1, front_top + h // 2 - 1, shade)
+    for x in range(x0 + 2, x1, 12):
+        cv.vline(x, front_top + h // 2 + 1, TALLOW_STOOP_FOOT, shade)
+    cv.vline(x1, back_top, TALLOW_STOOP_FOOT, shade)
+
+
+def tallow_lane_backdrop() -> Canvas:
+    """The Lamplighter's Round, Tallow Lane in depth (P61-01): Hobb's chandlery and the lane
+    wall along the back, the archway through to Market Steps on the right, and cobbles that grow
+    toward the front edge, as on Market Steps. The lamp and the oil cask are sprites, so the
+    renderer draws them in depth by their feet (D-279); the stoop is painted, and the layer image
+    covers it."""
+    rng = random.Random(6101)
+    cv = Canvas(W, H, (24, 26, 52))
+    for y0, c in ((0, (24, 26, 52)), (10, (34, 32, 66)), (20, (52, 40, 80)), (30, (78, 50, 88))):
+        cv.rect(0, y0, W, 10, c)
+    for _ in range(8):
+        cv.put(rng.randrange(4, 316), rng.randrange(2, 24), (210, 210, 228))
+    # Rooftops over the lane, gabled.
+    roof = (20, 20, 34)
+    for x in range(W):
+        peak = 32 + abs((x % 64) - 32) // 3
+        cv.vline(x, peak, 45, roof)
+    # The lane wall, bricks 8x4 in offset courses, its foot on TALLOW_WALL_FOOT.
+    wall_top, foot = 44, TALLOW_WALL_FOOT
+    for y in range(wall_top, foot + 1):
+        course = (y - wall_top) // 4
+        for x in range(W):
+            if (y - wall_top) % 4 == 3:
+                c = (62, 38, 34)
+            elif (x + (course % 2) * 4) % 8 == 7:
+                c = (84, 46, 40)
+            else:
+                c = (98, 54, 44)
+            cv.put(x, y, c)
+    # The cobbles, in courses that grow taller and wider toward the front edge.
+    mortar, stones = (50, 48, 56), ((66, 64, 72), (82, 80, 88), (66, 64, 72))
+    y, course = foot + 1, 0
+    while y < H:
+        h = 2 + (y - foot) * 6 // (H - foot)
+        w = 3 * h + 2
+        cv.hline(0, W - 1, y, mortar)
+        x = -((course % 2) * (w // 2))
+        while x < W:
+            cv.rect(x + 1, y + 1, w - 1, h - 1, stones[rng.randrange(len(stones))])
+            cv.put(x + 1, y + 1, (92, 86, 84))
+            x += w
+        y += h
+        course += 1
+    cv.hline(0, W - 1, foot + 1, (40, 38, 46))
+    # Hobb's chandlery: a timber front with a candle sign, a lit window, and the door.
+    shop, shop_top, dark = (72, 48, 32), (100, 68, 42), (42, 30, 22)
+    cv.rect(18, 38, 132, foot - 38 + 1, shop)
+    cv.rect(18, 38, 132, 3, shop_top)
+    cv.rect(30, 43, 92, 9, (156, 116, 64))
+    for x in range(36, 118, 7):
+        cv.rect(x, 45, 2, 5, dark)
+        cv.put(x, 44, (252, 214, 126))
+    cv.rect(28, 56, 56, 26, dark)
+    cv.rect(30, 58, 25, 10, (232, 172, 82))
+    cv.rect(57, 58, 25, 10, (232, 172, 82))
+    cv.rect(30, 70, 25, 10, (232, 172, 82))
+    cv.rect(57, 70, 25, 10, (232, 172, 82))
+    cv.rect(36, 72, 6, 8, (252, 214, 126))
+    cv.rect(96, 54, 24, foot - 54 + 1, (66, 46, 30))
+    cv.rect(98, 56, 20, foot - 56 + 1, (52, 34, 26))
+    cv.put(115, 70, (252, 214, 126))
+    # The window's glow on the cobbles in front of the shop.
+    for yy in range(foot + 2, foot + 9):
+        for xx in range(28 - (yy - foot), 84 + (yy - foot)):
+            if (xx + yy) % 3 == 0 and cv.get(xx, yy) != mortar:
+                cv.put(xx, yy, (104, 92, 80))
+    # The archway through to Market Steps: a brick arch with the dusk and the square beyond.
+    cv.rect(262, 34, 54, foot - 34 + 1, (20, 20, 34))
+    cv.rect(272, 52, 34, foot - 52 + 1, (52, 40, 80))
+    cv.ellipse(289, 52, 17, 8, (52, 40, 80))
+    cv.rect(272, 70, 34, foot - 70 + 1, (40, 34, 58))
+    cv.rect(296, 62, 10, 8, (70, 60, 72))
+    cv.hline(272, 305, 70, (66, 56, 84))
+    # Hobb's stoop, out in the lane under the window, and its shadow on the cobbles.
+    for xx in range(TALLOW_STOOP_X0 + 2, TALLOW_STOOP_X1 + 5):
+        cv.put(xx, TALLOW_STOOP_FOOT + 1, (40, 38, 46))
+    tallow_stoop(cv, (134, 128, 122), (112, 106, 102), (150, 144, 138), (92, 86, 84))
+    return cv
+
+
+# The colours of the Tallow Lane layer image, named again by the room's lines (D-279).
+TALLOW_STOOP_BEHIND = (0, 0, 255)
+TALLOW_NO_GO = (255, 0, 0)
+
+
+def tallow_lane_layers() -> Canvas:
+    """The Lamplighter's Round, Tallow Lane layers (P61-01, D-279): the stoop's shape, which
+    covers anyone whose feet stand behind it, and its footprint on the cobbles as no-go, so no
+    walkway crosses it. The footprint takes the stoop's lowest rows from the cover, which only
+    matter to someone standing inside it, and nobody can."""
+    cv = Canvas(W, H, None)
+    c = TALLOW_STOOP_BEHIND
+    tallow_stoop(cv, c, c, c, c)
+    cv.rect(TALLOW_STOOP_X0 + 1, TALLOW_STOOP_BACK + 1, TALLOW_STOOP_X1 - TALLOW_STOOP_X0 - 1, TALLOW_STOOP_FOOT - TALLOW_STOOP_BACK - 1, TALLOW_NO_GO)
+    return cv
+
+
 # The Lamplighter's Round people (P60-04, D-281). Each sheet is 12x24 frames in a 6x3 grid. Row
 # one is the original hand-drawn sheet, kept pixel for pixel: front idle, a bob, and two steps
 # each way. Rows two and three add the direction loops: walking toward and away from the viewer,
@@ -3933,6 +4063,8 @@ ART = {
     "proofs/scripts/lamplighter/nell.png": nell_sheet,
     "proofs/scripts/lamplighter/pike.png": pike_sheet,
     "proofs/scripts/lamplighter/market_steps_layers.png": market_steps_layers,
+    "proofs/scripts/lamplighter/tallow_lane.png": tallow_lane_backdrop,
+    "proofs/scripts/lamplighter/tallow_lane_layers.png": tallow_lane_layers,
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
     "proofs/scripts/art/spitting_contest/pegs.png": pegs_sheet,

@@ -3,7 +3,7 @@
   (PNG Import * Backdrops * Animated Sprites * Areas * Art by State) 
 ===================================================================
 
-  (Art: 8 images, 60 colours, 2 backdrops, 6 sprites, all imported from PNG.)
+  (Art: 9 images, 65 colours, 2 backdrops, 6 sprites, all imported from PNG.)
 
 
 [Dusk]

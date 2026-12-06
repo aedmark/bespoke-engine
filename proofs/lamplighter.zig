@@ -553,6 +553,54 @@ test "P61-04: Nell walks to stand beside Pike, not on him, and the two face each
     try std.testing.expect(!bespoke.walk_area.footprint(px, py, 87).covers(@intCast(spot.x), @intCast(spot.y)));
 }
 
+test "P61-01: on Tallow Lane Nell walks round Hobb's stoop to stand beside him, where it hides them both" {
+    const allocator = std.testing.allocator;
+    var stage: Stage = undefined;
+    try stage.init(allocator);
+    defer stage.deinit();
+    var window = try bespoke.display.DisplayWindow.init_offscreen(std.testing.io, 1280, 720);
+    defer window.deinit();
+    window.set_theme(&theme);
+    window.set_art(&stage.compiled.art);
+    var bridge = bespoke.DisplayBridge.init();
+    const nell = stage.world.lookup_entity("Nell").?;
+    const hobb = stage.world.lookup_entity("Hobb").?;
+    bridge.set_active_character(nell);
+    var session = try host.Session.init(allocator, &stage.world, &stage.spatial, &stage.vm, &stage.compiled, &bridge, &window);
+    defer session.deinit();
+    session.player = nell;
+    const p = Play{ .world = &stage.world, .vm = &stage.vm, .compiled = &stage.compiled, .session = &session, .window = &window, .nell = nell };
+    session.refresh();
+    const at = bespoke.display.renderer;
+    const hobb_idx = blk: {
+        const f = session.frame();
+        for (f.entities[0..f.entity_count], 0..) |e, i| if (e.entity == hobb) break :blk i;
+        unreachable;
+    };
+
+    // Hobb stands behind the stoop: his feet are above the cover's row, 97, so the layer image
+    // hides his legs. From in front of the stoop, TALK walks Nell round its end to his side,
+    // never through its footprint, and she stands behind it too.
+    stage.spatial.agents.getPtr(nell).?.pos = bespoke.spatial.art_to_world(57, 112);
+    session.refresh();
+    const hobb_at = bespoke.spatial.world_to_art(stage.spatial.agents.get(hobb).?.pos);
+    try std.testing.expect(hobb_at.y < 97);
+    const there = at.approach_target(session.frame(), window.art, hobb_idx).?;
+    try std.testing.expect(there.at.y < 97);
+    const talk: r.UserAction = .{ .interact_actor = .{ .verb = .talk_to, .actor_index = hobb_idx } };
+    const walk = window.approach_person(session.frame(), talk, hobb_idx, "Hobb");
+    try p.handle(walk);
+    try std.testing.expect(stage.spatial.agents.get(nell).?.via_left().len >= 1);
+    var ticks: usize = 0;
+    while (stage.spatial.is_moving(nell) and ticks < 60) : (ticks += 1) {
+        try p.advance();
+        const here = bespoke.spatial.world_to_art(stage.spatial.agents.get(nell).?.pos);
+        const in_stoop = here.x > 34 and here.x < 80 and here.y > 94 and here.y < 100;
+        try std.testing.expect(!in_stoop);
+    }
+    try std.testing.expectEqual(bespoke.spatial.art_to_world(there.at.x, there.at.y), stage.spatial.agents.get(nell).?.pos);
+}
+
 test "P61-05: Nell's walks route across the floor, round the fountain and round Pike's feet" {
     const allocator = std.testing.allocator;
     var stage: Stage = undefined;
@@ -583,7 +631,8 @@ test "P61-05: Nell's walks route across the floor, round the fountain and round 
     const areas = wa.for_scene(&stage.compiled.art, steps, &areas_buf);
     // The package gave the world Market Steps' floor, so every walk there routes (D-287).
     try std.testing.expectEqual(areas.len, stage.spatial.floor_in_room(steps).?.areas.len);
-    try std.testing.expect(stage.spatial.floor_in_room(stage.world.lookup_entity("Tallow Lane").?) == null);
+    // Tallow Lane has its floor too (P61-01): seven areas round the stoop and the lamp post.
+    try std.testing.expectEqual(@as(usize, 7), stage.spatial.floor_in_room(stage.world.lookup_entity(LANE).?).?.areas.len);
 
     // Behind the basin from in front of it: the route turns round the basin's corners and
     // never leaves the cobbles (within the world's rounding of a point, D-199), and the walk
@@ -632,8 +681,8 @@ test "P46-05: the package carries the round's imported art" {
     var compiled = try bespoke.load_package(std.testing.allocator, &stream, &world, &spatial);
     defer compiled.deinit();
     const a = compiled.art;
-    // Seven drawn images and Market Steps' layer image (P60-06b, D-279).
-    try std.testing.expectEqual(@as(usize, 8), a.images.len);
+    // Seven drawn images and both rooms' layer images (P60-06b, P61-01, D-279).
+    try std.testing.expectEqual(@as(usize, 9), a.images.len);
     try std.testing.expectEqual(@as(usize, 2), a.backdrops.len);
     // Nell, Hobb, Pike, the cask, and both lamps; the lamps switch between three looks (D-181).
     try std.testing.expectEqual(@as(usize, 6), a.sprites.len);
@@ -641,5 +690,5 @@ test "P46-05: the package carries the round's imported art" {
     try std.testing.expectEqual(@as(u32, 3), a.find("LampSheet").?.frame_count());
     try std.testing.expect(a.backdrop_for(world.lookup_entity(LANE).?) != null);
     try std.testing.expect(a.layer_for(world.lookup_entity(STEPS).?) != null);
-    try std.testing.expect(a.layer_for(world.lookup_entity(LANE).?) == null);
+    try std.testing.expect(a.layer_for(world.lookup_entity(LANE).?) != null);
 }

@@ -615,7 +615,7 @@ sprite Nell: NellSheet
   walk right: 2 for 8, 3 for 8
   walk left: 4 for 8, 5 for 8
 
-area ShopDoor: 96 62 24 42
+area ShopDoor: 96 54 24 28
 ```
 
 - Art is 320x180 pixels, drawn 4x in the window, in full colour (D-166). A backdrop is one 320x180 frame; a sheet is cut into equal frames numbered from 0. A game holds at most 1,024 images and 2,097,152 pixels of art in all (D-182).

@@ -5,15 +5,16 @@
 # Where each prop is on the art, in art pixels (x y width height): a click anywhere inside acts
 # on it. The window, door, archway, fountain, and hall are painted on the backdrops; the lamps
 # are sprites whose looks the script picks, drawn inside their areas.
-area ShopWindow: 32 62 50 30
-area ShopDoor: 96 62 24 42
-area Archway: 270 50 48 54
-area LaneLamp: 195 71 12 36
+area ShopWindow: 28 56 56 26
+area ShopDoor: 96 54 24 28
+area Archway: 262 34 54 48
+area LaneLamp: 194 68 12 36
 area Fountain: 108 69 64 46
 area MarketHall: 252 36 48 20
 area StepsLamp: 240 71 12 36
 
 image TallowLane from "tallow_lane.png"
+image TallowLaneLayers from "tallow_lane_layers.png"
 image MarketSteps from "market_steps.png"
 image MarketStepsLayers from "market_steps_layers.png"
 image NellSheet from "nell.png" frames 12x24
