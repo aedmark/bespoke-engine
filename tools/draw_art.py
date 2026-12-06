@@ -3665,6 +3665,29 @@ def gp_courtyard_backdrop() -> Canvas:
     return cv
 
 
+def market_fountain(cv: Canvas, cx: int, stone: RGB, stone_lit: RGB, stone_dark: RGB, water: RGB, spray: RGB) -> None:
+    """Market Steps' fountain, centred on column `cx`: a pillar and spout over a round basin whose
+    front wall meets the cobbles on row 141. The backdrop paints it in stone and water; the layer
+    image paints the same shape in one colour, so the walk-behind cover is exactly the fountain."""
+    cv.ellipse(cx, 134, 31, 7, stone_dark)
+    cv.rect(cx - 31, 134, 63, 7, stone_dark)
+    cv.ellipse(cx, 141, 31, 2, stone_dark)
+    for x in range(cx - 30, cx + 31, 6):
+        cv.vline(x, 135, 141, stone)
+    cv.ellipse(cx, 132, 30, 6, stone_lit)
+    cv.ellipse(cx, 132, 26, 4, water)
+    for x in range(cx - 20, cx + 21, 5):
+        cv.put(x, 132 + (x % 3) - 1, spray)
+    cv.rect(cx - 3, 102, 6, 29, stone)
+    cv.vline(cx - 3, 102, 130, stone_lit)
+    cv.vline(cx + 2, 102, 130, stone_dark)
+    cv.rect(cx - 7, 98, 14, 4, stone_lit)
+    cv.rect(cx - 6, 101, 12, 1, stone_dark)
+    for dy in range(4, 24, 3):
+        cv.put(cx - 5 - dy // 6, 102 + dy, spray)
+        cv.put(cx + 4 + dy // 6, 102 + dy, spray)
+
+
 def market_steps_backdrop() -> Canvas:
     """The Lamplighter's Round, Market Steps (P60-06a): a cobbled square that recedes from the
     front edge to the market wall, the fountain standing out in it so people can pass behind it
@@ -3731,28 +3754,39 @@ def market_steps_backdrop() -> Canvas:
         for xx in range(cx - 30, cx + 36):
             if ((xx - cx - 3) / 33) ** 2 + ((yy - 141) / 3.5) ** 2 <= 1.0 and cv.get(xx, yy) != (50, 48, 56):
                 cv.put(xx, yy, (50, 48, 56))
-    cv.ellipse(cx, 134, 31, 7, stone_dark)
-    cv.rect(cx - 31, 134, 63, 7, stone_dark)
-    cv.ellipse(cx, 141, 31, 2, stone_dark)
-    for x in range(cx - 30, cx + 31, 6):
-        cv.vline(x, 135, 141, stone)
-    cv.ellipse(cx, 132, 30, 6, stone_lit)
-    cv.ellipse(cx, 132, 26, 4, (60, 90, 132))
-    for x in range(cx - 20, cx + 21, 5):
-        cv.put(x, 132 + (x % 3) - 1, (96, 134, 172))
-    cv.rect(cx - 3, 102, 6, 29, stone)
-    cv.vline(cx - 3, 102, 130, stone_lit)
-    cv.vline(cx + 2, 102, 130, stone_dark)
-    cv.rect(cx - 7, 98, 14, 4, stone_lit)
-    cv.rect(cx - 6, 101, 12, 1, stone_dark)
-    for dy in range(4, 24, 3):
-        cv.put(cx - 5 - dy // 6, 102 + dy, (96, 134, 172))
-        cv.put(cx + 4 + dy // 6, 102 + dy, (96, 134, 172))
+    market_fountain(cv, cx, stone, stone_lit, stone_dark, (60, 90, 132), (96, 134, 172))
+    return cv
+
+
+# The colours of the Market Steps layer image, named again by the room's lines in
+# proofs/scripts/lamplighter/lamplighter.bespoke (D-279).
+MARKET_FOUNTAIN_BEHIND = (0, 0, 255)
+MARKET_STEPS_NO_GO = (255, 0, 0)
+
+
+def market_steps_layers() -> Canvas:
+    """The Lamplighter's Round, Market Steps layers (P60-06b, D-279). Transparent except for two
+    colours: the fountain's shape, which hides anyone whose feet stand above the basin's foot
+    (row 141), and a 2-pixel line along the steps' stepped left end, where each step's riser and
+    tread meet the square. A walkway that crosses that line would climb a step from its side, so
+    the compiler drops it; the steps are climbed from their front, inside the line. The line is
+    4-connected (risers and treads only), so a stepped walkway line cannot slip through a corner."""
+    cv = Canvas(W, H, None)
+    c = MARKET_FOUNTAIN_BEHIND
+    market_fountain(cv, 140, c, c, c, c, c)
+    n = MARKET_STEPS_NO_GO
+    cv.rect(240, 30, 2, 26, n)  # the hall's left wall, closing the line above the top step
+    for k in range(6):
+        top = 56 + k * 8
+        x0 = 230 - k * 10
+        cv.rect(x0, top, 2, 8, n)
+        cv.rect(x0, top, 11, 2, n)
     return cv
 
 
 ART = {
     "proofs/scripts/lamplighter/market_steps.png": market_steps_backdrop,
+    "proofs/scripts/lamplighter/market_steps_layers.png": market_steps_layers,
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
     "proofs/scripts/art/spitting_contest/pegs.png": pegs_sheet,

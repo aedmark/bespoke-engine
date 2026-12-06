@@ -20,6 +20,7 @@ cast: Pike
 props: StepsLamp, Fountain, MarketHall
 marks: StepsFoot, FountainSide, StepsPost
 backdrop: MarketSteps
+layers: MarketStepsLayers
 
 # The two streets in art pixels on one cobbled row (P50-18): Hobb's stoop under the shop window,
 # the doorstep under the painted door, the lane's end under the archway, and Pike's place beside
@@ -46,6 +47,10 @@ room Market Steps:
   prop MarketHall at 249 106
   start Pike at FountainSide
   exit StepsFoot to Tallow Lane at LaneEnd
+  # The layer image (D-279): the fountain hides anyone standing behind its basin's foot, and
+  # no walkway climbs onto the steps from their side.
+  behind 0 0 255 at 141
+  no-go 255 0 0
 
 player Nell
 look OilCask: "Hobb's lamp oil, by the shop door."

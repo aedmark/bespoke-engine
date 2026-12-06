@@ -15,6 +15,7 @@ area StepsLamp: 240 71 12 36
 
 image TallowLane from "tallow_lane.png"
 image MarketSteps from "market_steps.png"
+image MarketStepsLayers from "market_steps_layers.png"
 image NellSheet from "nell.png" frames 12x24
 image HobbSheet from "hobb.png" frames 12x24
 image PikeSheet from "pike.png" frames 12x24

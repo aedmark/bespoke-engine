@@ -389,6 +389,31 @@ test "P46-05: clicks in the window act and their replies reach the banner" {
     try std.testing.expectEqual(@as(?usize, index.actor(p, "Hobb")), at.hit_test_actor(hobb_feet.x, hobb_feet.y - 60, people, 1280, 720, window.art));
 }
 
+test "P60-06b: Market Steps' layer hides people behind the fountain and keeps walks off the steps' side" {
+    var world = try bespoke.World.init(std.testing.allocator, bespoke.world.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = bespoke.SpatialSystem.init(std.testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(PACKAGE);
+    var compiled = try bespoke.load_package(std.testing.allocator, &stream, &world, &spatial);
+    defer compiled.deinit();
+    const a = &compiled.art;
+    const layer = a.layer_for(world.lookup_entity(STEPS).?).?;
+    // The pillar covers someone standing behind the basin (feet on row 120), not someone in
+    // front of it (feet on row 150), and the open square beside it covers nobody.
+    try std.testing.expect(layer.covers(a, 140, 110, 120));
+    try std.testing.expect(!layer.covers(a, 140, 110, 150));
+    try std.testing.expect(!layer.covers(a, 90, 110, 120));
+    // A walkway from the square to the hall door crosses the steps' side; one from the steps'
+    // front up to the door stays inside it, and the row the marks stand on today is clear.
+    const img = &a.images[layer.image];
+    const no_go = [_]bespoke.image.Colour{.{ .r = 255, .g = 0, .b = 0 }};
+    const w = bespoke.spatial.art_to_world;
+    try std.testing.expect(bespoke.layers.line_crosses(img, &no_go, w(100, 80), w(276, 58)));
+    try std.testing.expect(!bespoke.layers.line_crosses(img, &no_go, w(260, 104), w(276, 58)));
+    try std.testing.expect(!bespoke.layers.line_crosses(img, &no_go, w(78, 106), w(222, 106)));
+}
+
 test "P46-05: the package carries the round's imported art" {
     var world = try bespoke.World.init(std.testing.allocator, bespoke.world.DEFAULT_ARENA_SIZE);
     defer world.deinit();
@@ -398,11 +423,14 @@ test "P46-05: the package carries the round's imported art" {
     var compiled = try bespoke.load_package(std.testing.allocator, &stream, &world, &spatial);
     defer compiled.deinit();
     const a = compiled.art;
-    try std.testing.expectEqual(@as(usize, 7), a.images.len);
+    // Seven drawn images and Market Steps' layer image (P60-06b, D-279).
+    try std.testing.expectEqual(@as(usize, 8), a.images.len);
     try std.testing.expectEqual(@as(usize, 2), a.backdrops.len);
     // Nell, Hobb, Pike, the cask, and both lamps; the lamps switch between three looks (D-181).
     try std.testing.expectEqual(@as(usize, 6), a.sprites.len);
     try std.testing.expectEqual(@as(usize, 3), a.looks.len);
     try std.testing.expectEqual(@as(u32, 3), a.find("LampSheet").?.frame_count());
     try std.testing.expect(a.backdrop_for(world.lookup_entity(LANE).?) != null);
+    try std.testing.expect(a.layer_for(world.lookup_entity(STEPS).?) != null);
+    try std.testing.expect(a.layer_for(world.lookup_entity(LANE).?) == null);
 }
