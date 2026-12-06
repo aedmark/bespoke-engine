@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Walkers wait for people in their way** (P61-09, D-291): a walker with no way round someone stands for two ticks in case they move, and goes on at once if they do, before walking on through. A walk to a point inside someone's room stops at their edge, also when they step onto it after the walk starts (D-290). Saves are now `BSV1` version 5, which keeps how long a walker has waited; versions 1 to 4 still load.
 - **Shut marks take room on the floor** (P61-08, D-289): in a room with walk areas, a mark a script shuts with `WaypointBlocked`, or one in a blocking grid cell, is walked round like a person standing there, as walks between marks already avoid it. A walker that finds no way round someone walks on through without searching again until someone moves.
 - **Everyone routes across the floor** (P61-07, D-287): in a room with walk areas, script walks, wandering and following characters, and typed walks take the shortest way over the floor round people too, not only the player's clicks, and a walker steps round someone who walks into its way. Constable Pike's round on Market Steps now goes round the basin and round Nell.
 - **Deeper footprints** (D-286): the room people take on the floor reaches 4 pixels in front and behind their feet at full size, up from 2, so a walk passes a person a step clear and reads as one in front of the other.

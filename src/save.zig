@@ -30,7 +30,7 @@ pub const InterruptFrame = vm_mod.InterruptFrame;
 pub const SAVE_MAGIC = [4]u8{ 'B', 'S', 'V', '1' };
 /// The magic of saves written before 1.0, which 1.0 does not read (D-174).
 pub const PRE_1_0_SAVE_MAGIC = [4]u8{ 'B', 'S', 'A', 'V' };
-pub const SAVE_VERSION: u32 = 4;
+pub const SAVE_VERSION: u32 = 5;
 pub const MIN_SAVE_VERSION: u32 = 1;
 
 /// Number of user-addressable save slots (1..8), plus slot 0 reserved for Quick-Save (P17-02, D-020).
@@ -555,6 +555,7 @@ pub fn write_spatial_state(pw: anytype, spatial: ?*const SpatialSystem, version:
                     try pw.writeInt(i32, p.y, .little);
                 }
             }
+            if (version >= 5) try pw.writeByte(agent.waited);
         }
     } else {
         try pw.writeByte(0);
@@ -702,6 +703,7 @@ pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem, version: u32) !
                     .via = via.points,
                     .via_len = via.len,
                     .via_index = via.index,
+                    .waited = via.waited,
                 });
             }
 
@@ -749,8 +751,9 @@ pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem, version: u32) !
 
 /// The turns of an agent's walk across the floor (D-285): absent before version 4; then a
 /// count of at most `MotorAgent.MAX_VIA`, the index of the next turn, at most the count, and
-/// each world point.
-const SavedVia = struct { points: [MotorAgent.MAX_VIA]spatial_mod.Point2D = @splat(.{ .x = 0, .y = 0 }), len: u8 = 0, index: u8 = 0 };
+/// each world point. From version 5, the ticks the walker has waited for someone in its way,
+/// at most `MotorAgent.WAIT_TICKS` (D-291).
+const SavedVia = struct { points: [MotorAgent.MAX_VIA]spatial_mod.Point2D = @splat(.{ .x = 0, .y = 0 }), len: u8 = 0, index: u8 = 0, waited: u8 = 0 };
 
 fn read_via(pr: anytype, version: u32) !SavedVia {
     var via: SavedVia = .{};
@@ -759,6 +762,9 @@ fn read_via(pr: anytype, version: u32) !SavedVia {
     via.index = try pr.takeByte();
     if (via.len > MotorAgent.MAX_VIA or via.index > via.len) return SaveError.InvalidTemporalState;
     for (via.points[0..via.len]) |*p| p.* = .{ .x = try pr.takeInt(i32, .little), .y = try pr.takeInt(i32, .little) };
+    if (version < 5) return via;
+    via.waited = try pr.takeByte();
+    if (via.waited > MotorAgent.WAIT_TICKS) return SaveError.InvalidTemporalState;
     return via;
 }
 
@@ -1131,6 +1137,7 @@ test "D-236: a save's fiber, rule, and agent counts are refused past their ceili
     try pw.writeByte(0); // no spot (version 3, D-282)
     try pw.writeByte(0); // no turns (version 4, D-285)
     try pw.writeByte(0);
+    try pw.writeByte(0); // not waiting (version 5, D-291)
     var pr: std.Io.Reader = .fixed(pw.buffered());
     try read_spatial_state(&pr, null, SAVE_VERSION);
 }
@@ -2396,7 +2403,7 @@ test "P17-01: .sav rejects corrupted CRC32, invalid magic, and unsupported versi
 
     var message_buf: [128]u8 = undefined;
     try testing.expectEqualStrings(
-        "unsupported .sav format version 99; this engine supports versions 1 through 4",
+        "unsupported .sav format version 99; this engine supports versions 1 through 5",
         format_unsupported_version(&message_buf, version_from_bytes(bad_ver).?),
     );
 }
@@ -2988,6 +2995,59 @@ test "D-285: the checked-in version 4 save restores a floor walk's turns" {
     try testing.expectEqual(spatial_mod.Point2D{ .x = 10, .y = 10 }, agent.pos);
     try testing.expectEqualSlices(spatial_mod.Point2D, &.{.{ .x = 20, .y = 10 }}, agent.via_left());
     try testing.expectEqual(@as(?spatial_mod.Point2D, .{ .x = 24, .y = 6 }), agent.spot);
+    try testing.expect(agent.is_moving);
+}
+
+test "D-291: a version 5 save keeps how long a walker has waited; a version 4 one reads with no wait" {
+    const testing = std.testing;
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const yard = EntityId.from_int(1);
+    const gate = try spatial.graph.add_waypoint(yard, 0, 0, "Gate");
+    const well = try spatial.graph.add_waypoint(yard, 20, 0, "Well");
+    try spatial.graph.connect(gate, well, null);
+    const hero = EntityId.from_int(7);
+    try spatial.register_entity(hero, gate, 4);
+    try testing.expect(try spatial.walk_to(hero, well));
+    spatial.agents.getPtr(hero).?.waited = 2;
+    for ([_]u32{ 4, SAVE_VERSION }) |version| {
+        var bytes = std.array_list.Managed(u8).init(testing.allocator);
+        defer bytes.deinit();
+        var lw = ListWriter.init(&bytes);
+        try write_spatial_state(&lw.writer, &spatial, version);
+        var restored = SpatialSystem.init(testing.allocator);
+        defer restored.deinit();
+        var r: std.Io.Reader = .fixed(bytes.items);
+        try read_spatial_state(&r, &restored, version);
+        try testing.expectEqual(r.end, r.seek);
+        try testing.expectEqual(@as(u8, if (version >= 5) 2 else 0), restored.agents.get(hero).?.waited);
+    }
+    // A wait past `WAIT_TICKS` is refused.
+    spatial.agents.getPtr(hero).?.waited = MotorAgent.WAIT_TICKS + 1;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    var lw = ListWriter.init(&bytes);
+    try write_spatial_state(&lw.writer, &spatial, SAVE_VERSION);
+    var bad: std.Io.Reader = .fixed(bytes.items);
+    try testing.expectError(SaveError.InvalidTemporalState, read_spatial_state(&bad, null, SAVE_VERSION));
+}
+
+test "D-291: the checked-in version 5 save restores a walker's wait" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-5-wait.sav", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expectEqual(@as(u32, 5), version_from_bytes(fixture).?);
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var reader: std.Io.Reader = .fixed(fixture);
+    const meta = try read_save_state(testing.allocator, &reader, &world, &spatial, null);
+    try testing.expectEqualStrings("D-291 compatibility fixture", meta.get_description());
+    const agent = spatial.agents.get(world.lookup_entity("Hero").?).?;
+    // Saved one tick into a walk from Gate (0, 0) to Well (20, 0), having waited one tick.
+    try testing.expectEqual(spatial_mod.Point2D{ .x = 5, .y = 0 }, agent.pos);
+    try testing.expectEqual(@as(u8, 1), agent.waited);
     try testing.expect(agent.is_moving);
 }
 

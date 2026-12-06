@@ -3692,6 +3692,31 @@ Decision:
 
 Consequences: no golden moved; nothing is saved. A walker with no way round still walks on through, as D-287 point 3 says; waiting before it does would need saved state and is not part of this. `SpatialSystem.floor_searches` counts searches, for tests.
 
+## D-290 A Walk to a Spot Inside Someone's Room Stops at Their Edge (2026-12-06, status: accepted)
+
+A host turns a ground click into a spot using people's footprints only (D-284), so a click inside a blocked mark's room (D-289) gave a spot inside it, and a spot someone stepped onto after the walk began stayed inside them. The world routed to the edge, then took a last straight step in. The maintainer chose on 2026-12-06 to fix it in the world.
+
+Decision:
+
+1. When a walk to a spot begins (`walk_to_spot`), a spot on the floor inside room someone takes (a footprint, or a blocked mark with a world) moves to the world point nearest the free floor point nearest it, among those drawn on free floor (`SpatialSystem.free_spot`). Every host gets the same end without knowing which marks are blocked. A spot off the floor stays as the click gave it.
+2. When the tick's replan finds someone standing on a walker's spot, the spot moves the same way, so the walk ends at their edge.
+3. Nothing new is saved: the moved spot is the walker's `MotorAgent.spot` (D-282).
+
+Consequences: no golden moved; spots come from clicks, which goldens do not make. A walk to a mark someone stands on still ends on the mark, as D-284 has it.
+
+## D-291 A Walker with No Way Round Waits Two Ticks, Then Walks On Through (2026-12-06, status: accepted)
+
+D-287 point 3 walks a walker on through someone in its way when no route goes round them, and D-289 stopped it searching every tick. Walking through someone reads badly. The maintainer chose on 2026-12-06: wait two ticks, then walk on through.
+
+Decision:
+
+1. Each tick, a walker whose next leg on a floor is blocked replans (D-287, D-289). If its next leg is still blocked, it stands still that tick and counts it (`MotorAgent.waited`). After `MotorAgent.WAIT_TICKS` (2) such ticks it walks on through without searching again, until its leg is clear.
+2. A clear leg sets the count back to 0, so a walker goes on the tick someone steps aside. A new walk starts at 0 (`clear_via`); a replan of the same walk keeps the count.
+3. Every walker decides from the positions taken as the tick began, before anyone steps, so the order walkers are held in does not matter.
+4. The count decides whether a walker moves next tick, so it is saved: save version 5 adds one byte per agent, at most `WAIT_TICKS`. Versions 1 to 4 read with no wait. Fixture `format-5-wait.sav`.
+
+Consequences: no golden moved. Not pursued, by the maintainer's choice on 2026-12-06: a finer world unit than D-199's (world positions stay about 4.5 by 3 art pixels; nothing in play shows it), and wider room for tall sprites passing each other (the renderer already draws people in order of the row their feet stand on, so one passing behind another overlaps it as depth should).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
