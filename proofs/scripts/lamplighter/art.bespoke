@@ -34,10 +34,27 @@ look LampNest: LampSheet
 sprite LaneLamp: LampDark
 sprite StepsLamp: LampDark
 
+# Nell and Pike walk and stand in eight directions (P60-04, D-281). Each sheet's first row is
+# front, bob, and side steps; the second and third add steps toward and away from the viewer,
+# a back turned, and three-quarter views facing right, mirrored for the left. Standing facing
+# the viewer is the idle.
 sprite Nell: NellSheet
   idle: 0 for 40, 1 for 20
   walk right: 2 for 8, 3 for 8
   walk left: 4 for 8, 5 for 8
+  walk down: 6 for 8, 7 for 8
+  walk up: 8 for 8, 9 for 8
+  walk down-right: 11 for 8, 12 for 8
+  walk down-left: mirror walk down-right
+  walk up-right: 14 for 8, 15 for 8
+  walk up-left: mirror walk up-right
+  stand right: 3
+  stand left: 5
+  stand up: 10
+  stand down-right: 13
+  stand down-left: mirror stand down-right
+  stand up-right: 16
+  stand up-left: mirror stand up-right
 
 sprite Hobb: HobbSheet
   idle: 0 for 50, 1 for 30
@@ -46,5 +63,18 @@ sprite Pike: PikeSheet
   idle: 0 for 40, 1 for 20
   walk right: 2 for 8, 3 for 8
   walk left: 4 for 8, 5 for 8
+  walk down: 6 for 8, 7 for 8
+  walk up: 8 for 8, 9 for 8
+  walk down-right: 11 for 8, 12 for 8
+  walk down-left: mirror walk down-right
+  walk up-right: 14 for 8, 15 for 8
+  walk up-left: mirror walk up-right
+  stand right: 3
+  stand left: 5
+  stand up: 10
+  stand down-right: 13
+  stand down-left: mirror stand down-right
+  stand up-right: 16
+  stand up-left: mirror stand up-right
 
 sprite OilCask: CaskArt

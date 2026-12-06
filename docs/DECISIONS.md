@@ -3587,6 +3587,8 @@ Decision:
 
 Consequences: the Spitting Contest and Tavern Heist, which use `face`, now keep `Faces` facts, so their transcript and browser goldens moved by fact counts; no other golden moved. No showcase draws the new loops yet, since none has art for them. The Studio pixel editor lists the new loops by their script words and plays a mirror loop flipped.
 
+Amended 2026-12-05: Nell and Pike in The Lamplighter's Round now draw every new loop (painted from code in `tools/draw_art.py`, with the left diagonals as `mirror` lines), so the first showcase draws them; that proof's transcript golden moved by two `Faces` facts.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

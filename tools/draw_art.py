@@ -3796,8 +3796,142 @@ def market_steps_layers() -> Canvas:
     return cv
 
 
+# The Lamplighter's Round people (P60-04, D-281). Each sheet is 12x24 frames in a 6x3 grid. Row
+# one is the original hand-drawn sheet, kept pixel for pixel: front idle, a bob, and two steps
+# each way. Rows two and three add the direction loops: walking toward and away from the viewer,
+# standing with the back turned, and three-quarter walks and stands toward the right, which the
+# script mirrors for the left. Frames are character grids; '.' is transparent.
+LAMPLIGHTER_FRAME = (12, 24)
+
+NELL_COLOURS = {
+    "a": (60, 44, 30), "b": (170, 70, 40), "c": (226, 180, 140), "d": (42, 30, 22),
+    "e": (92, 66, 42), "f": (150, 150, 160), "g": (70, 52, 40), "h": (30, 26, 30),
+}
+NELL_FRONT = [
+    "............", "...aaaaaaa..", "....bbbbb...", "....ccccc...", "....cdcdc...", "....ccccc...",
+    "....ccccc...", "...eeeeeee..", "...eeeeeee..", "..eeeeeeee..", "..eeeeeeee..", "..eeeeeeee..",
+    "..eeeeeeee..", "..eeeeeeee..", "..feeeeeee..", "..feeeeeee..", "...eeeeeee..", "....gg.gg...",
+    "....gg.gg...", "....gg.gg...", "....gg.gg...", "....gg.gg...", "....hh.hh...", "....hh.hh...",
+]
+NELL_BOB = ["............", "............", "...aaaaaaa..", "....bbbbb...", "....ccccc...", "....cdcdc...",
+            "....ccccc..."] + NELL_FRONT[7:]
+NELL_SIDE_STRIDE = [
+    "............", "...aaaaaaa..", "....bbbbb...", "....ccccc...", "....ccccd...", "....ccccc...",
+    "....ccccc...", "...eeeeeee..", "...eeeeeee..", "...eeeeeeee.", "...eeeeeeee.", "...eeeeeeee.",
+    "...eeeeeeee.", "...eeeeeeee.", "...eeeeeeef.", "...eeeeeeef.", "...eeeeeee..", "..ggg...ggg.",
+    "..ggg...ggg.", "..ggg...ggg.", "..ggg...ggg.", "..ggg...ggg.", "..hhh...hhh.", "..hhh...hhh.",
+]
+NELL_SIDE_TOGETHER = NELL_FRONT[:4] + ["....ccccd..."] + NELL_FRONT[5:]
+
+PIKE_COLOURS = {
+    "a": (30, 30, 40), "b": (220, 172, 136), "c": (42, 30, 22), "d": (40, 56, 100),
+    "e": (200, 170, 80), "f": (36, 44, 74), "g": (26, 24, 30),
+}
+PIKE_FRONT = [
+    "...aaaaaaa..", "....aaaaa...", "....aaaaa...", "....bbbbb...", "....bcbcb...", "....bbbbb...",
+    "....bbbbb...", "...ddddddd..", "...ddddddd..", "..ddddeddd..", "..dddddddd..", "..dddddddd..",
+    "..ddddeddd..", "..dddddddd..", "...ddddddd..", "...dddeddd..", "...ddddddd..", "....ff.ff...",
+    "....ff.ff...", "....ff.ff...", "....ff.ff...", "....ff.ff...", "....gg.gg...", "....gg.gg...",
+]
+PIKE_BOB = ["...aaaaaaa..", "....aaaaa...", "....aaaaa...", "....aaaaa...", "....bbbbb...", "....bcbcb...",
+            "....bbbbb..."] + PIKE_FRONT[7:]
+PIKE_SIDE_STRIDE = [
+    "...aaaaaaa..", "....aaaaa...", "....aaaaa...", "....bbbbb...", "....bbbbc...", "....bbbbb...",
+    "....bbbbb...", "...ddddddd..", "...ddddddd..", "...dddedddd.", "...dddddddd.", "...dddddddd.",
+    "...dddedddd.", "...dddddddd.", "...ddddddd..", "...dddeddd..", "...ddddddd..", "..fff...fff.",
+    "..fff...fff.", "..fff...fff.", "..fff...fff.", "..fff...fff.", "..ggg...ggg.", "..ggg...ggg.",
+]
+PIKE_SIDE_TOGETHER = PIKE_FRONT[:4] + ["....bbbbc..."] + PIKE_FRONT[5:]
+
+
+def _mirror_rows(rows: list[str]) -> list[str]:
+    """A frame flipped left to right, as the hand-drawn left steps are."""
+    return [r[::-1] for r in rows]
+
+
+def _step(rows: list[str], lifted: str) -> list[str]:
+    """A front or back walking step: the `lifted` leg ('left' or 'right' as drawn, columns 4-5 or
+    7-8) rises one row, its foot drawn a row higher with nothing under it."""
+    out = [list(r) for r in rows]
+    cols = (4, 5) if lifted == "left" else (7, 8)
+    leg, foot = rows[17][cols[0]], rows[22][cols[0]]
+    for y in range(17, 24):
+        for x in cols:
+            out[y][x] = leg if y < 21 else foot if y < 23 else "."
+    return ["".join(r) for r in out]
+
+
+def _head(rows: list[str], head: list[str]) -> list[str]:
+    """`rows` with rows 3 to 6 of the head replaced by `head` (columns 4 to 8)."""
+    out = list(rows)
+    for k, part in enumerate(head):
+        y = 3 + k
+        out[y] = out[y][:4] + part + out[y][9:]
+    return out
+
+
+def _recolour(rows: list[str], frm: str, to: str, ys: range) -> list[str]:
+    return [r.replace(frm, to) if y in ys else r for y, r in enumerate(rows)]
+
+
+def lamplighter_frames(front: list[str], bob: list[str], stride: list[str], together: list[str],
+                       face: str, hair: str, three_quarter: str, cheek: str, detail: str, body: str) -> list[list[str]]:
+    """The eighteen frames of one person. `face` and `hair` are the skin and hair codes; the
+    three-quarter face shows both eyes moved toward the right (`three_quarter`, a row of five);
+    the back views turn the face to hair with a `cheek` sliver for the three-quarter back, and
+    paint the front-only `detail` code (Nell's can, Pike's buttons) as `body` where it would be
+    hidden."""
+    def back(rows: list[str], turn: str) -> list[str]:
+        head = [hair * 5, hair * 5, hair * 5, face * 5] if turn == "full" else [hair * 4 + cheek, hair * 4 + cheek, hair * 4 + cheek, hair * 3 + face * 2]
+        out = _head(rows, head)
+        return _recolour(out, detail, body, range(7, 17)) if detail != body else out
+
+    side_stride = _head(stride, [face * 5, three_quarter, face * 5, face * 5])
+    side_together = _head(together, [face * 5, three_quarter, face * 5, face * 5])
+    left_stride = _mirror_rows(stride)
+    left_together = _mirror_rows(together)
+    return [
+        # Row one: the original sheet.
+        front, bob, stride, together, left_stride, left_together,
+        # Row two: toward the viewer (6, 7), away (8, 9), standing away (10), three-quarter
+        # toward the viewer and right, stepping (11).
+        _step(front, "left"), _step(front, "right"), back(_step(front, "right"), "full"), back(_step(front, "left"), "full"),
+        back(front, "full"), side_stride,
+        # Row three: three-quarter toward the viewer, legs together (12) and standing (13);
+        # three-quarter away and right, stepping (14, 15) and standing (16); frame 17 is spare.
+        side_together, side_together, back(stride, "three"), back(together, "three"), back(together, "three"), ["." * 12] * 24,
+    ]
+
+
+def lamplighter_sheet(colours: dict[str, RGB], frames: list[list[str]]) -> Canvas:
+    fw, fh = LAMPLIGHTER_FRAME
+    cv = Canvas(fw * 6, fh * 3, None)
+    for k, rows in enumerate(frames):
+        ox, oy = (k % 6) * fw, (k // 6) * fh
+        for y, row in enumerate(rows):
+            assert len(row) == fw, (k, y, row)
+            for x, ch in enumerate(row):
+                if ch != ".":
+                    cv.put(ox + x, oy + y, colours[ch])
+    return cv
+
+
+def nell_sheet() -> Canvas:
+    return lamplighter_sheet(NELL_COLOURS, lamplighter_frames(
+        NELL_FRONT, NELL_BOB, NELL_SIDE_STRIDE, NELL_SIDE_TOGETHER,
+        face="c", hair="a", three_quarter="ccdcd", cheek="c", detail="f", body="e"))
+
+
+def pike_sheet() -> Canvas:
+    return lamplighter_sheet(PIKE_COLOURS, lamplighter_frames(
+        PIKE_FRONT, PIKE_BOB, PIKE_SIDE_STRIDE, PIKE_SIDE_TOGETHER,
+        face="b", hair="a", three_quarter="bbcbc", cheek="b", detail="e", body="d"))
+
+
 ART = {
     "proofs/scripts/lamplighter/market_steps.png": market_steps_backdrop,
+    "proofs/scripts/lamplighter/nell.png": nell_sheet,
+    "proofs/scripts/lamplighter/pike.png": pike_sheet,
     "proofs/scripts/lamplighter/market_steps_layers.png": market_steps_layers,
     "proofs/scripts/art/spitting_contest/pip-spitting-green.png": green_backdrop,
     "proofs/scripts/art/spitting_contest/windsock.png": windsock_sheet,
