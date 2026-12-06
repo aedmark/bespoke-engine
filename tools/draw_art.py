@@ -3665,27 +3665,35 @@ def gp_courtyard_backdrop() -> Canvas:
     return cv
 
 
+# The row where the fountain's basin meets the cobbles. People stand only above the message
+# band (art row 126 and below is the log's, D-124), so the fountain stands far enough back to
+# leave a row in front of it as well as one behind (P60-06c).
+MARKET_FOUNTAIN_FOOT = 113
+
+
 def market_fountain(cv: Canvas, cx: int, stone: RGB, stone_lit: RGB, stone_dark: RGB, water: RGB, spray: RGB) -> None:
     """Market Steps' fountain, centred on column `cx`: a pillar and spout over a round basin whose
-    front wall meets the cobbles on row 141. The backdrop paints it in stone and water; the layer
-    image paints the same shape in one colour, so the walk-behind cover is exactly the fountain."""
-    cv.ellipse(cx, 134, 31, 7, stone_dark)
-    cv.rect(cx - 31, 134, 63, 7, stone_dark)
-    cv.ellipse(cx, 141, 31, 2, stone_dark)
+    front wall meets the cobbles on row MARKET_FOUNTAIN_FOOT. The backdrop paints it in stone and
+    water; the layer image paints the same shape in one colour, so the walk-behind cover is
+    exactly the fountain."""
+    o = MARKET_FOUNTAIN_FOOT - 141
+    cv.ellipse(cx, 134 + o, 31, 7, stone_dark)
+    cv.rect(cx - 31, 134 + o, 63, 7, stone_dark)
+    cv.ellipse(cx, 141 + o, 31, 2, stone_dark)
     for x in range(cx - 30, cx + 31, 6):
-        cv.vline(x, 135, 141, stone)
-    cv.ellipse(cx, 132, 30, 6, stone_lit)
-    cv.ellipse(cx, 132, 26, 4, water)
+        cv.vline(x, 135 + o, 141 + o, stone)
+    cv.ellipse(cx, 132 + o, 30, 6, stone_lit)
+    cv.ellipse(cx, 132 + o, 26, 4, water)
     for x in range(cx - 20, cx + 21, 5):
-        cv.put(x, 132 + (x % 3) - 1, spray)
-    cv.rect(cx - 3, 102, 6, 29, stone)
-    cv.vline(cx - 3, 102, 130, stone_lit)
-    cv.vline(cx + 2, 102, 130, stone_dark)
-    cv.rect(cx - 7, 98, 14, 4, stone_lit)
-    cv.rect(cx - 6, 101, 12, 1, stone_dark)
+        cv.put(x, 132 + o + (x % 3) - 1, spray)
+    cv.rect(cx - 3, 102 + o, 6, 29, stone)
+    cv.vline(cx - 3, 102 + o, 130 + o, stone_lit)
+    cv.vline(cx + 2, 102 + o, 130 + o, stone_dark)
+    cv.rect(cx - 7, 98 + o, 14, 4, stone_lit)
+    cv.rect(cx - 6, 101 + o, 12, 1, stone_dark)
     for dy in range(4, 24, 3):
-        cv.put(cx - 5 - dy // 6, 102 + dy, spray)
-        cv.put(cx + 4 + dy // 6, 102 + dy, spray)
+        cv.put(cx - 5 - dy // 6, 102 + o + dy, spray)
+        cv.put(cx + 4 + dy // 6, 102 + o + dy, spray)
 
 
 def market_steps_backdrop() -> Canvas:
@@ -3745,14 +3753,14 @@ def market_steps_backdrop() -> Canvas:
         x0 = 230 - k * 10
         cv.rect(x0, top, W - x0, 8, (112, 106, 102) if k % 2 == 0 else (92, 86, 84))
         cv.hline(x0, W - 1, top, (134, 128, 122))
-    # The fountain, standing in the square: a pillar and spout over a round stone basin whose
-    # front wall meets the cobbles on row 141.
+    # The fountain, standing in the square: a pillar and spout over a round stone basin.
     stone, stone_lit, stone_dark = (112, 106, 102), (134, 128, 122), (92, 86, 84)
     cx = 140
     # The basin's shadow on the cobbles, under and to the right of it.
-    for yy in range(139, 145):
+    foot = MARKET_FOUNTAIN_FOOT
+    for yy in range(foot - 2, foot + 4):
         for xx in range(cx - 30, cx + 36):
-            if ((xx - cx - 3) / 33) ** 2 + ((yy - 141) / 3.5) ** 2 <= 1.0 and cv.get(xx, yy) != (50, 48, 56):
+            if ((xx - cx - 3) / 33) ** 2 + ((yy - foot) / 3.5) ** 2 <= 1.0 and cv.get(xx, yy) != (50, 48, 56):
                 cv.put(xx, yy, (50, 48, 56))
     market_fountain(cv, cx, stone, stone_lit, stone_dark, (60, 90, 132), (96, 134, 172))
     return cv
@@ -3767,13 +3775,17 @@ MARKET_STEPS_NO_GO = (255, 0, 0)
 def market_steps_layers() -> Canvas:
     """The Lamplighter's Round, Market Steps layers (P60-06b, D-279). Transparent except for two
     colours: the fountain's shape, which hides anyone whose feet stand above the basin's foot
-    (row 141), and a 2-pixel line along the steps' stepped left end, where each step's riser and
+    (MARKET_FOUNTAIN_FOOT), and, as no-go, the basin's footprint and a 2-pixel line along the steps' stepped left end, where each step's riser and
     tread meet the square. A walkway that crosses that line would climb a step from its side, so
     the compiler drops it; the steps are climbed from their front, inside the line. The line is
     4-connected (risers and treads only), so a stepped walkway line cannot slip through a corner."""
     cv = Canvas(W, H, None)
     c = MARKET_FOUNTAIN_BEHIND
     market_fountain(cv, 140, c, c, c, c, c)
+    # The basin's footprint on the cobbles is no-go, so walks go round the fountain rather than
+    # through it. It takes the lower basin's pixels from the cover, which only matter to someone
+    # whose feet stand inside the footprint, and nobody can.
+    cv.ellipse(140, MARKET_FOUNTAIN_FOOT - 5, 30, 4, MARKET_STEPS_NO_GO)
     n = MARKET_STEPS_NO_GO
     cv.rect(240, 30, 2, 26, n)  # the hall's left wall, closing the line above the top step
     for k in range(6):

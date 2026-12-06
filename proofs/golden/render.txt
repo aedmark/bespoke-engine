@@ -353,17 +353,17 @@ image_stage/replay tick 6 clock 0: d356048e33e8de5f
 clearance/image_stage/replay tick 6 clock 0: 124
 image_stage/replay tick 6 clock 8: d356048e33e8de5f
 clearance/image_stage/replay tick 6 clock 8: 124
-thumb/lamplighter/Tallow Lane: 51d74801f2946c77
+thumb/lamplighter/Tallow Lane: de6a99be72583b4f
 lamplighter/Tallow Lane: dfe2f3c56a43d44c
 clearance/lamplighter/Tallow Lane: 76
 lamplighter/Tallow Lane +lane_lamp_lit: c86f06dec9a7068d
 clearance/lamplighter/Tallow Lane +lane_lamp_lit: 76
-thumb/lamplighter/Market Steps: 51d74801f2946c77
-lamplighter/Market Steps: 8801ebaa6d1396c6
+thumb/lamplighter/Market Steps: de6a99be72583b4f
+lamplighter/Market Steps: bd9f9ac89756bbbc
 clearance/lamplighter/Market Steps: 76
-lamplighter/Market Steps +steps_lamp_lit: 96e4ff7e483e2c87
+lamplighter/Market Steps +steps_lamp_lit: 3ac8869dbd46fbea
 clearance/lamplighter/Market Steps +steps_lamp_lit: 76
-lamplighter/Market Steps +jackdaw_nesting: 0b479b6ef19544a4
+lamplighter/Market Steps +jackdaw_nesting: de8fae6e1d528532
 clearance/lamplighter/Market Steps +jackdaw_nesting: 76
 accented_names/BistroRoom: 58b7b1151d99c3c5
 clearance/accented_names/BistroRoom: 95

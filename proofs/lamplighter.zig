@@ -389,7 +389,7 @@ test "P46-05: clicks in the window act and their replies reach the banner" {
     try std.testing.expectEqual(@as(?usize, index.actor(p, "Hobb")), at.hit_test_actor(hobb_feet.x, hobb_feet.y - 60, people, 1280, 720, window.art));
 }
 
-test "P60-06b: Market Steps' layer hides people behind the fountain and keeps walks off the steps' side" {
+test "P60-06b, P60-06c: Market Steps hides people behind the fountain and walks round it" {
     var world = try bespoke.World.init(std.testing.allocator, bespoke.world.DEFAULT_ARENA_SIZE);
     defer world.deinit();
     var spatial = bespoke.SpatialSystem.init(std.testing.allocator);
@@ -398,20 +398,37 @@ test "P60-06b: Market Steps' layer hides people behind the fountain and keeps wa
     var compiled = try bespoke.load_package(std.testing.allocator, &stream, &world, &spatial);
     defer compiled.deinit();
     const a = &compiled.art;
-    const layer = a.layer_for(world.lookup_entity(STEPS).?).?;
-    // The pillar covers someone standing behind the basin (feet on row 120), not someone in
-    // front of it (feet on row 150), and the open square beside it covers nobody.
-    try std.testing.expect(layer.covers(a, 140, 110, 120));
-    try std.testing.expect(!layer.covers(a, 140, 110, 150));
-    try std.testing.expect(!layer.covers(a, 90, 110, 120));
-    // A walkway from the square to the hall door crosses the steps' side; one from the steps'
-    // front up to the door stays inside it, and the row the marks stand on today is clear.
+    const steps = world.lookup_entity(STEPS).?;
+    const layer = a.layer_for(steps).?;
+    // The pillar covers someone standing behind the basin (feet on row 100), not someone in
+    // front of it (feet on row 117), and the open square beside it covers nobody.
+    try std.testing.expect(layer.covers(a, 140, 90, 100));
+    try std.testing.expect(!layer.covers(a, 140, 90, 117));
+    try std.testing.expect(!layer.covers(a, 90, 90, 100));
+    // Every declared walkway survives the no-go colour: eight, both ways.
+    const g = &spatial.graph;
+    var edges: usize = 0;
+    for (g.edges.items) |e| {
+        if (g.get_waypoint(e.from).?.room == steps) edges += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 16), edges);
+    // Pike's walk from beside the fountain to the steps lamp goes behind the fountain.
+    const path = (try g.find_path(g.find_waypoint_in_room(steps, "FountainSide").?, g.find_waypoint_in_room(steps, "StepsPost").?, std.testing.allocator)).?;
+    defer std.testing.allocator.free(path);
+    try std.testing.expectEqualStrings("FountainBack", g.get_waypoint(path[1]).?.name);
+    // The shortcuts a player might expect are refused: through the basin, and onto the steps
+    // from their side. Climbing from the steps' front is allowed.
     const img = &a.images[layer.image];
     const no_go = [_]bespoke.image.Colour{.{ .r = 255, .g = 0, .b = 0 }};
     const w = bespoke.spatial.art_to_world;
-    try std.testing.expect(bespoke.layers.line_crosses(img, &no_go, w(100, 80), w(276, 58)));
-    try std.testing.expect(!bespoke.layers.line_crosses(img, &no_go, w(260, 104), w(276, 58)));
-    try std.testing.expect(!bespoke.layers.line_crosses(img, &no_go, w(78, 106), w(222, 106)));
+    try std.testing.expect(bespoke.layers.line_crosses(img, &no_go, w(140, 117), w(140, 99)));
+    try std.testing.expect(bespoke.layers.line_crosses(img, &no_go, w(140, 99), w(276, 58)));
+    try std.testing.expect(bespoke.layers.line_crosses(img, &no_go, w(96, 104), w(276, 58)));
+    try std.testing.expect(!bespoke.layers.line_crosses(img, &no_go, w(262, 114), w(276, 58)));
+    // Far marks draw smaller: the hall door at half size, the front of the square at full.
+    const sc = a.scaler_for(steps).?;
+    try std.testing.expectEqual(@as(u16, 50), sc.percent_at(58));
+    try std.testing.expect(sc.percent_at(99) < sc.percent_at(117));
 }
 
 test "P46-05: the package carries the round's imported art" {

@@ -9,7 +9,7 @@ area ShopWindow: 32 62 50 30
 area ShopDoor: 96 62 24 42
 area Archway: 270 50 48 54
 area LaneLamp: 195 71 12 36
-area Fountain: 108 97 64 46
+area Fountain: 108 69 64 46
 area MarketHall: 252 36 48 20
 area StepsLamp: 240 71 12 36
 
