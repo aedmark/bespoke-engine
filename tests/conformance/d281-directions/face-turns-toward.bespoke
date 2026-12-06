@@ -1,0 +1,23 @@
+# `face <Actor> toward <Target>` turns a person toward a mark, a person, or a prop in its room.
+# pins: D-281
+# ticks: 30
+# expect fact: Faces(Hero, Up)
+# expect fact: Faces(Guard, Left)
+
+scene Yard:
+  cast: Hero, Guard
+  props: Bell
+  marks: Gate, Tower, Post
+
+room Yard:
+  mark Gate at 100 120
+  mark Tower at 100 40
+  mark Post at 220 120
+  prop Bell at 100 40
+  start Hero at Gate
+  start Guard at Post
+
+routine Look(Hero):
+  wait 2 ticks
+  face Hero toward Bell
+  face Guard toward Hero

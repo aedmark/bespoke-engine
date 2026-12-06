@@ -1,0 +1,27 @@
+# A person who walks keeps facing the way the last walkway took them, as a Faces fact a script
+# can read: right along the row to Well, then down and right on the diagonal to Pond.
+# pins: D-281
+# ticks: 80
+# expect fact: Faces(Hero, DownRight)
+# expect fact: FacedRight(Hero)
+
+scene Yard:
+  cast: Hero
+  marks: Gate, Well, Pond
+
+room Yard:
+  mark Gate at 40 60
+  mark Well at 160 60
+  mark Pond at 196 96
+  start Hero at Gate
+
+relation FacedRight(who)
+
+when Hero arrives at Well:
+  if Faces(Hero, Right):
+    remember FacedRight(Hero)
+
+routine Go(Hero):
+  walk Hero to Well
+  wait 2 ticks
+  walk Hero to Pond

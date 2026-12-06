@@ -144,19 +144,163 @@ pub fn validate_pixels(pixels: []const Pixel) Error!void {
 }
 
 /// What a sprite is doing, which picks its animation (P46-03, D-155). A person walking takes the
-/// walk for the direction of the mark it is heading to; everything else idles.
+/// walk for the direction of the mark it is heading to; one standing takes the stand loop for
+/// the way it faces (P60-04, D-281); everything else idles. The first five are the 1.0 loops,
+/// written in the sprite and look sections; the rest ride in the `DIRS` section.
 pub const Anim = enum(u8) {
     idle,
     walk_up,
     walk_down,
     walk_left,
     walk_right,
+    walk_up_left,
+    walk_up_right,
+    walk_down_left,
+    walk_down_right,
+    stand_up,
+    stand_down,
+    stand_left,
+    stand_right,
+    stand_up_left,
+    stand_up_right,
+    stand_down_left,
+    stand_down_right,
 
     pub fn fromInt(raw: u8) ?Anim {
-        return if (raw < ANIM_COUNT) @enumFromInt(raw) else null;
+        return if (raw < ANIM_COUNT) @fromBackingInt(@intCast(raw)) else null;
+    }
+
+    /// The walk toward `dir`.
+    pub fn walk(dir: Direction) Anim {
+        return @fromBackingInt(@intCast(@backingInt(Anim.walk_up) + @as(u8, @backingInt(dir))));
+    }
+
+    /// The stand loop facing `dir`.
+    pub fn stand(dir: Direction) Anim {
+        return @fromBackingInt(@intCast(@backingInt(Anim.stand_up) + @as(u8, @backingInt(dir))));
+    }
+
+    /// The script's words for this loop, as `idle`, `walk up-left`, or `stand down`.
+    pub fn words(self: Anim) []const u8 {
+        return switch (self) {
+            .idle => "idle",
+            inline else => |a| comptime blk: {
+                const tag = @tagName(a);
+                var out: [tag.len]u8 = undefined;
+                for (tag, 0..) |ch, k| out[k] = if (ch == '_') (if (k == std.mem.indexOfScalar(u8, tag, '_').?) ' ' else '-') else ch;
+                const final = out;
+                break :blk &final;
+            },
+        };
     }
 };
 pub const ANIM_COUNT = @typeInfo(Anim).@"enum".field_names.len;
+/// The loops a 1.0 sprite or look section holds; later ones are in `DIRS` (D-281).
+pub const LEGACY_ANIM_COUNT: usize = 5;
+/// One bit per `Anim`: the loops drawn flipped left to right (D-281).
+pub const MirrorSet = u32;
+comptime {
+    if (ANIM_COUNT > @bitSizeOf(MirrorSet)) @compileError("one mirror bit per loop");
+}
+
+/// The eight ways a person can face or walk (P60-04, D-281), in the order of the walk and stand
+/// loops. The first four match the 1.0 walks.
+pub const Direction = enum(u3) {
+    up,
+    down,
+    left,
+    right,
+    up_left,
+    up_right,
+    down_left,
+    down_right,
+
+    /// The entity names a `Faces(Actor, Direction)` fact uses.
+    pub fn entity_name(self: Direction) []const u8 {
+        return switch (self) {
+            .up => "Up",
+            .down => "Down",
+            .left => "Left",
+            .right => "Right",
+            .up_left => "UpLeft",
+            .up_right => "UpRight",
+            .down_left => "DownLeft",
+            .down_right => "DownRight",
+        };
+    }
+
+    pub fn from_entity_name(name: []const u8) ?Direction {
+        inline for (@typeInfo(Direction).@"enum".field_names) |field| {
+            const d = @field(Direction, field);
+            if (std.mem.eql(u8, name, d.entity_name())) return d;
+        }
+        return null;
+    }
+
+    /// The left or right half of a diagonal, or the direction itself.
+    pub fn horizontal(self: Direction) Direction {
+        return switch (self) {
+            .up_left, .down_left => .left,
+            .up_right, .down_right => .right,
+            else => self,
+        };
+    }
+
+    /// The direction from one point toward another, in world units, as the four 1.0 walks pick
+    /// it (D-155): the larger axis, horizontal on a tie. World y grows down the screen.
+    pub fn four_way(dx: i32, dy: i32) ?Direction {
+        if (dx == 0 and dy == 0) return null;
+        if (@abs(dx) >= @abs(dy)) return if (dx < 0) .left else .right;
+        return if (dy < 0) .up else .down;
+    }
+
+    /// The direction from one point toward another in eight ways (D-281). A world unit is 4.5
+    /// art pixels across and 3 down, so the distances are compared as drawn (3:2); a heading
+    /// within about 22 degrees of a diagonal is that diagonal, and anything else is its
+    /// four-way direction. Whole numbers only, so every host picks the same loop.
+    pub fn eight_way(dx: i32, dy: i32) ?Direction {
+        const four = four_way(dx, dy) orelse return null;
+        const ax: i64 = @as(i64, @abs(dx)) * 3;
+        const ay: i64 = @as(i64, @abs(dy)) * 2;
+        const lo = @min(ax, ay);
+        const hi = @max(ax, ay);
+        // tan(22.5 degrees) is about 0.414; 2/5 keeps the test in whole numbers.
+        if (lo * 5 < hi * 2) return four;
+        if (dy < 0) return if (dx < 0) .up_left else .up_right;
+        return if (dx < 0) .down_left else .down_right;
+    }
+};
+
+/// How a person stands or moves in a frame, which picks its loop (D-281): walking toward
+/// `walk` (with `walk4`, its four-way direction, as the fallback), or standing facing `face`.
+pub const Pose = struct {
+    walk: ?Direction = null,
+    walk4: ?Direction = null,
+    face: ?Direction = null,
+};
+
+/// The loop a pose shows and whether it is drawn flipped. A walk falls back to its four-way
+/// walk, then to idle; a stand falls back from a diagonal to its left or right half, then to
+/// idle; no idle shows frame 0 (`frame_in`).
+pub const Pick = struct { anim: Anim, mirror: bool };
+
+pub fn pick(animations: [ANIM_COUNT][]const Step, mirror: MirrorSet, pose: Pose) Pick {
+    var tries: [2]?Anim = .{ null, null };
+    if (pose.walk) |w| {
+        tries = .{ Anim.walk(w), if (pose.walk4) |w4| Anim.walk(w4) else null };
+    } else if (pose.face) |f| {
+        tries = .{ Anim.stand(f), Anim.stand(f.horizontal()) };
+    }
+    for (tries) |t| {
+        const a = t orelse continue;
+        if (animations[@backingInt(a)].len > 0) return .{ .anim = a, .mirror = mirror & bit(a) != 0 };
+    }
+    return .{ .anim = .idle, .mirror = mirror & bit(.idle) != 0 };
+}
+
+pub fn bit(a: Anim) MirrorSet {
+    return @as(MirrorSet, 1) << @intCast(@backingInt(a));
+}
 /// Upper bounds a well-formed package never reaches (D-155).
 pub const MAX_STEPS: usize = 64;
 pub const MAX_DURATION: u16 = 600;
@@ -264,6 +408,8 @@ pub const Sprite = struct {
     entity: EntityId,
     image: u16,
     animations: [ANIM_COUNT][]const Step = @splat(@as([]const Step, &.{})),
+    /// The loops a `mirror` line declared, drawn flipped left to right (D-281).
+    mirror: MirrorSet = 0,
 
     /// The frame to show for `anim` at display frame `clock`. The clock is the host's counter
     /// of shown frames; it never enters the world, so a replay draws the same frames when the
@@ -276,8 +422,8 @@ pub const Sprite = struct {
 /// The frame `animations` show for `anim` at display frame `clock`: the walk falls back to the
 /// idle, and no idle shows frame 0. Shared by sprites and looks.
 pub fn frame_in(animations: [ANIM_COUNT][]const Step, anim: Anim, clock: u64) u16 {
-    var steps = animations[@intFromEnum(anim)];
-    if (steps.len == 0) steps = animations[@intFromEnum(Anim.idle)];
+    var steps = animations[@backingInt(anim)];
+    if (steps.len == 0) steps = animations[@backingInt(Anim.idle)];
     if (steps.len == 0) return 0;
     var total: u64 = 0;
     for (steps) |step| total += step.duration;
@@ -295,6 +441,7 @@ pub const Look = struct {
     name: []const u8,
     image: u16,
     animations: [ANIM_COUNT][]const Step = @splat(@as([]const Step, &.{})),
+    mirror: MirrorSet = 0,
 
     pub fn frame_at(self: Look, anim: Anim, clock: u64) u16 {
         return frame_in(self.animations, anim, clock);
@@ -585,6 +732,7 @@ pub const Art = struct {
         for (source.looks, looks) |look, *copy| {
             copy.image = look.image;
             copy.name = try allocator.dupe(u8, look.name);
+            copy.mirror = look.mirror;
             for (look.animations, &copy.animations) |steps, *own| own.* = try allocator.dupe(Step, steps);
         }
         const sprites = try allocator.alloc(Sprite, source.sprites.len);
@@ -593,6 +741,7 @@ pub const Art = struct {
         for (source.sprites, sprites) |sprite, *copy| {
             copy.entity = sprite.entity;
             copy.image = sprite.image;
+            copy.mirror = sprite.mirror;
             for (sprite.animations, &copy.animations) |steps, *own| own.* = try allocator.dupe(Step, steps);
         }
         const cycles = try allocator.alloc(ColourCycle, source.cycles.len);
@@ -721,9 +870,9 @@ test "P46-03: a sprite plays its steps by display frame and falls back to idle, 
     const idle = [_]Step{.{ .frame = 1, .duration = 30 }};
     var sprite = Sprite{ .entity = EntityId.from_int(1), .image = 0 };
     try std.testing.expectEqual(@as(u16, 0), sprite.frame_at(.walk_left, 99));
-    sprite.animations[@intFromEnum(Anim.idle)] = &idle;
+    sprite.animations[@backingInt(Anim.idle)] = &idle;
     try std.testing.expectEqual(@as(u16, 1), sprite.frame_at(.walk_left, 99));
-    sprite.animations[@intFromEnum(Anim.walk_left)] = &walk;
+    sprite.animations[@backingInt(Anim.walk_left)] = &walk;
     try std.testing.expectEqual(@as(u16, 2), sprite.frame_at(.walk_left, 0));
     try std.testing.expectEqual(@as(u16, 2), sprite.frame_at(.walk_left, 5));
     try std.testing.expectEqual(@as(u16, 3), sprite.frame_at(.walk_left, 6));
@@ -845,4 +994,38 @@ test "D-280: a scaler gives each feet row its size, in proportion between its ro
     try std.testing.expectEqual(@as(u16, 150), up.percent_at(70));
     try std.testing.expect(!(Scaler{ .scene = EntityId.from_int(2), .far_y = 60, .far_pct = 5, .near_y = 160, .near_pct = 100 }).valid());
     try std.testing.expect(!(Scaler{ .scene = EntityId.from_int(2), .far_y = 60, .far_pct = 50, .near_y = 60, .near_pct = 100 }).valid());
+}
+
+test "D-281: eight-way headings, loop words, and the pick's fallbacks" {
+    const t = std.testing;
+    // Straight lines keep their four-way direction; a drawn diagonal is a diagonal. One world
+    // unit is 4.5 art pixels across and 3 down, so (2, 3) is 9 by 9 art pixels.
+    try t.expectEqual(Direction.right, Direction.eight_way(10, 1).?);
+    try t.expectEqual(Direction.up, Direction.eight_way(0, -4).?);
+    try t.expectEqual(Direction.down_right, Direction.eight_way(2, 3).?);
+    try t.expectEqual(Direction.up_left, Direction.eight_way(-2, -3).?);
+    try t.expect(Direction.eight_way(0, 0) == null);
+    try t.expectEqual(Direction.left, Direction.four_way(-2, -2).?);
+    try t.expectEqualStrings("walk up-left", Anim.walk_up_left.words());
+    try t.expectEqualStrings("stand down", Anim.stand_down.words());
+    try t.expectEqualStrings("idle", Anim.idle.words());
+    try t.expectEqual(Anim.walk_down_right, Anim.walk(.down_right));
+    try t.expectEqual(Anim.stand_left, Anim.stand(.left));
+    try t.expectEqual(Direction.up_right, Direction.from_entity_name("UpRight").?);
+
+    var anims: [ANIM_COUNT][]const Step = @splat(@as([]const Step, &.{}));
+    const one = [_]Step{.{ .frame = 1, .duration = 6 }};
+    anims[@backingInt(Anim.walk_right)] = &one;
+    anims[@backingInt(Anim.walk_left)] = &one;
+    anims[@backingInt(Anim.stand_left)] = &one;
+    const mirror = bit(.walk_left);
+    // A diagonal with no loop of its own takes its four-way walk, mirrored where declared.
+    try t.expectEqual(Pick{ .anim = .walk_left, .mirror = true }, pick(anims, mirror, .{ .walk = .up_left, .walk4 = .left }));
+    try t.expectEqual(Pick{ .anim = .walk_right, .mirror = false }, pick(anims, mirror, .{ .walk = .down_right, .walk4 = .right }));
+    // A walk with no loop at all idles.
+    try t.expectEqual(Anim.idle, pick(anims, mirror, .{ .walk = .up, .walk4 = .up }).anim);
+    // Standing: a diagonal facing falls back to its left or right half, then to idle.
+    try t.expectEqual(Anim.stand_left, pick(anims, mirror, .{ .face = .down_left }).anim);
+    try t.expectEqual(Anim.idle, pick(anims, mirror, .{ .face = .right }).anim);
+    try t.expectEqual(Anim.idle, pick(anims, mirror, .{}).anim);
 }

@@ -171,6 +171,7 @@ pub const Project = struct {
             try w.number(anim.image);
             try w.raw(",\"anim\":");
             try w.string(@tagName(anim.anim));
+            try w.raw(if (anim.mirror) ",\"mirror\":true" else ",\"mirror\":false");
             try w.raw(",\"steps\":[");
             for (anim.steps, 0..) |step, j| {
                 if (j > 0) try w.raw(",");
@@ -3592,7 +3593,7 @@ test "the art listing names each PNG by its table path, and an edit round-trips 
     try std.testing.expect(result_has(&p, "\"script\":\"game/art.bespoke\""));
     try std.testing.expect(result_has(&p, "\"line\":1"));
     try std.testing.expect(result_has(&p, "\"frame_width\":1"));
-    try std.testing.expect(result_has(&p, "\"anim\":\"idle\",\"steps\":[[0,10],[1,20]]"));
+    try std.testing.expect(result_has(&p, "\"anim\":\"idle\",\"mirror\":false,\"steps\":[[0,10],[1,20]]"));
     try std.testing.expect(result_has(&p, "\"palette\":[]"));
 
     // The editor reads the pixels the compiler reads, paints one, and the project still builds.

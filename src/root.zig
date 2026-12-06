@@ -28,6 +28,7 @@ pub const grid = @import("grid.zig");
 pub const agency = @import("agency.zig");
 pub const mover = @import("mover.zig");
 pub const layers = @import("layers.zig");
+pub const facing = @import("facing.zig");
 pub const hint = @import("hint.zig");
 pub const spell = @import("spell.zig");
 pub const decision = @import("decision.zig");
@@ -128,6 +129,7 @@ test "root test imports all modules" {
     _ = @import("agency.zig");
     _ = @import("mover.zig");
     _ = @import("layers.zig");
+    _ = @import("facing.zig");
     _ = @import("spell.zig");
     _ = @import("decision.zig");
     _ = @import("value.zig");

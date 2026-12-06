@@ -400,19 +400,26 @@ pub fn sprite_box(art: ?*const image_mod.Art, entity: EntityId, pt: Point) ?Rect
 pub const Shown = struct {
     image: u16,
     animations: [image_mod.ANIM_COUNT][]const image_mod.Step,
+    mirror: image_mod.MirrorSet = 0,
 
     pub fn frame_at(self: Shown, anim: image_mod.Anim, clock: u64) u16 {
         return image_mod.frame_in(self.animations, anim, clock);
+    }
+
+    /// The frame a pose shows at display frame `clock`, and whether it is drawn flipped (D-281).
+    pub fn posed(self: Shown, pose: image_mod.Pose, clock: u64) struct { frame: u16, mirror: bool } {
+        const p = image_mod.pick(self.animations, self.mirror, pose);
+        return .{ .frame = image_mod.frame_in(self.animations, p.anim, clock), .mirror = p.mirror };
     }
 };
 
 pub fn shown_for(art: ?*const image_mod.Art, frame: *const RenderFrame, entity: EntityId) ?Shown {
     const a = art orelse return null;
     if (display_mod.look_of(frame, entity)) |name| {
-        if (a.look_named(name)) |look| return .{ .image = look.image, .animations = look.animations };
+        if (a.look_named(name)) |look| return .{ .image = look.image, .animations = look.animations, .mirror = look.mirror };
     }
     const sprite = a.sprite_for(entity) orelse return null;
-    return .{ .image = sprite.image, .animations = sprite.animations };
+    return .{ .image = sprite.image, .animations = sprite.animations, .mirror = sprite.mirror };
 }
 
 /// The screen box of `entity` as drawn by its active look, area, or sprite (P48-25, D-181).
@@ -1617,20 +1624,21 @@ pub const DisplayWindow = struct {
     /// art rather than on it. Returns the frame's height in frame pixels, for the label above it.
     /// Draws what `entity` shows, then its parts (P48-11, D-181). A thing with an area draws at
     /// the area's top-left; anything else stands bottom-centre on `pt`. Returns the height.
-    fn draw_parts(self: *DisplayWindow, frame: *const RenderFrame, host: EntityId, bottom: Point, anim: image_mod.Anim, labels: *TextLayoutResolver, colour_map: ?*const image_mod.ColourMap, pct: u16) void {
+    fn draw_parts(self: *DisplayWindow, frame: *const RenderFrame, host: EntityId, bottom: Point, pose: image_mod.Pose, labels: *TextLayoutResolver, colour_map: ?*const image_mod.ColourMap, pct: u16) void {
         const art = self.art.?;
         for (art.parts) |part| {
             if (part.host != host) continue;
             const part_shown = shown_for(art, frame, part.entity) orelse continue;
             const box = part_box_at(art, part, part_shown.image, bottom, pct);
-            if (self.canvas) |*cv| self.blit(cv, &art.images[part_shown.image], part_shown.frame_at(anim, self.animation_clock), box, pct, colour_map);
+            const shows = part_shown.posed(pose, self.animation_clock);
+            if (self.canvas) |*cv| self.blit(cv, &art.images[part_shown.image], shows.frame, box, pct, shows.mirror, colour_map);
             // A part stands where its host stands, so its host's feet decide its depth.
             self.cover_behind(frame, box, bottom.y, colour_map);
             labels.add_obstacle(box.x, box.y, box.w, box.h);
         }
     }
 
-    fn draw_shown(self: *DisplayWindow, frame: *const RenderFrame, entity: EntityId, shown: Shown, anim: image_mod.Anim, pt: Point, labels: *TextLayoutResolver, colour_map: ?*const image_mod.ColourMap, pct_in: u16) i32 {
+    fn draw_shown(self: *DisplayWindow, frame: *const RenderFrame, entity: EntityId, shown: Shown, pose: image_mod.Pose, pt: Point, labels: *TextLayoutResolver, colour_map: ?*const image_mod.ColourMap, pct_in: u16) i32 {
         const art = self.art.?;
         const img = &art.images[shown.image];
         // A thing anchored to an area is part of the art and keeps its size.
@@ -1641,19 +1649,21 @@ pub const DisplayWindow = struct {
             const r = area_rect(area);
             break :blk .{ .x = r.x, .y = r.y };
         } else .{ .x = pt.x - @divTrunc(w, 2), .y = pt.y - h };
-        if (self.canvas) |*cv| self.blit(cv, img, shown.frame_at(anim, self.animation_clock), .{ .x = origin.x, .y = origin.y, .w = w, .h = h }, pct, colour_map);
+        const shows = shown.posed(pose, self.animation_clock);
+        if (self.canvas) |*cv| self.blit(cv, img, shows.frame, .{ .x = origin.x, .y = origin.y, .w = w, .h = h }, pct, shows.mirror, colour_map);
         labels.add_obstacle(origin.x, origin.y, w, h);
         const bottom = Point{ .x = origin.x + @divTrunc(w, 2), .y = origin.y + h };
         self.cover_behind(frame, .{ .x = origin.x, .y = origin.y, .w = w, .h = h }, bottom.y, colour_map);
-        self.draw_parts(frame, entity, bottom, anim, labels, colour_map, pct);
+        self.draw_parts(frame, entity, bottom, pose, labels, colour_map, pct);
         return h;
     }
 
-    /// Draws one frame into `box`: at full size the 4x blit every scene used before scalers,
-    /// so their pixels and goldens are unchanged; otherwise stretched to the box (D-280).
-    fn blit(self: *DisplayWindow, cv: *Canvas, img: *const image_mod.Image, frame_index: u32, box: Rect, pct: u16, colour_map: ?*const image_mod.ColourMap) void {
+    /// Draws one frame into `box`: at full size and unflipped the 4x blit every scene used
+    /// before scalers, so their pixels and goldens are unchanged; otherwise stretched to the box
+    /// (D-280) and, for a `mirror` loop, flipped left to right (D-281).
+    fn blit(self: *DisplayWindow, cv: *Canvas, img: *const image_mod.Image, frame_index: u32, box: Rect, pct: u16, mirror: bool, colour_map: ?*const image_mod.ColourMap) void {
         _ = self;
-        if (pct == 100) cv.draw_image_cycled(img, frame_index, box.x, box.y, colour_map) else cv.draw_image_scaled(img, frame_index, box.x, box.y, box.w, box.h, colour_map);
+        if (pct == 100 and !mirror) cv.draw_image_cycled(img, frame_index, box.x, box.y, colour_map) else cv.draw_image_scaled(img, frame_index, box.x, box.y, box.w, box.h, mirror, colour_map);
     }
 
     /// Walk-behind depth (P60-02, D-279): repaints, over `box`, each backdrop pixel whose layer
@@ -1697,7 +1707,7 @@ pub const DisplayWindow = struct {
             const pbox = shown_box(art, frame, hs.entity, pt) orelse continue;
             if (pbox.y + pbox.h <= feet) continue;
             if (pbox.x >= box.x + box.w or box.x >= pbox.x + pbox.w or pbox.y >= box.y + box.h or box.y >= pbox.y + pbox.h) continue;
-            _ = self.draw_shown(frame, hs.entity, shown, .idle, pt, labels, colour_map, 100);
+            _ = self.draw_shown(frame, hs.entity, shown, .{}, pt, labels, colour_map, 100);
         }
     }
 
@@ -3444,7 +3454,7 @@ pub const DisplayWindow = struct {
             }
 
             const prop_sprite: ?Shown = shown_for(self.art, frame, hs.entity);
-            if (prop_sprite) |shown| _ = self.draw_shown(frame, hs.entity, shown, .idle, pt, &layout_resolver, colour_map, 100);
+            if (prop_sprite) |shown| _ = self.draw_shown(frame, hs.entity, shown, .{}, pt, &layout_resolver, colour_map, 100);
             const prop_drawn = prop_sprite != null or if (self.theme) |t| (if (t.prop) |draw| draw(&self.canvas.?, frame, .{
                 .hotspot = &hs,
                 .index = idx,
@@ -3454,7 +3464,7 @@ pub const DisplayWindow = struct {
             }) else false) else false;
             const prop_area: ?image_mod.Area = if (self.art) |a| a.area_for(hs.entity) else null;
             if (prop_sprite == null and prop_area != null) {
-                if (self.art) |a| self.draw_parts(frame, hs.entity, shown_anchor_bottom(a, frame, hs.entity, pt), .idle, &layout_resolver, colour_map, 100);
+                if (self.art) |a| self.draw_parts(frame, hs.entity, shown_anchor_bottom(a, frame, hs.entity, pt), .{}, &layout_resolver, colour_map, 100);
             }
             // A prop with an area is part of the art: nothing more is drawn for it (D-158).
             if (!prop_drawn and prop_area == null) {
@@ -3698,7 +3708,7 @@ pub const DisplayWindow = struct {
 
             const actor_sprite: ?Shown = shown_for(self.art, frame, e.entity);
             if (actor_sprite) |shown| {
-                const h = self.draw_shown(frame, e.entity, shown, e.heading, pt, &layout_resolver, colour_map, person_percent(self.art, frame, pt.y));
+                const h = self.draw_shown(frame, e.entity, shown, e.pose, pt, &layout_resolver, colour_map, person_percent(self.art, frame, pt.y));
                 if (art_backdrop != null) if (actor_box(self.art, frame, e.entity, pt)) |box|
                     self.redraw_props_in_front(frame, box, box.y + box.h, &layout_resolver, colour_map);
                 layout_resolver.submit(TextLabel.init(
@@ -5805,7 +5815,7 @@ test "P48-11: a Looks fact picks what a thing shows, and a part is drawn above a
     const art = image_mod.Art{
         .images = &.{ body, head },
         .sprites = &.{ .{ .entity = person, .image = 0 }, .{ .entity = hat, .image = 1 } },
-        .looks = &.{.{ .name = "BodyLit", .image = 0, .animations = .{ &idle_one, &.{}, &.{}, &.{}, &.{} } }},
+        .looks = &.{.{ .name = "BodyLit", .image = 0, .animations = .{ &idle_one, &.{}, &.{}, &.{}, &.{} } ++ @as([image_mod.ANIM_COUNT - 5][]const image_mod.Step, @splat(&.{})) }},
         .parts = &.{.{ .entity = hat, .host = person, .dx = 0, .dy = -12 }},
     };
     try art.validate();
@@ -6107,9 +6117,39 @@ test "D-280: a scaled frame samples the art under each pixel's centre" {
     const img = image_mod.Image{ .name = "Pair", .width = 2, .height = 1, .frame_width = 2, .frame_height = 1, .pixels = &px };
     var pixels: [8 * 2 * 4]u8 = @splat(0);
     var cv = Canvas.init(&pixels, 8, 2);
-    cv.draw_image_scaled(&img, 0, 1, 0, 4, 2, null);
+    cv.draw_image_scaled(&img, 0, 1, 0, 4, 2, false, null);
     try std.testing.expectEqual(@as(u8, 0), pixels[0]);
     for ([_]usize{ 1, 2 }) |x| try std.testing.expectEqual(@as(u8, 255), pixels[x * 4]);
     for ([_]usize{ 3, 4 }) |x| try std.testing.expectEqual(@as(u8, 255), pixels[x * 4 + 2]);
     try std.testing.expectEqual(@as(u8, 0), pixels[5 * 4 + 2]);
+}
+
+test "D-281: a mirror loop draws its frame flipped, and the pose picks the loop" {
+    // One frame two art pixels across, left red and right blue.
+    const red = image_mod.Pixel{ .r = 255, .g = 0, .b = 0, .a = 255 };
+    const blue = image_mod.Pixel{ .r = 0, .g = 0, .b = 255, .a = 255 };
+    var px = [_]image_mod.Pixel{ red, blue };
+    const img = image_mod.Image{ .name = "Pair", .width = 2, .height = 1, .frame_width = 2, .frame_height = 1, .pixels = &px };
+    const one = [_]image_mod.Step{.{ .frame = 0, .duration = 6 }};
+    var anims: [image_mod.ANIM_COUNT][]const image_mod.Step = @splat(@as([]const image_mod.Step, &.{}));
+    anims[@intFromEnum(image_mod.Anim.stand_right)] = &one;
+    anims[@intFromEnum(image_mod.Anim.stand_left)] = &one;
+    const shown = Shown{ .image = 0, .animations = anims, .mirror = image_mod.bit(.stand_left) };
+    const left = shown.posed(.{ .face = .left }, 0);
+    const right = shown.posed(.{ .face = .right }, 0);
+    try std.testing.expect(left.mirror and !right.mirror);
+
+    var win = try DisplayWindow.init_offscreen(std.testing.io, 64, 16);
+    defer win.deinit();
+    const cv = &win.canvas.?;
+    const box = Rect{ .x = 0, .y = 0, .w = 8, .h = 4 };
+    // Facing right, unflipped at full size: red on the left, as the 4x blit draws it.
+    win.blit(cv, &img, right.frame, box, 100, right.mirror, null);
+    try std.testing.expectEqual(@as(u8, 255), cv.pixels[0]);
+    try std.testing.expectEqual(@as(u8, 255), cv.pixels[7 * 4 + 2]);
+    // Facing left, the mirrored loop: blue on the left, red on the right.
+    win.blit(cv, &img, left.frame, box, 100, left.mirror, null);
+    try std.testing.expectEqual(@as(u8, 255), cv.pixels[0 + 2]);
+    try std.testing.expectEqual(@as(u8, 0), cv.pixels[0]);
+    try std.testing.expectEqual(@as(u8, 255), cv.pixels[7 * 4]);
 }

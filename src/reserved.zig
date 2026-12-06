@@ -47,6 +47,8 @@ pub const AUTHOR_FACING = [_]AuthorRelation{
     // A script's branch world: its countdown, and the mark of one that tore (D-235).
     .{ .name = "BranchTicksLeft", .since = .{ .major = 1, .minor = 3 } },
     .{ .name = "BranchExpired", .since = .{ .major = 1, .minor = 3 } },
+    // The way each person faces (D-281).
+    .{ .name = "Faces", .since = .{ .major = 1, .minor = 6 } },
 };
 
 /// The entry for `name` when it is newer than the language a script is written against.

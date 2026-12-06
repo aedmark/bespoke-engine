@@ -217,6 +217,8 @@ pub const ArtAnimation = struct {
     image: u16,
     anim: image_mod.Anim,
     steps: []const image_mod.Step,
+    /// A `mirror` loop, drawn flipped left to right (D-281).
+    mirror: bool = false,
 };
 
 /// What a tool needs to edit a script's art: its images, their animations, and the colours a
@@ -255,9 +257,9 @@ pub fn art_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSou
     }
     var anims: std.ArrayList(ArtAnimation) = .empty;
     for (ast.art.sprites) |sp| for (sp.animations, 0..) |steps, a| if (steps.len > 0)
-        try anims.append(arena, .{ .owner = sp.target, .look = false, .image = sp.image, .anim = @enumFromInt(a), .steps = steps });
+        try anims.append(arena, .{ .owner = sp.target, .look = false, .image = sp.image, .anim = @enumFromInt(a), .steps = steps, .mirror = sp.mirror & image_mod.bit(@enumFromInt(a)) != 0 });
     for (ast.art.looks) |lk| for (lk.animations, 0..) |steps, a| if (steps.len > 0)
-        try anims.append(arena, .{ .owner = lk.name, .look = true, .image = lk.image, .anim = @enumFromInt(a), .steps = steps });
+        try anims.append(arena, .{ .owner = lk.name, .look = true, .image = lk.image, .anim = @enumFromInt(a), .steps = steps, .mirror = lk.mirror & image_mod.bit(@enumFromInt(a)) != 0 });
     // The declared colours follow the transparent first code; a script with no `palette:`
     // block declares none and allows every colour (D-166).
     const declared = ast.art.palette_codes.len;
@@ -2259,8 +2261,14 @@ test "P46-03: art mistakes are reported on their own line" {
         .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  idle: 0, 2", .message = "image 'BellSheet' has 2 frame(s), numbered from 0; frame 2 does not exist", .line = 15 },
         .{ .source = ART_BASE ++ "sprite Bel: BellSheet", .message = "sprite 'Bel' is for a person or prop no scene declares in 'cast:' or 'props:', and no 'part' line names it", .line = 14, .hint = "Bell" },
         .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  idle: 0 for 0", .message = "sprite 'Bell' shows a frame for 0 display frames; use 1 to 600", .line = 15 },
-        .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  walk sideways: 0", .message = "sprite 'Bell' walks up, down, left, or right, not 'sideways'", .line = 15 },
+        .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  walk sideways: 0", .message = "sprite 'Bell' walks up, down, left, right, up-left, up-right, down-left, or down-right, not 'sideways'", .line = 15 },
         .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  idle: 0\n  idle: 1", .message = "sprite 'Bell' declares the 'idle' animation twice", .line = 16 },
+        // Direction loops and mirrors (P60-04, D-281).
+        .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  stand sideways: 0", .message = "sprite 'Bell' stands up, down, left, right, up-left, up-right, down-left, or down-right, not 'sideways'", .line = 15 },
+        .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  walk left: mirror walk left", .message = "sprite 'Bell' mirrors 'walk left' onto itself; name another loop", .line = 15 },
+        .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  walk left: mirror walk right", .message = "sprite 'Bell' mirrors 'walk right', which has no frames of its own in this block", .line = 15 },
+        .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  walk right: 0\n  walk left: mirror walk right\n  walk left: 1", .message = "sprite 'Bell' declares the 'walk left' animation twice", .line = 17 },
+        .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  hover: 0", .message = "sprite 'Bell' has animations 'idle', 'walk <direction>', and 'stand <direction>', not 'hover'", .line = 15 },
         .{ .source = ART_BASE ++ "image Odd:\n  \"rq\"", .message = "image 'Odd' row 1 uses code \"q\", which the palette does not declare", .line = 15 },
         .{ .source = ART_BASE ++ "image Odd:\n  \"ry\"\n  \"r\"", .message = "image 'Odd' row 2 is 1 characters wide; its first row is 2", .line = 16 },
         .{ .source = ART_BASE ++ "image Odd frames 3x2:\n  \"ryry\"\n  \"ryry\"", .message = "image 'Odd' is 4x2, which frames of 3x2 do not tile", .line = 14 },

@@ -145,6 +145,11 @@ pub const Section = enum(u8) {
     /// reader that skips it draws people at full size, which changes no fact, so an older
     /// reader may play the package. Written only when a room has a `scale` line.
     scalers,
+    /// Sprites' and looks' direction loops (P60-04, D-281): per sprite then per look its mirror
+    /// set and the walk and stand loops after the five 1.0 ones. Required: a reader that skipped
+    /// it would draw a mirrored loop unflipped. Written only when a script declares a diagonal
+    /// walk, a stand loop, or a mirror, so every other package is unchanged.
+    directions,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -170,7 +175,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
-    "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*,
+    "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
 };
 
 comptime {
@@ -670,7 +675,7 @@ fn write_art_looks(writer: anytype, art: image_mod.Art) !void {
     for (art.looks) |look| {
         try write_str(writer, look.name);
         try writer.writeInt(u16, look.image, .little);
-        for (look.animations) |steps| {
+        for (look.animations[0..image_mod.LEGACY_ANIM_COUNT]) |steps| {
             try writer.writeByte(@intCast(steps.len));
             for (steps) |step| {
                 try writer.writeInt(u16, step.frame, .little);
@@ -698,7 +703,7 @@ fn read_art_looks(allocator: std.mem.Allocator, world: *const World, reader: any
     for (looks) |*look| {
         look.name = try read_str(allocator, reader);
         look.image = try reader.takeInt(u16, .little);
-        for (&look.animations) |*steps| {
+        for (look.animations[0..image_mod.LEGACY_ANIM_COUNT]) |*steps| {
             const count = try reader.takeByte();
             if (count > image_mod.MAX_STEPS) return error.InvalidImageBinding;
             const own = try allocator.alloc(image_mod.Step, count);
@@ -822,7 +827,7 @@ fn write_art_bindings(writer: anytype, art: image_mod.Art) !void {
     for (art.sprites) |sprite| {
         try writer.writeInt(u32, sprite.entity.to_int(), .little);
         try writer.writeInt(u16, sprite.image, .little);
-        for (sprite.animations) |steps| {
+        for (sprite.animations[0..image_mod.LEGACY_ANIM_COUNT]) |steps| {
             try writer.writeByte(@intCast(steps.len));
             for (steps) |step| {
                 try writer.writeInt(u16, step.frame, .little);
@@ -851,7 +856,7 @@ fn read_art_bindings(allocator: std.mem.Allocator, world: *const World, reader: 
     for (sprites) |*sprite| {
         sprite.entity = read_entity_ref(world, reader) catch |err| return if (err == error.EndOfStream) err else error.InvalidImageBinding;
         sprite.image = try reader.takeInt(u16, .little);
-        for (&sprite.animations) |*steps| {
+        for (sprite.animations[0..image_mod.LEGACY_ANIM_COUNT]) |*steps| {
             const count = try reader.takeByte();
             if (count > image_mod.MAX_STEPS) return error.InvalidImageBinding;
             const own = try allocator.alloc(image_mod.Step, count);
@@ -958,6 +963,79 @@ fn read_art_cycles(allocator: std.mem.Allocator, reader: anytype, art: *image_mo
             try reader.readSliceAll(&rgb);
             c.* = .{ .r = rgb[0], .g = rgb[1], .b = rgb[2] };
         }
+    }
+    art.validate() catch |err| return switch (err) {
+        error.InvalidImageBinding => error.InvalidImageBinding,
+        else => err,
+    };
+}
+
+/// Whether any sprite or look has a loop past the five 1.0 ones, or a mirror (D-281).
+fn uses_directions(art: image_mod.Art) bool {
+    for (art.sprites) |sp| {
+        if (sp.mirror != 0) return true;
+        for (sp.animations[image_mod.LEGACY_ANIM_COUNT..]) |steps| if (steps.len > 0) return true;
+    }
+    for (art.looks) |lk| {
+        if (lk.mirror != 0) return true;
+        for (lk.animations[image_mod.LEGACY_ANIM_COUNT..]) |steps| if (steps.len > 0) return true;
+    }
+    return false;
+}
+
+fn write_steps(writer: anytype, steps: []const image_mod.Step) !void {
+    try writer.writeByte(@intCast(steps.len));
+    for (steps) |step| {
+        try writer.writeInt(u16, step.frame, .little);
+        try writer.writeInt(u16, step.duration, .little);
+    }
+}
+
+fn read_steps(allocator: std.mem.Allocator, reader: anytype) ![]const image_mod.Step {
+    const count = try reader.takeByte();
+    if (count > image_mod.MAX_STEPS) return error.InvalidImageBinding;
+    const own = try allocator.alloc(image_mod.Step, count);
+    for (own) |*step| step.* = .{
+        .frame = try reader.takeInt(u16, .little),
+        .duration = try reader.takeInt(u16, .little),
+    };
+    return own;
+}
+
+/// Version 1 `DIRS` (D-281): the sprite and look counts, then per sprite and then per look its
+/// mirror set and its loops after the five 1.0 ones, as a step count and (frame, duration)
+/// pairs.
+fn write_art_directions(writer: anytype, art: image_mod.Art) !void {
+    try writer.writeInt(u32, @intCast(art.sprites.len), .little);
+    try writer.writeInt(u32, @intCast(art.looks.len), .little);
+    for (art.sprites) |sp| {
+        try writer.writeInt(u32, sp.mirror, .little);
+        for (sp.animations[image_mod.LEGACY_ANIM_COUNT..]) |steps| try write_steps(writer, steps);
+    }
+    for (art.looks) |lk| {
+        try writer.writeInt(u32, lk.mirror, .little);
+        for (lk.animations[image_mod.LEGACY_ANIM_COUNT..]) |steps| try write_steps(writer, steps);
+    }
+}
+
+/// Untrusted input: the counts must match the sprites and looks already read, a mirror set
+/// names only loops this reader knows, and `art.validate()` checks every frame.
+fn read_art_directions(allocator: std.mem.Allocator, reader: anytype, art: *image_mod.Art) !void {
+    const sprite_count = try reader.takeInt(u32, .little);
+    const look_count = try reader.takeInt(u32, .little);
+    if (sprite_count != art.sprites.len or look_count != art.looks.len) return error.InvalidImageBinding;
+    const known: image_mod.MirrorSet = (@as(image_mod.MirrorSet, 1) << image_mod.ANIM_COUNT) - 1;
+    const sprites: []image_mod.Sprite = @constCast(art.sprites);
+    for (sprites) |*sp| {
+        sp.mirror = try reader.takeInt(u32, .little);
+        if (sp.mirror & ~known != 0) return error.InvalidImageBinding;
+        for (sp.animations[image_mod.LEGACY_ANIM_COUNT..]) |*steps| steps.* = try read_steps(allocator, reader);
+    }
+    const looks: []image_mod.Look = @constCast(art.looks);
+    for (looks) |*lk| {
+        lk.mirror = try reader.takeInt(u32, .little);
+        if (lk.mirror & ~known != 0) return error.InvalidImageBinding;
+        for (lk.animations[image_mod.LEGACY_ANIM_COUNT..]) |*steps| steps.* = try read_steps(allocator, reader);
     }
     art.validate() catch |err| return switch (err) {
         error.InvalidImageBinding => error.InvalidImageBinding,
@@ -2183,6 +2261,7 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         },
         .cycles => return used(compiled.art.cycles.len) and try done(write_art_cycles(w, compiled.art)),
         .layers => return used(compiled.art.layers.len) and try done(write_art_layers(w, compiled.art)),
+        .directions => return uses_directions(compiled.art) and try done(write_art_directions(w, compiled.art)),
         .scalers => {
             if (compiled.art.scalers.len == 0) return false;
             try w.writeInt(u16, @intCast(compiled.art.scalers.len), .little);
@@ -3061,6 +3140,11 @@ pub fn load_package_linked(
     if (comptime linked.contains(.layers)) if (table.get(.layers)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
         try read_art_layers(allocator, world, &stream, &art);
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.directions)) if (table.get(.directions)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        try read_art_directions(allocator, &stream, &art);
         try finish(&stream);
     };
     if (comptime linked.contains(.scalers)) if (table.get(.scalers)) |bytes| {
@@ -4824,6 +4908,100 @@ test "D-279: layers ride in a required LAYR section, and a no-go colour drops th
         defer spatial.deinit();
         var stream: std.Io.Reader = .fixed(bad);
         try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
+    }
+}
+
+test "D-281: compatibility fixture format-1-directions.bspk loads its direction loops" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-directions.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.directions));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const sprite = loaded.art.sprite_for(world.lookup_entity("Hero").?).?;
+    try testing.expectEqual(image_mod.bit(.walk_left) | image_mod.bit(.stand_left), sprite.mirror);
+    try testing.expectEqual(@as(usize, 1), sprite.animations[@intFromEnum(image_mod.Anim.walk_down_right)].len);
+    try testing.expectEqual(@as(u16, 8), sprite.animations[@intFromEnum(image_mod.Anim.walk_down_right)][0].duration);
+    try testing.expectEqual(@as(u16, 2), sprite.animations[@intFromEnum(image_mod.Anim.stand_left)][0].frame);
+    try testing.expect(world.lookup_relation("Faces") != null);
+    try testing.expect(world.lookup_entity("DownLeft") != null);
+}
+
+test "D-281: direction loops ride in a required DIRS section, written only when used" {
+    const testing = std.testing;
+    const art =
+        \\scene Yard:
+        \\  cast: Hero
+        \\  marks: Gate
+        \\palette:
+        \\  "." transparent
+        \\  "r" 200 40 40
+        \\image HeroSheet frames 1x1:
+        \\  "rr"
+        \\
+    ;
+    var plain = std.array_list.Managed(u8).init(testing.allocator);
+    defer plain.deinit();
+    try package_of(testing.allocator, art ++ "sprite Hero: HeroSheet\n  idle: 0\n  walk right: 1\n", &plain);
+    try testing.expect(!(try sections_of(plain.items)).contains(.directions));
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, art ++ "sprite Hero: HeroSheet\n  walk right: 1\n  walk left: mirror walk right\n  stand up-left: 0, 1 for 9\n", &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const dirs = table.get(.directions).?;
+    const header_at = @intFromPtr(dirs.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("DIRS", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(SECTION_REQUIRED, bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        const sprite = loaded.art.sprite_for(world.lookup_entity("Hero").?).?;
+        try testing.expectEqual(image_mod.bit(.walk_left), sprite.mirror);
+        try testing.expectEqual(@as(u16, 1), sprite.animations[@intFromEnum(image_mod.Anim.walk_left)][0].frame);
+        const stand = sprite.animations[@intFromEnum(image_mod.Anim.stand_up_left)];
+        try testing.expectEqual(@as(usize, 2), stand.len);
+        try testing.expectEqual(@as(u16, 9), stand[1].duration);
+    }
+    {
+        // A mirror bit for a loop this reader does not know is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(dirs.ptr) - @intFromPtr(bytes.items.ptr);
+        std.mem.writeInt(u32, bad[at + 8 ..][0..4], 1 << 31, .little);
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
+    }
+    {
+        // An older reader does not know the tag and, as it is required, refuses the package.
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "DIR9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        if (load_package(testing.allocator, &stream, &world, &spatial)) |ok| {
+            var loaded = ok;
+            loaded.deinit();
+            return error.TestUnexpectedResult;
+        } else |_| {}
     }
 }
 

@@ -30,7 +30,8 @@ function createPaint(desk, screen, hooks) {
   // and written in one step on release.
   const SHAPES = new Set(['line', 'curve', 'box', 'fbox', 'ellipse', 'fellipse']);
   const OUTLINE_OF = { fbox: 'box', fellipse: 'ellipse' }; // a filled shape previews as its outline
-  const ANIM_LABEL = { idle: 'idle', walk_up: 'walk up', walk_down: 'walk down', walk_left: 'walk left', walk_right: 'walk right' };
+  // A loop's script words: `walk_up_left` reads `walk up-left` (D-281).
+  const animLabel = (a) => a.anim.replace('_', ' ').replace(/_/g, '-') + (a.mirror ? ' (mirror)' : '');
   const svg = (paths) => `<svg viewBox="0 0 16 16" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true">${paths}</svg>`;
   const ICONS = {
     pencil: svg('<path d="M11 1h2v1h1v1h1v2h-1v1h-1v1h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v1H2v-4h1v-1h1V9h1V8h1V7h1V6h1V5h1V4h1V3h1V1zM3 12v1h1v1h1v-1H4v-1H3z"/>'),
@@ -2112,7 +2113,11 @@ function createPaint(desk, screen, hooks) {
       const fx = (frame % colsN) * img.frame_width;
       const fy = Math.floor(frame / colsN) * img.frame_height;
       pctx.clearRect(0, 0, prevCanvas.width, prevCanvas.height);
+      // A mirror loop plays its frames flipped left to right, as the engine draws it (D-281).
+      pctx.save();
+      if (a.mirror) { pctx.translate(img.frame_width, 0); pctx.scale(-1, 1); }
       pctx.drawImage(sheet, fx, fy, img.frame_width, img.frame_height, 0, 0, img.frame_width, img.frame_height);
+      pctx.restore();
       prevCanvas.dataset.frame = String(frame);
       raf = requestAnimationFrame(animate);
     }
@@ -2480,7 +2485,7 @@ function createPaint(desk, screen, hooks) {
           const list2 = anims();
           if (list2.length) {
             list2.forEach((a, i) => {
-              const b = desk.button(targetWin, `anim:${i}`, `${a.owner} ${ANIM_LABEL[a.anim] || a.anim}`);
+              const b = desk.button(targetWin, `anim:${i}`, `${a.owner} ${animLabel(a)}`);
               if (E.preview === i) b.classList.add('selected');
               animBar.appendChild(b);
             });

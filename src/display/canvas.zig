@@ -361,7 +361,8 @@ pub const Canvas = struct {
     /// Draws `frame` of `img` stretched to `w`x`h` canvas pixels at (`x`, `y`), nearest pixel
     /// (P60-03, D-280): a scaled person. Each canvas pixel samples the art pixel under its
     /// centre in whole numbers, so the same size draws the same pixels on every host.
-    pub fn draw_image_scaled(self: *Canvas, img: *const image.Image, frame: u32, x: i32, y: i32, w: i32, h: i32, colour_map: ?*const image.ColourMap) void {
+    /// With `flip`, column 0 of the frame lands on the right edge (a `mirror` loop, D-281).
+    pub fn draw_image_scaled(self: *Canvas, img: *const image.Image, frame: u32, x: i32, y: i32, w: i32, h: i32, flip: bool, colour_map: ?*const image.ColourMap) void {
         std.debug.assert(frame < img.frame_count());
         if (w <= 0 or h <= 0) return;
         const fw: i64 = img.frame_width;
@@ -377,7 +378,8 @@ pub const Canvas = struct {
             const ay: u16 = @intCast(@divTrunc((2 * @as(i64, py - y) + 1) * fh, 2 * @as(i64, h)));
             var px = px0;
             while (px < px1) : (px += 1) {
-                const ax: u16 = @intCast(@divTrunc((2 * @as(i64, px - x) + 1) * fw, 2 * @as(i64, w)));
+                const col: u16 = @intCast(@divTrunc((2 * @as(i64, px - x) + 1) * fw, 2 * @as(i64, w)));
+                const ax: u16 = if (flip) @intCast(fw - 1 - col) else col;
                 var c = img.frame_pixel(frame, ax, ay);
                 if (c.a == 0) continue;
                 if (colour_map) |map| c = map.remap(c);

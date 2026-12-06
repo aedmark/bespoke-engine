@@ -14,6 +14,7 @@ pub const DistaffInput = draft_mod.DistaffInput;
 const dialogue_mod = @import("dialogue.zig");
 const mml_mod = @import("mml.zig");
 const image_mod = @import("image.zig");
+const facing_mod = @import("facing.zig");
 const MotorAgent = spatial_mod.MotorAgent;
 pub const WeaveOutcome = draft_mod.WeaveOutcome;
 
@@ -49,9 +50,10 @@ pub const RenderEntity = struct {
     y: i32,
     current_wp: WaypointId,
     is_moving: bool,
-    /// Which way a walking person is heading, toward the next mark on its path; `.idle` when
-    /// it stands still (P46-03). It picks a sprite's walk animation and nothing else.
-    heading: image_mod.Anim = .idle,
+    /// How a person walks or stands (P46-03, D-281): toward the next mark on its path in eight
+    /// directions and four, or, standing still, the way its `Faces` fact says. It picks a
+    /// sprite's loop and nothing else.
+    pose: image_mod.Pose = .{},
 
     pub fn get_name(self: *const RenderEntity) []const u8 {
         return self.name[0..self.name_len];
@@ -569,18 +571,16 @@ pub fn current_score_entity(world: *const world_mod.World, scene: ?EntityId) ?En
     return EntityId.from_int(fact.object_or_value);
 }
 
-/// The direction a walking agent faces: toward the next mark on its path, by the larger of the
-/// two world-axis distances, horizontal on a tie. World y grows down the screen (P46-03).
-fn heading_of(spatial: *const SpatialSystem, agent: *const MotorAgent) image_mod.Anim {
-    if (!agent.is_moving) return .idle;
-    const path = agent.path orelse return .idle;
-    if (agent.path_index >= path.len) return .idle;
-    const next = spatial.graph.get_waypoint(path[agent.path_index]) orelse return .idle;
-    const dx = next.pos.x - agent.pos.x;
-    const dy = next.pos.y - agent.pos.y;
-    if (dx == 0 and dy == 0) return .idle;
-    if (@abs(dx) >= @abs(dy)) return if (dx < 0) .walk_left else .walk_right;
-    return if (dy < 0) .walk_up else .walk_down;
+/// How an agent walks or stands (P46-03, D-281): walking, toward the next mark on its path in
+/// eight directions, with the 1.0 four-way direction (the larger world-axis distance,
+/// horizontal on a tie) as the fallback; standing, the way its `Faces` fact says.
+fn pose_of(world: *const World, spatial: *const SpatialSystem, agent: *const MotorAgent) image_mod.Pose {
+    if (facing_mod.heading(spatial, agent)) |walk| {
+        const path = agent.path.?;
+        const next = spatial.graph.get_waypoint(path[agent.path_index]).?;
+        return .{ .walk = walk, .walk4 = image_mod.Direction.four_way(next.pos.x - agent.pos.x, next.pos.y - agent.pos.y) };
+    }
+    return .{ .face = facing_mod.facing(world, agent.entity) };
 }
 
 pub const DisplayBridge = struct {
@@ -719,7 +719,7 @@ pub const DisplayBridge = struct {
                 .y = agent.pos.y,
                 .current_wp = agent.current_wp,
                 .is_moving = agent.is_moving,
-                .heading = heading_of(spatial, agent),
+                .pose = pose_of(world, spatial, agent),
             };
             if (world.get_entity_name(agent.entity)) |n| {
                 const len = @min(n.len, re.name.len);

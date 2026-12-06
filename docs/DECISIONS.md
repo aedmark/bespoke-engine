@@ -3573,6 +3573,20 @@ Decision:
 
 Consequences: no golden moved. No showcase uses a scaler yet, for the reason D-279 gives for layers: the scenes with sprite people stand their marks on one row. The Studio room editor keeps the `scale` line as written.
 
+## D-281 Direction Loops: Eight-Way Walks, a Kept Facing, and Mirrored Loops (2026-12-05, status: accepted)
+
+D-155 gave sprites four walks and one idle, picked from the heading by the larger world-axis distance. Classic adventure engines also walked diagonals, kept a standing actor facing the way it last moved, and drew left from right flipped. The maintainer chose all three on 2026-12-05 (P60-04): diagonals and standing loops, the facing as a world fact, and explicit `mirror` lines.
+
+Decision:
+
+1. A sprite or look may declare `walk up-left:`, `walk up-right:`, `walk down-left:`, `walk down-right:`, and `stand <direction>:` for all eight directions, beside `idle` and the four 1.0 walks. A walking person takes the eight-way walk toward the next mark on its path, with the distances compared as drawn (a world unit is 4.5 art pixels across and 3 down) and a diagonal within about 22 degrees, in whole numbers. A missing diagonal falls back to the 1.0 four-way walk, unchanged, then idle. A standing person takes the stand loop for the way it faces; a missing diagonal stand falls back to its left or right half, then idle. A sprite without the new loops draws as before.
+2. `<loop>: mirror <loop>` draws another loop of the same block flipped left to right. The named loop needs frames of its own (mirroring a mirror would flip it back), and a loop may not mirror itself. Nothing flips unless a line says so, so a sprite with one side drawn is unchanged.
+3. The facing is a world fact, `Faces(<Actor>, <Direction>)`, a property whose object is one of `Up`, `Down`, `Left`, `Right`, `UpLeft`, `UpRight`, `DownLeft`, `DownRight`. `src/facing.zig` updates it once per tick in `host.tick`, from world positions: a walking person faces its heading, and a stopped one keeps the last. `face <Actor> toward <Target>`, which compiled to a cue nothing read, now turns the actor toward a person, a mark, or a prop in its room. Saves, rewind, and replay therefore show the same stand loop, and a script may read `Faces`.
+4. The engine keeps `Faces` only for a program that interned it: a stand loop, a `face` line, or a script that reads it. The compiler then interns the eight direction entities, so a tick never adds one. `Faces` is author-facing from 1.6; a script that declares its own keeps it, and the engine writes none (D-180).
+5. The new loops and every mirror bit ride in a new required `DIRS` section, written only when a script uses one; the sprite and look sections keep their five 1.0 loops. A reader that skipped `DIRS` would draw a mirrored loop unflipped, so it must refuse the package. Fixture `format-1-directions`.
+
+Consequences: the Spitting Contest and Tavern Heist, which use `face`, now keep `Faces` facts, so their transcript and browser goldens moved by fact counts; no other golden moved. No showcase draws the new loops yet, since none has art for them. The Studio pixel editor lists the new loops by their script words and plays a mirror loop flipped.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

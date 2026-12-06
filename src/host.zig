@@ -23,6 +23,7 @@ const grid_mod = @import("grid.zig");
 const agency_mod = @import("agency.zig");
 const mover_mod = @import("mover.zig");
 const layers_mod = @import("layers.zig");
+const facing_mod = @import("facing.zig");
 const command_mod = @import("command.zig");
 const spell_mod = @import("spell.zig");
 const decision_mod = @import("decision.zig");
@@ -200,6 +201,7 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     try fire_scene_events(vm, compiled);
     const woven = try vm.dispatch_pending_weaves(compiled);
     try update_stands_at(vm);
+    try update_faces(vm);
     // Cues a script's `fire` queued this tick; their handlers run on the next (D-223).
     _ = try vm.dispatch_pending_fires(compiled);
     // Paths, routines, and duels a script's `choose path`, `start`, and `duel` asked for this
@@ -576,6 +578,20 @@ fn update_stands_at(vm: *VM) !void {
         if (have != null) _ = vm.world.forget(actor, rel, null);
         if (want) |mark| try vm.world.remember(actor, rel, mark.to_int(), 0);
     }
+}
+
+/// Keeps `Faces(<Actor>, <Direction>)` for walking people and for this tick's `face` lines
+/// (P60-04, D-281). Only for a program that interned `Faces`; see `facing.zig`.
+fn update_faces(vm: *VM) !void {
+    const sp = vm.spatial orelse return;
+    var turns: [facing_mod.MAX_WALKERS]facing_mod.Turn = undefined;
+    var n: usize = 0;
+    for (vm.emitted_cues.items) |cue| {
+        if (cue.cue_id != facing_mod.FACE_CUE_ID or cue.arg_count != 2 or n == turns.len) continue;
+        turns[n] = .{ .actor = EntityId.from_int(cue.args[0]), .target = EntityId.from_int(cue.args[1]) };
+        n += 1;
+    }
+    try facing_mod.step(vm.world, sp, turns[0..n]);
 }
 
 /// The relation the engine keeps for scenes the player has left (D-216).

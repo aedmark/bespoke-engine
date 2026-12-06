@@ -1,0 +1,30 @@
+# Compatibility fixture (P60-04, D-281): a sprite with a diagonal walk, stand loops, and mirrored
+# loops, which ride in the required DIRS section, and a `face` line that keeps Faces.
+scene Yard:
+  cast: Hero
+  marks: Gate, Well
+
+room Yard:
+  mark Gate at 40 60
+  mark Well at 160 60
+  start Hero at Gate
+
+palette:
+  "." transparent
+  "r" 200 40 40
+
+image HeroSheet frames 2x2:
+  "r.r..r"
+  "rrrrrr"
+
+sprite Hero: HeroSheet
+  idle: 0
+  walk right: 1, 2
+  walk left: mirror walk right
+  walk down-right: 1 for 8
+  stand right: 2
+  stand left: mirror stand right
+
+routine Go(Hero):
+  walk Hero to Well
+  face Hero toward Gate

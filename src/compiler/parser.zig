@@ -769,6 +769,7 @@ pub const SpriteSource = struct {
     at: Token,
     image: Token,
     animations: [image_mod.ANIM_COUNT][]const StepSource = @splat(@as([]const StepSource, &.{})),
+    mirror: image_mod.MirrorSet = 0,
 };
 
 /// Art resolved from the declarations above: pixels are palette indices, and bindings name
@@ -802,15 +803,16 @@ pub const CycleSource = struct {
 /// `area <Prop>: x y w h` in art pixels (P46-05, D-158).
 pub const AreaBinding = struct { target: []const u8, x: u16, y: u16, w: u16, h: u16, at: Token };
 pub const BackdropBinding = struct { scene: []const u8, image: u16 };
-pub const SpriteBinding = struct { target: []const u8, image: u16, animations: [image_mod.ANIM_COUNT][]const image_mod.Step };
+pub const SpriteBinding = struct { target: []const u8, image: u16, animations: [image_mod.ANIM_COUNT][]const image_mod.Step, mirror: image_mod.MirrorSet = 0 };
 /// `look <Name>: <Image>` with its animation lines (P48-11, D-181).
 pub const LookSource = struct {
     name: []const u8,
     at: Token,
     image: Token,
     animations: [image_mod.ANIM_COUNT][]const StepSource = @splat(@as([]const StepSource, &.{})),
+    mirror: image_mod.MirrorSet = 0,
 };
-pub const LookBinding = struct { name: []const u8, image: u16, animations: [image_mod.ANIM_COUNT][]const image_mod.Step };
+pub const LookBinding = struct { name: []const u8, image: u16, animations: [image_mod.ANIM_COUNT][]const image_mod.Step, mirror: image_mod.MirrorSet = 0 };
 /// `part <Part> of <Host> at <dx> <dy>` (P48-11, D-181).
 pub const PartBinding = struct { part: []const u8, host: []const u8, dx: i16, dy: i16, at: Token };
 
@@ -4555,32 +4557,66 @@ pub const Parser = struct {
         if (self.current.tag != .colon) return self.error_at(self.current, "sprite '{s}' expects ':' and the image it is drawn from", .{target});
         try self.advance();
         var src = SpriteSource{ .target = target, .at = at, .image = try self.take_image_name() };
-        src.animations = try self.parse_animations("sprite", target);
+        src.animations = try self.parse_animations("sprite", target, &src.mirror);
         for (self.sprite_srcs.items) |prior| {
             if (std.mem.eql(u8, prior.target, target)) return self.error_at(at, "'{s}' has two sprites; declare one", .{target});
         }
         try self.sprite_srcs.append(self.allocator, src);
     }
 
-    /// The indented `idle:` and `walk <dir>:` lines under a sprite or look (P46-03, P48-11).
-    fn parse_animations(self: *Parser, what: []const u8, owner: []const u8) ![image_mod.ANIM_COUNT][]const StepSource {
+    /// The loop a `walk <dir>` or `stand <dir>` names (D-155, D-281): `up`, `down`, `left`,
+    /// `right`, or a diagonal such as `up-left`.
+    fn direction_word(word: []const u8) ?image_mod.Direction {
+        const words = [_][]const u8{ "up", "down", "left", "right", "up-left", "up-right", "down-left", "down-right" };
+        for (words, 0..) |w, k| if (std.mem.eql(u8, word, w)) return @enumFromInt(k);
+        return null;
+    }
+
+    /// `idle`, `walk <dir>`, or `stand <dir>` at the current token, the words a loop line and a
+    /// `mirror` line start with.
+    fn parse_loop_name(self: *Parser, what: []const u8, owner: []const u8) !image_mod.Anim {
+        const anim_tok = self.current;
+        try self.advance();
+        if (anim_tok.tag == .identifier and std.mem.eql(u8, anim_tok.slice, "idle")) return .idle;
+        const is_walk = anim_tok.tag == .kw_walk;
+        const is_stand = anim_tok.tag == .identifier and std.mem.eql(u8, anim_tok.slice, "stand");
+        if (!is_walk and !is_stand) return self.error_at(anim_tok, "{s} '{s}' has animations 'idle', 'walk <direction>', and 'stand <direction>', not '{s}'", .{ what, owner, anim_tok.slice });
+        const dir_tok = self.current;
+        try self.advance();
+        const dir = direction_word(dir_tok.slice) orelse return self.error_at(dir_tok, "{s} '{s}' {s}s up, down, left, right, up-left, up-right, down-left, or down-right, not '{s}'", .{ what, owner, anim_tok.slice, dir_tok.slice });
+        return if (is_walk) image_mod.Anim.walk(dir) else image_mod.Anim.stand(dir);
+    }
+
+    /// The indented loop lines under a sprite or look (P46-03, P48-11, P60-04): `idle:`,
+    /// `walk <dir>:`, and `stand <dir>:`, each a list of frames, or `mirror <loop>` to draw
+    /// another loop of the same block flipped left to right (D-281). `mirror` lines are resolved
+    /// once the block is read, so a mirror may name a loop declared below it.
+    fn parse_animations(self: *Parser, what: []const u8, owner: []const u8, mirror: *image_mod.MirrorSet) ![image_mod.ANIM_COUNT][]const StepSource {
         var animations: [image_mod.ANIM_COUNT][]const StepSource = @splat(@as([]const StepSource, &.{}));
+        const Mirror = struct { slot: image_mod.Anim, of: image_mod.Anim, at: Token };
+        var mirrors: [image_mod.ANIM_COUNT]Mirror = undefined;
+        var mirror_count: usize = 0;
         if (self.current.tag != .indent) return animations;
         try self.advance();
         while (self.current.tag != .dedent and self.current.tag != .eof) {
             const anim_tok = self.current;
-            try self.advance();
-            const anim: image_mod.Anim = if (anim_tok.tag == .identifier and std.mem.eql(u8, anim_tok.slice, "idle"))
-                .idle
-            else if (anim_tok.tag == .kw_walk) blk: {
-                const dir = self.current;
-                try self.advance();
-                const which: ?image_mod.Anim = if (std.mem.eql(u8, dir.slice, "up")) .walk_up else if (std.mem.eql(u8, dir.slice, "down")) .walk_down else if (std.mem.eql(u8, dir.slice, "left")) .walk_left else if (std.mem.eql(u8, dir.slice, "right")) .walk_right else null;
-                break :blk which orelse return self.error_at(dir, "{s} '{s}' walks up, down, left, or right, not '{s}'", .{ what, owner, dir.slice });
-            } else return self.error_at(anim_tok, "{s} '{s}' has animations 'idle' and 'walk up', 'walk down', 'walk left', 'walk right', not '{s}'", .{ what, owner, anim_tok.slice });
+            const anim = try self.parse_loop_name(what, owner);
             const slot = &animations[@intFromEnum(anim)];
-            if (slot.len > 0) return self.error_at(anim_tok, "{s} '{s}' declares the '{s}' animation twice", .{ what, owner, @tagName(anim) });
+            const already = slot.len > 0 or for (mirrors[0..mirror_count]) |m| {
+                if (m.slot == anim) break true;
+            } else false;
+            if (already) return self.error_at(anim_tok, "{s} '{s}' declares the '{s}' animation twice", .{ what, owner, anim.words() });
             _ = try self.expect(.colon);
+            if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "mirror")) {
+                const mirror_tok = self.current;
+                try self.advance();
+                const of = try self.parse_loop_name(what, owner);
+                if (of == anim) return self.error_at(mirror_tok, "{s} '{s}' mirrors '{s}' onto itself; name another loop", .{ what, owner, anim.words() });
+                mirrors[mirror_count] = .{ .slot = anim, .of = of, .at = mirror_tok };
+                mirror_count += 1;
+                if (self.current.tag == .newline) try self.advance();
+                continue;
+            }
             var steps = std.array_list.Managed(StepSource).init(self.allocator);
             while (true) {
                 const frame_tok = self.current;
@@ -4603,6 +4639,14 @@ pub const Parser = struct {
             slot.* = try steps.toOwnedSlice();
         }
         _ = try self.expect(.dedent);
+        // A mirror draws the frames of a loop that has its own, flipped; mirroring a mirror
+        // would only flip it back, so it is refused.
+        for (mirrors[0..mirror_count]) |m| {
+            const frames = animations[@intFromEnum(m.of)];
+            if (frames.len == 0) return self.error_at(m.at, "{s} '{s}' mirrors '{s}', which has no frames of its own in this block", .{ what, owner, m.of.words() });
+            animations[@intFromEnum(m.slot)] = frames;
+            mirror.* |= image_mod.bit(m.slot);
+        }
         return animations;
     }
 
@@ -4623,7 +4667,7 @@ pub const Parser = struct {
             return;
         }
         var src = LookSource{ .name = name, .at = at, .image = try self.take_image_name() };
-        src.animations = try self.parse_animations("look", name);
+        src.animations = try self.parse_animations("look", name, &src.mirror);
         for (self.look_srcs.items) |prior| {
             if (std.mem.eql(u8, prior.name, name)) return self.error_at(at, "look '{s}' is declared twice", .{name});
         }
@@ -4877,7 +4921,7 @@ pub const Parser = struct {
                 if (std.mem.eql(u8, img.name, src.name)) return self.error_at(src.at, "look '{s}' has the name of an image; give it its own", .{src.name});
             }
             const index = try self.image_index(src.image, "look", src.name);
-            try looks.append(.{ .name = src.name, .image = index, .animations = try self.resolve_steps(src.animations, images.items[index].frame_count(), src.image.slice) });
+            try looks.append(.{ .name = src.name, .image = index, .animations = try self.resolve_steps(src.animations, images.items[index].frame_count(), src.image.slice), .mirror = src.mirror });
         }
 
         var sprites = std.array_list.Managed(SpriteBinding).init(self.allocator);
@@ -4904,11 +4948,11 @@ pub const Parser = struct {
                 for (src.animations) |steps| {
                     if (steps.len > 0) return self.error_at(steps[0].at, "sprite '{s}' shows look '{s}', which has its own animations; move these lines to the look", .{ src.target, look.name });
                 }
-                try sprites.append(.{ .target = src.target, .image = look.image, .animations = look.animations });
+                try sprites.append(.{ .target = src.target, .image = look.image, .animations = look.animations, .mirror = look.mirror });
                 continue;
             }
             const index = try self.image_index(src.image, "sprite", src.target);
-            try sprites.append(.{ .target = src.target, .image = index, .animations = try self.resolve_steps(src.animations, images.items[index].frame_count(), src.image.slice) });
+            try sprites.append(.{ .target = src.target, .image = index, .animations = try self.resolve_steps(src.animations, images.items[index].frame_count(), src.image.slice), .mirror = src.mirror });
         }
         for (self.part_srcs.items) |part| {
             const host_on_stage = for (ast.cast.items) |name| {

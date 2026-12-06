@@ -1,0 +1,19 @@
+# A script that declares its own Faces keeps it, and the engine writes none (D-180).
+# pins: D-281
+# ticks: 30
+# expect no fact: Faces(Hero, Right)
+
+scene Yard:
+  cast: Hero
+  marks: Gate, Well
+
+room Yard:
+  mark Gate at 40 60
+  mark Well at 160 60
+  start Hero at Gate
+
+relation Faces(who, way)
+
+routine Go(Hero):
+  walk Hero to Well
+  face Hero toward Well

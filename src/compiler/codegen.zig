@@ -36,6 +36,7 @@ const image_mod = @import("../image.zig");
 const command_mod = @import("../command.zig");
 const mover_mod = @import("../mover.zig");
 const layers_mod = @import("../layers.zig");
+const facing_mod = @import("../facing.zig");
 const mml = @import("../mml.zig");
 const dialogue_lifecycle = @import("../dialogue.zig");
 pub const CompiledDraft = draft_mod.CompiledDraft;
@@ -1783,6 +1784,10 @@ pub const Codegen = struct {
             spell_prop = mut_self.world.lookup_entity(prop) orelse try mut_self.intern_entity_checked(prop);
         };
         const art = try mut_self.compile_art(&ast.art);
+        // A script that only reads `Faces` still needs the eight direction entities the engine
+        // writes (D-281), interned now so a tick never adds one. One that declared its own
+        // `Faces` keeps it whole (D-180).
+        if (mut_self.world.lookup_relation(facing_mod.FACES_RELATION) != null and reserved_mod.engine_may_use(mut_self.world, facing_mod.FACES_RELATION)) try facing_mod.intern(mut_self.world);
         return CompiledProgram{
             .player = player,
             .spell_prop = spell_prop,
@@ -1889,6 +1894,7 @@ pub const Codegen = struct {
             .entity = try self.intern_entity_checked(sp.target),
             .image = sp.image,
             .animations = sp.animations,
+            .mirror = sp.mirror,
         };
         const areas = try self.allocator.alloc(image_mod.Area, decl.areas.len);
         defer self.allocator.free(areas);
@@ -1898,8 +1904,15 @@ pub const Codegen = struct {
         for (decl.looks, looks) |l, *out| {
             try self.check_thing_name(l.name);
             try self.check_case_twin(l.name);
-            out.* = .{ .name = l.name, .image = l.image, .animations = l.animations };
+            out.* = .{ .name = l.name, .image = l.image, .animations = l.animations, .mirror = l.mirror };
         }
+        // A stand loop shows the way a person faces, which the engine keeps as `Faces` (D-281).
+        const stands = for (decl.sprites) |sp| {
+            if (has_stand_loop(sp.animations)) break true;
+        } else for (decl.looks) |l| {
+            if (has_stand_loop(l.animations)) break true;
+        } else false;
+        if (stands) try facing_mod.intern(self.world);
         const parts = try self.allocator.alloc(image_mod.Part, decl.parts.len);
         defer self.allocator.free(parts);
         for (decl.parts, parts) |pt, *out| out.* = .{ .entity = try self.intern_entity_checked(pt.part), .host = try self.intern_entity_checked(pt.host), .dx = pt.dx, .dy = pt.dy };
@@ -2746,6 +2759,8 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 _ = try self.chunk.emit_op(.walk_to);
             },
             .face => |f| {
+                // A `face` line turns the actor by writing `Faces` (P60-04, D-281).
+                try facing_mod.intern(self.world);
                 const ent = try self.entity_arg(f.entity);
                 const target_id = try self.entity_arg(f.target);
                 // Emit peripheral cue for face direction
@@ -5506,4 +5521,9 @@ test "P48-25: object kind classification, D-161 declarations/walk checks, and pa
     var c3 = try compiler.compile_source(testing.allocator, &w3, &sp3, part_name_ok);
     defer c3.deinit();
     try testing.expectEqualStrings("brass clapper", w3.display_text(w3.lookup_entity("Clapper").?).?);
+}
+
+fn has_stand_loop(animations: [image_mod.ANIM_COUNT][]const image_mod.Step) bool {
+    for (animations[@intFromEnum(image_mod.Anim.stand_up)..]) |steps| if (steps.len > 0) return true;
+    return false;
 }
