@@ -150,6 +150,10 @@ pub const Section = enum(u8) {
     /// it would draw a mirrored loop unflipped. Written only when a script declares a diagonal
     /// walk, a stand loop, or a mirror, so every other package is unchanged.
     directions,
+    /// Scenes' walk areas (P60-05, D-282): each polygon's scene and corners in art pixels.
+    /// Optional: a reader that skips it walks a ground click to the nearest mark, as before, so
+    /// an older reader may play the package. Written only when a room has a `walk area` line.
+    walk_areas,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -159,7 +163,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -176,6 +180,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
+    "WALK".*,
 };
 
 comptime {
@@ -2271,6 +2276,19 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .walk_areas => {
+            if (compiled.art.walk_areas.len == 0) return false;
+            try w.writeInt(u16, @intCast(compiled.art.walk_areas.len), .little);
+            for (compiled.art.walk_areas) |wa| {
+                try w.writeInt(u32, wa.scene.to_int(), .little);
+                try w.writeByte(@intCast(wa.points.len));
+                for (wa.points) |p| {
+                    try w.writeInt(u16, p.x, .little);
+                    try w.writeInt(u16, p.y, .little);
+                }
+            }
+            return true;
+        },
         .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
         .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
@@ -3161,6 +3179,28 @@ pub fn load_package_linked(
             var v: [4]u16 = undefined;
             for (&v) |*x| x.* = try stream.takeInt(u16, .little);
             sc.* = .{ .scene = scene, .far_y = v[0], .far_pct = v[1], .near_y = v[2], .near_pct = v[3] };
+        }
+        try art.validate();
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.walk_areas)) if (table.get(.walk_areas)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        // Untrusted: counts are bounded before allocating, each scene exists, and
+        // `art.validate()` checks corners and areas per scene (D-282). Each area's corners are
+        // owned as soon as they are read, so a failure part way frees what was read.
+        const count = try stream.takeInt(u16, .little);
+        if (count == 0 or count > image_mod.MAX_BINDINGS) return error.InvalidImageBinding;
+        const areas = try allocator.alloc(image_mod.WalkArea, count);
+        for (areas) |*wa| wa.* = .{ .scene = .none, .points = &.{} };
+        art.walk_areas = areas;
+        for (areas) |*wa| {
+            const scene = EntityId.from_int(try stream.takeInt(u32, .little));
+            if (world.get_entity_name(scene) == null) return error.InvalidImageBinding;
+            const n = try stream.takeByte();
+            if (n < 3 or n > image_mod.MAX_WALK_POINTS) return error.InvalidImageBinding;
+            const points = try allocator.alloc(image_mod.ArtPoint, n);
+            wa.* = .{ .scene = scene, .points = points };
+            for (points) |*p| p.* = .{ .x = try stream.takeInt(u16, .little), .y = try stream.takeInt(u16, .little) };
         }
         try art.validate();
         try finish(&stream);
@@ -5002,6 +5042,87 @@ test "D-281: direction loops ride in a required DIRS section, written only when 
             loaded.deinit();
             return error.TestUnexpectedResult;
         } else |_| {}
+    }
+}
+
+test "D-282: compatibility fixture format-1-walk-areas.bspk loads its walk areas" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-walk-areas.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.walk_areas));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    try testing.expectEqual(@as(usize, 2), loaded.art.walk_areas.len);
+    try testing.expectEqual(world.lookup_entity("Yard").?, loaded.art.walk_areas[0].scene);
+    try testing.expectEqual(@as(usize, 6), loaded.art.walk_areas[0].points.len);
+    try testing.expectEqual(image_mod.ArtPoint{ .x = 120, .y = 140 }, loaded.art.walk_areas[0].points[2]);
+    try testing.expectEqual(@as(usize, 4), loaded.art.walk_areas[1].points.len);
+}
+
+test "D-282: walk areas ride in an optional WALK section that an older reader skips" {
+    const testing = std.testing;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator,
+        \\scene Yard:
+        \\  cast: Hero
+        \\  marks: Gate
+        \\room Yard:
+        \\  mark Gate at 40 120
+        \\  walk area 10 100, 300 100, 300 170
+    , &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const walk = table.get(.walk_areas).?;
+    const header_at = @intFromPtr(walk.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("WALK", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        // A reader that does not know the tag skips it: ground clicks walk to the nearest mark.
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "WAL9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(usize, 0), loaded.art.walk_areas.len);
+    }
+    {
+        // A polygon of two corners is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(walk.ptr) - @intFromPtr(bytes.items.ptr);
+        bad[at + 2 + 4] = 2;
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
+    }
+    {
+        // A corner off the art is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(walk.ptr) - @intFromPtr(bytes.items.ptr);
+        std.mem.writeInt(u16, bad[at + 2 + 4 + 1 ..][0..2], 400, .little);
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
     }
 }
 

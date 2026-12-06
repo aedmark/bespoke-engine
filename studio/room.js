@@ -157,6 +157,7 @@ function createRooms(desk, screen, hooks) {
       starts: (sc.starts || []).map((st) => ({ ...st })),
       layers: (sc.layers || []).map((l) => ({ ...l })),
       scale: sc.scale ? { ...sc.scale } : null,
+      walk_areas: (sc.walk_areas || []).map((w) => w.slice()),
       chained: sc.chained,
       grid: gridOf(sc.grids[0]),
     };
@@ -224,6 +225,8 @@ function createRooms(desk, screen, hooks) {
     // The scaler (D-280) and layer colour lines (D-279) are kept as written; the editor does
     // not change them.
     if (model.scale) out.push(`scale\t${model.scale.far_y}\t${model.scale.far_pct}\t${model.scale.near_y}\t${model.scale.near_pct}`);
+    // Walk areas (D-282) are kept as written too.
+    for (const w of model.walk_areas || []) out.push(`walk\t${w.join('\t')}`);
     for (const l of model.layers || []) {
       if (l.kind === 'behind') out.push(`behind\t${l.r}\t${l.g}\t${l.b}\t${l.y}`);
       else if (l.kind === 'trigger') out.push(`trigger\t${l.r}\t${l.g}\t${l.b}\t${l.prop}`);

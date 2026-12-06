@@ -576,9 +576,8 @@ pub fn current_score_entity(world: *const world_mod.World, scene: ?EntityId) ?En
 /// horizontal on a tie) as the fallback; standing, the way its `Faces` fact says.
 fn pose_of(world: *const World, spatial: *const SpatialSystem, agent: *const MotorAgent) image_mod.Pose {
     if (facing_mod.heading(spatial, agent)) |walk| {
-        const path = agent.path.?;
-        const next = spatial.graph.get_waypoint(path[agent.path_index]).?;
-        return .{ .walk = walk, .walk4 = image_mod.Direction.four_way(next.pos.x - agent.pos.x, next.pos.y - agent.pos.y) };
+        const next = agent.next_point(&spatial.graph).?;
+        return .{ .walk = walk, .walk4 = image_mod.Direction.four_way(next.x - agent.pos.x, next.y - agent.pos.y) };
     }
     return .{ .face = facing_mod.facing(world, agent.entity) };
 }

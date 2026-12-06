@@ -431,6 +431,58 @@ test "P60-06b, P60-06c: Market Steps hides people behind the fountain and walks 
     try std.testing.expect(sc.percent_at(99) < sc.percent_at(117));
 }
 
+test "P60-05: a WALK click on Market Steps' cobbles walks there, round the fountain" {
+    const allocator = std.testing.allocator;
+    var stage: Stage = undefined;
+    try stage.init(allocator);
+    defer stage.deinit();
+    var window = try bespoke.display.DisplayWindow.init_offscreen(std.testing.io, 1280, 720);
+    defer window.deinit();
+    window.set_theme(&theme);
+    window.set_art(&stage.compiled.art);
+    var bridge = bespoke.DisplayBridge.init();
+    const nell = stage.world.lookup_entity("Nell").?;
+    bridge.set_active_character(nell);
+    var session = try host.Session.init(allocator, &stage.world, &stage.spatial, &stage.vm, &stage.compiled, &bridge, &window);
+    defer session.deinit();
+    session.player = nell;
+    const p = Play{ .world = &stage.world, .vm = &stage.vm, .compiled = &stage.compiled, .session = &session, .window = &window, .nell = nell };
+
+    // Nell stands in front of the fountain.
+    const steps = stage.world.lookup_entity(STEPS).?;
+    const g = &stage.spatial.graph;
+    try stage.vm.transition_to_scene(steps);
+    _ = try stage.spatial.transition_actor(nell, steps, g.find_waypoint_in_room(steps, "FountainFront").?);
+    session.refresh();
+    const at = bespoke.display.renderer;
+    const w = bespoke.spatial.art_to_world;
+
+    // A click on the cobbles behind the basin: the line from the front crosses the basin, so the
+    // walk goes by the marks to the one behind the fountain, then on to the point clicked.
+    const t = at.walk_area_target(session.frame(), window.art, 150 * 4 + 2, 95 * 4 + 2, 1280, 720).?;
+    try std.testing.expectEqualStrings("FountainBack", g.get_waypoint(t.mark).?.name);
+    try std.testing.expectEqual(w(150, 95), t.spot.?);
+    try std.testing.expect(!t.direct);
+    window.walk_spot = .{ .spot = t.spot.?, .direct = t.direct };
+    try p.handle(.{ .walk_player = t.mark });
+    var ticks: usize = 0;
+    while (stage.spatial.is_moving(nell) and ticks < 60) : (ticks += 1) try p.advance();
+    const agent = stage.spatial.agents.get(nell).?;
+    try std.testing.expectEqual(w(150, 95), agent.pos);
+    try std.testing.expectEqualStrings("FountainBack", g.get_waypoint(agent.current_wp).?.name);
+    try std.testing.expect(!stage.spatial.on_mark(&agent));
+    // Still on Market Steps: a spot is no doorway.
+    try std.testing.expectEqual(steps, g.get_waypoint(agent.current_wp).?.room);
+
+    // A click on the steps, off the floor, goes to the cobbles at the steps' foot.
+    session.refresh();
+    const foot = at.walk_area_target(session.frame(), window.art, 250 * 4 + 2, 80 * 4 + 2, 1280, 720).?;
+    try std.testing.expectEqual(w(250, 105), foot.spot.?);
+    // A click in the message band goes to the floor's front edge, above it.
+    const band = at.walk_area_target(session.frame(), window.art, 60 * 4 + 2, 140 * 4 + 2, 1280, 720).?;
+    try std.testing.expectEqual(w(60, 118), band.spot.?);
+}
+
 test "P46-05: the package carries the round's imported art" {
     var world = try bespoke.World.init(std.testing.allocator, bespoke.world.DEFAULT_ARENA_SIZE);
     defer world.deinit();

@@ -569,7 +569,8 @@ fn update_stands_at(vm: *VM) !void {
     while (it.next()) |entry| {
         const actor = entry.key_ptr.*;
         const agent = entry.value_ptr;
-        const want: ?EntityId = if (agent.is_moving) null else if (sp.graph.get_waypoint(agent.current_wp)) |wp| vm.world.lookup_entity(wp.name) else null;
+        // Resting on a walk area's spot off the marks is standing on none (D-282).
+        const want: ?EntityId = if (agent.is_moving or !sp.on_mark(agent)) null else if (sp.graph.get_waypoint(agent.current_wp)) |wp| vm.world.lookup_entity(wp.name) else null;
         const have: ?u32 = blk: {
             var q = vm.world.query(actor, rel, null);
             break :blk if (q.next()) |fact| fact.object_or_value else null;
@@ -2647,6 +2648,8 @@ pub fn add_exit_marks(world: *World, spatial: *SpatialSystem, exits: []const Exi
 pub fn take_exit_here(world: *const World, spatial: *SpatialSystem, vm: *VM, exits: []const Exit, player: EntityId) !?Exit {
     if (exits.len == 0) return null;
     const agent = spatial.agents.get(player) orelse return null;
+    // A player resting on a walk area's spot is not on the doorway's mark (D-282).
+    if (!spatial.on_mark(&agent)) return null;
     const here = spatial.graph.get_waypoint(agent.current_wp) orelse return null;
     // A script that never names its opening scene plays in the player's room, as the browser
     // shows it (D-071); the command line keeps no scene of its own, so read the room (D-199).
@@ -3003,7 +3006,11 @@ pub const Session = struct {
         // `walk_to` reports false for a walk to the mark the player already stands on, which
         // is how a click on a doorway underfoot asks to leave. A walk over to act on something
         // ends without arriving (D-220).
-        const ok = if (self.window.approach != null) try self.spatial.walk_to_act(null, p, wp) else try self.spatial.walk_to(p, wp);
+        // A click on a walk area's floor walks on past the mark to its spot (D-282).
+        const spot = self.window.take_walk_spot();
+        const ok = if (spot) |s|
+            try self.spatial.walk_to_spot(null, p, wp, s.spot, s.direct)
+        else if (self.window.approach != null) try self.spatial.walk_to_act(null, p, wp) else try self.spatial.walk_to(p, wp);
         if (self.compiled.turn_clock and self.spatial.is_moving(p)) self.is_paused = false;
         if (!self.spatial.is_moving(p) and try self.leave_through(p)) {
             try self.record_now();

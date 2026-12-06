@@ -72,6 +72,7 @@ The words BeSpoke uses, in plain language, and which word to use where. This is 
 | game over | The end of play, after which the player chooses RESTART, RESTORE, or UNDO | `game over "text"`, `#GameOver`, `host.Endings` (D-275) | death screen |
 | mover | A motion an actor keeps up on its own: wandering, following, or chasing someone | `wander`, `follow ... after`, `chase ... after`, `stop`, `#Wanders`/`#Follows`/`#Chases`, `Catches` (D-278) | motion, AI |
 | scaler | A room's rule that draws people smaller the farther up the picture they stand | `scale <percent> at <y> to <percent> at <y>`, `image.Scaler`, `SCAL` (D-280) | zoom, perspective |
+| walk area | A shape in a room that marks the floor, so a click anywhere on it walks there | `walk area <x> <y>, ...`, `image.WalkArea`, `WALK`; the walker's `spot` (D-282) | walk box, walkable polygon, navmesh |
 | direction loop | A sprite's animation for one way of walking or standing, picked from where the person heads or faces | `walk up-left:`, `stand left:`, `mirror`, `image.Pose`, `DIRS` (D-281) | 8-way animation |
 | facing | The way a person stands facing, kept after a walk and turned by `face` | `Faces(<Actor>, <Direction>)`, `facing.zig` (D-281) | orientation, heading |
 | layer image | A second picture of a scene whose colours mark where people walk behind the scenery, where stepping fires a cue, and where nobody walks | `layers:`, `behind`, `trigger`, `no-go`, `Steps`, `#SteppedIn`, `image.Layer`, `LAYR` (D-279) | priority screen, control map |

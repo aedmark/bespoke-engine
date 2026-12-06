@@ -328,6 +328,9 @@ pub const SceneRoom = struct {
     starts: []const RoomStart = &.{},
     layers: []const RoomLayer = &.{},
     scale: ?RoomScale = null,
+    /// The `walk area` lines (P60-05, D-282), each a polygon's corners in art pixels, kept as
+    /// written for the room editor.
+    walk_areas: []const []const image_mod.ArtPoint = &.{},
     areas: []const RoomArea,
     grids: []const RoomGrid,
     block: ?ScriptLines,
@@ -433,6 +436,11 @@ pub fn room_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSo
             .starts = starts.items,
             .layers = layers.items,
             .scale = if (room) |r| (if (r.scale) |sc| RoomScale{ .far_y = sc.far_y, .far_pct = sc.far_pct, .near_y = sc.near_y, .near_pct = sc.near_pct } else null) else null,
+            .walk_areas = if (room) |r| blk: {
+                const polys = try arena.alloc([]const image_mod.ArtPoint, r.walk_areas.len);
+                for (r.walk_areas, polys) |wa, *poly| poly.* = wa.points;
+                break :blk polys;
+            } else &.{},
             .areas = areas.items,
             .grids = grids.items,
             .block = if (room) |r| blk: {

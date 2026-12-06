@@ -1,0 +1,9 @@
+# A walk area's corners are on the 320x180 art.
+# pins: D-282
+# expect error: UnexpectedToken 9:3
+
+scene Yard:
+  marks: Gate
+room Yard:
+  mark Gate at 40 120
+  walk area 10 10, 320 10, 300 170

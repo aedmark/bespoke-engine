@@ -485,6 +485,20 @@ pub const Project = struct {
                 }
                 try w.raw("}");
             } else try w.raw("null");
+            // Walk areas (D-282), each a flat list of corner coordinates.
+            try w.raw(",\"walk_areas\":[");
+            for (sc.walk_areas, 0..) |poly, j| {
+                if (j > 0) try w.raw(",");
+                try w.raw("[");
+                for (poly, 0..) |pt, k| {
+                    if (k > 0) try w.raw(",");
+                    try w.number(pt.x);
+                    try w.raw(",");
+                    try w.number(pt.y);
+                }
+                try w.raw("]");
+            }
+            try w.raw("]");
             try w.raw(",\"areas\":[");
             for (sc.areas, 0..) |ar, j| {
                 if (j > 0) try w.raw(",");
@@ -593,7 +607,8 @@ pub const Project = struct {
         var records = std.mem.splitScalar(u8, text, '\n');
         while (records.next()) |record| {
             if (record.len == 0) continue;
-            var f: [6][]const u8 = undefined;
+            // A walk area (D-282) brings up to 32 corners, two fields each, after its kind.
+            var f: [1 + 2 * bespoke.image.MAX_WALK_POINTS][]const u8 = undefined;
             var n: usize = 0;
             var fields = std.mem.splitScalar(u8, record, '\t');
             while (fields.next()) |field| {
@@ -641,6 +656,18 @@ pub const Project = struct {
                 for (&v, f[1..5]) |*out, t| out.* = num(t) orelse return null;
                 edit.room = true;
                 try edit.lines.append(a, try std.fmt.allocPrint(a, "  scale {d} at {d} to {d} at {d}", .{ v[1], v[0], v[3], v[2] }));
+            } else if (is(kind, "walk") and n >= 7 and n % 2 == 1) {
+                // A walk area (D-282), which the editor keeps as written.
+                var line: std.ArrayListUnmanaged(u8) = .empty;
+                try line.appendSlice(a, "  walk area");
+                var k: usize = 1;
+                while (k < n) : (k += 2) {
+                    const x = num(f[k]) orelse return null;
+                    const y = num(f[k + 1]) orelse return null;
+                    try line.print(a, "{s} {d} {d}", .{ if (k > 1) "," else "", x, y });
+                }
+                edit.room = true;
+                try edit.lines.append(a, line.items);
             } else if ((is(kind, "behind") and n == 5) or (is(kind, "trigger") and n == 5) or (is(kind, "no-go") and n == 4)) {
                 // Layer colour lines (D-279), which the editor keeps as written.
                 var rgb: [3]u32 = undefined;
@@ -3740,6 +3767,16 @@ test "D-280: the room editor lists a room's scale line and writes it back" {
     try std.testing.expect(result_has(&p, "\"scale\":{\"far_y\":60,\"far_pct\":50,\"near_y\":160,\"near_pct\":100}"));
     try std.testing.expect(try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nscale\t60\t50\t160\t100\n"));
     try std.testing.expect(std.mem.indexOf(u8, p.find("main.bespoke").?, "  mark Gate at 41 121\n  scale 50 at 60 to 100 at 160\n") != null);
+}
+
+test "D-282: the room editor lists a room's walk areas and writes them back" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+    try p.add("main.bespoke", "scene Yard:\n  marks: Gate\n\nroom Yard:\n  mark Gate at 40 120\n  walk area 10 100, 300 100, 300 170, 10 170\n");
+    try std.testing.expect(try p.rooms("main.bespoke"));
+    try std.testing.expect(result_has(&p, "\"walk_areas\":[[10,100,300,100,300,170,10,170]]"));
+    try std.testing.expect(try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nwalk\t10\t100\t300\t100\t300\t170\t10\t170\n"));
+    try std.testing.expect(std.mem.indexOf(u8, p.find("main.bespoke").?, "  mark Gate at 41 121\n  walk area 10 100, 300 100, 300 170, 10 170\n") != null);
 }
 
 test "a room edit the compiler refuses puts the script back" {

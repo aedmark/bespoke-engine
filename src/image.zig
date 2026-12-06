@@ -554,6 +554,28 @@ pub const Scaler = struct {
     }
 };
 
+/// The most corners one walk area may have, and the most walk areas one scene may have
+/// (P60-05, D-282).
+pub const MAX_WALK_POINTS: usize = 32;
+pub const MAX_WALK_AREAS: usize = 8;
+
+/// A pixel of the 320x180 art.
+pub const ArtPoint = struct { x: u16, y: u16 };
+
+/// One `walk area` polygon of a scene (P60-05, D-282), its corners in art pixels in the order
+/// written. A ground click maps to a point on the floor it encloses (`walk_area.zig`); the world
+/// never reads it, so it rides with the art.
+pub const WalkArea = struct {
+    scene: EntityId,
+    points: []const ArtPoint,
+
+    pub fn valid(self: WalkArea) bool {
+        if (self.scene == .none or self.points.len < 3 or self.points.len > MAX_WALK_POINTS) return false;
+        for (self.points) |p| if (p.x >= ART_WIDTH or p.y >= ART_HEIGHT) return false;
+        return true;
+    }
+};
+
 /// A game's images and what they are attached to. Empty for a game drawn by code.
 pub const Art = struct {
     images: []const Image = &.{},
@@ -567,9 +589,11 @@ pub const Art = struct {
     layers: []const Layer = &.{},
     /// Scenes' scalers (P60-03, D-280).
     scalers: []const Scaler = &.{},
+    /// Scenes' walk areas (P60-05, D-282).
+    walk_areas: []const WalkArea = &.{},
 
     pub fn is_empty(self: Art) bool {
-        return self.images.len == 0 and self.areas.len == 0 and self.looks.len == 0 and self.parts.len == 0 and self.cycles.len == 0;
+        return self.images.len == 0 and self.areas.len == 0 and self.looks.len == 0 and self.parts.len == 0 and self.cycles.len == 0 and self.walk_areas.len == 0;
     }
 
     pub fn layer_for(self: *const Art, scene: EntityId) ?*const Layer {
@@ -706,6 +730,15 @@ pub const Art = struct {
             if (!sc.valid()) return Error.InvalidImageBinding;
             for (self.scalers[0..si]) |prior| if (prior.scene == sc.scene) return Error.InvalidImageBinding;
         }
+        if (self.walk_areas.len > MAX_BINDINGS) return Error.InvalidImageBinding;
+        for (self.walk_areas, 0..) |wa, wi| {
+            if (!wa.valid()) return Error.InvalidImageBinding;
+            var same: usize = 0;
+            for (self.walk_areas[0..wi]) |prior| if (prior.scene == wa.scene) {
+                same += 1;
+            };
+            if (same >= MAX_WALK_AREAS) return Error.InvalidImageBinding;
+        }
     }
 
     /// Validates, then copies everything into memory owned by `allocator`.
@@ -760,6 +793,13 @@ pub const Art = struct {
             copy.rules = try allocator.dupe(LayerRule, layer.rules);
         }
         art.scalers = try allocator.dupe(Scaler, source.scalers);
+        const walk_areas = try allocator.alloc(WalkArea, source.walk_areas.len);
+        for (walk_areas) |*wa| wa.* = .{ .scene = .none, .points = &.{} };
+        art.walk_areas = walk_areas;
+        for (source.walk_areas, walk_areas) |wa, *copy| {
+            copy.scene = wa.scene;
+            copy.points = try allocator.dupe(ArtPoint, wa.points);
+        }
         return art;
     }
 
@@ -781,6 +821,8 @@ pub const Art = struct {
         for (self.layers) |layer| allocator.free(layer.rules);
         allocator.free(self.layers);
         allocator.free(self.scalers);
+        for (self.walk_areas) |wa| allocator.free(wa.points);
+        allocator.free(self.walk_areas);
         self.* = .{};
     }
 };

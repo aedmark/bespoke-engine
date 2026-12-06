@@ -3589,6 +3589,21 @@ Consequences: the Spitting Contest and Tavern Heist, which use `face`, now keep 
 
 Amended 2026-12-05: Nell and Pike in The Lamplighter's Round now draw every new loop (painted from code in `tools/draw_art.py`, with the left diagonals as `mirror` lines), so the first showcase draws them; that proof's transcript golden moved by two `Faces` facts.
 
+## D-282 Walk Areas: Floor Polygons for Ground Clicks (2026-12-05, status: accepted)
+
+D-199 placed marks in art pixels, and people stood only on marks: a WALK click on open ground walked to the nearest mark in the desktop window and did nothing in the browser. Classic adventure engines let a click anywhere on the floor walk there. The maintainer chose on 2026-12-05 (P60-05): polygons written as corner points in the room block, walks that follow the marks and then go straight, player clicks only, and Market Steps as the showcase.
+
+Decision:
+
+1. `walk area <x> <y>, <x> <y>, ...` in a room block declares one floor polygon with 3 to 32 corners in art pixels. A room has up to 8, and the floor is their union; a polygon has no hole, so a floor round an obstacle is several areas. Edges count as floor.
+2. A WALK click on open ground in a scene with walk areas goes to the point clicked when it is on the floor, and otherwise to the nearest point on the floor's edge. The walk follows the mark graph to the mark nearest that point whose straight line to it stays on the floor (the lowest id on a tie), then walks the line; with no such mark it stops on the mark nearest the point. A resting player whose own straight line to the point stays on the floor walks straight there. Marks, people, and props keep their claim on a click, so a prop's area takes a click before the floor does.
+3. Turning a click into a walk is input mapping. The polygons ride with the art (`image.Art.walk_areas`) in a new optional `WALK` section, which an older reader skips and so walks a ground click to the nearest mark. The window and the browser resolve the click the same way (`walk_area.resolve`, `renderer.walk_area_target`), with integer arithmetic on art pixels.
+4. The world gains one piece of state: `MotorAgent.spot`, the world point past the walk's last mark. Reaching it is not an arrival: no arrival rule, doorway, or `StandsAt` fact reacts, and a person resting there stands on no mark. `current_wp` stays the mark the walk came through, whose line to the spot is on the floor, so the next walk goes back along that line before taking the graph. A straight walk takes the resolved mark as that mark.
+5. Save version 3 adds each walking agent's spot; versions 1 and 2 read with none. Fixtures `format-1-walk-areas` and `format-3-spot.sav`.
+6. Scripts keep walking to named marks. There is no script form for a point.
+
+Consequences: no golden moved, since only a click reaches a spot. An agent resting off its mark now walks back to it before taking the graph, where it used to cut straight to the path's second mark; before walk areas only a walk cut short left an agent there. The Studio room editor keeps `walk area` lines as written. Market Steps has four areas round the fountain, and the `Fountain` prop's area still takes clicks behind the basin.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -1526,7 +1526,7 @@ pub const WasmRuntime = struct {
         var writer: std.Io.Writer = .fixed(&self.snapshot_scratch);
         const recorded = blk: {
             self.world.save_state(&writer) catch break :blk false;
-            save_mod.write_spatial_state(&writer, &self.spatial) catch break :blk false;
+            save_mod.write_spatial_state(&writer, &self.spatial, save_mod.SAVE_VERSION) catch break :blk false;
             save_mod.write_vm_state(&writer, &self.vm, save_mod.SAVE_VERSION) catch break :blk false;
             if (self.hypervisor) |hv| write_temporal(hv, &writer) catch break :blk false;
             break :blk true;
@@ -1603,7 +1603,7 @@ pub const WasmRuntime = struct {
             const dice = self.vm.dice;
             const live_branch_dice = if (self.hypervisor) |hv| hv.branch_dice else null;
             self.world.restore_state(&fbs) catch return;
-            save_mod.read_spatial_state(&fbs, &self.spatial) catch return;
+            save_mod.read_spatial_state(&fbs, &self.spatial, save_mod.SAVE_VERSION) catch return;
             save_mod.read_vm_state(&fbs, &self.vm, save_mod.SAVE_VERSION) catch return;
             if (reroll) self.vm.dice = dice;
             if (self.hypervisor) |hv| {
@@ -1919,6 +1919,26 @@ pub const WasmRuntime = struct {
                 if (renderer.hit_test_waypoint(ev.x, ev.y, marks, CANVAS_WIDTH, CANVAS_HEIGHT)) |wp_id| {
                     if (self.player_entity != .none) {
                         if ((try self.plan_walk(wp_id)) or !self.spatial.waypoint_blocked(self.active_world(), wp_id)) self.walk_banner(wp_id) else self.set_banner("That way is blocked.");
+                        return .walk_issued;
+                    }
+                }
+
+                // 7. With WALK, open ground in a scene with walk areas: the floor point it picks,
+                // past the mark nearest it with a clear line (P60-05, D-282), on the stage the
+                // desktop window takes ground clicks on.
+                if (self.active_verb == .walk and self.player_entity != .none and ev.y >= 72 and ev.y < CANVAS_HEIGHT - 76) {
+                    if (renderer.walk_area_target(frame, self.window.art, ev.x, ev.y, CANVAS_WIDTH, CANVAS_HEIGHT)) |t| {
+                        self.approach = null;
+                        const planned = if (t.spot) |spot| blk: {
+                            const ok = try self.spatial.walk_to_spot(self.active_world(), self.player_entity, t.mark, spot, t.direct);
+                            if (ok and self.turn_clock()) self.is_paused = false;
+                            break :blk ok;
+                        } else try self.plan_walk(t.mark);
+                        // The mark's ring marks a walk that ends on it; a spot has none.
+                        if (planned) {
+                            self.window.target_wp = if (t.spot == null) t.mark else null;
+                            self.set_banner("Walking...");
+                        } else self.set_banner("That way is blocked.");
                         return .walk_issued;
                     }
                 }
@@ -3335,7 +3355,7 @@ test "D-235: a scrub whose tangent world cannot be read rebinds the VM to the re
     // tangent section is freed and then fails to read.
     var writer: std.Io.Writer = .fixed(&rt.snapshot_bufs[0]);
     rt.world.save_state(&writer) catch return error.TestUnexpectedResult;
-    save_mod.write_spatial_state(&writer, &rt.spatial) catch return error.TestUnexpectedResult;
+    save_mod.write_spatial_state(&writer, &rt.spatial, save_mod.SAVE_VERSION) catch return error.TestUnexpectedResult;
     save_mod.write_vm_state(&writer, &rt.vm, save_mod.SAVE_VERSION) catch return error.TestUnexpectedResult;
     writer.writeByte(0) catch return error.TestUnexpectedResult;
     rt.snapshot_lens[0] = writer.end;

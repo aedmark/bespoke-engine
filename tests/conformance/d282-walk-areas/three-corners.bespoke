@@ -1,0 +1,9 @@
+# A walk area has at least three corners.
+# pins: D-282
+# expect error: UnexpectedToken 9:3
+
+scene Yard:
+  marks: Gate
+room Yard:
+  mark Gate at 40 120
+  walk area 10 10, 300 10

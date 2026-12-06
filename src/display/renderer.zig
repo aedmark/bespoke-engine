@@ -11,6 +11,8 @@ const state_graph = @import("state_graph.zig");
 const font = @import("font.zig");
 const canvas_mod = @import("canvas.zig");
 const image_mod = @import("../image.zig");
+const walk_area_mod = @import("../walk_area.zig");
+const spatial_mod = @import("../spatial.zig");
 const band = @import("band.zig");
 const text_layout = @import("text_layout.zig");
 const dialogue_panel = @import("dialogue_panel.zig");
@@ -1221,6 +1223,35 @@ pub fn cancels_approach(action: UserAction) bool {
     };
 }
 
+/// Where a ground click on a walk area goes past its mark (D-282): a world point, and whether
+/// the walk goes straight there from where the player rests.
+pub const WalkSpot = struct { spot: spatial_mod.Point2D, direct: bool };
+
+/// Resolves a WALK click at screen (`x`, `y`) on the frame's scene's walk areas (P60-05,
+/// D-282): the mark to walk to and the spot past it. Null when the scene has no walk area.
+pub fn walk_area_target(frame: *const RenderFrame, art: ?*const image_mod.Art, x: i32, y: i32, screen_w: i32, screen_h: i32) ?walk_area_mod.Target {
+    const a = art orelse return null;
+    var areas_buf: [image_mod.MAX_WALK_AREAS]image_mod.WalkArea = undefined;
+    const areas = walk_area_mod.for_scene(a, frame.scene_entity, &areas_buf);
+    if (areas.len == 0 or screen_w <= 0 or screen_h <= 0) return null;
+    var marks_buf: [32]walk_area_mod.Mark = undefined;
+    var n: usize = 0;
+    for (frame.waypoints[0..frame.waypoint_count]) |wp| {
+        if (n == marks_buf.len) break;
+        const at = spatial_mod.world_to_art(.{ .x = wp.x, .y = wp.y });
+        marks_buf[n] = .{ .id = wp.id, .at = .{ .x = @intCast(at.x), .y = @intCast(at.y) } };
+        n += 1;
+    }
+    const ax = @divFloor(x * image_mod.ART_WIDTH, screen_w);
+    const ay = @divFloor(y * image_mod.ART_HEIGHT, screen_h);
+    // The player resting in this scene may walk straight to the spot (D-282).
+    const from: ?image_mod.ArtPoint = if (player_on_stage(frame)) |p| (if (p.is_moving) null else blk: {
+        const at = spatial_mod.world_to_art(.{ .x = p.x, .y = p.y });
+        break :blk .{ .x = @intCast(at.x), .y = @intCast(at.y) };
+    }) else null;
+    return walk_area_mod.resolve(areas, marks_buf[0..n], ax, ay, from);
+}
+
 pub fn player_on_stage(frame: *const RenderFrame) ?RenderEntity {
     const pid = frame.player orelse return null;
     for (frame.entities[0..frame.entity_count]) |e| {
@@ -1266,6 +1297,9 @@ pub const DisplayWindow = struct {
     hovered_actor: ?usize = null,
     hovered_party_member: ?usize = null,
     target_wp: ?WaypointId = null,
+    /// The spot past `target_wp` a WALK click on a walk area's floor picked (P60-05, D-282),
+    /// beside the `walk_player` action it sent. The host reads it with `take_walk_spot`.
+    walk_spot: ?WalkSpot = null,
     /// An action held until the player reaches the mark beside its target (D-092).
     approach: ?Approach = null,
     active_balloon: ?SpeechBalloon = null,
@@ -2577,6 +2611,13 @@ pub const DisplayWindow = struct {
     /// beside it (D-092). LOOK, the player itself, a frame with no player on stage, and a
     /// player already there act at once; otherwise the window walks the player and holds the
     /// action. `target_wp` is the mark to reach.
+    /// The spot past the mark the last WALK click on a walk area picked (D-282), cleared as
+    /// it is read, so a host reads it once beside the `walk_player` it came with.
+    pub fn take_walk_spot(self: *DisplayWindow) ?WalkSpot {
+        defer self.walk_spot = null;
+        return self.walk_spot;
+    }
+
     pub fn approach_then(self: *DisplayWindow, frame: *const RenderFrame, action: UserAction, target_wp: ?WaypointId, target_name: []const u8) UserAction {
         const wp = target_wp orelse return action;
         const player = player_on_stage(frame) orelse return action;
@@ -2833,6 +2874,7 @@ pub const DisplayWindow = struct {
                         }
 
                         if (self.active_verb == .walk) {
+                            self.walk_spot = null;
                             if (self.selected_inventory_item != null) {
                                 self.selected_inventory_item = null;
                                 self.set_cue_banner("Action cancelled.", 60);
@@ -2896,8 +2938,18 @@ pub const DisplayWindow = struct {
                                 }
                             }
 
-                            // 4d. Open stage/ground click with WALK -> walk to nearest waypoint
+                            // 4d. Open stage/ground click with WALK -> on a scene with walk areas,
+                            // the floor point it picks past the mark nearest it (D-282); otherwise
+                            // walk to nearest waypoint
                             if (event.button.y >= 72 and event.button.y < self.height - 76) {
+                                if (walk_area_target(frame, self.art, event.button.x, event.button.y, self.width, self.height)) |t| {
+                                    // The mark's ring marks a walk that ends on it; a spot has none.
+                                    self.target_wp = if (t.spot == null) t.mark else null;
+                                    self.walk_spot = if (t.spot) |spot| .{ .spot = spot, .direct = t.direct } else null;
+                                    self.play_sfx(.footstep);
+                                    self.set_cue_banner("Walking...", 45);
+                                    return UserAction{ .walk_player = t.mark };
+                                }
                                 if (find_nearest_waypoint(event.button.x, event.button.y, frame.waypoints[0..frame.waypoint_count], self.width, self.height)) |wp_id| {
                                     self.target_wp = wp_id;
                                     self.play_sfx(.footstep);
@@ -6152,4 +6204,46 @@ test "D-281: a mirror loop draws its frame flipped, and the pose picks the loop"
     try std.testing.expectEqual(@as(u8, 255), cv.pixels[0 + 2]);
     try std.testing.expectEqual(@as(u8, 0), cv.pixels[0]);
     try std.testing.expectEqual(@as(u8, 255), cv.pixels[7 * 4]);
+}
+
+test "D-282: a WALK click on a walk area picks the floor point past the mark with a clear line" {
+    const scene = EntityId.from_int(3);
+    // An L of floor: an arm along the top at rows 100 to 120, and down the right at columns
+    // 200 to 300. The top-left mark is nearer the bottom right than the top-right mark is, but
+    // its line there leaves the floor.
+    const ell = [_]image_mod.ArtPoint{ .{ .x = 20, .y = 100 }, .{ .x = 300, .y = 100 }, .{ .x = 300, .y = 170 }, .{ .x = 200, .y = 170 }, .{ .x = 200, .y = 120 }, .{ .x = 20, .y = 120 } };
+    const art = image_mod.Art{ .walk_areas = &.{.{ .scene = scene, .points = &ell }} };
+    try art.validate();
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.scene_entity = scene;
+    const west = spatial_mod.art_to_world(30, 110);
+    const north_east = spatial_mod.art_to_world(290, 110);
+    frame.waypoints[0] = .{ .id = 1, .room = scene, .x = west.x, .y = west.y, .name = undefined, .name_len = 0 };
+    frame.waypoints[1] = .{ .id = 2, .room = scene, .x = north_east.x, .y = north_east.y, .name = undefined, .name_len = 0 };
+    frame.waypoint_count = 2;
+
+    // A click at art (210, 165), drawn 4x: from the north-east mark, not the west one.
+    const t = walk_area_target(&frame, &art, 210 * 4 + 2, 165 * 4 + 2, 1280, 720).?;
+    try std.testing.expectEqual(@as(WaypointId, 2), t.mark);
+    try std.testing.expectEqual(spatial_mod.art_to_world(210, 165), t.spot.?);
+    try std.testing.expect(!t.direct);
+    // A click off the floor, below the top arm, goes to the arm's bottom edge.
+    const edge = walk_area_target(&frame, &art, 100 * 4 + 2, 150 * 4 + 2, 1280, 720).?;
+    try std.testing.expectEqual(spatial_mod.art_to_world(100, 120), edge.spot.?);
+    // The player resting at the bend may walk straight there.
+    const bend = spatial_mod.art_to_world(250, 115);
+    frame.entities[0] = .{ .entity = EntityId.from_int(7), .name = undefined, .name_len = 0, .x = bend.x, .y = bend.y, .current_wp = 2, .is_moving = false };
+    frame.entity_count = 1;
+    frame.player = EntityId.from_int(7);
+    try std.testing.expect(walk_area_target(&frame, &art, 210 * 4 + 2, 165 * 4 + 2, 1280, 720).?.direct);
+    // A scene without walk areas is left to the nearest-mark walk.
+    frame.scene_entity = EntityId.from_int(4);
+    try std.testing.expectEqual(@as(?walk_area_mod.Target, null), walk_area_target(&frame, &art, 210 * 4 + 2, 165 * 4 + 2, 1280, 720));
+
+    // The window hands the spot to the host once.
+    var win = try DisplayWindow.init(std.testing.io, "Walk Area Test", 1280, 720);
+    defer win.deinit();
+    win.walk_spot = .{ .spot = t.spot.?, .direct = false };
+    try std.testing.expectEqual(t.spot.?, win.take_walk_spot().?.spot);
+    try std.testing.expectEqual(@as(?WalkSpot, null), win.take_walk_spot());
 }

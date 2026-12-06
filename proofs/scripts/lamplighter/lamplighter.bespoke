@@ -71,6 +71,13 @@ room Market Steps:
   # People shrink as they stand farther back: full size at the front of the square, half at the
   # hall door (D-280).
   scale 100 at 120 to 50 at 58
+  # The floor (D-282): a WALK click on the cobbles walks to the point clicked, round the
+  # fountain by the marks. Four areas, since a polygon has no hole: left of the basin, behind
+  # it, right of it in front of the steps, and in front of it, above the message band.
+  walk area 6 92, 108 92, 108 118, 6 118
+  walk area 108 92, 178 92, 178 100, 108 100
+  walk area 172 100, 178 100, 178 105, 314 105, 314 118, 172 118
+  walk area 108 114, 172 114, 172 118, 108 118
 
 player Nell
 look OilCask: "Hobb's lamp oil, by the shop door."

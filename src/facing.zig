@@ -43,13 +43,11 @@ pub fn facing(world: *const World, actor: EntityId) ?Direction {
     return Direction.from_entity_name(name);
 }
 
-/// The way a walking agent heads: toward the next mark on its path, in eight directions.
+/// The way a walking agent heads: toward the next mark on its path, or the spot past it
+/// (D-282), in eight directions.
 pub fn heading(spatial: *const SpatialSystem, agent: *const spatial_mod.MotorAgent) ?Direction {
-    if (!agent.is_moving) return null;
-    const path = agent.path orelse return null;
-    if (agent.path_index >= path.len) return null;
-    const next = spatial.graph.get_waypoint(path[agent.path_index]) orelse return null;
-    return Direction.eight_way(next.pos.x - agent.pos.x, next.pos.y - agent.pos.y);
+    const next = agent.next_point(&spatial.graph) orelse return null;
+    return Direction.eight_way(next.x - agent.pos.x, next.y - agent.pos.y);
 }
 
 /// Updates `Faces` for every walking person, in entity order, then for each `face` line this

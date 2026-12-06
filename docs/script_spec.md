@@ -641,6 +641,24 @@ room Yard:
 - Cast members drawn as sprites scale, with their parts. Props keep their size, as does anything drawn in an area. Clicks and the hover outline follow the drawn size.
 - Scaling is drawing only: walks, facts, saves, and replays are the same with or without it.
 
+### Walk areas (P60-05, D-282)
+
+A room's `walk area` lines say where the floor is, so a WALK click anywhere on it walks there:
+
+```bespoke
+room Yard:
+  mark Gate at 40 160
+  mark Well at 200 100
+  walkway Gate to Well
+  walk area 20 90, 300 90, 300 170, 20 170
+```
+
+- `walk area <x> <y>, <x> <y>, ...`: one polygon, its corners in art pixels in order, at least 3 and at most 32. A room may have up to 8; the floor is all of them together, edges included. A polygon has no hole, so a floor round a fountain is several areas side by side.
+- A WALK click on open ground goes to the point clicked when it is on the floor, and to the nearest point on the floor's edge when it is not. The walk follows walkways to the mark nearest that point with a clear straight line to it on the floor, then walks the line. A player standing where the straight line to the point is all floor walks straight there.
+- Marks, people, and props still take a click first: a click on a prop's area walks over to the prop.
+- A person standing on a spot off the marks stands on no mark: no `when ... arrives at` rule fires there, no exit is taken, and `StandsAt` holds nothing. Their next walk goes back to the mark they came through first.
+- Scripts walk to marks as before; walk areas change only where clicks go.
+
 ### Agendas (P33-01, D-038, D-056)
 
 An agenda is an actor's intention to intercept a target when its trigger lines hold.
@@ -1083,6 +1101,7 @@ The language conformance suite (P48-18, D-173) pins each frozen rule as runnable
 | Spoken replies (D-276) | `d276-spoken-replies/`: a speaker says the line when they act, `Scene` and the table's own entity answer anyone, and `otherwise:` takes no speaker |
 | Movers (D-278) | `d278-movers/`: a chase catches and fires `Catches`, a follower stops one mark short, a wanderer leaves its mark from the dice, a walk or `stop` ends a mover, and `follow` needs `after` |
 | Scalers (D-280) | `d280-scalers/`: a scaled room plays as an unscaled one would, and a `scale` line needs `to`, two different rows, sizes from 10 to 400, and one per room |
+| Walk areas (D-282) | `d282-walk-areas/`: a room with walk areas plays as one without would, and a `walk area` line needs three or more corners, each an x and a y on the art |
 | Direction loops (D-281) | `d281-directions/`: a walk leaves a `Faces` fact a script reads, eight ways; `face` turns toward a mark, a person, or a prop; a script's own `Faces` is left alone; a sprite with diagonal, stand, and mirrored loops plays |
 | Layer images (D-279) | `d279-layers/`: stepping into a trigger colour fires `Steps` once and leaving forgets `#SteppedIn`, a no-go colour sends a walk round, and a `behind` line needs its baseline, a colour must be in the image, a trigger names a scene prop, and colour lines need `layers:` |
 | Handlers sharing a signature (D-160) | `d160-ordered-handlers/`: first holding guard wins, fall-through within a signature, unguarded default last, a handler after an unguarded one is refused |

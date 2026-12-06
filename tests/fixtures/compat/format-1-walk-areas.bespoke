@@ -1,0 +1,12 @@
+# Compatibility fixture for the optional WALK section (P60-05, D-282): one room with two walk
+# areas, an L of floor and a step up to the well.
+scene Yard:
+  cast: Hero
+  marks: Gate, Well
+
+room Yard:
+  mark Gate at 40 160
+  mark Well at 200 60
+  start Hero at Gate
+  walk area 20 100, 120 100, 120 140, 300 140, 300 170, 20 170
+  walk area 180 50, 220 50, 220 100, 180 100

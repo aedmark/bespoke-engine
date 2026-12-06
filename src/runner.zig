@@ -897,7 +897,11 @@ fn run_bytes_with_presenter(
                     // A scripted beat or an ended game takes no click (D-274, D-275).
                     if (bespoke.host.input_locked(&world)) continue;
                     // A walk over to act on something ends without arriving (D-220).
-                    const planned = (if (window.approach != null) spatial.walk_to_act(&world, player_entity, wp_id) else spatial.walk_to_with_world(&world, player_entity, wp_id)) catch false;
+                    // A click on a walk area's floor walks on past the mark to its spot (D-282).
+                    const spot = window.take_walk_spot();
+                    const planned = (if (spot) |s|
+                        spatial.walk_to_spot(&world, player_entity, wp_id, s.spot, s.direct)
+                    else if (window.approach != null) spatial.walk_to_act(&world, player_entity, wp_id) else spatial.walk_to_with_world(&world, player_entity, wp_id)) catch false;
                     // A click on the exit mark underfoot leaves at once, as on every host (D-094).
                     if (!planned and player_entity != .none and !spatial.is_moving(player_entity)) {
                         if (try bespoke.host.take_any_exit_here(&world, &spatial, &vm, &.{}, &compiled, player_entity)) |exit| {
