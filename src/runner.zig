@@ -914,7 +914,8 @@ fn run_bytes_with_presenter(
                             continue;
                         }
                     }
-                    if (compiled.turn_clock and player_entity != .none and spatial.is_moving(player_entity)) is_paused = false;
+                    // A walk the player asks for resumes a paused clock (D-283).
+                    if (player_entity != .none and spatial.is_moving(player_entity)) is_paused = false;
                     var msg_buf: [96]u8 = undefined;
                     if (planned or !spatial.waypoint_blocked(&world, wp_id)) {
                         if (spatial.graph.get_waypoint(wp_id)) |wp| {

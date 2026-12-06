@@ -3011,7 +3011,8 @@ pub const Session = struct {
         const ok = if (spot) |s|
             try self.spatial.walk_to_spot(null, p, wp, s.spot, s.direct)
         else if (self.window.approach != null) try self.spatial.walk_to_act(null, p, wp) else try self.spatial.walk_to(p, wp);
-        if (self.compiled.turn_clock and self.spatial.is_moving(p)) self.is_paused = false;
+        // A walk the player asks for resumes a paused clock, whatever the clock (D-283).
+        if (self.spatial.is_moving(p)) self.is_paused = false;
         if (!self.spatial.is_moving(p) and try self.leave_through(p)) {
             try self.record_now();
             return true;
@@ -5702,6 +5703,40 @@ test "P48-25: failed loads keep Session timeline and routine count intact, and t
     try testing.expect(session.is_paused);
     const pier = spatial.graph.find_waypoint("Pier").?;
     try testing.expect(try session.walk_player(pier));
+    try testing.expect(!session.is_paused);
+}
+
+test "D-283: in a real-time game a walk the player asks for resumes the clock a scrub paused" {
+    const compiler = @import("compiler.zig");
+    const script =
+        \\scene: Quay
+        \\cast: Hero
+        \\marks: Steps, Pier
+        \\routine Idle(Hero):
+        \\  wait 50 ticks
+    ;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    try testing.expect(!compiled.turn_clock);
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    var bridge = display_mod.DisplayBridge.init();
+    var window = try display_mod.DisplayWindow.init_offscreen(testing.io, 320, 180);
+    defer window.deinit();
+    var session = try Session.init(testing.allocator, &world, &spatial, &vm, &compiled, &bridge, &window);
+    defer session.deinit();
+    session.player = world.lookup_entity("Hero").?;
+    _ = try session.advance();
+    _ = try session.advance();
+
+    try testing.expect((try session.jump_to(0)) != null);
+    try testing.expect(session.is_paused);
+    try testing.expect(try session.walk_player(spatial.graph.find_waypoint("Pier").?));
     try testing.expect(!session.is_paused);
 }
 

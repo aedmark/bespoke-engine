@@ -3,7 +3,7 @@
   "project": {
     "name": "BeSpoke Engine",
     "short_name": "BeSpoke",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "repository": "https://github.com/aedmark/bespoke-engine"
   },
   "manual": {
@@ -21,8 +21,8 @@
     ],
     "footer": "BeSpoke Engine {{project.version}} · Engine-as-Spine Narrative Simulation · Zero External Dependencies",
     "reviewed": {
-      "date": "2026-11-27",
-      "commit": "67d5371",
+      "date": "2026-12-05",
+      "commit": "f746c3e",
       "by": "BeSpoke Core Team",
       "interval_days": 180
     }
@@ -480,7 +480,37 @@
             {"label": "The Castle Fire Escape proof", "target": "proofs/grid_puzzle.zig", "kind": "source"}
           ],
           "related": ["waypoint-room-graph", "multi-scene-transitions-spatial-partitioning", "relational-facts"]
-        }
+        },
+          {
+            "id": "scene-depth-and-motion",
+            "title": "Scene Depth & Motion: Movers, Layers, Scalers, Direction Loops, and Walk Areas",
+            "summary": "Five room and sprite forms that keep actors moving, draw them behind scenery and smaller with distance, face them the way they walk, and let a click land anywhere on the floor.",
+            "synopsis": "wander <Actor> | follow <Actor> after <Target> | chase <Actor> after <Target> | stop <Actor>  layers: <Image>  behind r g b at y | trigger r g b: <Prop> | no-go r g b  scale P at y to P at y  walk up-left: ... | stand left: ... | walk left: mirror walk right  walk area x y, x y, x y ...",
+            "tags": ["spatial", "depth", "movers", "walk-areas", "sprites"],
+            "what": "Movers keep an actor walking across its room's marks until stopped; a layer image gives walk-behind depth, trigger cues, and no-go walkways; a scale line sizes people by the row under their feet; direction loops pick the animation for a walker's heading and keep its facing; walk areas mark the floor so a player's click walks anywhere on it.",
+            "how": [
+              "src/mover.zig steps wander, follow, and chase on the tick clock from the game's dice; a chase that reaches its target fires Catches(Actor, Target).",
+              "src/layers.zig reads the layer image: behind colours are drawn over anyone whose feet stand above the colour's row, a walker entering a trigger colour fires Steps(Walker, Prop), and a walkway crossing a no-go colour is never walked. Layers are stored in the required LAYR section.",
+              "A room's scale line is stored in the optional SCAL section; the renderer draws each person at the size its feet's row gives, and click boxes follow the drawn size.",
+              "src/facing.zig picks the walk loop for the heading in four or eight directions and the stand loop for the facing at rest; Faces(Actor, Direction) is a world fact that face also turns. Loops and mirrors are stored in the required DIRS section.",
+              "src/walk_area.zig resolves a ground click by integer geometry: inside the floor, or the nearest floor point; the walk goes along the marks to the nearest mark with a clear line, then straight. Walk areas are stored in the optional WALK section, and the walker's spot is saved in BSV1 version 3."
+            ],
+            "why": "Adventure scenes need people at several depths and a floor the player can click anywhere on, while the engine keeps waypoint graphs for scripted walks and determinism. Each form splits into presentation (drawing order, size, loops, click resolution) and a minimum of world state (Steps, Faces, the walker's spot), so only the world state reaches saves and rewinds.",
+            "why_basis": "recorded",
+            "evidence": [
+              {"label": "Architectural Decision D-278", "target": "docs/DECISIONS.md#d-278", "kind": "decision"},
+              {"label": "Architectural Decision D-279", "target": "docs/DECISIONS.md#d-279", "kind": "decision"},
+              {"label": "Architectural Decision D-280", "target": "docs/DECISIONS.md#d-280", "kind": "decision"},
+              {"label": "Architectural Decision D-281", "target": "docs/DECISIONS.md#d-281", "kind": "decision"},
+              {"label": "Architectural Decision D-282", "target": "docs/DECISIONS.md#d-282", "kind": "decision"},
+              {"label": "Movers", "target": "src/mover.zig", "kind": "source"},
+              {"label": "Layer images", "target": "src/layers.zig", "kind": "source"},
+              {"label": "Direction loops", "target": "src/facing.zig", "kind": "source"},
+              {"label": "Walk areas", "target": "src/walk_area.zig", "kind": "source"},
+              {"label": "Market Steps showcase", "target": "proofs/scripts/lamplighter/lamplighter.bespoke", "kind": "source"}
+            ],
+            "related": ["waypoint-room-graph", "asynchronous-motor-intents", "scene-hotspots-and-props"]
+          }
       ]
     },
     {
@@ -1036,7 +1066,33 @@
             {"label": "Night Watch Scenario", "target": "scenarios/scripts/night_watch.bespoke", "kind": "source"}
           ],
           "related": ["peripheral-audio-and-procedural-synthesizer", "multi-scene-transitions-spatial-partitioning", "snapshot-time-travel"]
-        }
+        },
+          {
+            "id": "one-line-authoring-forms",
+            "title": "One-Line Authoring Forms: Respond Tables, Regions, Hands Off, and Game Over",
+            "summary": "Forms that replace handlers which only say a line, guard a group of rooms, lock input for a beat, or end the game.",
+            "synopsis": "respond <Prop>:  <Cue>[, <Cue>]: [<Speaker>:] \"text\"  otherwise: \"text\"   region <Name>: <Room>, <Room>   hands off | hands on   game over \"text\"",
+            "tags": ["narrative", "dsl", "respond", "regions"],
+            "what": "A respond table answers verbs on a prop with no handler, optionally spoken by a named speaker; a region groups rooms for Here, enter and leave cues, and room hooks; hands off locks the player's input during a scripted beat; game over ends play and offers RESTART, RESTORE, and UNDO.",
+            "how": [
+              "Respond tables compile into the required RESP section; src/command.zig consults the command's first object's table, then its second's, after handlers that name the object and before the engine's own verb.",
+              "Regions compile into the required REGN section; src/host.zig fires a region's enter and leave cues only at its edge and tries a region's BeforeAct, AfterAct, and NotHere after the room's.",
+              "hands off and hands on set an input lock the hosts check before typed lines, buttons, and world clicks; game over says its text and ends play with an ending prompt."
+            ],
+            "why": "Writing The Paper Kingdom against the spec showed most handlers only said one line. Putting those lines in data cut 146 handlers, and who speaks a line turned out to be the one choice a table needs.",
+            "why_basis": "recorded",
+            "evidence": [
+              {"label": "Architectural Decision D-272", "target": "docs/DECISIONS.md#d-272", "kind": "decision"},
+              {"label": "Architectural Decision D-273", "target": "docs/DECISIONS.md#d-273", "kind": "decision"},
+              {"label": "Architectural Decision D-274", "target": "docs/DECISIONS.md#d-274", "kind": "decision"},
+              {"label": "Architectural Decision D-275", "target": "docs/DECISIONS.md#d-275", "kind": "decision"},
+              {"label": "Architectural Decision D-276", "target": "docs/DECISIONS.md#d-276", "kind": "decision"},
+              {"label": "Respond tables", "target": "src/command.zig", "kind": "source"},
+              {"label": "Regions and input lock", "target": "src/host.zig", "kind": "source"},
+              {"label": "The Paper Kingdom", "target": "scenarios/paper_kingdom/main.bespoke", "kind": "source"}
+            ],
+            "related": ["stageplay-taxonomy", "classic-adventure-verbs"]
+          }
       ]
     },
     {

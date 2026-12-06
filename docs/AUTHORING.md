@@ -563,6 +563,39 @@ on cue Uses(Maren, Stairwell):
 - `look <Prop>: "text"` is what LOOK says of a prop when no `LooksAt` handler answers, by click or typed. The prop must be in some scene's `props:` line. (`look <Name>: <Image>`, with an image after the colon, is an appearance; see Pixel art.)
 - `transition to scene X at Mark` places the player on that mark of X after the tick, rather than X's first mark (D-208), and moves them there even when they are already in X.
 
+### One-line forms
+
+Four forms replace handlers that only say a line or flip a switch (Phase 59); the script spec has the details.
+
+```bespoke
+scene CastleGate:
+  cast: Hero
+  props: Door
+  marks: Arch, Bridge
+
+scene Courtyard:
+  props: Lever
+  marks: Well, Steps
+
+region Castle: CastleGate, Courtyard
+
+respond Door:
+  Takes: "It is bolted to the wall."
+  Opens, Closes: "It does not move."
+  otherwise: "The door ignores you."
+
+on enter Castle:
+  say Scene: "Paper banners stir as you pass under the gate."
+
+on cue Uses(Hero, Lever) where Here(Courtyard):
+  game over "The drawbridge drops, and so do you."
+```
+
+- `respond <Prop>:` answers verbs from a table (D-272). A handler naming the prop answers first; the table answers before the engine's own verb, so `Takes:` refuses a take. A line with a speaker, such as `Takes: Scout: "Too hot to hold."`, is spoken when that speaker acts (D-276).
+- `region <Name>: <Room>, ...` groups rooms (D-273): `Here(Castle)` holds in any of them, `on enter` and `on leave` fire at the region's edge, and a region's `BeforeAct` guards every room in it.
+- `hands off` locks the player's input for a scripted beat and `hands on` gives it back (D-274).
+- `game over "text"` ends play and offers RESTART, RESTORE, and UNDO (D-275).
+
 ### Pixel art
 
 A script can carry its own art (P46-03 to P46-05). Put the PNG files beside the script and name them; a backdrop draws a scene, a sprite draws a person or prop standing on its spot, and an area makes something painted on the backdrop clickable:
@@ -607,6 +640,45 @@ on cue Uses(Player, Lamp):
 
 - `part Flame of Lamp at 0 -14` draws the flame's sprite above the lamp, offset in art pixels from the lamp's bottom centre; a click on the flame acts on the lamp. A prop with both a sprite and an area draws at the area's top-left. [`proofs/scripts/lamplighter/lamplighter.bespoke`](../proofs/scripts/lamplighter/lamplighter.bespoke) lights its lamps this way.
 - Palette colour cycling (`P49-01`, `D-190`): declare a `palette:` and list `cycle "w1" "w2" "w3" every 6` (2 or more quoted palette codes, optional `every N` display frames from `1` to `600`, default `6`) at top level to rotate those colours forward at 60 Hz across all drawn art without touching `World` state. Cycles are stored in an optional `CYCL` package section that 1.0 readers skip cleanly; see [`proofs/scripts/tide_beacon/tide_beacon.bespoke`](../proofs/scripts/tide_beacon/tide_beacon.bespoke) and [`scenarios/sunken_vault/main.bespoke`](../scenarios/sunken_vault/main.bespoke).
+
+### Scenes in depth
+
+Five forms give a scene depth and keep its people moving (Phase 60). [`proofs/scripts/lamplighter/lamplighter.bespoke`](../proofs/scripts/lamplighter/lamplighter.bespoke) uses all of them on Market Steps.
+
+```text
+scene Yard:
+  cast: Hero, Dog
+  props: Puddle
+  marks: Gate, Well, Barn
+  backdrop: YardArt
+  layers: YardLayers
+
+room Yard:
+  mark Gate at 40 120
+  mark Well at 160 132
+  mark Barn at 240 100
+  prop Puddle at 160 132
+  behind 40 40 200 at 132
+  trigger 200 40 40: Puddle
+  no-go 0 0 0
+  scale 100 at 160 to 50 at 60
+  walk area 20 90, 300 90, 300 170, 20 170
+
+sprite Hero: HeroSheet
+  walk right: 2 for 8, 3 for 8
+  walk left: mirror walk right
+  walk up-right: 6 for 8, 7 for 8
+  stand down: 0
+
+routine Trot(Dog):
+  follow Dog after Hero
+```
+
+- Movers (D-278): `wander <Actor>`, `follow <Actor> after <Target>`, and `chase <Actor> after <Target>` keep an actor moving across its room's marks on the tick clock until `stop <Actor>` or another walk; a chase that catches its target fires `Catches(Actor, Target)`.
+- Layers (D-279): `layers: <Image>` names a 320x180 frame laid over the backdrop. Its `behind` colour draws over anyone whose feet stand above the given row, a `trigger` colour fires `Steps(Walker, Prop)` when a walker's feet enter it, and a walkway that crosses a `no-go` colour is never walked.
+- Scalers (D-280): `scale <percent> at <y> to <percent> at <y>` draws a person at the size the row under their feet gives, so people shrink as they walk away from the front.
+- Direction loops (D-281): a walk shows the loop for its heading in four or eight directions, `stand` loops show the way a person faces at rest, and `mirror` draws one loop as another flipped. The facing is kept as `Faces(Actor, Direction)`, which `face` also turns.
+- Walk areas (D-282): `walk area` corner lines mark the floor, so a WALK click anywhere on it walks the player there, along the marks and then straight; a click off it walks to the nearest point on it. Scripts still walk to marks.
 
 ### Music and synth voices
 

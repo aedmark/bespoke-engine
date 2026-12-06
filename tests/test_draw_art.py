@@ -69,7 +69,9 @@ class DrawArtTests(unittest.TestCase):
     def test_a_backdrop_is_one_art_frame(self):
         for rel, painter in draw_art.ART.items():
             canvas = painter()
-            if canvas.w == draw_art.W and canvas.h == draw_art.H:
+            # A layer image (D-279) is a full frame too, but only its meaning colours are painted;
+            # the rest stays transparent so the backdrop shows through.
+            if canvas.w == draw_art.W and canvas.h == draw_art.H and not rel.endswith("_layers.png"):
                 with self.subTest(image=rel):
                     self.assertTrue(all(c is not None for row in canvas.rows() for c in row), "a backdrop is opaque")
 

@@ -2,7 +2,7 @@ const std = @import("std");
 
 /// Executable version. `tools/check_version.py` keeps this in lockstep with `build.zig.zon` and
 /// both CLI outputs (P37-03).
-const VERSION = "1.5.0";
+const VERSION = "1.6.0";
 
 // Although this function looks imperative, note that its job is to
 // declaratively construct a build graph that will be executed by an external
@@ -174,8 +174,18 @@ pub fn build(b: *std.Build) void {
     lamplighter_pack.addFileArg(b.path("proofs/scripts/lamplighter/lamplighter.bespoke"));
     lamplighter_pack.addArg("-o");
     const lamplighter_bspk = lamplighter_pack.addOutputFileArg("lamplighter.bspk");
-    for ([_][]const u8{ "tallow_lane", "market_steps", "nell", "hobb", "pike", "cask", "lamp" }) |art_name| {
-        lamplighter_pack.addFileInput(b.path(b.fmt("proofs/scripts/lamplighter/{s}.png", .{art_name})));
+    // Full paths, so tests/test_draw_art.py can see that every painted image is an input.
+    for ([_][]const u8{
+        "proofs/scripts/lamplighter/tallow_lane.png",
+        "proofs/scripts/lamplighter/market_steps.png",
+        "proofs/scripts/lamplighter/market_steps_layers.png",
+        "proofs/scripts/lamplighter/nell.png",
+        "proofs/scripts/lamplighter/hobb.png",
+        "proofs/scripts/lamplighter/pike.png",
+        "proofs/scripts/lamplighter/cask.png",
+        "proofs/scripts/lamplighter/lamp.png",
+    }) |art_path| {
+        lamplighter_pack.addFileInput(b.path(art_path));
     }
     // The script includes its art and talk (P48-15, D-169); a change to either rebuilds it.
     for ([_][]const u8{ "art", "talk" }) |part| {

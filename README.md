@@ -68,10 +68,10 @@ Read it as: the Guard patrols; if the Bard charms him, or the Cat gets the Chees
 | --- | --- |
 | Relational spine | Facts in one fixed memory block, expiry ticks, single-value properties, multi-clause pattern queries, raw-byte snapshots with a checksum |
 | VM & fibers | Cooperative routines, `wait` / `wait until`, priority interrupts, edge-triggered `when` rules |
-| Language | Hand-written lexer, parser, and code generator; `bespoke check` diagnostics with line and column; `room` blocks placing marks, props, walkways, and exits in art pixels; `dialogue` blocks run by `talk` |
-| Spatial | Waypoint graphs, A* pathfinding, scene partitioning, hotspots, portals |
+| Language | Hand-written lexer, parser, and code generator; `bespoke check` diagnostics with line and column; `room` blocks placing marks, props, walkways, and exits in art pixels; `dialogue` blocks run by `talk`; one-line `respond` tables, regions, `hands off`, and `game over` |
+| Spatial | Waypoint graphs, A* pathfinding, scene partitioning, hotspots, portals; movers (`wander`, `follow`, `chase`), walk-behind layers with triggers and no-go areas, scalers, eight-way direction loops, and `walk area` floors for ground clicks |
 | Narrative | Dialogue choices pruned by facts, NPC beliefs, values, red lines, dilemmas and persuasion, derived hints, private-hand decisions, spellbooks, item combining and transfer, musical drafts on a distaff |
-| Art & Formats | True-colour QOI pixel art from PNGs or inline scripts, `look` appearances, clickable `area`s and attached `part`s, `include` files, `clock: turns`, `BSP1` format-1 packages, and `BSV1` version 1 and 2 saves |
+| Art & Formats | True-colour QOI pixel art from PNGs or inline scripts, `look` appearances, clickable `area`s and attached `part`s, `include` files, `clock: turns`, `BSP1` format-1 packages, and `BSV1` version 1 to 3 saves |
 | Emergent society | Autonomous needs-driven agents, witnesses, rumor spread, and justice cascades over the fact store, configured per game: any roster, needs, roles, and places (`src/society.zig`) |
 | Time | Rewind and timeline scrubbing; temporary branch worlds on a countdown (`TemporalHypervisor`) |
 | Peripherals | SDL2 window with verb bar and HUD, procedural chiptune + OPL2 FM (`@f0`..`@f7`) + SID (`@s0`..`@s7`) synth audio (`--no-audio` for quiet desktop runs), CRC32-checked `.sav` slots, `wasm32-freestanding` target |
@@ -81,7 +81,7 @@ Read it as: the Guard patrols; if the Bard charms him, or the Cat gets the Chees
 
 ## Quick Start
 
-The current release is [1.5.0](https://github.com/aedmark/bespoke-engine/releases/tag/v1.5.0), with a static Linux x86_64 CLI, an SDL2 desktop build, and the stock browser runtime. To build from source on Linux, use Zig 0.17.1 and the SDL2 development libraries.
+The current release is [1.6.0](https://github.com/aedmark/bespoke-engine/releases/tag/v1.6.0), with a static Linux x86_64 CLI, an SDL2 desktop build, and the stock browser runtime. To build from source on Linux, use Zig 0.17.1 and the SDL2 development libraries.
 
 ```bash
 # Engine and proof tests, and the WebAssembly builds

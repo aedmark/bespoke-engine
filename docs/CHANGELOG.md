@@ -4,6 +4,10 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.6.0 - 2026-12-05
+
+The Paper Kingdom, one-line authoring forms, and scene motion and depth (Phases 58 to 60, `D-270` through `D-283`). Packages stay `BSP1` format 1 with new sections (`NGRD`, `RESP`, `REGN`, `LAYR`, `DIRS` required when used; `SCAL` and `WALK` optional); saves are `BSV1` version 3, and 1.6 reads versions 1 through 3. Projects made by `bespoke init` build against `v1.6.0`.
+
 - **Verb responses** (P59-02, D-272): `respond Door:` with lines such as `Takes: "It is bolted to the wall."` and `otherwise: "The door ignores you."` answers verbs with no handler. A handler that names the prop still answers first; the table answers before catch-all handlers and the engine's own verb. Packages that use it carry a new required `RESP` section.
 - **Regions** (P59-03, D-273): `region Deep: Cellar, Vault` groups rooms. `Here(Deep)` holds in either, `on enter Deep:` and `on leave Deep:` fire only at the region's edge, and `BeforeAct`, `AfterAct`, and `NotHere` try the region after the room. Packages that use it carry a new required `REGN` section.
 - **Hands off** (P59-04, D-274): `hands off` and `hands on` lock the player's input during a scripted beat. Typed lines answer "Not now; watch.", buttons and clicks do nothing, and a turn game plays the beat out within the turn that started it.
@@ -11,6 +15,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 - **Movers** (P60-01, D-278): `wander Guard`, `follow Dog after Hero`, and `chase Guard after Hero` keep an actor moving on its own until `stop Guard` or a `walk`; a chase fires `Catches(Guard, Hero)` when it catches up. In The Borrowed Beard, the dog now trots after Tamsin.
 - **Layer images** (P60-02, D-279): `layers: YardLayers` under a scene names a second picture whose colours mean something. In the room block, `behind 40 40 200 at 132` lets actors walk behind that colour's art until their feet pass row 132, `trigger 200 40 40: Puddle` fires `Steps(Hero, Puddle)` when someone steps in, and `no-go 0 0 0` keeps walks off that colour. Actors in a scene with a backdrop now draw nearest last. Packages that use a layer carry a new required `LAYR` section.
 - **Direction loops** (P60-04, D-281): sprites may declare diagonal walks (`walk up-left:`) and a standing loop for each way a person faces (`stand left:`), and `walk left: mirror walk right` draws a loop flipped so one side is enough. A person keeps facing the way they last walked, as a `Faces(Hero, Left)` fact a script can read, and `face Hero toward Door` now turns them.
+- **A click plays on after a pause** (D-283): in a real-time game, a walk or verb click after a scrub or Space pause starts the clock again, so the player walks; before, the walk was planned and nobody moved until Space.
 - **Walk areas** (P60-05, D-282): `walk area 20 90, 300 90, 300 170, 20 170` in a room block marks the floor, so a WALK click anywhere on it walks there, and a click off it walks to the nearest point on its edge; the walk follows the marks and then goes straight. On Market Steps in The Lamplighter's Round, Nell now walks to any spot on the cobbles, round the fountain. Packages that use it carry a new optional `WALK` section, which older versions skip; saves are now version 3, and this version still reads versions 1 and 2.
 - **Nell and Pike face eight ways** (P60-04): in The Lamplighter's Round, both walk toward and away from you, at three-quarter angles on the Market Steps diagonals, and stand facing the way they last walked, with their backs to you at the hall door.
 - **Market Steps repainted** (P60-06a): the square in The Lamplighter's Round now recedes toward the wall, with the fountain standing in the middle of it.

@@ -3604,6 +3604,18 @@ Decision:
 
 Consequences: no golden moved, since only a click reaches a spot. An agent resting off its mark now walks back to it before taking the graph, where it used to cut straight to the path's second mark; before walk areas only a walk cut short left an agent there. The Studio room editor keeps `walk area` lines as written. Market Steps has four areas round the fountain, and the `Fountain` prop's area still takes clicks behind the basin.
 
+## D-283 A Walk the Player Asks for Resumes a Paused Clock (2026-12-05, status: accepted)
+
+D-033 makes a scrub restore a snapshot and pause, and Space toggles the pause. A walk click under a turn clock already cleared the pause, but in a real-time game a walk or verb click while paused planned the walk, drew its ring and path, and said "Walking to ...", and then nobody moved until Space. The maintainer hit this on Market Steps after a scrub and read it as the player stuck in a holding pattern. The maintainer chose on 2026-12-05: a click means play on.
+
+Decision:
+
+1. A walk the player asks for (a WALK click on a mark, a person, a prop, or the floor, the walk over to act with another verb, or a typed command that starts the player walking) clears the pause on every host, whatever the clock. Before, only a turn clock did.
+2. A scrub and Space still pause, so the world holds still to be looked at. The inspector still pauses while open, and its clicks do not reach the world.
+3. Resuming from a past point discards the future first, as a step or Space does there (D-033).
+
+Consequences: `Session.walk_player`, the runner's walk click, and the browser's `plan_walk`, `plan_walk_to_act`, floor-spot walk, and typed walks clear `is_paused` when the walk starts. Tests in `src/host.zig` and `src/wasm.zig` pin a real-time game resuming after a scrub.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

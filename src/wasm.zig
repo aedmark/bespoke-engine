@@ -942,14 +942,18 @@ pub const WasmRuntime = struct {
     /// a plain walk. Plans in the active world, the branch while one is live.
     fn plan_walk(self: *WasmRuntime, wp: u16) !bool {
         const ok = try self.spatial.walk_to_with_world(self.active_world(), self.player_entity, wp);
-        if (ok and self.turn_clock()) self.is_paused = false;
+        // A walk the player asks for plays on, whatever the clock: a scrub or a pause holds
+        // the world still to look at, and a click on it means carry on (D-283).
+        if (ok) self.is_paused = false;
         return ok;
     }
 
     /// `plan_walk` for the walk over to act on something, whose end is not an arrival (D-220).
     fn plan_walk_to_act(self: *WasmRuntime, wp: u16) !bool {
         const ok = try self.spatial.walk_to_act(self.active_world(), self.player_entity, wp);
-        if (ok and self.turn_clock()) self.is_paused = false;
+        // A walk the player asks for plays on, whatever the clock: a scrub or a pause holds
+        // the world still to look at, and a click on it means carry on (D-283).
+        if (ok) self.is_paused = false;
         return ok;
     }
 
@@ -978,7 +982,7 @@ pub const WasmRuntime = struct {
                 if (reply.text) |text| self.set_banner(text);
                 // Under a turn clock every resolved command is a turn (D-188).
                 if (self.turn_clock() or reply.fired) try self.step_tick();
-                if (self.turn_clock() and self.spatial.is_moving(self.player_entity)) self.is_paused = false;
+                if (self.spatial.is_moving(self.player_entity)) self.is_paused = false;
             },
         }
     }
@@ -1931,7 +1935,7 @@ pub const WasmRuntime = struct {
                         self.approach = null;
                         const planned = if (t.spot) |spot| blk: {
                             const ok = try self.spatial.walk_to_spot(self.active_world(), self.player_entity, t.mark, spot, t.direct);
-                            if (ok and self.turn_clock()) self.is_paused = false;
+                            if (ok) self.is_paused = false;
                             break :blk ok;
                         } else try self.plan_walk(t.mark);
                         // The mark's ring marks a walk that ends on it; a spot has none.
@@ -3496,6 +3500,38 @@ test "P48-25: turn clock ticks once per clicked action, finishes walk-to-act, an
     try testing.expect(try rt.plan_walk(reach_wp));
     try testing.expect(!rt.is_paused);
     try testing.expect(rt.clock_runs());
+}
+
+test "D-283: in a real-time deck a walk click resumes the clock a scrub paused" {
+    const testing = std.testing;
+    const script =
+        \\scene: Quay
+        \\cast: Hero
+        \\marks: Steps, Pier
+        \\routine Idle(Hero):
+        \\  wait 50 ticks
+    ;
+    const decks = [_]Deck{script_deck_with("QUAY", script, .{ .player = "Hero" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+    try testing.expect(!rt.turn_clock());
+
+    rt.record_snapshot();
+    rt.scrub_to_tick(rt.clock());
+    try testing.expect(rt.is_paused);
+    const pier = rt.spatial.graph.find_waypoint("Pier").?;
+    try testing.expect(try rt.plan_walk(pier));
+    try testing.expect(!rt.is_paused);
+
+    // A walk over to act on something resumes it too.
+    rt.scrub_to_tick(rt.clock());
+    try testing.expect(rt.is_paused);
+    const steps = rt.spatial.graph.find_waypoint("Steps").?;
+    try testing.expect(try rt.plan_walk_to_act(steps));
+    try testing.expect(!rt.is_paused);
 }
 
 test "D-138: watch_scene captures another room read-only without moving the VM scene" {

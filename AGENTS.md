@@ -57,7 +57,7 @@ Do not manufacture ceremony: typo-only or mechanical changes do not need a decis
 - Default branch: `main`.
 - Working branch pattern: `feature/<topic>`.
 - Commit format: Imperative present tense, referencing roadmap IDs where applicable.
-- Release scheme: Semantic versioning (current release: `1.5.0`).
+- Release scheme: Semantic versioning (current release: `1.6.0`).
 
 Never force-push, rewrite shared history, or delete production data without explicit permission.
 
@@ -153,4 +153,6 @@ Engine and language terms (fact, routine, expiry tick, branch world, proof, deck
 - Separation lint: `python3 tools/check_separation.py` (run by `check_docs.py`). If you remove proof content from `src/`, lower the baseline with `--update-baseline`; never pass `--accept-increase` without maintainer approval.
 - Boundary rule: engine code in `src/` never names a proof, a proof's entities, or its art. Proof-specific behaviour belongs in `proofs/` (D-031).
 - Game behaviour belongs in the script: a deck or proof hook doing what a script cannot is a language gap. Propose a general form and let the maintainer choose it, rather than adding a proof-shaped hook (Phase 50, D-213).
-- Pages: after an engine or proof change, run `zig build wasm wasm-proofs studio harbour` before `python3 tools/build_site.py` and `python3 tools/build_studio.py`. A plain `zig build` leaves the browser modules stale, and `--check` compares pages against those stale modules, so it still passes.
+- Pages: after an engine or proof change, run `zig build wasm wasm-proofs studio harbour`, then `python3 tools/build_sunken_vault.py --force zig-out/sunken-vault/index.html` and the same for `build_signal_47.py` and `build_paper_kingdom.py`, before `python3 tools/build_site.py` and `python3 tools/build_studio.py`. A plain `zig build` leaves the browser modules stale, and `--check` compares pages against those stale modules, so it still passes.
+- New tests: a silent `zig build test-*` run does not show a new test ran. Break it once, see it fail, then restore it.
+- Compatibility fixtures: `.gitignore` ignores `*.sav`, so a new save fixture needs `git add -f`.
