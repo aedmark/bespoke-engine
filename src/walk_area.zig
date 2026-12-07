@@ -364,13 +364,46 @@ const Grid = struct {
         const w = x1 - x0 + 1;
         const h = y1 - y0 + 1;
         const open = try allocator.alloc(u8, @intCast(w * h));
-        var y: i32 = 0;
-        while (y < h) : (y += 1) {
-            var x: i32 = 0;
-            while (x < w) : (x += 1) {
-                const ax = x0 + x;
-                const ay = y0 + y;
-                open[@intCast(y * w + x)] = @intFromBool(open_px(floor, from, ax, ay));
+        // The same pixels `open_px` opens, found area by area and footprint by footprint
+        // (P61-10): a pixel is tested only against the areas whose bounds hold it, and each
+        // footprint closes its own pixels, instead of every pixel testing every area and
+        // footprint. A busy room searches every few ticks, and this loop was most of a search.
+        @memset(open, 0);
+        for (floor.areas) |a| {
+            var ax0: i32 = x1;
+            var ay0: i32 = y1;
+            var ax1: i32 = x0;
+            var ay1: i32 = y0;
+            for (a.points) |p| {
+                ax0 = @min(ax0, p.x);
+                ay0 = @min(ay0, p.y);
+                ax1 = @max(ax1, p.x);
+                ay1 = @max(ay1, p.y);
+            }
+            ax0 = @max(ax0, x0);
+            ay0 = @max(ay0, y0);
+            ax1 = @min(ax1, x1);
+            ay1 = @min(ay1, y1);
+            var ay = ay0;
+            while (ay <= ay1) : (ay += 1) {
+                var ax = ax0;
+                while (ax <= ax1) : (ax += 1) {
+                    const cell: usize = @intCast((ay - y0) * w + (ax - x0));
+                    if (open[cell] == 0 and inside(a.points, ax, ay)) open[cell] = 1;
+                }
+            }
+        }
+        for (floor.holes) |hole| {
+            if (hole.covers(from.x, from.y)) continue;
+            // `covers` is strict on both sides: the pixels inside the footprint's edges.
+            const hy0 = @max(hole.y - hole.hh + 1, y0);
+            const hy1 = @min(hole.y + hole.hh - 1, y1);
+            const hx0 = @max(hole.x - hole.hw + 1, x0);
+            const hx1 = @min(hole.x + hole.hw - 1, x1);
+            var hy = hy0;
+            while (hy <= hy1) : (hy += 1) {
+                var hx = hx0;
+                while (hx <= hx1) : (hx += 1) open[@intCast((hy - y0) * w + (hx - x0))] = 0;
             }
         }
         return .{ .x0 = x0, .y0 = y0, .w = w, .h = h, .open = open };
@@ -537,6 +570,15 @@ pub fn plan_route_learning(allocator: std.mem.Allocator, floor: Floor, from: Art
         l.* = null;
     };
     if (floor.areas.len == 0) return null;
+    // A goal in plain sight needs no grid (P61-10): with the start and the goal open and the
+    // line between them open, the grid below would return the goal alone, by the same pixel
+    // tests (`open_px`, `sees_open`), so this answers first without building it. A busy room
+    // starts a walk every few ticks, and most of them see where they are going.
+    if (open_px(floor, from, from.x, from.y) and open_px(floor, from, goal.x, goal.y) and sees_open(floor, from, from, goal)) {
+        var direct: Route = .{};
+        _ = direct.push(goal);
+        return direct;
+    }
     const grid = (try Grid.build(allocator, floor, from)) orelse return null;
     defer allocator.free(grid.open);
     if (!grid.at(goal.x, goal.y)) {
@@ -925,4 +967,25 @@ test "D-285: no route to another floor or into a footprint; a walker inside one 
     // A walker the world's rounding left just off the floor steps on first.
     const back = (try plan_route(testing.allocator, .{ .areas = &areas }, .{ .x = 42, .y = 20 }, .{ .x = 10, .y = 20 })).?;
     try testing.expectEqual(ArtPoint{ .x = 40, .y = 20 }, back.points[0]);
+}
+
+test "P61-10: the search grid opens exactly the pixels open_px opens, and a goal in sight is one leg" {
+    // Overlapping areas (an L and a slanted quad), a footprint at the art's edge, one past
+    // the floor, and one holding the start, which stays open so a walker can step out.
+    const ell = [_]ArtPoint{ .{ .x = 4, .y = 83 }, .{ .x = 120, .y = 83 }, .{ .x = 120, .y = 96 }, .{ .x = 60, .y = 96 }, .{ .x = 60, .y = 118 }, .{ .x = 4, .y = 118 } };
+    const quad = [_]ArtPoint{ .{ .x = 100, .y = 90 }, .{ .x = 316, .y = 84 }, .{ .x = 300, .y = 117 }, .{ .x = 90, .y = 110 } };
+    const areas = [_]WalkArea{ .{ .scene = EntityId.from_int(1), .points = &ell }, .{ .scene = EntityId.from_int(1), .points = &quad } };
+    const from: ArtPoint = .{ .x = 30, .y = 100 };
+    const holes = [_]Hole{ footprint(30, 100, 100), footprint(150, 100, 85), footprint(2, 117, 100), footprint(318, 90, 70) };
+    const floor = Floor{ .areas = &areas, .holes = &holes };
+    const grid = (try Grid.build(testing.allocator, floor, from)).?;
+    defer testing.allocator.free(grid.open);
+    var y: i32 = -2;
+    while (y < image_mod.ART_HEIGHT + 2) : (y += 1) {
+        var x: i32 = -2;
+        while (x < image_mod.ART_WIDTH + 2) : (x += 1) try testing.expectEqual(open_px(floor, from, x, y), grid.at(x, y));
+    }
+    // In plain sight of the goal, the route is the goal alone, as the grid's own test gives.
+    const r = (try plan_route(testing.allocator, floor, from, .{ .x = 50, .y = 88 })).?;
+    try testing.expectEqualSlices(ArtPoint, &.{.{ .x = 50, .y = 88 }}, r.slice());
 }
