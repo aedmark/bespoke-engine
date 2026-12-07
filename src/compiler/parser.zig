@@ -47,6 +47,13 @@ const Suggestions = diagnostic_mod.Suggestions;
 pub const Note = draft_mod.Note;
 pub const Notes = draft_mod.Notes;
 
+/// A fade's what, target, and beats, as `fade music` and a score's `fade` line write them.
+pub const MusicFade = struct {
+    param: mml.FadeParam,
+    target: i32,
+    beats: u8 = mml.DEFAULT_LAYER_FADE,
+};
+
 pub const FactPattern = struct {
     relation: []const u8,
     args: []const []const u8, // e.g. ["Holder", "Item"] or ["victim", "_"]
@@ -178,6 +185,8 @@ pub const Stmt = union(enum) {
     },
     /// `play score <Name>`, or `stop score` when null (P28-03, D-062).
     play_score: ?[]const u8,
+    /// `fade music <what> to <N> [over <beats>]` (P63-06, D-305).
+    music_fade: MusicFade,
     /// `talk <Dialogue>` (P47-15, D-206): replaced by the dialogue's lines once the script is
     /// read (`expand_talks`), so code generation never meets one.
     talk: struct { name: []const u8, line: u32 },
@@ -3696,6 +3705,7 @@ pub const Parser = struct {
         var end_line = start_line;
         var scenes = std.array_list.Managed([]const u8).init(self.allocator);
         var jumps = std.array_list.Managed(mml.JumpDecl).init(self.allocator);
+        var fades = std.array_list.Managed(mml.FadeLineDecl).init(self.allocator);
         var seen = @as([mml.PART_COUNT]bool, @splat(false));
         while (self.current.tag != .dedent and self.current.tag != .eof) {
             if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "jump")) {
@@ -3716,6 +3726,18 @@ pub const Parser = struct {
                 const guard = try self.parse_music_guard(name, "jump", at);
                 if (jumps.items.len == mml.MAX_JUMPS) return self.error_at(at, "score '{s}' has more than {d} jumps", .{ name, mml.MAX_JUMPS });
                 try jumps.append(.{ .from = from, .to = to, .score = into, .negated = guard.negated, .relation = guard.pattern.relation, .args = guard.pattern.args, .line = at.line, .column = at.col });
+                continue;
+            }
+            if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "fade")) {
+                // `fade <what> to <N> [over <beats>] while [!]<Fact>` (P63-06, D-305).
+                const at = self.current;
+                end_line = @max(end_line, at.line);
+                try self.advance();
+                const f = try self.parse_music_fade(at);
+                try self.take_word("while");
+                const guard = try self.parse_music_guard(name, "fade", at);
+                if (fades.items.len == mml.MAX_FADE_LINES) return self.error_at(at, "score '{s}' has more than {d} fade lines", .{ name, mml.MAX_FADE_LINES });
+                try fades.append(.{ .param = f.param, .target = f.target, .beats = f.beats, .negated = guard.negated, .relation = guard.pattern.relation, .args = guard.pattern.args, .line = at.line, .column = at.col });
                 continue;
             }
             if (std.mem.eql(u8, self.current.slice, "leave")) {
@@ -3743,7 +3765,7 @@ pub const Parser = struct {
             const directive = self.current.slice;
             const index = for (mml.PART_NAMES, 0..) |part, i| {
                 if (self.current.tag == .identifier and std.mem.eql(u8, part, directive)) break i;
-            } else return self.set_error("unknown score directive '{s}'; use lead, bass, chords, drums, scene, jump, or leave at mark", .{directive});
+            } else return self.set_error("unknown score directive '{s}'; use lead, bass, chords, drums, scene, jump, fade, or leave at mark", .{directive});
             if (seen[index]) return self.set_error("score '{s}' declares {s} twice", .{ name, directive });
             seen[index] = true;
             try self.advance();
@@ -3771,8 +3793,30 @@ pub const Parser = struct {
         _ = try self.expect(.dedent);
         decl.scenes = try scenes.toOwnedSlice();
         decl.jumps = try jumps.toOwnedSlice();
+        decl.fades = try fades.toOwnedSlice();
         decl.end_line = end_line;
         return decl;
+    }
+
+    /// `<what> to <N> [over <beats>]` after `fade` or `fade music` (P63-06, D-305): a part's
+    /// volume or the tempo in percent, or the transposition in semitones, over 0 to 64 beats.
+    fn parse_music_fade(self: *Parser, at: Token) !MusicFade {
+        const word = self.current.slice;
+        const param = (if (self.current.tag == .identifier) mml.FadeParam.from_word(word) else null) orelse
+            return self.error_at(at, "fade moves lead, bass, chords, drums, tempo, or transpose, not '{s}'", .{word});
+        try self.advance();
+        _ = try self.expect(.kw_to);
+        const target = try self.take_i32();
+        const r = param.range();
+        if (target < r.min or target > r.max) return self.error_at(at, "fade {s} goes to {d} to {d} {s}", .{ word, r.min, r.max, param.unit() });
+        var beats: u8 = mml.DEFAULT_LAYER_FADE;
+        if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "over")) {
+            try self.advance();
+            const n = try self.take_u32();
+            if (n > mml.MAX_LAYER_FADE) return self.error_at(at, "fade {s} takes at most {d} beats", .{ word, mml.MAX_LAYER_FADE });
+            beats = @intCast(n);
+        }
+        return .{ .param = param, .target = target, .beats = beats };
     }
 
     /// `[!]<Fact>` after a jump's or a layer's `while` (D-302, D-303): one fact of one or two
@@ -3835,6 +3879,13 @@ pub const Parser = struct {
             self.diagnostic = .{ .line = layer.line, .column = layer.column, .message = msg };
             return error.UnexpectedToken;
         };
+        // A fade line starts at a mark, so its score needs one (P63-06, D-305).
+        if (!clock.has_marks() and decl.fades.len > 0) {
+            const f = decl.fades[0];
+            const msg = std.fmt.bufPrint(&self.diag_buf, "score '{s}' has a fade line but no mark for it to start at", .{decl.name}) catch "a fade line needs a mark";
+            self.diagnostic = .{ .line = f.line, .column = f.column, .message = msg };
+            return error.UnexpectedToken;
+        }
         // Leaving at a mark needs one to leave at (P63-05, D-304).
         if (decl.leave_at_mark) |at| if (!clock.has_marks()) {
             const msg = std.fmt.bufPrint(&self.diag_buf, "score '{s}' leaves at a mark but has none", .{decl.name}) catch "leave at mark needs a mark";
@@ -4613,6 +4664,12 @@ pub const Parser = struct {
         }
         if (std.mem.eql(u8, word, "shade") and same_line and self.current.tag == .identifier) {
             try self.parse_shade(start);
+            return true;
+        }
+        // `fade music ...` at the top runs as the game starts, as `play score` does (D-305).
+        if (std.mem.eql(u8, word, "fade") and same_line and self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "music")) {
+            try self.advance();
+            try ast.initial_stmts.append(.{ .music_fade = try self.parse_music_fade(start) });
             return true;
         }
         if (std.mem.eql(u8, word, "fade") and same_line and self.current.tag == .number) {
@@ -5988,6 +6045,13 @@ pub const Parser = struct {
                         try list.append(.{ .mover = .{ .kind = kind, .entity = who, .target = target, .line = @intCast(start.line), .col = @intCast(start.col) } });
                         continue;
                     };
+                    // `fade music <what> to <N> [over <beats>]` (P63-06, D-305): `fade` is a word.
+                    if (std.mem.eql(u8, start.slice, "fade") and self.next_word_on_line(start, "music", "music") != null) {
+                        try self.advance();
+                        try self.advance();
+                        try list.append(.{ .music_fade = try self.parse_music_fade(start) });
+                        continue;
+                    }
                     if (std.mem.eql(u8, start.slice, "game") and self.next_word_on_line(start, "over", "over") != null) {
                         try self.advance();
                         try self.advance();

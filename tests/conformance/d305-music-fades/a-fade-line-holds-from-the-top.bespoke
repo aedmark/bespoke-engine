@@ -1,0 +1,20 @@
+# A score starts with the fade lines whose facts hold already in place: Storm holds as the
+# score starts, so it runs at 200 percent from its top and Late's handler runs on the fourth
+# tick.
+# pins: D-305
+# ticks: 4
+# expect fact: Heard(Late)
+
+scene Yard:
+  cast: Hero, Harbour
+
+score Theme:
+  scene Yard
+  lead "t120 c1 c1 c1 !Late c1"
+  fade tempo to 200 over 0 while Storm(Harbour)
+
+remember Storm(Harbour)
+transition to scene Yard
+
+on cue MusicAt(Theme, Late):
+  remember Heard(Late)

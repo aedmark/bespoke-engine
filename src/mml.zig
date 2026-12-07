@@ -339,6 +339,8 @@ pub const ScoreClock = struct {
     layers: [PART_COUNT]?ClockLayer = @splat(null),
     /// `leave at mark` (P63-05, D-304): a change away from this score waits for its next mark.
     leave_at_mark: bool = false,
+    /// The score's `fade` lines in source order, resolved (P63-06, D-305).
+    fades: []const ClockFade = &.{},
     /// Tempo changes and marks of the first pass and of a loop pass, ordered by tick.
     first: []const ClockEvent = &.{},
     again: []const ClockEvent = &.{},
@@ -351,6 +353,7 @@ pub const ScoreClock = struct {
         allocator.free(self.marks);
         allocator.free(self.mark_ticks);
         allocator.free(self.jumps);
+        allocator.free(self.fades);
         allocator.free(self.first);
         allocator.free(self.again);
         self.* = .{};
@@ -407,6 +410,68 @@ pub const LayerDecl = struct {
     line: u32 = 0,
     column: u32 = 0,
 };
+
+/// What a music fade moves (P63-06, D-305): a part's volume, the tempo, or the transposition.
+/// The first four are the parts in `PART_NAMES` order.
+pub const FadeParam = enum(u8) {
+    lead,
+    bass,
+    chords,
+    drums,
+    tempo,
+    transpose,
+
+    pub const COUNT = 6;
+
+    pub fn from_word(word: []const u8) ?FadeParam {
+        return std.meta.stringToEnum(FadeParam, word);
+    }
+
+    /// The value a score starts at, in the script's units: 100 (percent) for a volume or the
+    /// tempo, 0 semitones for the transposition.
+    pub fn default(self: FadeParam) i32 {
+        return if (self == .transpose) 0 else 100;
+    }
+
+    /// The range a target may take, in the script's units.
+    pub fn range(self: FadeParam) struct { min: i32, max: i32 } {
+        return switch (self) {
+            .tempo => .{ .min = 25, .max = 400 },
+            .transpose => .{ .min = -24, .max = 24 },
+            else => .{ .min = 0, .max = 100 },
+        };
+    }
+
+    pub fn unit(self: FadeParam) []const u8 {
+        return if (self == .transpose) "semitones" else "percent";
+    }
+};
+
+/// A score's `fade <what> to <N> [over <beats>] while [!]<Fact>` line (P63-06, D-305), as
+/// written: while the fact holds, the value moves to `target`, starting at the next mark.
+pub const FadeLineDecl = struct {
+    param: FadeParam,
+    target: i32,
+    beats: u8 = DEFAULT_LAYER_FADE,
+    negated: bool = false,
+    relation: []const u8,
+    args: []const []const u8,
+    line: u32 = 0,
+    column: u32 = 0,
+};
+
+/// A fade line as the world and the synthesizer read it, in world ids.
+pub const ClockFade = struct {
+    param: FadeParam,
+    target: i32,
+    beats: u8 = DEFAULT_LAYER_FADE,
+    negated: bool = false,
+    subject: u32,
+    relation: u16,
+    object: ?u32 = null,
+};
+
+pub const MAX_FADE_LINES: usize = 16;
 
 /// A layer's fade when its line names none: one beat.
 pub const DEFAULT_LAYER_FADE: u8 = 1;
@@ -472,6 +537,8 @@ pub const ScoreDecl = struct {
     jumps: []const JumpDecl = &.{},
     /// Each part line's layer guard, as parsed (P63-04, D-303); resolved into `clock.layers`.
     layers: [PART_COUNT]?LayerDecl = @splat(null),
+    /// The score's `fade` lines, as parsed (P63-06, D-305); resolved into `clock.fades`.
+    fades: []const FadeLineDecl = &.{},
     /// The `leave at mark` line's position, if the score has one (P63-05, D-304).
     leave_at_mark: ?struct { line: u32, column: u32 } = null,
     /// The score's timeline for the world's music clock (P63-02, D-300), built by

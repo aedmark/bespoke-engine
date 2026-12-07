@@ -36,6 +36,36 @@ pub const LAYERS_RELATION = "#ClockLayers";
 pub const LEAVING_RELATION = "#ClockLeaving";
 pub const LOOP_BIT: u32 = 1 << 31;
 
+/// A music fade's state (P63-06, D-305), one property of `Music` per field and per thing faded:
+/// `#Fade<What><Field>`. Values are thousandths of the script's unit (percent or semitones),
+/// stored as their two's complement. Nothing is written while a thing sits at its default.
+pub const FadeField = enum { at, to, step, script, line, order };
+const FADE_WHAT = [_][]const u8{ "Lead", "Bass", "Chords", "Drums", "Tempo", "Transpose" };
+const FADE_FIELD = [_][]const u8{ "", "To", "Step", "Script", "Line", "Order" };
+
+pub fn fade_relation_name(comptime param: mml.FadeParam, comptime field: FadeField) []const u8 {
+    return "#Fade" ++ FADE_WHAT[@intFromEnum(param)] ++ FADE_FIELD[@intFromEnum(field)];
+}
+
+fn fade_name(param: mml.FadeParam, field: FadeField) []const u8 {
+    switch (param) {
+        inline else => |p| switch (field) {
+            inline else => |f| return fade_relation_name(p, f),
+        },
+    }
+}
+
+pub fn fade_relation(world: *World, param: mml.FadeParam, field: FadeField) !world_mod.RelationKind {
+    return world.intern_relation_kind(fade_name(param, field), .property, .number);
+}
+
+/// A `fade music` statement's order, as the compiler writes it into `#Fade<What>Order`: the
+/// target plus `ORDER_BIAS` in the low 16 bits and the beats above.
+pub const ORDER_BIAS: i32 = 1024;
+pub fn pack_order(target: i32, beats: u8) u32 {
+    return @as(u32, @intCast(target + ORDER_BIAS)) | @as(u32, beats) << 16;
+}
+
 /// A second is cut into this many steps; at tempo T each step moves the score T * 48 units,
 /// and a score tick costs `UNITS_PER_TICK`. So a second holds T * 48 / 60 ticks exactly (a
 /// quarter note is 48 ticks), as the synthesizer counts them per sample.
@@ -108,12 +138,12 @@ pub const Outcome = union(enum) {
 pub fn advance(clock: *const mml.ScoreClock, pos: *Position, fired: *Firings, armed: u32) void {
     var steps: u64 = STEPS_PER_SECOND;
     var taken: usize = 0;
-    _ = run(clock, pos, fired, armed & within_mask(clock), &steps, false, &taken);
+    _ = run(clock, pos, fired, armed & within_mask(clock), &steps, false, &taken, PERMILLE);
 }
 
 /// Plays `steps` of music from `pos`, spending them as it goes. It stops at a jump into another
 /// score, and, when `leave`, at the first mark it passes.
-pub fn run(clock: *const mml.ScoreClock, pos: *Position, fired: *Firings, armed: u32, steps: *u64, leave: bool, taken: *usize) Outcome {
+pub fn run(clock: *const mml.ScoreClock, pos: *Position, fired: *Firings, armed: u32, steps: *u64, leave: bool, taken: *usize, permille: u32) Outcome {
     while (!pos.ended(clock)) {
         const events = if (pos.looping) clock.again else clock.first;
         const len: u32 = if (pos.looping) clock.loop_len else clock.first_len;
@@ -123,7 +153,7 @@ pub fn run(clock: *const mml.ScoreClock, pos: *Position, fired: *Firings, armed:
             next = @min(next, e.at);
             break;
         };
-        const rate: u64 = @as(u64, @max(pos.tempo, 1)) * 48;
+        const rate = clock_rate(pos.tempo, permille);
         const span: u64 = next - pos.tick;
         // Carry is below one tick and span at least one, so `need` is positive.
         const need = span * UNITS_PER_TICK - pos.carry;
@@ -178,6 +208,16 @@ fn take_jump(clock: *const mml.ScoreClock, pos: *Position, passed: []const u8, a
 fn land(clock: *const mml.ScoreClock, pos: *Position, to: u8) void {
     const at = clock.mark_ticks[to];
     pos.* = .{ .tick = at, .tempo = tempo_at(clock, at) };
+}
+
+/// The tempo as a fade leaves it, in thousandths of the written tempo (D-305).
+pub const PERMILLE: u32 = 1000;
+
+/// Score units a step moves at `tempo` scaled by `permille`; exactly `tempo * 48` unscaled.
+pub fn clock_rate(tempo: u16, permille: u32) u64 {
+    const base: u64 = @as(u64, @max(tempo, 1)) * 48;
+    if (permille == PERMILLE) return base;
+    return @max(1, base * permille / PERMILLE);
 }
 
 /// The bits of `clock`'s jumps that stay within the score.
@@ -258,6 +298,167 @@ fn fact_holds(world: *const World, subject: u32, relation: u16, object: ?u32) bo
     return world.has_fact(EntityId.from_int(subject), world_mod.RelationKind.from_int(relation), object);
 }
 
+/// One faded thing's state (D-305), in thousandths of the script's unit: where it is, where it
+/// is going, how far it moves a beat, the target the last `fade music` set, and the fade line
+/// steering it (its index plus one), if any.
+pub const Fade = struct {
+    at: i32,
+    to: i32,
+    step: u32 = 0,
+    script: i32,
+    line: u8 = 0,
+};
+pub const Fades = [mml.FadeParam.COUNT]Fade;
+
+pub fn default_fades() Fades {
+    var f: Fades = undefined;
+    for (&f, 0..) |*x, i| {
+        const d = @as(mml.FadeParam, @enumFromInt(i)).default() * 1000;
+        x.* = .{ .at = d, .to = d, .script = d };
+    }
+    return f;
+}
+
+fn clamp_fade(param: mml.FadeParam, v: i32) i32 {
+    const r = param.range();
+    return std.math.clamp(v, r.min * 1000, r.max * 1000);
+}
+
+fn get_i32(world: *const World, music: EntityId, name: []const u8) ?i32 {
+    const rel = world.lookup_relation(name) orelse return null;
+    const v = world.get_property(music, rel) orelse return null;
+    return @bitCast(v);
+}
+
+/// The fades the world holds; a value out of range (a hand-edited save) is clamped.
+pub fn read_fades(world: *const World, music: EntityId) Fades {
+    var f = default_fades();
+    for (&f, 0..) |*x, i| {
+        const p: mml.FadeParam = @enumFromInt(i);
+        const at = get_i32(world, music, fade_name(p, .at)) orelse continue;
+        x.at = clamp_fade(p, at);
+        x.to = clamp_fade(p, get_i32(world, music, fade_name(p, .to)) orelse x.at);
+        x.script = clamp_fade(p, get_i32(world, music, fade_name(p, .script)) orelse x.script);
+        x.step = @bitCast(get_i32(world, music, fade_name(p, .step)) orelse 0);
+        x.line = @intCast(std.math.clamp(get_i32(world, music, fade_name(p, .line)) orelse 0, 0, mml.MAX_FADE_LINES));
+    }
+    return f;
+}
+
+fn write_fades(world: *World, music: EntityId, f: *const Fades) !void {
+    for (f, 0..) |x, i| {
+        const p: mml.FadeParam = @enumFromInt(i);
+        const d = p.default() * 1000;
+        if (x.at == d and x.to == d and x.script == d and x.line == 0) {
+            inline for (.{ FadeField.at, FadeField.to, FadeField.step, FadeField.script, FadeField.line }) |field| {
+                if (world.lookup_relation(fade_name(p, field))) |rel| _ = world.forget(music, rel, null);
+            }
+            continue;
+        }
+        try world.remember(music, try fade_relation(world, p, .at), @bitCast(x.at), 0);
+        try world.remember(music, try fade_relation(world, p, .to), @bitCast(x.to), 0);
+        try world.remember(music, try fade_relation(world, p, .step), x.step, 0);
+        try world.remember(music, try fade_relation(world, p, .script), @bitCast(x.script), 0);
+        try world.remember(music, try fade_relation(world, p, .line), x.line, 0);
+    }
+}
+
+/// Sends `x` to `to` over `beats` beats from where it is; 0 beats is at once.
+fn set_target(x: *Fade, to: i32, beats: u8) void {
+    x.to = to;
+    if (beats == 0) {
+        x.at = to;
+        x.step = 0;
+        return;
+    }
+    x.step = @max(1, @abs(to - x.at) / beats);
+}
+
+/// Takes the `fade music` orders written since the last step: each sets its thing's script
+/// target, which a fade line steering the thing holds off until it lets go.
+fn take_orders(world: *World, music: EntityId, f: *Fades) void {
+    for (f, 0..) |*x, i| {
+        const p: mml.FadeParam = @enumFromInt(i);
+        const rel = world.lookup_relation(fade_name(p, .order)) orelse continue;
+        const v = world.get_property(music, rel) orelse continue;
+        _ = world.forget(music, rel, null);
+        const target = clamp_fade(p, (@as(i32, @intCast(v & 0xFFFF)) - ORDER_BIAS) * 1000);
+        const beats: u8 = @intCast(@min((v >> 16) & 0xFF, mml.MAX_LAYER_FADE));
+        x.script = target;
+        if (x.line == 0) set_target(x, target, beats);
+    }
+}
+
+/// Moves each value toward its target by the beats a second holds at `tempo`, as faded.
+fn step_fades(f: *Fades, tempo: u16) void {
+    const eff: u64 = @as(u64, tempo) * @as(u64, @intCast(@max(f[@intFromEnum(mml.FadeParam.tempo)].at, 1))) / 100_000;
+    const beats_milli: u64 = eff * 1000 / 60;
+    for (f) |*x| {
+        if (x.at == x.to) continue;
+        const move: i64 = @intCast(@min(@as(u64, x.step) * beats_milli / 1000, std.math.maxInt(i32)));
+        const gap: i64 = @as(i64, x.to) - x.at;
+        if (@abs(gap) <= move) x.at = x.to else x.at += @intCast(if (gap > 0) move else -move);
+    }
+}
+
+/// At a mark, the first fade line of each thing whose fact holds steers it; a thing no line
+/// steers any longer goes back to its script target over the beats of the line that let go.
+/// `snap` (a score's top) puts each value at its target at once.
+fn apply_lines(world: *const World, clock: *const mml.ScoreClock, f: *Fades, snap: bool) void {
+    for (f, 0..) |*x, i| {
+        const p: mml.FadeParam = @enumFromInt(i);
+        var found: ?usize = null;
+        for (clock.fades, 0..) |l, k| {
+            if (l.param != p) continue;
+            if (fact_holds(world, l.subject, l.relation, l.object) != l.negated) {
+                found = k;
+                break;
+            }
+        }
+        if (found) |k| {
+            const l = clock.fades[k];
+            const target = clamp_fade(p, l.target * 1000);
+            if (x.line == k + 1 and x.to == target) continue;
+            x.line = @intCast(k + 1);
+            set_target(x, target, if (snap) 0 else l.beats);
+        } else if (x.line != 0) {
+            const beats = if (x.line <= clock.fades.len) clock.fades[x.line - 1].beats else 1;
+            x.line = 0;
+            set_target(x, x.script, if (snap) 0 else beats);
+        }
+    }
+}
+
+/// One bit per fade line of `clock` whose fact holds now, or, negated, does not (D-305).
+pub fn fade_line_mask(world: *const World, clock: *const mml.ScoreClock) u16 {
+    var mask: u16 = 0;
+    for (clock.fades, 0..) |l, k| {
+        if (k >= 16) break;
+        if (fact_holds(world, l.subject, l.relation, l.object) != l.negated) mask |= @as(u16, 1) << @intCast(k);
+    }
+    return mask;
+}
+
+/// Bits of the fade lines holding, written each tick for a turn game's synthesizer (D-305).
+pub const FADE_LINES_RELATION = "#ClockFadeLines";
+
+/// The fades the world holds for the score `playing`, or null when it sounds another.
+pub fn fades_of(world: *const World, playing: EntityId) ?Fades {
+    const music = world.lookup_entity(mml.MUSIC_ENTITY) orelse return null;
+    const score_rel = world.lookup_relation(SCORE_RELATION) orelse return null;
+    if (world.get_property(music, score_rel) != playing.to_int()) return null;
+    return read_fades(world, music);
+}
+
+/// The fade lines holding for the score `playing`, as the world last wrote them.
+pub fn fade_lines(world: *const World, playing: EntityId) u16 {
+    const music = world.lookup_entity(mml.MUSIC_ENTITY) orelse return 0;
+    const score_rel = world.lookup_relation(SCORE_RELATION) orelse return 0;
+    if (world.get_property(music, score_rel) != playing.to_int()) return 0;
+    const rel = world.lookup_relation(FADE_LINES_RELATION) orelse return 0;
+    return @truncate(world.get_property(music, rel) orelse 0);
+}
+
 /// The world's step. `playing` is the score the facts want. The score sounding, `#ClockScore`,
 /// steps one second (or starts) and returns with the marks passed, each with its score. A
 /// score sounding that says `leave at mark` gives way to the score wanted at its next mark,
@@ -275,6 +476,11 @@ pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fi
         const music = try world.intern_entity(mml.MUSIC_ENTITY);
         const rels = try relations(world);
         try write_guards(world, music, &scores[index].clock, null);
+        // The synthesizer steps the fades and reads the fade lines at its own marks; the world
+        // keeps the script's targets, from the top of each score (D-305).
+        var fades = if (world.get_property(music, rels[0]) == playing.?.to_int()) read_fades(world, music) else default_fades();
+        take_orders(world, music, &fades);
+        try write_fades(world, music, &fades);
         try world.remember(music, rels[0], playing.?.to_int(), 0);
         return null;
     }
@@ -295,6 +501,7 @@ pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fi
         if (scores[c].clock.leave_at_mark and !pos.ended(&scores[c].clock)) waiting = true else cur = null;
     };
     var fresh = false;
+    var fades = if (cur != null) read_fades(world, music.?) else default_fades();
     if (cur == null) {
         cur = wanted_index;
         fresh = true;
@@ -302,6 +509,10 @@ pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fi
         if (cur) |c| {
             fired.score = @intCast(c);
             pos = start(&scores[c].clock, fired, armed_mask(world, &scores[c].clock));
+            // A score starts at its written volume, tempo, and key, with its fade lines that
+            // hold already in place (D-305).
+            fades = default_fades();
+            apply_lines(world, &scores[c].clock, &fades, true);
         }
     }
     if (cur == null) {
@@ -311,6 +522,8 @@ pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fi
     const leave_rel = try world.intern_relation_kind(LEAVING_RELATION, .property, .number);
     const music_id = try world.intern_entity(mml.MUSIC_ENTITY);
     var stop = waiting and world.get_property(music_id, leave_rel) != null;
+    var changed = fresh;
+    var marked = false;
     if (!fresh) {
         var steps: u64 = STEPS_PER_SECOND;
         var taken: usize = 0;
@@ -318,9 +531,13 @@ pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fi
             const clock = &scores[c].clock;
             fired.score = @intCast(c);
             const before = fired.len;
-            const outcome = run(clock, &pos, fired, armed_mask(world, clock), &steps, stop, &taken);
+            const permille: u32 = @intCast(@divTrunc(fades[@intFromEnum(mml.FadeParam.tempo)].at, 100));
+            const outcome = run(clock, &pos, fired, armed_mask(world, clock), &steps, stop, &taken, permille);
             // A mark passed brings the wanted layers in and takes the others out (D-303).
-            if (fired.len > before) heard = null;
+            if (fired.len > before) {
+                heard = null;
+                marked = true;
+            }
             const ended_waiting = stop and pos.ended(clock);
             switch (outcome) {
                 .spent => if (!ended_waiting) break,
@@ -333,6 +550,10 @@ pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fi
                     cur = into;
                     land(&scores[into].clock, &pos, j.to);
                     heard = null;
+                    changed = true;
+                    marked = false;
+                    fades = default_fades();
+                    apply_lines(world, &scores[into].clock, &fades, true);
                     waiting = false;
                     stop = false;
                     if (taken >= MAX_JUMPS_A_SECOND) break;
@@ -344,10 +565,14 @@ pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fi
             waiting = false;
             stop = false;
             heard = null;
+            changed = true;
+            marked = false;
             cur = wanted_index;
+            fades = default_fades();
             if (cur) |n| {
                 fired.score = @intCast(n);
                 pos = start(&scores[n].clock, fired, armed_mask(world, &scores[n].clock));
+                apply_lines(world, &scores[n].clock, &fades, true);
             }
         }
     }
@@ -357,6 +582,11 @@ pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fi
     };
     const rels = try relations(world);
     try write_guards(world, music_id, &scores[index].clock, heard);
+    // The fades move by the beats of the second, and a mark passed lets the fade lines steer.
+    if (!changed) step_fades(&fades, pos.tempo);
+    if (marked) apply_lines(world, &scores[index].clock, &fades, false);
+    take_orders(world, music_id, &fades);
+    try write_fades(world, music_id, &fades);
     if (waiting) try world.remember(music_id, leave_rel, 1, 0) else _ = world.forget(music_id, leave_rel, null);
     try world.remember(music_id, rels[0], (try world.intern_entity(scores[index].name)).to_int(), 0);
     try world.remember(music_id, rels[1], pos.tick | (if (pos.looping) LOOP_BIT else 0), 0);
@@ -368,6 +598,9 @@ pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fi
 /// Writes `#ClockArmed` and `#ClockLayers` for the score sounding: the layers heard are `heard`,
 /// or, when null, those wanted now.
 fn write_guards(world: *World, music: EntityId, clock: *const mml.ScoreClock, heard: ?u8) !void {
+    if (clock.fades.len > 0) {
+        try world.remember(music, try world.intern_relation_kind(FADE_LINES_RELATION, .property, .number), fade_line_mask(world, clock), 0);
+    } else if (world.lookup_relation(FADE_LINES_RELATION)) |rel| _ = world.forget(music, rel, null);
     const armed_rel = try world.intern_relation_kind(ARMED_RELATION, .property, .number);
     if (clock.jumps.len > 0) try world.remember(music, armed_rel, armed_mask(world, clock), 0) else _ = world.forget(music, armed_rel, null);
     const layered = has_layers(clock);
@@ -471,6 +704,14 @@ pub fn relations(world: *World) ![RELATIONS.len]world_mod.RelationKind {
 
 fn clear(world: *World) !void {
     const music = world.lookup_entity(mml.MUSIC_ENTITY) orelse return;
+    // No marked score sounds, so nothing is faded, and an order has nothing to fade: fades
+    // belong to the score they are made on (D-305).
+    const none = default_fades();
+    try write_fades(world, music, &none);
+    inline for (0..mml.FadeParam.COUNT) |i| {
+        if (world.lookup_relation(fade_relation_name(@enumFromInt(i), .order))) |rel| _ = world.forget(music, rel, null);
+    }
+    if (world.lookup_relation(FADE_LINES_RELATION)) |rel| _ = world.forget(music, rel, null);
     for (RELATIONS ++ [_][]const u8{ ARMED_RELATION, LAYERS_RELATION, LEAVING_RELATION }) |name| if (world.lookup_relation(name)) |rel| {
         _ = world.forget(music, rel, null);
     };

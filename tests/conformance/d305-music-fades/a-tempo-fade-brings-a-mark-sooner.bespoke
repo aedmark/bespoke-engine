@@ -1,0 +1,18 @@
+# fade music moves the tempo the world's music clock runs at: at 200 percent a t120 score
+# reaches Late (576) in three seconds, not six, and its handler runs on the fourth tick.
+# pins: D-305
+# ticks: 4
+# expect fact: Heard(Late)
+
+scene Yard:
+  cast: Hero
+
+score Theme:
+  scene Yard
+  lead "t120 c1 c1 c1 !Late c1"
+
+transition to scene Yard
+fade music tempo to 200 over 0
+
+on cue MusicAt(Theme, Late):
+  remember Heard(Late)

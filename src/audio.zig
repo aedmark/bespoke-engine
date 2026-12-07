@@ -281,6 +281,18 @@ pub const ClockReport = struct {
     /// The score's layers (P63-04, D-303): guarded parts heard in the low four bits, guarded
     /// parts whose fact holds in the next four; null for a score without layers.
     layers: ?u8 = null,
+    /// The score's fades (P63-06, D-305); null while nothing is faded and no fade line holds.
+    fades: ?FadeReport = null,
+};
+
+/// The world's fades for the score sounding (D-305): per thing faded (`mml.FadeParam` order)
+/// where it is, where it is going, and how far it moves a beat, in thousandths of the script's
+/// unit; and one bit per fade line whose fact holds, for a turn game's marks.
+pub const FadeReport = struct {
+    at: [mml.FadeParam.COUNT]i32,
+    to: [mml.FadeParam.COUNT]i32,
+    step: [mml.FadeParam.COUNT]u32,
+    lines: u16 = 0,
 };
 
 /// Where the world's music clock stands, as a host passes it to the bridge.
@@ -373,6 +385,9 @@ pub const MmlScore = struct {
     layers: [MML_PART_COUNT]?mml.ClockLayer = @splat(null),
     /// `leave at mark` (P63-05, D-304): a change of track waits for this score's next mark.
     leave_at_mark: bool = false,
+    /// The score's fade lines (P63-06, D-305), which a turn game's synthesizer applies at its
+    /// own marks from the report's bits.
+    fades: []const mml.ClockFade = &.{},
 
     pub fn part(self: *const MmlScore, which: MmlPart) MmlTrack {
         return self.parts[@intFromEnum(which)];
@@ -454,6 +469,9 @@ pub const MmlState = struct {
     /// The layers' gains have been set from the world's report since this score started.
     layers_set: bool = false,
 };
+
+const FADE_DEFAULTS: [mml.FadeParam.COUNT]i32 = .{ 100_000, 100_000, 100_000, 100_000, 100_000, 0 };
+const FADE_DEFAULTS_Q8: [mml.FadeParam.COUNT]i64 = .{ 100_000 << 8, 100_000 << 8, 100_000 << 8, 100_000 << 8, 100_000 << 8, 0 };
 
 /// A layer's full gain, in Q24 so a fade of many beats still steps each sample (D-303).
 pub const LAYER_ONE: u32 = 1 << 24;
@@ -1105,6 +1123,13 @@ pub const ChiptuneSynth = struct {
     layer_step: [MML_PART_COUNT]u32 = @splat(0),
     /// A change of track waiting for the score playing to reach a mark (P63-05, D-304).
     pending: ?struct { track: ?u8 } = null,
+    /// Fades (P63-06, D-305): each thing's value in thousandths of its unit, times 256 so a
+    /// slow fade still moves each sample; its target; its move a beat; and, in a turn game, the
+    /// fade line steering it (index plus one). Defaults leave every sample exact.
+    fade_at: [mml.FadeParam.COUNT]i64 = FADE_DEFAULTS_Q8,
+    fade_to: [mml.FadeParam.COUNT]i32 = FADE_DEFAULTS,
+    fade_step: [mml.FadeParam.COUNT]u32 = @splat(0),
+    fade_line: [mml.FadeParam.COUNT]u8 = @splat(0),
 
     // Track Crossfade
     fade_level: i32 = 32767, // 0..32767
@@ -1233,6 +1258,11 @@ pub const ChiptuneSynth = struct {
         self.layer_gain = @splat(LAYER_ONE);
         self.layer_target = @splat(LAYER_ONE);
         self.layer_step = @splat(0);
+        // A score starts at its written volume, tempo, and key (D-305).
+        self.fade_at = FADE_DEFAULTS_Q8;
+        self.fade_to = FADE_DEFAULTS;
+        self.fade_step = @splat(0);
+        self.fade_line = @splat(0);
         const music = self.music_of(track) orelse return;
         const score = music.score orelse return;
         self.mml.score = score;
@@ -1405,7 +1435,7 @@ pub const ChiptuneSynth = struct {
                     }
                 },
                 .note => |n| {
-                    if (!percussion) self.mml_note_on(i, n.midi);
+                    if (!percussion) self.mml_note_on(i, self.transposed(n.midi));
                     p.wait = n.ticks;
                 },
                 .rest => |t| p.wait = t,
@@ -1519,7 +1549,7 @@ pub const ChiptuneSynth = struct {
 
     /// Advances the MML clock by one sample, running every tick that falls due.
     fn mml_clock_step(self: *ChiptuneSynth) void {
-        self.mml.clock += @as(u32, self.mml.tempo) * (mml.TICKS_PER_WHOLE / 4);
+        self.mml.clock += self.mml_rate();
         const per_tick = self.sample_rate * 60;
         while (self.mml.clock >= per_tick) {
             self.mml.clock -= per_tick;
@@ -1536,7 +1566,10 @@ pub const ChiptuneSynth = struct {
             self.take_pending();
             return;
         }
-        if (self.mml.mark_reached) self.retarget_layers();
+        if (self.mml.mark_reached) {
+            self.retarget_layers();
+            self.apply_fade_lines(false);
+        }
         if (self.mml.mark_reached or (!self.mml.followed and self.world_clock != null)) self.follow_world();
     }
 
@@ -1552,6 +1585,10 @@ pub const ChiptuneSynth = struct {
     /// Sets the layers' gains at once to the parts the world hears (P63-04, D-303).
     fn snap_layers(self: *ChiptuneSynth) void {
         const score = self.mml.score orelse return;
+        if (self.world_clock) |r| if (r.track == self.current_track and r.fades != null) {
+            self.mml.layers_set = true;
+            self.apply_fade_lines(true);
+        };
         const bits = self.layer_report() orelse return;
         self.mml.layers_set = true;
         for (score.layers, 0..) |l, i| if (l != null) {
@@ -1590,7 +1627,108 @@ pub const ChiptuneSynth = struct {
 
     /// A part's sample at its layer gain; exact at full gain.
     inline fn layered(self: *const ChiptuneSynth, part: usize, sample: i32) i32 {
-        return (sample * @as(i32, @intCast(self.layer_gain[part] >> 16))) >> 8;
+        const s = (sample * @as(i32, @intCast(self.layer_gain[part] >> 16))) >> 8;
+        // A part's faded volume (D-305); exact at its written volume.
+        const vol = self.fade_at[part];
+        if (vol == FADE_DEFAULTS_Q8[part]) return s;
+        return @intCast(@divTrunc(@as(i64, s) * (vol >> 8), 100_000));
+    }
+
+    /// Score units a sample adds at the tempo playing, as faded (D-305): exactly the written
+    /// tempo's when unfaded, so every score without a fade keeps its samples.
+    fn mml_rate(self: *const ChiptuneSynth) u32 {
+        const base = @as(u32, self.mml.tempo) * (mml.TICKS_PER_WHOLE / 4);
+        const permille = self.tempo_permille();
+        if (permille == 1000) return base;
+        return @max(1, @as(u32, @intCast(@as(u64, base) * permille / 1000)));
+    }
+
+    /// The tempo as faded, in thousandths of the written tempo.
+    fn tempo_permille(self: *const ChiptuneSynth) u32 {
+        return @intCast(@max(1, @divTrunc(self.fade_at[@intFromEnum(mml.FadeParam.tempo)] >> 8, 100)));
+    }
+
+    /// A note moved by the faded transposition, in whole semitones (D-305).
+    fn transposed(self: *const ChiptuneSynth, midi: u8) u8 {
+        const at = self.fade_at[@intFromEnum(mml.FadeParam.transpose)] >> 8;
+        if (at == 0) return midi;
+        const semis: i64 = @divFloor(at + 500, 1000);
+        return @intCast(std.math.clamp(@as(i64, midi) + semis, 0, 127));
+    }
+
+    /// Moves each faded value one sample toward its target at the tempo playing.
+    fn step_fades(self: *ChiptuneSynth) void {
+        // Samples a beat holds: sample_rate * 60 / bpm, with the bpm faded in thousandths.
+        const per_beat_samples: u64 = @as(u64, self.sample_rate) * 60 * 1000 / @max(1, @as(u64, self.mml.tempo) * self.tempo_permille());
+        for (&self.fade_at, self.fade_to, self.fade_step) |*at, to, step| {
+            const target: i64 = @as(i64, to) << 8;
+            if (at.* == target) continue;
+            const move: i64 = @intCast(@max(1, (@as(u64, step) << 8) / @max(per_beat_samples, 1)));
+            if (@abs(target - at.*) <= move) at.* = target else at.* += if (target > at.*) move else -move;
+        }
+    }
+
+    /// Takes the world's fades (D-305). With a position the world's values are adopted and
+    /// each moves on toward its target; in a turn game the targets are the script's, and the
+    /// fade lines act at this synthesizer's marks.
+    fn follow_fades(self: *ChiptuneSynth, report: ClockReport) void {
+        if (report.track != self.current_track) return;
+        const f = report.fades orelse {
+            if (!report.positioned) return;
+            self.fade_at = FADE_DEFAULTS_Q8;
+            self.fade_to = FADE_DEFAULTS;
+            self.fade_step = @splat(0);
+            return;
+        };
+        for (0..mml.FadeParam.COUNT) |i| {
+            if (report.positioned) {
+                self.fade_at[i] = @as(i64, f.at[i]) << 8;
+                self.fade_to[i] = f.to[i];
+                self.fade_step[i] = f.step[i];
+            } else if (self.fade_line[i] == 0) {
+                self.fade_to[i] = f.to[i];
+                self.fade_step[i] = f.step[i];
+            }
+        }
+    }
+
+    /// At a mark in a turn game, the first fade line of each thing whose bit the report holds
+    /// steers it, as the world does at its marks in a realtime game (D-305); `snap` at a top.
+    fn apply_fade_lines(self: *ChiptuneSynth, snap: bool) void {
+        const report = self.world_clock orelse return;
+        if (report.positioned or report.track != self.current_track) return;
+        const f = report.fades orelse return;
+        const score = self.mml.score orelse return;
+        for (0..mml.FadeParam.COUNT) |i| {
+            var found: ?usize = null;
+            for (score.fades, 0..) |l, k| {
+                if (@intFromEnum(l.param) != i or k >= 16) continue;
+                if (f.lines & (@as(u16, 1) << @intCast(k)) != 0) {
+                    found = k;
+                    break;
+                }
+            }
+            var target: i32 = undefined;
+            var beats: u8 = undefined;
+            if (found) |k| {
+                const l = score.fades[k];
+                target = l.target * 1000;
+                if (self.fade_line[i] == k + 1 and self.fade_to[i] == target) continue;
+                self.fade_line[i] = @intCast(k + 1);
+                beats = l.beats;
+            } else if (self.fade_line[i] != 0) {
+                beats = if (self.fade_line[i] <= score.fades.len) score.fades[self.fade_line[i] - 1].beats else 1;
+                self.fade_line[i] = 0;
+                target = f.to[i];
+            } else continue;
+            self.fade_to[i] = target;
+            if (snap or beats == 0) {
+                self.fade_at[i] = @as(i64, target) << 8;
+                self.fade_step[i] = 0;
+            } else {
+                self.fade_step[i] = @intCast(@max(1, @abs(@as(i64, target) - (self.fade_at[i] >> 8)) / beats));
+            }
+        }
     }
 
     /// At a mark, takes the first armed jump from a mark just read, cutting the notes sounding
@@ -1636,6 +1774,7 @@ pub const ChiptuneSynth = struct {
 
     /// Takes the world's music position (P63-02, D-300); time since is counted from here.
     pub fn follow_clock(self: *ChiptuneSynth, report: ?ClockReport) void {
+        if (report) |r| self.follow_fades(r);
         self.world_clock = report;
         self.world_samples = 0;
     }
@@ -1907,6 +2046,7 @@ pub const ChiptuneSynth = struct {
                 self.mml_clock_step();
                 self.mml_apply_envelopes();
                 self.step_layers();
+                self.step_fades();
             }
 
             // 2. Synthesize BGM Channels
@@ -2223,12 +2363,12 @@ pub const AudioBridge = struct {
     /// Passes the world's music position for the score playing to the synthesizer, when it
     /// changes (P63-02, D-300); null for a score without marks or a turn game. Call after
     /// `process_scene_and_cues`, which picks the track it belongs to.
-    pub fn follow_music_clock(self: *AudioBridge, score_name: []const u8, position: ?ClockPosition, armed: u32, layers: ?u8) void {
-        if (position == null and armed == 0 and layers == null) return self.drop_music_clock();
+    pub fn follow_music_clock(self: *AudioBridge, score_name: []const u8, position: ?ClockPosition, armed: u32, layers: ?u8, fades: ?FadeReport) void {
+        if (position == null and armed == 0 and layers == null and fades == null) return self.drop_music_clock();
         // The report names the track of the score sounding, which the synthesizer may still be
         // playing while a change waits for a mark (D-304).
         const track = if (score_name.len > 0) self.track_for("", score_name) else self.last_track;
-        var report = ClockReport{ .track = track, .positioned = position != null, .armed = armed, .layers = layers };
+        var report = ClockReport{ .track = track, .positioned = position != null, .armed = armed, .layers = layers, .fades = fades };
         if (position) |p| {
             report.looping = p.looping;
             report.tick = p.tick;
@@ -3809,4 +3949,52 @@ test "D-304: a score that leaves at a mark holds a change of track until its nex
     try testing.expectEqual(@as(?u8, 1), t.current_track);
     try testing.expectEqual(@as(u32, 96), t.mml.pass_tick);
     try testing.expect(!t.is_fading_out);
+}
+
+test "D-305: the world's fades scale a part's volume, the tempo, and the key, and a turn game's lines act at the synthesizer's marks" {
+    var f = MmlFixture{};
+    defer f.deinit();
+    try f.init(.{ "t120 c4 !A c4 c4 c4 c4 c4", "", "", "" });
+    var s = f.synth();
+    // Unfaded, every sample and note is as written.
+    try testing.expectEqual(@as(i32, 1000), s.layered(3, 1000));
+    try testing.expectEqual(@as(u8, 60), s.transposed(60));
+    const base = s.mml_rate();
+    var report = FadeReport{ .at = .{ 100_000, 100_000, 100_000, 50_000, 200_000, 3000 }, .to = .{ 100_000, 100_000, 100_000, 50_000, 200_000, 3000 }, .step = @splat(0) };
+    s.follow_clock(.{ .track = 0, .looping = false, .tick = 0, .tempo = 120, .fades = report });
+    try testing.expectEqual(@as(i32, 500), s.layered(3, 1000));
+    try testing.expectEqual(@as(u8, 63), s.transposed(60));
+    try testing.expectEqual(base * 2, s.mml_rate());
+    // Mid-fade, a note takes the nearest whole semitone.
+    s.fade_at[5] = 2600 << 8;
+    try testing.expectEqual(@as(u8, 63), s.transposed(60));
+    s.fade_at[5] = -2600 << 8;
+    try testing.expectEqual(@as(u8, 57), s.transposed(60));
+    // A value moves toward its target at its step a beat: 50 points a beat at t120.
+    report.at[4] = 100_000;
+    report.step[3] = 50_000;
+    report.to[3] = 100_000;
+    var t = f.synth();
+    t.follow_clock(.{ .track = 0, .looping = false, .tick = 0, .tempo = 120, .fades = report });
+    run_to_tick(&t, 24);
+    try testing.expect(t.fade_at[3] >> 8 > 70_000 and t.fade_at[3] >> 8 < 80_000);
+    run_to_tick(&t, 60);
+    try testing.expectEqual(@as(i64, 100_000) << 8, t.fade_at[3]);
+    // A turn game's fade line acts at the synthesizer's mark, from the report's bit.
+    const lines = [_]mml.ClockFade{.{ .param = .chords, .target = 10, .beats = 0, .subject = 1, .relation = 1 }};
+    f.score.fades = &lines;
+    var u = f.synth();
+    const plain = FadeReport{ .at = FADE_DEFAULTS, .to = FADE_DEFAULTS, .step = @splat(0), .lines = 1 };
+    u.follow_clock(.{ .track = 0, .positioned = false, .fades = plain });
+    // The line holds from the top, as a layer heard is.
+    run_to_tick(&u, 2);
+    try testing.expectEqual(@as(i64, 10_000) << 8, u.fade_at[2]);
+    var v = f.synth();
+    v.follow_clock(.{ .track = 0, .positioned = false, .fades = .{ .at = FADE_DEFAULTS, .to = FADE_DEFAULTS, .step = @splat(0) } });
+    run_to_tick(&v, 10);
+    v.follow_clock(.{ .track = 0, .positioned = false, .fades = plain });
+    run_to_tick(&v, 47);
+    try testing.expectEqual(@as(i64, 100_000) << 8, v.fade_at[2]);
+    run_to_tick(&v, 49);
+    try testing.expectEqual(@as(i64, 10_000) << 8, v.fade_at[2]);
 }

@@ -1,0 +1,7 @@
+# A fade line starts at a mark, so its score needs one.
+# pins: D-305
+# expect error: UnexpectedToken 7:3
+
+score Theme:
+  lead "c1 c1"
+  fade tempo to 150 while Storm(Harbour)

@@ -3924,6 +3924,23 @@ P63-05 needed how a change of music asks to wait for a mark, what the change sou
 
 **Consequences:** while a turn game's synthesizer holds the old score, the world reports the jumps and layers of the score wanted, so the old score's jumps and layers rest until it gives way. A change asked for just after a mark waits a whole section, so a composer who wants quick changes marks often. Scene music changed by a jump into another score stays changed until a script says otherwise.
 
+## D-305 Music Fades (2026-12-07, status: accepted; P63-06)
+
+P63-06 needed the script's form of a fade, the score's form, the unit of a fade's time, and what a fade does when the score changes. The maintainer chose on 2026-12-07.
+
+1. **What fades.** A part's volume (`lead`, `bass`, `chords`, `drums`) from 0 to 100 percent of what the score writes, the tempo from 25 to 400 percent of the score's tempo, and the transposition from -24 to 24 semitones. Each is relative to the score, so its own `t` and `v` changes still act under a fade.
+2. **The script's form.** A statement, `fade music <what> to <N> [over <beats>]`, in a routine, a handler, or at the top of a script. It compiles to a `remember` of an order fact (`#Fade<What>Order` on `Music`) that the world's music clock takes on its next step, so it needs no new opcode and a 1.7 reader loads it and ignores the order.
+3. **The score's form.** A guarded line, `fade <what> to <N> [over <beats>] while [!]<Fact>`, with a jump's fact (D-302). At each mark the first line for each thing whose fact holds steers it; when no line holds any longer, the thing goes back to the script's target over the beats of the line that let go. While a line steers a thing, a `fade music` order for it sets only the target it goes back to. A score with a fade line needs a mark; it holds at most 16.
+4. **Time.** In beats at the tempo playing, 0 to 64, one by default; 0 is at once. A tempo fade changes how long its own beats last as it goes.
+5. **On a change of score.** Fades reset: a new score starts at its written volume, tempo, and key, with the fade lines that hold already in place, as a layer heard is (D-303). A `fade music` order given while no score with marks plays is dropped, since there is nothing to fade.
+6. **The world.** Each thing's value, target, step a beat, script target, and the line steering it are `#Fade<What>...` properties of `Music`, in thousandths of the unit, written only while the thing is away from its default, so a save keeps a fade midway. Each second the tempo as faded scales the clock's rate (exactly the written rate when unfaded), and the values move by the beats the second held. In a turn game, which keeps no position (Q-037), the world keeps the script's targets and the bits of the fade lines holding (`#ClockFadeLines`); the synthesizer moves the values and applies the lines at its own marks.
+7. **The synthesizer.** It adopts the world's values with each report and moves them on toward their targets every sample. A faded volume scales its part's samples, the tempo scales the clock's rate, and the transposition moves each new note by the nearest whole semitone; notes sounding keep their pitch. Unfaded, every sample is as before, so no audio golden moves.
+8. **Packages.** Fade lines ride in a new optional section, `SFAD`; an older reader skips it and plays the score unfaded. `tests/fixtures/compat/format-1-score-fades.bspk` pins it.
+
+**Alternatives:** facts holding the targets with the time taken from a score line or a default; a ramp written inside the MML; time in seconds; fades that carry over to the next score like a mixer.
+
+**Consequences:** a fade acts only on a score with marks, since only such a score has the world's clock. The world moves values once a second and the synthesizer every sample, so a fast tempo fade leaves them a little apart until the next report, and D-301's resynchronization corrects the position at a mark. A volume cannot rise above what the score writes.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

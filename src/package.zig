@@ -197,6 +197,13 @@ pub const Section = enum(u8) {
     /// byte per score, 1 when a change away from it waits for its next mark. Optional: a reader
     /// that skips it changes scores at once. Written only when a score says `leave at mark`.
     score_leaves,
+    /// Score fade lines (P63-06, D-305): a u32 score count matching `SCOR`, then per score a
+    /// byte count of lines and per line what it fades (a byte, `mml.FadeParam`), its target
+    /// (i16), its beats (a byte), a flag byte (1: negated, 2: a two-place fact), the fact's
+    /// subject entity (u32) and relation (u16), and for a two-place fact its object (u32).
+    /// Optional: a reader that skips it plays the score unfaded. Written only when a score has a
+    /// `fade` line.
+    score_fades,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -206,7 +213,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -223,7 +230,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
-    "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*,
+    "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
 };
 
 comptime {
@@ -1112,6 +1119,36 @@ fn read_score_jumps(allocator: std.mem.Allocator, world: *const World, reader: a
             if (head[2] & 2 != 0) j.object = try reader.takeInt(u32, .little);
         }
         score.clock.jumps = jumps;
+    }
+}
+
+/// Reads `SFAD` into the scores' clocks (D-305). Untrusted: the score count must match `SCOR`,
+/// a score with fade lines must have marks, each line's what, target, and beats must be in range,
+/// and the fact's thing and relation must exist.
+fn read_score_fades(allocator: std.mem.Allocator, world: *const World, reader: anytype, scores: []mml.ScoreDecl) !void {
+    if (try reader.takeInt(u32, .little) != scores.len) return error.InvalidScoreConfig;
+    for (scores) |*score| {
+        const n = try reader.takeByte();
+        if (n > mml.MAX_FADE_LINES or (n > 0 and !score.clock.has_marks())) return error.InvalidScoreConfig;
+        if (n == 0) continue;
+        const fades = try allocator.alloc(mml.ClockFade, n);
+        errdefer allocator.free(fades);
+        for (fades) |*f| {
+            const which = try reader.takeByte();
+            if (which >= mml.FadeParam.COUNT) return error.InvalidScoreConfig;
+            const param: mml.FadeParam = @enumFromInt(which);
+            const target: i32 = try reader.takeInt(i16, .little);
+            const r = param.range();
+            const beats = try reader.takeByte();
+            const flags = try reader.takeByte();
+            if (target < r.min or target > r.max or beats > mml.MAX_LAYER_FADE or flags & ~@as(u8, 3) != 0) return error.InvalidScoreConfig;
+            const subject = try reader.takeInt(u32, .little);
+            const relation = try reader.takeInt(u16, .little);
+            if (world.get_entity_name(EntityId.from_int(subject)) == null or world.get_relation_meta(RelationKind.from_int(relation)) == null) return error.InvalidScoreConfig;
+            f.* = .{ .param = param, .target = target, .beats = beats, .negated = flags & 1 != 0, .subject = subject, .relation = relation };
+            if (flags & 2 != 0) f.object = try reader.takeInt(u32, .little);
+        }
+        score.clock.fades = fades;
     }
 }
 
@@ -2491,6 +2528,24 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .score_fades => {
+            for (compiled.scores.items) |score| {
+                if (score.clock.fades.len > 0) break;
+            } else return false;
+            try w.writeInt(u32, @intCast(compiled.scores.items.len), .little);
+            for (compiled.scores.items) |score| {
+                try w.writeByte(@intCast(score.clock.fades.len));
+                for (score.clock.fades) |f| {
+                    try w.writeByte(@intFromEnum(f.param));
+                    try w.writeInt(i16, @intCast(f.target), .little);
+                    try w.writeAll(&.{ f.beats, @as(u8, if (f.negated) 1 else 0) | @as(u8, if (f.object != null) 2 else 0) });
+                    try w.writeInt(u32, f.subject, .little);
+                    try w.writeInt(u16, f.relation, .little);
+                    if (f.object) |o| try w.writeInt(u32, o, .little);
+                }
+            }
+            return true;
+        },
         .score_leaves => {
             for (compiled.scores.items) |score| {
                 if (score.clock.leave_at_mark) break;
@@ -3256,6 +3311,11 @@ pub fn load_package_linked(
     if (comptime linked.contains(.score_jumps)) if (table.get(.score_jumps)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
         try read_score_jumps(allocator, world, &stream, scores.items);
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.score_fades)) if (table.get(.score_fades)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        try read_score_fades(allocator, world, &stream, scores.items);
         try finish(&stream);
     };
     if (comptime linked.contains(.score_leaves)) if (table.get(.score_leaves)) |bytes| {
@@ -6259,4 +6319,100 @@ test "D-304: compatibility fixture format-1-score-changes.bspk loads its leaving
     try testing.expectEqual(@as(u8, 1), theme.jumps[0].from);
     try testing.expectEqual(@as(u8, 0), theme.jumps[0].to);
     try testing.expectEqual(world.lookup_relation("Danger").?.to_int(), theme.jumps[0].relation);
+}
+
+test "D-305: fade lines ride in an optional SFAD section that an older reader skips" {
+    const testing = std.testing;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator,
+        \\scene Yard:
+        \\  cast: Hero, Harbour
+        \\score Calm: "c1 c1"
+        \\score Theme:
+        \\  scene Yard
+        \\  lead "t120 c1 !Top c1"
+        \\  fade transpose to -5 over 0 while !Safe(Harbour)
+        \\  fade bass to 60 while Tide(Harbour, 3)
+    , &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const sfad = table.get(.score_fades).?;
+    const header_at = @intFromPtr(sfad.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("SFAD", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(usize, 0), loaded.scores.items[0].clock.fades.len);
+        const fades = loaded.scores.items[1].clock.fades;
+        try testing.expectEqual(@as(usize, 2), fades.len);
+        try testing.expectEqual(mml.ClockFade{ .param = .transpose, .target = -5, .beats = 0, .negated = true, .subject = world.lookup_entity("Harbour").?.to_int(), .relation = world.lookup_relation("Safe").?.to_int() }, fades[0]);
+        try testing.expectEqual(mml.FadeParam.bass, fades[1].param);
+        try testing.expectEqual(@as(u8, 1), fades[1].beats);
+        try testing.expectEqual(@as(?u32, 3), fades[1].object);
+    }
+    {
+        // A package with none writes no SFAD.
+        var plain = std.array_list.Managed(u8).init(testing.allocator);
+        defer plain.deinit();
+        try package_of(testing.allocator, "score Theme: \"c1 !Top c1\"\n", &plain);
+        try testing.expect(!(try sections_of(plain.items)).contains(.score_fades));
+    }
+    {
+        // A reader that does not know the tag skips it: the score plays unfaded.
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "SFA9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(usize, 0), loaded.scores.items[1].clock.fades.len);
+    }
+    {
+        // A line fading a thing that does not exist is refused: count (4), Calm's lines (1),
+        // Theme's lines (1), then the first line's what.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(sfad.ptr) - @intFromPtr(bytes.items.ptr);
+        try testing.expectEqual(@as(u8, @intFromEnum(mml.FadeParam.transpose)), bad[at + 6]);
+        bad[at + 6] = 9;
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidScoreConfig, load_package(testing.allocator, &stream, &world, &spatial));
+    }
+}
+
+test "D-305: compatibility fixture format-1-score-fades.bspk loads both fade lines" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-score-fades.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.score_fades));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const fades = loaded.scores.items[0].clock.fades;
+    try testing.expectEqual(@as(usize, 2), fades.len);
+    try testing.expectEqual(mml.FadeParam.drums, fades[0].param);
+    try testing.expectEqual(@as(i32, 30), fades[0].target);
+    try testing.expectEqual(@as(u8, 4), fades[0].beats);
+    try testing.expectEqual(world.lookup_relation("Calm").?.to_int(), fades[0].relation);
+    try testing.expect(fades[1].negated and fades[1].param == .tempo and fades[1].target == 150 and fades[1].beats == 8);
 }

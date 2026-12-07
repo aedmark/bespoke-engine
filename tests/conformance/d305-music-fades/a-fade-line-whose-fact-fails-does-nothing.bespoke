@@ -1,0 +1,18 @@
+# While a fade line's fact does not hold, the score plays as written: Late (576) is reached in
+# six seconds at t120, so on the fourth tick nothing has been heard.
+# pins: D-305
+# ticks: 4
+# expect no fact: Heard(Late)
+
+scene Yard:
+  cast: Hero, Harbour
+
+score Theme:
+  scene Yard
+  lead "t120 c1 c1 c1 !Late c1"
+  fade tempo to 200 over 0 while Storm(Harbour)
+
+transition to scene Yard
+
+on cue MusicAt(Theme, Late):
+  remember Heard(Late)

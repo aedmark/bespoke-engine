@@ -2096,7 +2096,7 @@ pub const ScriptSoundtrack = struct {
         const music = try allocator.alloc(audio_mod.Music, decls.len);
         errdefer allocator.free(music);
         for (decls, 0..) |decl, i| {
-            scores[i] = .{ .fm_patches = fm_patches, .sid_patches = sid_patches, .jumps = decl.clock.jumps, .mark_ticks = decl.clock.mark_ticks, .layers = decl.clock.layers, .leave_at_mark = decl.clock.leave_at_mark };
+            scores[i] = .{ .fm_patches = fm_patches, .sid_patches = sid_patches, .jumps = decl.clock.jumps, .mark_ticks = decl.clock.mark_ticks, .layers = decl.clock.layers, .leave_at_mark = decl.clock.leave_at_mark, .fades = decl.clock.fades };
             for (decl.parts, 0..) |text, part| {
                 // Compiled and loaded scores were validated already; a failure here is a bug in
                 // that validation, reported rather than played.
@@ -7842,4 +7842,106 @@ test "D-304: a jump into another score lands on its mark, makes it the score pla
     try testing.expectEqual(@as(?EntityId, chase), music_clock.sounding(&world));
     try testing.expectEqual(@as(u32, 240), music_clock.position(&world, chase).?.tick);
     try testing.expectEqual(@as(?EntityId, chase), display_mod.current_score_entity(&world, vm.current_scene));
+}
+
+test "D-305: fade music moves a value over its beats, a tempo fade speeds the world's clock, and a new score starts unfaded" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const script =
+        \\scene Yard:
+        \\  cast: Hero
+        \\score Theme:
+        \\  scene Yard
+        \\  leave at mark
+        \\  lead "t120 c1 !Top c1 !M2 c1 !M3 c1 !M4 c1 !M5 c1 !M6 c1 !M7 c1 !M8 c1 c1"
+        \\score Chase:
+        \\  lead "t120 c1 !Run c1"
+        \\transition to scene Yard
+        \\fade music drums to 40 over 4
+        \\fade music transpose to -3 over 0
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const theme = world.lookup_entity("Theme").?;
+    const drums = @intFromEnum(mml_mod.FadeParam.drums);
+    const key = @intFromEnum(mml_mod.FadeParam.transpose);
+    var f = music_clock.fades_of(&world, theme).?;
+    try testing.expectEqual(@as(i32, 100_000), f[drums].at);
+    try testing.expectEqual(@as(i32, 40_000), f[drums].to);
+    try testing.expectEqual(@as(i32, -3000), f[key].at);
+    // t120 holds two beats a second: 15 points a beat, 30 a second.
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(i32, 70_000), music_clock.fades_of(&world, theme).?[drums].at);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(i32, 40_000), music_clock.fades_of(&world, theme).?[drums].at);
+    // Doubling the tempo at once doubles the music a second holds.
+    const music = world.lookup_entity(mml_mod.MUSIC_ENTITY).?;
+    try world.remember(music, try music_clock.fade_relation(&world, .tempo, .order), music_clock.pack_order(200, 0), 0);
+    _ = try tick(&vm, &compiled);
+    const at = music_clock.position(&world, theme).?.tick;
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(at + 192, music_clock.position(&world, theme).?.tick);
+    // The score that takes over at a mark starts at its written volume, tempo, and key. At
+    // double tempo a mark passes every second; the wait starts the tick after the change.
+    const chase = world.lookup_entity("Chase").?;
+    try world.remember(music, world.lookup_relation(mml_mod.PLAYING_RELATION).?, chase.to_int(), 0);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(?EntityId, theme), music_clock.sounding(&world));
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(?EntityId, chase), music_clock.sounding(&world));
+    f = music_clock.fades_of(&world, chase).?;
+    try testing.expect(std.meta.eql(music_clock.default_fades(), f));
+}
+
+test "D-305: a fade line steers its value from the next mark while its fact holds, and lets go at a mark after" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    // t120 is 96 ticks a second: A at 192, B at 384.
+    const script =
+        \\scene Yard:
+        \\  cast: Hero, Harbour
+        \\score Theme:
+        \\  scene Yard
+        \\  lead "t120 c1 !A c1 !B c1 c1 c1"
+        \\  fade drums to 20 over 2 while Storm(Harbour)
+        \\transition to scene Yard
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const theme = world.lookup_entity("Theme").?;
+    const harbour = world.lookup_entity("Harbour").?;
+    const drums = @intFromEnum(mml_mod.FadeParam.drums);
+    try world.remember(harbour, world.lookup_relation("Storm").?, 0, 0);
+    _ = try tick(&vm, &compiled);
+    // The fact holds, but no mark has passed yet.
+    try testing.expectEqual(@as(i32, 100_000), music_clock.fades_of(&world, theme).?[drums].to);
+    try testing.expectEqual(@as(u16, 1), music_clock.fade_lines(&world, theme));
+    _ = try tick(&vm, &compiled);
+    // At A the line steers: 40 points a beat toward 20.
+    var f = music_clock.fades_of(&world, theme).?[drums];
+    try testing.expectEqual(@as(i32, 20_000), f.to);
+    try testing.expectEqual(@as(u8, 1), f.line);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(i32, 20_000), music_clock.fades_of(&world, theme).?[drums].at);
+    // Storm passes; at B (passed with this tick) the line lets go back to the written volume.
+    _ = world.forget(harbour, world.lookup_relation("Storm").?, null);
+    _ = try tick(&vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    f = music_clock.fades_of(&world, theme).?[drums];
+    try testing.expectEqual(@as(i32, 100_000), f.to);
+    try testing.expectEqual(@as(u8, 0), f.line);
 }

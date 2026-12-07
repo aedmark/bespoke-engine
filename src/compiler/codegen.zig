@@ -1419,6 +1419,26 @@ pub const Codegen = struct {
                     };
                 }
             }
+            // Fade lines (P63-06, D-305): each guard's fact to world ids, as a jump's.
+            for (ast.scores.items, mut_self.scores.items) |decl, *score| {
+                if (decl.fades.len == 0) continue;
+                mut_self.error_context = decl.name;
+                const fades = try mut_self.allocator.alloc(mml.ClockFade, decl.fades.len);
+                score.clock.fades = fades;
+                for (decl.fades, fades) |f, *out| {
+                    const rel = try mut_self.resolve_relation(f.relation);
+                    if (f.args.len > 1) try mut_self.note_object_kind(f.relation, f.args[1]);
+                    out.* = .{
+                        .param = f.param,
+                        .target = f.target,
+                        .beats = f.beats,
+                        .negated = f.negated,
+                        .subject = (try mut_self.intern_entity_checked(f.args[0])).to_int(),
+                        .relation = rel.to_int(),
+                        .object = if (f.args.len > 1) try mut_self.fact_value(f.relation, f.args[1]) else null,
+                    };
+                }
+            }
             // Layers (P63-04, D-303): each guarded part's fact to world ids, as a jump's.
             for (ast.scores.items, mut_self.scores.items) |decl, *score| {
                 for (decl.layers, &score.clock.layers) |maybe, *out| {
@@ -3013,6 +3033,15 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                     }
                     try self.chunk.emit_transition_scene_at(scene_ent, try self.resolve_entity(m));
                 } else try self.chunk.emit_transition_scene(scene_ent);
+            },
+            .music_fade => |f| {
+                // An order the world's music clock takes on its next step (P63-06, D-305).
+                const music = try self.world.intern_entity(mml.MUSIC_ENTITY);
+                const rel = try music_clock.fade_relation(self.world, f.param, .order);
+                try self.chunk.emit_push_entity(music);
+                try self.chunk.emit_push_relation(rel);
+                try self.chunk.emit_push_const(music_clock.pack_order(f.target, f.beats));
+                try self.chunk.emit_remember(0);
             },
             .play_score => |name| {
                 // `PlayingScore` is a property of `Music`, so playing replaces the previous
@@ -4739,7 +4768,7 @@ test "P28-03: score errors name the script position, the part, and the rule brok
         .{ .source = "score A:\n  lead \"c4 x\"\n", .line = 2, .column = 12, .message = "score 'A' lead: unknown MML command" },
         .{ .source = "score A: \"o4 k\"\n", .line = 1, .column = 14, .message = "score 'A' lead: drum letters k, s, and h belong on a percussion track" },
         .{ .source = "score A:\n  drums \"c4\"\n", .line = 2, .column = 10, .message = "score 'A' drums: a percussion track plays k, s, and h, not notes" },
-        .{ .source = "score A:\n  tune \"c\"\n", .line = 2, .column = 3, .message = "unknown score directive 'tune'; use lead, bass, chords, drums, scene, jump, or leave at mark" },
+        .{ .source = "score A:\n  tune \"c\"\n", .line = 2, .column = 3, .message = "unknown score directive 'tune'; use lead, bass, chords, drums, scene, jump, fade, or leave at mark" },
         .{ .source = "score A:\n  lead \"c\"\n  lead \"d\"\n", .line = 3, .column = 3, .message = "score 'A' declares lead twice" },
         .{ .source = "score A:\n  bass c\n", .line = 2, .column = 8, .message = "score 'A' bass needs an MML string" },
         .{ .source = "score A: \"c\"\nscore A: \"d\"\n", .line = 3, .column = 1, .message = "score 'A' is declared twice" },
@@ -4759,6 +4788,12 @@ test "P28-03: score errors name the script position, the part, and the rule brok
         .{ .source = "score A:\n  lead \"c c\"\n  leave at mark\n", .line = 3, .column = 3, .message = "score 'A' leaves at a mark but has none" },
         .{ .source = "score A:\n  lead \"c !X c\"\n  jump X to B Y while Lit(Lamp)\n", .line = 3, .column = 3, .message = "score 'A' jumps into undeclared score 'B'" },
         .{ .source = "score A:\n  lead \"c !X c\"\n  jump X to B Y while Lit(Lamp)\nscore B:\n  lead \"c !Z c\"\n", .line = 3, .column = 3, .message = "score 'A' jumps to 'Y', which is not a mark of score 'B'" },
+        // Fades (P63-06, D-305): a mark to start at, and targets in range.
+        .{ .source = "score A:\n  lead \"c c\"\n  fade drums to 20 while Lit(Lamp)\n", .line = 3, .column = 3, .message = "score 'A' has a fade line but no mark for it to start at" },
+        .{ .source = "score A:\n  lead \"c !X c\"\n  fade tempo to 500 while Lit(Lamp)\n", .line = 3, .column = 3, .message = "fade tempo goes to 25 to 400 percent" },
+        .{ .source = "score A:\n  lead \"c !X c\"\n  fade pitch to 2 while Lit(Lamp)\n", .line = 3, .column = 3, .message = "fade moves lead, bass, chords, drums, tempo, or transpose, not 'pitch'" },
+        .{ .source = "routine R(X):\n  fade music transpose to 30\n", .line = 2, .column = 3, .message = "fade transpose goes to -24 to 24 semitones" },
+        .{ .source = "routine R(X):\n  fade music lead to 50 over 65\n", .line = 2, .column = 3, .message = "fade lead takes at most 64 beats" },
     };
     for (cases) |case| {
         const res = compiler.check_source(testing.allocator, case.source);

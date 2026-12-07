@@ -1,0 +1,6 @@
+# A fade takes 0 to 64 beats; 0 is at once.
+# pins: D-305
+# expect error: UnexpectedToken 6:3
+
+routine Hush(X):
+  fade music drums to 0 over 65

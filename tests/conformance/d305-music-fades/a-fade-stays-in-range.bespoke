@@ -1,0 +1,7 @@
+# A volume fades to 0 to 100 percent, the tempo to 25 to 400 percent, and the transposition
+# to -24 to 24 semitones.
+# pins: D-305
+# expect error: UnexpectedToken 7:3
+
+routine Rise(X):
+  fade music tempo to 500 over 4

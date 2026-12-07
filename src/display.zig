@@ -531,6 +531,8 @@ pub const RenderFrame = struct {
     music_armed: u32 = 0,
     /// The score's layers as `music_clock.layer_bits` reads them (P63-04, D-303).
     music_layers: ?u8 = null,
+    /// The score's fades (P63-06, D-305), as `fade_report` reads them.
+    music_fades: ?audio.FadeReport = null,
     max_history_tick: u64,
     /// The host's own status for its presentation (P32-03b, D-041): bytes the engine never
     /// reads, filled by the bridge's status hook and read back typed with `host_status`.
@@ -647,9 +649,25 @@ fn capture_dialogue(world: *const World, frame: *RenderFrame) void {
 }
 
 /// Passes the frame's music position to the synthesizer (P63-02, D-300).
-pub fn follow_music_clock(ab: *audio.AudioBridge, score_name: []const u8, clock: ?music_clock_mod.Position, armed: u32, layers: ?u8) void {
+pub fn follow_music_clock(ab: *audio.AudioBridge, score_name: []const u8, clock: ?music_clock_mod.Position, armed: u32, layers: ?u8, fades: ?audio.FadeReport) void {
     const position: ?audio.ClockPosition = if (clock) |c| .{ .looping = c.looping, .tick = c.tick, .tempo = c.tempo } else null;
-    ab.follow_music_clock(score_name, position, armed, layers);
+    ab.follow_music_clock(score_name, position, armed, layers, fades);
+}
+
+/// The world's fades for the score sounding (P63-06, D-305); null while nothing is faded and no
+/// fade line holds, so a score without fades reports as before.
+pub fn fade_report(world: *const World, sound: EntityId) ?audio.FadeReport {
+    const fades = music_clock_mod.fades_of(world, sound) orelse return null;
+    const lines = music_clock_mod.fade_lines(world, sound);
+    const plain = music_clock_mod.default_fades();
+    if (lines == 0 and std.meta.eql(fades, plain)) return null;
+    var out = audio.FadeReport{ .at = undefined, .to = undefined, .step = undefined, .lines = lines };
+    for (fades, 0..) |f, i| {
+        out.at[i] = f.at;
+        out.to[i] = f.to;
+        out.step[i] = f.step;
+    }
+    return out;
 }
 
 /// The score a script wants now: the `PlayingScore` property of `Music` if set, else the
@@ -1076,11 +1094,13 @@ pub const DisplayBridge = struct {
         self.back_buffer.music_clock = null;
         self.back_buffer.music_armed = 0;
         self.back_buffer.music_layers = null;
+        self.back_buffer.music_fades = null;
         self.back_buffer.music_score_len = 0;
         if (music_clock_mod.sounding(world)) |sound_id| if (world.get_entity_name(sound_id)) |name| {
             self.back_buffer.music_clock = music_clock_mod.position(world, sound_id);
             self.back_buffer.music_armed = music_clock_mod.armed_jumps(world, sound_id);
             self.back_buffer.music_layers = music_clock_mod.layer_bits(world, sound_id);
+            self.back_buffer.music_fades = fade_report(world, sound_id);
             const len = @min(name.len, self.back_buffer.music_score.len);
             @memcpy(self.back_buffer.music_score[0..len], name[0..len]);
             self.back_buffer.music_score_len = @intCast(len);
@@ -1104,7 +1124,7 @@ pub const DisplayBridge = struct {
         // 9. Forward scene and cues to attached audio bridge (P16-01, P16-03, D-019)
         if (self.audio_bridge) |ab| {
             ab.process_scene_and_cues(self.back_buffer.get_current_scene(), self.back_buffer.get_current_score());
-            follow_music_clock(ab, self.back_buffer.get_music_score(), self.back_buffer.music_clock, self.back_buffer.music_armed, self.back_buffer.music_layers);
+            follow_music_clock(ab, self.back_buffer.get_music_score(), self.back_buffer.music_clock, self.back_buffer.music_armed, self.back_buffer.music_layers, self.back_buffer.music_fades);
         }
     }
 

@@ -379,6 +379,19 @@ score Alarm:
   lead "t150 o5 c4 e4 !Siren g2 c2"
 ```
 
+A fade moves a part's volume (`lead`, `bass`, `chords`, `drums`, 0 to 100 percent of what the score writes), the `tempo` (25 to 400 percent of the score's), or the `transpose` (-24 to 24 semitones) over beats at the tempo playing (P63-06, D-305). A script fades with `fade music <what> to <N> [over <beats>]`, in a routine, a handler, or at the top; one beat if `over` is left out, and `over 0` is at once. A score line `fade <what> to <N> [over <beats>] while <Fact>` steers the thing from the next mark while the fact holds, and lets it go back to the script's value at a mark once the fact stops holding; a score with one needs a mark. Fades act on a score with marks, a save keeps them midway, and a new score starts at its written volume, tempo, and key. A transposition moves each new note by the nearest whole semitone.
+
+```bespoke
+score Watch:
+  lead "t120 o4 c1 !Calm e1 !Turn g1 c1"
+  drums "k4 h4 s4 h4 k4 h4 s4 h4"
+  fade drums to 30 over 4 while Calm(Harbour)
+  fade tempo to 130 over 8 while Storm(Harbour)
+
+when Alarm(Harbour):
+  fade music transpose to 2 over 0
+```
+
 A part line ending `while <Fact>` is a layer (P63-04, D-303): it plays in time but is heard only while the fact holds (or, with `!`, does not). It comes in and goes out at the score's next mark after the fact changes, fading over one beat, or over the beats a `fade <beats>` names (0 to 64; `fade 0` cuts). A score with a layer needs a mark. A new score starts with the layers whose facts hold, and a save keeps which are heard.
 
 ```bespoke

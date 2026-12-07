@@ -801,6 +801,7 @@ pub const WasmRuntime = struct {
             if (sound) |id| music_clock.position(world, id) else null,
             if (sound) |id| music_clock.armed_jumps(world, id) else 0,
             if (sound) |id| music_clock.layer_bits(world, id) else null,
+            if (sound) |id| display_mod.fade_report(world, id) else null,
         );
     }
 
