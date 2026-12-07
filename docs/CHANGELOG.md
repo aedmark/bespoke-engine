@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **A click on the command bar focuses it** (D-296): in a game with a command bar, clicking the bar now readies it for typing, as Enter does. Before, with WALK active, the click walked the player to the floor under the bar, so in BeSpoke Studio's Harbour a click to type `go forward` sent the Watcher to stand by the cargo instead.
 - **Showcase export writes every linked page**: `tools/deploy_site.py export` now also writes the FM Concert, SID Concert, and Custom Synth pages and `docs/manual.html` and `docs/state.html`, which the homepage links; before, an uploaded site had five dead links.
 
 ## 1.7.0 - 2026-12-06
