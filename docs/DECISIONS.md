@@ -3806,6 +3806,23 @@ Alternatives: shutting by the existing `Closed` trait, rejected because `open` a
 
 Consequences: no golden moved, since no shipped script names an area. A fixture (`format-1-walk-rules.bspk`) and five conformance cases (`d297-walk-area-rules/`) pin the form. Facing in an area overrides a `face` line every tick, so a script that wants a person on stairs to look elsewhere moves them off the stairs first.
 
+## D-298 Talk Loops, Timed by the Line (2026-12-07, status: accepted)
+
+P62-04 asked for a talk loop in sprites and looks, played while that person's line shows, presentation only. A line reaches the screen three ways: the banner and message log, which keep a line until the next one; a click-through message (D-080), which waits for a click; and the dialogue panel. "While the line shows" therefore had no single meaning. The idea comes from the SCUMM study (P62-01, D-288), where a costume has talk frames played while its actor's text is up. Nothing was copied.
+
+Decision (maintainer, 2026-12-07):
+
+1. **The loops.** `talk:` plays whichever way the speaker faces; `talk <direction>:` plays for one of the eight ways, as the stand loops do, and `mirror` may draw one as another flipped. A talking person facing a way takes that way's talk loop, then a diagonal's left or right half, then the plain `talk`, then the stand loops they would show anyway (`image.pick`). A sprite with no talk loop looks as it did.
+2. **How long.** Each `say` line makes its speaker talk for a time set by the line's length: 3 display frames a byte (20 bytes a second at 60 Hz, D-152), at least 1 second and at most 6 (`display/talk.zig`). Two lines from one speaker in one tick talk end to end. While a click-through message from the speaker waits, they keep talking. The banner's and the panel's long life do not extend it, so a speaker does not talk until the next line.
+3. **A walk wins.** A walking speaker shows the walk loop; talking shows only while standing.
+4. **Presentation only.** Each frame carries the tick's `say` lines by speaker and length (`RenderFrame.talkers`, from the VM's emitted cues); the window starts the talking once a tick, on its own frame clock (`DisplayWindow.talk`). Nothing enters the world or a save, and a rewind that shows a tick again starts its lines again. The browser lends its own message queue to the window for each draw (`talk_messages`).
+5. **Facing.** A talk loop for a direction needs the way the speaker faces, so it keeps `Faces` as a stand loop does (D-281); a plain `talk` does not.
+6. **Storage.** The talk loops and their mirror bits ride in a new optional `TALK` section, so a 1.6 or 1.7 reader skips it and shows the stand loop. `DIRS` keeps exactly the walks and stands it held before (`image.DIRS_ANIM_END`, `DIRS_MIRRORS`): a 1.6 reader refuses a `DIRS` mirror bit it does not know, so a talk bit there would have made every package with a mirrored talk loop unreadable to it.
+
+Alternatives: talking while the line is on screen, rejected because a banner line stays until replaced; talking for the tick the line was said in; one `talk:` loop only; and the talk loop winning over a walk.
+
+Consequences: no golden moved, since no shipped sprite has a talk loop. A fixture (`format-1-talk.bspk`) and four conformance cases (`d298-talk-loops/`) pin the form. The talk time is the window's, so two hosts with different frame rates talk for different wall-clock times; both count 60 frames a second today.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

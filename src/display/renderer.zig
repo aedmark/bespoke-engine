@@ -17,6 +17,7 @@ const band = @import("band.zig");
 const text_layout = @import("text_layout.zig");
 const dialogue_panel = @import("dialogue_panel.zig");
 const beats_mod = @import("beats.zig");
+const talk_mod = @import("talk.zig");
 
 pub const TextLayoutResolver = text_layout.TextLayoutResolver;
 pub const TextLabel = text_layout.TextLabel;
@@ -1398,6 +1399,11 @@ pub const DisplayWindow = struct {
     /// Click-through messages (D-080). While any waits, it covers the dialogue panel and the
     /// panel's choices can be neither seen nor answered.
     messages: beats_mod.Beats = .{},
+    /// Who is talking (P62-04, D-298), counted in shown frames on `animation_clock`.
+    talk: talk_mod.Talk = .{},
+    /// The click-through queue a host keeps outside this window (the browser's), lent for one
+    /// draw so the speaker of its waiting message keeps talking; null reads `messages`.
+    talk_messages: ?*const beats_mod.Beats = null,
     balloon_revision: u32 = 0,
     balloon_from_frame: bool = false,
     hovered_choice: ?u8 = null,
@@ -2237,6 +2243,17 @@ pub const DisplayWindow = struct {
     /// The panel geometry for `balloon` in this window, leaving room for the command bar.
     pub fn dialogue_panel_for(self: *const DisplayWindow, balloon: *const SpeechBalloon) DialoguePanel {
         return lift_panel(get_dialogue_panel(balloon, self.width, self.height, self.command_bar_enabled and !self.show_console), self.log_reserve());
+    }
+
+    /// A person's pose with talking set (D-298): standing while their line's time runs or while
+    /// their click-through message waits. A walk wins, so a walking speaker keeps walking.
+    pub fn talking_pose(self: *const DisplayWindow, e: RenderEntity) image_mod.Pose {
+        var pose = e.pose;
+        if (pose.walk != null) return pose;
+        const queue = self.talk_messages orelse &self.messages;
+        const held = if (queue.front()) |beat| beat.who().len > 0 and std.mem.eql(u8, beat.who(), e.get_name()) else false;
+        pose.talk = held or self.talk.talking(e.entity, self.animation_clock);
+        return pose;
     }
 
     /// Queues a click-through message (D-080). `speaker` is an entity name or empty.
@@ -3634,6 +3651,7 @@ pub const DisplayWindow = struct {
     pub fn render_frame(self: *DisplayWindow, frame: *const RenderFrame, is_paused: bool) void {
         if (self.is_headless or self.canvas == null) return;
         self.sync_dialogue_balloon(frame);
+        self.talk.hear(frame.tick, frame.talkers[0..frame.talker_count], self.animation_clock);
 
         // Trigger procedural music and cue audio reactions (P16-01, P16-03, D-019)
         self.audio_bridge.process_scene_and_cues(frame.get_current_scene(), frame.get_current_score());
@@ -3925,7 +3943,7 @@ pub const DisplayWindow = struct {
 
             const actor_sprite: ?Shown = shown_for(self.art, frame, e.entity);
             if (actor_sprite) |shown| {
-                const h = self.draw_shown(frame, e.entity, shown, e.pose, pt, &layout_resolver, colour_map, person_percent(self.art, frame, pt));
+                const h = self.draw_shown(frame, e.entity, shown, self.talking_pose(e), pt, &layout_resolver, colour_map, person_percent(self.art, frame, pt));
                 if (art_backdrop != null) if (actor_box(self.art, frame, e.entity, pt)) |box|
                     self.redraw_props_in_front(frame, box, box.y + box.h, &layout_resolver, colour_map);
                 layout_resolver.submit(TextLabel.init(
@@ -6470,4 +6488,48 @@ test "D-282: a WALK click on a walk area picks the floor point past the mark wit
     win.walk_spot = .{ .spot = t.spot.?, .direct = false };
     try std.testing.expectEqual(t.spot.?, win.take_walk_spot().?.spot);
     try std.testing.expectEqual(@as(?WalkSpot, null), win.take_walk_spot());
+}
+
+test "D-298: a speaker stands talking for their line's time and while their message waits; a walk wins" {
+    const testing = std.testing;
+    const hero = EntityId.from_int(5);
+    var win = try DisplayWindow.init_offscreen(testing.io, 320, 180);
+    defer win.deinit();
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.tick = 4;
+    frame.talkers[0] = .{ .entity = hero, .len = 40 };
+    frame.talker_count = 1;
+    var e = std.mem.zeroes(RenderEntity);
+    e.entity = hero;
+    @memcpy(e.name[0..4], "Hero");
+    e.name_len = 4;
+    e.pose = .{ .face = .right };
+
+    // The frame that shows the line starts the talking: 40 bytes is 120 shown frames.
+    win.animation_clock = 1000;
+    win.render_frame(&frame, false);
+    try testing.expect(win.talking_pose(e).talk);
+    win.animation_clock = 1119;
+    win.render_frame(&frame, false);
+    try testing.expect(win.talking_pose(e).talk);
+    win.animation_clock = 1120;
+    try testing.expect(!win.talking_pose(e).talk);
+    // Walking wins over talking.
+    win.animation_clock = 1050;
+    var walking = e;
+    walking.pose = .{ .walk = .left, .walk4 = .left };
+    try testing.expect(!win.talking_pose(walking).talk);
+    // A click-through message from the speaker keeps them talking until it is dismissed.
+    win.animation_clock = 5000;
+    win.queue_message("Hero", "Fine weather for it.");
+    try testing.expect(win.talking_pose(e).talk);
+    _ = win.messages.advance();
+    try testing.expect(!win.talking_pose(e).talk);
+    // A host's own queue, lent for the draw, does the same.
+    var lent = beats_mod.Beats{};
+    lent.push("Hero", "And for the tide.");
+    win.talk_messages = &lent;
+    try testing.expect(win.talking_pose(e).talk);
+    win.talk_messages = null;
+    try testing.expect(!win.talking_pose(e).talk);
 }

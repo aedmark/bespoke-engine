@@ -2202,6 +2202,9 @@ pub const WasmRuntime = struct {
             cv.text_probe = p.text;
             cv.rect_probe = p.rect;
         };
+        // The browser keeps its own message queue; lend it so a waiting speaker talks (D-298).
+        w.talk_messages = &self.messages;
+        defer w.talk_messages = null;
         w.render_frame(frame, self.is_paused);
         if (self.inspector_open) w.render_state_overlay(frame);
     }

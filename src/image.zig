@@ -145,8 +145,10 @@ pub fn validate_pixels(pixels: []const Pixel) Error!void {
 
 /// What a sprite is doing, which picks its animation (P46-03, D-155). A person walking takes the
 /// walk for the direction of the mark it is heading to; one standing takes the stand loop for
-/// the way it faces (P60-04, D-281); everything else idles. The first five are the 1.0 loops,
-/// written in the sprite and look sections; the rest ride in the `DIRS` section.
+/// the way it faces (P60-04, D-281); one standing while its line shows takes the talk loop for
+/// the way it faces (P62-04, D-298); everything else idles. The first five are the 1.0 loops,
+/// written in the sprite and look sections; the walks and stands after them ride in the `DIRS`
+/// section, and the talk loops in the `TALK` section.
 pub const Anim = enum(u8) {
     idle,
     walk_up,
@@ -165,6 +167,15 @@ pub const Anim = enum(u8) {
     stand_up_right,
     stand_down_left,
     stand_down_right,
+    talk,
+    talk_up,
+    talk_down,
+    talk_left,
+    talk_right,
+    talk_up_left,
+    talk_up_right,
+    talk_down_left,
+    talk_down_right,
 
     pub fn fromInt(raw: u8) ?Anim {
         return if (raw < ANIM_COUNT) @fromBackingInt(@intCast(raw)) else null;
@@ -178,6 +189,11 @@ pub const Anim = enum(u8) {
     /// The stand loop facing `dir`.
     pub fn stand(dir: Direction) Anim {
         return @fromBackingInt(@intCast(@backingInt(Anim.stand_up) + @as(u8, @backingInt(dir))));
+    }
+
+    /// The talk loop facing `dir`.
+    pub fn talking(dir: Direction) Anim {
+        return @fromBackingInt(@intCast(@backingInt(Anim.talk_up) + @as(u8, @backingInt(dir))));
     }
 
     /// The script's words for this loop, as `idle`, `walk up-left`, or `stand down`.
@@ -197,8 +213,14 @@ pub const Anim = enum(u8) {
 pub const ANIM_COUNT = @typeInfo(Anim).@"enum".field_names.len;
 /// The loops a 1.0 sprite or look section holds; later ones are in `DIRS` (D-281).
 pub const LEGACY_ANIM_COUNT: usize = 5;
+/// The end of the loops `DIRS` holds; the talk loops from here on ride in `TALK` (D-298), so a
+/// 1.6 reader, which refuses a `DIRS` mirror bit it does not know, never sees one.
+pub const DIRS_ANIM_END: usize = @backingInt(Anim.talk);
 /// One bit per `Anim`: the loops drawn flipped left to right (D-281).
 pub const MirrorSet = u32;
+/// The mirror bits `DIRS` carries, and the ones `TALK` carries.
+pub const DIRS_MIRRORS: MirrorSet = (@as(MirrorSet, 1) << DIRS_ANIM_END) - 1;
+pub const TALK_MIRRORS: MirrorSet = ((@as(MirrorSet, 1) << ANIM_COUNT) - 1) & ~DIRS_MIRRORS;
 comptime {
     if (ANIM_COUNT > @bitSizeOf(MirrorSet)) @compileError("one mirror bit per loop");
 }
@@ -272,24 +294,31 @@ pub const Direction = enum(u3) {
 };
 
 /// How a person stands or moves in a frame, which picks its loop (D-281): walking toward
-/// `walk` (with `walk4`, its four-way direction, as the fallback), or standing facing `face`.
+/// `walk` (with `walk4`, its four-way direction, as the fallback), or standing facing `face`,
+/// talking when `talk` is set (D-298). The host sets `talk`; it never enters the world.
 pub const Pose = struct {
     walk: ?Direction = null,
     walk4: ?Direction = null,
     face: ?Direction = null,
+    talk: bool = false,
 };
 
 /// The loop a pose shows and whether it is drawn flipped. A walk falls back to its four-way
-/// walk, then to idle; a stand falls back from a diagonal to its left or right half, then to
-/// idle; no idle shows frame 0 (`frame_in`).
+/// walk, then to idle, and wins over talking (D-298); a talk falls back from a diagonal to its
+/// left or right half, then to the plain `talk`, then to the stand loops; a stand falls back
+/// from a diagonal to its left or right half, then to idle; no idle shows frame 0 (`frame_in`).
 pub const Pick = struct { anim: Anim, mirror: bool };
 
 pub fn pick(animations: [ANIM_COUNT][]const Step, mirror: MirrorSet, pose: Pose) Pick {
-    var tries: [2]?Anim = .{ null, null };
+    var tries: [5]?Anim = @splat(null);
     if (pose.walk) |w| {
-        tries = .{ Anim.walk(w), if (pose.walk4) |w4| Anim.walk(w4) else null };
+        tries[0] = Anim.walk(w);
+        if (pose.walk4) |w4| tries[1] = Anim.walk(w4);
     } else if (pose.face) |f| {
-        tries = .{ Anim.stand(f), Anim.stand(f.horizontal()) };
+        if (pose.talk) tries[0..3].* = .{ Anim.talking(f), Anim.talking(f.horizontal()), .talk };
+        tries[3..5].* = .{ Anim.stand(f), Anim.stand(f.horizontal()) };
+    } else if (pose.talk) {
+        tries[0] = .talk;
     }
     for (tries) |t| {
         const a = t orelse continue;
@@ -1122,4 +1151,35 @@ test "D-281: eight-way headings, loop words, and the pick's fallbacks" {
     try t.expectEqual(Anim.stand_left, pick(anims, mirror, .{ .face = .down_left }).anim);
     try t.expectEqual(Anim.idle, pick(anims, mirror, .{ .face = .right }).anim);
     try t.expectEqual(Anim.idle, pick(anims, mirror, .{}).anim);
+}
+
+test "D-298: a talking pose takes its way's talk loop, then the plain talk, then the stand; a walk wins" {
+    const t = std.testing;
+    try t.expectEqualStrings("talk", Anim.talk.words());
+    try t.expectEqualStrings("talk down-left", Anim.talk_down_left.words());
+    try t.expectEqual(Anim.talk_up_right, Anim.talking(.up_right));
+    try t.expectEqual(@as(MirrorSet, 0), DIRS_MIRRORS & TALK_MIRRORS);
+    try t.expect(TALK_MIRRORS & bit(.talk) != 0 and DIRS_MIRRORS & bit(.stand_down_right) != 0);
+
+    var anims: [ANIM_COUNT][]const Step = @splat(@as([]const Step, &.{}));
+    const one = [_]Step{.{ .frame = 1, .duration = 6 }};
+    anims[@backingInt(Anim.walk_left)] = &one;
+    anims[@backingInt(Anim.stand_left)] = &one;
+    anims[@backingInt(Anim.stand_right)] = &one;
+    anims[@backingInt(Anim.talk_left)] = &one;
+    anims[@backingInt(Anim.talk)] = &one;
+    const mirror = bit(.talk);
+    // A diagonal takes its left or right half's talk loop.
+    try t.expectEqual(Pick{ .anim = .talk_left, .mirror = false }, pick(anims, mirror, .{ .face = .up_left, .talk = true }));
+    // With no talk loop for the way, the plain talk, mirrored where declared.
+    try t.expectEqual(Pick{ .anim = .talk, .mirror = true }, pick(anims, mirror, .{ .face = .right, .talk = true }));
+    try t.expectEqual(Anim.talk, pick(anims, mirror, .{ .talk = true }).anim);
+    // Not talking, the same facing stands.
+    try t.expectEqual(Anim.stand_right, pick(anims, mirror, .{ .face = .right }).anim);
+    // Walking wins over talking.
+    try t.expectEqual(Anim.walk_left, pick(anims, mirror, .{ .walk = .left, .walk4 = .left, .face = .left, .talk = true }).anim);
+    // With no talk loop at all, a talking person stands.
+    var plain: [ANIM_COUNT][]const Step = @splat(@as([]const Step, &.{}));
+    plain[@backingInt(Anim.stand_right)] = &one;
+    try t.expectEqual(Anim.stand_right, pick(plain, 0, .{ .face = .right, .talk = true }).anim);
 }

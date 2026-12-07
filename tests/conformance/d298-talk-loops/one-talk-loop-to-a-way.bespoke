@@ -1,0 +1,15 @@
+# A sprite or look declares each talk loop once.
+# pins: D-298
+# expect error: UnexpectedToken 15:3
+
+palette:
+  "." transparent
+  "r" 200 40 40
+
+image HeroSheet frames 1x1:
+  "rr"
+
+sprite Hero: HeroSheet
+  idle: 0
+  talk: 1
+  talk: 0

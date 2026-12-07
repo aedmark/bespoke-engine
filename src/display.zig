@@ -25,6 +25,8 @@ pub const text_layout = @import("display/text_layout.zig");
 /// Word-wrapped dialogue panel layout shared by the window and the browser (D-077).
 pub const dialogue_panel = @import("display/dialogue_panel.zig");
 pub const beats = @import("display/beats.zig");
+/// Who is talking, timed by each line's length (P62-04, D-298).
+pub const talk = @import("display/talk.zig");
 pub const TextLayoutResolver = text_layout.TextLayoutResolver;
 pub const renderer = @import("display/renderer.zig");
 /// The message band rule both golden tests apply to a drawn frame (D-124, D-127, P43-05).
@@ -159,6 +161,25 @@ pub fn capture_looks(world: *const World, out: []RenderLook) usize {
 
 /// The most shut walk areas a frame carries (D-297).
 pub const MAX_SHUT_AREAS = 16;
+
+/// The most `say` lines a frame carries for talk loops (D-298); further lines in one tick
+/// start no talking.
+pub const MAX_TALKERS = 8;
+/// The cue `say` fires, as `host.SAY_CUE_ID` names it (D-009).
+const SAY_CUE_ID = @import("host.zig").SAY_CUE_ID;
+
+/// The `say` lines of the VM's latest tick, by speaker and length in bytes (D-298).
+pub fn capture_talkers(world: *const World, vm: *const VM, out: []talk.Talker) usize {
+    var n: usize = 0;
+    for (vm.emitted_cues.items) |cue| {
+        if (n == out.len) break;
+        if (cue.cue_id != SAY_CUE_ID or cue.arg_count < 2) continue;
+        const text = world.get_entity_name(EntityId.from_int(cue.args[1])) orelse "";
+        out[n] = .{ .entity = EntityId.from_int(cue.args[0]), .len = @intCast(@min(text.len, std.math.maxInt(u16))) };
+        n += 1;
+    }
+    return n;
+}
 
 /// The entities `AreaShut` facts name (D-297), into `out`; the count filled.
 pub fn capture_shut_areas(world: *const World, out: []EntityId) usize {
@@ -464,6 +485,10 @@ pub const RenderFrame = struct {
     /// into one; at most `MAX_SHUT_AREAS`.
     shut_areas: [MAX_SHUT_AREAS]EntityId = undefined,
     shut_area_count: u8 = 0,
+    /// This tick's `say` lines, by speaker and length (P62-04, D-298), so the window can start
+    /// each speaker's talk loop; at most `MAX_TALKERS`.
+    talkers: [MAX_TALKERS]talk.Talker = undefined,
+    talker_count: u8 = 0,
     /// The script score that should play (P28-03, D-062): the `play score` override, else the
     /// current scene's `SceneScore`; empty when neither names one.
     current_score: [32]u8 = undefined,
@@ -945,6 +970,7 @@ pub const DisplayBridge = struct {
         self.back_buffer.debug_fact_count = capture_debug_facts(world, &self.back_buffer.debug_facts);
         self.back_buffer.look_count = capture_looks(world, &self.back_buffer.looks);
         self.back_buffer.shut_area_count = @intCast(capture_shut_areas(world, &self.back_buffer.shut_areas));
+        self.back_buffer.talker_count = @intCast(capture_talkers(world, vm, &self.back_buffer.talkers));
 
         // 8. Capture active fibers for debug inspector (P9-01, D-011)
         var fib_count: usize = 0;

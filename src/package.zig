@@ -166,6 +166,12 @@ pub const Section = enum(u8) {
     /// near percent). Optional: a reader that skips it keeps every area open, unturned, and
     /// sized by the room's scaler. Written only when a walk area has a name, facing, or scale.
     walk_rules,
+    /// Talk loops (P62-04, D-298): the sprite and look counts, then per sprite and then per look
+    /// its talk mirror bits and its nine talk loops (`talk`, then `talk <dir>` in `Direction`
+    /// order), each a step count and (frame, duration) pairs. Optional: a reader that skips it
+    /// shows a speaker's stand loop, as before. Written only when a sprite or look has a talk
+    /// loop.
+    talks,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -175,7 +181,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -192,7 +198,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
-    "WALK".*, "WKTO".*, "WKRL".*,
+    "WALK".*, "WKTO".*, "WKRL".*, "TALK".*,
 };
 
 comptime {
@@ -987,15 +993,29 @@ fn read_art_cycles(allocator: std.mem.Allocator, reader: anytype, art: *image_mo
     };
 }
 
-/// Whether any sprite or look has a loop past the five 1.0 ones, or a mirror (D-281).
+/// Whether any sprite or look has a walk or stand loop past the five 1.0 ones, or a mirror
+/// among them (D-281). Talk loops and their mirrors are `TALK`'s (D-298).
 fn uses_directions(art: image_mod.Art) bool {
     for (art.sprites) |sp| {
-        if (sp.mirror != 0) return true;
-        for (sp.animations[image_mod.LEGACY_ANIM_COUNT..]) |steps| if (steps.len > 0) return true;
+        if (sp.mirror & image_mod.DIRS_MIRRORS != 0) return true;
+        for (sp.animations[image_mod.LEGACY_ANIM_COUNT..image_mod.DIRS_ANIM_END]) |steps| if (steps.len > 0) return true;
     }
     for (art.looks) |lk| {
-        if (lk.mirror != 0) return true;
-        for (lk.animations[image_mod.LEGACY_ANIM_COUNT..]) |steps| if (steps.len > 0) return true;
+        if (lk.mirror & image_mod.DIRS_MIRRORS != 0) return true;
+        for (lk.animations[image_mod.LEGACY_ANIM_COUNT..image_mod.DIRS_ANIM_END]) |steps| if (steps.len > 0) return true;
+    }
+    return false;
+}
+
+/// Whether any sprite or look has a talk loop or mirrors one (D-298).
+fn uses_talks(art: image_mod.Art) bool {
+    for (art.sprites) |sp| {
+        if (sp.mirror & image_mod.TALK_MIRRORS != 0) return true;
+        for (sp.animations[image_mod.DIRS_ANIM_END..]) |steps| if (steps.len > 0) return true;
+    }
+    for (art.looks) |lk| {
+        if (lk.mirror & image_mod.TALK_MIRRORS != 0) return true;
+        for (lk.animations[image_mod.DIRS_ANIM_END..]) |steps| if (steps.len > 0) return true;
     }
     return false;
 }
@@ -1026,13 +1046,54 @@ fn write_art_directions(writer: anytype, art: image_mod.Art) !void {
     try writer.writeInt(u32, @intCast(art.sprites.len), .little);
     try writer.writeInt(u32, @intCast(art.looks.len), .little);
     for (art.sprites) |sp| {
-        try writer.writeInt(u32, sp.mirror, .little);
-        for (sp.animations[image_mod.LEGACY_ANIM_COUNT..]) |steps| try write_steps(writer, steps);
+        try writer.writeInt(u32, sp.mirror & image_mod.DIRS_MIRRORS, .little);
+        for (sp.animations[image_mod.LEGACY_ANIM_COUNT..image_mod.DIRS_ANIM_END]) |steps| try write_steps(writer, steps);
     }
     for (art.looks) |lk| {
-        try writer.writeInt(u32, lk.mirror, .little);
-        for (lk.animations[image_mod.LEGACY_ANIM_COUNT..]) |steps| try write_steps(writer, steps);
+        try writer.writeInt(u32, lk.mirror & image_mod.DIRS_MIRRORS, .little);
+        for (lk.animations[image_mod.LEGACY_ANIM_COUNT..image_mod.DIRS_ANIM_END]) |steps| try write_steps(writer, steps);
     }
+}
+
+/// Version 1 `TALK` (D-298): the sprite and look counts, then per sprite and then per look its
+/// talk mirror bits and its talk loops, as `DIRS` writes its own.
+fn write_art_talks(writer: anytype, art: image_mod.Art) !void {
+    try writer.writeInt(u32, @intCast(art.sprites.len), .little);
+    try writer.writeInt(u32, @intCast(art.looks.len), .little);
+    for (art.sprites) |sp| {
+        try writer.writeInt(u32, sp.mirror & image_mod.TALK_MIRRORS, .little);
+        for (sp.animations[image_mod.DIRS_ANIM_END..]) |steps| try write_steps(writer, steps);
+    }
+    for (art.looks) |lk| {
+        try writer.writeInt(u32, lk.mirror & image_mod.TALK_MIRRORS, .little);
+        for (lk.animations[image_mod.DIRS_ANIM_END..]) |steps| try write_steps(writer, steps);
+    }
+}
+
+/// Untrusted input: the counts must match the sprites and looks already read, the mirror bits
+/// name only talk loops, and `art.validate()` checks every frame.
+fn read_art_talks(allocator: std.mem.Allocator, reader: anytype, art: *image_mod.Art) !void {
+    const sprite_count = try reader.takeInt(u32, .little);
+    const look_count = try reader.takeInt(u32, .little);
+    if (sprite_count != art.sprites.len or look_count != art.looks.len) return error.InvalidImageBinding;
+    const sprites: []image_mod.Sprite = @constCast(art.sprites);
+    for (sprites) |*sp| {
+        const mirror = try reader.takeInt(u32, .little);
+        if (mirror & ~image_mod.TALK_MIRRORS != 0) return error.InvalidImageBinding;
+        sp.mirror |= mirror;
+        for (sp.animations[image_mod.DIRS_ANIM_END..]) |*steps| steps.* = try read_steps(allocator, reader);
+    }
+    const looks: []image_mod.Look = @constCast(art.looks);
+    for (looks) |*lk| {
+        const mirror = try reader.takeInt(u32, .little);
+        if (mirror & ~image_mod.TALK_MIRRORS != 0) return error.InvalidImageBinding;
+        lk.mirror |= mirror;
+        for (lk.animations[image_mod.DIRS_ANIM_END..]) |*steps| steps.* = try read_steps(allocator, reader);
+    }
+    art.validate() catch |err| return switch (err) {
+        error.InvalidImageBinding => error.InvalidImageBinding,
+        else => err,
+    };
 }
 
 /// Untrusted input: the counts must match the sprites and looks already read, a mirror set
@@ -1041,18 +1102,20 @@ fn read_art_directions(allocator: std.mem.Allocator, reader: anytype, art: *imag
     const sprite_count = try reader.takeInt(u32, .little);
     const look_count = try reader.takeInt(u32, .little);
     if (sprite_count != art.sprites.len or look_count != art.looks.len) return error.InvalidImageBinding;
-    const known: image_mod.MirrorSet = (@as(image_mod.MirrorSet, 1) << image_mod.ANIM_COUNT) - 1;
+    // `DIRS` carries the walk and stand loops only; talk loops and their mirrors are `TALK`'s
+    // (D-298), which is read after this and adds its bits.
+    const known = image_mod.DIRS_MIRRORS;
     const sprites: []image_mod.Sprite = @constCast(art.sprites);
     for (sprites) |*sp| {
         sp.mirror = try reader.takeInt(u32, .little);
         if (sp.mirror & ~known != 0) return error.InvalidImageBinding;
-        for (sp.animations[image_mod.LEGACY_ANIM_COUNT..]) |*steps| steps.* = try read_steps(allocator, reader);
+        for (sp.animations[image_mod.LEGACY_ANIM_COUNT..image_mod.DIRS_ANIM_END]) |*steps| steps.* = try read_steps(allocator, reader);
     }
     const looks: []image_mod.Look = @constCast(art.looks);
     for (looks) |*lk| {
         lk.mirror = try reader.takeInt(u32, .little);
         if (lk.mirror & ~known != 0) return error.InvalidImageBinding;
-        for (lk.animations[image_mod.LEGACY_ANIM_COUNT..]) |*steps| steps.* = try read_steps(allocator, reader);
+        for (lk.animations[image_mod.LEGACY_ANIM_COUNT..image_mod.DIRS_ANIM_END]) |*steps| steps.* = try read_steps(allocator, reader);
     }
     art.validate() catch |err| return switch (err) {
         error.InvalidImageBinding => error.InvalidImageBinding,
@@ -2279,6 +2342,7 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         .cycles => return used(compiled.art.cycles.len) and try done(write_art_cycles(w, compiled.art)),
         .layers => return used(compiled.art.layers.len) and try done(write_art_layers(w, compiled.art)),
         .directions => return uses_directions(compiled.art) and try done(write_art_directions(w, compiled.art)),
+        .talks => return uses_talks(compiled.art) and try done(write_art_talks(w, compiled.art)),
         .scalers => {
             if (compiled.art.scalers.len == 0) return false;
             try w.writeInt(u16, @intCast(compiled.art.scalers.len), .little);
@@ -3202,6 +3266,11 @@ pub fn load_package_linked(
     if (comptime linked.contains(.directions)) if (table.get(.directions)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
         try read_art_directions(allocator, &stream, &art);
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.talks)) if (table.get(.talks)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        try read_art_talks(allocator, &stream, &art);
         try finish(&stream);
     };
     if (comptime linked.contains(.scalers)) if (table.get(.scalers)) |bytes| {
@@ -5191,6 +5260,105 @@ test "D-297: compatibility fixture format-1-walk-rules.bspk loads its walk areas
     try testing.expectEqual(@as(u16, 130), areas[2].scale.?.near_y);
     // The relation that shuts an area is there for a script to use.
     try testing.expect(world.lookup_relation(walk_area_mod.AREA_SHUT_RELATION) != null);
+}
+
+test "D-298: compatibility fixture format-1-talk.bspk loads its talk loops" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-talk.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    const sections = try sections_of(fixture);
+    try testing.expect(sections.contains(.talks) and sections.contains(.directions));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const hero = loaded.art.sprite_for(world.lookup_entity("Hero").?).?;
+    const talk = hero.animations[@intFromEnum(image_mod.Anim.talk)];
+    try testing.expectEqual(@as(usize, 2), talk.len);
+    try testing.expectEqual(@as(u16, 4), talk[1].duration);
+    try testing.expectEqual(@as(u16, 2), hero.animations[@intFromEnum(image_mod.Anim.talk_left)][0].frame);
+    try testing.expectEqual(image_mod.bit(.talk_left), hero.mirror);
+    try testing.expectEqual(@as(usize, 1), hero.animations[@intFromEnum(image_mod.Anim.stand_right)].len);
+    const cloaked = loaded.art.look_named("HeroCloaked").?;
+    try testing.expectEqual(@as(u16, 2), cloaked.animations[@intFromEnum(image_mod.Anim.talk)][0].frame);
+}
+
+test "D-298: talk loops ride in an optional TALK section that an older reader skips, and leave DIRS as it was" {
+    const testing = std.testing;
+    const art =
+        \\scene Yard:
+        \\  cast: Hero
+        \\  marks: Gate
+        \\palette:
+        \\  "." transparent
+        \\  "r" 200 40 40
+        \\image HeroSheet frames 1x1:
+        \\  "rr"
+        \\
+    ;
+    {
+        // A sprite with no talk loop writes no TALK.
+        var plain = std.array_list.Managed(u8).init(testing.allocator);
+        defer plain.deinit();
+        try package_of(testing.allocator, art ++ "sprite Hero: HeroSheet\n  idle: 0\n  stand left: 1\n", &plain);
+        try testing.expect(!(try sections_of(plain.items)).contains(.talks));
+    }
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    // Only talk loops, one mirrored: no DIRS, so a 1.6 reader loads the package.
+    try package_of(testing.allocator, art ++ "sprite Hero: HeroSheet\n  idle: 0\n  talk right: 1, 0 for 3\n  talk left: mirror talk right\n", &bytes);
+    try testing.expect(!(try sections_of(bytes.items)).contains(.directions));
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const talks = table.get(.talks).?;
+    const header_at = @intFromPtr(talks.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("TALK", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        const sprite = loaded.art.sprite_for(world.lookup_entity("Hero").?).?;
+        try testing.expectEqual(image_mod.bit(.talk_left), sprite.mirror);
+        try testing.expectEqual(@as(u16, 3), sprite.animations[@intFromEnum(image_mod.Anim.talk_left)][1].duration);
+    }
+    {
+        // A reader that does not know the tag skips it: the speaker shows its other loops.
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "TAL9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        const sprite = loaded.art.sprite_for(world.lookup_entity("Hero").?).?;
+        try testing.expectEqual(@as(image_mod.MirrorSet, 0), sprite.mirror);
+        try testing.expectEqual(@as(usize, 0), sprite.animations[@intFromEnum(image_mod.Anim.talk_right)].len);
+    }
+    {
+        // A TALK mirror bit for a walk or stand loop is refused: those are DIRS's.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(talks.ptr) - @intFromPtr(bytes.items.ptr);
+        std.mem.writeInt(u32, bad[at + 8 ..][0..4], image_mod.bit(.walk_left), .little);
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
+    }
 }
 
 test "D-297: walk area rules ride in an optional WKRL section that an older reader skips" {

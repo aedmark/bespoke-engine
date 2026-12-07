@@ -2300,7 +2300,7 @@ test "P46-03: art mistakes are reported on their own line" {
         .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  walk left: mirror walk left", .message = "sprite 'Bell' mirrors 'walk left' onto itself; name another loop", .line = 15 },
         .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  walk left: mirror walk right", .message = "sprite 'Bell' mirrors 'walk right', which has no frames of its own in this block", .line = 15 },
         .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  walk right: 0\n  walk left: mirror walk right\n  walk left: 1", .message = "sprite 'Bell' declares the 'walk left' animation twice", .line = 17 },
-        .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  hover: 0", .message = "sprite 'Bell' has animations 'idle', 'walk <direction>', and 'stand <direction>', not 'hover'", .line = 15 },
+        .{ .source = ART_BASE ++ "sprite Bell: BellSheet\n  hover: 0", .message = "sprite 'Bell' has animations 'idle', 'walk <direction>', 'stand <direction>', and 'talk', not 'hover'", .line = 15 },
         .{ .source = ART_BASE ++ "image Odd:\n  \"rq\"", .message = "image 'Odd' row 1 uses code \"q\", which the palette does not declare", .line = 15 },
         .{ .source = ART_BASE ++ "image Odd:\n  \"ry\"\n  \"r\"", .message = "image 'Odd' row 2 is 1 characters wide; its first row is 2", .line = 16 },
         .{ .source = ART_BASE ++ "image Odd frames 3x2:\n  \"ryry\"\n  \"ryry\"", .message = "image 'Odd' is 4x2, which frames of 3x2 do not tile", .line = 14 },

@@ -5548,7 +5548,10 @@ test "P48-25: object kind classification, D-161 declarations/walk checks, and pa
     try testing.expectEqualStrings("brass clapper", w3.display_text(w3.lookup_entity("Clapper").?).?);
 }
 
+/// A stand loop or a talk loop with a direction needs the way a person faces; a plain `talk`
+/// plays whichever way, so it keeps no `Faces` (D-281, D-298).
 fn has_stand_loop(animations: [image_mod.ANIM_COUNT][]const image_mod.Step) bool {
-    for (animations[@intFromEnum(image_mod.Anim.stand_up)..]) |steps| if (steps.len > 0) return true;
+    for (animations[@intFromEnum(image_mod.Anim.stand_up)..image_mod.DIRS_ANIM_END]) |steps| if (steps.len > 0) return true;
+    for (animations[@intFromEnum(image_mod.Anim.talk_up)..]) |steps| if (steps.len > 0) return true;
     return false;
 }

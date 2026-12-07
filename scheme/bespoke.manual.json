@@ -485,7 +485,7 @@
             "id": "scene-depth-and-motion",
             "title": "Scene Depth & Motion: Movers, Layers, Scalers, Direction Loops, and Walk Areas",
             "summary": "Five room and sprite forms that keep actors moving, draw them behind scenery and smaller with distance, face them the way they walk, and let a click land anywhere on the floor.",
-            "synopsis": "wander <Actor> | follow <Actor> after <Target> | chase <Actor> after <Target> | stop <Actor>  layers: <Image>  behind r g b at y | trigger r g b: <Prop> | no-go r g b  scale P at y to P at y  walk up-left: ... | stand left: ... | walk left: mirror walk right  walk area [<Name>:] x y, x y, x y ... [facing <Direction>] [scale P at y to P at y]  walk to <Prop> at x y [facing <Direction>]",
+            "synopsis": "wander <Actor> | follow <Actor> after <Target> | chase <Actor> after <Target> | stop <Actor>  layers: <Image>  behind r g b at y | trigger r g b: <Prop> | no-go r g b  scale P at y to P at y  walk up-left: ... | stand left: ... | walk left: mirror walk right  talk: ... | talk left: ...  walk area [<Name>:] x y, x y, x y ... [facing <Direction>] [scale P at y to P at y]  walk to <Prop> at x y [facing <Direction>]",
             "tags": ["spatial", "depth", "movers", "walk-areas", "sprites"],
             "what": "Movers keep an actor walking across its room's marks until stopped; a layer image gives walk-behind depth, trigger cues, and no-go walkways; a scale line sizes people by the row under their feet; direction loops pick the animation for a walker's heading and keep its facing; walk areas mark the floor so a player's click walks anywhere on it; a walk-to line says where a walk to a prop ends and which way the walker faces there; a named walk area can be shut by a fact, and an area can turn and size the people on it.",
             "how": [
@@ -495,7 +495,8 @@
               "src/facing.zig picks the walk loop for the heading in four or eight directions and the stand loop for the facing at rest; Faces(Actor, Direction) is a world fact that face also turns. Loops and mirrors are stored in the required DIRS section.",
               "src/walk_area.zig resolves a ground click by integer geometry: inside the floor, or the nearest floor point; plan_route finds every walker's way over the floor, round its corners and other people's feet, and the world walks its turns, stepping round anyone who walks into the way and round marks a script has blocked (D-285, D-287, D-289). Walk areas are stored in the optional WALK section, and the walker's spot and turns are saved in BSV1 version 4, and how long it has waited for someone in its way in version 5 (D-291).",
               "A walk-to line (D-295) is stored in the optional WKTO section; SpatialSystem.prop_reach gives the point on a floor, or the mark nearest it without one, for clicks and typed commands alike, and facing.step turns whoever stops there.",
-              "A named walk area (D-297) is shut while AreaShut(<Name>) holds: SpatialSystem.refresh_shut reads the facts each tick and walks under way replan when they change, a click stops at the open floor's edge, and a mark on a shut area is blocked. An area's facing turns whoever stands or walks in it, and its scale sizes them there; both ride in the optional WKRL section."
+              "A named walk area (D-297) is shut while AreaShut(<Name>) holds: SpatialSystem.refresh_shut reads the facts each tick and walks under way replan when they change, a click stops at the open floor's edge, and a mark on a shut area is blocked. An area's facing turns whoever stands or walks in it, and its scale sizes them there; both ride in the optional WKRL section.",
+              "Talk loops (D-298), talk: and talk <direction>:, play for a standing speaker for a time set by each say line's length and while their click-through message waits; the window keeps the time, so nothing is saved, and the loops ride in the optional TALK section."
             ],
             "why": "Adventure scenes need people at several depths and a floor the player can click anywhere on, while the engine keeps waypoint graphs for scripted walks and determinism. Each form splits into presentation (drawing order, size, loops, click resolution) and a minimum of world state (Steps, Faces, the walker's spot), so only the world state reaches saves and rewinds.",
             "why_basis": "recorded",
@@ -506,10 +507,12 @@
               {"label": "Architectural Decision D-281", "target": "docs/DECISIONS.md#d-281", "kind": "decision"},
               {"label": "Architectural Decision D-282", "target": "docs/DECISIONS.md#d-282", "kind": "decision"},
               {"label": "Architectural Decision D-297", "target": "docs/DECISIONS.md#d-297", "kind": "decision"},
+              {"label": "Architectural Decision D-298", "target": "docs/DECISIONS.md#d-298", "kind": "decision"},
               {"label": "Movers", "target": "src/mover.zig", "kind": "source"},
               {"label": "Layer images", "target": "src/layers.zig", "kind": "source"},
               {"label": "Direction loops", "target": "src/facing.zig", "kind": "source"},
               {"label": "Walk areas", "target": "src/walk_area.zig", "kind": "source"},
+              {"label": "Talk loops", "target": "src/display/talk.zig", "kind": "source"},
               {"label": "Market Steps showcase", "target": "proofs/scripts/lamplighter/lamplighter.bespoke", "kind": "source"}
             ],
             "related": ["waypoint-room-graph", "asynchronous-motor-intents", "scene-hotspots-and-props"]

@@ -20,12 +20,21 @@ pub const HINT = "Click or press Enter to continue";
 pub const Beat = struct {
     speaker_buf: [SPEAKER_LEN]u8 = undefined,
     speaker_len: usize = 0,
+    /// The speaker's entity name as queued, so the window can keep that person talking while
+    /// the message waits (D-298); empty for narration.
+    who_buf: [SPEAKER_LEN]u8 = undefined,
+    who_len: usize = 0,
     text_buf: [TEXT_LEN]u8 = undefined,
     text_len: usize = 0,
 
     /// The speaker's display name; empty for narration.
     pub fn speaker(self: *const Beat) []const u8 {
         return self.speaker_buf[0..self.speaker_len];
+    }
+
+    /// The speaker's entity name, as queued; empty for narration or a name too long to keep.
+    pub fn who(self: *const Beat) []const u8 {
+        return self.who_buf[0..self.who_len];
     }
 
     pub fn text(self: *const Beat) []const u8 {
@@ -49,6 +58,11 @@ pub const Beats = struct {
         const shown = font.truncate_utf8(dialogue_panel.display_name(speaker, &name_buf), SPEAKER_LEN);
         slot.speaker_len = shown.len;
         @memcpy(slot.speaker_buf[0..slot.speaker_len], shown);
+        // A cut entity name would match nobody, so it is left empty rather than truncated.
+        if (speaker.len <= SPEAKER_LEN) {
+            slot.who_len = speaker.len;
+            @memcpy(slot.who_buf[0..slot.who_len], speaker);
+        }
         const text_fit = font.truncate_utf8(text, TEXT_LEN);
         slot.text_len = text_fit.len;
         @memcpy(slot.text_buf[0..slot.text_len], text_fit);
@@ -89,6 +103,7 @@ test "D-080: messages show one at a time, in order, with display names" {
     q.push("", "Points: you 0, Harbour Warden 1.");
     try testing.expectEqual(@as(usize, 3), q.count);
     try testing.expectEqualStrings("Harbour Warden", q.front().?.speaker());
+    try testing.expectEqualStrings("HarbourWarden", q.front().?.who());
     try testing.expect(q.advance());
     try testing.expectEqualStrings("", q.front().?.speaker());
     try testing.expectEqualStrings("Their point.", q.front().?.text());

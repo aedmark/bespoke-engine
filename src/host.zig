@@ -7425,3 +7425,40 @@ test "P59-04, P59-05: hands and game over parse as words, and stay usable names"
     );
     try testing.expect(std.mem.indexOf(u8, res.message(), "'game over' needs the words") != null);
 }
+
+test "D-298: a tick's say lines reach the frame as talkers, by speaker and length, and leave the world as it was" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const script =
+        \\scene Dock:
+        \\  cast: Hero, Pilot
+        \\  marks: Pier
+        \\room Dock:
+        \\  mark Pier at 60 120
+        \\  start Hero at Pier
+        \\  start Pilot at Pier
+        \\routine Talk(Hero):
+        \\  say Hero: "Fog hangs over the pier."
+        \\  say Pilot: "Aye."
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const facts_before = world.fact_count();
+    _ = try tick(&vm, &compiled);
+    var bridge = display_mod.DisplayBridge.init();
+    bridge.capture_frame(&world, &spatial, &vm);
+    const frame = &bridge.back_buffer;
+    try testing.expectEqual(@as(u8, 2), frame.talker_count);
+    try testing.expectEqual(world.lookup_entity("Hero").?, frame.talkers[0].entity);
+    try testing.expectEqual(@as(u16, "Fog hangs over the pier.".len), frame.talkers[0].len);
+    try testing.expectEqual(world.lookup_entity("Pilot").?, frame.talkers[1].entity);
+    // Talking is the window's, not the world's: saying a line adds no fact.
+    try testing.expectEqual(facts_before, world.fact_count());
+}

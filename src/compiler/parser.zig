@@ -4701,23 +4701,26 @@ pub const Parser = struct {
         return null;
     }
 
-    /// `idle`, `walk <dir>`, or `stand <dir>` at the current token, the words a loop line and a
-    /// `mirror` line start with.
+    /// `idle`, `walk <dir>`, `stand <dir>`, `talk`, or `talk <dir>` (D-298) at the current
+    /// token, the words a loop line and a `mirror` line start with.
     fn parse_loop_name(self: *Parser, what: []const u8, owner: []const u8) !image_mod.Anim {
         const anim_tok = self.current;
         try self.advance();
         if (anim_tok.tag == .identifier and std.mem.eql(u8, anim_tok.slice, "idle")) return .idle;
         const is_walk = anim_tok.tag == .kw_walk;
         const is_stand = anim_tok.tag == .identifier and std.mem.eql(u8, anim_tok.slice, "stand");
-        if (!is_walk and !is_stand) return self.error_at(anim_tok, "{s} '{s}' has animations 'idle', 'walk <direction>', and 'stand <direction>', not '{s}'", .{ what, owner, anim_tok.slice });
+        const is_talk = anim_tok.tag == .identifier and std.mem.eql(u8, anim_tok.slice, "talk");
+        if (!is_walk and !is_stand and !is_talk) return self.error_at(anim_tok, "{s} '{s}' has animations 'idle', 'walk <direction>', 'stand <direction>', and 'talk', not '{s}'", .{ what, owner, anim_tok.slice });
+        // A plain `talk` plays whichever way the speaker faces.
+        if (is_talk and (self.current.tag == .colon or self.current.tag == .newline or self.current.tag == .dedent or self.current.tag == .eof)) return .talk;
         const dir_tok = self.current;
         try self.advance();
         const dir = direction_word(dir_tok.slice) orelse return self.error_at(dir_tok, "{s} '{s}' {s}s up, down, left, right, up-left, up-right, down-left, or down-right, not '{s}'", .{ what, owner, anim_tok.slice, dir_tok.slice });
-        return if (is_walk) image_mod.Anim.walk(dir) else image_mod.Anim.stand(dir);
+        return if (is_walk) image_mod.Anim.walk(dir) else if (is_stand) image_mod.Anim.stand(dir) else image_mod.Anim.talking(dir);
     }
 
-    /// The indented loop lines under a sprite or look (P46-03, P48-11, P60-04): `idle:`,
-    /// `walk <dir>:`, and `stand <dir>:`, each a list of frames, or `mirror <loop>` to draw
+    /// The indented loop lines under a sprite or look (P46-03, P48-11, P60-04, P62-04): `idle:`,
+    /// `walk <dir>:`, `stand <dir>:`, `talk:`, and `talk <dir>:`, each a list of frames, or `mirror <loop>` to draw
     /// another loop of the same block flipped left to right (D-281). `mirror` lines are resolved
     /// once the block is read, so a mirror may name a loop declared below it.
     fn parse_animations(self: *Parser, what: []const u8, owner: []const u8, mirror: *image_mod.MirrorSet) ![image_mod.ANIM_COUNT][]const StepSource {
