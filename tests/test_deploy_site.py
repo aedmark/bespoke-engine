@@ -1,4 +1,5 @@
 import importlib.util
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -77,10 +78,20 @@ class ExportTests(unittest.TestCase):
                 "grog.html", "barbs.html", "saltmarket.html", "weathercock.html", "bell-tower.html",
                 "fire-escape.html", "observatory.html", "valerius.html", "lamplighter.html",
                 "long-gallery.html", "word-foundry.html", "cinder-table.html", "tide-beacon.html",
-                "studio.html", "paper-kingdom.webp", "signal-47.webp",
+                "studio.html", "paper-kingdom.webp", "signal-47.webp", "fm-concert.html", "sid-concert.html",
+                "custom-synth.html", "manual.html", "state.html",
             ],
             [p.name for p in written],
         )
+        # Every relative link on the homepage must land on a file the export wrote.
+        hrefs = set(re.findall(r'href="([^"#:]+\.html)"', deploy.SITE_HTML.read_text(encoding="utf-8")))
+        self.assertTrue({"docs/manual.html", "docs/state.html"} <= hrefs)
+        exported = {p.relative_to(tmp).as_posix() for p in written}
+        self.assertEqual(set(), hrefs - exported)
+        # The state page sits in docs/ and links back up to the games.
+        state = (ROOT / "docs" / "state.html").read_text(encoding="utf-8")
+        state_hrefs = {"docs/" + h if not h.startswith("../") else h[3:] for h in re.findall(r'href="([^"#:]+\.html)"', state)}
+        self.assertEqual(set(), state_hrefs - exported)
 
 
 class ExportOnlyTests(unittest.TestCase):

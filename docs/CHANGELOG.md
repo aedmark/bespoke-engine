@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Showcase export writes every linked page**: `tools/deploy_site.py export` now also writes the FM Concert, SID Concert, and Custom Synth pages and `docs/manual.html` and `docs/state.html`, which the homepage links; before, an uploaded site had five dead links.
+
 ## 1.7.0 - 2026-12-06
 
 Floors in the world and the depth forms in more games (Phase 61, `D-284` through `D-294`). Packages stay `BSP1` format 1 with no new sections; saves are `BSV1` version 5, and 1.7 reads versions 1 through 5. Projects made by `bespoke init` build against `v1.7.0`.
