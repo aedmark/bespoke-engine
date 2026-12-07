@@ -45,6 +45,11 @@ pub fn art_to_world(x: u32, y: u32) Point2D {
     return .{ .x = round_div(fx - WORLD_ORIGIN_X, WORLD_UNIT_X), .y = round_div(fy - WORLD_ORIGIN_Y, WORLD_UNIT_Y) };
 }
 
+/// Where world `p` is drawn in the 1280x720 frame, the space clicks measure distance in.
+pub fn frame_point(p: Point2D) Point2D {
+    return .{ .x = WORLD_ORIGIN_X + p.x * WORLD_UNIT_X, .y = WORLD_ORIGIN_Y + p.y * WORLD_UNIT_Y };
+}
+
 /// The art pixel whose centre is nearest, from the left and above, to where world `p` is drawn,
 /// clamped to the art: the inverse a tool uses to show a world point on the art (D-200).
 /// `art_to_world(world_to_art(p))` gives `p` back for any point drawn inside the art.
@@ -577,6 +582,15 @@ pub const SpatialSystem = struct {
     /// when a program compiles or loads (`set_floors`). Program data, like the graph and the
     /// grids, so it is never saved; every walk in a room with a floor routes over it.
     floors: std.array_list.Managed(RoomFloor),
+    /// Props' walk-to points (P62-02, D-295) and areas (D-158), copied from the art with the
+    /// floors: where a walk to a prop goes (`prop_reach`) and which way a walker that stops there
+    /// faces. Program data, never saved.
+    walk_tos: std.array_list.Managed(image_mod.WalkTo),
+    prop_areas: std.array_list.Managed(image_mod.Area),
+    /// The walkers whose walk ended on the last `step_tick_in`, in no order, so the facing step
+    /// of the same tick can turn one that stopped at a prop's walk-to point (D-295). Replaced
+    /// at every step and read within the tick, so it is never saved.
+    stopped: std.array_list.Managed(EntityId),
     /// Floor searches run (D-289), so a test can tell a search that was skipped.
     floor_searches: u64 = 0,
 
@@ -598,13 +612,21 @@ pub const SpatialSystem = struct {
             .portals = std.array_list.Managed(Portal).init(allocator),
             .grids = std.array_list.Managed(Grid).init(allocator),
             .floors = std.array_list.Managed(RoomFloor).init(allocator),
+            .walk_tos = std.array_list.Managed(image_mod.WalkTo).init(allocator),
+            .prop_areas = std.array_list.Managed(image_mod.Area).init(allocator),
+            .stopped = std.array_list.Managed(EntityId).init(allocator),
         };
     }
 
-    /// Takes each room's floor from `art` (D-287), replacing any held before. The compiler and
-    /// the package loader call this, so every host that runs a program walks its floors.
+    /// Takes each room's floor from `art` (D-287), and the props' walk-to points and areas
+    /// (D-295), replacing any held before. The compiler and the package loader call this, so
+    /// every host that runs a program walks its floors and reaches its props alike.
     pub fn set_floors(self: *SpatialSystem, art: *const image_mod.Art) !void {
         self.clear_floors();
+        self.walk_tos.clearRetainingCapacity();
+        try self.walk_tos.appendSlice(art.walk_tos);
+        self.prop_areas.clearRetainingCapacity();
+        try self.prop_areas.appendSlice(art.areas);
         for (art.walk_areas, 0..) |wa, i| {
             var seen = false;
             for (art.walk_areas[0..i]) |prior| if (prior.scene == wa.scene) {
@@ -635,6 +657,71 @@ pub const SpatialSystem = struct {
             self.allocator.free(f.areas);
         }
         self.floors.clearRetainingCapacity();
+    }
+
+    /// Where a walk to `prop` in `room` goes (P62-02, D-295): the mark a walk there comes to,
+    /// and on a floor the prop's walk-to point past it. The aim is the walk-to point, else the
+    /// foot of the prop's area (D-158), else the prop's spot; the mark is the one nearest the
+    /// aim as drawn in the 1280x720 frame, the measure clicks have always used. Null when the
+    /// prop is not in `room` or the room has no mark.
+    pub const PropReach = struct {
+        mark: WaypointId,
+        spot: ?Point2D,
+        /// Where a walker that stops there stands: the spot, else the mark.
+        stand: Point2D,
+        /// The walk-to line's facing, if it names one.
+        facing: ?image_mod.Direction,
+        /// Whether the prop has a walk-to line, so a walker that stops at `stand` turns.
+        walk_to: bool,
+    };
+
+    pub fn prop_reach(self: *const SpatialSystem, room: EntityId, prop: EntityId) ?PropReach {
+        const hs = for (self.hotspots.items) |h| {
+            if (h.entity == prop and h.room == room) break h;
+        } else return null;
+        const line: ?image_mod.WalkTo = for (self.walk_tos.items) |w| {
+            if (w.entity == prop) break w;
+        } else null;
+        const area: ?image_mod.Area = for (self.prop_areas.items) |a| {
+            if (a.entity == prop) break a;
+        } else null;
+        // The aim in frame pixels: a pixel's centre for a walk-to point; for an area the bottom
+        // edge's middle, as the desktop window has measured it since D-158.
+        const s = ART_FRAME_SCALE;
+        const aim: Point2D = if (line) |w|
+            .{ .x = @as(i32, w.at.x) * s + @divTrunc(s, 2), .y = @as(i32, w.at.y) * s + @divTrunc(s, 2) }
+        else if (area) |a|
+            .{ .x = @as(i32, a.x) * s + @divTrunc(@as(i32, a.w) * s, 2), .y = (@as(i32, a.y) + a.h) * s }
+        else
+            frame_point(hs.pos);
+        var best: ?Waypoint = null;
+        var best_d: i64 = std.math.maxInt(i64);
+        for (self.graph.waypoints.items) |wp| {
+            if (wp.room != room) continue;
+            const at = frame_point(wp.pos);
+            const dx: i64 = at.x - aim.x;
+            const dy: i64 = at.y - aim.y;
+            if (dx * dx + dy * dy < best_d) {
+                best_d = dx * dx + dy * dy;
+                best = wp;
+            }
+        }
+        const mark = best orelse return null;
+        const spot: ?Point2D = if (line) |w| (if (self.floor_in_room(room) != null) art_to_world(w.at.x, w.at.y) else null) else null;
+        return .{
+            .mark = mark.id,
+            .spot = spot,
+            .stand = spot orelse mark.pos,
+            .facing = if (line) |w| w.facing else null,
+            .walk_to = line != null,
+        };
+    }
+
+    /// Where a prop is for a walker to turn toward (D-295): the middle of its area, else its spot.
+    pub fn prop_point(self: *const SpatialSystem, room: EntityId, prop: EntityId) ?Point2D {
+        for (self.prop_areas.items) |a| if (a.entity == prop) return art_to_world(@as(u32, a.x) + a.w / 2, @as(u32, a.y) + a.h / 2);
+        for (self.hotspots.items) |h| if (h.entity == prop and h.room == room) return h.pos;
+        return null;
     }
 
     /// The floor of `room`, or null when it has no walk area (D-287).
@@ -836,6 +923,9 @@ pub const SpatialSystem = struct {
         self.grids.deinit();
         self.clear_floors();
         self.floors.deinit();
+        self.walk_tos.deinit();
+        self.prop_areas.deinit();
+        self.stopped.deinit();
     }
 
     /// Registers a grid overlay over a room. A room has at most one grid so every waypoint
@@ -1357,10 +1447,14 @@ pub const SpatialSystem = struct {
                 }
             } else |_| {}
         }
+        self.stopped.clearRetainingCapacity();
         var it = self.agents.iterator();
         while (it.next()) |e| {
             const agent = e.value_ptr;
+            const was_moving = agent.is_moving;
             if (std.mem.indexOfScalar(EntityId, held.items, e.key_ptr.*) == null) agent.step_tick(&self.graph);
+            // A walker short of memory turns at no walk-to point; nothing else depends on it.
+            if (was_moving and !agent.is_moving) self.stopped.append(e.key_ptr.*) catch {};
             // A walk that ended needs no memory of a search that failed on it, and no wait.
             if (!agent.is_moving) {
                 agent.forget_no_route(self.allocator);
@@ -2616,6 +2710,40 @@ test "D-285: a floor walk takes its turns in order, then arrives on its mark or 
     try testing.expect(!try spatial.walk_floor(null, hero, hall, &.{}, null, false));
     const many: [MotorAgent.MAX_VIA + 1]Point2D = @splat(.{ .x = 1, .y = 1 });
     try testing.expect(!try spatial.walk_floor(null, hero, well, &many, null, false));
+}
+
+test "P62-02: a walk to a prop aims at its walk-to point, else its area's foot; on a floor it ends on the point" {
+    const testing = std.testing;
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const yard = EntityId.from_int(1);
+    // Gate is drawn at art (69, 94) and Door at (114, 94).
+    const gate = try spatial.graph.add_waypoint(yard, 0, 0, "Gate");
+    const door = try spatial.graph.add_waypoint(yard, 10, 0, "Door");
+    const well = EntityId.from_int(5);
+    const post = EntityId.from_int(6);
+    try spatial.add_hotspot(well, yard, .{ .x = 0, .y = -5 }, 1, "Well", "");
+    try spatial.add_hotspot(post, yard, .{ .x = 10, .y = -5 }, 1, "Post", "");
+    const walk_tos = [_]image_mod.WalkTo{.{ .entity = well, .at = .{ .x = 110, .y = 100 }, .facing = .up }};
+    const areas = [_]image_mod.Area{.{ .entity = post, .x = 60, .y = 70, .w = 20, .h = 30 }};
+    // No floor: the mark nearest the point, though the well's own spot is nearer the gate.
+    try spatial.set_floors(&.{ .walk_tos = &walk_tos, .areas = &areas });
+    const r = spatial.prop_reach(yard, well).?;
+    try testing.expectEqual(door, r.mark);
+    try testing.expect(r.spot == null and r.walk_to and r.facing.? == .up);
+    try testing.expectEqual(spatial.graph.get_waypoint(door).?.pos, r.stand);
+    // An area and no walk-to line: the mark nearest the area's foot, and no turn.
+    const p = spatial.prop_reach(yard, post).?;
+    try testing.expectEqual(gate, p.mark);
+    try testing.expect(!p.walk_to and p.spot == null);
+    // A prop elsewhere is not reached from this room.
+    try testing.expect(spatial.prop_reach(EntityId.from_int(2), well) == null);
+    // With a floor, the walk ends on the point itself.
+    const floor_pts = [_]image_mod.ArtPoint{ .{ .x = 20, .y = 90 }, .{ .x = 300, .y = 90 }, .{ .x = 300, .y = 170 }, .{ .x = 20, .y = 170 } };
+    try spatial.set_floors(&.{ .walk_tos = &walk_tos, .areas = &areas, .walk_areas = &.{.{ .scene = yard, .points = &floor_pts }} });
+    const f = spatial.prop_reach(yard, well).?;
+    try testing.expectEqual(art_to_world(110, 100), f.spot.?);
+    try testing.expectEqual(f.spot.?, f.stand);
 }
 
 test "D-282: a walk goes on past its mark to a spot, rests off the mark, and walks back through it" {

@@ -1,0 +1,12 @@
+# In a room with walk areas, a walk-to point is on their floor.
+# pins: D-295
+# expect error: UnexpectedToken 12:3
+
+scene Yard:
+  props: Well
+  marks: Gate
+room Yard:
+  mark Gate at 40 120
+  prop Well at 60 110
+  walk area 10 100, 300 100, 300 170, 10 170
+  walk to Well at 60 40

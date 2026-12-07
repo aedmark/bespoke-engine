@@ -1,0 +1,16 @@
+# Compatibility fixture for the optional WKTO section (P62-02, D-295): a well walked to on the
+# floor, facing it, and a gate post walked to with no facing named.
+scene Yard:
+  cast: Hero
+  props: Well, GatePost
+  marks: Gate, Door
+
+room Yard:
+  mark Gate at 40 160
+  mark Door at 260 160
+  prop Well at 200 90
+  prop GatePost at 60 120
+  start Hero at Gate
+  walk area 20 100, 300 100, 300 170, 20 170
+  walk to Well at 200 130 facing Up
+  walk to GatePost at 80 140

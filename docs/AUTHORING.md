@@ -679,6 +679,7 @@ routine Trot(Dog):
 - Scalers (D-280): `scale <percent> at <y> to <percent> at <y>` draws a person at the size the row under their feet gives, so people shrink as they walk away from the front.
 - Direction loops (D-281): a walk shows the loop for its heading in four or eight directions, `stand` loops show the way a person faces at rest, and `mirror` draws one loop as another flipped. The facing is kept as `Faces(Actor, Direction)`, which `face` also turns.
 - Walk areas (D-282): `walk area` corner lines mark the floor, so a WALK click anywhere on it walks the player there by the shortest way over the floor, round its corners and other people's feet (D-285); a click off it walks to the nearest point on it. Scripts still name marks, and their walks route over the floor too (D-287). A mark shut with `WaypointBlocked` takes room on the floor, so routes go round it (D-289).
+- Walk-to points (D-295): `walk to <Prop> at <x> <y> facing <Direction>` in the room block says where a walk to the prop ends, on the floor or at the mark nearest it, and which way the walker then faces; without `facing` they face the prop.
 
 ### Music and synth voices
 

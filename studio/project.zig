@@ -499,6 +499,21 @@ pub const Project = struct {
                 try w.raw("]");
             }
             try w.raw("]");
+            // Walk-to points (D-295), each a prop, its point, and its facing ("" for none).
+            try w.raw(",\"walk_tos\":[");
+            for (sc.walk_tos, 0..) |wt, j| {
+                if (j > 0) try w.raw(",");
+                try w.raw("{\"prop\":");
+                try w.string(wt.prop);
+                try w.raw(",\"x\":");
+                try w.number(wt.x);
+                try w.raw(",\"y\":");
+                try w.number(wt.y);
+                try w.raw(",\"facing\":");
+                try w.string(wt.facing);
+                try w.raw("}");
+            }
+            try w.raw("]");
             try w.raw(",\"areas\":[");
             for (sc.areas, 0..) |ar, j| {
                 if (j > 0) try w.raw(",");
@@ -668,6 +683,16 @@ pub const Project = struct {
                 }
                 edit.room = true;
                 try edit.lines.append(a, line.items);
+            } else if (is(kind, "walkto") and (n == 4 or n == 5)) {
+                // A walk-to point (D-295), which the editor keeps as written.
+                const x = num(f[2]) orelse return null;
+                const y = num(f[3]) orelse return null;
+                if (n == 5 and bespoke.image.Direction.from_entity_name(f[4]) == null) return null;
+                edit.room = true;
+                try edit.lines.append(a, if (n == 5)
+                    try std.fmt.allocPrint(a, "  walk to {s} at {d} {d} facing {s}", .{ try room_name(a, f[1]), x, y, f[4] })
+                else
+                    try std.fmt.allocPrint(a, "  walk to {s} at {d} {d}", .{ try room_name(a, f[1]), x, y }));
             } else if ((is(kind, "behind") and n == 5) or (is(kind, "trigger") and n == 5) or (is(kind, "no-go") and n == 4)) {
                 // Layer colour lines (D-279), which the editor keeps as written.
                 var rgb: [3]u32 = undefined;
@@ -3777,6 +3802,16 @@ test "D-282: the room editor lists a room's walk areas and writes them back" {
     try std.testing.expect(result_has(&p, "\"walk_areas\":[[10,100,300,100,300,170,10,170]]"));
     try std.testing.expect(try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nwalk\t10\t100\t300\t100\t300\t170\t10\t170\n"));
     try std.testing.expect(std.mem.indexOf(u8, p.find("main.bespoke").?, "  mark Gate at 41 121\n  walk area 10 100, 300 100, 300 170, 10 170\n") != null);
+}
+
+test "D-295: the room editor lists a room's walk-to points and writes them back" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+    try p.add("main.bespoke", "scene Yard:\n  props: Well, Gate Post\n  marks: Gate\n\nroom Yard:\n  mark Gate at 40 120\n  prop Well at 60 110\n  prop Gate Post at 90 110\n  walk area 10 100, 300 100, 300 170, 10 170\n  walk to Well at 60 130 facing Up\n  walk to Gate Post at 90 140\n");
+    try std.testing.expect(try p.rooms("main.bespoke"));
+    try std.testing.expect(result_has(&p, "\"walk_tos\":[{\"prop\":\"Well\",\"x\":60,\"y\":130,\"facing\":\"Up\"},{\"prop\":\"Gate Post\",\"x\":90,\"y\":140,\"facing\":\"\"}]"));
+    try std.testing.expect(try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nprop\tWell\t60\t110\nprop\tGate Post\t90\t110\nwalk\t10\t100\t300\t100\t300\t170\t10\t170\nwalkto\tWell\t60\t130\tUp\nwalkto\tGate Post\t90\t140\n"));
+    try std.testing.expect(std.mem.indexOf(u8, p.find("main.bespoke").?, "  walk to Well at 60 130 facing Up\n  walk to Gate Post at 90 140\n") != null);
 }
 
 test "a room edit the compiler refuses puts the script back" {

@@ -7,7 +7,7 @@ scene Quay:
 
 scene WatchOffice:
   props: DutyBook
-  marks: OfficeDesk, WatchOfficeBack, WatchOfficeForward, ChartTable
+  marks: OfficeDesk, WatchOfficeBack, WatchOfficeForward
   backdrop: OfficeBackdrop
   layers: OfficeLayers
 
@@ -238,12 +238,10 @@ room WatchOffice:
   mark OfficeDesk at 121 86
   mark WatchOfficeBack at 41 86
   mark WatchOfficeForward at 281 86
-  # A walk to the duty book ends at the mark nearest it: this one, in front of the chart table,
-  # nearer than either door, so the walk stays in the office. It stands far enough forward that
-  # its walkway from the market door clears the table's footprint.
-  mark ChartTable at 204 114
   prop DutyBook at 204 94
   area DutyBook: 188 80 32 28
+  # A walk to the duty book ends in front of the chart table, facing the book (P62-02).
+  walk to DutyBook at 204 110 facing Up
   exit WatchOfficeForward to Market at MarketStall
   exit WatchOfficeBack to Quay at QuayDesk
   # In depth (P61-03): the chart table hides whoever passes behind it, and no walk crosses it.

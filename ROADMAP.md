@@ -36,3 +36,29 @@ Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with m
 ## Phase 42: Release Preparation (Deferred Item)
 
 - [ ] P42-07 Windows as a release target, once a contributor who uses Windows maintains it (D-143). Restore the template's Windows CI job, make the engine's SDL2 translation find MSYS2 headers through `--search-prefix`, and add Windows to the release hand-test. Deferred 2026-11-21 by the maintainer.
+
+## Phase 62: SCUMM-Inspired Scene Forms
+
+Goal (maintainer, 2026-12-06): borrow scene forms from SCUMM, read in ScummVM's source under D-288 (ideas only, nothing copied, no borrowed names). Each form says in one line what a Phase 61 scene had to work round.
+
+- [x] P62-01 Study: SCUMM's walk boxes and their next-box table, scripts, cutscenes and overrides, the sentence queue, actors (talk frames, turning, elevation, per-box facing), objects (walk-to point and facing, states, parent objects), the camera, palette effects, and interactive music, against what BeSpoke already covers (looks, parts, `cycle`, `hands off`, direction loops, scalers, layers, walk areas, movers, `respond`, `fire`). The maintainer chose items 2 to 5 here, interactive music as Phase 63, and the floor table, wide rooms, heights, shake, and queued verbs as Phase 64. Skippable cutscenes were not taken.
+- [x] P62-02 Walk-to points: a prop names the spot a walk to it ends on and the way the walker faces there (a `walk to <Prop>: <x> <y> facing <Direction>` line, or the form the item settles), instead of the mark nearest its area's foot (renderer `prop_anchor`). A walk to the duty book in Harbour's watch office is the first case. Done 2026-12-06 (maintainer's choices, D-295): a room line with `at` and an optional `facing`, the nearest mark in a room without a floor, facing toward the prop by default, and clicks and typed commands agreeing; `Art.walk_tos`, optional `WKTO` section, `SpatialSystem.prop_reach`, `renderer.prop_walk_target`, `WasmRuntime.approach_prop`, facing at the point in `facing.step`; Harbour's `ChartTable` mark is gone.
+- [ ] P62-03 Shut and ruled walk areas: a script shuts or opens a walk area by a fact, and routes change at once; a walk area may carry its own facing (stairs, a ladder) and its own scale. How an area is named for the fact is part of the item.
+- [ ] P62-04 Talking animations: a `talk:` loop (and talking stand loops by direction, if wanted) in sprites and looks, played while that person's line shows. Presentation only, like the other loops; nothing enters the world or saves.
+- [ ] P62-05 Palette effects: fades between rooms, darkening a run of palette colours (lights out), and a timed shift from one palette to another (dusk). Which of these are facts a save keeps, and which are presentation, is the item's first question.
+
+## Phase 63: Interactive Music
+
+Goal (maintainer, 2026-12-06): an homage to SCUMM's interactive music system (iMUSE), read in ScummVM's source under D-288. Music follows play: it changes at musically safe moments, layers parts by what is true in the world, and tells scripts where it is. It extends the MML scores of D-060 and must keep `@0` to `@7` and the FM and SID goldens unchanged.
+
+- [ ] P63-01 Study and design: how the original system marks jump points and markers in a score, arms a jump from a script, switches parts on and off, fades parameters, and queues commands until a marker, and what an MML score with section marks needs to do the same on BeSpoke's tick and audio clocks. The item ends with a decision record and the list of items that follow.
+
+## Phase 64: Floors, Wide Rooms, and Staging
+
+Goal (maintainer, 2026-12-06): the larger SCUMM-inspired systems from P62-01, read in ScummVM's source under D-288.
+
+- [ ] P64-01 Faster floor routing: a per-room table of the next walk area on the way to each other area, computed once and again only when an area is shut (P62-03), with the pixel search kept for the stretch near people's footprints. Routes may change, so goldens and the Harbour benchmark are called out.
+- [ ] P64-02 Wide rooms and a camera: backdrops wider than 320, a camera that follows the player within bounds, and scripted pans. This changes the fixed 320x180 frame, so the item starts with a decision on frames, clicks, layers, walk areas, and the Studio's room editor.
+- [ ] P64-03 Heights above and below the floor: a person or prop drawn raised (a ledge, a hanging sign) or lowered (wading, a pit), with its feet's row still deciding depth, scale, and the floor.
+- [ ] P64-04 Screen shake: a script shakes the stage for a number of ticks. Presentation only.
+- [ ] P64-05 Queued verbs: where `fire` (D-223) falls short of a click, a script makes the player walk to the target and act there as a click does, and several such verbs run one after another.

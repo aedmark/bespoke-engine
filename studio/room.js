@@ -158,6 +158,7 @@ function createRooms(desk, screen, hooks) {
       layers: (sc.layers || []).map((l) => ({ ...l })),
       scale: sc.scale ? { ...sc.scale } : null,
       walk_areas: (sc.walk_areas || []).map((w) => w.slice()),
+      walk_tos: (sc.walk_tos || []).map((w) => ({ ...w })),
       chained: sc.chained,
       grid: gridOf(sc.grids[0]),
     };
@@ -227,6 +228,8 @@ function createRooms(desk, screen, hooks) {
     if (model.scale) out.push(`scale\t${model.scale.far_y}\t${model.scale.far_pct}\t${model.scale.near_y}\t${model.scale.near_pct}`);
     // Walk areas (D-282) are kept as written too.
     for (const w of model.walk_areas || []) out.push(`walk\t${w.join('\t')}`);
+    // Walk-to points (D-295) are kept as written.
+    for (const w of model.walk_tos || []) out.push(`walkto\t${w.prop}\t${w.x}\t${w.y}${w.facing ? `\t${w.facing}` : ''}`);
     for (const l of model.layers || []) {
       if (l.kind === 'behind') out.push(`behind\t${l.r}\t${l.g}\t${l.b}\t${l.y}`);
       else if (l.kind === 'trigger') out.push(`trigger\t${l.r}\t${l.g}\t${l.b}\t${l.prop}`);

@@ -5,6 +5,7 @@ pub const Token = lexer_mod.Token;
 pub const TokenTag = lexer_mod.TokenTag;
 const draft_mod = @import("../draft.zig");
 const grid_mod = @import("../grid.zig");
+const walk_area_mod = @import("../walk_area.zig");
 const agency_mod = @import("../agency.zig");
 const decision_mod = @import("../decision.zig");
 const dilemma_mod = @import("../dilemma.zig");
@@ -279,6 +280,8 @@ pub const RoomLayerRule = struct { kind: image_mod.LayerKind, colour: image_mod.
 pub const RoomScale = struct { far_y: u16, far_pct: u16, near_y: u16, near_pct: u16, at: Token };
 /// `walk area <x> <y>, <x> <y>, ...` (P60-05, D-282): one floor polygon, corners in art pixels.
 pub const RoomWalkArea = struct { points: []const image_mod.ArtPoint, at: Token };
+/// `walk to <Prop> at <x> <y> [facing <Direction>]` (P62-02, D-295): where a walk to a prop ends.
+pub const RoomWalkTo = struct { prop: []const u8, point: image_mod.ArtPoint, facing: ?image_mod.Direction, at: Token };
 /// `start <Actor> at <Mark>` (P50-07, D-215): the mark a cast member starts on.
 pub const RoomStart = struct { actor: []const u8, mark: []const u8, at: Token };
 /// `speed <Actor> <N>` (P50-07, D-215): an actor's walking speed.
@@ -312,6 +315,8 @@ pub const RoomDecl = struct {
     scale: ?RoomScale = null,
     /// The `walk area` lines (D-282), in the order written.
     walk_areas: []const RoomWalkArea = &.{},
+    /// The `walk to` lines (D-295), in the order written.
+    walk_tos: []const RoomWalkTo = &.{},
 };
 
 pub const SceneDef = struct {
@@ -793,7 +798,10 @@ pub const ArtDecl = struct {
     layers: []const LayerBinding = &.{},
     scalers: []const ScalerBinding = &.{},
     walk_areas: []const WalkAreaBinding = &.{},
+    walk_tos: []const WalkToBinding = &.{},
 };
+/// A room's `walk to` line, naming its prop (P62-02, D-295).
+pub const WalkToBinding = struct { prop: []const u8, point: image_mod.ArtPoint, facing: ?image_mod.Direction };
 /// A room's `walk area` line, named by its scene (P60-05, D-282).
 pub const WalkAreaBinding = struct { scene: []const u8, points: []const image_mod.ArtPoint };
 /// A room's `scale` line, named by its scene (P60-03, D-280).
@@ -3022,12 +3030,27 @@ pub const Parser = struct {
         var layers: std.ArrayListUnmanaged(LayerBinding) = .empty;
         var scalers: std.ArrayListUnmanaged(ScalerBinding) = .empty;
         var walk_areas: std.ArrayListUnmanaged(WalkAreaBinding) = .empty;
+        var walk_tos: std.ArrayListUnmanaged(WalkToBinding) = .empty;
         for (ast.scene_defs.items) |scene| {
             const room: ?RoomDecl = for (ast.rooms) |r| {
                 if (std.mem.eql(u8, r.scene, scene.name)) break r;
             } else null;
             if (room) |r| if (r.scale) |sc| try scalers.append(self.allocator, .{ .scene = scene.name, .far_y = sc.far_y, .far_pct = sc.far_pct, .near_y = sc.near_y, .near_pct = sc.near_pct });
             if (room) |r| for (r.walk_areas) |wa| try walk_areas.append(self.allocator, .{ .scene = scene.name, .points = wa.points });
+            if (room) |r| for (r.walk_tos) |w| {
+                if (!contains(scene.props.items, w.prop))
+                    return self.error_at(w.at, "walk to names '{s}', which scene '{s}' does not list under 'props:'", .{ w.prop, scene.name });
+                for (walk_tos.items) |prior| if (std.mem.eql(u8, prior.prop, w.prop))
+                    return self.error_at(w.at, "'{s}' has a 'walk to' line in two rooms; a prop has one", .{w.prop});
+                // On a floor the walk ends on the point, so it must be floor (D-295).
+                if (r.walk_areas.len > 0) {
+                    const on = for (r.walk_areas) |wa| {
+                        if (walk_area_mod.inside(wa.points, w.point.x, w.point.y)) break true;
+                    } else false;
+                    if (!on) return self.error_at(w.at, "walk to '{s}' at ({d}, {d}) is off room '{s}''s walk areas; put it on the floor", .{ w.prop, w.point.x, w.point.y, scene.name });
+                }
+                try walk_tos.append(self.allocator, .{ .prop = w.prop, .point = w.point, .facing = w.facing });
+            };
             const rules: []const RoomLayerRule = if (room) |r| r.layer_rules else &.{};
             const tok = scene.layers orelse {
                 if (rules.len > 0) return self.error_at(rules[0].at, "room '{s}' maps a layer colour, but scene '{s}' names no layer image; add 'layers: <Image>' under the scene", .{ scene.name, scene.name });
@@ -3055,6 +3078,7 @@ pub const Parser = struct {
         ast.art.layers = layers.items;
         ast.art.scalers = scalers.items;
         ast.art.walk_areas = walk_areas.items;
+        ast.art.walk_tos = walk_tos.items;
     }
 
     /// The grid `place` line that puts `mark` in `scene`'s grid, if one does.
@@ -3105,6 +3129,7 @@ pub const Parser = struct {
         var layer_rules: std.ArrayListUnmanaged(RoomLayerRule) = .empty;
         var scale: ?RoomScale = null;
         var walk_areas: std.ArrayListUnmanaged(RoomWalkArea) = .empty;
+        var walk_tos: std.ArrayListUnmanaged(RoomWalkTo) = .empty;
         var end_line: u32 = @intCast(start.line);
         while (self.current.tag != .dedent and self.current.tag != .eof) {
             const at = self.current;
@@ -3162,12 +3187,18 @@ pub const Parser = struct {
                 try self.advance();
                 if (walk_areas.items.len == image_mod.MAX_WALK_AREAS) return self.error_at(at, "room '{s}' has more than {d} 'walk area' lines", .{ scene, image_mod.MAX_WALK_AREAS });
                 try walk_areas.append(self.allocator, try self.parse_walk_area(at));
-            } else return self.error_at(at, "a room line is 'mark', 'prop', 'area', 'walkway', 'exit', 'start', 'behind', 'trigger', 'no-go', 'scale', or 'walk area'; found '{s}'", .{word});
+            } else if (at.tag == .kw_walk and self.current.line == at.line and self.current.tag == .kw_to) {
+                try self.advance();
+                const w = try self.parse_walk_to(at);
+                for (walk_tos.items) |prior| if (std.mem.eql(u8, prior.prop, w.prop))
+                    return self.error_at(at, "room '{s}' has two 'walk to' lines for '{s}'; a prop has one", .{ scene, w.prop });
+                try walk_tos.append(self.allocator, w);
+            } else return self.error_at(at, "a room line is 'mark', 'prop', 'area', 'walkway', 'exit', 'start', 'behind', 'trigger', 'no-go', 'scale', 'walk area', or 'walk to'; found '{s}'", .{word});
             if (self.current.line == at.line and self.current.tag != .dedent and self.current.tag != .eof)
                 return self.set_error("unexpected '{s}' at the end of a room line", .{self.current.slice});
         }
         _ = try self.expect(.dedent);
-        try self.room_srcs.append(self.allocator, .{ .scene = scene, .at = start, .end_line = end_line, .places = places.items, .walkways = walkways.items, .exits = exits.items, .starts = starts.items, .layer_rules = layer_rules.items, .scale = scale, .walk_areas = walk_areas.items });
+        try self.room_srcs.append(self.allocator, .{ .scene = scene, .at = start, .end_line = end_line, .places = places.items, .walkways = walkways.items, .exits = exits.items, .starts = starts.items, .layer_rules = layer_rules.items, .scale = scale, .walk_areas = walk_areas.items, .walk_tos = walk_tos.items });
     }
 
     /// `walk area <x> <y>, <x> <y>, ...` (P60-05, D-282), `at` the consumed `walk`: at least
@@ -3190,6 +3221,34 @@ pub const Parser = struct {
         }
         if (points.items.len < 3) return self.error_at(at, shape, .{});
         return .{ .points = points.items, .at = at };
+    }
+
+    /// `walk to <Prop> at <x> <y> [facing <Direction>]` (P62-02, D-295), `at` the consumed `walk`
+    /// with `to` consumed too. The direction is one a `Faces` fact names: `Up`, `Down`, `Left`,
+    /// `Right`, `UpLeft`, `UpRight`, `DownLeft`, or `DownRight`.
+    fn parse_walk_to(self: *Parser, at: Token) !RoomWalkTo {
+        const shape = "'walk to' expects 'walk to <Prop> at <x> <y>' in art pixels, then optionally 'facing <Direction>'";
+        if (self.current.line != at.line) return self.error_at(at, shape, .{});
+        const prop = try self.take_room_name("at");
+        if (!std.mem.eql(u8, self.current.slice, "at") or self.current.line != at.line) return self.error_at(at, shape, .{});
+        try self.advance();
+        var v: [2]u32 = undefined;
+        for (&v) |*n| {
+            if (self.current.tag != .number or self.current.line != at.line) return self.error_at(at, shape, .{});
+            n.* = try self.take_u32();
+        }
+        if (v[0] >= image_mod.ART_WIDTH or v[1] >= image_mod.ART_HEIGHT)
+            return self.error_at(at, "walk to '{s}' at ({d}, {d}) is outside the {d}x{d} art", .{ prop, v[0], v[1], image_mod.ART_WIDTH, image_mod.ART_HEIGHT });
+        var facing: ?image_mod.Direction = null;
+        if (self.current.line == at.line and std.mem.eql(u8, self.current.slice, "facing")) {
+            try self.advance();
+            if (self.current.line != at.line or self.current.tag != .identifier)
+                return self.error_at(at, "'facing' expects a direction: Up, Down, Left, Right, UpLeft, UpRight, DownLeft, or DownRight", .{});
+            facing = image_mod.Direction.from_entity_name(self.current.slice) orelse
+                return self.error_at(self.current, "'{s}' is no direction; use Up, Down, Left, Right, UpLeft, UpRight, DownLeft, or DownRight", .{self.current.slice});
+            try self.advance();
+        }
+        return .{ .prop = prop, .point = .{ .x = @intCast(v[0]), .y = @intCast(v[1]) }, .facing = facing, .at = at };
     }
 
     /// `scale <percent> at <y> to <percent> at <y>` (P60-03, D-280), `at` the consumed `scale`.

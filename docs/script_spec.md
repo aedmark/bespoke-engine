@@ -661,6 +661,22 @@ room Yard:
 - A verb other than LOOK on a person, in a scene with walk areas, walks the player to stand beside them rather than on their mark: on the side the player comes from, feet a sprite's width apart at the person's size, or the other side when that one is taken or off the floor. When the verb acts, the two turn to face each other (`Faces`, D-281); a person who is walking keeps their heading.
 - Scripts still name marks: a script's walk goes to the mark, along the floor of a room that has one (D-287). Marks a route passes are no arrival; the walk's last mark is.
 
+### Walk-to points (P62-02, D-295)
+
+A prop may say where a walk to it ends and which way the walker faces there:
+
+```bespoke
+room WatchOffice:
+  prop DutyBook at 204 94
+  area DutyBook: 188 80 32 28
+  walk to DutyBook at 204 110 facing Up
+```
+
+- `walk to <Prop> at <x> <y> [facing <Direction>]`: the point in art pixels, and a direction a `Faces` fact names (`Up`, `Down`, `Left`, `Right`, `UpLeft`, `UpRight`, `DownLeft`, `DownRight`). The prop is one the scene lists, and a prop has one `walk to` line. In a room with walk areas the point must be on their floor.
+- A walk to the prop, by a click with any verb or a typed command, ends on the point when the room has walk areas, and on the mark nearest it when it has none. Without a `walk to` line it ends on the mark nearest the foot of the prop's area, or nearest the prop, as before.
+- Whoever stops there, the player or anyone a script walks, faces the direction, or toward the prop when the line names none, in a game that keeps `Faces` (D-281).
+- Stored in the optional `WKTO` package section; a reader that skips it walks to the nearest mark.
+
 ### Agendas (P33-01, D-038, D-056)
 
 An agenda is an actor's intention to intercept a target when its trigger lines hold.
@@ -1033,6 +1049,7 @@ room Yard:
 - `exit <Mark> to <Scene> at <Mark>`: a plain walk that ends on the first mark takes the player to the other scene, standing on the second mark; a walk asked for while standing on it leaves at once (D-094). A mark has at most one exit. Exits work on the command line, in the desktop window, and in the browser; a host's own exits are taken first.
 - `start <Actor> at <Mark>` starts a cast member the scene lists on one of its marks (D-215), rather than the first mark of the first scene that lists them; an actor starts once. It is carried in the existing `CAST` package section.
 - `area <Prop>: x y w h` is the line described under pixel art; it may sit in the room block or at top level.
+- `walk to <Prop> at <x> <y> [facing <Direction>]` says where a walk to the prop ends (D-295), described under walk-to points.
 - A name in a room line is words up to `at` or `to`; quote one that holds either word or a character a word cannot (`exit "Way to Town" to Town at Gate`).
 
 ### Pixel art (P46-03, D-152, D-155, D-166)
@@ -1074,7 +1091,7 @@ sprite Lamplighter: LamplighterSheet
 - Animation is presentation only. The display counts its own frames, and nothing is written to the world, so a save, rewind, or replay is unchanged by it.
 - `image <Name> from "<file>.png" [frames <W>x<H>]` reads a PNG instead of rows (P46-04, D-156, D-256). Each pixel keeps its colour: fully transparent pixels are transparent, opaque ones keep their red, green, and blue, and a partly transparent pixel is an error. With a declared `palette:`, a colour the palette lacks is an error naming the pixel and its colour. A script whose art all comes from files needs no `palette:` block. Only a compile from the command line (`bespoke run`, `compile`, or `check` on a file) or BeSpoke Studio reads files, resolved from the project root (or the script's folder for standalone scripts): the path is relative, uses `/`, and has no `..`. A game's browser runtime compiles no such script; `bespoke import` writes the rows inline for it.
 - `bespoke import <art.png> --name <Image> [--frames WxH] [--script <script.bespoke>]` prints an inline `image` block and the palette lines it needs. With `--script`, the script's codes are kept and only new colours are listed, with codes it does not use; without it, a whole `palette:` block is written. `-o <file>` writes to a file instead.
-- `area <Prop>: x y w h` marks where a prop is on the art, in art pixels (P46-05, D-158): a window or door painted on the backdrop, or a lamp a theme draws. A click anywhere inside acts on the prop, hovering shows its prompt (the debug overlay also outlines it), and the player walks to the mark nearest its foot. A prop with an area and no sprite draws nothing of its own. People and props drawn as sprites are clicked anywhere in their frame.
+- `area <Prop>: x y w h` marks where a prop is on the art, in art pixels (P46-05, D-158): a window or door painted on the backdrop, or a lamp a theme draws. A click anywhere inside acts on the prop, hovering shows its prompt (the debug overlay also outlines it), and the player walks to the mark nearest its foot, unless a `walk to` line says where (D-295). A prop with an area and no sprite draws nothing of its own. People and props drawn as sprites are clicked anywhere in their frame.
 - `cycle "<code1>" "<code2>" ... [every N]` rotates a run of `palette:` colours forward every `N` 60 Hz display frames (6 when omitted, 1 to 600), so a highlight painted in `<code1>` travels along `<code1> -> <code2> -> ...` (P49-01, D-190). Cycling requires a declared `palette:`, refuses the transparent index 0 code, and requires disjoint RGB values within and across cycles (at most 64 cycles, and at most 255 cycled colours in all). Cycling is presentation-only and applies across all drawn art without entering the world or saves.
 - `look <Name>: <Image>` names one way of showing a sheet, with its own indented animations, the same lines a sprite takes (P48-11, D-181). A look's name is not an image's name. `sprite <Thing>: <Look>` shows that look until a script says otherwise; such a sprite takes no animation lines of its own, since the look carries them.
 - `Looks(<Thing>, <Look>)` is the look a thing shows: a property, so a new fact replaces the last, and a script writes it like any other (`remember Looks(Lamp, LampLit)`). The display reads it each frame, so a save, rewind, or replay shows the same look; a thing with no `Looks` fact shows its sprite's own look or image. The compiler refuses a `Looks` fact that names no declared look (`UnknownLook`, with a suggestion).

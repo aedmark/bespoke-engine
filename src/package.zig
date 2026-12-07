@@ -154,6 +154,11 @@ pub const Section = enum(u8) {
     /// Optional: a reader that skips it walks a ground click to the nearest mark, as before, so
     /// an older reader may play the package. Written only when a room has a `walk area` line.
     walk_areas,
+    /// Props' walk-to points (P62-02, D-295): each prop, its point in art pixels, and the way a
+    /// walker that stops there faces (0 for toward the prop, else a direction plus one).
+    /// Optional: a reader that skips it walks to the mark nearest the prop's area, as before, so
+    /// an older reader may play the package. Written only when a room has a `walk to` line.
+    walk_tos,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -163,7 +168,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -180,7 +185,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
-    "WALK".*,
+    "WALK".*, "WKTO".*,
 };
 
 comptime {
@@ -2289,6 +2294,17 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .walk_tos => {
+            if (compiled.art.walk_tos.len == 0) return false;
+            try w.writeInt(u16, @intCast(compiled.art.walk_tos.len), .little);
+            for (compiled.art.walk_tos) |wt| {
+                try w.writeInt(u32, wt.entity.to_int(), .little);
+                try w.writeInt(u16, wt.at.x, .little);
+                try w.writeInt(u16, wt.at.y, .little);
+                try w.writeByte(if (wt.facing) |d| @as(u8, @intFromEnum(d)) + 1 else 0);
+            }
+            return true;
+        },
         .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
         .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
@@ -3201,6 +3217,26 @@ pub fn load_package_linked(
             const points = try allocator.alloc(image_mod.ArtPoint, n);
             wa.* = .{ .scene = scene, .points = points };
             for (points) |*p| p.* = .{ .x = try stream.takeInt(u16, .little), .y = try stream.takeInt(u16, .little) };
+        }
+        try art.validate();
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.walk_tos)) if (table.get(.walk_tos)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        // Untrusted: the count is bounded before allocating, each prop exists, the facing byte
+        // names a direction, and `art.validate()` checks points and one line per prop (D-295).
+        const count = try stream.takeInt(u16, .little);
+        if (count == 0 or count > image_mod.MAX_BINDINGS) return error.InvalidImageBinding;
+        const walk_tos = try allocator.alloc(image_mod.WalkTo, count);
+        art.walk_tos = walk_tos;
+        for (walk_tos) |*wt| {
+            const entity = EntityId.from_int(try stream.takeInt(u32, .little));
+            if (world.get_entity_name(entity) == null) return error.InvalidImageBinding;
+            const x = try stream.takeInt(u16, .little);
+            const y = try stream.takeInt(u16, .little);
+            const f = try stream.takeByte();
+            if (f > 8) return error.InvalidImageBinding;
+            wt.* = .{ .entity = entity, .at = .{ .x = x, .y = y }, .facing = if (f == 0) null else @enumFromInt(f - 1) };
         }
         try art.validate();
         try finish(&stream);
@@ -5064,6 +5100,91 @@ test "D-282: compatibility fixture format-1-walk-areas.bspk loads its walk areas
     try testing.expectEqual(@as(usize, 6), loaded.art.walk_areas[0].points.len);
     try testing.expectEqual(image_mod.ArtPoint{ .x = 120, .y = 140 }, loaded.art.walk_areas[0].points[2]);
     try testing.expectEqual(@as(usize, 4), loaded.art.walk_areas[1].points.len);
+}
+
+test "D-295: compatibility fixture format-1-walk-tos.bspk loads its walk-to points" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-walk-tos.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.walk_tos));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    try testing.expectEqual(@as(usize, 2), loaded.art.walk_tos.len);
+    const well = loaded.art.walk_to_for(world.lookup_entity("Well").?).?;
+    try testing.expectEqual(image_mod.ArtPoint{ .x = 200, .y = 130 }, well.at);
+    try testing.expectEqual(image_mod.Direction.up, well.facing.?);
+    try testing.expect(loaded.art.walk_to_for(world.lookup_entity("GatePost").?).?.facing == null);
+}
+
+test "D-295: walk-to points ride in an optional WKTO section that an older reader skips" {
+    const testing = std.testing;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator,
+        \\scene Yard:
+        \\  cast: Hero
+        \\  props: Well
+        \\  marks: Gate
+        \\room Yard:
+        \\  mark Gate at 40 120
+        \\  prop Well at 60 100
+        \\  walk area 10 100, 300 100, 300 170
+        \\  walk to Well at 250 120 facing UpLeft
+    , &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const wkto = table.get(.walk_tos).?;
+    const header_at = @intFromPtr(wkto.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("WKTO", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        // It loads back, and the floor's reach ends on the point.
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        const well = world.lookup_entity("Well").?;
+        const w = loaded.art.walk_to_for(well).?;
+        try testing.expectEqual(image_mod.ArtPoint{ .x = 250, .y = 120 }, w.at);
+        try testing.expectEqual(image_mod.Direction.up_left, w.facing.?);
+        try testing.expectEqual(spatial_mod.art_to_world(250, 120), spatial.prop_reach(world.lookup_entity("Yard").?, well).?.spot.?);
+    }
+    {
+        // A reader that does not know the tag skips it: walks go to the mark nearest the prop.
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "WKT9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(usize, 0), loaded.art.walk_tos.len);
+    }
+    {
+        // A facing byte past the eight directions is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(wkto.ptr) - @intFromPtr(bytes.items.ptr);
+        bad[at + 2 + 4 + 2 + 2] = 9;
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
+    }
 }
 
 test "D-282: walk areas ride in an optional WALK section that an older reader skips" {

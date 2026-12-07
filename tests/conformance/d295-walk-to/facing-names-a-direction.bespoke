@@ -1,0 +1,11 @@
+# A walk-to line's facing is one of the eight directions a Faces fact names.
+# pins: D-295
+# expect error: UnexpectedToken 11:33
+
+scene Yard:
+  props: Well
+  marks: Gate
+room Yard:
+  mark Gate at 40 120
+  prop Well at 60 110
+  walk to Well at 60 130 facing North

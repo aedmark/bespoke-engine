@@ -67,7 +67,9 @@ test "P61-03: a walk to the duty book stays in the watch office" {
     for (0..30) |_| try game.tick();
     try testing.expectEqual(@as(usize, 1), game.room());
     try testing.expect(!game.spatial.is_moving(game.player));
-    // It ends in front of the chart table, not where it began at the writing desk.
+    // It ends on the duty book's walk-to point in front of the chart table, facing the book
+    // (P62-02, D-295), not at a door or where it began at the writing desk.
     const at = bespoke.spatial.world_to_art(game.spatial.agents.get(game.player).?.pos);
-    try testing.expect(at.x > 190 and at.x < 220 and at.y > 104 and at.y < 118);
+    try testing.expect(@abs(@as(i32, @intCast(at.x)) - 204) <= 4 and @abs(@as(i32, @intCast(at.y)) - 110) <= 3);
+    try testing.expectEqual(bespoke.image.Direction.up, bespoke.facing.facing(&game.world, game.player).?);
 }

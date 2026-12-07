@@ -3760,6 +3760,21 @@ Decision (maintainer, 2026-12-06):
 
 Consequences: the native golden and the save check are unchanged. Floors make the quay's six walkers search the floor whenever they set off, and the Harbour benchmark measures that now: P61-10 made a search about four times cheaper with identical routes, and the rates fall from 1,054,538 native and 484,734 Chrome ticks/s (story state, before this change on the same machine) to about 4,000 and 3,500, still thousands of times the 1 Hz a game ticks at. `zig build test` runs `scenarios/harbour/game_test.zig` (`zig build test-harbour` alone).
 
+## D-295 A Prop May Name Where a Walk to It Ends and Which Way the Walker Faces (2026-12-06, status: accepted)
+
+P62-02 asked for walk-to points. A walk to a prop ended on the mark nearest the foot of its area (D-158), so a scene could steer it only by adding marks: Harbour's watch office needed a `ChartTable` mark, placed by trial so that its walkways cleared the table's footprint, before a walk to the duty book stopped leaving through the market door (D-294 point 7). Typed commands measured differently again: the mark nearest the prop's spot, in world units, ignoring its area. The idea comes from SCUMM, read in ScummVM's source under D-288: there every object carries the point an actor walks to and the direction it faces on arrival. Nothing was copied.
+
+Decision (maintainer, 2026-12-06):
+
+1. **The line.** A room line `walk to <Prop> at <x> <y> [facing <Direction>]` in art pixels, beside `area`. The prop is one its scene lists; a prop has one such line in the whole game, as it has one area. The direction is one a `Faces` fact names (`Up` to `DownRight`). In a room with walk areas the point must be on their floor, or the compiler refuses it.
+2. **Where the walk ends.** On a floor, a walk to the prop ends on the point, routed over the floor as any spot walk (D-287), and the point moves to someone's edge when they stand on it (D-290). Without a floor, the walk ends on the mark nearest the point.
+3. **All walks agree.** Clicks with a verb, WALK clicks, and typed commands on a prop end at the walk-to point, else at the mark nearest the area's foot, else at the mark nearest the prop's spot, the distance measured as drawn in the 1280x720 frame, as desktop clicks always measured it. `SpatialSystem.prop_reach` answers for typed commands and the browser; `renderer.prop_walk_target` and `prop_anchor` for the desktop window. Typed commands now honour a prop's area, and the browser measures a prop with no area as drawn rather than in world units; no golden moved.
+4. **Facing.** Whoever stops on a prop's walk-to point (on a floor) or on the mark it picks (without one) faces the line's direction, or toward the middle of the prop's area (else its spot) when the line names none, in the tick the walk ends. It applies to every walker, the player and the people a script walks, and it is read from where they stopped (`SpatialSystem.stopped`, `facing.step`), so the hosts need no arrival hook. Only a program that keeps `Faces` (D-281) records it; a walker already standing there does not turn again.
+5. **Storage.** The points ride with the art (`Art.walk_tos`) and in a new optional `WKTO` package section; a reader that skips it walks to the nearest mark as before. Spatial copies them with the floors (`set_floors`). Nothing is saved: the spot rides in `MotorAgent.spot` (D-282), and the list of walkers that stopped is read in the tick that fills it. Save format unchanged.
+6. **Studio.** The room editor lists `walk to` lines and writes them back as written; it does not place them yet.
+
+Consequences: Harbour's watch office drops `ChartTable` for `walk to DutyBook at 204 110 facing Up`, and the Watcher reads the book with his back to the player. A fixture (`format-1-walk-tos.bspk`) and four conformance cases pin the form.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

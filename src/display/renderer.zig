@@ -533,9 +533,14 @@ pub fn area_rect(area: image_mod.Area) Rect {
     return .{ .x = @as(i32, area.x) * s, .y = @as(i32, area.y) * s, .w = @as(i32, area.w) * s, .h = @as(i32, area.h) * s };
 }
 
-/// Where a walk to a prop aims: the foot of its area when it has one, so the player stands
-/// before the painted door rather than at a spot the art does not show; else its spot.
+/// Where a walk to a prop aims: its walk-to point (D-295), else the foot of its area, so the
+/// player stands before the painted door rather than at a spot the art does not show; else its
+/// spot. `SpatialSystem.prop_reach` measures the same, for typed commands and the browser.
 pub fn prop_anchor(art: ?*const image_mod.Art, hs: RenderHotspot, screen_w: i32, screen_h: i32) Point {
+    if (art) |a| if (a.walk_to_for(hs.entity)) |w| {
+        const sc: i32 = image_mod.SCALE;
+        return .{ .x = @as(i32, w.at.x) * sc + @divTrunc(sc, 2), .y = @as(i32, w.at.y) * sc + @divTrunc(sc, 2) };
+    };
     if (art) |a| if (a.area_for(hs.entity)) |area| {
         const r = area_rect(area);
         return .{ .x = r.x + @divTrunc(r.w, 2), .y = r.y + r.h };
@@ -1254,6 +1259,18 @@ pub fn approach_target(frame: *const RenderFrame, art: ?*const image_mod.Art, ac
     const at = walk_area_mod.beside(floor, person, from) orelse return null;
     const t = walk_area_mod.resolve_floor(floor, st.marks(), at.x, at.y, resting_player_at(frame)) orelse return null;
     return .{ .target = t, .at = at };
+}
+
+/// Where a walk to prop `hs` ends (P62-02, D-295), in a scene with walk areas: its walk-to
+/// point on the floor, and the walk that reaches it. Null when the prop has no walk-to line or
+/// the scene no floor, so the walk goes to the mark nearest `prop_anchor`.
+pub fn prop_walk_target(frame: *const RenderFrame, art: ?*const image_mod.Art, hs: RenderHotspot) ?ApproachTarget {
+    const a = art orelse return null;
+    const w = a.walk_to_for(hs.entity) orelse return null;
+    var st: StageFloor = undefined;
+    const floor = st.build(frame, art) orelse return null;
+    const t = walk_area_mod.resolve_floor(floor, st.marks(), w.at.x, w.at.y, resting_player_at(frame)) orelse return null;
+    return .{ .target = t, .at = w.at };
 }
 
 /// A scene's floor as one click sees it (D-282, D-284): its walk areas, its marks, and the
@@ -2710,6 +2727,24 @@ pub const DisplayWindow = struct {
         return .{ .walk_player = t.mark };
     }
 
+    /// Walks the player to prop `hs_idx`'s walk-to point on the floor (P62-02, D-295) and holds
+    /// `action` until it gets there; with no action it is a plain walk. The caller checks
+    /// `prop_walk_target` first. A player already resting within two art pixels acts at once.
+    pub fn approach_prop(self: *DisplayWindow, frame: *const RenderFrame, action: ?UserAction, hs_idx: usize, name: []const u8) UserAction {
+        const at = prop_walk_target(frame, self.art, frame.hotspots[hs_idx]) orelse return action orelse .none;
+        const player = player_on_stage(frame) orelse return action orelse .none;
+        const here = art_point(player.x, player.y);
+        if (!player.is_moving and @abs(@as(i32, here.x) - at.at.x) <= 2 and @abs(@as(i32, here.y) - at.at.y) <= 2) return action orelse .none;
+        const t = at.target;
+        self.walk_spot = if (t.spot) |spot| .{ .spot = spot, .direct = t.direct } else null;
+        self.target_wp = if (t.spot == null) t.mark else null;
+        if (action) |act| self.approach = .{ .action = act, .wp = t.mark, .asked_tick = frame.tick, .fresh = true, .to_spot = t.spot != null };
+        var buf: [64]u8 = undefined;
+        const banner = std.fmt.bufPrint(&buf, "Walking to {s}...", .{name}) catch "Walking...";
+        self.set_cue_banner(banner, 60);
+        return .{ .walk_player = t.mark };
+    }
+
     /// The held action, once the player has arrived; null while it walks. A walk that ends
     /// somewhere else drops the action with a banner. A host that never starts the walk gets
     /// the action after `APPROACH_GRACE_TICKS`, so nothing is lost.
@@ -2986,6 +3021,11 @@ pub const DisplayWindow = struct {
                             );
                             if (clicked_hs) |hs_idx| {
                                 const hs = frame.hotspots[hs_idx];
+                                // A walk-to point on the floor is walked to as a spot (D-295).
+                                if (prop_walk_target(frame, self.art, hs) != null) {
+                                    self.play_sfx(.footstep);
+                                    return self.approach_prop(frame, null, hs_idx, words(hs.get_name()));
+                                }
                                 const hs_pt = prop_anchor(self.art, hs, self.width, self.height);
                                 if (find_nearest_waypoint(hs_pt.x, hs_pt.y, frame.waypoints[0..frame.waypoint_count], self.width, self.height)) |wp_id| {
                                     self.target_wp = wp_id;
@@ -3095,19 +3135,18 @@ pub const DisplayWindow = struct {
                                     self.art,
                                 );
                                 if (clicked_hs) |hs_idx| {
-                                    // Walk to the mark nearest a prop before using it (D-092).
+                                    // Walk to the mark nearest a prop before using it (D-092), or to
+                                    // its walk-to point on a floor (D-295).
                                     const hs = frame.hotspots[hs_idx];
                                     const hs_pt = prop_anchor(self.art, hs, self.width, self.height);
                                     const reach = find_nearest_waypoint(hs_pt.x, hs_pt.y, frame.waypoints[0..frame.waypoint_count], self.width, self.height);
+                                    const on_floor = prop_walk_target(frame, self.art, hs) != null;
                                     if (self.selected_inventory_item) |item_idx| {
                                         self.selected_inventory_item = null;
                                         self.play_sfx(.combine);
-                                        return self.approach_then(frame, .{
-                                            .use_inventory_on_hotspot = .{
-                                                .item_index = item_idx,
-                                                .hotspot_index = hs_idx,
-                                            },
-                                        }, reach, words(hs.get_name()));
+                                        const act: UserAction = .{ .use_inventory_on_hotspot = .{ .item_index = item_idx, .hotspot_index = hs_idx } };
+                                        if (on_floor) return self.approach_prop(frame, act, hs_idx, words(hs.get_name()));
+                                        return self.approach_then(frame, act, reach, words(hs.get_name()));
                                     } else if (self.active_verb == .look_at) {
                                         self.play_sfx(.click);
                                         action = .{ .examine_hotspot = hs_idx };
@@ -3117,7 +3156,8 @@ pub const DisplayWindow = struct {
                                             .pick_up => self.play_sfx(.pickup),
                                             else => self.play_sfx(.click),
                                         }
-                                        action = self.approach_then(frame, .{ .interact_hotspot = .{ .verb = self.active_verb, .hotspot_index = hs_idx } }, reach, words(hs.get_name()));
+                                        const act: UserAction = .{ .interact_hotspot = .{ .verb = self.active_verb, .hotspot_index = hs_idx } };
+                                        action = if (on_floor) self.approach_prop(frame, act, hs_idx, words(hs.get_name())) else self.approach_then(frame, act, reach, words(hs.get_name()));
                                     }
                                 } else {
                                     // 6. Direct click on Waypoint with non-walk verb:

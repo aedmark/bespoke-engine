@@ -925,6 +925,8 @@ pub const WasmRuntime = struct {
         if (self.active_verb != .look_at and self.player_entity != .none and target != self.player_entity) {
             // A person in a scene with walk areas is reached beside them, on the floor (D-284).
             if (try self.approach_person(target, examine, item)) |tag| return tag;
+            // A prop with a walk-to point on a floor is reached on it (D-295).
+            if (try self.approach_prop(target, examine, item)) |tag| return tag;
             if (self.reach_mark(target)) |wp| {
                 const at = self.spatial.agents.get(self.player_entity);
                 const there = if (at) |a| a.current_wp == wp and !self.spatial.is_moving(self.player_entity) else true;
@@ -1074,43 +1076,37 @@ pub const WasmRuntime = struct {
         return .walk_issued;
     }
 
-    /// The mark beside a target: where a person stands, else the mark nearest a prop in its room.
+    /// Walks the player to prop `target`'s walk-to point (P62-02, D-295) and holds the verb until
+    /// it arrives. Null when the prop has no walk-to point or its room no floor, so the caller
+    /// walks to the mark nearest it; a player already resting there acts at once.
+    fn approach_prop(self: *WasmRuntime, target: EntityId, examine: ?[]const u8, item: EntityId) anyerror!?BrowserActionTag {
+        const walker = self.spatial.agents.get(self.player_entity) orelse return null;
+        const here = self.spatial.graph.get_waypoint(walker.current_wp) orelse return null;
+        const reach = self.spatial.prop_reach(here.room, target) orelse return null;
+        const spot = reach.spot orelse return null;
+        if (!walker.is_moving and @abs(walker.pos.x - spot.x) <= 1 and @abs(walker.pos.y - spot.y) <= 1) {
+            return try self.act_now(target, examine, item, true);
+        }
+        if (!try self.spatial.walk_to_spot(self.active_world(), self.player_entity, reach.mark, spot, false)) return null;
+        self.is_paused = false;
+        self.window.target_wp = null;
+        self.approach = .{ .verb = self.active_verb, .target = target, .examine = examine, .wp = reach.mark, .asked_tick = self.clock(), .item = item, .to_spot = true };
+        const world = self.active_world();
+        var name_buf: [48]u8 = undefined;
+        const name = dialogue_panel.entity_name(world, target, &name_buf) orelse phrase_mod.text(world, .thing_fallback);
+        var buf: [80]u8 = undefined;
+        self.set_banner(phrase_mod.render(world, .walking_to, &.{.{ .slot = "mark", .value = name }}, &buf) catch "Walking...");
+        return .walk_issued;
+    }
+
+    /// The mark beside a target: where a person stands, else the mark a walk to a prop comes to
+    /// (`SpatialSystem.prop_reach`: nearest its walk-to point, its area's foot, or its spot, as
+    /// drawn), the same mark the desktop window and typed commands pick (D-158, D-295).
     fn reach_mark(self: *const WasmRuntime, target: EntityId) ?u16 {
         if (self.spatial.agents.get(target)) |agent| return agent.current_wp;
         for (self.spatial.hotspots.items) |hs| {
             if (hs.entity != target) continue;
-            // A prop with an area is reached from its area's foot, measured on screen as the
-            // desktop does (D-158).
-            if (self.window.art) |a| if (a.area_for(target)) |area| {
-                const r = renderer.area_rect(area);
-                const foot_x = r.x + @divTrunc(r.w, 2);
-                const foot_y = r.y + r.h;
-                var near: ?u16 = null;
-                var near_d: i64 = std.math.maxInt(i64);
-                for (self.spatial.graph.waypoints.items) |wp| {
-                    if (wp.room != hs.room) continue;
-                    const pt = renderer.world_to_screen(wp.pos.x, wp.pos.y, CANVAS_WIDTH, CANVAS_HEIGHT);
-                    const dx: i64 = pt.x - foot_x;
-                    const dy: i64 = pt.y - foot_y;
-                    if (dx * dx + dy * dy < near_d) {
-                        near_d = dx * dx + dy * dy;
-                        near = wp.id;
-                    }
-                }
-                return near;
-            };
-            var best: ?u16 = null;
-            var best_d: i64 = std.math.maxInt(i64);
-            for (self.spatial.graph.waypoints.items) |wp| {
-                if (wp.room != hs.room) continue;
-                const dx: i64 = wp.pos.x - hs.pos.x;
-                const dy: i64 = wp.pos.y - hs.pos.y;
-                if (dx * dx + dy * dy < best_d) {
-                    best_d = dx * dx + dy * dy;
-                    best = wp.id;
-                }
-            }
-            return best;
+            if (self.spatial.prop_reach(hs.room, target)) |r| return r.mark;
         }
         return null;
     }

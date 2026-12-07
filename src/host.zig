@@ -1175,7 +1175,11 @@ fn dispatch_command_body(vm: *VM, compiled: *const CompiledProgram, actor: Entit
     }
     if (std.mem.eql(u8, command.cue, "WalksTo")) {
         if (vm.spatial) |sp| {
-            if (walk_target(world, sp, command_room(vm, actor), command.a)) |dest| {
+            // A prop's walk-to point on a floor ends the walk on it (D-295).
+            if (prop_spot(sp, command_room(vm, actor), command.a)) |r| {
+                reply.walking = try sp.walk_to_spot(world, actor, r.mark, r.spot.?, false);
+                blocked = !reply.walking;
+            } else if (walk_target(world, sp, command_room(vm, actor), command.a)) |dest| {
                 reply.walking = try sp.walk_to_with_world(world, actor, dest);
                 blocked = !reply.walking;
             }
@@ -1183,7 +1187,15 @@ fn dispatch_command_body(vm: *VM, compiled: *const CompiledProgram, actor: Entit
     } else if (is_interactive_cue(command.cue)) {
         if (vm.spatial) |sp| {
             const approach = approach_target(command);
-            if (walk_target(world, sp, command_room(vm, actor), approach)) |dest| {
+            if (prop_spot(sp, command_room(vm, actor), approach)) |r| {
+                const spot = r.spot.?;
+                const here = sp.agents.get(actor);
+                const there = if (here) |h| !h.is_moving and @abs(h.pos.x - spot.x) <= 1 and @abs(h.pos.y - spot.y) <= 1 else true;
+                if (!there) {
+                    const ok = try sp.walk_to_spot(world, actor, r.mark, spot, false);
+                    if (ok and sp.is_moving(actor)) reply.walking = true;
+                }
+            } else if (walk_target(world, sp, command_room(vm, actor), approach)) |dest| {
                 if (sp.get_current_waypoint(actor) != dest) {
                     const ok = try sp.walk_to_act(world, actor, dest);
                     if (ok and sp.is_moving(actor)) reply.walking = true;
@@ -1987,6 +1999,13 @@ pub fn command_words(vm: *VM, compiled: *const CompiledProgram, actor: EntityId,
 /// The waypoint a `WalksTo` or interactive command target names: an agent's current
 /// waypoint, a matching mark in the room, the nearest mark to a room hotspot, or the enclosing
 /// container's nearest mark (D-260).
+/// A typed command's walk to a prop with a walk-to point in a room with a floor (P62-02,
+/// D-295): where it goes, as clicks walk there. Null otherwise, for `walk_target`.
+fn prop_spot(sp: *const SpatialSystem, room: ?EntityId, target: ?EntityId) ?SpatialSystem.PropReach {
+    const r = sp.prop_reach(room orelse return null, target orelse return null) orelse return null;
+    return if (r.spot != null) r else null;
+}
+
 fn walk_target(world: *const World, sp: *const SpatialSystem, room: ?EntityId, target: ?EntityId) ?spatial_mod.WaypointId {
     var cur = target orelse return null;
     var hop: usize = 0;
@@ -1998,21 +2017,9 @@ fn walk_target(world: *const World, sp: *const SpatialSystem, room: ?EntityId, t
             } else if (sp.graph.find_waypoint(name)) |wp| return wp;
         }
         if (room) |r| {
-            for (sp.hotspots.items) |hs| {
-                if (hs.entity != cur or hs.room != r) continue;
-                var nearest: ?spatial_mod.WaypointId = null;
-                var best: i64 = std.math.maxInt(i64);
-                for (sp.graph.waypoints.items) |wp| {
-                    if (wp.room != r) continue;
-                    const dx: i64 = wp.pos.x - hs.pos.x;
-                    const dy: i64 = wp.pos.y - hs.pos.y;
-                    if (dx * dx + dy * dy < best) {
-                        best = dx * dx + dy * dy;
-                        nearest = wp.id;
-                    }
-                }
-                if (nearest) |wp| return wp;
-            }
+            // A prop: the mark nearest its walk-to point, its area's foot, or its spot, as
+            // drawn, the mark a click picks (D-158, D-295).
+            if (sp.prop_reach(r, cur)) |reach| return reach.mark;
         }
         cur = holder_box(world, cur) orelse holder_surface(world, cur) orelse break;
     }

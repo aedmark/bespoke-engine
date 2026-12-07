@@ -291,6 +291,9 @@ pub const RoomStart = struct { actor: []const u8, mark: []const u8 };
 /// it back unchanged.
 /// A room block's `scale` line (P60-03, D-280), kept as written for the room editor.
 pub const RoomScale = struct { far_y: u16, far_pct: u16, near_y: u16, near_pct: u16 };
+/// A `walk to` line (P62-02, D-295): the prop, its point in art pixels, and its facing's name,
+/// empty when the line names none.
+pub const RoomWalkTo = struct { prop: []const u8, x: u16, y: u16, facing: []const u8 = "" };
 pub const RoomLayer = struct { kind: image_mod.LayerKind, r: u8, g: u8, b: u8, y: u16 = 0, prop: []const u8 = "" };
 pub const RoomGridRect = struct { attribute: []const u8, x: u32, y: u32, width: u32, height: u32 };
 pub const RoomGridPlace = struct { mark: []const u8, x: u32, y: u32 };
@@ -331,6 +334,8 @@ pub const SceneRoom = struct {
     /// The `walk area` lines (P60-05, D-282), each a polygon's corners in art pixels, kept as
     /// written for the room editor.
     walk_areas: []const []const image_mod.ArtPoint = &.{},
+    /// The `walk to` lines (D-295), kept as written for the room editor.
+    walk_tos: []const RoomWalkTo = &.{},
     areas: []const RoomArea,
     grids: []const RoomGrid,
     block: ?ScriptLines,
@@ -440,6 +445,11 @@ pub fn room_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSo
                 const polys = try arena.alloc([]const image_mod.ArtPoint, r.walk_areas.len);
                 for (r.walk_areas, polys) |wa, *poly| poly.* = wa.points;
                 break :blk polys;
+            } else &.{},
+            .walk_tos = if (room) |r| blk: {
+                const lines = try arena.alloc(RoomWalkTo, r.walk_tos.len);
+                for (r.walk_tos, lines) |w, *o| o.* = .{ .prop = w.prop, .x = w.point.x, .y = w.point.y, .facing = if (w.facing) |d| d.entity_name() else "" };
+                break :blk lines;
             } else &.{},
             .areas = areas.items,
             .grids = grids.items,

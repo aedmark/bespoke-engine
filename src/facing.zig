@@ -73,6 +73,13 @@ pub fn step(world: *World, spatial: *const SpatialSystem, turns: []const Turn) !
         const agent = spatial.agents.getPtr(walker) orelse continue;
         if (heading(spatial, agent)) |dir| try set(world, walker, dir);
     }
+    // Someone whose walk ended this tick where a prop's walk-to line stands them faces as the
+    // line says, or toward the prop (P62-02, D-295): read from where they stopped, so a typed
+    // command, a click, and a script's walk turn alike, and nothing new is saved.
+    for (spatial.stopped.items) |walker| {
+        const agent = spatial.agents.getPtr(walker) orelse continue;
+        if (at_walk_to(spatial, agent)) |dir| try set(world, walker, dir);
+    }
     for (turns) |t| {
         const agent = spatial.agents.getPtr(t.actor) orelse continue;
         const to = target_point(world, spatial, agent, t.target) orelse continue;
@@ -91,6 +98,21 @@ pub fn face_each_other(world: *World, spatial: *const SpatialSystem, actor: Enti
     const b = spatial.agents.getPtr(other) orelse return;
     if (Direction.eight_way(b.pos.x - a.pos.x, b.pos.y - a.pos.y)) |dir| try set(world, actor, dir);
     if (!b.is_moving) if (Direction.eight_way(a.pos.x - b.pos.x, a.pos.y - b.pos.y)) |dir| try set(world, other, dir);
+}
+
+/// The way `agent`, standing still, faces at a prop's walk-to point in its room, or null when
+/// it stands at none. Within one world unit counts, since a spot someone else stands on moves to
+/// their edge (D-290).
+fn at_walk_to(spatial: *const SpatialSystem, agent: *const spatial_mod.MotorAgent) ?Direction {
+    const here = spatial.graph.get_waypoint(agent.current_wp) orelse return null;
+    for (spatial.walk_tos.items) |w| {
+        const reach = spatial.prop_reach(here.room, w.entity) orelse continue;
+        if (@abs(reach.stand.x - agent.pos.x) > 1 or @abs(reach.stand.y - agent.pos.y) > 1) continue;
+        if (reach.facing) |dir| return dir;
+        const prop = spatial.prop_point(here.room, w.entity) orelse continue;
+        return Direction.eight_way(prop.x - agent.pos.x, prop.y - agent.pos.y);
+    }
+    return null;
 }
 
 /// Where a `face` target stands: a person, a mark in the actor's room, or a prop's spot there.

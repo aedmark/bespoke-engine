@@ -1886,7 +1886,7 @@ pub const Codegen = struct {
     }
 
     fn compile_art(self: *Codegen, decl: *const parser_mod.ArtDecl) !image_mod.Art {
-        if (decl.palette.len == 0 and decl.images.len == 0 and decl.areas.len == 0 and decl.parts.len == 0 and decl.cycles.len == 0 and decl.scalers.len == 0 and decl.walk_areas.len == 0) return .{};
+        if (decl.palette.len == 0 and decl.images.len == 0 and decl.areas.len == 0 and decl.parts.len == 0 and decl.cycles.len == 0 and decl.scalers.len == 0 and decl.walk_areas.len == 0 and decl.walk_tos.len == 0) return .{};
         const backdrops = try self.allocator.alloc(image_mod.Backdrop, decl.backdrops.len);
         defer self.allocator.free(backdrops);
         for (decl.backdrops, backdrops) |b, *out| out.* = .{ .scene = try self.intern_entity_checked(b.scene), .image = b.image };
@@ -1945,6 +1945,10 @@ pub const Codegen = struct {
         const walk_areas = try self.allocator.alloc(image_mod.WalkArea, decl.walk_areas.len);
         defer self.allocator.free(walk_areas);
         for (decl.walk_areas, walk_areas) |wb, *out| out.* = .{ .scene = try self.intern_entity_checked(wb.scene), .points = wb.points };
+        // Walk-to points (P62-02, D-295).
+        const walk_tos = try self.allocator.alloc(image_mod.WalkTo, decl.walk_tos.len);
+        defer self.allocator.free(walk_tos);
+        for (decl.walk_tos, walk_tos) |wb, *out| out.* = .{ .entity = try self.intern_entity_checked(wb.prop), .at = wb.point, .facing = wb.facing };
         return image_mod.Art.dupe(self.allocator, .{
             .images = decl.images,
             .backdrops = backdrops,
@@ -1956,6 +1960,7 @@ pub const Codegen = struct {
             .layers = layers,
             .scalers = scalers,
             .walk_areas = walk_areas,
+            .walk_tos = walk_tos,
         }) catch |err| switch (err) {
             error.OutOfMemory => error.OutOfMemory,
             // The parser checked everything `validate` checks, so this is a compiler fault.

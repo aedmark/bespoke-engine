@@ -1,0 +1,30 @@
+# A walk to a prop with a walk-to point, in a room with a floor, ends on the point and faces as
+# the line says; the mark nearest the well, the gate, is not where it ends.
+# pins: D-295
+# ticks: 40
+# input: 0 go to well
+# expect fact: Faces(Hero, Up)
+# expect no fact: StandsAt(Hero, Gate)
+
+scene Yard:
+  cast: Hero
+  props: Well
+  marks: Gate, Door
+
+room Yard:
+  mark Gate at 200 120
+  mark Door at 40 120
+  prop Well at 200 70
+  start Hero at Door
+  walk area 20 100, 300 100, 300 170, 20 170
+  walk to Well at 200 140 facing Up
+
+player Hero
+
+relation Turned(who)
+
+when Faces(Hero, Up):
+  remember Turned(Hero)
+
+when StandsAt(Hero, Gate):
+  remember Turned(Gate)

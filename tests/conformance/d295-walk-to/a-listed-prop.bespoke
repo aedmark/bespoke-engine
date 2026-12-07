@@ -1,0 +1,9 @@
+# A walk-to line names a prop its scene lists.
+# pins: D-295
+# expect error: UnexpectedToken 9:3
+
+scene Yard:
+  marks: Gate
+room Yard:
+  mark Gate at 40 120
+  walk to Well at 60 130

@@ -562,6 +562,20 @@ pub const MAX_WALK_AREAS: usize = 8;
 /// A pixel of the 320x180 art.
 pub const ArtPoint = struct { x: u16, y: u16 };
 
+/// Where a walk to a prop ends (P62-02, D-295): a room's `walk to <Prop> at <x> <y> [facing
+/// <Direction>]` line, in art pixels. On a floor the walk ends on the point; without one, on the
+/// mark nearest it. A walker that stops there faces `facing`, or toward the prop when null. One
+/// per prop, as a prop has one area.
+pub const WalkTo = struct {
+    entity: EntityId,
+    at: ArtPoint,
+    facing: ?Direction = null,
+
+    pub fn valid(self: WalkTo) bool {
+        return self.entity != .none and self.at.x < ART_WIDTH and self.at.y < ART_HEIGHT;
+    }
+};
+
 /// One `walk area` polygon of a scene (P60-05, D-282), its corners in art pixels in the order
 /// written. A ground click maps to a point on the floor it encloses (`walk_area.zig`); the world
 /// never reads it, so it rides with the art.
@@ -591,9 +605,24 @@ pub const Art = struct {
     scalers: []const Scaler = &.{},
     /// Scenes' walk areas (P60-05, D-282).
     walk_areas: []const WalkArea = &.{},
+    /// Props' walk-to points (P62-02, D-295).
+    walk_tos: []const WalkTo = &.{},
 
     pub fn is_empty(self: Art) bool {
-        return self.images.len == 0 and self.areas.len == 0 and self.looks.len == 0 and self.parts.len == 0 and self.cycles.len == 0 and self.walk_areas.len == 0;
+        return self.images.len == 0 and self.areas.len == 0 and self.looks.len == 0 and self.parts.len == 0 and self.cycles.len == 0 and self.walk_areas.len == 0 and self.walk_tos.len == 0;
+    }
+
+    pub fn walk_to_for(self: *const Art, entity: EntityId) ?WalkTo {
+        for (self.walk_tos) |w| if (w.entity == entity) return w;
+        return null;
+    }
+
+    /// The art pixel a walk to `entity` aims at (D-158, D-295): its walk-to point, else the foot
+    /// of its area; null when it has neither, so the caller uses the prop's spot.
+    pub fn reach_point(self: *const Art, entity: EntityId) ?ArtPoint {
+        if (self.walk_to_for(entity)) |w| return w.at;
+        const a = self.area_for(entity) orelse return null;
+        return .{ .x = a.x + a.w / 2, .y = @min(a.y + a.h, ART_HEIGHT - 1) };
     }
 
     pub fn layer_for(self: *const Art, scene: EntityId) ?*const Layer {
@@ -739,6 +768,11 @@ pub const Art = struct {
             };
             if (same >= MAX_WALK_AREAS) return Error.InvalidImageBinding;
         }
+        if (self.walk_tos.len > MAX_BINDINGS) return Error.InvalidImageBinding;
+        for (self.walk_tos, 0..) |w, wi| {
+            if (!w.valid()) return Error.InvalidImageBinding;
+            for (self.walk_tos[0..wi]) |prior| if (prior.entity == w.entity) return Error.InvalidImageBinding;
+        }
     }
 
     /// Validates, then copies everything into memory owned by `allocator`.
@@ -800,6 +834,7 @@ pub const Art = struct {
             copy.scene = wa.scene;
             copy.points = try allocator.dupe(ArtPoint, wa.points);
         }
+        art.walk_tos = try allocator.dupe(WalkTo, source.walk_tos);
         return art;
     }
 
@@ -823,6 +858,7 @@ pub const Art = struct {
         allocator.free(self.scalers);
         for (self.walk_areas) |wa| allocator.free(wa.points);
         allocator.free(self.walk_areas);
+        allocator.free(self.walk_tos);
         self.* = .{};
     }
 };
