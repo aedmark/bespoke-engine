@@ -18,6 +18,34 @@ pub const stops = [_]Stop{
     .{ .id = "BeaconHouse", .task = "signal packet" },
 };
 
+/// The art the script names (P61-03), embedded so the text game compiles the same script the
+/// Studio plays in pictures: the layer images give the quay and the watch office their floors,
+/// which every walk in the world routes over (D-287). The text host draws none of it.
+const art = [_]struct { path: []const u8, bytes: []const u8 }{
+    .{ .path = "art/quay.png", .bytes = @embedFile("art/quay.png") },
+    .{ .path = "art/quay-layers.png", .bytes = @embedFile("art/quay-layers.png") },
+    .{ .path = "art/watch-office.png", .bytes = @embedFile("art/watch-office.png") },
+    .{ .path = "art/watch-office-layers.png", .bytes = @embedFile("art/watch-office-layers.png") },
+    .{ .path = "art/watcher.png", .bytes = @embedFile("art/watcher.png") },
+    .{ .path = "art/harbour-master.png", .bytes = @embedFile("art/harbour-master.png") },
+    .{ .path = "art/dispatcher.png", .bytes = @embedFile("art/dispatcher.png") },
+    .{ .path = "art/porter.png", .bytes = @embedFile("art/porter.png") },
+    .{ .path = "art/runner.png", .bytes = @embedFile("art/runner.png") },
+    .{ .path = "art/lamplighter.png", .bytes = @embedFile("art/lamplighter.png") },
+    .{ .path = "art/clerk.png", .bytes = @embedFile("art/clerk.png") },
+    .{ .path = "art/deckhand.png", .bytes = @embedFile("art/deckhand.png") },
+};
+
+fn read_art(_: *anyopaque, alloc: std.mem.Allocator, path: []const u8) anyerror![]const u8 {
+    for (art) |file| {
+        if (std.mem.eql(u8, file.path, path)) return alloc.dupe(u8, file.bytes);
+    }
+    return error.FileNotFound;
+}
+
+var art_context: u8 = 0;
+const art_files = bespoke.compiler.FileSource{ .context = &art_context, .read = read_art };
+
 pub const sample_ticks = 8192;
 pub const samples = 3;
 
@@ -38,7 +66,7 @@ pub const Game = struct {
         errdefer self.world.deinit();
         self.spatial = bespoke.SpatialSystem.init(alloc);
         errdefer self.spatial.deinit();
-        self.program = try bespoke.compiler.compile_source(alloc, &self.world, &self.spatial, @embedFile("main.bespoke"));
+        self.program = try bespoke.compiler.compile_source_with(alloc, &self.world, &self.spatial, @embedFile("main.bespoke"), art_files);
         errdefer self.program.deinit();
         self.vm = try bespoke.host.init_vm(alloc, &self.world, &self.spatial, &self.program);
         errdefer self.vm.deinit();

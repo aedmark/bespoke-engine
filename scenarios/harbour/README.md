@@ -2,6 +2,8 @@
 
 The dawn packet waits outside the shoals. Follow the ten connected harbour stops, read the handover papers, collect the wick and flag, and clear the packet from the outer beacon house. Six people at the quay continue their work while you travel. The dispatcher has to finish the watch handover before the signal can clear the ship.
 
+Opened as an example in BeSpoke Studio, the quay and the watch office play in pictures that recede (P61-03, D-294): the dispatcher works behind a tall desk, the packet's cargo waits on the flags, a chart table holds the duty book, and the packet's deckhand wanders the quay. The art in `art/` is painted from code by `tools/draw_art.py`; the page compiles the same script, so its walks route over the same floors. `zig build test-harbour` checks the quay in depth.
+
 ## Run it
 
 ```bash

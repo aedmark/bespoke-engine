@@ -4377,6 +4377,304 @@ def pike_sheet() -> Canvas:
         face="b", hair="a", three_quarter="bbcbc", cheek="b", detail="e", body="d"))
 
 
+# Lantern Watch: The Harbour in depth (P61-03, D-294): the quay and the watch office, painted
+# like The Borrowed Beard's rooms (D-293). Each back edge's foot is on row 82 and the floor comes
+# forward to row 118, above the message band; floor courses come from `beard_courses`.
+HB_WALL_FOOT = 82
+# The dispatcher's tall tide desk out on the quay: Dispatcher works behind it at `QuayDesk`, and
+# it hides him to the chest. It stands well forward of the harbour wall so the society's crowd
+# behind it never closes the way round, and its footprint spans whole world rows (D-199).
+HB_DESK_X0, HB_DESK_X1, HB_DESK_BACK, HB_DESK_FOOT, HB_DESK_HEIGHT = 50, 88, 100, 108, 16
+# The packet's cargo, crates waiting at the front of the quay; walkers pass behind them.
+HB_CARGO_X0, HB_CARGO_X1, HB_CARGO_BACK, HB_CARGO_FOOT, HB_CARGO_HEIGHT = 140, 186, 104, 112, 16
+HB_CARGO_TOP_X0, HB_CARGO_TOP_X1, HB_CARGO_TOP_HEIGHT = 146, 170, 10
+# The watch office's chart table, with the duty book open on it.
+HB_TABLE_X0, HB_TABLE_X1, HB_TABLE_BACK, HB_TABLE_FOOT, HB_TABLE_HEIGHT = 150, 230, 96, 104, 16
+HB_BEHIND = (0, 0, 255)
+HB_BEHIND_2 = (0, 255, 0)
+HB_NO_GO = (255, 0, 0)
+HB_STONE = (112, 108, 100)
+HB_STONE_LIT = (150, 144, 132)
+HB_STONE_DARK = (70, 66, 62)
+HB_PINE = (176, 128, 70)
+HB_PINE_FACE = (138, 96, 50)
+HB_PINE_EDGE = (204, 156, 96)
+HB_PINE_SHADE = (100, 68, 34)
+HB_SEA = (48, 92, 124)
+HB_SEA_LIT = (98, 146, 170)
+
+
+def harbour_desk(cv: Canvas, top: RGB, face: RGB, edge: RGB, shade: RGB) -> None:
+    """The dispatcher's tide desk: a pine block with a panelled front."""
+    beard_block(cv, HB_DESK_X0, HB_DESK_X1, HB_DESK_BACK, HB_DESK_FOOT, HB_DESK_HEIGHT, top, face, edge, shade)
+    front_top = HB_DESK_FOOT - HB_DESK_HEIGHT
+    for px in range(HB_DESK_X0 + 3, HB_DESK_X1 - 3, 12):
+        cv.rect(px, front_top + 2, 9, HB_DESK_HEIGHT - 4, shade)
+
+
+def harbour_cargo(cv: Canvas, top: RGB, face: RGB, edge: RGB, shade: RGB, rope: RGB | None) -> None:
+    """Two crates side by side with a third on top, roped for the packet's hold."""
+    beard_block(cv, HB_CARGO_X0, HB_CARGO_X1, HB_CARGO_BACK, HB_CARGO_FOOT, HB_CARGO_HEIGHT, top, face, edge, shade)
+    upper_foot = HB_CARGO_FOOT - HB_CARGO_HEIGHT
+    beard_block(cv, HB_CARGO_TOP_X0, HB_CARGO_TOP_X1, HB_CARGO_BACK - 2, upper_foot, HB_CARGO_TOP_HEIGHT, top, face, edge, shade)
+    if rope is None:
+        return
+    mid = (HB_CARGO_X0 + HB_CARGO_X1) // 2
+    cv.vline(mid, upper_foot, HB_CARGO_FOOT, shade)
+    cv.hline(HB_CARGO_X0, HB_CARGO_X1, upper_foot + HB_CARGO_HEIGHT // 2, rope)
+    cv.vline((HB_CARGO_TOP_X0 + HB_CARGO_TOP_X1) // 2, upper_foot - HB_CARGO_TOP_HEIGHT, upper_foot, rope)
+
+
+def harbour_quay_backdrop() -> Canvas:
+    """The quay at dawn in depth (P61-03): the packet waiting beyond the harbour wall, the tide
+    board on its posts, the rest bench against the coping, the watch office's door at the right,
+    flagstones that grow toward the front, and the dispatcher's desk and the cargo standing out
+    on the quay."""
+    rng = random.Random(6103)
+    foot = HB_WALL_FOOT
+    cv = Canvas(W, H, (60, 70, 110))
+    # A dawn sky, deep blue above to gold at the horizon.
+    for y in range(0, 44):
+        t = y / 43
+        cv.hline(0, W - 1, y, (int(60 + t * 180), int(70 + t * 112), int(110 + t * 30)))
+    # The sea out to the shoals, and the packet waiting outside them.
+    cv.rect(0, 44, W, 30, HB_SEA)
+    for y in range(46, 74, 4):
+        for x in range((y * 7) % 13, W, 23):
+            cv.hline(x, x + 6, y, HB_SEA_LIT)
+    cv.hline(0, W - 1, 44, (236, 196, 150))
+    cv.hline(224, 300, 50, (214, 196, 150))
+    cv.hline(232, 290, 51, (190, 176, 140))
+    cv.rect(146, 40, 30, 5, BB_BOAT_RED)
+    cv.hline(148, 173, 45, BB_BOAT_SHADE)
+    cv.vline(156, 26, 40, (52, 40, 30))
+    cv.vline(166, 29, 40, (52, 40, 30))
+    cv.rect(151, 28, 10, 9, (238, 230, 214))
+    cv.rect(162, 31, 9, 7, (238, 230, 214))
+    # The harbour wall's coping along the back of the quay, with two bollards.
+    cv.rect(0, 74, W, foot - 74 + 1, HB_STONE)
+    cv.hline(0, W - 1, 74, HB_STONE_LIT)
+    for x in range(0, W, 18):
+        cv.vline(x, 75, foot, HB_STONE_DARK)
+    for bx in (46, 206):
+        cv.rect(bx, 66, 8, 12, (40, 38, 40))
+        cv.rect(bx - 1, 65, 10, 3, (60, 58, 60))
+    # Lobster pots stacked at the back left.
+    for i, (px, py) in enumerate(((4, 66), (16, 66), (10, 58))):
+        cv.rect(px, py, 11, 9, (120, 86, 52))
+        for k in range(px + 1, px + 11, 3):
+            cv.vline(k, py, py + 8, (84, 58, 34))
+    # The tide board on its two posts (`TideBoard`).
+    cv.vline(102, 60, foot, (78, 54, 32))
+    cv.vline(126, 60, foot, (78, 54, 32))
+    cv.rect(100, 44, 28, 20, (232, 224, 196))
+    cv.hline(100, 127, 44, (78, 54, 32))
+    cv.hline(100, 127, 63, (78, 54, 32))
+    for k, w in enumerate((18, 12, 20, 9)):
+        cv.rect(103, 47 + k * 4, w, 2, (40, 72, 112) if k % 2 == 0 else (150, 52, 36))
+    # The rest bench against the coping (`RestBench` in front of it).
+    cv.rect(150, 74, 46, 3, HB_PINE)
+    cv.rect(150, 77, 46, 2, HB_PINE_SHADE)
+    for lx in (152, 192):
+        cv.vline(lx, 79, foot, HB_PINE_SHADE)
+    # The watch office's front at the right, its door open (`QuayForward` at the foot).
+    cv.rect(226, 14, 94, foot - 14 + 1, (88, 80, 76))
+    for y in range(18, foot, 7):
+        cv.hline(226, W - 1, y, (70, 64, 62))
+    cv.rect(222, 10, 98, 5, (54, 46, 44))
+    cv.rect(236, 48, 26, foot - 48 + 1, BB_OAK_DARK)
+    cv.rect(238, 50, 22, foot - 50 + 1, (34, 30, 30))
+    cv.rect(238, 50, 6, foot - 50 + 1, BB_OAK)
+    cv.rect(240, 36, 18, 8, (232, 224, 196))
+    cv.hline(242, 255, 39, (40, 40, 48))
+    cv.rect(276, 34, 30, 26, (64, 48, 34))
+    cv.rect(278, 36, 26, 22, (232, 196, 110))
+    cv.vline(290, 36, 57, (64, 48, 34))
+    cv.hline(278, 303, 46, (64, 48, 34))
+    cv.rect(268, 26, 4, 8, (40, 40, 44))
+    cv.rect(266, 33, 8, 6, (250, 214, 120))
+    # The quay's flagstones, growing toward the front.
+    beard_courses(cv, rng, (58, 56, 54), ((104, 100, 94), (116, 112, 104), (96, 92, 88)), (140, 136, 126), 4)
+    # The desk and the cargo, with their shadows on the flags.
+    for xx in range(HB_DESK_X0 + 2, HB_DESK_X1 + 5):
+        cv.put(xx, HB_DESK_FOOT + 1, (44, 42, 42))
+    harbour_desk(cv, HB_PINE, HB_PINE_FACE, HB_PINE_EDGE, HB_PINE_SHADE)
+    cv.rect(58, HB_DESK_BACK - HB_DESK_HEIGHT + 1, 14, 5, (236, 228, 204))
+    for xx in range(HB_CARGO_X0 + 2, HB_CARGO_X1 + 5):
+        cv.put(xx, HB_CARGO_FOOT + 1, (44, 42, 42))
+    harbour_cargo(cv, (168, 132, 84), (136, 102, 60), (192, 156, 104), (96, 70, 40), (210, 190, 140))
+    return cv
+
+
+def harbour_quay_layers() -> Canvas:
+    """The quay's layers (P61-03, D-279): the desk covers whoever works behind it, the cargo
+    whoever walks behind it, each from its own baseline, and both footprints are no-go."""
+    cv = Canvas(W, H, None)
+    c = HB_BEHIND
+    harbour_desk(cv, c, c, c, c)
+    c = HB_BEHIND_2
+    harbour_cargo(cv, c, c, c, c, None)
+    cv.rect(HB_DESK_X0 + 1, HB_DESK_BACK + 1, HB_DESK_X1 - HB_DESK_X0 - 1, HB_DESK_FOOT - HB_DESK_BACK - 1, HB_NO_GO)
+    cv.rect(HB_CARGO_X0 + 1, HB_CARGO_BACK + 1, HB_CARGO_X1 - HB_CARGO_X0 - 1, HB_CARGO_FOOT - HB_CARGO_BACK - 1, HB_NO_GO)
+    return cv
+
+
+def harbour_table(cv: Canvas, top: RGB, face: RGB, edge: RGB, shade: RGB) -> None:
+    """The watch office's chart table, standing out on the boards."""
+    beard_block(cv, HB_TABLE_X0, HB_TABLE_X1, HB_TABLE_BACK, HB_TABLE_FOOT, HB_TABLE_HEIGHT, top, face, edge, shade)
+    front_top = HB_TABLE_FOOT - HB_TABLE_HEIGHT
+    cv.rect(HB_TABLE_X0 + 3, front_top + 3, HB_TABLE_X1 - HB_TABLE_X0 - 5, 3, shade)
+
+
+def harbour_office_backdrop() -> Canvas:
+    """The watch office in depth (P61-03): the door back to the quay, the writing desk under the
+    ship's clock, the window on the harbour, the flag rack, and the door on to the market along
+    the back wall; boards that grow toward the front; and the chart table out on the floor with
+    the duty book open on it."""
+    rng = random.Random(6105)
+    foot = HB_WALL_FOOT
+    cv = Canvas(W, H, (28, 24, 24))
+    cv.hline(0, W - 1, 14, (96, 76, 52))
+    for bx in range(14, W, 44):
+        cv.rect(bx, 0, 6, 14, (52, 40, 30))
+    cv.rect(0, 15, W, foot - 15 + 1, (96, 112, 112))
+    for x in range(0, W, 10):
+        cv.vline(x, 15, 62, (84, 100, 100))
+    cv.rect(0, 62, W, 2, (64, 52, 40))
+    cv.rect(0, 64, W, foot - 64 + 1, (74, 58, 42))
+    for x in range(0, W, 7):
+        cv.vline(x, 64, foot, (60, 46, 34))
+    cv.rect(0, foot - 1, W, 2, (40, 32, 26))
+    beard_courses(cv, rng, (40, 30, 22), ((116, 82, 50), (126, 90, 56), (106, 76, 46)), (150, 112, 72), 6)
+    # The door back to the quay (`WatchOfficeBack` at its foot), open on the morning.
+    cv.rect(28, 46, 26, foot - 46 + 1, BB_OAK_DARK)
+    cv.rect(30, 48, 22, foot - 48 + 1, (236, 196, 150))
+    cv.rect(30, 66, 22, foot - 66 + 1, (112, 108, 100))
+    cv.rect(30, 48, 6, foot - 48 + 1, BB_OAK)
+    # The writing desk under the ship's clock (`OfficeDesk` in front of it).
+    cv.rect(100, 66, 42, 4, HB_PINE)
+    cv.rect(100, 70, 42, foot - 70 + 1, HB_PINE_FACE)
+    cv.rect(104, 73, 15, 7, HB_PINE_SHADE)
+    cv.rect(123, 73, 15, 7, HB_PINE_SHADE)
+    cv.rect(106, 62, 10, 4, (236, 228, 204))
+    cv.rect(130, 58, 4, 8, (60, 60, 70))
+    cv.rect(112, 22, 18, 18, BB_BRASS)
+    cv.rect(114, 24, 14, 14, (240, 234, 214))
+    cv.vline(121, 26, 31, (30, 30, 34))
+    cv.hline(121, 125, 31, (30, 30, 34))
+    # The window on the harbour, with the packet beyond the wall.
+    cv.rect(158, 24, 74, 38, (82, 60, 40))
+    cv.rect(161, 27, 68, 18, (232, 186, 142))
+    cv.rect(161, 45, 68, 14, HB_SEA)
+    cv.hline(161, 228, 45, (236, 196, 150))
+    cv.rect(186, 41, 20, 4, BB_BOAT_RED)
+    cv.vline(194, 31, 41, (52, 40, 30))
+    cv.rect(189, 33, 8, 6, (238, 230, 214))
+    cv.vline(195, 27, 58, (82, 60, 40))
+    cv.hline(161, 228, 43, (82, 60, 40))
+    cv.rect(156, 62, 78, 3, (64, 52, 40))
+    # The signal flag rack.
+    cv.rect(240, 34, 22, 3, BB_OAK_DARK)
+    for k, col in enumerate(((204, 42, 42), (232, 200, 64), (40, 92, 168), (240, 236, 224))):
+        cv.vline(242 + k * 5, 37, 76, BB_OAK)
+        cv.rect(243 + k * 5, 38, 4, 6, col)
+    # The door on to the market (`WatchOfficeForward` at its foot).
+    cv.rect(268, 46, 26, foot - 46 + 1, BB_OAK_DARK)
+    cv.rect(270, 48, 22, foot - 48 + 1, BB_OAK)
+    cv.rect(273, 51, 16, 12, BB_OAK_DARK)
+    cv.rect(288, 64, 2, 2, BB_BRASS_LIGHT)
+    # The hanging lantern.
+    cv.vline(86, 15, 26, (40, 36, 34))
+    cv.rect(82, 26, 9, 10, (40, 36, 34))
+    cv.rect(84, 28, 5, 6, (250, 214, 120))
+    # The chart table and its shadow, the chart and the duty book on it (`DutyBook`).
+    for xx in range(HB_TABLE_X0 + 2, HB_TABLE_X1 + 5):
+        cv.put(xx, HB_TABLE_FOOT + 1, (28, 22, 18))
+    harbour_table(cv, (150, 104, 58), (118, 80, 44), (180, 132, 80), (86, 58, 30))
+    top_back, top_front = HB_TABLE_BACK - HB_TABLE_HEIGHT, HB_TABLE_FOOT - HB_TABLE_HEIGHT
+    cv.rect(158, top_back + 1, 30, top_front - top_back - 1, (226, 214, 176))
+    cv.line(162, top_back + 2, 184, top_front - 2, (60, 96, 140))
+    cv.rect(196, top_back + 1, 18, top_front - top_back - 1, (120, 36, 30))
+    cv.rect(198, top_back + 2, 6, top_front - top_back - 3, (240, 232, 210))
+    cv.rect(206, top_back + 2, 6, top_front - top_back - 3, (240, 232, 210))
+    return cv
+
+
+def harbour_office_layers() -> Canvas:
+    """The watch office's layers (P61-03, D-279): the chart table covers whoever passes behind
+    it, and its footprint on the boards is no-go."""
+    cv = Canvas(W, H, None)
+    c = HB_BEHIND
+    harbour_table(cv, c, c, c, c)
+    cv.rect(HB_TABLE_X0 + 1, HB_TABLE_BACK + 1, HB_TABLE_X1 - HB_TABLE_X0 - 1, HB_TABLE_FOOT - HB_TABLE_BACK - 1, HB_NO_GO)
+    return cv
+
+
+# The harbour's people (P61-03, D-294), on the Lamplighter's frames like The Borrowed Beard's
+# (D-293): the women on Nell's, the men on Pike's. The harbour master keeps a grey beard, and the
+# porter and the clerk go bareheaded.
+def _pike_people(colours: dict[str, RGB], hat: bool = True, beard: bool = False) -> Canvas:
+    if hat:
+        front, bob, stride, together = PIKE_FRONT, PIKE_BOB, PIKE_SIDE_STRIDE, PIKE_SIDE_TOGETHER
+    else:
+        front, stride, together = _no_hat(PIKE_FRONT), _no_hat(PIKE_SIDE_STRIDE), _no_hat(PIKE_SIDE_TOGETHER)
+        bob = ["............", "............", "....aaaaa...", "....aaaaa..."] + PIKE_BOB[4:]
+    hair = "h" if beard else "a"
+    frames = lamplighter_frames(front, bob, stride, together,
+                                face="b", hair=hair, three_quarter="bbcbc", cheek="b", detail="e", body="d")
+    return lamplighter_sheet(colours, _beard(frames, "b", "h") if beard else frames)
+
+
+def _nell_people(colours: dict[str, RGB]) -> Canvas:
+    return lamplighter_sheet(colours, lamplighter_frames(
+        NELL_FRONT, NELL_BOB, NELL_SIDE_STRIDE, NELL_SIDE_TOGETHER,
+        face="c", hair="a", three_quarter="ccdcd", cheek="c", detail="f", body="e"))
+
+
+def harbour_watcher_sheet() -> Canvas:
+    """The watcher, the player, in a yellow oilskin and sou'wester."""
+    return _pike_people({"a": (176, 140, 40), "b": (214, 168, 130), "c": (40, 30, 24), "d": (216, 178, 52),
+                         "e": (120, 92, 30), "f": (52, 56, 70), "g": (30, 28, 30)})
+
+
+def harbour_master_sheet() -> Canvas:
+    return _pike_people({"a": (24, 28, 44), "b": (220, 174, 140), "c": (36, 28, 22), "d": (30, 40, 72),
+                         "e": (220, 190, 90), "f": (24, 28, 40), "g": (22, 20, 24), "h": (190, 190, 196)}, beard=True)
+
+
+def harbour_dispatcher_sheet() -> Canvas:
+    """The dispatcher in a red headscarf, her ledger under her arm."""
+    return _nell_people({"a": (70, 48, 30), "b": (180, 40, 40), "c": (230, 186, 150), "d": (42, 30, 22),
+                         "e": (60, 70, 96), "f": (236, 226, 196), "g": (64, 52, 44), "h": (30, 26, 30)})
+
+
+def harbour_porter_sheet() -> Canvas:
+    return _pike_people({"a": (60, 40, 26), "b": (198, 150, 112), "c": (36, 26, 20), "d": (126, 92, 58),
+                         "e": (90, 64, 40), "f": (60, 54, 48), "g": (32, 26, 22)}, hat=False)
+
+
+def harbour_runner_sheet() -> Canvas:
+    """The runner in a green cap, a parcel in her hands."""
+    return _nell_people({"a": (120, 70, 30), "b": (60, 110, 70), "c": (226, 182, 146), "d": (42, 30, 22),
+                         "e": (80, 130, 90), "f": (170, 130, 80), "g": (64, 52, 40), "h": (30, 26, 30)})
+
+
+def harbour_lamplighter_sheet() -> Canvas:
+    return _pike_people({"a": (30, 34, 30), "b": (216, 170, 136), "c": (40, 30, 24), "d": (40, 70, 50),
+                         "e": (210, 170, 70), "f": (36, 40, 36), "g": (24, 22, 22)})
+
+
+def harbour_clerk_sheet() -> Canvas:
+    return _pike_people({"a": (40, 36, 34), "b": (224, 184, 152), "c": (36, 28, 22), "d": (110, 110, 118),
+                         "e": (230, 230, 220), "f": (60, 60, 66), "g": (28, 26, 26)}, hat=False)
+
+
+def harbour_deckhand_sheet() -> Canvas:
+    """The packet's deckhand, ashore in a red knitted cap and a blue jersey."""
+    return _pike_people({"a": (170, 50, 40), "b": (206, 158, 120), "c": (36, 26, 20), "d": (40, 60, 110),
+                         "e": (230, 230, 230), "f": (90, 80, 60), "g": (30, 26, 24)})
+
+
 ART = {
     "proofs/scripts/lamplighter/market_steps.png": market_steps_backdrop,
     "proofs/scripts/lamplighter/nell.png": nell_sheet,
@@ -4452,6 +4750,18 @@ ART = {
     "proofs/scripts/art/weathercock/sluice.png": wc_sluice_sheet,
     "proofs/scripts/art/weathercock/fog-whirl.png": wc_whirl_sheet,
     "proofs/scripts/art/weathercock/note.png": wc_note_sheet,
+    "scenarios/harbour/art/quay.png": harbour_quay_backdrop,
+    "scenarios/harbour/art/quay-layers.png": harbour_quay_layers,
+    "scenarios/harbour/art/watch-office.png": harbour_office_backdrop,
+    "scenarios/harbour/art/watch-office-layers.png": harbour_office_layers,
+    "scenarios/harbour/art/watcher.png": harbour_watcher_sheet,
+    "scenarios/harbour/art/harbour-master.png": harbour_master_sheet,
+    "scenarios/harbour/art/dispatcher.png": harbour_dispatcher_sheet,
+    "scenarios/harbour/art/porter.png": harbour_porter_sheet,
+    "scenarios/harbour/art/runner.png": harbour_runner_sheet,
+    "scenarios/harbour/art/lamplighter.png": harbour_lamplighter_sheet,
+    "scenarios/harbour/art/clerk.png": harbour_clerk_sheet,
+    "scenarios/harbour/art/deckhand.png": harbour_deckhand_sheet,
     "scenarios/scripts/art/night_watch/gatehouse.png": nw_gatehouse_backdrop,
     "scenarios/scripts/art/night_watch/rampart.png": nw_rampart_backdrop,
     "scenarios/scripts/art/night_watch/watch-bell.png": nw_bell_sheet,

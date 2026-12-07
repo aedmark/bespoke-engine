@@ -1,11 +1,15 @@
 scene Quay:
-  cast: HarbourMaster, Dispatcher, Porter, Runner, Lamplighter, Clerk, Watcher
+  cast: HarbourMaster, Dispatcher, Porter, Runner, Lamplighter, Clerk, Watcher, Deckhand
   props: TideBoard
-  marks: QuayDesk, RestBench, QuayForward
+  marks: QuayDesk, RestBench, QuayForward, Bollards, QuayCorner, CargoEnd
+  backdrop: QuayBackdrop
+  layers: QuayLayers
 
 scene WatchOffice:
   props: DutyBook
-  marks: OfficeDesk, WatchOfficeBack, WatchOfficeForward
+  marks: OfficeDesk, WatchOfficeBack, WatchOfficeForward, ChartTable
+  backdrop: OfficeBackdrop
+  layers: OfficeLayers
 
 scene Market:
   props: MarketSlate
@@ -39,23 +43,217 @@ scene BeaconHouse:
   props: SignalLamp
   marks: BeaconBench, BeaconHouseBack
 
-# Each stop's room block keeps the row the engine gave its marks and prop, and its doorways lead
-# along the quay chain (D-199).
+# The harbour's art in depth (P61-03, D-294), painted by tools/draw_art.py: the quay and the
+# watch office recede, and everyone on the quay walks and stands in eight directions on the
+# Lamplighter's frames (front, bob, and side steps on the first row, steps toward and away from
+# the viewer, a back turned, and three-quarter views on the next two, mirrored for the left).
+image QuayBackdrop from "art/quay.png"
+image QuayLayers from "art/quay-layers.png"
+image OfficeBackdrop from "art/watch-office.png"
+image OfficeLayers from "art/watch-office-layers.png"
+image WatcherSheet from "art/watcher.png" frames 12x24
+image MasterSheet from "art/harbour-master.png" frames 12x24
+image DispatcherSheet from "art/dispatcher.png" frames 12x24
+image PorterSheet from "art/porter.png" frames 12x24
+image RunnerSheet from "art/runner.png" frames 12x24
+image LamplighterSheet from "art/lamplighter.png" frames 12x24
+image ClerkSheet from "art/clerk.png" frames 12x24
+image DeckhandSheet from "art/deckhand.png" frames 12x24
+
+sprite Watcher: WatcherSheet
+  idle: 0 for 40, 1 for 20
+  walk right: 2 for 8, 3 for 8
+  walk left: 4 for 8, 5 for 8
+  walk down: 6 for 8, 7 for 8
+  walk up: 8 for 8, 9 for 8
+  walk down-right: 11 for 8, 12 for 8
+  walk down-left: mirror walk down-right
+  walk up-right: 14 for 8, 15 for 8
+  walk up-left: mirror walk up-right
+  stand right: 3
+  stand left: 5
+  stand up: 10
+  stand down-right: 13
+  stand down-left: mirror stand down-right
+  stand up-right: 16
+  stand up-left: mirror stand up-right
+
+sprite HarbourMaster: MasterSheet
+  idle: 0 for 40, 1 for 20
+  walk right: 2 for 8, 3 for 8
+  walk left: 4 for 8, 5 for 8
+  walk down: 6 for 8, 7 for 8
+  walk up: 8 for 8, 9 for 8
+  walk down-right: 11 for 8, 12 for 8
+  walk down-left: mirror walk down-right
+  walk up-right: 14 for 8, 15 for 8
+  walk up-left: mirror walk up-right
+  stand right: 3
+  stand left: 5
+  stand up: 10
+  stand down-right: 13
+  stand down-left: mirror stand down-right
+  stand up-right: 16
+  stand up-left: mirror stand up-right
+
+sprite Dispatcher: DispatcherSheet
+  idle: 0 for 40, 1 for 20
+  walk right: 2 for 8, 3 for 8
+  walk left: 4 for 8, 5 for 8
+  walk down: 6 for 8, 7 for 8
+  walk up: 8 for 8, 9 for 8
+  walk down-right: 11 for 8, 12 for 8
+  walk down-left: mirror walk down-right
+  walk up-right: 14 for 8, 15 for 8
+  walk up-left: mirror walk up-right
+  stand right: 3
+  stand left: 5
+  stand up: 10
+  stand down-right: 13
+  stand down-left: mirror stand down-right
+  stand up-right: 16
+  stand up-left: mirror stand up-right
+
+sprite Porter: PorterSheet
+  idle: 0 for 40, 1 for 20
+  walk right: 2 for 8, 3 for 8
+  walk left: 4 for 8, 5 for 8
+  walk down: 6 for 8, 7 for 8
+  walk up: 8 for 8, 9 for 8
+  walk down-right: 11 for 8, 12 for 8
+  walk down-left: mirror walk down-right
+  walk up-right: 14 for 8, 15 for 8
+  walk up-left: mirror walk up-right
+  stand right: 3
+  stand left: 5
+  stand up: 10
+  stand down-right: 13
+  stand down-left: mirror stand down-right
+  stand up-right: 16
+  stand up-left: mirror stand up-right
+
+sprite Runner: RunnerSheet
+  idle: 0 for 40, 1 for 20
+  walk right: 2 for 8, 3 for 8
+  walk left: 4 for 8, 5 for 8
+  walk down: 6 for 8, 7 for 8
+  walk up: 8 for 8, 9 for 8
+  walk down-right: 11 for 8, 12 for 8
+  walk down-left: mirror walk down-right
+  walk up-right: 14 for 8, 15 for 8
+  walk up-left: mirror walk up-right
+  stand right: 3
+  stand left: 5
+  stand up: 10
+  stand down-right: 13
+  stand down-left: mirror stand down-right
+  stand up-right: 16
+  stand up-left: mirror stand up-right
+
+sprite Lamplighter: LamplighterSheet
+  idle: 0 for 40, 1 for 20
+  walk right: 2 for 8, 3 for 8
+  walk left: 4 for 8, 5 for 8
+  walk down: 6 for 8, 7 for 8
+  walk up: 8 for 8, 9 for 8
+  walk down-right: 11 for 8, 12 for 8
+  walk down-left: mirror walk down-right
+  walk up-right: 14 for 8, 15 for 8
+  walk up-left: mirror walk up-right
+  stand right: 3
+  stand left: 5
+  stand up: 10
+  stand down-right: 13
+  stand down-left: mirror stand down-right
+  stand up-right: 16
+  stand up-left: mirror stand up-right
+
+sprite Clerk: ClerkSheet
+  idle: 0 for 40, 1 for 20
+  walk right: 2 for 8, 3 for 8
+  walk left: 4 for 8, 5 for 8
+  walk down: 6 for 8, 7 for 8
+  walk up: 8 for 8, 9 for 8
+  walk down-right: 11 for 8, 12 for 8
+  walk down-left: mirror walk down-right
+  walk up-right: 14 for 8, 15 for 8
+  walk up-left: mirror walk up-right
+  stand right: 3
+  stand left: 5
+  stand up: 10
+  stand down-right: 13
+  stand down-left: mirror stand down-right
+  stand up-right: 16
+  stand up-left: mirror stand up-right
+
+sprite Deckhand: DeckhandSheet
+  idle: 0 for 40, 1 for 20
+  walk right: 2 for 8, 3 for 8
+  walk left: 4 for 8, 5 for 8
+  walk down: 6 for 8, 7 for 8
+  walk up: 8 for 8, 9 for 8
+  walk down-right: 11 for 8, 12 for 8
+  walk down-left: mirror walk down-right
+  walk up-right: 14 for 8, 15 for 8
+  walk up-left: mirror walk up-right
+  stand right: 3
+  stand left: 5
+  stand up: 10
+  stand down-right: 13
+  stand down-left: mirror stand down-right
+  stand up-right: 16
+  stand up-left: mirror stand up-right
+
+# Each stop's room block places its marks and prop, and its doorways lead along the quay chain
+# (D-199). The quay and the watch office are in depth, in art pixels (P61-03); the other stops
+# keep the row the engine gave them.
 
 room Quay:
-  mark QuayDesk at 69 94
-  mark RestBench at 159 94
-  mark QuayForward at 249 94
-  prop TideBoard at 114 76
+  mark QuayDesk at 69 92
+  mark RestBench at 172 87
+  mark QuayForward at 249 86
+  mark Bollards at 120 92
+  mark QuayCorner at 24 112
+  mark CargoEnd at 214 108
+  prop TideBoard at 114 65
+  area TideBoard: 100 46 28 38
+  start Deckhand at Bollards
   exit QuayForward to WatchOffice at OfficeDesk
+  # In depth (P61-03): the floor runs from the harbour wall's foot on row 82 to row 118, and
+  # people shrink toward the wall. The dispatcher's desk hides whoever works behind it to the
+  # chest, the cargo whoever walks behind it, and neither footprint is walked through.
+  scale 100 at 118 to 70 at 82
+  behind 0 0 255 at 108
+  behind 0 255 0 at 112
+  no-go 255 0 0
+  walk area 4 83, 316 83, 316 100, 4 100
+  walk area 4 100, 50 100, 50 108, 4 108
+  walk area 88 100, 316 100, 316 104, 88 104
+  walk area 88 104, 140 104, 140 108, 88 108
+  walk area 186 104, 316 104, 316 112, 186 112
+  walk area 4 108, 140 108, 140 112, 4 112
+  walk area 4 112, 316 112, 316 118, 4 118
 
 room WatchOffice:
-  mark OfficeDesk at 69 94
-  mark WatchOfficeBack at 159 94
-  mark WatchOfficeForward at 249 94
-  prop DutyBook at 114 76
+  mark OfficeDesk at 121 86
+  mark WatchOfficeBack at 41 86
+  mark WatchOfficeForward at 281 86
+  # A walk to the duty book ends at the mark nearest it: this one, in front of the chart table,
+  # nearer than either door, so the walk stays in the office. It stands far enough forward that
+  # its walkway from the market door clears the table's footprint.
+  mark ChartTable at 204 114
+  prop DutyBook at 204 94
+  area DutyBook: 188 80 32 28
   exit WatchOfficeForward to Market at MarketStall
   exit WatchOfficeBack to Quay at QuayDesk
+  # In depth (P61-03): the chart table hides whoever passes behind it, and no walk crosses it.
+  scale 100 at 118 to 70 at 82
+  behind 0 0 255 at 104
+  no-go 255 0 0
+  walk area 4 83, 316 83, 316 96, 4 96
+  walk area 4 96, 150 96, 150 104, 4 104
+  walk area 230 96, 316 96, 316 104, 230 104
+  walk area 4 104, 316 104, 316 118, 4 118
 
 room Market:
   mark MarketStall at 69 94
@@ -158,6 +356,10 @@ transition to scene Quay
 routine Watch(Watcher):
   loop:
     wait 8 ticks
+
+# The packet's deckhand, ashore, strolls the quay from mark to mark and keeps it busy (P61-03).
+routine Stroll(Deckhand):
+  wander Deckhand
 
 society Harbour:
   need HarbourFatigue high 100 1 0 65 stay RestBench 8 20 sleeping false "worn down" "rest"

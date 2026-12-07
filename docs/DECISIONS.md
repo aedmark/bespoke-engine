@@ -3744,6 +3744,22 @@ Decision:
 
 Consequences: the transcript is unchanged. The Borrowed Beard's browser frames and render frames moved, and the disguised variant draws the bearded look. TALK on Wick walks Tamsin behind the counter beside him, as TALK on Hobb does on Tallow Lane. `tests/test_draw_art.py` recognises a layer image named `-layers.png` as well as `_layers.png`, since this folder names files with hyphens.
 
+## D-294 Harbour in Depth: the Quay and the Watch Office, Shown in the Studio, Read by a Page That Decodes PNG (2026-12-06, status: accepted; amends D-193)
+
+P61-03 asked for Harbour's quay in depth, the scenes it leads to, direction loops for its walkers, and a mover for a harbour figure who keeps the quay busy, with the scenes beyond the quay the maintainer's call. Harbour had no pictures: its page is a transcript and a command box, and its art only shows when the Studio plays the example. Its page compiles the script inside its wasm at load, and D-193 compiles PNG reading out of every game runtime.
+
+Decision (maintainer, 2026-12-06):
+
+1. **Scenes.** The quay and the watch office it leads to are in depth; the other eight stops keep the row the engine gave them. Both are painted from code (`tools/draw_art.py`) like The Borrowed Beard's rooms (D-293): the back edge's foot on row 82, floor courses that grow toward the front, `scale 100 at 118 to 70 at 82`.
+2. **Where it shows.** In the Studio's play window only. The text page stays a transcript, and its golden is unchanged.
+3. **The page reads PNG.** `scenarios/harbour/browser.zig` declares `bespoke_reads_image_files`, so the page compiles the same script, art and floors included, as the Studio and the native route. This amends D-193 item 2: a game whose page compiles its script at run time may opt in; `studio/wasm.zig` and Harbour's page declare it. The text host (`game.zig`) embeds the twelve PNGs and hands them to the compiler as a `FileSource`.
+4. **Budget.** The decoder adds 74 KB to the page's wasm (1,509,654 to 1,584,103 bytes), which put the page 22 KB over its 2 MiB standalone budget. `standalonePageBytes` rises to 2.25 MiB (2,359,296 bytes), for every standalone page, keeping ReleaseFast so the benchmark stays like for like (D-117). A ReleaseSmall build (1,621,627 bytes packed) was the alternative.
+5. **Depth on the quay.** The dispatcher's tall desk and the packet's cargo stand out on the flags, each with its own `behind` colour and baseline, and the desk hides whoever works behind it to the chest. The desk stands well forward of the harbour wall: the society gathers at `QuayDesk`, and a crowd in a narrow strip behind it closed every route, so walkers fell back on their marks and crossed the desk. Its footprint spans whole world rows (D-199). In the watch office a chart table holds the duty book and hides whoever passes behind it.
+6. **People and a mover.** Everyone on the quay is a sprite on the Lamplighter's frames (D-293), with eight-way walk and stand loops: the watcher in an oilskin, the harbour master with a grey beard, the dispatcher, porter, runner, lamplighter, and clerk. A new figure, the packet's deckhand, joins the quay's cast and `wander`s its marks; three new marks (`Bollards`, `QuayCorner`, `CargoEnd`) give him places to go.
+7. **A prop's mark.** A walk to a prop ends at the mark nearest the prop's foot (`renderer.prop_anchor`). With the duty book on the chart table the market door was nearest, and the walk left the room, so the office gains `ChartTable`, in front of the table and far enough forward that its default walkway from the market door clears the table's footprint (D-279).
+
+Consequences: the native golden and the save check are unchanged. Floors make the quay's six walkers search the floor whenever they set off, and the Harbour benchmark measures that now: P61-10 made a search about four times cheaper with identical routes, and the rates fall from 1,054,538 native and 484,734 Chrome ticks/s (story state, before this change on the same machine) to about 4,000 and 3,500, still thousands of times the 1 Hz a game ticks at. `zig build test` runs `scenarios/harbour/game_test.zig` (`zig build test-harbour` alone).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

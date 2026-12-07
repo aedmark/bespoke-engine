@@ -418,6 +418,21 @@ pub fn build(b: *std.Build) void {
     studio_tests.root_module.linkSystemLibrary("SDL2", .{});
     const run_studio_tests = b.addRunArtifact(studio_tests);
 
+    // P61-03 (D-294): Harbour in depth, through the same `Game` its text page and native route
+    // run, so `zig build test` covers the quay's floors and movers.
+    const harbour_tests = b.addTest(.{
+        .use_llvm = true,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("scenarios/harbour/game_test.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    harbour_tests.root_module.addImport("bespoke", bespoke_mod);
+    harbour_tests.root_module.link_libc = true;
+    harbour_tests.root_module.linkSystemLibrary("SDL2", .{});
+    const run_harbour_tests = b.addRunArtifact(harbour_tests);
+
     const fuzz_tests = b.addTest(.{
         .use_llvm = true,
         .root_module = b.createModule(.{
@@ -492,6 +507,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_supported_api_tests.step);
     test_step.dependOn(&run_proofs_unit_tests.step);
     test_step.dependOn(&run_studio_tests.step);
+    test_step.dependOn(&run_harbour_tests.step);
     test_step.dependOn(&check_version.step);
 
     b.step("test-studio", "Run the Studio's project tests only (studio/)").dependOn(&run_studio_tests.step);
@@ -503,6 +519,8 @@ pub fn build(b: *std.Build) void {
 
     const test_proofs_step = b.step("test-proofs", "Run proof-of-concept tests only (proofs/)");
     test_proofs_step.dependOn(&run_proofs_unit_tests.step);
+
+    b.step("test-harbour", "Run Harbour's in-depth test only (scenarios/harbour/)").dependOn(&run_harbour_tests.step);
 
     // P29-03 (D-066): the reference template is what `bespoke init` writes. This step generates
     // a project into the cache, then runs its tests, its bundled release build, and its browser

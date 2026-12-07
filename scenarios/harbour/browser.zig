@@ -1,5 +1,8 @@
 const std = @import("std");
 const harbour = @import("game.zig");
+/// The page compiles its script at load, and the script names PNG art for its quay and watch
+/// office (P61-03), so this game's runtime reads PNG like the Studio's does (D-294 amends D-193).
+pub const bespoke_reads_image_files = true;
 var game: harbour.Game = undefined;
 var active = false;
 var input: [160]u8 = undefined;

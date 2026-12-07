@@ -41,6 +41,15 @@ The workload makes linear scans visible. It does not represent a full game or pr
 
 The numbers support keeping linear fact scans for 1.0 (D-117). They do not measure a graphical frame or every gameplay path.
 
+2026-12-06, same machine, Chrome 158, after the quay gained floors (P61-03, D-294) and floor searches got cheaper (P61-10):
+
+| Harbour workload | Initial facts | Linux ticks/s | Chrome ticks/s |
+| --- | ---: | ---: | ---: |
+| Story state | 52 | 4,315 | 3,617 |
+| Story state + archive ballast | 4,148 | 3,778 | 3,011 |
+
+The quay's society and its wandering deckhand now walk over a floor, and each walk searches it, so the rate measures floor routing more than fact scans; the gap between the two rows, the fact-scan cost, is small beside it. Before the floors the same build measured 1,054,538 and 484,734 ticks/s for the story state, and before P61-10 the floors gave about 1,100 native.
+
 ## Enforce browser artifact budgets
 
 ```bash
@@ -55,6 +64,6 @@ Use `--lantern-page /path/to/index.html` to include a freshly packed Lantern Wat
 | --- | ---: |
 | Engine and proof WebAssembly modules | 1.5 MiB (D-159) |
 | Showcase `site/index.html` | 1.25 MiB |
-| Individual proof pages, Harbour, Sunken Vault, and Lantern Watch | 2 MiB (D-157) |
+| Individual proof pages, Harbour, Sunken Vault, and Lantern Watch | 2.25 MiB (D-157, D-294) |
 
-Limits are raw file bytes, before HTTP compression. Standalone HTML counts its embedded module; that makes it possible to detect growth in both the module and the export wrapper. A page embeds the module as base64, so the page budget of 2 MiB carries a module of up to 1.5 MiB, the module limit (D-141, D-157, D-159). Missing files and files over budget fail the check. [The budget manifest](../tools/web_budgets.json) is the single source of limits (D-115).
+Limits are raw file bytes, before HTTP compression. Standalone HTML counts its embedded module; that makes it possible to detect growth in both the module and the export wrapper. A page embeds the module as base64, so the page budget of 2.25 MiB carries a module of up to about 1.68 MiB (D-141, D-157, D-159, D-294). Missing files and files over budget fail the check. [The budget manifest](../tools/web_budgets.json) is the single source of limits (D-115).

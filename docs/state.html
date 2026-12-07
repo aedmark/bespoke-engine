@@ -438,12 +438,12 @@ routine Inspector(Moss):
 <div class="table-wrap">
 <table>
   <tr><th>Workload</th><th class="n">Facts</th><th class="n">Native ticks/s</th><th class="n">Browser ticks/s</th></tr>
-  <tr><td>Reference game (ten harbour stops, six-person society)</td><td class="n">33</td><td class="n">1,614,373</td><td class="n">655,360</td></tr>
-  <tr><td>Same game with a large archive loaded</td><td class="n">4,129</td><td class="n">44,220</td><td class="n">25,144</td></tr>
+  <tr><td>Reference game (ten harbour stops, six-person society walking a floor; 6 December 2026, Chrome 158)</td><td class="n">52</td><td class="n">4,315</td><td class="n">3,617</td></tr>
+  <tr><td>Same game with a large archive loaded (6 December 2026, Chrome 158)</td><td class="n">4,148</td><td class="n">3,778</td><td class="n">3,011</td></tr>
   <tr><td>Synthetic stress: many facts, entities, and 256 fibers</td><td class="n">7,170</td><td class="n">967</td><td class="n">523</td></tr>
 </table>
 </div>
-<p>A game ticks once per second by default, so even the stress case runs hundreds of times faster than it needs to.</p>
+<p>A game ticks once per second by default, so even the stress case runs hundreds of times faster than it needs to. The reference game's rate fell when its quay gained a floor that every walk searches.</p>
 
 <h3>Built to stay small</h3>
 <ul>
@@ -489,7 +489,7 @@ routine Inspector(Moss):
 <h2 id="limits">What it does not do yet</h2>
 <div class="note">
 <ul>
-  <li><strong>Art lives in scripts.</strong> Every demo draws its scenes from pixel art its script names, so the desktop, the browser, and the Studio show one picture; most demos' people are still drawn as coloured discs (The Lamplighter's Round draws its people with direction loops, and Phase 61 brings the depth forms to more games), and the plain desktop runner (<code>bespoke run</code>) shows the real world rather than a branch while one is open.</li>
+  <li><strong>Art lives in scripts.</strong> Every demo draws its scenes from pixel art its script names, so the desktop, the browser, and the Studio show one picture; most demos' people are still drawn as coloured discs (The Lamplighter's Round, The Borrowed Beard, and Harbour's quay draw their people with direction loops), and the plain desktop runner (<code>bespoke run</code>) shows the real world rather than a branch while one is open.</li>
   <li><strong>Windows is deferred,</strong> and macOS is checked by automated builds only.</li>
   <li><strong>Pre-1.0 files are retired.</strong> BeSpoke 1.6 reads every 1.x package and save, though a package that uses a later release's new sections needs a reader from that release or later. It reads <code>BSP1</code> format-1 packages and <code>BSV1</code> version 1 to 5 saves; packages and saves from before 1.0 must be rebuilt from their scripts.</li>
   <li><strong>Small writing gaps:</strong> a one-shot <code>when</code> rule body cannot read its trigger's variables yet (use <code>when each</code> or <code>on cue</code>); a chosen path in a multi-path puzzle cannot be switched; a choice offers at most nine options; and the built-in 5x7 canvas font covers ASCII, Latin-1 Supplement, and common Latin Extended-A letters and punctuation while unsupported scripts render as <code>?</code>.</li>
@@ -500,7 +500,6 @@ routine Inspector(Moss):
 
 <h2 id="next">What is next</h2>
 <ul>
-  <li><strong>The scene-depth forms in more games (Phase 61):</strong> The Harbour gets receding backdrops, layer images, scalers, walk areas, and direction loops, as Tallow Lane and The Borrowed Beard now have.</li>
   <li><strong>Feedback on BeSpoke 1.6.0, The Paper Kingdom, and BeSpoke Studio,</strong> including the one-line authoring forms, movers, walk-behind depth, scalers, direction loops, and walk areas.</li>
   <li><strong>Windows,</strong> once a contributor who uses Windows can maintain it.</li>
 </ul>
