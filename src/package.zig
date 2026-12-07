@@ -1950,6 +1950,11 @@ fn read_score_declaration_with(allocator: std.mem.Allocator, reader: anytype, re
         error.OutOfMemory => error.OutOfMemory,
         error.InvalidScore => error.InvalidScoreConfig,
     };
+    // The world's music clock reads the score's marks (P63-02, D-300).
+    decl.clock = decl.build_clock(allocator, &diag, &part) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.InvalidScore => error.InvalidScoreConfig,
+    };
     return decl;
 }
 
@@ -5804,4 +5809,34 @@ test "D-280: scalers ride in an optional SCAL section that an older reader skips
         var stream: std.Io.Reader = .fixed(bad);
         try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
     }
+}
+
+test "D-300: a packaged score keeps its marks, so a loaded program's music clock reads them" {
+    const testing = std.testing;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator,
+        \\scene Yard:
+        \\  cast: Hero
+        \\score Theme:
+        \\  scene Yard
+        \\  lead "t120 c1 !Bridge c1 L !Top c1"
+        \\  bass "c1 !Bridge c1"
+        \\on cue MusicAt(Theme, Bridge):
+        \\  remember Heard(Bridge)
+    , &bytes);
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(bytes.items);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const clock = loaded.scores.items[0].clock;
+    try testing.expectEqual(@as(usize, 2), clock.marks.len);
+    try testing.expectEqual(@as(u32, 576), clock.first_len);
+    try testing.expectEqual(@as(u32, 192), clock.loop_len);
+    // The marks are things in the packaged world, and the clock's relations are declared.
+    try testing.expect(world.lookup_entity("Bridge") != null and world.lookup_entity("Top") != null);
+    try testing.expect(world.lookup_relation("#ClockAt") != null);
 }

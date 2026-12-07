@@ -357,6 +357,18 @@ when Warden forgets Alarm:
 
 `play score <Name>` overrides scene music in every scene until `stop score` or another `play score`. Parts loop together from their `L` once every part has ended (D-061). Melodic parts (`lead`, `bass`, `chords`) use chiptune envelopes `@0` to `@7` by default, may select built-in 2-operator FM presets `@f0` to `@f7` (Brass, Organ, Harpsichord, Bell, FM Bass, Strings, Flute, Clav; D-253), built-in SID-style presets `@s0` to `@s7` (PWM Lead, Resonant Bass, Fast Arp Chord, Sync Lead, Ring Bell, Filtered Pad, Acid Lead, Snappy Synth) with optional 3-step arpeggios `A<o1>,<o2>` (`-24` to `24`) or `A0` to clear (D-254), or script-declared custom FM/SID instruments `@(<Name>)` (D-257, D-258). The choice is World state (`#SceneScore` facts and the `#PlayingScore` property of `Music`), so saves and rewinds restore it.
 
+A mark `!<Name>` in a part's string names a moment in the score (P63-02, D-301). It takes no time, may not sit inside a repeat, and a part names it once; the same mark in several parts must fall at one score time, and fires once there. While a score with marks plays, the world keeps its position: each tick steps one second of music at the score's tempo, and each mark passed fires `MusicAt(<Score>, <Mark>)`, whose handler runs on the next tick. The position is `#` facts of `Music`, so saves and rewinds keep it, and the music jumps to the world's position at a mark when the two have drifted more than a beat apart. A `clock: turns` game steps no music clock, so its marks fire nothing.
+
+```bespoke
+score Theme:
+  lead "t120 o4 c1 !Bridge e1 L !Top g1"
+  bass "o3 c1 !Bridge g1"
+  scene Gatehouse
+
+on cue MusicAt(Theme, Bridge):
+  remember HeardBridge(Watch)
+```
+
 Custom 2-operator FM instruments use `instrument <Name> fm:` and custom SID instruments use `instrument <Name> sid:` anywhere at the top level (up to 32 each per script, sharing one unique name table; omitted fields keep defaults):
 
 ```bespoke

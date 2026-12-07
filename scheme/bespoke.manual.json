@@ -1060,7 +1060,8 @@
             "@0 sounds like the engine's grid music; @1 to @7 are organ, pluck, long fade, swell, staccato, tremolo, and soft pad, released at each note's written length. v0 to v15 scale volume.",
             "scene lines seed SceneScore(Scene, Score) facts; play score sets the PlayingScore property of Music and stop score removes it. The frame resolves the override, else the scene default, to current_score.",
             "host.ScriptSoundtrack turns a program's scores into a soundtrack whose tracks are named after them; the audio bridge plays the track whose name the frame gives. bespoke run registers it and, headless, prints each change of music.",
-            "Packages store the MML text and re-parse it on load."
+            "Packages store the MML text and re-parse it on load.",
+            "A mark !Name in a part names a moment in the score. While a score with marks plays, the world steps its position one second of music each tick, held in # facts of Music, and fires MusicAt(Score, Mark) for each mark passed; the synthesizer jumps to the world's position at a mark when the two drift more than a beat apart. A clock: turns game steps no music clock (P63-02, D-301)."
           ],
           "why": "Music that follows the story belongs in the script, beside the scenes and rules that cause it. Keeping the choice in World facts makes save, rewind, and temporal branches restore the music with everything else, and integer time keeps four parts from drifting.",
           "why_basis": "recorded",
@@ -1068,7 +1069,9 @@
             {"label": "Architectural Decision D-060", "target": "docs/DECISIONS.md#d-060", "kind": "decision"},
             {"label": "Architectural Decision D-061", "target": "docs/DECISIONS.md#d-061", "kind": "decision"},
             {"label": "Architectural Decision D-062", "target": "docs/DECISIONS.md#d-062", "kind": "decision"},
+            {"label": "Architectural Decision D-301", "target": "docs/DECISIONS.md#d-301", "kind": "decision"},
             {"label": "MML Parser", "target": "src/mml.zig", "kind": "source"},
+            {"label": "World Music Clock", "target": "src/music_clock.zig", "kind": "source"},
             {"label": "Night Watch Scenario", "target": "scenarios/scripts/night_watch.bespoke", "kind": "source"}
           ],
           "related": ["peripheral-audio-and-procedural-synthesizer", "multi-scene-transitions-spatial-partitioning", "snapshot-time-travel"]

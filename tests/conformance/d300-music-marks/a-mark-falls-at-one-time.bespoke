@@ -1,0 +1,7 @@
+# One mark names one moment: in two parts it must fall at the same score time.
+# pins: D-300
+# expect error: UnexpectedToken 7:12
+
+score Theme:
+  lead "c2 !Turn c2"
+  bass "c4 !Turn c2"

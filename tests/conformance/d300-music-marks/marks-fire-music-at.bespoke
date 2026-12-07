@@ -1,0 +1,23 @@
+# A score's !Name mark fires MusicAt(Score, Mark) as the world's music clock passes it; the
+# handler runs on the next tick. At t120 a second holds 96 ticks, so Bridge (at 192) is passed
+# two ticks after the score starts.
+# pins: D-300
+# ticks: 3
+# expect fact: Heard(Bridge)
+# expect no fact: Heard(Coda)
+
+scene Yard:
+  cast: Hero
+
+score Theme:
+  scene Yard
+  lead "t120 c1 !Bridge c1 c1 c1 !Coda c1"
+  bass "c1 !Bridge c1"
+
+transition to scene Yard
+
+on cue MusicAt(Theme, Bridge):
+  remember Heard(Bridge)
+
+on cue MusicAt(Theme, Coda):
+  remember Heard(Coda)

@@ -25,6 +25,7 @@ const audio_mod = @import("audio.zig");
 const hypervisor_mod = @import("hypervisor.zig");
 pub const TemporalHypervisor = hypervisor_mod.TemporalHypervisor;
 const display_mod = @import("display.zig");
+const music_clock = @import("music_clock.zig");
 /// Key codes the page sends for the state inspector's named keys: the DOM's own `keyCode`
 /// values, since the runtime's key event carries one byte (D-070). Letters arrive as ASCII.
 pub const InspectorKey = struct {
@@ -792,6 +793,7 @@ pub const WasmRuntime = struct {
         const score = display_mod.current_score_entity(world, self.vm.current_scene);
         const score_name = if (score) |id| world.get_entity_name(id) orelse "" else "";
         self.audio.process_scene_and_cues(scene_name, score_name);
+        display_mod.follow_music_clock(&self.audio, if (score) |id| music_clock.position(world, id) else null);
     }
 
     /// Loads a script or package into the freshly reset spine and starts it as the stock hosts

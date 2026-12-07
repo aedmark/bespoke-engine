@@ -39,6 +39,7 @@ const layers_mod = @import("../layers.zig");
 const walk_area_mod = @import("../walk_area.zig");
 const facing_mod = @import("../facing.zig");
 const mml = @import("../mml.zig");
+const music_clock = @import("../music_clock.zig");
 const dialogue_lifecycle = @import("../dialogue.zig");
 pub const CompiledDraft = draft_mod.CompiledDraft;
 
@@ -1306,6 +1307,16 @@ pub const Codegen = struct {
             mut_self.error_context = decl.name;
             try mut_self.check_case_twin(decl.name);
             var owned = try mml.ScoreDecl.dupe(mut_self.allocator, decl);
+            // The parser checked the marks; a failure here is out of memory.
+            var diag = mml.Diagnostic{};
+            var part: usize = 0;
+            owned.clock = owned.build_clock(mut_self.allocator, &diag, &part) catch |err| {
+                owned.deinit_owned(mut_self.allocator);
+                return switch (err) {
+                    error.OutOfMemory => error.OutOfMemory,
+                    error.InvalidScore => error.InvalidScoreConfig,
+                };
+            };
             mut_self.scores.append(owned) catch |err| {
                 owned.deinit_owned(mut_self.allocator);
                 return err;
@@ -1367,6 +1378,13 @@ pub const Codegen = struct {
             _ = try mut_self.world.intern_relation_kind(mml.PLAYING_RELATION, .property, .entity);
             _ = try mut_self.world.intern_relation_kind(mml.SCENE_RELATION, .set, .entity);
             _ = try mut_self.world.intern_entity(mml.MUSIC_ENTITY);
+            // A score with marks: its marks are things a `MusicAt` handler names, and the
+            // clock's facts have their relations from the start (P63-02, D-300).
+            for (mut_self.scores.items) |score| {
+                if (!score.clock.has_marks()) continue;
+                _ = try music_clock.relations(mut_self.world);
+                for (score.clock.marks) |m| _ = try mut_self.intern_entity_checked(m);
+            }
         }
 
         // 2b. Build the draft note table; a declared reverse becomes its own entry (D-029)
@@ -4676,6 +4694,9 @@ test "P28-03: score errors name the script position, the part, and the rule brok
         .{ .source = "score A: \"c\"\nscore A: \"d\"\n", .line = 3, .column = 1, .message = "score 'A' is declared twice" },
         .{ .source = "score A:\n  scene Hall\nscore B:\n  scene Hall\n", .line = 5, .column = 1, .message = "scene 'Hall' already plays score 'A'" },
         .{ .source = "routine R(X):\n  play score Missing\n", .line = 2, .column = 14, .message = "play of undeclared score 'Missing'" },
+        // Marks (P63-02, D-300): one time in every part, never inside a repeat.
+        .{ .source = "score A:\n  lead \"c2 !Turn c2\"\n  bass \"c4 !Turn c2\"\n", .line = 3, .column = 12, .message = "score 'A' bass: a mark falls at one time in every part" },
+        .{ .source = "score A: \"[c !A]2\"\n", .line = 1, .column = 14, .message = "score 'A' lead: a mark cannot sit inside a repeat" },
     };
     for (cases) |case| {
         const res = compiler.check_source(testing.allocator, case.source);

@@ -13,6 +13,7 @@ const draft_mod = @import("draft.zig");
 pub const DistaffInput = draft_mod.DistaffInput;
 const dialogue_mod = @import("dialogue.zig");
 const mml_mod = @import("mml.zig");
+const music_clock_mod = @import("music_clock.zig");
 const image_mod = @import("image.zig");
 const facing_mod = @import("facing.zig");
 const walk_area_mod = @import("walk_area.zig");
@@ -519,6 +520,8 @@ pub const RenderFrame = struct {
     /// current scene's `SceneScore`; empty when neither names one.
     current_score: [32]u8 = undefined,
     current_score_len: u8 = 0,
+    /// The world's music position for that score, when it has marks (P63-02, D-300).
+    music_clock: ?music_clock_mod.Position = null,
     max_history_tick: u64,
     /// The host's own status for its presentation (P32-03b, D-041): bytes the engine never
     /// reads, filled by the bridge's status hook and read back typed with `host_status`.
@@ -628,6 +631,11 @@ fn capture_dialogue(world: *const World, frame: *RenderFrame) void {
         out.branches[i].failure_len = @intCast(failure_len);
     }
     out.branch_count = @intCast(open.branch_count);
+}
+
+/// Passes the frame's music position to the synthesizer (P63-02, D-300).
+pub fn follow_music_clock(ab: *audio.AudioBridge, clock: ?music_clock_mod.Position) void {
+    if (clock) |c| ab.follow_music_clock(c.looping, c.tick, c.tempo) else ab.drop_music_clock();
 }
 
 /// The score a script wants now: the `PlayingScore` property of `Music` if set, else the
@@ -1051,7 +1059,9 @@ pub const DisplayBridge = struct {
         // 8a. Choose script music from World facts alone (P28-03, D-062), so a restored save
         // or rewind brings its music back without the compiled program.
         self.back_buffer.current_score_len = 0;
+        self.back_buffer.music_clock = null;
         if (current_score_entity(world, scene)) |score_id| {
+            self.back_buffer.music_clock = music_clock_mod.position(world, score_id);
             if (world.get_entity_name(score_id)) |name| {
                 const len = @min(name.len, self.back_buffer.current_score.len);
                 @memcpy(self.back_buffer.current_score[0..len], name[0..len]);
@@ -1070,6 +1080,7 @@ pub const DisplayBridge = struct {
         // 9. Forward scene and cues to attached audio bridge (P16-01, P16-03, D-019)
         if (self.audio_bridge) |ab| {
             ab.process_scene_and_cues(self.back_buffer.get_current_scene(), self.back_buffer.get_current_score());
+            follow_music_clock(ab, self.back_buffer.music_clock);
         }
     }
 

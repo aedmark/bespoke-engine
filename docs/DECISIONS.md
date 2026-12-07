@@ -3863,6 +3863,22 @@ P63-01 asked how the original interactive music system marks jump points and mar
 
 **Consequences:** Phase 63 is P63-02 to P63-07 in `ROADMAP.md`. Script-visible music events land on tick boundaries, so at the default clock a mark is seen up to a second after it sounds, or before, by the synthesizer's drift; marks spaced closer than a tick are passed together in order. The music position becomes saved state, which is new: a save version, a fixture, and a compatibility note follow in P63-02.
 
+## D-301 Music Marks and the World Music Clock (2026-12-07, status: accepted; P63-02)
+
+P63-02 needed the form of a mark, the cue it fires, and where the world keeps the position. The maintainer chose all three on 2026-12-07.
+
+1. **The mark.** `!Name` inside a part's MML string, with a capitalized name of letters, digits, and underscores (at most 64 characters). It takes no time. It may not sit inside a repeat, since it would then name several moments, and a part names it once. One mark in several parts must fall at one score time, or the script is refused at that part's column; it fires once there. A score holds at most 64 marks.
+2. **The cue.** Passing a mark fires `MusicAt(<Score>, <Mark>)`, with the score as the actor and the mark as a thing; the compiler makes each mark a thing, so `on cue MusicAt(Theme, Bridge):` names it, and the handler runs on the next tick like every engine cue.
+3. **The position is facts.** Four `#` properties of `Music` hold it: `#ClockScore` (the score the position belongs to), `#ClockAt` (the tick within the pass, with bit 31 set in a loop pass), `#ClockCarry` (time short of a whole tick), and `#ClockTempo`. Saves, rewinds, and branch worlds already carry facts, so the save version stays 5. This amends D-300 point 1, which expected a new save version. A save from before has no position, and its score starts from its top. `tests/fixtures/compat/format-5-music.sav` pins the facts.
+4. **Timing.** A tick steps one second of music: 1,000 steps of `tempo * 48` units against 60,000 units a score tick, the synthesizer's own ratio per sample, so a second holds `tempo * 48 / 60` ticks in whole numbers and the remainder carries. A tempo change takes effect at its tick, in the middle of a second. The first pass ends when every part has ended; a score with an `L` then plays loop passes, each part from its own `L`, as the synthesizer loops it, and a score without one ends and fires nothing more. A change of score starts the new one from its top, where a mark at tick 0 fires. At most 16 marks fire in one tick.
+5. **The synthesizer follows.** The frame carries the position, and the audio bridge passes it on when it changes. At each mark the synthesizer reads, and once when a score starts, it works out where the world is now: the last tick's position plus the time since, at the world's tempo. Within a beat (48 ticks) it plays on, which is the default clock speed. Otherwise it seeks: it replays the score silently from its top to that tick, so the notes sounding there start fresh. A report for another track moves nothing.
+6. **Turns.** A `clock: turns` game steps no clock and holds no position facts; its music stays synthesizer-led, and its marks fire nothing (Q-037).
+7. **Reference.** US patent 5,315,057 (filed 1991-11-25, expired) describes the method family: conditional points in the score, points that run queued work, and two ways to move playback, one keeping held notes and one starting the notes sounding at the destination. It was read for ideas under D-288; no text or names were taken. The seek in point 5 is the second way; P63-03 chooses for jumps.
+
+**Alternatives:** a save version 6 section, rejected because facts already reach every save, rewind, and branch with no new reader; `[Name]` marks and a separate marks line counted in bars; a `Marked(<Mark>)` cue, which would need mark names unique across scores.
+
+**Consequences:** Studio's Music Tracker opens a score with marks read-only, since its rows keep no marks. A package's score text with a mark needs a reader from this release, because packages re-parse MML on load. A mark may share its name with another thing, such as a prop, and is then that thing.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -1,0 +1,6 @@
+# A mark is ! and a capitalized name, the name a MusicAt handler gives it.
+# pins: D-300
+# expect error: UnexpectedToken 6:11
+
+score Theme:
+  lead "c !turn c"

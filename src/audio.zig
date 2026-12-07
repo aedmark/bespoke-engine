@@ -262,7 +262,22 @@ pub const AudioEvent = union(enum) {
     set_master_volume: u8,
     set_sfx_volume: u8,
     set_bgm_volume: u8,
+    /// The world's music position for the track playing, or null (P63-02, D-300).
+    world_clock: ?ClockReport,
 };
+
+/// Where the world's music clock stands (P63-02, D-300): a tick of the first pass or of a loop
+/// pass, and the tempo there, for the track `track`. The synthesizer plays on its own clock
+/// and moves to this one at its marks.
+pub const ClockReport = struct {
+    track: ?u8,
+    looping: bool,
+    tick: u32,
+    tempo: u16,
+};
+
+/// The most score ticks a seek reads: about an hour and a half at the fastest tempo.
+pub const MAX_SEEK_TICKS: u32 = 1 << 20;
 
 // ---------------------------------------------------------------------------
 // 4. Procedural SFX Voice
@@ -408,6 +423,13 @@ pub const MmlState = struct {
     clock: u32 = 0,
     ticks: u64 = 0,
     lfo_phase: u32 = 0,
+    /// The tick within the pass and whether a loop pass plays, as the world counts them.
+    pass_tick: u32 = 0,
+    looping: bool = false,
+    /// A mark was read this tick; the synthesizer checks the world's clock after it.
+    mark_reached: bool = false,
+    /// The world's clock has been checked since this score started.
+    followed: bool = false,
 };
 
 // ---------------------------------------------------------------------------
@@ -1008,6 +1030,9 @@ pub const ChiptuneSynth = struct {
     soundtrack: ?*const Soundtrack = null,
     current_track: ?u8 = null,
     target_track: ?u8 = null,
+    /// The world's music position last reported, and samples rendered since (D-300).
+    world_clock: ?ClockReport = null,
+    world_samples: u64 = 0,
     active_pattern: BgmPattern = std.mem.zeroes(BgmPattern),
     current_step: usize = 0,
     /// The arrangement entry playing, for a track with sections (D-089).
@@ -1159,6 +1184,7 @@ pub const ChiptuneSynth = struct {
     fn mml_tick(self: *ChiptuneSynth) void {
         const score = self.mml.score orelse return;
         self.mml.ticks += 1;
+        self.mml.pass_tick +|= 1;
         for (&self.mml.parts, 0..) |*p, i| {
             if (p.finished or p.wait == 0) continue;
             p.wait -= 1;
@@ -1183,6 +1209,8 @@ pub const ChiptuneSynth = struct {
             looped = true;
         }
         if (looped) {
+            self.mml.pass_tick = 0;
+            self.mml.looping = true;
             for (0..MML_PART_COUNT) |i| self.mml_advance_part(score, i);
         }
     }
@@ -1319,6 +1347,7 @@ pub const ChiptuneSynth = struct {
                     if (percussion) self.mml_hit(h.drum, p.volume);
                     p.wait = h.ticks;
                 },
+                .mark => self.mml.mark_reached = true,
             }
             if (p.wait > 0) return;
         }
@@ -1427,6 +1456,54 @@ pub const ChiptuneSynth = struct {
             self.mml.clock -= per_tick;
             self.mml_tick();
         }
+        self.world_samples +|= 1;
+        if (self.mml.mark_reached or (!self.mml.followed and self.world_clock != null)) self.follow_world();
+    }
+
+    /// Takes the world's music position (P63-02, D-300); time since is counted from here.
+    pub fn follow_clock(self: *ChiptuneSynth, report: ?ClockReport) void {
+        self.world_clock = report;
+        self.world_samples = 0;
+    }
+
+    /// At a mark, or once when a score starts, moves the score to where the world's clock is
+    /// now: its last reported tick plus the time since, at its tempo. Within a beat it stays,
+    /// so at the default clock speed the music plays on unbroken; at a faster or slower clock
+    /// the world leads and the music jumps to it at marks (Q-037).
+    fn follow_world(self: *ChiptuneSynth) void {
+        self.mml.mark_reached = false;
+        const report = self.world_clock orelse return;
+        if (report.track != self.current_track or self.mml.score == null) return;
+        self.mml.followed = true;
+        const ahead = self.world_samples * report.tempo * (mml.TICKS_PER_WHOLE / 4) / (@as(u64, self.sample_rate) * 60);
+        const target: u32 = @intCast(@min(@as(u64, report.tick) + ahead, std.math.maxInt(u32)));
+        if (self.mml.looping == report.looping) {
+            const here = self.mml.pass_tick;
+            const drift = if (here > target) here - target else target - here;
+            if (drift <= mml.TICKS_PER_WHOLE / 4) return;
+        }
+        self.seek_mml(report.looping, target);
+    }
+
+    /// Plays the score from its top, silently reading every tick up to the pass and tick asked
+    /// for; the notes sounding there then sound from their start.
+    fn seek_mml(self: *ChiptuneSynth, looping: bool, tick: u32) void {
+        self.start_mml(self.current_track);
+        var read: u32 = 0;
+        while (read < MAX_SEEK_TICKS) : (read += 1) {
+            if (self.mml.looping == looping and self.mml.pass_tick >= tick) break;
+            // A loop pass asked of a score that plays once, or a first pass already left.
+            if (self.mml.looping and !looping) break;
+            if (self.mml_ended()) break;
+            self.mml_tick();
+        }
+        self.mml.mark_reached = false;
+        self.mml.followed = true;
+    }
+
+    fn mml_ended(self: *const ChiptuneSynth) bool {
+        for (self.mml.parts) |p| if (!p.finished) return false;
+        return true;
     }
 
     /// Steps each melodic part's envelope one sample and hands the level to its grid voice,
@@ -1826,6 +1903,9 @@ pub const AudioBridge = struct {
 
     audio_enabled: bool = false,
     last_scene_hash: u32 = 0,
+    /// The track the last scene and score chose, and the world clock last sent (D-300).
+    last_track: ?u8 = null,
+    last_clock: ?ClockReport = null,
     /// The host's sounds, as last registered.
     soundtrack: ?*const Soundtrack = null,
     /// Dedicated synchronized soundtrack switch slot so a full event queue never drops a switch.
@@ -1958,8 +2038,25 @@ pub const AudioBridge = struct {
 
         if (h != self.last_scene_hash) {
             self.last_scene_hash = h;
-            self.set_track(self.track_for(scene_name, score_name));
+            self.last_track = self.track_for(scene_name, score_name);
+            self.set_track(self.last_track);
         }
+    }
+
+    /// Passes the world's music position for the score playing to the synthesizer, when it
+    /// changes (P63-02, D-300); null for a score without marks or a turn game. Call after
+    /// `process_scene_and_cues`, which picks the track it belongs to.
+    pub fn follow_music_clock(self: *AudioBridge, looping: bool, tick: u32, tempo: u16) void {
+        const report = ClockReport{ .track = self.last_track, .looping = looping, .tick = tick, .tempo = tempo };
+        if (self.last_clock) |last| if (std.meta.eql(last, report)) return;
+        self.last_clock = report;
+        self.push(.{ .world_clock = report });
+    }
+
+    pub fn drop_music_clock(self: *AudioBridge) void {
+        if (self.last_clock == null) return;
+        self.last_clock = null;
+        self.push(.{ .world_clock = null });
     }
 
     /// Renders audio into PCM buffer. Called by SDL audio callback or offline test suite.
@@ -2004,6 +2101,7 @@ pub const AudioBridge = struct {
                 .set_soundtrack => |st| self.synth.set_soundtrack(st),
                 .play_note => |degree| self.synth.trigger_note(degree),
                 .set_bgm => |track| self.synth.set_track(track),
+                .world_clock => |report| self.synth.follow_clock(report),
                 .stop_bgm => self.synth.set_track(null),
                 .set_master_volume => |v| {
                     master_vol = @min(v, 100);
@@ -3373,4 +3471,32 @@ test "P54-04: custom SID patch @(Name) drives sid_voices, respects arp override,
     try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).sid_custom);
     try testing.expectEqual(@as(?u8, null), part_of(&s, .lead).sid_preset);
     try testing.expect(s.lead_env > 0);
+}
+
+test "D-300: the synthesizer stays within a beat of the world's clock and jumps to it at a mark" {
+    var f = MmlFixture{};
+    defer f.deinit();
+    // Quarters of 48 ticks; A at 48, B at 144; the first pass ends at 384.
+    try f.init(.{ "t120 c4 !A c4 c4 !B c4 c4 c4 c4 c4", "", "", "" });
+    var s = f.synth();
+    // No report: the score plays on its own, past both marks.
+    run_to_tick(&s, 150);
+    try testing.expectEqual(@as(u32, 150), s.mml.pass_tick);
+
+    var t = f.synth();
+    t.follow_clock(.{ .track = 0, .looping = false, .tick = 0, .tempo = 120 });
+    // The world keeps pace (the default clock speed): A passes with no jump.
+    run_to_tick(&t, 100);
+    try testing.expectEqual(@as(u32, 100), t.mml.pass_tick);
+    try testing.expectEqual(@as(u64, 100), t.mml.ticks);
+    // A faster clock runs the world ahead; at B the music moves to it, with the time since.
+    t.follow_clock(.{ .track = 0, .looping = false, .tick = 250, .tempo = 120 });
+    run_to_tick(&t, 144);
+    // 44 ticks have passed since the report, less a part of one: the time since rounds down.
+    try testing.expectEqual(@as(u32, 250 + 43), t.mml.pass_tick);
+    // A report for another track moves nothing.
+    var u = f.synth();
+    u.follow_clock(.{ .track = 3, .looping = false, .tick = 300, .tempo = 120 });
+    run_to_tick(&u, 60);
+    try testing.expectEqual(@as(u32, 60), u.mml.pass_tick);
 }

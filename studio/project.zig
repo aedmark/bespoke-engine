@@ -2471,6 +2471,7 @@ fn decode_score_grid(a: Allocator, sc: compiler.ScoreInfo, insts: []const compil
                     pending_voice = .{ .kind = .custom, .name = try a.dupe(u8, sid_names[n]) };
                 },
                 .arp => |arp| pending_arp = arp,
+                .mark => return .{ .editable = false, .reason = "score has music marks the tracker does not keep" },
                 .note, .rest, .hit => {
                     const ticks = ev.ticks();
                     if (ticks == 0 or ticks % TRACKER_STEP_TICKS != 0) {

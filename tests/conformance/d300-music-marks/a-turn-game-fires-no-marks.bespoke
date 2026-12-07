@@ -1,0 +1,19 @@
+# A clock: turns game keeps synthesizer-led music: the world steps no music clock, so no mark
+# fires (Q-037).
+# pins: D-300
+# ticks: 4
+# expect no fact: Heard(Bridge)
+
+clock: turns
+
+scene Yard:
+  cast: Hero
+
+score Theme:
+  scene Yard
+  lead "t120 !Bridge c1 c1"
+
+transition to scene Yard
+
+on cue MusicAt(Theme, Bridge):
+  remember Heard(Bridge)

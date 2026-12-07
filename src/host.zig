@@ -32,6 +32,7 @@ const value_mod = @import("value.zig");
 const hint_mod = @import("hint.zig");
 const audio_mod = @import("audio.zig");
 const mml_mod = @import("mml.zig");
+const music_clock = @import("music_clock.zig");
 const society_mod = @import("society.zig");
 const bout_mod = @import("bout.zig");
 const parser_mod = @import("compiler/parser.zig");
@@ -198,6 +199,7 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
             _ = try vm.fire_cue(compiled, cue_name, outcome.actor, outcome.action, null);
         }
     }
+    try step_music_clock(vm, compiled);
     try fire_scene_events(vm, compiled);
     const woven = try vm.dispatch_pending_weaves(compiled);
     try update_stands_at(vm);
@@ -213,6 +215,25 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     try step_branches(vm, compiled);
     vm.queued_handlers = @intCast(vm.cue_spawns - spawns_after_step);
     return woven;
+}
+
+/// The world's music clock (P63-02, D-300): the score playing steps one second, and each mark
+/// it passes fires `MusicAt(Score, Mark)`, run next tick. A turn game's music runs on its own,
+/// so its clock never steps (Q-037).
+fn step_music_clock(vm: *VM, compiled: *const CompiledProgram) !void {
+    if (compiled.turn_clock) return;
+    for (compiled.scores.items) |score| {
+        if (score.clock.has_marks()) break;
+    } else return;
+    const playing = display_mod.current_score_entity(vm.world, vm.current_scene);
+    var fired = music_clock.Firings{};
+    const index = try music_clock.step(vm.world, compiled.scores.items, playing, &fired) orelse return;
+    const clock = &compiled.scores.items[index].clock;
+    for (fired.slice()) |m| {
+        const name = clock.marks[m];
+        const mark = vm.world.lookup_entity(name) orelse try vm.world.intern_entity(name);
+        _ = try vm.fire_cue(compiled, music_clock.MUSIC_AT_CUE, playing.?, mark, null);
+    }
 }
 
 /// The most extra ticks one turn settles (D-270). A chain of handlers that each `fire` the
@@ -7506,4 +7527,131 @@ test "D-299: Shaded and Palette facts reach the frame, so the window draws what 
     try testing.expectEqual(world.lookup_entity("Dusk").?, frame.palettes_on[0]);
     // The window's mask names the shade's index in the art.
     try testing.expectEqual(@as(u64, 1), display_mod.effects.shaded_mask(&compiled.art, frame.shaded[0..frame.shaded_count]));
+}
+
+/// A score whose lead and bass share a `Bridge` mark, and a handler that hears it (D-300).
+const MUSIC_CLOCK_SCRIPT =
+    \\scene Yard:
+    \\  cast: Hero
+    \\score Theme:
+    \\  scene Yard
+    \\  lead "t120 c1 !Bridge c1 L c1"
+    \\  bass "c1 !Bridge c1"
+    \\transition to scene Yard
+    \\on cue MusicAt(Theme, Bridge):
+    \\  remember Heard(Bridge)
+    \\
+;
+
+test "D-300: the playing score's marks fire MusicAt a tick after the world's clock passes them, and a save keeps the position" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    // t120 is 96 ticks a second; Bridge lies at 192, two seconds in.
+    const script = MUSIC_CLOCK_SCRIPT;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const theme = world.lookup_entity("Theme").?;
+    const heard = struct {
+        fn check(w: *const World) bool {
+            const rel = w.lookup_relation("Heard") orelse return false;
+            return w.has_fact(null, rel, null);
+        }
+    }.check;
+    // The start's tick began the score.
+    try testing.expectEqual(@as(u32, 0), music_clock.position(&world, theme).?.tick);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(u32, 96), music_clock.position(&world, theme).?.tick);
+    _ = try tick(&vm, &compiled);
+    // The clock reached Bridge this tick; its handler runs on the next.
+    try testing.expectEqual(@as(u32, 192), music_clock.position(&world, theme).?.tick);
+    try testing.expect(!heard(&world));
+    var snap = RunSnapshot.init(testing.allocator);
+    defer snap.deinit();
+    try snap.record(&vm);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(heard(&world));
+    // On into the loop pass and round it: the lead's first pass is 576 ticks, its loop 192.
+    var after: [6]u32 = undefined;
+    try testing.expectEqual(@as(u32, 288), music_clock.position(&world, theme).?.tick);
+    for (&after) |*a| {
+        _ = try tick(&vm, &compiled);
+        const p = music_clock.position(&world, theme).?;
+        a.* = p.tick | (if (p.looping) music_clock.LOOP_BIT else 0);
+    }
+    try testing.expectEqualSlices(u32, &.{ 384, 480, music_clock.LOOP_BIT, 96 | music_clock.LOOP_BIT, music_clock.LOOP_BIT, 96 | music_clock.LOOP_BIT }, &after);
+    // A restored save steps the same music from where it was.
+    try testing.expect(try snap.restore(&vm));
+    try testing.expectEqual(@as(u32, 192), music_clock.position(&world, theme).?.tick);
+    _ = try tick(&vm, &compiled);
+    for (after) |want| {
+        _ = try tick(&vm, &compiled);
+        const p = music_clock.position(&world, theme).?;
+        try testing.expectEqual(want, p.tick | (if (p.looping) music_clock.LOOP_BIT else 0));
+    }
+}
+
+test "D-300: a turn game's music steps no clock, and a score without marks keeps none" {
+    const compiler = @import("compiler.zig");
+    for ([_][]const u8{
+        \\clock: turns
+        \\scene Yard:
+        \\  cast: Hero
+        \\score Theme:
+        \\  scene Yard
+        \\  lead "c1 !Bridge c1"
+        \\transition to scene Yard
+        \\
+        ,
+        \\scene Yard:
+        \\  cast: Hero
+        \\score Theme:
+        \\  scene Yard
+        \\  lead "c1 c1"
+        \\transition to scene Yard
+        \\
+    }) |script| {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+        defer compiled.deinit();
+        var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+        defer vm.deinit();
+        _ = try start_script(&world, &spatial, &vm, &compiled);
+        for (0..3) |_| _ = try tick(&vm, &compiled);
+        try testing.expect(music_clock.position(&world, world.lookup_entity("Theme").?) == null);
+    }
+}
+
+test "D-300: the checked-in version 5 save keeps the music clock's position, and the score plays on from it" {
+    const compiler = @import("compiler.zig");
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-5-music.sav", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expectEqual(@as(u32, 5), save_mod.version_from_bytes(fixture).?);
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, MUSIC_CLOCK_SCRIPT);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    const meta = try save_mod.read_save_state(testing.allocator, &stream, &world, &spatial, &vm);
+    try testing.expectEqualStrings("D-300 compatibility fixture", meta.get_description());
+    // Saved two ticks in, as the clock reached Bridge at 192: tempo 120, nothing carried.
+    const theme = world.lookup_entity("Theme").?;
+    const pos = music_clock.position(&world, theme).?;
+    try testing.expectEqual(music_clock.Position{ .looping = false, .tick = 192, .carry = 0, .tempo = 120 }, pos);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(u32, 288), music_clock.position(&world, theme).?.tick);
+    // The handler the save queued at Bridge has run.
+    try testing.expect(world.has_fact(null, world.lookup_relation("Heard").?, null));
 }

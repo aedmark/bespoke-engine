@@ -1983,6 +1983,8 @@ pub const Parser = struct {
             for (self.score_part_checks.items) |check| {
                 try self.check_score_part(check.name, check.index, check.tok, resolver);
             }
+            // A mark names one score time in every part that holds it (P63-02, D-300).
+            for (ast.scores.items) |decl| try self.check_score_marks(decl);
         }
 
         // A played score must be declared somewhere in the program (P28-03, D-062).
@@ -3743,6 +3745,29 @@ pub const Parser = struct {
             },
         };
         score.deinit();
+    }
+
+    fn check_score_marks(self: *Parser, decl: mml.ScoreDecl) !void {
+        var diag = mml.Diagnostic{};
+        var part: usize = 0;
+        var clock = decl.build_clock(self.allocator, &diag, &part) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.InvalidScore => {
+                const msg = std.fmt.bufPrint(&self.diag_buf, "score '{s}' {s}: {s}", .{ decl.name, mml.PART_NAMES[part], diag.message }) catch "invalid MML";
+                for (self.score_part_checks.items) |check| {
+                    if (check.index != part or !std.mem.eql(u8, check.name, decl.name)) continue;
+                    self.diagnostic = .{
+                        .line = check.tok.opening_line() + diag.line - 1,
+                        .column = if (diag.line == 1) check.tok.col + diag.column else diag.column,
+                        .message = msg,
+                    };
+                    return error.UnexpectedToken;
+                }
+                self.diagnostic = .{ .line = decl.line, .column = 1, .message = msg };
+                return error.UnexpectedToken;
+            },
+        };
+        clock.deinit(self.allocator);
     }
 
     /// `play score <Name>` or `stop score` (P28-03, D-062).

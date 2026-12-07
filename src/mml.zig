@@ -33,6 +33,10 @@ pub const MAX_SID_PRESET: u32 = 7;
 /// Maximum number of script-declared custom SID instruments per script (P54-04, D-258).
 pub const MAX_CUSTOM_SID: usize = 32;
 pub const MAX_ARP_OFFSET: i32 = 24;
+/// Distinct `!Name` marks a score may hold across its parts (P63-02, D-300), and a mark name's
+/// longest spelling.
+pub const MAX_MARKS: usize = 64;
+pub const MAX_MARK_NAME: usize = 64;
 pub const MAX_OCTAVE: u8 = 8;
 
 pub const DEFAULT_TEMPO: u16 = 120;
@@ -178,8 +182,12 @@ pub const SidPatchDecl = struct {
 pub const InstrumentResolver = struct {
     fm_names: []const []const u8 = &.{},
     sid_names: []const []const u8 = &.{},
+    /// Accept any `@(Name)` as the first FM instrument. Only timing reads such a parse (the
+    /// score clock, D-300), and a custom instrument takes no time.
+    any: bool = false,
 
     pub fn find_fm(self: InstrumentResolver, name: []const u8) ?u8 {
+        if (self.any) return 0;
         for (self.fm_names, 0..) |candidate, i| {
             if (std.mem.eql(u8, candidate, name)) return @intCast(i);
         }
@@ -191,6 +199,17 @@ pub const InstrumentResolver = struct {
             if (std.mem.eql(u8, candidate, name)) return @intCast(i);
         }
         return null;
+    }
+};
+
+/// A `!Name` mark (P63-02, D-300): where its name lies in the part's MML text. The mark takes
+/// no time; the world's music clock fires `MusicAt(Score, Name)` as the playing score passes it.
+pub const Mark = struct {
+    start: u32,
+    len: u8,
+
+    pub fn name(self: Mark, text: []const u8) []const u8 {
+        return text[self.start..][0..self.len];
     }
 };
 
@@ -214,6 +233,8 @@ pub const Event = union(enum) {
     sid_custom: u8,
     /// 3-step semitone arpeggio override for SID voices (P54-02, D-254).
     arp: Arp,
+    /// A mark the score clock reads (P63-02, D-300); the synthesizer resynchronizes there.
+    mark: Mark,
 
     /// How long the event holds its track; state changes take no time.
     pub fn ticks(self: Event) u32 {
@@ -284,6 +305,72 @@ pub fn parse_with(
     };
 }
 
+/// The longest part, in ticks, the music clock times: about three hours at the slowest tempo.
+pub const MAX_CLOCK_TICKS: u64 = 1 << 30;
+
+/// A tempo change or a mark on a score's timeline, at a tick of its pass.
+pub const ClockEvent = struct {
+    at: u32,
+    what: union(enum) { tempo: u16, mark: u8 },
+
+    fn before(_: void, a: ClockEvent, b: ClockEvent) bool {
+        return a.at < b.at;
+    }
+};
+
+/// A score's timeline as the world's music clock steps it (P63-02, D-300). The first pass
+/// runs from tick 0 to `first_len`, when every part has ended; a score with an `L` then plays
+/// loop passes of `loop_len`, each part from its own `L`, as the synthesizer loops it. A score
+/// without marks has an empty clock and keeps synthesizer-led music.
+pub const ScoreClock = struct {
+    /// Mark names, owned, in the order first met (lead, bass, chords, drums).
+    marks: []const []const u8 = &.{},
+    /// Tempo changes and marks of the first pass and of a loop pass, ordered by tick.
+    first: []const ClockEvent = &.{},
+    again: []const ClockEvent = &.{},
+    first_len: u32 = 0,
+    /// 0 when the score plays once.
+    loop_len: u32 = 0,
+
+    pub fn deinit(self: *ScoreClock, allocator: std.mem.Allocator) void {
+        for (self.marks) |n| allocator.free(n);
+        allocator.free(self.marks);
+        allocator.free(self.first);
+        allocator.free(self.again);
+        self.* = .{};
+    }
+
+    pub fn has_marks(self: *const ScoreClock) bool {
+        return self.marks.len > 0;
+    }
+
+    pub fn mark_index(self: *const ScoreClock, name: []const u8) ?usize {
+        for (self.marks, 0..) |n, i| if (std.mem.eql(u8, n, name)) return i;
+        return null;
+    }
+};
+
+fn has_mark(events: []const ClockEvent, at: u64, index: usize) bool {
+    for (events) |e| switch (e.what) {
+        .mark => |m| if (m == index and e.at == at) return true,
+        else => {},
+    };
+    return false;
+}
+
+fn fail_at(diag: *Diagnostic, text: []const u8, at: usize, message: []const u8) ParseError {
+    var line: u32 = 1;
+    var column: u32 = 1;
+    for (text[0..@min(at, text.len)]) |ch| {
+        if (ch == '\n') {
+            line += 1;
+            column = 1;
+        } else column += 1;
+    }
+    diag.* = .{ .offset = at, .line = line, .column = column, .message = message };
+    return error.InvalidScore;
+}
+
 /// The four parts of a script score, in `MmlScore` order, with their directive words.
 pub const PART_COUNT: usize = 4;
 pub const PART_NAMES = [PART_COUNT][]const u8{ "lead", "bass", "chords", "drums" };
@@ -309,6 +396,9 @@ pub const ScoreDecl = struct {
     parts: [PART_COUNT][]const u8 = .{ "", "", "", "" },
     line: u32 = 0,
     end_line: u32 = 0,
+    /// The score's timeline for the world's music clock (P63-02, D-300), built by
+    /// `build_clock` when the program is compiled or loaded; empty when it has no marks.
+    clock: ScoreClock = .{},
 
     /// Checks every part; on failure `diag` holds the first error and `part` its index.
     pub fn validate(self: *const ScoreDecl, allocator: std.mem.Allocator, diag: *Diagnostic, part: *usize) ParseError!void {
@@ -328,9 +418,90 @@ pub const ScoreDecl = struct {
             var score = try parse_with(allocator, text, part_kind(i), resolver, diag);
             score.deinit();
         }
+        var clock = try self.build_clock(allocator, diag, part);
+        clock.deinit(allocator);
+    }
+
+    /// The score's tempo changes and marks on its timeline (P63-02, D-300). Fails when one mark
+    /// falls at different times in two parts, or the score holds more than `MAX_MARKS` marks;
+    /// `diag` then points into the part `part` names.
+    pub fn build_clock(self: *const ScoreDecl, allocator: std.mem.Allocator, diag: *Diagnostic, part: *usize) ParseError!ScoreClock {
+        var names = std.array_list.Managed([]const u8).init(allocator);
+        defer names.deinit();
+        var times = std.array_list.Managed(u32).init(allocator);
+        defer times.deinit();
+        var first = std.array_list.Managed(ClockEvent).init(allocator);
+        defer first.deinit();
+        var again = std.array_list.Managed(ClockEvent).init(allocator);
+        defer again.deinit();
+        var first_len: u64 = 0;
+        var loop_len: u64 = 0;
+        for (self.parts, 0..) |text, i| {
+            part.* = i;
+            // Instruments take no time, so any `@(Name)` parses here.
+            var score = try parse_with(allocator, text, part_kind(i), .{ .any = true }, diag);
+            defer score.deinit();
+            var loop_at: u64 = 0;
+            var t: u64 = 0;
+            for (score.events, 0..) |e, k| {
+                if (score.loop_start == k) loop_at = t;
+                const looped = if (score.loop_start) |ls| k >= ls else false;
+                switch (e) {
+                    .tempo => |bpm| {
+                        try first.append(.{ .at = @intCast(t), .what = .{ .tempo = bpm } });
+                        if (looped) try again.append(.{ .at = @intCast(t - loop_at), .what = .{ .tempo = bpm } });
+                    },
+                    .mark => |m| {
+                        const name = m.name(text);
+                        const index = for (names.items, 0..) |known, n| {
+                            if (std.mem.eql(u8, known, name)) break n;
+                        } else blk: {
+                            if (names.items.len == MAX_MARKS) return fail_at(diag, text, m.start - 1, "a score holds at most 64 marks");
+                            try names.append(name);
+                            try times.append(@intCast(t));
+                            break :blk names.items.len - 1;
+                        };
+                        // Two parts name one mark for one moment; it fires once there.
+                        if (times.items[index] != t) return fail_at(diag, text, m.start - 1, "a mark falls at one time in every part");
+                        if (!has_mark(first.items, t, index)) try first.append(.{ .at = @intCast(t), .what = .{ .mark = @intCast(index) } });
+                        if (looped and !has_mark(again.items, t - loop_at, index)) try again.append(.{ .at = @intCast(t - loop_at), .what = .{ .mark = @intCast(index) } });
+                    },
+                    else => {},
+                }
+                t += e.ticks();
+                if (t > MAX_CLOCK_TICKS) return fail_at(diag, text, 0, "score is too long for the music clock");
+            }
+            first_len = @max(first_len, t);
+            if (score.loop_start != null) loop_len = @max(loop_len, t - loop_at);
+        }
+        if (names.items.len == 0) return .{};
+        // Stable, so tempo changes at one time keep part order and the last part's wins, as
+        // the synthesizer reads them.
+        std.sort.block(ClockEvent, first.items, {}, ClockEvent.before);
+        std.sort.block(ClockEvent, again.items, {}, ClockEvent.before);
+        const owned = try allocator.alloc([]const u8, names.items.len);
+        var made: usize = 0;
+        errdefer {
+            for (owned[0..made]) |n| allocator.free(n);
+            allocator.free(owned);
+        }
+        for (names.items, 0..) |n, k| {
+            owned[k] = try allocator.dupe(u8, n);
+            made += 1;
+        }
+        const first_owned = try first.toOwnedSlice();
+        errdefer allocator.free(first_owned);
+        return .{
+            .marks = owned,
+            .first = first_owned,
+            .again = try again.toOwnedSlice(),
+            .first_len = @intCast(first_len),
+            .loop_len = @intCast(loop_len),
+        };
     }
 
     pub fn deinit_owned(self: *ScoreDecl, allocator: std.mem.Allocator) void {
+        self.clock.deinit(allocator);
         allocator.free(self.name);
         for (self.scenes) |scene| allocator.free(scene);
         allocator.free(self.scenes);
@@ -676,6 +847,26 @@ const Parser = struct {
                     self.depth += 1;
                 },
                 ']' => try self.close_repeat(at),
+                '!' => {
+                    // A mark names one score time, so it may not repeat, and a part names it once.
+                    if (self.depth > 0) return self.fail(at, "a mark cannot sit inside a repeat");
+                    self.pos += 1;
+                    const start = self.pos;
+                    while (self.peek()) |ic| {
+                        const ok = (ic >= 'a' and ic <= 'z') or (ic >= 'A' and ic <= 'Z') or (ic >= '0' and ic <= '9') or ic == '_';
+                        if (!ok) break;
+                        self.pos += 1;
+                    }
+                    const name = self.text[start..self.pos];
+                    if (name.len == 0 or name[0] < 'A' or name[0] > 'Z') return self.fail(at, "a mark is ! and a capitalized name");
+                    if (name.len > MAX_MARK_NAME) return self.fail(at, "mark name is too long (max 64 characters)");
+                    if (start > std.math.maxInt(u32)) return self.fail(at, "score text is too long");
+                    for (self.events.items) |e| switch (e) {
+                        .mark => |m| if (std.mem.eql(u8, m.name(self.text), name)) return self.fail(at, "a part names a mark once"),
+                        else => {},
+                    };
+                    try self.emit(at, .{ .mark = .{ .start = @intCast(start), .len = @intCast(name.len) } });
+                },
                 'L' => {
                     if (self.depth > 0) return self.fail(at, "L cannot sit inside a repeat");
                     if (self.loop_start != null) return self.fail(at, "a track has one L");
@@ -902,4 +1093,19 @@ test "P54-04: custom SID selector @(Name) resolves alongside custom FM and suppo
     try testing.expectEqual(Event{ .arp = .{ .offsets = .{ 0, 3, 7 }, .len = 3 } }, score.events[3]);
     try testing.expectEqual(Event{ .sid_custom = 1 }, score.events[5]);
     try testing.expectEqual(Event{ .sid_preset = 2 }, score.events[7]);
+}
+
+test "P63-02: a !Name mark takes no time, and is refused in a repeat, lower case, or twice" {
+    var score = try parse_ok("c4 !Bridge d4", .melodic);
+    defer score.deinit();
+    try testing.expectEqual(@as(usize, 3), score.events.len);
+    try testing.expectEqualStrings("Bridge", score.events[1].mark.name("c4 !Bridge d4"));
+    try testing.expectEqual(@as(u32, 0), score.events[1].ticks());
+    var drums = try parse_ok("k !Hit s", .percussion);
+    drums.deinit();
+    try expect_error("[c !A]2", .melodic, 4, "a mark cannot sit inside a repeat");
+    try expect_error("c !bridge", .melodic, 3, "a mark is ! and a capitalized name");
+    try expect_error("c ! d", .melodic, 3, "a mark is ! and a capitalized name");
+    try expect_error("!A c !A", .melodic, 6, "a part names a mark once");
+    try expect_error("c4 !A &c4", .melodic, 7, "& must follow a note, rest, or drum hit");
 }

@@ -1,0 +1,6 @@
+# A mark in a repeat would name several moments, so it is refused.
+# pins: D-300
+# expect error: UnexpectedToken 6:12
+
+score Theme:
+  lead "[c !Turn]2"

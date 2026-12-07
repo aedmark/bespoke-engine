@@ -1084,6 +1084,7 @@ fn failure_message(err: anyerror) []const u8 {
         error.InvalidGoal => "invalid goal or too many goals; check need names, prerequisites, rooms, and hint tiers",
         error.InvalidSpellbook => "invalid spellbook; check word kinds and tiers, and that each spell names a power, an element, and a form",
         error.InvalidDecision => "invalid decision; check its actor, cue, trigger lines, and scored options",
+        error.InvalidScoreConfig => "invalid score; a mark falls at different times in two parts",
         error.InvalidRedLine => "invalid red lines; each must name an option a decision offers that character, and a decision needs one option left",
         error.InvalidArt => "invalid pixel art; the parser should have named the declaration, so please report this script",
         error.InvalidDilemma => "invalid dilemma; check its actor, cue, trigger lines, and that no decision shares its name",
