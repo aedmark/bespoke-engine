@@ -1,0 +1,7 @@
+# A jump's guard is a fact about named things; a variable would match nothing in particular.
+# pins: D-302
+# expect error: UnexpectedToken 7:3
+
+score Theme:
+  lead "c1 !Top c1 !Turn c1"
+  jump Turn to Top while Lit(lamp)

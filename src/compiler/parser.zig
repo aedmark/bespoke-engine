@@ -3695,8 +3695,30 @@ pub const Parser = struct {
         _ = try self.expect(.indent);
         var end_line = start_line;
         var scenes = std.array_list.Managed([]const u8).init(self.allocator);
+        var jumps = std.array_list.Managed(mml.JumpDecl).init(self.allocator);
         var seen = @as([mml.PART_COUNT]bool, @splat(false));
         while (self.current.tag != .dedent and self.current.tag != .eof) {
+            if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "jump")) {
+                // `jump <From> to <To> while [!]<Fact>` (P63-03, D-302).
+                const at = self.current;
+                end_line = @max(end_line, at.line);
+                try self.advance();
+                const from = (try self.expect(.identifier)).slice;
+                _ = try self.expect(.kw_to);
+                const to = (try self.expect(.identifier)).slice;
+                try self.take_word("while");
+                const negated = self.current.tag == .kw_not;
+                if (negated) try self.advance();
+                const pattern = try self.parse_fact_pattern();
+                if (pattern.args.len == 0 or pattern.args.len > 2) return self.error_at(at, "score '{s}' jump guards with a fact of one or two things", .{name});
+                for (pattern.args) |arg| {
+                    const ok = arg.len > 0 and ((arg[0] >= 'A' and arg[0] <= 'Z') or (arg[0] >= '0' and arg[0] <= '9'));
+                    if (!ok) return self.error_at(at, "score '{s}' jump guards with a fact of named things, not '{s}'", .{ name, arg });
+                }
+                if (jumps.items.len == mml.MAX_JUMPS) return self.error_at(at, "score '{s}' has more than {d} jumps", .{ name, mml.MAX_JUMPS });
+                try jumps.append(.{ .from = from, .to = to, .negated = negated, .relation = pattern.relation, .args = pattern.args, .line = at.line, .column = at.col });
+                continue;
+            }
             if (self.current.tag == .kw_scene) {
                 end_line = @max(end_line, self.current.line);
                 try self.advance();
@@ -3711,7 +3733,7 @@ pub const Parser = struct {
             const directive = self.current.slice;
             const index = for (mml.PART_NAMES, 0..) |part, i| {
                 if (self.current.tag == .identifier and std.mem.eql(u8, part, directive)) break i;
-            } else return self.set_error("unknown score directive '{s}'; use lead, bass, chords, drums, or scene", .{directive});
+            } else return self.set_error("unknown score directive '{s}'; use lead, bass, chords, drums, scene, or jump", .{directive});
             if (seen[index]) return self.set_error("score '{s}' declares {s} twice", .{ name, directive });
             seen[index] = true;
             try self.advance();
@@ -3724,6 +3746,7 @@ pub const Parser = struct {
         }
         _ = try self.expect(.dedent);
         decl.scenes = try scenes.toOwnedSlice();
+        decl.jumps = try jumps.toOwnedSlice();
         decl.end_line = end_line;
         return decl;
     }
@@ -3767,7 +3790,14 @@ pub const Parser = struct {
                 return error.UnexpectedToken;
             },
         };
-        clock.deinit(self.allocator);
+        defer clock.deinit(self.allocator);
+        // A jump leaves from a mark of this score and lands on one (P63-03, D-302).
+        for (decl.jumps) |j| for ([_][]const u8{ j.from, j.to }) |m| {
+            if (clock.mark_index(m) != null) continue;
+            const msg = std.fmt.bufPrint(&self.diag_buf, "score '{s}' jumps by '{s}', which is not one of its marks", .{ decl.name, m }) catch "jump names an unknown mark";
+            self.diagnostic = .{ .line = j.line, .column = j.column, .message = msg };
+            return error.UnexpectedToken;
+        };
     }
 
     /// `play score <Name>` or `stop score` (P28-03, D-062).

@@ -1,0 +1,7 @@
+# A jump leaves from and lands on marks of its own score; another score's music changes with P63-05.
+# pins: D-302
+# expect error: UnexpectedToken 7:3
+
+score Theme:
+  lead "c1 !Top c1"
+  jump Top to Bridge while Lit(Lamp)

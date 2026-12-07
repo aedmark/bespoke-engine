@@ -1385,6 +1385,29 @@ pub const Codegen = struct {
                 _ = try music_clock.relations(mut_self.world);
                 for (score.clock.marks) |m| _ = try mut_self.intern_entity_checked(m);
             }
+            // Jumps (P63-03, D-302): marks to indexes, the guard's fact to world ids. A one-place
+            // fact matches whatever it stores; a two-place fact its object or value.
+            for (ast.scores.items, mut_self.scores.items) |decl, *score| {
+                if (decl.jumps.len == 0) continue;
+                mut_self.error_context = decl.name;
+                _ = try mut_self.world.intern_relation_kind(music_clock.ARMED_RELATION, .property, .number);
+                const jumps = try mut_self.allocator.alloc(mml.ClockJump, decl.jumps.len);
+                score.clock.jumps = jumps;
+                for (decl.jumps, jumps) |j, *out| {
+                    const from = score.clock.mark_index(j.from) orelse return error.InvalidScoreConfig;
+                    const to = score.clock.mark_index(j.to) orelse return error.InvalidScoreConfig;
+                    const rel = try mut_self.resolve_relation(j.relation);
+                    if (j.args.len > 1) try mut_self.note_object_kind(j.relation, j.args[1]);
+                    out.* = .{
+                        .from = @intCast(from),
+                        .to = @intCast(to),
+                        .negated = j.negated,
+                        .subject = (try mut_self.intern_entity_checked(j.args[0])).to_int(),
+                        .relation = rel.to_int(),
+                        .object = if (j.args.len > 1) try mut_self.fact_value(j.relation, j.args[1]) else null,
+                    };
+                }
+            }
         }
 
         // 2b. Build the draft note table; a declared reverse becomes its own entry (D-029)
@@ -4688,7 +4711,7 @@ test "P28-03: score errors name the script position, the part, and the rule brok
         .{ .source = "score A:\n  lead \"c4 x\"\n", .line = 2, .column = 12, .message = "score 'A' lead: unknown MML command" },
         .{ .source = "score A: \"o4 k\"\n", .line = 1, .column = 14, .message = "score 'A' lead: drum letters k, s, and h belong on a percussion track" },
         .{ .source = "score A:\n  drums \"c4\"\n", .line = 2, .column = 10, .message = "score 'A' drums: a percussion track plays k, s, and h, not notes" },
-        .{ .source = "score A:\n  tune \"c\"\n", .line = 2, .column = 3, .message = "unknown score directive 'tune'; use lead, bass, chords, drums, or scene" },
+        .{ .source = "score A:\n  tune \"c\"\n", .line = 2, .column = 3, .message = "unknown score directive 'tune'; use lead, bass, chords, drums, scene, or jump" },
         .{ .source = "score A:\n  lead \"c\"\n  lead \"d\"\n", .line = 3, .column = 3, .message = "score 'A' declares lead twice" },
         .{ .source = "score A:\n  bass c\n", .line = 2, .column = 8, .message = "score 'A' bass needs an MML string" },
         .{ .source = "score A: \"c\"\nscore A: \"d\"\n", .line = 3, .column = 1, .message = "score 'A' is declared twice" },
@@ -4697,6 +4720,9 @@ test "P28-03: score errors name the script position, the part, and the rule brok
         // Marks (P63-02, D-300): one time in every part, never inside a repeat.
         .{ .source = "score A:\n  lead \"c2 !Turn c2\"\n  bass \"c4 !Turn c2\"\n", .line = 3, .column = 12, .message = "score 'A' bass: a mark falls at one time in every part" },
         .{ .source = "score A: \"[c !A]2\"\n", .line = 1, .column = 14, .message = "score 'A' lead: a mark cannot sit inside a repeat" },
+        // Jumps (P63-03, D-302): between the score's own marks, guarded by named things.
+        .{ .source = "score A:\n  lead \"c !X c\"\n  jump X to Y while Lit(Lamp)\n", .line = 3, .column = 3, .message = "score 'A' jumps by 'Y', which is not one of its marks" },
+        .{ .source = "score A:\n  lead \"c !X c\"\n  jump X to X while Lit(lamp)\n", .line = 3, .column = 3, .message = "score 'A' jump guards with a fact of named things, not 'lamp'" },
     };
     for (cases) |case| {
         const res = compiler.check_source(testing.allocator, case.source);

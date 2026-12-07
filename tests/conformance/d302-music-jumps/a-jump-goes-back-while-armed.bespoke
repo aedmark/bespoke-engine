@@ -1,0 +1,23 @@
+# While a jump's guard holds, the world goes on from its mark when the score reaches the jump's
+# mark, so the music after it is never reached. At t120 a tick holds 96 ticks of music: Turn
+# lies at 384 and After at 480; the jump keeps the score between Top (192) and Turn.
+# pins: D-302
+# ticks: 9
+# expect fact: Heard(Turn)
+# expect no fact: Heard(After)
+
+scene Yard:
+  cast: Hero, Harbour
+
+score Theme:
+  scene Yard
+  lead "t120 c1 !Top c1 !Turn c2 !After c2"
+  jump Turn to Top while !Calm(Harbour)
+
+transition to scene Yard
+
+on cue MusicAt(Theme, Turn):
+  remember Heard(Turn)
+
+on cue MusicAt(Theme, After):
+  remember Heard(After)

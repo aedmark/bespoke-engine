@@ -522,6 +522,8 @@ pub const RenderFrame = struct {
     current_score_len: u8 = 0,
     /// The world's music position for that score, when it has marks (P63-02, D-300).
     music_clock: ?music_clock_mod.Position = null,
+    /// Which of its jumps are armed (P63-03, D-302); in a turn game the only music state.
+    music_armed: u32 = 0,
     max_history_tick: u64,
     /// The host's own status for its presentation (P32-03b, D-041): bytes the engine never
     /// reads, filled by the bridge's status hook and read back typed with `host_status`.
@@ -634,8 +636,9 @@ fn capture_dialogue(world: *const World, frame: *RenderFrame) void {
 }
 
 /// Passes the frame's music position to the synthesizer (P63-02, D-300).
-pub fn follow_music_clock(ab: *audio.AudioBridge, clock: ?music_clock_mod.Position) void {
-    if (clock) |c| ab.follow_music_clock(c.looping, c.tick, c.tempo) else ab.drop_music_clock();
+pub fn follow_music_clock(ab: *audio.AudioBridge, clock: ?music_clock_mod.Position, armed: u32) void {
+    const position: ?audio.ClockPosition = if (clock) |c| .{ .looping = c.looping, .tick = c.tick, .tempo = c.tempo } else null;
+    ab.follow_music_clock(position, armed);
 }
 
 /// The score a script wants now: the `PlayingScore` property of `Music` if set, else the
@@ -1060,8 +1063,10 @@ pub const DisplayBridge = struct {
         // or rewind brings its music back without the compiled program.
         self.back_buffer.current_score_len = 0;
         self.back_buffer.music_clock = null;
+        self.back_buffer.music_armed = 0;
         if (current_score_entity(world, scene)) |score_id| {
             self.back_buffer.music_clock = music_clock_mod.position(world, score_id);
+            self.back_buffer.music_armed = music_clock_mod.armed_jumps(world, score_id);
             if (world.get_entity_name(score_id)) |name| {
                 const len = @min(name.len, self.back_buffer.current_score.len);
                 @memcpy(self.back_buffer.current_score[0..len], name[0..len]);
@@ -1080,7 +1085,7 @@ pub const DisplayBridge = struct {
         // 9. Forward scene and cues to attached audio bridge (P16-01, P16-03, D-019)
         if (self.audio_bridge) |ab| {
             ab.process_scene_and_cues(self.back_buffer.get_current_scene(), self.back_buffer.get_current_score());
-            follow_music_clock(ab, self.back_buffer.music_clock);
+            follow_music_clock(ab, self.back_buffer.music_clock, self.back_buffer.music_armed);
         }
     }
 

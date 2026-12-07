@@ -1,0 +1,18 @@
+# Once the guard no longer holds, the score plays through the jump's mark.
+# pins: D-302
+# ticks: 9
+# expect fact: Heard(After)
+
+scene Yard:
+  cast: Hero, Harbour
+
+score Theme:
+  scene Yard
+  lead "t120 c1 !Top c1 !Turn c2 !After c2"
+  jump Turn to Top while !Calm(Harbour)
+
+transition to scene Yard
+remember Calm(Harbour)
+
+on cue MusicAt(Theme, After):
+  remember Heard(After)

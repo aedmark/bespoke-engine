@@ -3879,6 +3879,21 @@ P63-02 needed the form of a mark, the cue it fires, and where the world keeps th
 
 **Consequences:** Studio's Music Tracker opens a score with marks read-only, since its rows keep no marks. A package's score text with a mark needs a reader from this release, because packages re-parse MML on load. A mark may share its name with another thing, such as a prop, and is then that thing.
 
+## D-302 Jumps by Fact (2026-12-07, status: accepted; P63-03)
+
+P63-03 needed the form of a jump, what guards it, what happens to the notes sounding, and whether a jump may land in another score. The maintainer chose on 2026-12-07.
+
+1. **The form.** A score line `jump <From> to <To> while <Fact>`, beside its part and `scene` lines, where `From` and `To` are marks of the same score. `<Fact>` is one fact of one or two named things or a number (`Danger(Harbour)`, `Tide(Harbour, 3)`), or its negation with `!` or `not` (D-271). A variable is refused, since a jump names one moment and one condition. A score holds at most 32 jumps.
+2. **Who decides.** The world, as its music clock reaches `From` (D-301): the first jump from that mark, in source order, whose fact holds (or, negated, does not) sends the score on from `To` in the first pass, at the tempo in force there, with the rest of the second played from there. `From` fires its `MusicAt` cue as it is passed; `To` does not, since it was not passed. A jump acts every time while its fact holds, so a script arms it with `remember` and disarms it with `forget`, and a one-shot jump is a `MusicAt` handler that forgets the fact. At most 16 jumps are taken in one second.
+3. **Notes.** Cut and start: at a jump the synthesizer ends the notes sounding and starts the notes sounding at `To` from there, so every part lands in step. This is the second of the two ways the expired patent describes (D-301 point 7), and the way P63-02's seek already moves.
+4. **The synthesizer takes the same jumps.** Each tick the world writes `#ClockArmed`, a property of `Music` with one bit per jump whose fact holds, in a turn game too. The frame and the audio bridge pass it on, and the synthesizer takes the first armed jump from a mark as it reads that mark, then skips its clock check at that mark, since the world's report may not show the jump yet. In a turn game, which keeps no position (Q-037), this is how its music answers the facts.
+5. **Packages.** Jumps ride in a new optional section, `SJMP`, written only when a score has a `jump` line: mark indexes and the fact as world ids. An older reader skips it and plays the score straight through, with its marks. `tests/fixtures/compat/format-1-score-jumps.bspk` pins it.
+6. **Another score.** A jump into another score needs the change of score to wait for a mark, which is P63-05's subject; it moves there (`jump <From> to <Score> <Mark>`). A jump in P63-03 stays within its score.
+
+**Alternatives:** `at <From> jump to <To> if <Fact>`; a positive fact only; keeping held notes across a jump, the patent's first way; building the mark-timed change of score here.
+
+**Consequences:** a jump between marks at one moment cannot spin, by the per-second cap; a jump whose fact flips between the world's tick and the synthesizer's mark is corrected at the next mark by D-301's clock check. The synthesizer's seek replays its score from the top, so a long score's jump costs time on the audio thread, bounded by `MAX_SEEK_TICKS`.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -271,10 +271,17 @@ pub const AudioEvent = union(enum) {
 /// and moves to this one at its marks.
 pub const ClockReport = struct {
     track: ?u8,
-    looping: bool,
-    tick: u32,
-    tempo: u16,
+    /// False in a turn game, which keeps no position: only `armed` is reported.
+    positioned: bool = true,
+    looping: bool = false,
+    tick: u32 = 0,
+    tempo: u16 = mml.DEFAULT_TEMPO,
+    /// One bit per jump of the score whose fact holds (P63-03, D-302).
+    armed: u32 = 0,
 };
+
+/// Where the world's music clock stands, as a host passes it to the bridge.
+pub const ClockPosition = struct { looping: bool, tick: u32, tempo: u16 };
 
 /// The most score ticks a seek reads: about an hour and a half at the fastest tempo.
 pub const MAX_SEEK_TICKS: u32 = 1 << 20;
@@ -354,6 +361,10 @@ pub const MmlScore = struct {
     fm_patches: []const FmPatch = &.{},
     /// Script-declared custom SID instruments referenced by `.sid_custom` events (P54-04, D-258).
     sid_patches: []const SidPatch = &.{},
+    /// The score's jumps and each mark's first-pass tick, from its clock (P63-03, D-302). The
+    /// synthesizer takes an armed jump as it reads the jump's mark.
+    jumps: []const mml.ClockJump = &.{},
+    mark_ticks: []const u32 = &.{},
 
     pub fn part(self: *const MmlScore, which: MmlPart) MmlTrack {
         return self.parts[@intFromEnum(which)];
@@ -430,6 +441,8 @@ pub const MmlState = struct {
     mark_reached: bool = false,
     /// The world's clock has been checked since this score started.
     followed: bool = false,
+    /// One bit per mark index read since the last sample (P63-03, D-302).
+    marks_hit: u64 = 0,
 };
 
 // ---------------------------------------------------------------------------
@@ -1347,7 +1360,10 @@ pub const ChiptuneSynth = struct {
                     if (percussion) self.mml_hit(h.drum, p.volume);
                     p.wait = h.ticks;
                 },
-                .mark => self.mml.mark_reached = true,
+                .mark => |m| {
+                    self.mml.mark_reached = true;
+                    if (m.index < 64) self.mml.marks_hit |= @as(u64, 1) << @intCast(m.index);
+                },
             }
             if (p.wait > 0) return;
         }
@@ -1457,7 +1473,28 @@ pub const ChiptuneSynth = struct {
             self.mml_tick();
         }
         self.world_samples +|= 1;
+        // An armed jump is the world's decision at this mark; the clock check waits for the
+        // next mark, since the world's report may not show the jump yet.
+        if (self.mml.marks_hit != 0 and self.take_jump()) return;
         if (self.mml.mark_reached or (!self.mml.followed and self.world_clock != null)) self.follow_world();
+    }
+
+    /// At a mark, takes the first armed jump from a mark just read, cutting the notes sounding
+    /// and starting those sounding at the destination (P63-03, D-302).
+    fn take_jump(self: *ChiptuneSynth) bool {
+        const hit = self.mml.marks_hit;
+        self.mml.marks_hit = 0;
+        const report = self.world_clock orelse return false;
+        if (report.track != self.current_track or report.armed == 0) return false;
+        const score = self.mml.score orelse return false;
+        for (score.jumps, 0..) |j, k| {
+            if (k >= 32 or report.armed & (@as(u32, 1) << @intCast(k)) == 0) continue;
+            if (j.from >= 64 or hit & (@as(u64, 1) << @intCast(j.from)) == 0) continue;
+            if (j.to >= score.mark_ticks.len) return false;
+            self.seek_mml(false, score.mark_ticks[j.to]);
+            return true;
+        }
+        return false;
     }
 
     /// Takes the world's music position (P63-02, D-300); time since is counted from here.
@@ -1473,7 +1510,7 @@ pub const ChiptuneSynth = struct {
     fn follow_world(self: *ChiptuneSynth) void {
         self.mml.mark_reached = false;
         const report = self.world_clock orelse return;
-        if (report.track != self.current_track or self.mml.score == null) return;
+        if (report.track != self.current_track or self.mml.score == null or !report.positioned) return;
         self.mml.followed = true;
         const ahead = self.world_samples * report.tempo * (mml.TICKS_PER_WHOLE / 4) / (@as(u64, self.sample_rate) * 60);
         const target: u32 = @intCast(@min(@as(u64, report.tick) + ahead, std.math.maxInt(u32)));
@@ -1488,6 +1525,7 @@ pub const ChiptuneSynth = struct {
     /// Plays the score from its top, silently reading every tick up to the pass and tick asked
     /// for; the notes sounding there then sound from their start.
     fn seek_mml(self: *ChiptuneSynth, looping: bool, tick: u32) void {
+        for (0..3) |i| self.mml_note_off(i);
         self.start_mml(self.current_track);
         var read: u32 = 0;
         while (read < MAX_SEEK_TICKS) : (read += 1) {
@@ -1498,6 +1536,7 @@ pub const ChiptuneSynth = struct {
             self.mml_tick();
         }
         self.mml.mark_reached = false;
+        self.mml.marks_hit = 0;
         self.mml.followed = true;
     }
 
@@ -2046,8 +2085,14 @@ pub const AudioBridge = struct {
     /// Passes the world's music position for the score playing to the synthesizer, when it
     /// changes (P63-02, D-300); null for a score without marks or a turn game. Call after
     /// `process_scene_and_cues`, which picks the track it belongs to.
-    pub fn follow_music_clock(self: *AudioBridge, looping: bool, tick: u32, tempo: u16) void {
-        const report = ClockReport{ .track = self.last_track, .looping = looping, .tick = tick, .tempo = tempo };
+    pub fn follow_music_clock(self: *AudioBridge, position: ?ClockPosition, armed: u32) void {
+        if (position == null and armed == 0) return self.drop_music_clock();
+        var report = ClockReport{ .track = self.last_track, .positioned = position != null, .armed = armed };
+        if (position) |p| {
+            report.looping = p.looping;
+            report.tick = p.tick;
+            report.tempo = p.tempo;
+        }
         if (self.last_clock) |last| if (std.meta.eql(last, report)) return;
         self.last_clock = report;
         self.push(.{ .world_clock = report });
@@ -3499,4 +3544,38 @@ test "D-300: the synthesizer stays within a beat of the world's clock and jumps 
     u.follow_clock(.{ .track = 3, .looping = false, .tick = 300, .tempo = 120 });
     run_to_tick(&u, 60);
     try testing.expectEqual(@as(u32, 60), u.mml.pass_tick);
+}
+
+test "D-302: at a mark the synthesizer takes the jump the world armed, with or without a position" {
+    var f = MmlFixture{};
+    defer f.deinit();
+    // Quarters of 48 ticks: A at 48, B at 144. A jump from B back to A.
+    try f.init(.{ "t120 c4 !A c4 c4 !B c4 c4", "", "", "" });
+    var k: u8 = 0;
+    for (f.parsed[0].events) |*e| switch (e.*) {
+        .mark => |*m| {
+            m.index = k;
+            k += 1;
+        },
+        else => {},
+    };
+    const jumps = [_]mml.ClockJump{.{ .from = 1, .to = 0, .subject = 1, .relation = 1 }};
+    f.score.jumps = &jumps;
+    f.score.mark_ticks = &.{ 48, 144 };
+    // A turn game reports no position, only the armed jump: at B the score goes back to A.
+    var t = f.synth();
+    t.follow_clock(.{ .track = 0, .positioned = false, .armed = 1 });
+    render_frames(&t, 22_050 * 3 + 100);
+    try testing.expectEqual(@as(u32, 48), t.mml.pass_tick);
+    try testing.expect(!t.mml.looping);
+    // Unarmed, B passes.
+    var u = f.synth();
+    u.follow_clock(.{ .track = 0, .positioned = false, .armed = 0 });
+    render_frames(&u, 22_050 * 3 + 100);
+    try testing.expectEqual(@as(u32, 144), u.mml.pass_tick);
+    // With a position the world keeps pace with, the jump is taken and no seek follows it.
+    var w = f.synth();
+    w.follow_clock(.{ .track = 0, .looping = false, .tick = 0, .tempo = 120, .armed = 1 });
+    render_frames(&w, 22_050 * 3 + 100);
+    try testing.expectEqual(@as(u32, 48), w.mml.pass_tick);
 }

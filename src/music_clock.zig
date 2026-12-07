@@ -23,6 +23,9 @@ pub const AT_RELATION = "#ClockAt";
 pub const CARRY_RELATION = "#ClockCarry";
 pub const TEMPO_RELATION = "#ClockTempo";
 pub const RELATIONS = [_][]const u8{ SCORE_RELATION, AT_RELATION, CARRY_RELATION, TEMPO_RELATION };
+/// One bit per `jump` line of the score playing whose fact holds (P63-03, D-302): written each
+/// tick, in a turn game too, so the synthesizer takes at its marks the jumps the world would.
+pub const ARMED_RELATION = "#ClockArmed";
 pub const LOOP_BIT: u32 = 1 << 31;
 
 /// A second is cut into this many steps; at tempo T each step moves the score T * 48 units,
@@ -61,16 +64,24 @@ pub const Firings = struct {
     }
 };
 
-/// The top of a score: the first pass at tick 0, with what lies at tick 0 applied.
-pub fn start(clock: *const mml.ScoreClock, fired: *Firings) Position {
+/// The top of a score: the first pass at tick 0, with what lies at tick 0 applied, and a jump
+/// from a mark there taken.
+pub fn start(clock: *const mml.ScoreClock, fired: *Firings, armed: u32) Position {
     var pos = Position{};
+    const before = fired.len;
     apply(clock.first, 0, &pos, fired);
+    _ = take_jump(clock, &pos, fired.slice()[before..], armed);
     return pos;
 }
 
-/// Steps one second of music from `pos`, firing each mark it reaches.
-pub fn advance(clock: *const mml.ScoreClock, pos: *Position, fired: *Firings) void {
+/// The most jumps taken in one second, so jumps between marks at one moment cannot spin.
+pub const MAX_JUMPS_A_SECOND: usize = 16;
+
+/// Steps one second of music from `pos`, firing each mark it reaches and taking the first jump
+/// from those marks that `armed` holds (P63-03, D-302).
+pub fn advance(clock: *const mml.ScoreClock, pos: *Position, fired: *Firings, armed: u32) void {
     var steps: u64 = STEPS_PER_SECOND;
+    var jumps: usize = 0;
     while (!pos.ended(clock)) {
         const events = if (pos.looping) clock.again else clock.first;
         const len: u32 = if (pos.looping) clock.loop_len else clock.first_len;
@@ -94,14 +105,56 @@ pub fn advance(clock: *const mml.ScoreClock, pos: *Position, fired: *Firings) vo
         steps -= n;
         pos.carry = @intCast(pos.carry + n * rate - span * UNITS_PER_TICK);
         pos.tick = next;
+        const before = fired.len;
         apply(events, next, pos, fired);
+        if (jumps < MAX_JUMPS_A_SECOND and take_jump(clock, pos, fired.slice()[before..], armed)) {
+            jumps += 1;
+            continue;
+        }
         if (next == len) {
             if (clock.loop_len == 0) return;
             pos.looping = true;
             pos.tick = 0;
+            const at_top = fired.len;
             apply(clock.again, 0, pos, fired);
+            if (jumps < MAX_JUMPS_A_SECOND and take_jump(clock, pos, fired.slice()[at_top..], armed)) jumps += 1;
         }
     }
+}
+
+/// Takes the first jump, in source order, from one of the marks just passed whose bit `armed`
+/// holds: the score goes on from the jump's mark in the first pass, at the tempo in force
+/// there. The mark landed on does not fire; it was not passed.
+fn take_jump(clock: *const mml.ScoreClock, pos: *Position, passed: []const u8, armed: u32) bool {
+    if (armed == 0 or passed.len == 0) return false;
+    const j = first_jump(clock.jumps, passed, armed) orelse return false;
+    const to = clock.mark_ticks[j.to];
+    pos.looping = false;
+    pos.tick = to;
+    pos.tempo = tempo_at(clock, to);
+    return true;
+}
+
+/// The first jump, in source order, armed and leaving from one of `passed`.
+pub fn first_jump(jumps: []const mml.ClockJump, passed: []const u8, armed: u32) ?mml.ClockJump {
+    for (jumps, 0..) |j, k| {
+        if (k >= 32 or armed & (@as(u32, 1) << @intCast(k)) == 0) continue;
+        if (std.mem.indexOfScalar(u8, passed, j.from) != null) return j;
+    }
+    return null;
+}
+
+/// The tempo in force at `tick` of the first pass.
+fn tempo_at(clock: *const mml.ScoreClock, tick: u32) u16 {
+    var tempo: u16 = mml.DEFAULT_TEMPO;
+    for (clock.first) |e| {
+        if (e.at > tick) break;
+        switch (e.what) {
+            .tempo => |bpm| tempo = bpm,
+            .mark => {},
+        }
+    }
+    return tempo;
 }
 
 /// Applies the tempo changes and fires the marks at `tick`.
@@ -116,10 +169,22 @@ fn apply(events: []const mml.ClockEvent, tick: u32, pos: *Position, fired: *Firi
     }
 }
 
+/// One bit per jump of `clock` whose fact holds now, or, negated, does not (D-302).
+pub fn armed_mask(world: *const World, clock: *const mml.ScoreClock) u32 {
+    var mask: u32 = 0;
+    for (clock.jumps, 0..) |j, k| {
+        if (k >= 32) break;
+        const holds = world.has_fact(EntityId.from_int(j.subject), world_mod.RelationKind.from_int(j.relation), j.object);
+        if (holds != j.negated) mask |= @as(u32, 1) << @intCast(k);
+    }
+    return mask;
+}
+
 /// The world's step: reads the position of the score playing, steps it one second (or starts
 /// it), writes it back, and returns the score and the marks passed. A score without marks, or
-/// none, clears the position.
-pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fired: *Firings) !?usize {
+/// none, clears the position. In a turn game (`turns`) no position is kept: only which jumps
+/// are armed, for the synthesizer to read at its own marks (Q-037).
+pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fired: *Firings, turns: bool) !?usize {
     const index = score_index(world, scores, playing) orelse {
         try clear(world);
         return null;
@@ -127,8 +192,15 @@ pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fi
     const clock = &scores[index].clock;
     const music = try world.intern_entity(mml.MUSIC_ENTITY);
     const rels = try relations(world);
+    const armed = armed_mask(world, clock);
+    const armed_rel = try world.intern_relation_kind(ARMED_RELATION, .property, .number);
+    if (clock.jumps.len > 0) try world.remember(music, armed_rel, armed, 0) else _ = world.forget(music, armed_rel, null);
+    if (turns) {
+        try world.remember(music, rels[0], playing.?.to_int(), 0);
+        return null;
+    }
     var pos: Position = undefined;
-    if (world.get_property(music, rels[0]) == playing.?.to_int()) {
+    if (world.get_property(music, rels[0]) == playing.?.to_int() and world.get_property(music, rels[1]) != null) {
         const at = world.get_property(music, rels[1]) orelse 0;
         pos = .{
             .looping = at & LOOP_BIT != 0,
@@ -138,9 +210,9 @@ pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fi
         };
         // A position from another build of the score starts it over.
         const len = if (pos.looping) clock.loop_len else clock.first_len;
-        if (pos.tick > len or (pos.looping and clock.loop_len == 0)) pos = start(clock, fired) else advance(clock, &pos, fired);
+        if (pos.tick > len or (pos.looping and clock.loop_len == 0)) pos = start(clock, fired, armed) else advance(clock, &pos, fired, armed);
     } else {
-        pos = start(clock, fired);
+        pos = start(clock, fired, armed);
     }
     try world.remember(music, rels[0], playing.?.to_int(), 0);
     try world.remember(music, rels[1], pos.tick | (if (pos.looping) LOOP_BIT else 0), 0);
@@ -164,6 +236,15 @@ pub fn position(world: *const World, playing: EntityId) ?Position {
     };
 }
 
+/// The jumps armed for the score `playing`, as the world last wrote them; 0 when none.
+pub fn armed_jumps(world: *const World, playing: EntityId) u32 {
+    const music = world.lookup_entity(mml.MUSIC_ENTITY) orelse return 0;
+    const score_rel = world.lookup_relation(SCORE_RELATION) orelse return 0;
+    if (world.get_property(music, score_rel) != playing.to_int()) return 0;
+    const rel = world.lookup_relation(ARMED_RELATION) orelse return 0;
+    return world.get_property(music, rel) orelse 0;
+}
+
 fn score_index(world: *const World, scores: []const mml.ScoreDecl, playing: ?EntityId) ?usize {
     const id = playing orelse return null;
     const name = world.get_entity_name(id) orelse return null;
@@ -184,7 +265,7 @@ pub fn relations(world: *World) ![RELATIONS.len]world_mod.RelationKind {
 
 fn clear(world: *World) !void {
     const music = world.lookup_entity(mml.MUSIC_ENTITY) orelse return;
-    for (RELATIONS) |name| if (world.lookup_relation(name)) |rel| {
+    for (RELATIONS ++ [_][]const u8{ARMED_RELATION}) |name| if (world.lookup_relation(name)) |rel| {
         _ = world.forget(music, rel, null);
     };
 }
@@ -210,23 +291,23 @@ test "D-300: a second holds tempo * 48 / 60 ticks in whole numbers, carrying the
     var clock = try clock_of(.{ "t100 c1 !Bridge c1", "", "", "" });
     defer clock.deinit(testing.allocator);
     var fired = Firings{};
-    var pos = start(&clock, &fired);
+    var pos = start(&clock, &fired, 0);
     try testing.expectEqual(@as(usize, 0), fired.len);
-    advance(&clock, &pos, &fired);
+    advance(&clock, &pos, &fired, 0);
     try testing.expectEqual(@as(u32, 80), pos.tick);
     try testing.expectEqual(@as(usize, 0), fired.len);
-    advance(&clock, &pos, &fired);
+    advance(&clock, &pos, &fired, 0);
     try testing.expectEqual(@as(u32, 160), pos.tick);
-    advance(&clock, &pos, &fired);
+    advance(&clock, &pos, &fired, 0);
     try testing.expectEqual(@as(u32, 240), pos.tick);
     try testing.expectEqualSlices(u8, &.{0}, fired.slice());
     var odd = try clock_of(.{ "t33 !A c1 c1", "", "", "" });
     defer odd.deinit(testing.allocator);
-    var p2 = start(&odd, &fired);
+    var p2 = start(&odd, &fired, 0);
     // 33 * 48 / 60 = 26.4 ticks a second: 26, 52, 79, 105, 132 over five seconds.
     const want = [_]u32{ 26, 52, 79, 105, 132 };
     for (want) |w| {
-        advance(&odd, &p2, &fired);
+        advance(&odd, &p2, &fired, 0);
         try testing.expectEqual(w, p2.tick);
     }
 }
@@ -238,28 +319,28 @@ test "D-300: a loop pass starts each part at its own L, and a score without L en
     try testing.expectEqual(@as(u32, 288), clock.first_len);
     try testing.expectEqual(@as(u32, 96), clock.loop_len);
     var fired = Firings{};
-    var pos = start(&clock, &fired);
+    var pos = start(&clock, &fired, 0);
     // t120: 96 ticks a second. Top at 96 in the first pass, then at 0 of each loop pass.
-    advance(&clock, &pos, &fired);
+    advance(&clock, &pos, &fired, 0);
     try testing.expectEqualSlices(u8, &.{0}, fired.slice());
     fired = .{};
-    advance(&clock, &pos, &fired);
-    advance(&clock, &pos, &fired);
+    advance(&clock, &pos, &fired, 0);
+    advance(&clock, &pos, &fired, 0);
     try testing.expect(pos.looping);
     try testing.expectEqual(@as(u32, 0), pos.tick);
     try testing.expectEqualSlices(u8, &.{0}, fired.slice());
-    advance(&clock, &pos, &fired);
+    advance(&clock, &pos, &fired, 0);
     try testing.expectEqual(@as(u32, 0), pos.tick);
     try testing.expectEqual(@as(usize, 2), fired.len);
 
     var once = try clock_of(.{ "!Go c1", "", "", "" });
     defer once.deinit(testing.allocator);
     fired = .{};
-    pos = start(&once, &fired);
+    pos = start(&once, &fired, 0);
     try testing.expectEqualSlices(u8, &.{0}, fired.slice());
-    advance(&once, &pos, &fired);
-    advance(&once, &pos, &fired);
-    advance(&once, &pos, &fired);
+    advance(&once, &pos, &fired, 0);
+    advance(&once, &pos, &fired, 0);
+    advance(&once, &pos, &fired, 0);
     try testing.expect(pos.ended(&once));
     try testing.expectEqual(@as(u32, 192), pos.tick);
 }
@@ -269,14 +350,14 @@ test "D-300: a tempo change mid-second takes effect at its tick" {
     var clock = try clock_of(.{ "t120 c2 t240 c1 c1 !End c1", "", "", "" });
     defer clock.deinit(testing.allocator);
     var fired = Firings{};
-    var pos = start(&clock, &fired);
-    advance(&clock, &pos, &fired);
+    var pos = start(&clock, &fired, 0);
+    advance(&clock, &pos, &fired, 0);
     try testing.expectEqual(@as(u32, 96), pos.tick);
     try testing.expectEqual(@as(u16, 240), pos.tempo);
-    advance(&clock, &pos, &fired);
+    advance(&clock, &pos, &fired, 0);
     try testing.expectEqual(@as(u32, 288), pos.tick);
     try testing.expectEqual(@as(usize, 0), fired.len);
-    advance(&clock, &pos, &fired);
+    advance(&clock, &pos, &fired, 0);
     try testing.expectEqualSlices(u8, &.{0}, fired.slice());
 }
 
@@ -295,4 +376,31 @@ test "D-300: one mark in two parts fires once; at two times, or in a repeat, it 
     var none = try clock_of(.{ "c2 c2", "", "", "" });
     defer none.deinit(testing.allocator);
     try testing.expect(!none.has_marks());
+}
+
+test "D-302: an armed jump goes on from its mark at the tempo there; unarmed, the score plays through" {
+    // t120: 96 ticks a second. A at 192; the tempo doubles at 384; B at 576.
+    var clock = try clock_of(.{ "t120 c1 !A c1 t240 c1 !B c1 c1", "", "", "" });
+    defer clock.deinit(testing.allocator);
+    const jumps = [_]mml.ClockJump{.{ .from = 1, .to = 0, .subject = 1, .relation = 1 }};
+    clock.jumps = &jumps;
+    defer clock.jumps = &.{};
+    try testing.expectEqualSlices(u32, &.{ 192, 576 }, clock.mark_ticks);
+    var fired = Firings{};
+    var pos = start(&clock, &fired, 1);
+    // Four seconds reach 384 at t120; the fifth runs 192 ticks at t240, reaching B at 576.
+    for (0..5) |_| advance(&clock, &pos, &fired, 1);
+    try testing.expectEqual(@as(u32, 192), pos.tick);
+    try testing.expectEqual(@as(u16, 120), pos.tempo);
+    try testing.expectEqualSlices(u8, &.{ 0, 1 }, fired.slice());
+    // Disarmed, B passes and the score goes on.
+    fired = .{};
+    pos = start(&clock, &fired, 0);
+    for (0..6) |_| advance(&clock, &pos, &fired, 0);
+    try testing.expectEqual(@as(u32, 768), pos.tick);
+    // The first armed jump in source order wins.
+    const two = [_]mml.ClockJump{ .{ .from = 1, .to = 1, .subject = 1, .relation = 1 }, .{ .from = 1, .to = 0, .subject = 1, .relation = 1 } };
+    try testing.expectEqual(@as(u8, 0), first_jump(&two, &.{1}, 0b10).?.to);
+    try testing.expectEqual(@as(u8, 1), first_jump(&two, &.{1}, 0b11).?.to);
+    try testing.expect(first_jump(&two, &.{0}, 0b11) == null);
 }

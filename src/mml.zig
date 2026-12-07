@@ -37,6 +37,9 @@ pub const MAX_ARP_OFFSET: i32 = 24;
 /// longest spelling.
 pub const MAX_MARKS: usize = 64;
 pub const MAX_MARK_NAME: usize = 64;
+/// `jump` lines a score may hold (P63-03, D-302); the world reports which are armed as one
+/// 32-bit fact.
+pub const MAX_JUMPS: usize = 32;
 pub const MAX_OCTAVE: u8 = 8;
 
 pub const DEFAULT_TEMPO: u16 = 120;
@@ -207,6 +210,9 @@ pub const InstrumentResolver = struct {
 pub const Mark = struct {
     start: u32,
     len: u8,
+    /// The mark's index in its score's clock, which a host fills in once the score's parts are
+    /// all parsed (P63-03, D-302); a part alone cannot know it.
+    index: u8 = 0,
 
     pub fn name(self: Mark, text: []const u8) []const u8 {
         return text[self.start..][0..self.len];
@@ -325,6 +331,10 @@ pub const ClockEvent = struct {
 pub const ScoreClock = struct {
     /// Mark names, owned, in the order first met (lead, bass, chords, drums).
     marks: []const []const u8 = &.{},
+    /// Each mark's tick in the first pass, where a jump to it lands.
+    mark_ticks: []const u32 = &.{},
+    /// The score's `jump` lines in source order, resolved to world ids (P63-03, D-302).
+    jumps: []const ClockJump = &.{},
     /// Tempo changes and marks of the first pass and of a loop pass, ordered by tick.
     first: []const ClockEvent = &.{},
     again: []const ClockEvent = &.{},
@@ -335,6 +345,8 @@ pub const ScoreClock = struct {
     pub fn deinit(self: *ScoreClock, allocator: std.mem.Allocator) void {
         for (self.marks) |n| allocator.free(n);
         allocator.free(self.marks);
+        allocator.free(self.mark_ticks);
+        allocator.free(self.jumps);
         allocator.free(self.first);
         allocator.free(self.again);
         self.* = .{};
@@ -348,6 +360,31 @@ pub const ScoreClock = struct {
         for (self.marks, 0..) |n, i| if (std.mem.eql(u8, n, name)) return i;
         return null;
     }
+};
+
+/// A `jump <From> to <To> while [!]<Fact>` line of a score (P63-03, D-302), as written. When
+/// the playing score reaches `From` and the fact holds (or, negated, does not), the music goes
+/// on from `To` in the same score. Borrowed from the source; only the compiler reads it.
+pub const JumpDecl = struct {
+    from: []const u8,
+    to: []const u8,
+    negated: bool = false,
+    relation: []const u8,
+    /// The fact's things: a subject, and an object or value for a two-place fact.
+    args: []const []const u8,
+    line: u32 = 0,
+    column: u32 = 0,
+};
+
+/// A jump as the world and the synthesizer read it: mark indexes and the guarding fact in
+/// world ids. `object` is null for a one-place fact.
+pub const ClockJump = struct {
+    from: u8,
+    to: u8,
+    negated: bool = false,
+    subject: u32,
+    relation: u16,
+    object: ?u32 = null,
 };
 
 fn has_mark(events: []const ClockEvent, at: u64, index: usize) bool {
@@ -396,6 +433,9 @@ pub const ScoreDecl = struct {
     parts: [PART_COUNT][]const u8 = .{ "", "", "", "" },
     line: u32 = 0,
     end_line: u32 = 0,
+    /// The score's `jump` lines, as parsed (P63-03, D-302). Only the parser's declaration has
+    /// them; the compiler resolves them into `clock.jumps`.
+    jumps: []const JumpDecl = &.{},
     /// The score's timeline for the world's music clock (P63-02, D-300), built by
     /// `build_clock` when the program is compiled or loaded; empty when it has no marks.
     clock: ScoreClock = .{},
@@ -489,10 +529,13 @@ pub const ScoreDecl = struct {
             owned[k] = try allocator.dupe(u8, n);
             made += 1;
         }
+        const ticks_owned = try allocator.dupe(u32, times.items);
+        errdefer allocator.free(ticks_owned);
         const first_owned = try first.toOwnedSlice();
         errdefer allocator.free(first_owned);
         return .{
             .marks = owned,
+            .mark_ticks = ticks_owned,
             .first = first_owned,
             .again = try again.toOwnedSlice(),
             .first_len = @intCast(first_len),

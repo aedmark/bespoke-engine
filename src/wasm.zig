@@ -793,7 +793,11 @@ pub const WasmRuntime = struct {
         const score = display_mod.current_score_entity(world, self.vm.current_scene);
         const score_name = if (score) |id| world.get_entity_name(id) orelse "" else "";
         self.audio.process_scene_and_cues(scene_name, score_name);
-        display_mod.follow_music_clock(&self.audio, if (score) |id| music_clock.position(world, id) else null);
+        display_mod.follow_music_clock(
+            &self.audio,
+            if (score) |id| music_clock.position(world, id) else null,
+            if (score) |id| music_clock.armed_jumps(world, id) else 0,
+        );
     }
 
     /// Loads a script or package into the freshly reset spine and starts it as the stock hosts

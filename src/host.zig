@@ -217,17 +217,17 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     return woven;
 }
 
-/// The world's music clock (P63-02, D-300): the score playing steps one second, and each mark
-/// it passes fires `MusicAt(Score, Mark)`, run next tick. A turn game's music runs on its own,
-/// so its clock never steps (Q-037).
+/// The world's music clock (P63-02, D-300): the score playing steps one second, takes the
+/// armed jump at a mark it passes (P63-03, D-302), and each mark it passes fires
+/// `MusicAt(Score, Mark)`, run next tick. A turn game's music runs on its own, so its clock
+/// never steps (Q-037); the world still writes which jumps are armed, for the synthesizer.
 fn step_music_clock(vm: *VM, compiled: *const CompiledProgram) !void {
-    if (compiled.turn_clock) return;
     for (compiled.scores.items) |score| {
         if (score.clock.has_marks()) break;
     } else return;
     const playing = display_mod.current_score_entity(vm.world, vm.current_scene);
     var fired = music_clock.Firings{};
-    const index = try music_clock.step(vm.world, compiled.scores.items, playing, &fired) orelse return;
+    const index = try music_clock.step(vm.world, compiled.scores.items, playing, &fired, compiled.turn_clock) orelse return;
     const clock = &compiled.scores.items[index].clock;
     for (fired.slice()) |m| {
         const name = clock.marks[m];
@@ -2093,7 +2093,7 @@ pub const ScriptSoundtrack = struct {
         const music = try allocator.alloc(audio_mod.Music, decls.len);
         errdefer allocator.free(music);
         for (decls, 0..) |decl, i| {
-            scores[i] = .{ .fm_patches = fm_patches, .sid_patches = sid_patches };
+            scores[i] = .{ .fm_patches = fm_patches, .sid_patches = sid_patches, .jumps = decl.clock.jumps, .mark_ticks = decl.clock.mark_ticks };
             for (decl.parts, 0..) |text, part| {
                 // Compiled and loaded scores were validated already; a failure here is a bug in
                 // that validation, reported rather than played.
@@ -2104,6 +2104,12 @@ pub const ScriptSoundtrack = struct {
                     error.InvalidScore => return error.InvalidScoreConfig,
                 };
                 parsed_made += 1;
+                // A mark learns its index in the score's clock, so the synthesizer can match it
+                // to the score's jumps (P63-03, D-302).
+                for (slot.events) |*e| switch (e.*) {
+                    .mark => |*m| m.index = @intCast(decl.clock.mark_index(m.name(text)) orelse 0),
+                    else => {},
+                };
                 scores[i].parts[part] = audio_mod.MmlTrack.of(slot);
             }
             music[i] = .{ .name = decl.name, .score = &scores[i] };
@@ -7654,4 +7660,50 @@ test "D-300: the checked-in version 5 save keeps the music clock's position, and
     try testing.expectEqual(@as(u32, 288), music_clock.position(&world, theme).?.tick);
     // The handler the save queued at Bridge has run.
     try testing.expect(world.has_fact(null, world.lookup_relation("Heard").?, null));
+}
+
+test "D-302: the world takes a jump at its mark while the guard holds, and plays through once it does not" {
+    const compiler = @import("compiler.zig");
+    for ([_]bool{ false, true }) |turns| {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        // t120 is 96 ticks a second: Top at 192, Turn at 384.
+        const body =
+            \\scene Yard:
+            \\  cast: Hero, Harbour
+            \\score Theme:
+            \\  scene Yard
+            \\  lead "t120 c1 !Top c1 !Turn c1 c1"
+            \\  jump Turn to Top while Danger(Harbour)
+            \\  jump Turn to Top while !Calm(Harbour)
+            \\transition to scene Yard
+            \\
+        ;
+        const script = if (turns) "clock: turns\n" ++ body else body;
+        var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+        defer compiled.deinit();
+        var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+        defer vm.deinit();
+        _ = try start_script(&world, &spatial, &vm, &compiled);
+        const theme = world.lookup_entity("Theme").?;
+        // No Danger, no Calm: the second jump is armed.
+        try testing.expectEqual(@as(u32, 0b10), music_clock.armed_jumps(&world, theme));
+        if (turns) {
+            // A turn game keeps no position, only what is armed.
+            _ = try tick(&vm, &compiled);
+            try testing.expect(music_clock.position(&world, theme) == null);
+            continue;
+        }
+        for (0..4) |_| _ = try tick(&vm, &compiled);
+        try testing.expectEqual(@as(u32, 192), music_clock.position(&world, theme).?.tick);
+        // Calm now holds: the jump is disarmed, and Turn passes on the next time round.
+        try world.remember(world.lookup_entity("Harbour").?, world.lookup_relation("Calm").?, 0, 0);
+        for (0..2) |_| _ = try tick(&vm, &compiled);
+        try testing.expectEqual(@as(u32, 0), music_clock.armed_jumps(&world, theme));
+        try testing.expectEqual(@as(u32, 384), music_clock.position(&world, theme).?.tick);
+        _ = try tick(&vm, &compiled);
+        try testing.expectEqual(@as(u32, 480), music_clock.position(&world, theme).?.tick);
+    }
 }

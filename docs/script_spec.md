@@ -359,6 +359,14 @@ when Warden forgets Alarm:
 
 A mark `!<Name>` in a part's string names a moment in the score (P63-02, D-301). It takes no time, may not sit inside a repeat, and a part names it once; the same mark in several parts must fall at one score time, and fires once there. While a score with marks plays, the world keeps its position: each tick steps one second of music at the score's tempo, and each mark passed fires `MusicAt(<Score>, <Mark>)`, whose handler runs on the next tick. The position is `#` facts of `Music`, so saves and rewinds keep it, and the music jumps to the world's position at a mark when the two have drifted more than a beat apart. A `clock: turns` game steps no music clock, so its marks fire nothing.
 
+A `jump <From> to <To> while <Fact>` line jumps the score from one of its marks to another while the fact holds (P63-03, D-302). The fact names things or a number, and `!` negates it. As the score reaches `From`, the first such jump whose guard holds sends it on from `To`: the notes sounding end and those sounding at `To` start, `From` fires its `MusicAt` cue, and `To` fires none. A jump acts every time its guard holds, so `remember` arms it and `forget` disarms it. In a `clock: turns` game the music takes the same jumps as it reaches its marks.
+
+```bespoke
+score Watch:
+  lead "t120 o4 c1 !Calm e1 !Turn g1 !Gale c1 d1"
+  jump Turn to Calm while !Storm(Harbour)
+```
+
 ```bespoke
 score Theme:
   lead "t120 o4 c1 !Bridge e1 L !Top g1"
