@@ -64,6 +64,6 @@ Use `--lantern-page /path/to/index.html` to include a freshly packed Lantern Wat
 | --- | ---: |
 | Engine and proof WebAssembly modules | 1.5 MiB (D-159) |
 | Showcase `site/index.html` | 1.25 MiB |
-| Individual proof pages, Harbour, Sunken Vault, and Lantern Watch | 2.25 MiB (D-157, D-294) |
+| Individual proof pages, Harbour, Sunken Vault, and Lantern Watch | 2.5 MiB (D-157, D-294, D-306) |
 
-Limits are raw file bytes, before HTTP compression. Standalone HTML counts its embedded module; that makes it possible to detect growth in both the module and the export wrapper. A page embeds the module as base64, so the page budget of 2.25 MiB carries a module of up to about 1.68 MiB (D-141, D-157, D-159, D-294). Missing files and files over budget fail the check. [The budget manifest](../tools/web_budgets.json) is the single source of limits (D-115).
+Limits are raw file bytes, before HTTP compression. Standalone HTML counts its embedded module; that makes it possible to detect growth in both the module and the export wrapper. A page embeds the module as base64, so the page budget of 2.5 MiB carries a module of up to about 1.87 MiB (D-141, D-157, D-159, D-294, D-306). Missing files and files over budget fail the check. [The budget manifest](../tools/web_budgets.json) is the single source of limits (D-115).

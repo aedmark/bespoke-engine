@@ -1,0 +1,86 @@
+   1 Tide at Flood
+   1 layers heard: none
+   1 says Quay. Try: read tide board.
+   3 says Dispatcher: The watch has changed. The packet can clear at the outer signal.
+   6 Tide at Rising
+   6 layers heard: drums
+  11 Tide at HighWater
+  17 Tide at Turning
+  22 Tide at Ebb
+  24 > read tide board
+  25 says Ebb tide. Keep the packet outside the eastern shoals.
+  28 Tide at Falling
+  33 cue MusicAt(Tide, LowWater)
+  33 Tide at Flood
+  39 Tide at Rising
+  44 Tide at HighWater
+  49 > go forward
+  50 Tide at Turning
+  53 says Watch office. Try: read duty book.
+  53 > read duty book
+  54 says The watch book records the dawn handover.
+  55 Inside at Hush
+  55 layers heard: none
+  56 > go forward
+  60 says Market. Try: read market slate.
+  60 > read market slate
+  61 Tide at Flood
+  61 layers heard: drums
+  61 says The slate lists two parcels due on the packet.
+  63 > go forward
+  67 Tide at Rising
+  68 says Chandlery. Try: take wick.
+  68 > take wick
+  69 says You take the spare wick for the shuttered signal lamp.
+  71 > go forward
+  72 Inside at Hush
+  72 layers heard: lead
+  76 says Net loft. Try: take flag.
+  76 > take flag
+  77 says You take the checked flag from the net loft.
+  79 Inside at Creak
+  79 > go forward
+  84 says Customs. Try: read manifest.
+  84 > read manifest
+  85 Inside at Lantern
+  85 says The manifest matches the parcels on the market slate.
+  87 > go forward
+  91 Inside at Draught
+  92 says Pump house. Try: turn lever.
+  92 > turn lever
+  93 says The pump starts. The water below the signal steps falls.
+  95 > go forward
+  98 Inside at Ledger
+ 100 says Signal steps. Try: read bell code.
+ 100 > read bell code
+ 101 says The packet answers two strokes. Three means wait outside.
+ 104 Tide at Flood
+ 104 layers heard: lead drums
+ 109 Tide at Rising
+ 115 Tide at HighWater
+ 120 Tide at Turning
+ 126 Tide at Ebb
+ 131 Tide at Falling
+ 137 cue MusicAt(Tide, LowWater)
+ 137 Tide at LowWater
+ 138 says Low water. The steps below the signal rail stand dry.
+ 142 Tide at Slack
+ 147 Tide at Flood
+ 149 > go forward
+ 153 Tide at Rising
+ 154 says Breakwater. Try: secure mooring.
+ 154 > secure mooring
+ 155 says The loose mooring holds fast against the swell.
+ 157 > go forward
+ 158 Tide at HighWater
+ 162 says Beacon house. Try: signal packet.
+ 162 > signal packet
+ 163 says Two strokes answer from the channel. The dawn packet is clear.
+ 164 Dawn at Sighted
+ 164 layers heard: none
+ 169 cue MusicAt(Dawn, Horn)
+ 169 Dawn at Horn
+ 170 says A horn answers from the channel. The dawn packet comes in on the flood.
+ 173 Dawn at Nearing
+ 178 Dawn at Berth
+ 183 Dawn at Sighted

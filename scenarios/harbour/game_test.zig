@@ -73,3 +73,114 @@ test "P61-03: a walk to the duty book stays in the watch office" {
     try testing.expect(@abs(@as(i32, @intCast(at.x)) - 204) <= 4 and @abs(@as(i32, @intCast(at.y)) - 110) <= 3);
     try testing.expectEqual(bespoke.image.Direction.up, bespoke.facing.facing(&game.world, game.player).?);
 }
+
+/// One line per change the harbour's music makes while the route plays (P63-07): the score
+/// sounding and the mark it last passed, its layers heard, each `MusicAt` cue the script
+/// answers, and what the script says. A jump shows as a mark passed out of order.
+const MusicLog = struct {
+    game: *harbour.Game,
+    out: std.ArrayList(u8) = .empty,
+    score: ?bespoke.EntityId = null,
+    mark: ?usize = null,
+    layers: ?u8 = null,
+    ticks: usize = 0,
+
+    fn line(self: *MusicLog, comptime fmt: []const u8, args: anytype) !void {
+        try self.out.print(testing.allocator, "{d:>4} " ++ fmt ++ "\n", .{self.ticks} ++ args);
+    }
+
+    fn tick(self: *MusicLog) !void {
+        try self.game.tick();
+        self.ticks += 1;
+        const world = &self.game.world;
+        const music_at = world.lookup_entity(bespoke.music_clock.MUSIC_AT_CUE);
+        for (self.game.vm.emitted_cues.items) |cue| {
+            const id = music_at orelse break;
+            if (cue.cue_id != @as(u16, @truncate(id.to_int()))) continue;
+            try self.line("cue MusicAt({s}, {s})", .{
+                world.get_entity_name(bespoke.EntityId.from_int(cue.args[0])).?,
+                world.get_entity_name(bespoke.EntityId.from_int(cue.args[1])).?,
+            });
+        }
+        const sounding = bespoke.music_clock.sounding(world) orelse return;
+        const name = world.get_entity_name(sounding).?;
+        const clock = for (self.game.program.scores.items) |*s| {
+            if (std.mem.eql(u8, s.name, name)) break &s.clock;
+        } else return error.UnknownScore;
+        const at = bespoke.music_clock.position(world, sounding).?.tick;
+        var mark: ?usize = null;
+        for (clock.mark_ticks, 0..) |t, i| if (t <= at and (mark == null or t >= clock.mark_ticks[mark.?])) {
+            mark = i;
+        };
+        if (self.score == null or self.score.?.to_int() != sounding.to_int() or self.mark != mark) {
+            try self.line("{s} at {s}", .{ name, if (mark) |m| clock.marks[m] else "the top" });
+            self.score = sounding;
+            self.mark = mark;
+        }
+        const heard = (bespoke.music_clock.layer_bits(world, sounding) orelse 0) & 0xF;
+        if (self.layers == null or self.layers.? != heard) {
+            const names = [_][]const u8{ "lead", "bass", "chords", "drums" };
+            var buf: [40]u8 = undefined;
+            var len: usize = 0;
+            for (names, 0..) |n, i| if (heard & (@as(u8, 1) << @intCast(i)) != 0) {
+                const part = std.fmt.bufPrint(buf[len..], " {s}", .{n}) catch unreachable;
+                len += part.len;
+            };
+            try self.line("layers heard:{s}", .{if (len == 0) " none" else buf[0..len]});
+            self.layers = heard;
+        }
+        if (self.game.text_len > 0) {
+            var lines = std.mem.splitScalar(u8, self.game.text[0 .. self.game.text_len - 1], '\n');
+            while (lines.next()) |said| try self.line("says {s}", .{said});
+            self.game.text_len = 0;
+        }
+    }
+
+    fn command(self: *MusicLog, text: []const u8) !void {
+        try self.line("> {s}", .{text});
+        var buf: [256]u8 = undefined;
+        const reply = try bespoke.host.run_command(&self.game.vm, &self.game.program, &self.game.interpreter, self.game.player, text, &buf);
+        if (reply.text) |message| try self.line("says {s}", .{message});
+        if (reply.fired) try self.tick();
+    }
+
+    fn wait(self: *MusicLog, ticks: usize) !void {
+        for (0..ticks) |_| try self.tick();
+    }
+
+    fn move(self: *MusicLog, destination: usize) !void {
+        try self.command("go forward");
+        for (0..32) |_| {
+            if (self.game.room() == destination) return;
+            try self.tick();
+        }
+        return error.UnreachableStop;
+    }
+};
+
+test "P63-07: the harbour's music answers the watch, by its marks, jumps, and layers" {
+    var game: harbour.Game = undefined;
+    try game.init(testing.allocator);
+    defer game.deinit();
+    var log = MusicLog{ .game = &game };
+    defer log.out.deinit(testing.allocator);
+    game.text_len = 0;
+
+    // The route of the native transcript, waiting where the music has something to show: on
+    // the quay for the drums the handover brings, at the signal steps for low water once the
+    // pump has run, and at the beacon house for the packet's horn.
+    try log.wait(24);
+    for (harbour.stops, 0..) |stop, i| {
+        if (i != 0) try log.move(i);
+        try log.command(stop.task);
+        try log.wait(switch (i) {
+            0 => 24,
+            7 => 48,
+            9 => 24,
+            else => 2,
+        });
+    }
+    try testing.expect(game.has("SignalSteps", "Dry"));
+    try testing.expect(game.has("Packet", "Berthing"));
+    try testing.expectEqualStrings(@embedFile("music.txt"), log.out.items);
+}

@@ -320,6 +320,8 @@ relation PortOpen(place)
 relation Cleared(place)
 relation Carries(who, thing)
 relation PacketClear(ship)
+relation Dry(place)
+relation Berthing(ship)
 entity Packet
 
 command WalksTo: "go to <thing>"
@@ -496,22 +498,54 @@ on cue Signals(Watcher):
                     if Cleared(SignalSteps):
                       if Cleared(Breakwater):
                         remember PacketClear(Packet)
+                        play score Dawn
                         say Scene: "Two strokes answer from the channel. The dawn packet is clear."
 
+# The harbour's music answers play (P63-07): marks every two bars let a change of stop wait
+# for a phrase's end, the outdoor tune circles its first twelve bars until the pump lowers the
+# water, the quay's drums come in once the watch has changed, the flag carries a melody whose
+# chords step back for it, the wick lights a line indoors, and the cleared packet's tune waits
+# for the indoor phrase to end.
 score Tide:
-  bass "t88 o3 l4 v5 @7 L a2 e r a > c < b a f2 a r g b a g a2 e a d f a2 f a g f e2 b r c e g2 g b a g a > c2 < a f2 e r d2 f a a g e2 e b g+ e a2 e r"
-  chords "o3 v3 @7 L e1 c1 c1 d1 e1 f1 c1 b1 e1 d1 e1 c1 f1 e1 b1 r1"
+  leave at mark
+  bass "t88 o3 l4 v5 @7 L !Flood a2 e a f2 c f !Rising g2 d g e2 b e !HighWater a2 e a d2 a d !Turning f2 c f e2 g+ b !Ebb a2 > c < a g2 e g !Falling f2 a f e1 !LowWater d2 f a c2 e g !Slack d2 e e a1"
+  chords "o3 v3 @7 L a1 f1 g1 e1 a1 d1 f1 e1 a1 g1 f1 e1 d1 c1 d1 e1"
+  drums "l8 v4 L [k h h h s h h h]16" while PortOpen(Quay) fade 4
+  lead "v6 @2 L o5 e4 a8 b8 > c4 < b4 a2 e4 r4 d4 g8 a8 b4 a4 g+2 e4 r4 e4 a8 b8 > c4 d4 e2 d4 c4 < b4 a8 g8 f4 a4 e1 a4 > c8 < b8 a4 e4 f4 a8 g8 e2 d4 f8 e8 d4 c4 < b2 > e2 f4 e4 d4 f4 e4 c4 < a4 > c4 d4 e8 d8 c4 < b4 a1" while Carries(Watcher, Flag) fade 2
+  fade chords to 40 over 4 while Carries(Watcher, Flag)
+  jump LowWater to Flood while !Cleared(PumpHouse)
   scene Quay
   scene Market
   scene SignalSteps
   scene Breakwater
 
 score Inside:
-  bass "t76 o3 l4 v5 @7 L d2 r2 a2 g r f2 d r e1 d2 a r f2 e d c2 g r a2 r2 d2 f r a2 g f e2 c r d1 f2 e r d2 g r a2 c r d2 r2"
+  leave at mark
+  bass "t76 o3 l4 v5 @7 L !Hush d2 r2 a2 g r !Creak f2 d r e1 !Lantern d2 a r f2 e d !Draught c2 g r a2 r2 !Ledger d2 f r a2 g f !Shutter e2 c r d1 !Embers f2 e r d2 g r !Latch a2 c r d2 r2"
   chords "o3 v3 @7 L a1 r1 a1 g1 f1 c1 e1 r1 a1 d1 g1 a1 c1 d1 e1 r1"
+  lead "v4 @2 L o5 a2 f2 e1 f2 d2 e1 d2 f2 a1 g2 e2 f1 a2 > d2 c1 < a2 g2 f1 e2 c+2 d1 f2 e2 d1" while Carries(Watcher, Wick) fade 4
   scene WatchOffice
   scene Chandlery
   scene NetLoft
   scene Customs
   scene PumpHouse
   scene BeaconHouse
+
+# The cleared packet's tune, started by the signal at the beacon house.
+score Dawn:
+  bass "t100 o3 l4 v5 @7 L !Sighted d2 a d g2 d g !Horn a2 e a d2 a d !Nearing b2 f+ b g2 d g !Berth a2 e a d1"
+  chords "o3 v3 @7 L d1 g1 a1 d1 b1 g1 a1 d1"
+  lead "v6 @2 L o5 f+4 a8 f+8 d4 a4 b2 a4 g4 f+4 e8 d8 e2 d2 r2 d4 f+8 a8 b4 a4 g4 f+8 e8 d4 b4 a4 g4 e4 c+4 d1"
+  drums "l8 v5 L [k h s h k k s h]8"
+
+# Marks the script answers (P63-07): low water once the pump has run, and the packet's horn.
+on cue MusicAt(Tide, LowWater):
+  if Cleared(PumpHouse):
+    if not Dry(SignalSteps):
+      remember Dry(SignalSteps)
+      say Scene: "Low water. The steps below the signal rail stand dry."
+
+on cue MusicAt(Dawn, Horn):
+  if not Berthing(Packet):
+    remember Berthing(Packet)
+    say Scene: "A horn answers from the channel. The dawn packet comes in on the flood."

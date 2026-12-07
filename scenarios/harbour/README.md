@@ -4,6 +4,8 @@ The dawn packet waits outside the shoals. Follow the ten connected harbour stops
 
 Opened as an example in BeSpoke Studio, the quay and the watch office play in pictures that recede (P61-03, D-294): the dispatcher works behind a tall desk, the packet's cargo waits on the flags, a chart table holds the duty book, and the packet's deckhand wanders the quay. The art in `art/` is painted from code by `tools/draw_art.py`; the page compiles the same script, so its walks route over the same floors. `zig build test-harbour` checks the quay in depth.
 
+The music answers the watch (P63-07): outdoors the tide tune circles its first twelve bars until the pump lowers the water, the quay's drums come in once the watch has changed, and the checked flag brings in a melody; indoors the spare wick lights a line; each change of stop waits for the phrase to end; and the cleared packet's tune sounds its horn. `zig build test-harbour` compares the cues the marks fire through the route with [the music transcript](music.txt). The text page plays no sound; open Harbour as an example in the Studio to hear it.
+
 ## Run it
 
 ```bash

@@ -3941,6 +3941,14 @@ P63-06 needed the script's form of a fade, the score's form, the unit of a fade'
 
 **Consequences:** a fade acts only on a score with marks, since only such a score has the world's clock. The world moves values once a second and the synthesizer every sample, so a fast tempo fade leaves them a little apart until the next report, and D-301's resynchronization corrects the position at a mark. A volume cannot rise above what the score writes.
 
+## D-306 Standalone Pages up to 2.5 MiB (2026-12-07, status: accepted; P63-07)
+
+Phase 63's music forms took Harbour's page from 2,286,583 bytes (P63-02) to 2,332,959 (P63-06), about 26 KB under the 2.25 MiB standalone budget of D-294, before P63-07 adds a showcase scene. The maintainer raised `standalonePageBytes` to 2.5 MiB (2,621,440 bytes) on 2026-12-07, for every standalone page, as D-294 did, keeping ReleaseFast so the benchmark stays like for like (D-117). `tools/web_budgets.json` stays the one source of the limit (D-115).
+
+**Alternatives:** trimming Harbour's module (dropping PNG reading or the FM and SID banks from its build), a ReleaseSmall build, or a budget for Harbour alone.
+
+**Consequences:** a page embeds its module as base64, so a page may now carry a module of about 1.87 MiB; the first load of a standalone page may be up to 256 KB larger than before.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
