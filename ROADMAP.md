@@ -51,7 +51,13 @@ Goal (maintainer, 2026-12-06): borrow scene forms from SCUMM, read in ScummVM's 
 
 Goal (maintainer, 2026-12-06): an homage to SCUMM's interactive music system (iMUSE), read in ScummVM's source under D-288. Music follows play: it changes at musically safe moments, layers parts by what is true in the world, and tells scripts where it is. It extends the MML scores of D-060 and must keep `@0` to `@7` and the FM and SID goldens unchanged.
 
-- [ ] P63-01 Study and design: how the original system marks jump points and markers in a score, arms a jump from a script, switches parts on and off, fades parameters, and queues commands until a marker, and what an MML score with section marks needs to do the same on BeSpoke's tick and audio clocks. The item ends with a decision record and the list of items that follow.
+- [x] P63-01 Study and design: how the original system marks jump points and markers in a score, arms a jump from a script, switches parts on and off, fades parameters, and queues commands until a marker, and what an MML score with section marks needs to do the same on BeSpoke's tick and audio clocks. The item ends with a decision record and the list of items that follow. Done 2026-12-07 (D-300): a world music clock, marks that fire cues, jumps and layers guarded by facts; Q-037 answered: a tick holds a fixed second of music at any speed, and a turn-based game's music runs on its own with marks firing no cues.
+- [ ] P63-02 Marks and the world music clock: an MML mark (`!Name` or the form the item settles) in any part, at one score time across parts; the world steps the playing score's position each tick in whole numbers and fires a cue as it passes each mark; a save version keeps the position, with a fixture; the synthesizer plays from the world's position and resynchronizes. A tick holds one second of music at any clock speed; a `clock: turns` game keeps today's synthesizer-led music, with no cues and no saved position (Q-037).
+- [ ] P63-03 Jumps by fact: a score line that jumps from one mark to another, in the same score or another, while a fact holds, decided by the world at the mark and applied there by the synthesizer.
+- [ ] P63-04 Layers by fact: a part line guarded by a fact, silent but in time until the fact holds, coming in and going out at the next mark and fading over a set time.
+- [ ] P63-05 Changing scores at a safe moment: `play score` and a scene's music change at the next mark of the score playing (crossfading there), as well as at once as today.
+- [ ] P63-06 Fades: a part's volume, the score's tempo, and its transposition moved to a target over a set time, from a script or a score line, kept by the world music clock.
+- [ ] P63-07 A showcase: a scene in a shipped game whose music answers play with marks, jumps, and layers, checked by ear in the browser and by a headless transcript of the cues its marks fire.
 
 ## Phase 64: Floors, Wide Rooms, and Staging
 
