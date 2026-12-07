@@ -7462,3 +7462,48 @@ test "D-298: a tick's say lines reach the frame as talkers, by speaker and lengt
     // Talking is the window's, not the world's: saying a line adds no fact.
     try testing.expectEqual(facts_before, world.fact_count());
 }
+
+test "D-299: Shaded and Palette facts reach the frame, so the window draws what the world says" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const script =
+        \\scene Yard:
+        \\  cast: Hero
+        \\  marks: Gate
+        \\room Yard:
+        \\  mark Gate at 40 120
+        \\  start Hero at Gate
+        \\palette:
+        \\  "." transparent
+        \\  "y" 240 220 60
+        \\  "s" 100 160 240
+        \\shade Lamps: "y" to 30
+        \\shade Hearth: "y" to 60
+        \\palette Dusk:
+        \\  "s" 60 40 120
+        \\routine Night(Hero):
+        \\  remember Shaded(Lamps)
+        \\  remember Palette(Dusk)
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    var bridge = display_mod.DisplayBridge.init();
+    bridge.capture_frame(&world, &spatial, &vm);
+    try testing.expectEqual(@as(u8, 0), bridge.back_buffer.shaded_count);
+    for (0..3) |_| _ = try tick(&vm, &compiled);
+    bridge.capture_frame(&world, &spatial, &vm);
+    const frame = &bridge.back_buffer;
+    try testing.expectEqual(@as(u8, 1), frame.shaded_count);
+    try testing.expectEqual(world.lookup_entity("Lamps").?, frame.shaded[0]);
+    try testing.expectEqual(@as(u8, 1), frame.palettes_on_count);
+    try testing.expectEqual(world.lookup_entity("Dusk").?, frame.palettes_on[0]);
+    // The window's mask names the shade's index in the art.
+    try testing.expectEqual(@as(u64, 1), display_mod.effects.shaded_mask(&compiled.art, frame.shaded[0..frame.shaded_count]));
+}

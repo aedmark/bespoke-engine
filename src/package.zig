@@ -172,6 +172,13 @@ pub const Section = enum(u8) {
     /// shows a speaker's stand loop, as before. Written only when a sprite or look has a talk
     /// loop.
     talks,
+    /// Palette effects (P62-05, D-299): the fade's display frames (u16), then the shades (a u16
+    /// count; per shade its name entity, percent byte, and a u16 count of RGB colours), then the
+    /// second palettes (a u16 count; per palette its name entity, `over` as a u16, and a u16
+    /// count of (base RGB, new RGB) pairs). Optional: a reader that skips it cuts between rooms
+    /// and draws the art as painted, while the `Shaded` and `Palette` facts still hold. Written
+    /// only when a script declares a shade, a second palette, or a fade.
+    palette_effects,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -181,7 +188,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -198,7 +205,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
-    "WALK".*, "WKTO".*, "WKRL".*, "TALK".*,
+    "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*,
 };
 
 comptime {
@@ -1053,6 +1060,51 @@ fn write_art_directions(writer: anytype, art: image_mod.Art) !void {
         try writer.writeInt(u32, lk.mirror & image_mod.DIRS_MIRRORS, .little);
         for (lk.animations[image_mod.LEGACY_ANIM_COUNT..image_mod.DIRS_ANIM_END]) |steps| try write_steps(writer, steps);
     }
+}
+
+/// Untrusted input (D-299): counts are bounded before allocating, each name exists, and
+/// `art.validate()` checks percents, blend times, the fade, and one shade or palette per name.
+fn read_palette_effects(allocator: std.mem.Allocator, world: *const World, reader: anytype, art: *image_mod.Art) !void {
+    art.fade = try reader.takeInt(u16, .little);
+    const shade_count = try reader.takeInt(u16, .little);
+    if (shade_count > image_mod.MAX_SHADES) return error.InvalidImageBinding;
+    const shades = try allocator.alloc(image_mod.Shade, shade_count);
+    for (shades) |*sh| sh.* = .{ .name = .none, .percent = 0, .colours = &.{} };
+    art.shades = shades;
+    for (shades) |*sh| {
+        sh.name = EntityId.from_int(try reader.takeInt(u32, .little));
+        if (world.get_entity_name(sh.name) == null) return error.InvalidImageBinding;
+        sh.percent = try reader.takeByte();
+        const n = try reader.takeInt(u16, .little);
+        if (n == 0 or n >= image_mod.MAX_COLOURS) return error.InvalidImageBinding;
+        const colours = try allocator.alloc(image_mod.Colour, n);
+        sh.colours = colours;
+        for (colours) |*c| {
+            var rgb: [3]u8 = undefined;
+            try reader.readSliceAll(&rgb);
+            c.* = .{ .r = rgb[0], .g = rgb[1], .b = rgb[2] };
+        }
+    }
+    const palette_count = try reader.takeInt(u16, .little);
+    if (palette_count > image_mod.MAX_PALETTES) return error.InvalidImageBinding;
+    const palettes = try allocator.alloc(image_mod.AltPalette, palette_count);
+    for (palettes) |*p| p.* = .{ .name = .none, .recolours = &.{} };
+    art.palettes = palettes;
+    for (palettes) |*p| {
+        p.name = EntityId.from_int(try reader.takeInt(u32, .little));
+        if (world.get_entity_name(p.name) == null) return error.InvalidImageBinding;
+        p.over = try reader.takeInt(u16, .little);
+        const n = try reader.takeInt(u16, .little);
+        if (n == 0 or n >= image_mod.MAX_COLOURS) return error.InvalidImageBinding;
+        const recolours = try allocator.alloc(image_mod.Recolour, n);
+        p.recolours = recolours;
+        for (recolours) |*r| {
+            var six: [6]u8 = undefined;
+            try reader.readSliceAll(&six);
+            r.* = .{ .from = .{ .r = six[0], .g = six[1], .b = six[2] }, .to = .{ .r = six[3], .g = six[4], .b = six[5] } };
+        }
+    }
+    try art.validate();
 }
 
 /// Version 1 `TALK` (D-298): the sprite and look counts, then per sprite and then per look its
@@ -2343,6 +2395,26 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         .layers => return used(compiled.art.layers.len) and try done(write_art_layers(w, compiled.art)),
         .directions => return uses_directions(compiled.art) and try done(write_art_directions(w, compiled.art)),
         .talks => return uses_talks(compiled.art) and try done(write_art_talks(w, compiled.art)),
+        .palette_effects => {
+            const art = compiled.art;
+            if (art.shades.len == 0 and art.palettes.len == 0 and art.fade == 0) return false;
+            try w.writeInt(u16, art.fade, .little);
+            try w.writeInt(u16, @intCast(art.shades.len), .little);
+            for (art.shades) |sh| {
+                try w.writeInt(u32, sh.name.to_int(), .little);
+                try w.writeByte(sh.percent);
+                try w.writeInt(u16, @intCast(sh.colours.len), .little);
+                for (sh.colours) |c| try w.writeAll(&.{ c.r, c.g, c.b });
+            }
+            try w.writeInt(u16, @intCast(art.palettes.len), .little);
+            for (art.palettes) |p| {
+                try w.writeInt(u32, p.name.to_int(), .little);
+                try w.writeInt(u16, p.over, .little);
+                try w.writeInt(u16, @intCast(p.recolours.len), .little);
+                for (p.recolours) |r| try w.writeAll(&.{ r.from.r, r.from.g, r.from.b, r.to.r, r.to.g, r.to.b });
+            }
+            return true;
+        },
         .scalers => {
             if (compiled.art.scalers.len == 0) return false;
             try w.writeInt(u16, @intCast(compiled.art.scalers.len), .little);
@@ -3271,6 +3343,11 @@ pub fn load_package_linked(
     if (comptime linked.contains(.talks)) if (table.get(.talks)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
         try read_art_talks(allocator, &stream, &art);
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.palette_effects)) if (table.get(.palette_effects)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        try read_palette_effects(allocator, world, &stream, &art);
         try finish(&stream);
     };
     if (comptime linked.contains(.scalers)) if (table.get(.scalers)) |bytes| {
@@ -5260,6 +5337,101 @@ test "D-297: compatibility fixture format-1-walk-rules.bspk loads its walk areas
     try testing.expectEqual(@as(u16, 130), areas[2].scale.?.near_y);
     // The relation that shuts an area is there for a script to use.
     try testing.expect(world.lookup_relation(walk_area_mod.AREA_SHUT_RELATION) != null);
+}
+
+test "D-299: compatibility fixture format-1-palette-effects.bspk loads its shade, palette, and fade" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-palette-effects.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.palette_effects));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const art = loaded.art;
+    try testing.expectEqual(@as(u16, 20), art.fade);
+    try testing.expectEqual(world.lookup_entity("Lamps").?, art.shades[0].name);
+    try testing.expectEqual(@as(u8, 30), art.shades[0].percent);
+    try testing.expectEqual(@as(usize, 2), art.shades[0].colours.len);
+    const dusk = art.palettes[0];
+    try testing.expectEqual(world.lookup_entity("Dusk").?, dusk.name);
+    try testing.expectEqual(@as(u16, 120), dusk.over);
+    try testing.expectEqual(image_mod.Colour{ .r = 60, .g = 40, .b = 120 }, dusk.colour_of(.{ .r = 100, .g = 160, .b = 240 }));
+    // The relations a script turns them on with are there.
+    try testing.expect(world.lookup_relation(image_mod.SHADED_RELATION) != null);
+    try testing.expect(world.lookup_relation(image_mod.PALETTE_RELATION) != null);
+}
+
+test "D-299: palette effects ride in an optional PEFX section that an older reader skips" {
+    const testing = std.testing;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator,
+        \\scene Yard:
+        \\  cast: Hero
+        \\  marks: Gate
+        \\palette:
+        \\  "." transparent
+        \\  "y" 240 220 60
+        \\shade Lamps: "y" to 0
+        \\fade 12
+    , &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const pefx = table.get(.palette_effects).?;
+    const header_at = @intFromPtr(pefx.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("PEFX", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        // A package with none writes no PEFX.
+        var plain = std.array_list.Managed(u8).init(testing.allocator);
+        defer plain.deinit();
+        try package_of(testing.allocator, "scene Yard:\n  marks: Gate\npalette:\n  \".\" transparent\n  \"y\" 240 220 60\n", &plain);
+        try testing.expect(!(try sections_of(plain.items)).contains(.palette_effects));
+    }
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(u16, 12), loaded.art.fade);
+        try testing.expectEqual(@as(u8, 0), loaded.art.shades[0].percent);
+    }
+    {
+        // A reader that does not know the tag skips it: rooms cut and the art is as painted.
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "PEF9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(u16, 0), loaded.art.fade);
+        try testing.expectEqual(@as(usize, 0), loaded.art.shades.len);
+    }
+    {
+        // A shade darkening past 100 percent is refused: fade (2), count (2), name (4), percent.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(pefx.ptr) - @intFromPtr(bytes.items.ptr);
+        bad[at + 8] = 101;
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
+    }
 }
 
 test "D-298: compatibility fixture format-1-talk.bspk loads its talk loops" {

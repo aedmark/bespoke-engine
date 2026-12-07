@@ -801,7 +801,15 @@ pub const ArtDecl = struct {
     scalers: []const ScalerBinding = &.{},
     walk_areas: []const WalkAreaBinding = &.{},
     walk_tos: []const WalkToBinding = &.{},
+    /// Palette effects (P62-05, D-299).
+    shades: []const ShadeBinding = &.{},
+    palettes: []const PaletteBinding = &.{},
+    fade: u16 = 0,
 };
+/// A `shade <Name>: "c" ... to <percent>` line, its codes resolved to colours (D-299).
+pub const ShadeBinding = struct { name: []const u8, percent: u8, colours: []const image_mod.Colour };
+/// A `palette <Name> [over N]:` block, its codes resolved to the base colours they recolour.
+pub const PaletteBinding = struct { name: []const u8, over: u16, recolours: []const image_mod.Recolour };
 /// A room's `walk to` line, naming its prop (P62-02, D-295).
 pub const WalkToBinding = struct { prop: []const u8, point: image_mod.ArtPoint, facing: ?image_mod.Direction };
 /// A room's `walk area` line, named by its scene (P60-05, D-282).
@@ -810,6 +818,10 @@ pub const WalkAreaBinding = struct { scene: []const u8, points: []const image_mo
 pub const ScalerBinding = struct { scene: []const u8, far_y: u16, far_pct: u16, near_y: u16, near_pct: u16 };
 /// A scene's `layers:` image and its room's colour lines (P60-02, D-279), checked.
 pub const LayerBinding = struct { scene: []const u8, image: u16, rules: []const RoomLayerRule };
+/// A `shade` line as written (D-299).
+pub const ShadeSource = struct { at: Token, name: Token, codes: []const Token, percent: u32, percent_at: Token };
+/// A `palette <Name>` block as written (D-299).
+pub const AltPaletteSource = struct { at: Token, name: Token, over: u32, over_at: ?Token, entries: []const PaletteEntry };
 /// One `cycle "a" "b" ... [every N]` declaration (P49-01, D-190).
 pub const CycleSource = struct {
     at: Token,
@@ -1056,6 +1068,10 @@ pub const Parser = struct {
     look_srcs: std.ArrayListUnmanaged(LookSource) = .empty,
     part_srcs: std.ArrayListUnmanaged(PartBinding) = .empty,
     cycle_srcs: std.ArrayListUnmanaged(CycleSource) = .empty,
+    shade_srcs: std.ArrayListUnmanaged(ShadeSource) = .empty,
+    alt_palette_srcs: std.ArrayListUnmanaged(AltPaletteSource) = .empty,
+    fade: ?u32 = null,
+    fade_at: ?Token = null,
     room_srcs: std.ArrayListUnmanaged(RoomDecl) = .empty,
     /// The line of the last token `advance` consumed (P47-13, D-203).
     last_line: u32 = 0,
@@ -4458,6 +4474,21 @@ pub const Parser = struct {
             try self.parse_cycle(start);
             return true;
         }
+        // Palette effects (P62-05, D-299): a second palette, a shade, and the room fade.
+        if (std.mem.eql(u8, word, "palette") and same_line and self.current.tag == .identifier) {
+            try self.parse_alt_palette(start);
+            return true;
+        }
+        if (std.mem.eql(u8, word, "shade") and same_line and self.current.tag == .identifier) {
+            try self.parse_shade(start);
+            return true;
+        }
+        if (std.mem.eql(u8, word, "fade") and same_line and self.current.tag == .number) {
+            if (self.fade_at != null) return self.error_at(start, "the room fade is declared twice; a game has one 'fade' line", .{});
+            self.fade_at = self.current;
+            self.fade = try self.take_u32();
+            return true;
+        }
         if (std.mem.eql(u8, word, "backdrop") and same_line and self.current.tag == .colon) {
             try self.advance();
             if (ast.scene_defs.items.len == 0) return self.error_at(start, "a backdrop belongs to a scene; put it under a 'scene:' line", .{});
@@ -4541,6 +4572,116 @@ pub const Parser = struct {
             try self.palette_src.append(self.allocator, .{ .code = code, .colour = .{ .r = rgb[0], .g = rgb[1], .b = rgb[2] } });
         }
         _ = try self.expect(.dedent);
+    }
+
+    /// `palette <Name> [over <frames>]:` and its lines, each a base palette code and the colour
+    /// this palette draws it in (D-299). Checked against the base palette once the script is read.
+    fn parse_alt_palette(self: *Parser, start: Token) !void {
+        const name = try self.expect(.identifier);
+        var over: u32 = image_mod.DEFAULT_PALETTE_OVER;
+        var over_at: ?Token = null;
+        if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "over") and self.current.line == start.line) {
+            try self.advance();
+            over_at = self.current;
+            over = try self.take_u32();
+        }
+        if (self.current.tag != .colon) return self.error_at(self.current, "palette '{s}' expects ':' and its colours, after an optional 'over <frames>'", .{name.slice});
+        try self.advance();
+        _ = try self.expect(.indent);
+        var entries = std.ArrayListUnmanaged(PaletteEntry).empty;
+        while (self.current.tag != .dedent and self.current.tag != .eof) {
+            const code = self.current;
+            if (code.tag != .string_literal) return self.set_error("a line of palette '{s}' starts with a quoted code from the 'palette:' block, such as \"b\"", .{name.slice});
+            try self.advance();
+            var rgb: [3]u8 = undefined;
+            for (&rgb) |*channel| {
+                const tok = self.current;
+                if (tok.tag != .number or tok.line != code.line)
+                    return self.error_at(code, "palette '{s}' gives code \"{s}\" three numbers from 0 to 255 for red, green, and blue", .{ name.slice, code.slice });
+                const value = std.fmt.parseInt(u32, tok.slice, 10) catch 256;
+                if (value > 255) return self.error_at(tok, "palette '{s}' gives code \"{s}\" a colour value of {s}; each of red, green, and blue is 0 to 255", .{ name.slice, code.slice, tok.slice });
+                channel.* = @intCast(value);
+                try self.advance();
+            }
+            try entries.append(self.allocator, .{ .code = code, .colour = .{ .r = rgb[0], .g = rgb[1], .b = rgb[2] } });
+        }
+        _ = try self.expect(.dedent);
+        try self.alt_palette_srcs.append(self.allocator, .{ .at = start, .name = name, .over = over, .over_at = over_at, .entries = try entries.toOwnedSlice(self.allocator) });
+    }
+
+    /// `shade <Name>: "c" "c" ... to <percent>` (D-299).
+    fn parse_shade(self: *Parser, start: Token) !void {
+        const name = try self.expect(.identifier);
+        if (self.current.tag != .colon) return self.error_at(self.current, "shade '{s}' expects ':', its quoted palette codes, and 'to <percent>'", .{name.slice});
+        try self.advance();
+        var codes = std.ArrayListUnmanaged(Token).empty;
+        while (self.current.line == start.line and self.current.tag == .string_literal) {
+            try codes.append(self.allocator, self.current);
+            try self.advance();
+        }
+        if (codes.items.len == 0 or self.current.line != start.line or self.current.tag != .kw_to)
+            return self.error_at(if (self.current.line == start.line) self.current else name, "shade '{s}' takes quoted palette codes, then 'to <percent>', on one line", .{name.slice});
+        try self.advance();
+        const percent_at = self.current;
+        const percent = try self.take_u32();
+        if (self.current.line == start.line and self.current.tag != .newline and self.current.tag != .eof)
+            return self.error_at(self.current, "shade '{s}' ends after its percent", .{name.slice});
+        try self.shade_srcs.append(self.allocator, .{ .at = start, .name = name, .codes = try codes.toOwnedSlice(self.allocator), .percent = percent, .percent_at = percent_at });
+    }
+
+    /// The base palette index of `code`, or an error that names what was being declared.
+    fn palette_code_index(self: *Parser, code: Token, what: []const u8, name: []const u8) !usize {
+        const index = for (self.palette_src.items, 0..) |entry, pi| {
+            if (std.mem.eql(u8, entry.code.slice, code.slice)) break pi;
+        } else return self.error_at(code, "{s} '{s}' uses code \"{s}\", which the palette does not declare", .{ what, name, code.slice });
+        if (index == 0) return self.error_at(code, "{s} '{s}' uses the transparent code \"{s}\", which is never drawn", .{ what, name, code.slice });
+        return index;
+    }
+
+    /// Shades, second palettes, and the fade, checked against the base palette (D-299).
+    fn resolve_palette_effects(self: *Parser, palette: []const image_mod.Colour) !struct { shades: []const ShadeBinding, palettes: []const PaletteBinding, fade: u16 } {
+        var fade: u16 = 0;
+        if (self.fade) |f| {
+            if (f == 0 or f > image_mod.MAX_DURATION) return self.error_at(self.fade_at.?, "the room fade is {d} display frames; use 1 to {d}", .{ f, image_mod.MAX_DURATION });
+            fade = @intCast(f);
+        }
+        if ((self.shade_srcs.items.len > 0 or self.alt_palette_srcs.items.len > 0) and self.palette_src.items.len == 0) {
+            const at = if (self.shade_srcs.items.len > 0) self.shade_srcs.items[0].at else self.alt_palette_srcs.items[0].at;
+            return self.error_at(at, "a shade or a second palette needs a 'palette:' declaration", .{});
+        }
+        if (self.shade_srcs.items.len > image_mod.MAX_SHADES) return self.error_at(self.shade_srcs.items[image_mod.MAX_SHADES].at, "a game has at most {d} shades", .{image_mod.MAX_SHADES});
+        if (self.alt_palette_srcs.items.len > image_mod.MAX_PALETTES) return self.error_at(self.alt_palette_srcs.items[image_mod.MAX_PALETTES].at, "a game has at most {d} second palettes", .{image_mod.MAX_PALETTES});
+        const shades = try self.allocator.alloc(ShadeBinding, self.shade_srcs.items.len);
+        for (self.shade_srcs.items, shades, 0..) |src, *out, si| {
+            for (self.shade_srcs.items[0..si]) |prior| if (std.mem.eql(u8, prior.name.slice, src.name.slice))
+                return self.error_at(src.name, "two shades are named '{s}'; a name turns one shade on", .{src.name.slice});
+            if (src.percent > 100) return self.error_at(src.percent_at, "shade '{s}' darkens to {d}%; use 0 to 100", .{ src.name.slice, src.percent });
+            const colours = try self.allocator.alloc(image_mod.Colour, src.codes.len);
+            for (src.codes, colours, 0..) |code, *c, j| {
+                c.* = palette[try self.palette_code_index(code, "shade", src.name.slice)];
+                for (colours[0..j]) |prior| if (std.meta.eql(prior, c.*))
+                    return self.error_at(code, "shade '{s}' names colour {d} {d} {d} (\"{s}\") twice", .{ src.name.slice, c.r, c.g, c.b, code.slice });
+            }
+            out.* = .{ .name = src.name.slice, .percent = @intCast(src.percent), .colours = colours };
+        }
+        const palettes = try self.allocator.alloc(PaletteBinding, self.alt_palette_srcs.items.len);
+        for (self.alt_palette_srcs.items, palettes, 0..) |src, *out, pi| {
+            for (self.alt_palette_srcs.items[0..pi]) |prior| if (std.mem.eql(u8, prior.name.slice, src.name.slice))
+                return self.error_at(src.name, "two palettes are named '{s}'; a name picks one palette", .{src.name.slice});
+            if (src.over > image_mod.MAX_DURATION) return self.error_at(src.over_at.?, "palette '{s}' blends over {d} display frames; use 0 to {d}", .{ src.name.slice, src.over, image_mod.MAX_DURATION });
+            if (src.entries.len == 0) return self.error_at(src.name, "palette '{s}' gives no colours; list a base code and its new colour on each line", .{src.name.slice});
+            const recolours = try self.allocator.alloc(image_mod.Recolour, src.entries.len);
+            for (src.entries, recolours, 0..) |entry, *r, j| {
+                const from = palette[try self.palette_code_index(entry.code, "palette", src.name.slice)];
+                // Two codes painted in one colour are one colour on screen, so a palette cannot
+                // draw them apart.
+                for (recolours[0..j]) |prior| if (std.meta.eql(prior.from, from))
+                    return self.error_at(entry.code, "palette '{s}' recolours {d} {d} {d} (\"{s}\") twice; codes of one colour take one new colour", .{ src.name.slice, from.r, from.g, from.b, entry.code.slice });
+                r.* = .{ .from = from, .to = entry.colour.? };
+            }
+            out.* = .{ .name = src.name.slice, .over = @intCast(src.over), .recolours = recolours };
+        }
+        return .{ .shades = shades, .palettes = palettes, .fade = fade };
     }
 
     fn parse_cycle(self: *Parser, start: Token) !void {
@@ -5146,9 +5287,13 @@ pub const Parser = struct {
             }
         }
 
+        const effects = try self.resolve_palette_effects(palette.items);
         const codes = try self.allocator.alloc([]const u8, self.palette_src.items.len);
         for (self.palette_src.items, codes) |entry, *code| code.* = entry.code.slice;
         ast.art = .{
+            .shades = effects.shades,
+            .palettes = effects.palettes,
+            .fade = effects.fade,
             .palette_codes = codes,
             .palette = try palette.toOwnedSlice(self.allocator),
             .images = try images.toOwnedSlice(),

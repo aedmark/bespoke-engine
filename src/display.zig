@@ -27,6 +27,8 @@ pub const dialogue_panel = @import("display/dialogue_panel.zig");
 pub const beats = @import("display/beats.zig");
 /// Who is talking, timed by each line's length (P62-04, D-298).
 pub const talk = @import("display/talk.zig");
+/// Palette blends and room fades as the window draws them (P62-05, D-299).
+pub const effects = @import("display/effects.zig");
 pub const TextLayoutResolver = text_layout.TextLayoutResolver;
 pub const renderer = @import("display/renderer.zig");
 /// The message band rule both golden tests apply to a drawn frame (D-124, D-127, P43-05).
@@ -184,6 +186,24 @@ pub fn capture_talkers(world: *const World, vm: *const VM, out: []talk.Talker) u
 /// The entities `AreaShut` facts name (D-297), into `out`; the count filled.
 pub fn capture_shut_areas(world: *const World, out: []EntityId) usize {
     const relation = world.lookup_relation(walk_area_mod.AREA_SHUT_RELATION) orelse return 0;
+    var count: usize = 0;
+    const slice = world.facts.slice();
+    for (0..world.facts.len) |i| {
+        if (count == out.len) break;
+        if (slice.items(.relation)[i] != relation) continue;
+        out[count] = slice.items(.subject)[i];
+        count += 1;
+    }
+    return count;
+}
+
+/// The most shades and second palettes a frame carries as on (D-299).
+pub const MAX_SHADED = 64;
+pub const MAX_PALETTES_ON = 16;
+
+/// The subjects of every fact of the relation named `relation_name`, into `out`; the count.
+pub fn capture_subjects(world: *const World, relation_name: []const u8, out: []EntityId) usize {
+    const relation = world.lookup_relation(relation_name) orelse return 0;
     var count: usize = 0;
     const slice = world.facts.slice();
     for (0..world.facts.len) |i| {
@@ -489,6 +509,12 @@ pub const RenderFrame = struct {
     /// each speaker's talk loop; at most `MAX_TALKERS`.
     talkers: [MAX_TALKERS]talk.Talker = undefined,
     talker_count: u8 = 0,
+    /// The shades `Shaded` facts turn on and the palettes `Palette` facts pick (P62-05, D-299),
+    /// by name; the window turns them into the frame's colours.
+    shaded: [MAX_SHADED]EntityId = undefined,
+    shaded_count: u8 = 0,
+    palettes_on: [MAX_PALETTES_ON]EntityId = undefined,
+    palettes_on_count: u8 = 0,
     /// The script score that should play (P28-03, D-062): the `play score` override, else the
     /// current scene's `SceneScore`; empty when neither names one.
     current_score: [32]u8 = undefined,
@@ -971,6 +997,8 @@ pub const DisplayBridge = struct {
         self.back_buffer.look_count = capture_looks(world, &self.back_buffer.looks);
         self.back_buffer.shut_area_count = @intCast(capture_shut_areas(world, &self.back_buffer.shut_areas));
         self.back_buffer.talker_count = @intCast(capture_talkers(world, vm, &self.back_buffer.talkers));
+        self.back_buffer.shaded_count = @intCast(capture_subjects(world, image_mod.SHADED_RELATION, &self.back_buffer.shaded));
+        self.back_buffer.palettes_on_count = @intCast(capture_subjects(world, image_mod.PALETTE_RELATION, &self.back_buffer.palettes_on));
 
         // 8. Capture active fibers for debug inspector (P9-01, D-011)
         var fib_count: usize = 0;

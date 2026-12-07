@@ -1,0 +1,11 @@
+# One second palette answers to a name, so a Palette fact picks exactly one.
+# pins: D-299
+# expect error: UnexpectedToken 10:9
+
+palette:
+  "." transparent
+  "s" 100 160 240
+palette Dusk:
+  "s" 60 40 120
+palette Dusk:
+  "s" 20 20 60

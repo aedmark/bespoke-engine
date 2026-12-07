@@ -1,0 +1,8 @@
+# A shade names codes the palette declares.
+# pins: D-299
+# expect error: UnexpectedToken 8:18
+
+palette:
+  "." transparent
+  "y" 240 220 60
+shade Lamps: "y" "q" to 30

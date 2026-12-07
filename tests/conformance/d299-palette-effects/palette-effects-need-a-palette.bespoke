@@ -1,0 +1,5 @@
+# A shade or a second palette names palette codes, so it needs a palette: block.
+# pins: D-299
+# expect error: UnexpectedToken 5:1
+
+shade Lamps: "y" to 30

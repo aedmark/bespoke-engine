@@ -1,0 +1,32 @@
+# Compatibility fixture (P62-05, D-299): a shade, a second palette blended over 120 display
+# frames, and a 20-frame room fade, which ride in the optional PEFX section.
+scene Yard:
+  cast: Hero
+  marks: Gate
+
+room Yard:
+  mark Gate at 40 120
+  start Hero at Gate
+
+palette:
+  "." transparent
+  "y" 240 220 60
+  "o" 220 120 40
+  "s" 100 160 240
+
+image HeroSheet frames 2x1:
+  "sy"
+
+sprite Hero: HeroSheet
+  idle: 0
+
+shade Lamps: "y" "o" to 30
+
+palette Dusk over 120:
+  "s" 60 40 120
+  "y" 200 140 60
+
+fade 20
+
+routine Go(Hero):
+  remember Palette(Dusk)

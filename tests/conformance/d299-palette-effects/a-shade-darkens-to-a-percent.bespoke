@@ -1,0 +1,8 @@
+# A shade darkens to a percent from 0 to 100.
+# pins: D-299
+# expect error: UnexpectedToken 8:21
+
+palette:
+  "." transparent
+  "y" 240 220 60
+shade Lamps: "y" to 130

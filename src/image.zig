@@ -395,6 +395,36 @@ pub const ColourMap = struct {
         return map;
     }
 
+    /// The frame's whole colour map with palette effects (D-299): every colour a cycle, a
+    /// palette in the blend, or a holding shade touches, drawn as `effect_colour` says.
+    pub fn from_effects(art: *const Art, clock: u64, fx: Effects) ColourMap {
+        var map = ColourMap{};
+        for (art.cycles) |cycle| for (cycle.colours) |c| map.put_effect(art, c, clock, fx);
+        if (fx.from) |p| for (p.recolours) |r| map.put_effect(art, r.from, clock, fx);
+        if (fx.to) |p| for (p.recolours) |r| map.put_effect(art, r.from, clock, fx);
+        for (art.shades, 0..) |shade, k| {
+            if (k >= 64 or fx.shaded & (@as(u64, 1) << @intCast(k)) == 0) continue;
+            // A shaded colour may be shown by a cycle from another of its colours; those are
+            // already keys above.
+            for (shade.colours) |c| map.put_effect(art, c, clock, fx);
+        }
+        return map;
+    }
+
+    fn put_effect(self: *ColourMap, art: *const Art, c: Colour, clock: u64, fx: Effects) void {
+        const out = effect_colour(art, c, clock, fx);
+        if (std.meta.eql(out, c)) return;
+        const key = pack(c);
+        var idx = slot_index(key);
+        while (self.entries[idx].key != 0 and self.entries[idx].key != key) idx = (idx + 1) & (CAPACITY - 1);
+        if (self.entries[idx].key == 0) {
+            // A full map leaves the colour as painted rather than loop; 255 palette colours fit.
+            if (self.count + 1 >= CAPACITY) return;
+            self.count += 1;
+        }
+        self.entries[idx] = .{ .key = key, .value = Pixel.opaque_colour(out) };
+    }
+
     pub fn remap(self: *const ColourMap, p: Pixel) Pixel {
         if (self.count == 0 or p.a == 0) return p;
         const key = (@as(u32, 0xff) << 24) | (@as(u32, p.r) << 16) | (@as(u32, p.g) << 8) | @as(u32, p.b);
@@ -406,6 +436,85 @@ pub const ColourMap = struct {
         return p;
     }
 };
+
+/// Palette effects (P62-05, D-299). A shade darkens a run of palette colours while a
+/// `Shaded(<Name>)` fact holds; a second palette gives new colours for the base palette's codes
+/// while `Palette(<Name>)` holds, blended in over `over` display frames; `fade` darkens the stage
+/// out and in over that many frames when the room changes. The facts are the state a save keeps;
+/// the blend and the fade are drawn only.
+pub const MAX_SHADES: usize = 64;
+/// `Shaded(<Shade>)` turns a shade on; `Palette(<Palette>)` picks a second palette. When several
+/// `Palette` facts hold, the palette declared first wins.
+pub const SHADED_RELATION = "Shaded";
+pub const PALETTE_RELATION = "Palette";
+pub const MAX_PALETTES: usize = 16;
+/// The blend of `over` when a `palette <Name>:` line names none: one second.
+pub const DEFAULT_PALETTE_OVER: u16 = 60;
+/// A blend runs from 0 (the palette shown before) to `BLEND_ONE` (the one shown after).
+pub const BLEND_ONE: u16 = 256;
+
+pub const Shade = struct {
+    name: EntityId,
+    /// How bright the shaded colours are drawn, 0 (black) to 100 (as painted).
+    percent: u8,
+    colours: []const Colour,
+};
+
+/// One base palette colour and the colour a second palette draws it in.
+pub const Recolour = struct { from: Colour, to: Colour };
+
+pub const AltPalette = struct {
+    name: EntityId,
+    /// Display frames a change to or from this palette blends over; 0 is at once.
+    over: u16 = DEFAULT_PALETTE_OVER,
+    recolours: []const Recolour,
+
+    pub fn colour_of(self: *const AltPalette, c: Colour) Colour {
+        for (self.recolours) |r| if (std.meta.eql(r.from, c)) return r.to;
+        return c;
+    }
+};
+
+/// What a frame's palette effects are: the palette blending from and to (null is the base
+/// palette), how far the blend has come, and which shades hold, one bit per `Art.shades` index.
+pub const Effects = struct {
+    from: ?*const AltPalette = null,
+    to: ?*const AltPalette = null,
+    blend: u16 = BLEND_ONE,
+    shaded: u64 = 0,
+
+    pub fn none(self: Effects) bool {
+        return self.shaded == 0 and (self.to == null or self.blend == 0) and (self.from == null or self.blend >= BLEND_ONE);
+    }
+};
+
+fn blend_channel(a: u8, b: u8, t: u16) u8 {
+    return @intCast((@as(u32, a) * (BLEND_ONE - t) + @as(u32, b) * t) / BLEND_ONE);
+}
+
+/// The colour `c` is drawn in at display frame `clock` with `fx`: the colour its cycle shows
+/// now, then that colour in the blended palettes, then darkened by each shade holding it.
+/// Whole numbers only, so every host draws the same pixels.
+pub fn effect_colour(art: *const Art, c: Colour, clock: u64, fx: Effects) Colour {
+    var shown = c;
+    for (art.cycles) |cycle| {
+        if (cycle.colours.len < 2 or cycle.every == 0) continue;
+        for (cycle.colours, 0..) |cc, i| if (std.meta.eql(cc, c)) {
+            shown = cycle.colour_at(i, clock);
+        };
+    }
+    const a = if (fx.from) |p| p.colour_of(shown) else shown;
+    const b = if (fx.to) |p| p.colour_of(shown) else shown;
+    const t = @min(fx.blend, BLEND_ONE);
+    var out = Colour{ .r = blend_channel(a.r, b.r, t), .g = blend_channel(a.g, b.g, t), .b = blend_channel(a.b, b.b, t) };
+    for (art.shades, 0..) |shade, k| {
+        if (k >= 64 or fx.shaded & (@as(u64, 1) << @intCast(k)) == 0) continue;
+        for (shade.colours) |sc| if (std.meta.eql(sc, shown)) {
+            out = .{ .r = @intCast(@as(u32, out.r) * shade.percent / 100), .g = @intCast(@as(u32, out.g) * shade.percent / 100), .b = @intCast(@as(u32, out.b) * shade.percent / 100) };
+        };
+    }
+    return out;
+}
 
 /// One step of an animation: a frame of the sheet and how many 60 Hz display frames it shows
 /// (D-152 point 3).
@@ -647,9 +756,24 @@ pub const Art = struct {
     walk_areas: []const WalkArea = &.{},
     /// Props' walk-to points (P62-02, D-295).
     walk_tos: []const WalkTo = &.{},
+    /// Shades and second palettes (P62-05, D-299).
+    shades: []const Shade = &.{},
+    palettes: []const AltPalette = &.{},
+    /// Display frames a room change fades the stage out and in over; 0 cuts (D-299).
+    fade: u16 = 0,
 
     pub fn is_empty(self: Art) bool {
-        return self.images.len == 0 and self.areas.len == 0 and self.looks.len == 0 and self.parts.len == 0 and self.cycles.len == 0 and self.walk_areas.len == 0 and self.walk_tos.len == 0;
+        return self.images.len == 0 and self.areas.len == 0 and self.looks.len == 0 and self.parts.len == 0 and self.cycles.len == 0 and self.walk_areas.len == 0 and self.walk_tos.len == 0 and self.shades.len == 0 and self.palettes.len == 0 and self.fade == 0;
+    }
+
+    pub fn palette_index(self: *const Art, name: EntityId) ?usize {
+        for (self.palettes, 0..) |p, i| if (p.name == name) return i;
+        return null;
+    }
+
+    pub fn shade_index(self: *const Art, name: EntityId) ?usize {
+        for (self.shades, 0..) |sh, i| if (sh.name == name) return i;
+        return null;
     }
 
     pub fn walk_to_for(self: *const Art, entity: EntityId) ?WalkTo {
@@ -815,6 +939,22 @@ pub const Art = struct {
             if (!w.valid()) return Error.InvalidImageBinding;
             for (self.walk_tos[0..wi]) |prior| if (prior.entity == w.entity) return Error.InvalidImageBinding;
         }
+        // One shade or palette answers to a name, so its fact means one thing (D-299).
+        if (self.shades.len > MAX_SHADES) return Error.InvalidImageBinding;
+        for (self.shades, 0..) |sh, si| {
+            if (sh.name == .none or sh.percent > 100) return Error.InvalidImageBinding;
+            if (sh.colours.len == 0 or sh.colours.len >= MAX_COLOURS) return Error.InvalidImageBinding;
+            for (sh.colours, 0..) |c, j| for (sh.colours[0..j]) |prior| if (std.meta.eql(prior, c)) return Error.InvalidImageBinding;
+            for (self.shades[0..si]) |prior| if (prior.name == sh.name) return Error.InvalidImageBinding;
+        }
+        if (self.palettes.len > MAX_PALETTES) return Error.InvalidImageBinding;
+        for (self.palettes, 0..) |p, pi| {
+            if (p.name == .none or p.over > MAX_DURATION) return Error.InvalidImageBinding;
+            if (p.recolours.len == 0 or p.recolours.len >= MAX_COLOURS) return Error.InvalidImageBinding;
+            for (p.recolours, 0..) |r, j| for (p.recolours[0..j]) |prior| if (std.meta.eql(prior.from, r.from)) return Error.InvalidImageBinding;
+            for (self.palettes[0..pi]) |prior| if (prior.name == p.name) return Error.InvalidImageBinding;
+        }
+        if (self.fade > MAX_DURATION) return Error.InvalidImageBinding;
     }
 
     /// Validates, then copies everything into memory owned by `allocator`.
@@ -880,6 +1020,23 @@ pub const Art = struct {
             copy.points = points;
         }
         art.walk_tos = try allocator.dupe(WalkTo, source.walk_tos);
+        const shades = try allocator.alloc(Shade, source.shades.len);
+        for (shades) |*sh| sh.* = .{ .name = .none, .percent = 0, .colours = &.{} };
+        art.shades = shades;
+        for (source.shades, shades) |sh, *copy| {
+            const colours = try allocator.dupe(Colour, sh.colours);
+            copy.* = sh;
+            copy.colours = colours;
+        }
+        const palettes = try allocator.alloc(AltPalette, source.palettes.len);
+        for (palettes) |*p| p.* = .{ .name = .none, .recolours = &.{} };
+        art.palettes = palettes;
+        for (source.palettes, palettes) |p, *copy| {
+            const recolours = try allocator.dupe(Recolour, p.recolours);
+            copy.* = p;
+            copy.recolours = recolours;
+        }
+        art.fade = source.fade;
         return art;
     }
 
@@ -904,6 +1061,10 @@ pub const Art = struct {
         for (self.walk_areas) |wa| allocator.free(wa.points);
         allocator.free(self.walk_areas);
         allocator.free(self.walk_tos);
+        for (self.shades) |sh| allocator.free(sh.colours);
+        allocator.free(self.shades);
+        for (self.palettes) |p| allocator.free(p.recolours);
+        allocator.free(self.palettes);
         self.* = .{};
     }
 };
@@ -1182,4 +1343,46 @@ test "D-298: a talking pose takes its way's talk loop, then the plain talk, then
     var plain: [ANIM_COUNT][]const Step = @splat(@as([]const Step, &.{}));
     plain[@backingInt(Anim.stand_right)] = &one;
     try t.expectEqual(Anim.stand_right, pick(plain, 0, .{ .face = .right, .talk = true }).anim);
+}
+
+test "D-299: palette effects blend a second palette, darken shaded colours, and follow cycles" {
+    const t = std.testing;
+    const lamp = Colour{ .r = 200, .g = 200, .b = 100 };
+    const glow = Colour{ .r = 250, .g = 240, .b = 120 };
+    const sky = Colour{ .r = 100, .g = 160, .b = 240 };
+    const dusk_sky = Colour{ .r = 60, .g = 40, .b = 120 };
+    const art = Art{
+        .cycles = &.{.{ .colours = &.{ lamp, glow }, .every = 10 }},
+        .shades = &.{.{ .name = EntityId.from_int(5), .percent = 50, .colours = &.{glow} }},
+        .palettes = &.{.{ .name = EntityId.from_int(6), .over = 120, .recolours = &.{.{ .from = sky, .to = dusk_sky }} }},
+        .fade = 20,
+    };
+    try art.validate();
+    try t.expect(!(Art{ .fade = 20 }).is_empty());
+    const dusk = &art.palettes[0];
+    // Halfway through a blend to dusk.
+    const half = effect_colour(&art, sky, 0, .{ .to = dusk, .blend = BLEND_ONE / 2 });
+    try t.expectEqual(Colour{ .r = 80, .g = 100, .b = 180 }, half);
+    try t.expectEqual(dusk_sky, effect_colour(&art, sky, 0, .{ .to = dusk }));
+    // And back: from dusk to the base palette.
+    try t.expectEqual(sky, effect_colour(&art, sky, 0, .{ .from = dusk }));
+    // A shade darkens what the cycle shows now: at clock 10 the lamp shows glow, which the
+    // shade holds; at clock 0 it shows itself, which the shade does not.
+    try t.expectEqual(Colour{ .r = 125, .g = 120, .b = 60 }, effect_colour(&art, lamp, 10, .{ .shaded = 1 }));
+    try t.expectEqual(lamp, effect_colour(&art, lamp, 0, .{ .shaded = 1 }));
+    try t.expectEqual(glow, effect_colour(&art, lamp, 10, .{}));
+    // The map holds the same colours the function gives.
+    const map = ColourMap.from_effects(&art, 0, .{ .to = dusk, .shaded = 1 });
+    try t.expectEqual(Pixel.opaque_colour(dusk_sky), map.remap(Pixel.opaque_colour(sky)));
+    try t.expectEqual(Pixel.opaque_colour(.{ .r = 125, .g = 120, .b = 60 }), map.remap(Pixel.opaque_colour(glow)));
+    try t.expectEqual(Pixel.opaque_colour(lamp), map.remap(Pixel.opaque_colour(lamp)));
+    try t.expect((Effects{}).none() and (Effects{ .from = dusk, .blend = BLEND_ONE }).none() and !(Effects{ .to = dusk }).none());
+    // Owned copies, and validation.
+    var owned = try Art.dupe(t.allocator, art);
+    defer owned.deinit_owned(t.allocator);
+    try t.expectEqual(@as(u16, 120), owned.palettes[0].over);
+    try t.expectEqual(@as(u16, 20), owned.fade);
+    try t.expectError(Error.InvalidImageBinding, (Art{ .shades = &.{.{ .name = EntityId.from_int(5), .percent = 101, .colours = &.{lamp} }} }).validate());
+    try t.expectError(Error.InvalidImageBinding, (Art{ .palettes = &.{ .{ .name = EntityId.from_int(6), .recolours = &.{.{ .from = sky, .to = sky }} }, .{ .name = EntityId.from_int(6), .recolours = &.{.{ .from = sky, .to = sky }} } } }).validate());
+    try t.expectError(Error.InvalidImageBinding, (Art{ .fade = MAX_DURATION + 1 }).validate());
 }

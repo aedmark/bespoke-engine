@@ -1887,7 +1887,7 @@ pub const Codegen = struct {
     }
 
     fn compile_art(self: *Codegen, decl: *const parser_mod.ArtDecl) !image_mod.Art {
-        if (decl.palette.len == 0 and decl.images.len == 0 and decl.areas.len == 0 and decl.parts.len == 0 and decl.cycles.len == 0 and decl.scalers.len == 0 and decl.walk_areas.len == 0 and decl.walk_tos.len == 0) return .{};
+        if (decl.palette.len == 0 and decl.images.len == 0 and decl.areas.len == 0 and decl.parts.len == 0 and decl.cycles.len == 0 and decl.scalers.len == 0 and decl.walk_areas.len == 0 and decl.walk_tos.len == 0 and decl.shades.len == 0 and decl.palettes.len == 0 and decl.fade == 0) return .{};
         const backdrops = try self.allocator.alloc(image_mod.Backdrop, decl.backdrops.len);
         defer self.allocator.free(backdrops);
         for (decl.backdrops, backdrops) |b, *out| out.* = .{ .scene = try self.intern_entity_checked(b.scene), .image = b.image };
@@ -1962,7 +1962,21 @@ pub const Codegen = struct {
         const walk_tos = try self.allocator.alloc(image_mod.WalkTo, decl.walk_tos.len);
         defer self.allocator.free(walk_tos);
         for (decl.walk_tos, walk_tos) |wb, *out| out.* = .{ .entity = try self.intern_entity_checked(wb.prop), .at = wb.point, .facing = wb.facing };
+        // Palette effects (P62-05, D-299): each name is an entity and its relation is interned
+        // here, so the frame capture reads `Shaded` and `Palette` facts and the engine adds
+        // nothing during a tick.
+        const shades = try self.allocator.alloc(image_mod.Shade, decl.shades.len);
+        defer self.allocator.free(shades);
+        for (decl.shades, shades) |sb, *out| out.* = .{ .name = try self.intern_entity_checked(sb.name), .percent = sb.percent, .colours = sb.colours };
+        if (decl.shades.len > 0 and self.world.lookup_relation(image_mod.SHADED_RELATION) == null) _ = try self.world.intern_relation(image_mod.SHADED_RELATION, .set);
+        const palettes = try self.allocator.alloc(image_mod.AltPalette, decl.palettes.len);
+        defer self.allocator.free(palettes);
+        for (decl.palettes, palettes) |pb, *out| out.* = .{ .name = try self.intern_entity_checked(pb.name), .over = pb.over, .recolours = pb.recolours };
+        if (decl.palettes.len > 0 and self.world.lookup_relation(image_mod.PALETTE_RELATION) == null) _ = try self.world.intern_relation(image_mod.PALETTE_RELATION, .set);
         return image_mod.Art.dupe(self.allocator, .{
+            .shades = shades,
+            .palettes = palettes,
+            .fade = decl.fade,
             .images = decl.images,
             .backdrops = backdrops,
             .sprites = sprites,

@@ -1,0 +1,34 @@
+# A shade turns on while Shaded(<Name>) holds and a second palette shows while Palette(<Name>)
+# holds; both are facts, so a save and a rewind keep them.
+# pins: D-299
+# ticks: 3
+# expect fact: Shaded(Lamps)
+# expect fact: Palette(Dusk)
+# expect no fact: Shaded(Hearth)
+
+scene Yard:
+  cast: Hero
+  marks: Gate
+
+room Yard:
+  mark Gate at 40 120
+  start Hero at Gate
+
+palette:
+  "." transparent
+  "y" 240 220 60
+  "o" 220 120 40
+  "s" 100 160 240
+
+shade Lamps: "y" "o" to 30
+shade Hearth: "o" to 60
+
+palette Dusk over 120:
+  "s" 60 40 120
+  "y" 200 140 60
+
+fade 20
+
+routine Go(Hero):
+  remember Shaded(Lamps)
+  remember Palette(Dusk)

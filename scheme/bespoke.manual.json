@@ -1142,6 +1142,7 @@
             "Canvas.draw_image paints each art pixel as a 4x4 block, skips transparent pixels, clips at the edges, and records its opaque bounds for the band check, on the same path for the desktop window and the browser.",
             "Sprite.frame_at picks the frame from the display's 60 Hz animation clock and the entity's heading; animation is never written to the world, so saves, rewinds, and goldens are unaffected by it.",
             "Top-level cycle \"c1\" \"c2\" ... [every N] rotates declared palette: colours forward every N 60 Hz display frames across drawn art without touching World state, stored in an optional CYCL package section that 1.0 readers skip cleanly (P49-01, D-190).",
+            "Palette effects (D-299): shade <Name>: \"c\" ... to <percent> darkens codes while Shaded(<Name>) holds, palette <Name> [over N]: blends the codes to new colours while Palette(<Name>) holds, and fade N fades the stage between rooms. The facts are saved; the window keeps the blend and the fade, and the forms ride in the optional PEFX section.",
             "Hit tests take the art: a sprite is hit anywhere in its frame or on its spot's disc, and an area anywhere in its rectangle; box outlines are drawn only in the debug overlay.",
             "Packages carry images, as standard QOI streams with no palette (src/qoi.zig), and their backdrops, sprites, areas, looks, and parts; QOI took The Lamplighter's Round's package from 127,001 to 33,989 bytes."
           ],
@@ -1156,6 +1157,8 @@
             {"label": "Architectural Decision D-181", "target": "docs/DECISIONS.md#d-181", "kind": "decision"},
             {"label": "Architectural Decision D-182", "target": "docs/DECISIONS.md#d-182", "kind": "decision"},
             {"label": "Architectural Decision D-190", "target": "docs/DECISIONS.md#d-190", "kind": "decision"},
+            {"label": "Architectural Decision D-299", "target": "docs/DECISIONS.md#d-299", "kind": "decision"},
+            {"label": "Palette blends and room fades", "target": "src/display/effects.zig", "kind": "source"},
             {"label": "QOI Codec", "target": "src/qoi.zig", "kind": "source"},
             {"label": "Image and Art Model", "target": "src/image.zig", "kind": "source"},
             {"label": "PNG Decoder", "target": "src/png.zig", "kind": "source"},

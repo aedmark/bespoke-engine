@@ -3823,6 +3823,25 @@ Alternatives: talking while the line is on screen, rejected because a banner lin
 
 Consequences: no golden moved, since no shipped sprite has a talk loop. A fixture (`format-1-talk.bspk`) and four conformance cases (`d298-talk-loops/`) pin the form. The talk time is the window's, so two hosts with different frame rates talk for different wall-clock times; both count 60 frames a second today.
 
+
+## D-299 Palette Effects: Shades, Second Palettes, and Room Fades (2026-12-07, status: accepted)
+
+P62-05 asked for fades between rooms, darkening a run of palette colours (lights out), and a timed shift from one palette to another (dusk), and named its first question: which of these are facts a save keeps, and which are presentation. The idea comes from the SCUMM study (P62-01, D-288), where rooms fade, palette ranges darken, and palettes shift. Nothing was copied.
+
+Decision (maintainer, 2026-12-07):
+
+1. **Facts hold the state; the motion is drawn.** Whether a shade is on and which second palette shows are facts, so a save, a rewind, and a replay keep them. The blend from one palette to the next and the fade between rooms run on the window's display frames and are never saved. A window that has drawn nothing shows the facts' palette at once, so a reloaded game opens on its end state rather than blending into it.
+2. **Shades.** `shade <Name>: "<code>" ... to <percent>` names palette codes and how bright they are drawn while `Shaded(<Name>)` holds, 0 (black) to 100. A shade holds at once, with no blend. It darkens the colour a cycle shows now, so a cycling lamp stays dark as it cycles.
+3. **Second palettes.** `palette <Name> [over <frames>]:` lists base palette codes with new colours. `Palette(<Name>)` shows it, blended in over `over` display frames (60 when omitted, 0 to 600); forgetting the fact blends back over the same palette's `over`. When several `Palette` facts hold, the palette declared first wins. Codes the palette leaves out keep their colours.
+4. **Room fades.** `fade <frames>` fades every room change: the first half darkens the stage as last drawn to black, and the second half brings the new room up from black. The stage above the message band fades; the band and the command bar do not. Without the line rooms cut, as before.
+5. **One map.** Cycles, the palette blend, and shades combine into the frame's colour map (`image.ColourMap.from_effects`, `image.effect_colour`): the colour a cycle shows, then that colour in the blended palettes, then darkened by each shade holding it, in whole numbers so every host draws the same pixels. A frame with no effect keeps the cycles' fast path.
+6. **Frames and window.** Each frame carries the shades and palettes the facts turn on (`RenderFrame.shaded`, `palettes_on`); `DisplayWindow` keeps the blend and the fade (`display/effects.zig`).
+7. **Storage.** Shades, second palettes, and the fade ride in a new optional `PEFX` section. A reader that skips it cuts between rooms and draws the art as painted, while the facts still hold. Codegen interns the names and the `Shaded` and `Palette` relations, so the engine adds nothing during a tick.
+
+Alternatives: everything presentation, rejected because a reload would lose lights out and dusk; everything in the world stepped each tick, rejected because a blend at 1 Hz moves in visible steps; dimming `Dark` rooms that are not `Lit` automatically; and a tint toward one colour rather than a second palette.
+
+Consequences: no golden moved, since no shipped script declares a shade, a second palette, or a fade. A fixture (`format-1-palette-effects.bspk`) and six conformance cases (`d299-palette-effects/`) pin the form. A fade's darkening repeats on the pixels the canvas already holds, so a host that draws something over the stage between frames of a fade (the State Inspector) fades that too.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -18,6 +18,7 @@ const text_layout = @import("text_layout.zig");
 const dialogue_panel = @import("dialogue_panel.zig");
 const beats_mod = @import("beats.zig");
 const talk_mod = @import("talk.zig");
+const effects_mod = @import("effects.zig");
 
 pub const TextLayoutResolver = text_layout.TextLayoutResolver;
 pub const TextLabel = text_layout.TextLabel;
@@ -1404,6 +1405,12 @@ pub const DisplayWindow = struct {
     /// The click-through queue a host keeps outside this window (the browser's), lent for one
     /// draw so the speaker of its waiting message keeps talking; null reads `messages`.
     talk_messages: ?*const beats_mod.Beats = null,
+    /// The blend between second palettes and the fade between rooms (P62-05, D-299), on
+    /// `animation_clock`; the facts say what is picked, these say how far the change has come.
+    palette_blend: effects_mod.Blend = .{},
+    fade: effects_mod.Fade = .{},
+    /// The shades the frame being drawn turns on, one bit per `Art.shades` index.
+    shaded_now: u64 = 0,
     balloon_revision: u32 = 0,
     balloon_from_frame: bool = false,
     hovered_choice: ?u8 = null,
@@ -1746,9 +1753,32 @@ pub const DisplayWindow = struct {
 
     fn active_colour_map(self: *const DisplayWindow, storage: *image_mod.ColourMap) ?*const image_mod.ColourMap {
         const art = self.art orelse return null;
+        // Palette effects build the whole map, cycles included; without any, cycles alone
+        // keep their fast path (D-190, D-299).
+        const fx = self.palette_blend.effects(art, self.animation_clock, self.shaded_now);
+        if (!fx.none()) {
+            storage.* = image_mod.ColourMap.from_effects(art, self.animation_clock, fx);
+            return if (storage.count > 0) storage else null;
+        }
         if (art.cycles.len == 0) return null;
         storage.* = image_mod.ColourMap.from_cycles(art.cycles, self.animation_clock);
         return if (storage.count > 0) storage else null;
+    }
+
+    /// Follows the frame's palette facts and room for the effects this draw shows (D-299).
+    fn follow_effects(self: *DisplayWindow, frame: *const RenderFrame) effects_mod.Fade.Phase {
+        const art = self.art orelse return .none;
+        self.shaded_now = effects_mod.shaded_mask(art, frame.shaded[0..frame.shaded_count]);
+        self.palette_blend.follow(art, effects_mod.picked_palette(art, frame.palettes_on[0..frame.palettes_on_count]), self.animation_clock);
+        self.fade.follow(frame.scene_entity, art.fade, self.animation_clock);
+        return self.fade.phase(self.animation_clock);
+    }
+
+    /// Multiplies the stage above the message band by `num / den`, for a fade (D-299).
+    fn darken_stage(self: *DisplayWindow, num: u64, den: u64) void {
+        const cv = self.canvas orelse return;
+        const rows: usize = @intCast(@max(0, @min(cv.height, message_band_top(cv.height))));
+        effects_mod.darken(cv.pixels, @intCast(cv.width), rows, num, den);
     }
 
     /// Draws one sprite frame standing on `pt`: the frame's bottom edge on the spot, centred
@@ -3652,6 +3682,14 @@ pub const DisplayWindow = struct {
         if (self.is_headless or self.canvas == null) return;
         self.sync_dialogue_balloon(frame);
         self.talk.hear(frame.tick, frame.talkers[0..frame.talker_count], self.animation_clock);
+        // Fading out, the canvas still holds the room left; it darkens in place and nothing
+        // new is drawn until the new room fades in (D-299).
+        const fade_phase = self.follow_effects(frame);
+        if (fade_phase == .out) {
+            self.darken_stage(fade_phase.out.num, fade_phase.out.den);
+            self.show_frame();
+            return;
+        }
 
         // Trigger procedural music and cue audio reactions (P16-01, P16-03, D-019)
         self.audio_bridge.process_scene_and_cues(frame.get_current_scene(), frame.get_current_score());
@@ -4701,6 +4739,13 @@ pub const DisplayWindow = struct {
         if (self.theme) |t| if (t.overlay) |draw| draw(&self.canvas.?, frame);
         if (self.canvas) |*cv| cv.rect_kind = .chrome;
 
+        // 12b'. A room fading in comes up from black (D-299).
+        if (fade_phase == .in) self.darken_stage(fade_phase.in.num, fade_phase.in.den);
+
+        self.show_frame();
+    }
+
+    fn show_frame(self: *DisplayWindow) void {
         // 12c. A short window shows the whole logical frame, band included, scaled down.
         self.present_scaled();
 
@@ -6532,4 +6577,79 @@ test "D-298: a speaker stands talking for their line's time and while their mess
     try testing.expect(win.talking_pose(e).talk);
     win.talk_messages = null;
     try testing.expect(!win.talking_pose(e).talk);
+}
+
+test "D-299: a picked palette blends in and out, a shade darkens its colours, and a room change fades" {
+    const testing = std.testing;
+    const sky = image_mod.Colour{ .r = 100, .g = 160, .b = 240 };
+    const dusk_sky = image_mod.Colour{ .r = 60, .g = 40, .b = 120 };
+    const pixels = try testing.allocator.alloc(image_mod.Pixel, image_mod.ART_WIDTH * image_mod.ART_HEIGHT);
+    defer testing.allocator.free(pixels);
+    @memset(pixels, image_mod.Pixel.opaque_colour(sky));
+    const yard = EntityId.from_int(3);
+    const lane = EntityId.from_int(4);
+    const lamps = EntityId.from_int(5);
+    const dusk = EntityId.from_int(6);
+    const art = image_mod.Art{
+        .images = &.{.{ .name = "Sky", .width = image_mod.ART_WIDTH, .height = image_mod.ART_HEIGHT, .frame_width = image_mod.ART_WIDTH, .frame_height = image_mod.ART_HEIGHT, .pixels = pixels }},
+        .backdrops = &.{ .{ .scene = yard, .image = 0 }, .{ .scene = lane, .image = 0 } },
+        .shades = &.{.{ .name = lamps, .percent = 50, .colours = &.{sky} }},
+        .palettes = &.{.{ .name = dusk, .over = 120, .recolours = &.{.{ .from = sky, .to = dusk_sky }} }},
+        .fade = 4,
+    };
+    try art.validate();
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+    win.set_art(&art);
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.scene_entity = yard;
+    const Probe = struct {
+        fn at(w: *DisplayWindow) [3]u8 {
+            // Mid-stage, clear of the room's title and the message band.
+            const p = w.canvas.?.pixels;
+            const i: usize = (250 * 1280 + 640) * 4;
+            return .{ p[i], p[i + 1], p[i + 2] };
+        }
+    };
+
+    // A game opened with Palette(Dusk) holding shows dusk at once.
+    frame.palettes_on[0] = dusk;
+    frame.palettes_on_count = 1;
+    win.animation_clock = 100;
+    win.render_frame(&frame, false);
+    try testing.expectEqual([3]u8{ 60, 40, 120 }, Probe.at(&win));
+    // Forgetting it blends back over the palette's 120 frames: halfway at 60.
+    frame.palettes_on_count = 0;
+    win.animation_clock = 1000;
+    win.render_frame(&frame, false);
+    try testing.expectEqual([3]u8{ 60, 40, 120 }, Probe.at(&win));
+    win.animation_clock = 1060;
+    win.render_frame(&frame, false);
+    try testing.expectEqual([3]u8{ 80, 100, 180 }, Probe.at(&win));
+    win.animation_clock = 1120;
+    win.render_frame(&frame, false);
+    try testing.expectEqual([3]u8{ 100, 160, 240 }, Probe.at(&win));
+    // A shade holds at once.
+    frame.shaded[0] = lamps;
+    frame.shaded_count = 1;
+    win.render_frame(&frame, false);
+    try testing.expectEqual([3]u8{ 50, 80, 120 }, Probe.at(&win));
+    frame.shaded_count = 0;
+    win.render_frame(&frame, false);
+    try testing.expectEqual([3]u8{ 100, 160, 240 }, Probe.at(&win));
+
+    // A room change fades: 2 frames out on the room left, then 2 in on the new one.
+    frame.scene_entity = lane;
+    win.animation_clock = 2000;
+    win.render_frame(&frame, false);
+    try testing.expectEqual([3]u8{ 50, 80, 120 }, Probe.at(&win));
+    win.animation_clock = 2001;
+    win.render_frame(&frame, false);
+    try testing.expectEqual([3]u8{ 0, 0, 0 }, Probe.at(&win));
+    win.animation_clock = 2002;
+    win.render_frame(&frame, false);
+    try testing.expectEqual([3]u8{ 50, 80, 120 }, Probe.at(&win));
+    win.animation_clock = 2003;
+    win.render_frame(&frame, false);
+    try testing.expectEqual([3]u8{ 100, 160, 240 }, Probe.at(&win));
 }

@@ -1,0 +1,6 @@
+# A game has one room fade.
+# pins: D-299
+# expect error: UnexpectedToken 6:1
+
+fade 20
+fade 30
