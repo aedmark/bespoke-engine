@@ -773,6 +773,8 @@ This amends D-031 rule 1 for `village.zig` only; the rest of D-031 stands.
 
 **Update, 2026-11-21 (D-142):** an empty focused bar lets a number key answer an open choice set; every other key, and a digit typed after text, is still text.
 
+**Update, 2026-12-06 (D-296):** a click on the drawn bar focuses it too, and is no WALK to the ground beneath.
+
 ## D-058 State Inspector: a Drawer Tab, 128 Captured Facts, a Fixed Ego Layout, and a Next-to-Happen List (2026-11-10, status: accepted)
 **Context:** Phase 27 adds a live view of world state. The `D` overlay lists 10 of the 32 facts each frame copies, as text; the `P` drawer holds save and load. The maintainer accepted the defaults below.
 **Decision:**
@@ -3774,6 +3776,16 @@ Decision (maintainer, 2026-12-06):
 6. **Studio.** The room editor lists `walk to` lines and writes them back as written; it does not place them yet.
 
 Consequences: Harbour's watch office drops `ChartTable` for `walk to DutyBook at 204 110 facing Up`, and the Watcher reads the book with his back to the player. A fixture (`format-1-walk-tos.bspk`) and four conformance cases pin the form.
+
+## D-296 A Click on the Command Bar Focuses It (2026-12-06, status: accepted; amends D-057 item 6)
+
+**Context.** In BeSpoke Studio, a typed `go forward` on Harbour's quay seemed to stall: the Watcher walked to the cargo and stood there under "Walking...", and a second try walked him off the doorway. The headless `harbour.Game` and a package saved and loaded as the Studio builds it both reach the watch office in 6 ticks, and a typed line focused with Enter reaches it in the Studio too. The stall was the click used to focus the bar. D-057 focuses the bar with Enter only; the bar is drawn from row `height - 118` to `height - 92`, inside the band a WALK click reads as ground (rows 72 to `height - 76`, D-282), so on a scene with walk areas a click on the bar walked the player to the floor point beneath it, which on the quay is beside the cargo, and left the bar unfocused.
+
+**Decision.** A left click inside the drawn bar focuses it, as Enter does, and does nothing else. `renderer.get_command_bar_rect` is the one place the bar's rectangle is defined; drawing, `DisplayWindow.command_bar_click`, the desktop click handler, and the browser runtime's `pointer_down` all read it. Both hosts test it after a waiting message, an open dialogue panel, and the distaff, and before the verb bar, the tray, and the world, so a click that continues a message still does that. Only a host whose bar is shown (`command_bar_enabled`, no console) takes the click.
+
+**Alternatives.** Keep Enter as the only way in and stop the ground band above the bar: rejected, because the click would then do nothing on a bar that looks like a text field. Leave it as it was and document Enter: rejected, because clicking a text field to type is what players do first.
+
+**Consequences.** A click on the bar no longer walks; a game without a bar is unchanged. Tests: `wasm.zig` "D-296: a click on the command bar focuses it and walks nowhere" and `renderer.zig` "D-296: a click on the command bar focuses it instead of walking to the ground beneath", each seen to fail with the click test taken out. The engine's walk code and `walk_target` were not at fault.
 
 ## Open questions
 

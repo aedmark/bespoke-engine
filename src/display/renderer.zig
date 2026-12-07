@@ -672,6 +672,13 @@ pub fn on_timeline(screen_x: i32, screen_y: i32, screen_w: i32) bool {
     return screen_y >= 50 and screen_y <= 74 and screen_x >= 20 and screen_x <= screen_w - 20;
 }
 
+/// Where the typed-command bar (P26-03, D-057) is drawn: above the verb bar, inside the band a
+/// WALK click reads as ground, so a click on it must be tested before the ground (D-296).
+pub fn get_command_bar_rect(screen_w: i32, screen_h: i32) Rect {
+    const h: i32 = 26;
+    return .{ .x = 20, .y = screen_h - 92 - h, .w = screen_w - 40, .h = h };
+}
+
 /// The tick a click on the timeline bar scrubs to, or null off the bar or with no history.
 /// Integer arithmetic: the tick is the click's share of the bar, rounded down.
 pub fn hit_test_timeline(screen_x: i32, screen_y: i32, screen_w: i32, max_tick: u64) ?u64 {
@@ -2484,6 +2491,15 @@ pub const DisplayWindow = struct {
         @memcpy(self.button_keys[0..self.button_count], keys[0..self.button_count]);
     }
 
+    /// A click on the drawn command bar focuses it (D-296), as Enter does; true when it did.
+    /// Hosts test it before the world, so the click is not also a WALK to the ground beneath.
+    pub fn command_bar_click(self: *DisplayWindow, x: i32, y: i32) bool {
+        if (!self.command_bar_enabled or self.show_console) return false;
+        if (!get_command_bar_rect(self.width, self.height).contains(x, y)) return false;
+        self.command_bar_focused = true;
+        return true;
+    }
+
     pub fn enable_command_bar(self: *DisplayWindow, enabled: bool) void {
         self.command_bar_enabled = enabled;
         if (!enabled) self.command_bar_focused = false;
@@ -2894,6 +2910,12 @@ pub const DisplayWindow = struct {
                         if (hit_test_timeline(event.button.x, event.button.y, self.width, frame.max_history_tick)) |target_tick| {
                             self.play_sfx(.click);
                             return .{ .scrub_to_tick = target_tick };
+                        }
+
+                        // A click on the command bar focuses it, and is no walk (D-296).
+                        if (self.command_bar_click(event.button.x, event.button.y)) {
+                            self.play_sfx(.click);
+                            return .none;
                         }
 
                         // 2. Check Verb Bar buttons
@@ -4411,10 +4433,11 @@ pub const DisplayWindow = struct {
 
         // 10b. Typed-command bar (P26-03, D-057), above the verb bar.
         if (self.command_bar_enabled and !self.show_console) {
-            const cmd_x: i32 = 20;
-            const cmd_w: i32 = self.width - 40;
-            const cmd_h: i32 = 26;
-            const cmd_y: i32 = self.height - 92 - cmd_h;
+            const bar = get_command_bar_rect(self.width, self.height);
+            const cmd_x = bar.x;
+            const cmd_w = bar.w;
+            const cmd_h = bar.h;
+            const cmd_y = bar.y;
             const focused = self.command_bar_focused;
             self.fill_rect(cmd_x, cmd_y, cmd_w, cmd_h, Color{ .r = 15, .g = 23, .b = 42, .a = 235 });
             self.draw_rect_outline(cmd_x, cmd_y, cmd_w, cmd_h, if (focused) Color.wp_hover else Color{ .r = 51, .g = 65, .b = 85 });
@@ -5543,6 +5566,38 @@ test "P26-03: the command bar takes every key while focused and submits typed li
     try testing.expect(!window.command_bar_focused);
     try testing.expectEqual(UserAction{ .custom = 7 }, Input.key(&window, &frame, c.SDLK_t));
     try testing.expectEqual(UserAction.step_tick, Input.key(&window, &frame, c.SDLK_n));
+}
+
+test "D-296: a click on the command bar focuses it instead of walking to the ground beneath" {
+    const testing = std.testing;
+    if (c.SDL_InitSubSystem(c.SDL_INIT_EVENTS) != 0) return error.SkipZigTest;
+    defer c.SDL_QuitSubSystem(c.SDL_INIT_EVENTS);
+    var window = try DisplayWindow.init_offscreen(std.testing.io, 1280, 720);
+    defer window.deinit();
+    // One mark, so a WALK click on open ground walks to it (4d).
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.waypoint_count = 1;
+    frame.waypoints[0].id = 1;
+    const Press = struct {
+        fn click(w: *DisplayWindow, f: *const RenderFrame, x: i32, y: i32) UserAction {
+            c.SDL_FlushEvents(c.SDL_FIRSTEVENT, c.SDL_LASTEVENT);
+            var ev = std.mem.zeroes(c.SDL_Event);
+            ev.type = c.SDL_MOUSEBUTTONDOWN;
+            ev.button.button = c.SDL_BUTTON_LEFT;
+            ev.button.x = x;
+            ev.button.y = y;
+            _ = c.SDL_PushEvent(&ev);
+            return w.poll_events(f);
+        }
+    };
+    const bar = get_command_bar_rect(window.width, window.height);
+    const x = bar.x + @divTrunc(bar.w, 2);
+    const y = bar.y + @divTrunc(bar.h, 2);
+    // Without a bar the same spot is ground.
+    try testing.expectEqual(UserAction{ .walk_player = 1 }, Press.click(&window, &frame, x, y));
+    window.enable_command_bar(true);
+    try testing.expectEqual(UserAction.none, Press.click(&window, &frame, x, y));
+    try testing.expect(window.command_bar_focused);
 }
 
 test "D-142: an empty focused command bar lets a number key answer the open choices" {

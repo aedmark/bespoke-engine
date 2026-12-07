@@ -1899,6 +1899,10 @@ pub const WasmRuntime = struct {
                     }
                 }
 
+                // A click on the command bar focuses it, as Enter does, and is no WALK to the
+                // ground drawn beneath it (D-296).
+                if (self.command_bar_on() and w.command_bar_click(ev.x, ev.y)) return .command_edited;
+
                 // 2. The verb bar, then the item tray.
                 if (renderer.hit_test_verb_button(ev.x, ev.y, CANVAS_HEIGHT)) |verb| {
                     self.active_verb = @enumFromInt(@intFromEnum(verb));
@@ -2894,6 +2898,45 @@ test "P34-04: a deck's command bar takes typed characters, keeps shortcuts quiet
     // Escape leaves the bar; a deck without one never focuses it.
     _ = try rt.dispatch_event(.{ .kind = .key_down, .key_code = 27 });
     try testing.expect(!rt.window.command_bar_focused);
+}
+
+test "D-296: a click on the command bar focuses it and walks nowhere" {
+    const testing = std.testing;
+    // A floor under the whole stage: a WALK click anywhere on it, the bar's rows included,
+    // reads as ground (D-282).
+    const script =
+        \\scene Quay:
+        \\  cast: Hero
+        \\  marks: Steps, Pier
+        \\
+        \\room Quay:
+        \\  mark Steps at 40 100
+        \\  mark Pier at 280 100
+        \\  walk area 0 0, 319 0, 319 179, 0 179
+        \\
+        \\routine Idle(Hero):
+        \\  wait 1 ticks
+    ;
+    const decks = [_]Deck{script_deck_with("QUAY", script, .{ .player = "Hero", .command_bar = true })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    const hero = rt.world.lookup_entity("Hero").?;
+    try testing.expect(!rt.window.command_bar_focused);
+
+    const bar = renderer.get_command_bar_rect(CANVAS_WIDTH, CANVAS_HEIGHT);
+    const x = bar.x + @divTrunc(bar.w, 2);
+    const y = bar.y + @divTrunc(bar.h, 2);
+    try testing.expectEqual(BrowserActionTag.command_edited, try rt.dispatch_event(.{ .kind = .pointer_down, .x = x, .y = y }));
+    try testing.expect(rt.window.command_bar_focused);
+    try testing.expect(!rt.spatial.is_moving(hero));
+
+    // The keys that follow are the line, and the line walks the hero.
+    for ("go to pier") |ch| _ = try rt.dispatch_event(.{ .kind = .char, .key_code = ch });
+    try testing.expectEqual(BrowserActionTag.command_typed, try rt.dispatch_event(.{ .kind = .key_down, .key_code = 13 }));
+    try testing.expect(rt.spatial.is_moving(hero));
+    try testing.expectEqual(rt.spatial.graph.find_waypoint("Pier").?, rt.spatial.agents.get(hero).?.target_wp.?);
 }
 
 test "D-142: an empty focused command bar lets a number answer the open choices" {

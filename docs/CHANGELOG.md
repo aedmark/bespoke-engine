@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **A click on the command bar focuses it** (D-296): in a game with a command bar, clicking the bar now readies it for typing, as Enter does. Before, with WALK active, the click walked the player to the floor under the bar, so in BeSpoke Studio's Harbour a click to type `go forward` sent the Watcher to stand by the cargo instead.
 - **Walk-to points** (P62-02, D-295): a room line `walk to <Prop> at <x> <y> facing <Direction>` says where a walk to a prop ends and which way the walker faces there, so a scene no longer adds marks to steer it. Clicks and typed commands now end in the same place; typed commands also go to the foot of a prop's painted area, as clicks did. In Harbour's watch office the Watcher reads the duty book from in front of the chart table, his back to you. Inspired by SCUMM, read in ScummVM's source.
 - **Showcase export writes every linked page**: `tools/deploy_site.py export` now also writes the FM Concert, SID Concert, and Custom Synth pages and `docs/manual.html` and `docs/state.html`, which the homepage links; before, an uploaded site had five dead links.
 
