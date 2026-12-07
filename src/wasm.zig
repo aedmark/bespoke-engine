@@ -793,11 +793,14 @@ pub const WasmRuntime = struct {
         const score = display_mod.current_score_entity(world, self.vm.current_scene);
         const score_name = if (score) |id| world.get_entity_name(id) orelse "" else "";
         self.audio.process_scene_and_cues(scene_name, score_name);
+        // The clock describes the score sounding, which waits for a mark to give way (D-304).
+        const sound = music_clock.sounding(world);
         display_mod.follow_music_clock(
             &self.audio,
-            if (score) |id| music_clock.position(world, id) else null,
-            if (score) |id| music_clock.armed_jumps(world, id) else 0,
-            if (score) |id| music_clock.layer_bits(world, id) else null,
+            if (sound) |id| world.get_entity_name(id) orelse "" else "",
+            if (sound) |id| music_clock.position(world, id) else null,
+            if (sound) |id| music_clock.armed_jumps(world, id) else 0,
+            if (sound) |id| music_clock.layer_bits(world, id) else null,
         );
     }
 

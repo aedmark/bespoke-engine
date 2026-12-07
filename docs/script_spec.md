@@ -367,6 +367,18 @@ score Watch:
   jump Turn to Calm while !Storm(Harbour)
 ```
 
+A score line `leave at mark` makes every change away from the score wait for its next mark (P63-05, D-304): after `play score`, `stop score`, or a scene change asks for other music, the score plays on to the first mark it reaches, and the music asked for starts from its top there. A score without the line changes at once. A jump may also land in another score, `jump <From> to <Score> <Mark> while <Fact>`, which then plays from that mark and becomes the score playing, as if `play score` had named it.
+
+```bespoke
+score Watch:
+  leave at mark
+  lead "t120 o4 c1 !Calm e1 !Turn g1 c1"
+  jump Turn to Alarm Siren while Storm(Harbour)
+
+score Alarm:
+  lead "t150 o5 c4 e4 !Siren g2 c2"
+```
+
 A part line ending `while <Fact>` is a layer (P63-04, D-303): it plays in time but is heard only while the fact holds (or, with `!`, does not). It comes in and goes out at the score's next mark after the fact changes, fading over one beat, or over the beats a `fade <beats>` names (0 to 64; `fade 0` cuts). A score with a layer needs a mark. A new score starts with the layers whose facts hold, and a save keeps which are heard.
 
 ```bespoke

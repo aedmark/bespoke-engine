@@ -337,6 +337,8 @@ pub const ScoreClock = struct {
     jumps: []const ClockJump = &.{},
     /// Each part's layer guard, resolved, or null for a part always heard (P63-04, D-303).
     layers: [PART_COUNT]?ClockLayer = @splat(null),
+    /// `leave at mark` (P63-05, D-304): a change away from this score waits for its next mark.
+    leave_at_mark: bool = false,
     /// Tempo changes and marks of the first pass and of a loop pass, ordered by tick.
     first: []const ClockEvent = &.{},
     again: []const ClockEvent = &.{},
@@ -370,6 +372,8 @@ pub const ScoreClock = struct {
 pub const JumpDecl = struct {
     from: []const u8,
     to: []const u8,
+    /// The score `to` belongs to, for a jump into another score (P63-05, D-304); null for this one.
+    score: ?[]const u8 = null,
     negated: bool = false,
     relation: []const u8,
     /// The fact's things: a subject, and an object or value for a two-place fact.
@@ -382,7 +386,10 @@ pub const JumpDecl = struct {
 /// world ids. `object` is null for a one-place fact.
 pub const ClockJump = struct {
     from: u8,
+    /// A mark of this score, or of `score` for a jump into another (P63-05, D-304).
     to: u8,
+    /// The index of the score jumped into, among the program's scores; null for this one.
+    score: ?u16 = null,
     negated: bool = false,
     subject: u32,
     relation: u16,
@@ -465,6 +472,8 @@ pub const ScoreDecl = struct {
     jumps: []const JumpDecl = &.{},
     /// Each part line's layer guard, as parsed (P63-04, D-303); resolved into `clock.layers`.
     layers: [PART_COUNT]?LayerDecl = @splat(null),
+    /// The `leave at mark` line's position, if the score has one (P63-05, D-304).
+    leave_at_mark: ?struct { line: u32, column: u32 } = null,
     /// The score's timeline for the world's music clock (P63-02, D-300), built by
     /// `build_clock` when the program is compiled or loaded; empty when it has no marks.
     clock: ScoreClock = .{},
@@ -569,6 +578,7 @@ pub const ScoreDecl = struct {
             .again = try again.toOwnedSlice(),
             .first_len = @intCast(first_len),
             .loop_len = @intCast(loop_len),
+            .leave_at_mark = self.leave_at_mark != null,
         };
     }
 
@@ -586,6 +596,8 @@ pub const ScoreDecl = struct {
             .name = try allocator.dupe(u8, src.name),
             .line = src.line,
             .end_line = src.end_line,
+            // Borrows nothing, so it is copied as is (D-304).
+            .leave_at_mark = src.leave_at_mark,
         };
         errdefer allocator.free(out.name);
         const scenes = try allocator.alloc([]const u8, src.scenes.len);

@@ -371,6 +371,8 @@ pub const MmlScore = struct {
     /// Each part's layer guard from the clock, or null for a part always heard (P63-04, D-303).
     /// Only `fade` is read here; which guarded parts are heard comes from the world's report.
     layers: [MML_PART_COUNT]?mml.ClockLayer = @splat(null),
+    /// `leave at mark` (P63-05, D-304): a change of track waits for this score's next mark.
+    leave_at_mark: bool = false,
 
     pub fn part(self: *const MmlScore, which: MmlPart) MmlTrack {
         return self.parts[@intFromEnum(which)];
@@ -1101,6 +1103,8 @@ pub const ChiptuneSynth = struct {
     layer_gain: [MML_PART_COUNT]u32 = @splat(LAYER_ONE),
     layer_target: [MML_PART_COUNT]u32 = @splat(LAYER_ONE),
     layer_step: [MML_PART_COUNT]u32 = @splat(0),
+    /// A change of track waiting for the score playing to reach a mark (P63-05, D-304).
+    pending: ?struct { track: ?u8 } = null,
 
     // Track Crossfade
     fade_level: i32 = 32767, // 0..32767
@@ -1137,6 +1141,31 @@ pub const ChiptuneSynth = struct {
 
     /// Sets or changes the active background music track (P16-03).
     pub fn set_track(self: *ChiptuneSynth, track: ?u8) void {
+        // A score that leaves at a mark holds the change until it reaches one (D-304).
+        if (self.leaves_at_mark()) {
+            self.pending = if (track == self.current_track) null else .{ .track = track };
+            return;
+        }
+        self.pending = null;
+        self.change_track(track);
+    }
+
+    /// Whether the score playing holds a change of track for its next mark: it says `leave at
+    /// mark`, has marks, has not ended, and no change is already fading.
+    fn leaves_at_mark(self: *const ChiptuneSynth) bool {
+        if (self.is_fading_out) return false;
+        const score = self.mml.score orelse return false;
+        return score.leave_at_mark and score.mark_ticks.len > 0 and !self.mml_ended();
+    }
+
+    /// Makes a held change at a mark, or at the score's end.
+    fn take_pending(self: *ChiptuneSynth) void {
+        const p = self.pending orelse return;
+        self.pending = null;
+        self.change_track(p.track);
+    }
+
+    fn change_track(self: *ChiptuneSynth, track: ?u8) void {
         if (self.current_track == track) return;
 
         if (self.current_track == null) {
@@ -1501,6 +1530,12 @@ pub const ChiptuneSynth = struct {
         // next mark, since the world's report may not show the jump yet.
         if (!self.mml.layers_set) self.snap_layers();
         if (self.mml.marks_hit != 0 and self.take_jump()) return;
+        // A change held for a mark is made here, with the usual quick fade (D-304).
+        if (self.pending != null and (self.mml.mark_reached or self.mml_ended())) {
+            self.mml.mark_reached = false;
+            self.take_pending();
+            return;
+        }
         if (self.mml.mark_reached) self.retarget_layers();
         if (self.mml.mark_reached or (!self.mml.followed and self.world_clock != null)) self.follow_world();
     }
@@ -1569,6 +1604,7 @@ pub const ChiptuneSynth = struct {
         for (score.jumps, 0..) |j, k| {
             if (k >= 32 or report.armed & (@as(u32, 1) << @intCast(k)) == 0) continue;
             if (j.from >= 64 or hit & (@as(u64, 1) << @intCast(j.from)) == 0) continue;
+            if (j.score) |into| return self.jump_into(into, j.to);
             if (j.to >= score.mark_ticks.len) return false;
             const gains = .{ self.layer_gain, self.layer_target, self.layer_step, self.mml.layers_set };
             self.seek_mml(false, score.mark_ticks[j.to]);
@@ -1577,6 +1613,25 @@ pub const ChiptuneSynth = struct {
             return true;
         }
         return false;
+    }
+
+    /// A jump into another score (P63-05, D-304): that score's track, whose index is the
+    /// score's among the program's, plays from mark `to`, with the notes cut as at any jump.
+    fn jump_into(self: *ChiptuneSynth, into: u16, to: u8) bool {
+        if (into > std.math.maxInt(u8)) return false;
+        const track: u8 = @intCast(into);
+        const music = self.music_of(track) orelse return false;
+        const score = music.score orelse return false;
+        if (to >= score.mark_ticks.len) return false;
+        self.pending = null;
+        self.current_track = track;
+        self.target_track = track;
+        self.is_fading_out = false;
+        self.fade_level = 32767;
+        self.arrangement_pos = 0;
+        self.load_pattern(self.pattern_of(track));
+        self.seek_mml(false, score.mark_ticks[to]);
+        return true;
     }
 
     /// Takes the world's music position (P63-02, D-300); time since is counted from here.
@@ -2168,9 +2223,12 @@ pub const AudioBridge = struct {
     /// Passes the world's music position for the score playing to the synthesizer, when it
     /// changes (P63-02, D-300); null for a score without marks or a turn game. Call after
     /// `process_scene_and_cues`, which picks the track it belongs to.
-    pub fn follow_music_clock(self: *AudioBridge, position: ?ClockPosition, armed: u32, layers: ?u8) void {
+    pub fn follow_music_clock(self: *AudioBridge, score_name: []const u8, position: ?ClockPosition, armed: u32, layers: ?u8) void {
         if (position == null and armed == 0 and layers == null) return self.drop_music_clock();
-        var report = ClockReport{ .track = self.last_track, .positioned = position != null, .armed = armed, .layers = layers };
+        // The report names the track of the score sounding, which the synthesizer may still be
+        // playing while a change waits for a mark (D-304).
+        const track = if (score_name.len > 0) self.track_for("", score_name) else self.last_track;
+        var report = ClockReport{ .track = track, .positioned = position != null, .armed = armed, .layers = layers };
         if (position) |p| {
             report.looping = p.looping;
             report.tick = p.tick;
@@ -3695,4 +3753,60 @@ test "D-303: a layer is silent until the world hears it, and comes in at a mark 
     u.follow_clock(.{ .track = 0, .positioned = false, .layers = 0x20 });
     run_to_tick(&u, 2);
     try testing.expectEqual(LAYER_ONE, u.layer_gain[1]);
+}
+
+test "D-304: a score that leaves at a mark holds a change of track until its next mark" {
+    var f = MmlFixture{};
+    defer f.deinit();
+    var g = MmlFixture{};
+    defer g.deinit();
+    // A at 48 in the first score; B at 96 in the second.
+    try f.init(.{ "t120 c4 !A c4 c4 c4", "", "", "" });
+    try g.init(.{ "t120 c2 !B c2", "", "", "" });
+    for ([_]*MmlFixture{ &f, &g }) |fx| {
+        var k: u8 = 0;
+        for (fx.parsed[0].events) |*e| switch (e.*) {
+            .mark => |*m| {
+                m.index = k;
+                k += 1;
+            },
+            else => {},
+        };
+    }
+    f.score.mark_ticks = &.{48};
+    g.score.mark_ticks = &.{96};
+    const music = [_]Music{ .{ .name = "one", .score = &f.score }, .{ .name = "two", .score = &g.score } };
+    const st = Soundtrack{ .tracks = &music };
+    for ([_]bool{ true, false }) |leave| {
+        f.score.leave_at_mark = leave;
+        var s = ChiptuneSynth.init();
+        s.soundtrack = &st;
+        s.set_track(0);
+        run_to_tick(&s, 10);
+        s.set_track(1);
+        if (!leave) {
+            try testing.expect(s.is_fading_out);
+            continue;
+        }
+        try testing.expect(!s.is_fading_out);
+        run_to_tick(&s, 47);
+        try testing.expect(!s.is_fading_out);
+        try testing.expectEqual(@as(?u8, 0), s.current_track);
+        run_to_tick(&s, 49);
+        try testing.expect(s.is_fading_out);
+        render_frames(&s, 4096);
+        try testing.expectEqual(@as(?u8, 1), s.current_track);
+    }
+    f.score.leave_at_mark = false;
+    // A jump into the second score, armed by the world: at A the second plays from B.
+    const jumps = [_]mml.ClockJump{.{ .from = 0, .to = 0, .score = 1, .subject = 1, .relation = 1 }};
+    f.score.jumps = &jumps;
+    var t = ChiptuneSynth.init();
+    t.soundtrack = &st;
+    t.set_track(0);
+    t.follow_clock(.{ .track = 0, .positioned = false, .armed = 1 });
+    run_to_tick(&t, 49);
+    try testing.expectEqual(@as(?u8, 1), t.current_track);
+    try testing.expectEqual(@as(u32, 96), t.mml.pass_tick);
+    try testing.expect(!t.is_fading_out);
 }

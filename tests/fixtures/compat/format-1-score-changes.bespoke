@@ -1,0 +1,13 @@
+scene Yard:
+  cast: Hero, Harbour
+
+score Theme:
+  scene Yard
+  leave at mark
+  lead "t120 o4 c1 !Top e1 !Turn g1 c1"
+  jump Turn to Chase Run while Danger(Harbour)
+
+score Chase:
+  lead "t140 o4 c2 !Run e2 g1"
+
+transition to scene Yard

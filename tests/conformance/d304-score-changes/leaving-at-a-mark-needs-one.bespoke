@@ -1,0 +1,7 @@
+# A score that leaves at a mark must have one to leave at.
+# pins: D-304
+# expect error: UnexpectedToken 7:3
+
+score Theme:
+  lead "c1 c1"
+  leave at mark

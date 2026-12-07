@@ -182,7 +182,8 @@ pub const Section = enum(u8) {
     palette_effects,
     /// Score jumps (P63-03, D-302): a u32 score count matching `SCOR`, then per score a byte
     /// count of jumps and per jump its from and to mark indexes, a flag byte (1: negated, 2: a
-    /// two-place fact), the fact's subject entity (u32) and relation (u16), and, for a
+    /// two-place fact, 4: into another score), for a jump into another score that score's index
+    /// (u16, P63-05, D-304), the fact's subject entity (u32) and relation (u16), and, for a
     /// two-place fact, its object (u32). Optional: a reader that skips it plays every score
     /// straight through, with its marks. Written only when a score has a `jump` line.
     score_jumps,
@@ -192,6 +193,10 @@ pub const Section = enum(u8) {
     /// fact its object (u32), and the fade in beats (a byte). Optional: a reader that skips it
     /// hears every part. Written only when a score has a guarded part.
     score_layers,
+    /// Scores that leave at a mark (P63-05, D-304): a u32 score count matching `SCOR`, then a
+    /// byte per score, 1 when a change away from it waits for its next mark. Optional: a reader
+    /// that skips it changes scores at once. Written only when a score says `leave at mark`.
+    score_leaves,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -201,7 +206,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -218,7 +223,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
-    "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*,
+    "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*,
 };
 
 comptime {
@@ -1089,11 +1094,21 @@ fn read_score_jumps(allocator: std.mem.Allocator, world: *const World, reader: a
         errdefer allocator.free(jumps);
         for (jumps) |*j| {
             const head = try reader.takeArray(3);
-            if (head[0] >= score.clock.marks.len or head[1] >= score.clock.marks.len or head[2] & ~@as(u8, 3) != 0) return error.InvalidScoreConfig;
+            if (head[0] >= score.clock.marks.len or head[2] & ~@as(u8, 7) != 0) return error.InvalidScoreConfig;
+            // A jump into another score lands on one of that score's marks (D-304).
+            var into: ?u16 = null;
+            var to_clock = &score.clock;
+            if (head[2] & 4 != 0) {
+                const k = try reader.takeInt(u16, .little);
+                if (k >= scores.len) return error.InvalidScoreConfig;
+                into = k;
+                to_clock = &scores[k].clock;
+            }
+            if (head[1] >= to_clock.marks.len) return error.InvalidScoreConfig;
             const subject = try reader.takeInt(u32, .little);
             const relation = try reader.takeInt(u16, .little);
             if (world.get_entity_name(EntityId.from_int(subject)) == null or world.get_relation_meta(RelationKind.from_int(relation)) == null) return error.InvalidScoreConfig;
-            j.* = .{ .from = head[0], .to = head[1], .negated = head[2] & 1 != 0, .subject = subject, .relation = relation };
+            j.* = .{ .from = head[0], .to = head[1], .score = into, .negated = head[2] & 1 != 0, .subject = subject, .relation = relation };
             if (head[2] & 2 != 0) j.object = try reader.takeInt(u32, .little);
         }
         score.clock.jumps = jumps;
@@ -2467,12 +2482,21 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             for (compiled.scores.items) |score| {
                 try w.writeByte(@intCast(score.clock.jumps.len));
                 for (score.clock.jumps) |j| {
-                    try w.writeAll(&.{ j.from, j.to, @as(u8, if (j.negated) 1 else 0) | @as(u8, if (j.object != null) 2 else 0) });
+                    try w.writeAll(&.{ j.from, j.to, @as(u8, if (j.negated) 1 else 0) | @as(u8, if (j.object != null) 2 else 0) | @as(u8, if (j.score != null) 4 else 0) });
+                    if (j.score) |k| try w.writeInt(u16, k, .little);
                     try w.writeInt(u32, j.subject, .little);
                     try w.writeInt(u16, j.relation, .little);
                     if (j.object) |o| try w.writeInt(u32, o, .little);
                 }
             }
+            return true;
+        },
+        .score_leaves => {
+            for (compiled.scores.items) |score| {
+                if (score.clock.leave_at_mark) break;
+            } else return false;
+            try w.writeInt(u32, @intCast(compiled.scores.items.len), .little);
+            for (compiled.scores.items) |score| try w.writeByte(@intFromBool(score.clock.leave_at_mark));
             return true;
         },
         .score_layers => {
@@ -3232,6 +3256,16 @@ pub fn load_package_linked(
     if (comptime linked.contains(.score_jumps)) if (table.get(.score_jumps)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
         try read_score_jumps(allocator, world, &stream, scores.items);
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.score_leaves)) if (table.get(.score_leaves)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        if (try stream.takeInt(u32, .little) != scores.items.len) return error.InvalidScoreConfig;
+        for (scores.items) |*score| {
+            const flag = try stream.takeByte();
+            if (flag > 1 or (flag == 1 and !score.clock.has_marks())) return error.InvalidScoreConfig;
+            score.clock.leave_at_mark = flag == 1;
+        }
         try finish(&stream);
     };
     if (comptime linked.contains(.score_layers)) if (table.get(.score_layers)) |bytes| {
@@ -6130,4 +6164,99 @@ test "D-303: compatibility fixture format-1-score-layers.bspk loads both layers"
     try testing.expectEqual(world.lookup_relation("Tide").?.to_int(), layers[3].?.relation);
     try testing.expectEqual(@as(?u32, 3), layers[3].?.object);
     try testing.expectEqual(@as(u8, 4), layers[3].?.fade);
+}
+
+test "D-304: leaving at a mark rides in an optional SLVE section, and a jump into another score in SJMP" {
+    const testing = std.testing;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator,
+        \\scene Yard:
+        \\  cast: Hero, Harbour
+        \\score Theme:
+        \\  scene Yard
+        \\  leave at mark
+        \\  lead "t120 c1 !Top c1"
+        \\  jump Top to Chase Run while Danger(Harbour)
+        \\score Chase:
+        \\  lead "c1 !Go c1 !Run c1"
+    , &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const slve = table.get(.score_leaves).?;
+    const header_at = @intFromPtr(slve.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("SLVE", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expect(loaded.scores.items[0].clock.leave_at_mark);
+        try testing.expect(!loaded.scores.items[1].clock.leave_at_mark);
+        const j = loaded.scores.items[0].clock.jumps[0];
+        try testing.expectEqual(@as(?u16, 1), j.score);
+        try testing.expectEqual(@as(u8, 1), j.to);
+    }
+    {
+        // A package with none writes no SLVE.
+        var plain = std.array_list.Managed(u8).init(testing.allocator);
+        defer plain.deinit();
+        try package_of(testing.allocator, "score Theme: \"c1 !Top c1\"\n", &plain);
+        try testing.expect(!(try sections_of(plain.items)).contains(.score_leaves));
+    }
+    {
+        // A reader that does not know the tag skips it: the score changes at once.
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "SLV9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expect(!loaded.scores.items[0].clock.leave_at_mark);
+    }
+    {
+        // A jump into a score the package does not hold is refused: count (4), jumps (1),
+        // from, to, flags, then the score index.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const sjmp = table.get(.score_jumps).?;
+        const at = @intFromPtr(sjmp.ptr) - @intFromPtr(bytes.items.ptr);
+        try testing.expectEqual(@as(u8, 4), bad[at + 4 + 1 + 2]);
+        bad[at + 4 + 1 + 3] = 7;
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidScoreConfig, load_package(testing.allocator, &stream, &world, &spatial));
+    }
+}
+
+test "D-304: compatibility fixture format-1-score-changes.bspk loads its leaving score and its jump into Chase" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-score-changes.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.score_leaves));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const theme = loaded.scores.items[0].clock;
+    try testing.expect(theme.leave_at_mark);
+    try testing.expectEqual(@as(?u16, 1), theme.jumps[0].score);
+    try testing.expectEqual(@as(u8, 1), theme.jumps[0].from);
+    try testing.expectEqual(@as(u8, 0), theme.jumps[0].to);
+    try testing.expectEqual(world.lookup_relation("Danger").?.to_int(), theme.jumps[0].relation);
 }

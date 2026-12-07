@@ -1395,12 +1395,23 @@ pub const Codegen = struct {
                 score.clock.jumps = jumps;
                 for (decl.jumps, jumps) |j, *out| {
                     const from = score.clock.mark_index(j.from) orelse return error.InvalidScoreConfig;
-                    const to = score.clock.mark_index(j.to) orelse return error.InvalidScoreConfig;
+                    // A jump into another score names its mark there (P63-05, D-304).
+                    var into: ?u16 = null;
+                    var into_clock = &score.clock;
+                    if (j.score) |name| {
+                        const k = for (mut_self.scores.items, 0..) |other, k| {
+                            if (std.mem.eql(u8, other.name, name)) break k;
+                        } else return error.InvalidScoreConfig;
+                        into = @intCast(k);
+                        into_clock = &mut_self.scores.items[k].clock;
+                    }
+                    const to = into_clock.mark_index(j.to) orelse return error.InvalidScoreConfig;
                     const rel = try mut_self.resolve_relation(j.relation);
                     if (j.args.len > 1) try mut_self.note_object_kind(j.relation, j.args[1]);
                     out.* = .{
                         .from = @intCast(from),
                         .to = @intCast(to),
+                        .score = into,
                         .negated = j.negated,
                         .subject = (try mut_self.intern_entity_checked(j.args[0])).to_int(),
                         .relation = rel.to_int(),
@@ -4728,7 +4739,7 @@ test "P28-03: score errors name the script position, the part, and the rule brok
         .{ .source = "score A:\n  lead \"c4 x\"\n", .line = 2, .column = 12, .message = "score 'A' lead: unknown MML command" },
         .{ .source = "score A: \"o4 k\"\n", .line = 1, .column = 14, .message = "score 'A' lead: drum letters k, s, and h belong on a percussion track" },
         .{ .source = "score A:\n  drums \"c4\"\n", .line = 2, .column = 10, .message = "score 'A' drums: a percussion track plays k, s, and h, not notes" },
-        .{ .source = "score A:\n  tune \"c\"\n", .line = 2, .column = 3, .message = "unknown score directive 'tune'; use lead, bass, chords, drums, scene, or jump" },
+        .{ .source = "score A:\n  tune \"c\"\n", .line = 2, .column = 3, .message = "unknown score directive 'tune'; use lead, bass, chords, drums, scene, jump, or leave at mark" },
         .{ .source = "score A:\n  lead \"c\"\n  lead \"d\"\n", .line = 3, .column = 3, .message = "score 'A' declares lead twice" },
         .{ .source = "score A:\n  bass c\n", .line = 2, .column = 8, .message = "score 'A' bass needs an MML string" },
         .{ .source = "score A: \"c\"\nscore A: \"d\"\n", .line = 3, .column = 1, .message = "score 'A' is declared twice" },
@@ -4744,6 +4755,10 @@ test "P28-03: score errors name the script position, the part, and the rule brok
         .{ .source = "score A:\n  lead \"c c\" while Lit(Lamp)\n", .line = 2, .column = 14, .message = "score 'A' has a layer but no mark for it to change at" },
         .{ .source = "score A:\n  lead \"!X c\" while Lit(Lamp) fade 65\n", .line = 2, .column = 15, .message = "score 'A' lead fades over at most 64 beats" },
         .{ .source = "score A:\n  lead \"!X c\" while Lit(lamp)\n", .line = 2, .column = 15, .message = "score 'A' layer guards with a fact of named things, not 'lamp'" },
+        // Score changes (P63-05, D-304): a mark to leave at, and a mark of the score jumped into.
+        .{ .source = "score A:\n  lead \"c c\"\n  leave at mark\n", .line = 3, .column = 3, .message = "score 'A' leaves at a mark but has none" },
+        .{ .source = "score A:\n  lead \"c !X c\"\n  jump X to B Y while Lit(Lamp)\n", .line = 3, .column = 3, .message = "score 'A' jumps into undeclared score 'B'" },
+        .{ .source = "score A:\n  lead \"c !X c\"\n  jump X to B Y while Lit(Lamp)\nscore B:\n  lead \"c !Z c\"\n", .line = 3, .column = 3, .message = "score 'A' jumps to 'Y', which is not a mark of score 'B'" },
     };
     for (cases) |case| {
         const res = compiler.check_source(testing.allocator, case.source);

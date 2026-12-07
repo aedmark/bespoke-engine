@@ -1,0 +1,25 @@
+# At the mark the score was leaving at, the score asked for starts from its top, so a mark
+# there fires at once: Chase starts as Theme reaches Turn on the sixth tick, and Go's handler
+# runs on the seventh.
+# pins: D-304
+# ticks: 7
+# expect fact: Heard(Go)
+
+scene Yard:
+  cast: Hero
+
+score Theme:
+  scene Yard
+  leave at mark
+  lead "t120 c1 !Top c1 c1 !Turn c1"
+
+score Chase:
+  lead "t120 !Go c1 c1"
+
+transition to scene Yard
+
+on cue MusicAt(Theme, Top):
+  play score Chase
+
+on cue MusicAt(Chase, Go):
+  remember Heard(Go)

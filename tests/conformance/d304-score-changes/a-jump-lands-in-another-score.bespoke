@@ -1,0 +1,27 @@
+# A jump may land on a mark of another score, which then plays: Theme reaches Top (192) on
+# the second tick and goes on from Chase's Run, which does not fire; Chase reaches Next (384)
+# two ticks later.
+# pins: D-304
+# ticks: 5
+# expect fact: Heard(Next)
+# expect no fact: Heard(Run)
+
+scene Yard:
+  cast: Hero, Harbour
+
+score Theme:
+  scene Yard
+  lead "t120 c1 !Top c1 c1"
+  jump Top to Chase Run while Danger(Harbour)
+
+score Chase:
+  lead "t120 c1 !Run c1 !Next c1"
+
+transition to scene Yard
+remember Danger(Harbour)
+
+on cue MusicAt(Chase, Run):
+  remember Heard(Run)
+
+on cue MusicAt(Chase, Next):
+  remember Heard(Next)

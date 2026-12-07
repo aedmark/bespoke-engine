@@ -30,6 +30,10 @@ pub const ARMED_RELATION = "#ClockArmed";
 /// heard now, as decided at the last mark; in the next four, the guarded parts whose fact holds
 /// now, which the next mark brings in. An unguarded part is always heard and has no bit.
 pub const LAYERS_RELATION = "#ClockLayers";
+/// Set while the score sounding waits for its next mark to give way to the score the facts
+/// want (P63-05, D-304). Written on the tick the change is first seen, so the wait counts marks
+/// from that tick's position, where the synthesizer is when it learns of the change.
+pub const LEAVING_RELATION = "#ClockLeaving";
 pub const LOOP_BIT: u32 = 1 << 31;
 
 /// A second is cut into this many steps; at tempo T each step moves the score T * 48 units,
@@ -55,12 +59,21 @@ pub const Position = struct {
 
 pub const Firings = struct {
     marks: [MAX_FIRINGS]u8 = undefined,
+    /// The score each mark belongs to, by index: a second may pass marks of two (D-304).
+    scores: [MAX_FIRINGS]u16 = undefined,
     len: usize = 0,
+    /// The score whose marks `add` records now.
+    score: u16 = 0,
 
     fn add(self: *Firings, mark: u8) void {
         if (self.len == MAX_FIRINGS) return;
         self.marks[self.len] = mark;
+        self.scores[self.len] = self.score;
         self.len += 1;
+    }
+
+    pub fn score_of(self: *const Firings, k: usize) u16 {
+        return self.scores[k];
     }
 
     pub fn slice(self: *const Firings) []const u8 {
@@ -69,23 +82,38 @@ pub const Firings = struct {
 };
 
 /// The top of a score: the first pass at tick 0, with what lies at tick 0 applied, and a jump
-/// from a mark there taken.
+/// within the score from a mark there taken. A jump into another score from its top is not.
 pub fn start(clock: *const mml.ScoreClock, fired: *Firings, armed: u32) Position {
     var pos = Position{};
     const before = fired.len;
-    apply(clock.first, 0, &pos, fired);
-    _ = take_jump(clock, &pos, fired.slice()[before..], armed);
+    _ = apply(clock.first, 0, &pos, fired);
+    var taken: usize = 0;
+    _ = take_jump(clock, &pos, fired.slice()[before..], armed & within_mask(clock), &taken);
     return pos;
 }
 
 /// The most jumps taken in one second, so jumps between marks at one moment cannot spin.
 pub const MAX_JUMPS_A_SECOND: usize = 16;
 
+/// How a stretch of music ended: its time spent (or the score ended), at a mark the score was
+/// leaving at (P63-05), or at a jump into another score.
+pub const Outcome = union(enum) {
+    spent,
+    left,
+    out: mml.ClockJump,
+};
+
 /// Steps one second of music from `pos`, firing each mark it reaches and taking the first jump
-/// from those marks that `armed` holds (P63-03, D-302).
+/// within the score from those marks that `armed` holds (P63-03, D-302).
 pub fn advance(clock: *const mml.ScoreClock, pos: *Position, fired: *Firings, armed: u32) void {
     var steps: u64 = STEPS_PER_SECOND;
-    var jumps: usize = 0;
+    var taken: usize = 0;
+    _ = run(clock, pos, fired, armed & within_mask(clock), &steps, false, &taken);
+}
+
+/// Plays `steps` of music from `pos`, spending them as it goes. It stops at a jump into another
+/// score, and, when `leave`, at the first mark it passes.
+pub fn run(clock: *const mml.ScoreClock, pos: *Position, fired: *Firings, armed: u32, steps: *u64, leave: bool, taken: *usize) Outcome {
     while (!pos.ended(clock)) {
         const events = if (pos.looping) clock.again else clock.first;
         const len: u32 = if (pos.looping) clock.loop_len else clock.first_len;
@@ -100,43 +128,66 @@ pub fn advance(clock: *const mml.ScoreClock, pos: *Position, fired: *Firings, ar
         // Carry is below one tick and span at least one, so `need` is positive.
         const need = span * UNITS_PER_TICK - pos.carry;
         const n = (need + rate - 1) / rate;
-        if (n > steps) {
-            const total = pos.carry + steps * rate;
+        if (n > steps.*) {
+            const total = pos.carry + steps.* * rate;
             pos.tick += @intCast(total / UNITS_PER_TICK);
             pos.carry = @intCast(total % UNITS_PER_TICK);
-            return;
+            steps.* = 0;
+            return .spent;
         }
-        steps -= n;
+        steps.* -= n;
         pos.carry = @intCast(pos.carry + n * rate - span * UNITS_PER_TICK);
         pos.tick = next;
         const before = fired.len;
-        apply(events, next, pos, fired);
-        if (jumps < MAX_JUMPS_A_SECOND and take_jump(clock, pos, fired.slice()[before..], armed)) {
-            jumps += 1;
+        const marked = apply(events, next, pos, fired);
+        if (take_jump(clock, pos, fired.slice()[before..], armed, taken)) |j| {
+            if (j.score != null) return .{ .out = j };
             continue;
         }
+        if (leave and marked) return .left;
         if (next == len) {
-            if (clock.loop_len == 0) return;
+            if (clock.loop_len == 0) return .spent;
             pos.looping = true;
             pos.tick = 0;
             const at_top = fired.len;
-            apply(clock.again, 0, pos, fired);
-            if (jumps < MAX_JUMPS_A_SECOND and take_jump(clock, pos, fired.slice()[at_top..], armed)) jumps += 1;
+            const top_marked = apply(clock.again, 0, pos, fired);
+            if (take_jump(clock, pos, fired.slice()[at_top..], armed, taken)) |j| {
+                if (j.score != null) return .{ .out = j };
+                continue;
+            }
+            if (leave and top_marked) return .left;
         }
     }
+    return .spent;
 }
 
 /// Takes the first jump, in source order, from one of the marks just passed whose bit `armed`
-/// holds: the score goes on from the jump's mark in the first pass, at the tempo in force
-/// there. The mark landed on does not fire; it was not passed.
-fn take_jump(clock: *const mml.ScoreClock, pos: *Position, passed: []const u8, armed: u32) bool {
-    if (armed == 0 or passed.len == 0) return false;
-    const j = first_jump(clock.jumps, passed, armed) orelse return false;
-    const to = clock.mark_ticks[j.to];
-    pos.looping = false;
-    pos.tick = to;
-    pos.tempo = tempo_at(clock, to);
-    return true;
+/// holds, up to `MAX_JUMPS_A_SECOND`. Within the score it goes on from the jump's mark in the
+/// first pass, at the tempo in force there; a jump into another score is returned for the
+/// caller to land. The mark landed on does not fire; it was not passed.
+fn take_jump(clock: *const mml.ScoreClock, pos: *Position, passed: []const u8, armed: u32, taken: *usize) ?mml.ClockJump {
+    if (armed == 0 or passed.len == 0 or taken.* >= MAX_JUMPS_A_SECOND) return null;
+    const j = first_jump(clock.jumps, passed, armed) orelse return null;
+    taken.* += 1;
+    if (j.score != null) return j;
+    land(clock, pos, j.to);
+    return j;
+}
+
+/// Puts `pos` at mark `to` of `clock`'s first pass, at the tempo there.
+fn land(clock: *const mml.ScoreClock, pos: *Position, to: u8) void {
+    const at = clock.mark_ticks[to];
+    pos.* = .{ .tick = at, .tempo = tempo_at(clock, at) };
+}
+
+/// The bits of `clock`'s jumps that stay within the score.
+fn within_mask(clock: *const mml.ScoreClock) u32 {
+    var mask: u32 = 0;
+    for (clock.jumps, 0..) |j, k| {
+        if (k >= 32) break;
+        if (j.score == null) mask |= @as(u32, 1) << @intCast(k);
+    }
+    return mask;
 }
 
 /// The first jump, in source order, armed and leaving from one of `passed`.
@@ -161,16 +212,21 @@ fn tempo_at(clock: *const mml.ScoreClock, tick: u32) u16 {
     return tempo;
 }
 
-/// Applies the tempo changes and fires the marks at `tick`.
-fn apply(events: []const mml.ClockEvent, tick: u32, pos: *Position, fired: *Firings) void {
+/// Applies the tempo changes and fires the marks at `tick`; true when a mark lies there.
+fn apply(events: []const mml.ClockEvent, tick: u32, pos: *Position, fired: *Firings) bool {
+    var marked = false;
     for (events) |e| {
         if (e.at < tick) continue;
         if (e.at > tick) break;
         switch (e.what) {
             .tempo => |bpm| pos.tempo = bpm,
-            .mark => |m| fired.add(m),
+            .mark => |m| {
+                fired.add(m);
+                marked = true;
+            },
         }
     }
+    return marked;
 }
 
 /// One bit per jump of `clock` whose fact holds now, or, negated, does not (D-302).
@@ -202,63 +258,162 @@ fn fact_holds(world: *const World, subject: u32, relation: u16, object: ?u32) bo
     return world.has_fact(EntityId.from_int(subject), world_mod.RelationKind.from_int(relation), object);
 }
 
-/// The world's step: reads the position of the score playing, steps it one second (or starts
-/// it), writes it back, and returns the score and the marks passed. A score without marks, or
-/// none, clears the position. In a turn game (`turns`) no position is kept: only which jumps
-/// are armed, for the synthesizer to read at its own marks (Q-037).
+/// The world's step. `playing` is the score the facts want. The score sounding, `#ClockScore`,
+/// steps one second (or starts) and returns with the marks passed, each with its score. A
+/// score sounding that says `leave at mark` gives way to the score wanted at its next mark,
+/// counted from the tick after the change is seen (P63-05, D-304); otherwise the change is at
+/// once. A jump into another score lands there and makes it the score playing. A score without
+/// marks, or none, clears the position. In a turn game (`turns`) no position is kept: only the
+/// jumps armed and the layers wanted, for the synthesizer to read at its own marks (Q-037).
 pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fired: *Firings, turns: bool) !?usize {
-    const index = score_index(world, scores, playing) orelse {
-        try clear(world);
-        return null;
-    };
-    const clock = &scores[index].clock;
-    const music = try world.intern_entity(mml.MUSIC_ENTITY);
-    const rels = try relations(world);
-    const armed = armed_mask(world, clock);
-    const armed_rel = try world.intern_relation_kind(ARMED_RELATION, .property, .number);
-    if (clock.jumps.len > 0) try world.remember(music, armed_rel, armed, 0) else _ = world.forget(music, armed_rel, null);
-    const layered = has_layers(clock);
-    const wanted = layer_mask(world, clock);
-    const layers_rel = if (layered) try world.intern_relation_kind(LAYERS_RELATION, .property, .number) else world.lookup_relation(LAYERS_RELATION);
+    const wanted_index = score_index(world, scores, playing);
     if (turns) {
-        // The synthesizer reads the wanted parts at its own marks; none is heard by the world.
-        if (layers_rel) |rel| {
-            if (layered) try world.remember(music, rel, @as(u32, wanted) << 4 | wanted, 0) else _ = world.forget(music, rel, null);
-        }
+        const index = wanted_index orelse {
+            try clear(world);
+            return null;
+        };
+        const music = try world.intern_entity(mml.MUSIC_ENTITY);
+        const rels = try relations(world);
+        try write_guards(world, music, &scores[index].clock, null);
         try world.remember(music, rels[0], playing.?.to_int(), 0);
         return null;
     }
-    var pos: Position = undefined;
-    // The parts heard carry on from the last tick of this score; a new score hears those wanted.
-    var heard: u8 = wanted;
-    const before = fired.len;
-    if (world.get_property(music, rels[0]) == playing.?.to_int() and world.get_property(music, rels[1]) != null) {
-        if (layers_rel) |rel| if (world.get_property(music, rel)) |bits| {
+    const music = world.lookup_entity(mml.MUSIC_ENTITY);
+    var cur: ?usize = null;
+    var pos = Position{};
+    var heard: ?u8 = null;
+    if (music) |m| if (stored(world, scores, m)) |s| {
+        cur = s.index;
+        pos = s.pos;
+        if (world.lookup_relation(LAYERS_RELATION)) |rel| if (world.get_property(m, rel)) |bits| {
             heard = @intCast(bits & 0xF);
         };
-        const at = world.get_property(music, rels[1]) orelse 0;
-        pos = .{
-            .looping = at & LOOP_BIT != 0,
-            .tick = at & ~LOOP_BIT,
-            .carry = @intCast(@min(world.get_property(music, rels[2]) orelse 0, UNITS_PER_TICK - 1)),
-            .tempo = @intCast(std.math.clamp(world.get_property(music, rels[3]) orelse mml.DEFAULT_TEMPO, mml.MIN_TEMPO, mml.MAX_TEMPO)),
-        };
-        // A position from another build of the score starts it over.
-        const len = if (pos.looping) clock.loop_len else clock.first_len;
-        if (pos.tick > len or (pos.looping and clock.loop_len == 0)) pos = start(clock, fired, armed) else advance(clock, &pos, fired, armed);
-    } else {
-        pos = start(clock, fired, armed);
+    };
+    // The score sounding gives way at once unless it leaves at a mark it has yet to reach.
+    var waiting = false;
+    if (cur) |c| if (!is_score(world, scores[c].name, playing)) {
+        if (scores[c].clock.leave_at_mark and !pos.ended(&scores[c].clock)) waiting = true else cur = null;
+    };
+    var fresh = false;
+    if (cur == null) {
+        cur = wanted_index;
+        fresh = true;
+        heard = null;
+        if (cur) |c| {
+            fired.score = @intCast(c);
+            pos = start(&scores[c].clock, fired, armed_mask(world, &scores[c].clock));
+        }
     }
-    // A mark passed this second brings the wanted parts in and takes the others out.
-    if (fired.len > before) heard = wanted;
-    if (layers_rel) |rel| {
-        if (layered) try world.remember(music, rel, @as(u32, wanted) << 4 | heard, 0) else _ = world.forget(music, rel, null);
+    if (cur == null) {
+        try clear(world);
+        return null;
     }
-    try world.remember(music, rels[0], playing.?.to_int(), 0);
-    try world.remember(music, rels[1], pos.tick | (if (pos.looping) LOOP_BIT else 0), 0);
-    try world.remember(music, rels[2], pos.carry, 0);
-    try world.remember(music, rels[3], pos.tempo, 0);
+    const leave_rel = try world.intern_relation_kind(LEAVING_RELATION, .property, .number);
+    const music_id = try world.intern_entity(mml.MUSIC_ENTITY);
+    var stop = waiting and world.get_property(music_id, leave_rel) != null;
+    if (!fresh) {
+        var steps: u64 = STEPS_PER_SECOND;
+        var taken: usize = 0;
+        while (cur) |c| {
+            const clock = &scores[c].clock;
+            fired.score = @intCast(c);
+            const before = fired.len;
+            const outcome = run(clock, &pos, fired, armed_mask(world, clock), &steps, stop, &taken);
+            // A mark passed brings the wanted layers in and takes the others out (D-303).
+            if (fired.len > before) heard = null;
+            const ended_waiting = stop and pos.ended(clock);
+            switch (outcome) {
+                .spent => if (!ended_waiting) break,
+                .left => {},
+                .out => |j| {
+                    // A jump into another score makes it the score playing (D-304).
+                    const into: usize = j.score.?;
+                    const rel = try world.intern_relation_kind(mml.PLAYING_RELATION, .property, .entity);
+                    try world.remember(music_id, rel, (try world.intern_entity(scores[into].name)).to_int(), 0);
+                    cur = into;
+                    land(&scores[into].clock, &pos, j.to);
+                    heard = null;
+                    waiting = false;
+                    stop = false;
+                    if (taken >= MAX_JUMPS_A_SECOND) break;
+                    continue;
+                },
+            }
+            // At the mark it was leaving at, or at its end, the score gives way to the one
+            // wanted, which starts there and plays the rest of the second.
+            waiting = false;
+            stop = false;
+            heard = null;
+            cur = wanted_index;
+            if (cur) |n| {
+                fired.score = @intCast(n);
+                pos = start(&scores[n].clock, fired, armed_mask(world, &scores[n].clock));
+            }
+        }
+    }
+    const index = cur orelse {
+        try clear(world);
+        return null;
+    };
+    const rels = try relations(world);
+    try write_guards(world, music_id, &scores[index].clock, heard);
+    if (waiting) try world.remember(music_id, leave_rel, 1, 0) else _ = world.forget(music_id, leave_rel, null);
+    try world.remember(music_id, rels[0], (try world.intern_entity(scores[index].name)).to_int(), 0);
+    try world.remember(music_id, rels[1], pos.tick | (if (pos.looping) LOOP_BIT else 0), 0);
+    try world.remember(music_id, rels[2], pos.carry, 0);
+    try world.remember(music_id, rels[3], pos.tempo, 0);
     return index;
+}
+
+/// Writes `#ClockArmed` and `#ClockLayers` for the score sounding: the layers heard are `heard`,
+/// or, when null, those wanted now.
+fn write_guards(world: *World, music: EntityId, clock: *const mml.ScoreClock, heard: ?u8) !void {
+    const armed_rel = try world.intern_relation_kind(ARMED_RELATION, .property, .number);
+    if (clock.jumps.len > 0) try world.remember(music, armed_rel, armed_mask(world, clock), 0) else _ = world.forget(music, armed_rel, null);
+    const layered = has_layers(clock);
+    const layers_rel = if (layered) try world.intern_relation_kind(LAYERS_RELATION, .property, .number) else world.lookup_relation(LAYERS_RELATION);
+    const rel = layers_rel orelse return;
+    if (!layered) {
+        _ = world.forget(music, rel, null);
+        return;
+    }
+    const wanted = layer_mask(world, clock);
+    try world.remember(music, rel, @as(u32, wanted) << 4 | (heard orelse wanted), 0);
+}
+
+fn is_score(world: *const World, name: []const u8, id: ?EntityId) bool {
+    const e = id orelse return false;
+    const n = world.get_entity_name(e) orelse return false;
+    return std.mem.eql(u8, n, name);
+}
+
+/// The score sounding and its position, as the world holds them; null when none is held or the
+/// position does not fit the score (another build of it), which starts the score wanted afresh.
+fn stored(world: *const World, scores: []const mml.ScoreDecl, music: EntityId) ?struct { index: usize, pos: Position } {
+    var rels: [RELATIONS.len]world_mod.RelationKind = undefined;
+    for (RELATIONS, 0..) |name, i| rels[i] = world.lookup_relation(name) orelse return null;
+    const id = world.get_property(music, rels[0]) orelse return null;
+    const index = score_index(world, scores, EntityId.from_int(id)) orelse return null;
+    const at = world.get_property(music, rels[1]) orelse return null;
+    const pos = Position{
+        .looping = at & LOOP_BIT != 0,
+        .tick = at & ~LOOP_BIT,
+        .carry = @intCast(@min(world.get_property(music, rels[2]) orelse 0, UNITS_PER_TICK - 1)),
+        .tempo = @intCast(std.math.clamp(world.get_property(music, rels[3]) orelse mml.DEFAULT_TEMPO, mml.MIN_TEMPO, mml.MAX_TEMPO)),
+    };
+    const clock = &scores[index].clock;
+    const len = if (pos.looping) clock.loop_len else clock.first_len;
+    if (pos.tick > len or (pos.looping and clock.loop_len == 0)) return null;
+    return .{ .index = index, .pos = pos };
+}
+
+/// The score the world's music clock holds as sounding, which may differ from the score the
+/// facts want while it waits for a mark (D-304).
+pub fn sounding(world: *const World) ?EntityId {
+    const music = world.lookup_entity(mml.MUSIC_ENTITY) orelse return null;
+    const rel = world.lookup_relation(SCORE_RELATION) orelse return null;
+    const id = world.get_property(music, rel) orelse return null;
+    return EntityId.from_int(id);
 }
 
 /// The position the world holds for the score `playing`, if any.
@@ -316,7 +471,7 @@ pub fn relations(world: *World) ![RELATIONS.len]world_mod.RelationKind {
 
 fn clear(world: *World) !void {
     const music = world.lookup_entity(mml.MUSIC_ENTITY) orelse return;
-    for (RELATIONS ++ [_][]const u8{ ARMED_RELATION, LAYERS_RELATION }) |name| if (world.lookup_relation(name)) |rel| {
+    for (RELATIONS ++ [_][]const u8{ ARMED_RELATION, LAYERS_RELATION, LEAVING_RELATION }) |name| if (world.lookup_relation(name)) |rel| {
         _ = world.forget(music, rel, null);
     };
 }

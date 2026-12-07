@@ -227,12 +227,15 @@ fn step_music_clock(vm: *VM, compiled: *const CompiledProgram) !void {
     } else return;
     const playing = display_mod.current_score_entity(vm.world, vm.current_scene);
     var fired = music_clock.Firings{};
-    const index = try music_clock.step(vm.world, compiled.scores.items, playing, &fired, compiled.turn_clock) orelse return;
-    const clock = &compiled.scores.items[index].clock;
-    for (fired.slice()) |m| {
-        const name = clock.marks[m];
+    _ = try music_clock.step(vm.world, compiled.scores.items, playing, &fired, compiled.turn_clock);
+    // A second may pass marks of two scores: one being left at a mark, or jumped out of, and
+    // the next (P63-05, D-304).
+    for (fired.slice(), 0..) |m, k| {
+        const score = &compiled.scores.items[fired.score_of(k)];
+        const name = score.clock.marks[m];
         const mark = vm.world.lookup_entity(name) orelse try vm.world.intern_entity(name);
-        _ = try vm.fire_cue(compiled, music_clock.MUSIC_AT_CUE, playing.?, mark, null);
+        const score_id = vm.world.lookup_entity(score.name) orelse try vm.world.intern_entity(score.name);
+        _ = try vm.fire_cue(compiled, music_clock.MUSIC_AT_CUE, score_id, mark, null);
     }
 }
 
@@ -2093,7 +2096,7 @@ pub const ScriptSoundtrack = struct {
         const music = try allocator.alloc(audio_mod.Music, decls.len);
         errdefer allocator.free(music);
         for (decls, 0..) |decl, i| {
-            scores[i] = .{ .fm_patches = fm_patches, .sid_patches = sid_patches, .jumps = decl.clock.jumps, .mark_ticks = decl.clock.mark_ticks, .layers = decl.clock.layers };
+            scores[i] = .{ .fm_patches = fm_patches, .sid_patches = sid_patches, .jumps = decl.clock.jumps, .mark_ticks = decl.clock.mark_ticks, .layers = decl.clock.layers, .leave_at_mark = decl.clock.leave_at_mark };
             for (decl.parts, 0..) |text, part| {
                 // Compiled and loaded scores were validated already; a failure here is a bug in
                 // that validation, reported rather than played.
@@ -7753,4 +7756,90 @@ test "D-303: a layer's fact changes the parts wanted at once and the parts heard
         _ = try tick(&vm, &compiled);
         try testing.expectEqual(@as(?u8, 0x8A), music_clock.layer_bits(&world, theme));
     }
+}
+
+test "D-304: a score that leaves at a mark sounds on until its next mark after the change, and the next score plays the rest of that second" {
+    const compiler = @import("compiler.zig");
+    for ([_]bool{ true, false }) |leave| {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        // t120 is 96 ticks a second: Top at 192, Turn at 624.
+        const head = "scene Yard:\n  cast: Hero\nscore Theme:\n  scene Yard\n";
+        const tail =
+            \\  lead "t120 c1 !Top c1 c1 c4 !Turn c1"
+            \\score Chase:
+            \\  lead "t120 c1 !Run c1"
+            \\transition to scene Yard
+            \\on cue MusicAt(Theme, Turn):
+            \\  remember Heard(Turn)
+            \\
+        ;
+        const script = if (leave) head ++ "  leave at mark\n" ++ tail else head ++ tail;
+        var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+        defer compiled.deinit();
+        var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+        defer vm.deinit();
+        _ = try start_script(&world, &spatial, &vm, &compiled);
+        const theme = world.lookup_entity("Theme").?;
+        const chase = world.lookup_entity("Chase").?;
+        _ = try tick(&vm, &compiled);
+        try world.remember(world.lookup_entity(mml_mod.MUSIC_ENTITY).?, world.lookup_relation(mml_mod.PLAYING_RELATION).?, chase.to_int(), 0);
+        _ = try tick(&vm, &compiled);
+        if (!leave) {
+            // Without the line the change is at once, from the top.
+            try testing.expectEqual(@as(?EntityId, chase), music_clock.sounding(&world));
+            try testing.expectEqual(@as(u32, 0), music_clock.position(&world, chase).?.tick);
+            continue;
+        }
+        // Top passed in the second the change was seen: the wait counts from the tick after.
+        try testing.expectEqual(@as(?EntityId, theme), music_clock.sounding(&world));
+        try testing.expectEqual(@as(u32, 192), music_clock.position(&world, theme).?.tick);
+        try testing.expect(music_clock.position(&world, chase) == null);
+        for (0..4) |_| _ = try tick(&vm, &compiled);
+        try testing.expectEqual(@as(u32, 576), music_clock.position(&world, theme).?.tick);
+        // Turn at 624 is 48 ticks into the next second; Chase plays the other 48.
+        _ = try tick(&vm, &compiled);
+        try testing.expectEqual(@as(?EntityId, chase), music_clock.sounding(&world));
+        try testing.expectEqual(@as(u32, 48), music_clock.position(&world, chase).?.tick);
+        // Turn fired for Theme, the score it belongs to.
+        _ = try tick(&vm, &compiled);
+        try testing.expect(world.has_fact(null, world.lookup_relation("Heard").?, null));
+    }
+}
+
+test "D-304: a jump into another score lands on its mark, makes it the score playing, and plays the rest of the second" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    // Top at 144 in Theme; Run at 192 in Chase.
+    const script =
+        \\scene Yard:
+        \\  cast: Hero, Harbour
+        \\score Theme:
+        \\  scene Yard
+        \\  lead "t120 c2 c4 !Top c1"
+        \\  jump Top to Chase Run while Danger(Harbour)
+        \\score Chase:
+        \\  lead "t120 c1 !Run c1 c1"
+        \\transition to scene Yard
+        \\remember Danger(Harbour)
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    try testing.expectEqual(mml_mod.ClockJump{ .from = 0, .to = 0, .score = 1, .subject = world.lookup_entity("Harbour").?.to_int(), .relation = world.lookup_relation("Danger").?.to_int() }, compiled.scores.items[0].clock.jumps[0]);
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const chase = world.lookup_entity("Chase").?;
+    _ = try tick(&vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    // 96 to 144 in Theme, then 48 more from Run in Chase.
+    try testing.expectEqual(@as(?EntityId, chase), music_clock.sounding(&world));
+    try testing.expectEqual(@as(u32, 240), music_clock.position(&world, chase).?.tick);
+    try testing.expectEqual(@as(?EntityId, chase), display_mod.current_score_entity(&world, vm.current_scene));
 }

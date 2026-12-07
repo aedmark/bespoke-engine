@@ -520,6 +520,11 @@ pub const RenderFrame = struct {
     /// current scene's `SceneScore`; empty when neither names one.
     current_score: [32]u8 = undefined,
     current_score_len: u8 = 0,
+    /// The score the world's music clock sounds, which `music_clock`, `music_armed`, and
+    /// `music_layers` describe; it differs from `current_score` while a change waits for a mark
+    /// (P63-05, D-304).
+    music_score: [32]u8 = undefined,
+    music_score_len: u8 = 0,
     /// The world's music position for that score, when it has marks (P63-02, D-300).
     music_clock: ?music_clock_mod.Position = null,
     /// Which of its jumps are armed (P63-03, D-302); in a turn game the only music state.
@@ -545,6 +550,10 @@ pub const RenderFrame = struct {
 
     pub fn get_current_scene(self: *const RenderFrame) []const u8 {
         return self.current_scene[0..self.current_scene_len];
+    }
+
+    pub fn get_music_score(self: *const RenderFrame) []const u8 {
+        return self.music_score[0..self.music_score_len];
     }
 
     pub fn get_current_score(self: *const RenderFrame) []const u8 {
@@ -638,9 +647,9 @@ fn capture_dialogue(world: *const World, frame: *RenderFrame) void {
 }
 
 /// Passes the frame's music position to the synthesizer (P63-02, D-300).
-pub fn follow_music_clock(ab: *audio.AudioBridge, clock: ?music_clock_mod.Position, armed: u32, layers: ?u8) void {
+pub fn follow_music_clock(ab: *audio.AudioBridge, score_name: []const u8, clock: ?music_clock_mod.Position, armed: u32, layers: ?u8) void {
     const position: ?audio.ClockPosition = if (clock) |c| .{ .looping = c.looping, .tick = c.tick, .tempo = c.tempo } else null;
-    ab.follow_music_clock(position, armed, layers);
+    ab.follow_music_clock(score_name, position, armed, layers);
 }
 
 /// The score a script wants now: the `PlayingScore` property of `Music` if set, else the
@@ -1067,10 +1076,16 @@ pub const DisplayBridge = struct {
         self.back_buffer.music_clock = null;
         self.back_buffer.music_armed = 0;
         self.back_buffer.music_layers = null;
+        self.back_buffer.music_score_len = 0;
+        if (music_clock_mod.sounding(world)) |sound_id| if (world.get_entity_name(sound_id)) |name| {
+            self.back_buffer.music_clock = music_clock_mod.position(world, sound_id);
+            self.back_buffer.music_armed = music_clock_mod.armed_jumps(world, sound_id);
+            self.back_buffer.music_layers = music_clock_mod.layer_bits(world, sound_id);
+            const len = @min(name.len, self.back_buffer.music_score.len);
+            @memcpy(self.back_buffer.music_score[0..len], name[0..len]);
+            self.back_buffer.music_score_len = @intCast(len);
+        };
         if (current_score_entity(world, scene)) |score_id| {
-            self.back_buffer.music_clock = music_clock_mod.position(world, score_id);
-            self.back_buffer.music_armed = music_clock_mod.armed_jumps(world, score_id);
-            self.back_buffer.music_layers = music_clock_mod.layer_bits(world, score_id);
             if (world.get_entity_name(score_id)) |name| {
                 const len = @min(name.len, self.back_buffer.current_score.len);
                 @memcpy(self.back_buffer.current_score[0..len], name[0..len]);
@@ -1089,7 +1104,7 @@ pub const DisplayBridge = struct {
         // 9. Forward scene and cues to attached audio bridge (P16-01, P16-03, D-019)
         if (self.audio_bridge) |ab| {
             ab.process_scene_and_cues(self.back_buffer.get_current_scene(), self.back_buffer.get_current_score());
-            follow_music_clock(ab, self.back_buffer.music_clock, self.back_buffer.music_armed, self.back_buffer.music_layers);
+            follow_music_clock(ab, self.back_buffer.get_music_score(), self.back_buffer.music_clock, self.back_buffer.music_armed, self.back_buffer.music_layers);
         }
     }
 

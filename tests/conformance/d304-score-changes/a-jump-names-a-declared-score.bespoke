@@ -1,0 +1,7 @@
+# A jump into another score names one the script declares.
+# pins: D-304
+# expect error: UnexpectedToken 7:3
+
+score Theme:
+  lead "c1 !Top c1"
+  jump Top to Chase Run while Lit(Lamp)

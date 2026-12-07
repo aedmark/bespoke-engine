@@ -1984,7 +1984,7 @@ pub const Parser = struct {
                 try self.check_score_part(check.name, check.index, check.tok, resolver);
             }
             // A mark names one score time in every part that holds it (P63-02, D-300).
-            for (ast.scores.items) |decl| try self.check_score_marks(decl);
+            for (ast.scores.items) |decl| try self.check_score_marks(decl, ast.scores.items);
         }
 
         // A played score must be declared somewhere in the program (P28-03, D-062).
@@ -3705,11 +3705,28 @@ pub const Parser = struct {
                 try self.advance();
                 const from = (try self.expect(.identifier)).slice;
                 _ = try self.expect(.kw_to);
-                const to = (try self.expect(.identifier)).slice;
+                var to = (try self.expect(.identifier)).slice;
+                // `to <Score> <Mark>` lands in another score (P63-05, D-304).
+                var into: ?[]const u8 = null;
+                if (self.current.tag == .identifier and !std.mem.eql(u8, self.current.slice, "while")) {
+                    into = to;
+                    to = (try self.expect(.identifier)).slice;
+                }
                 try self.take_word("while");
                 const guard = try self.parse_music_guard(name, "jump", at);
                 if (jumps.items.len == mml.MAX_JUMPS) return self.error_at(at, "score '{s}' has more than {d} jumps", .{ name, mml.MAX_JUMPS });
-                try jumps.append(.{ .from = from, .to = to, .negated = guard.negated, .relation = guard.pattern.relation, .args = guard.pattern.args, .line = at.line, .column = at.col });
+                try jumps.append(.{ .from = from, .to = to, .score = into, .negated = guard.negated, .relation = guard.pattern.relation, .args = guard.pattern.args, .line = at.line, .column = at.col });
+                continue;
+            }
+            if (std.mem.eql(u8, self.current.slice, "leave")) {
+                // `leave at mark` (P63-05, D-304).
+                const at = self.current;
+                end_line = @max(end_line, at.line);
+                try self.advance();
+                try self.take_word("at");
+                try self.take_word("mark");
+                if (decl.leave_at_mark != null) return self.error_at(at, "score '{s}' says leave at mark twice", .{name});
+                decl.leave_at_mark = .{ .line = at.line, .column = at.col };
                 continue;
             }
             if (self.current.tag == .kw_scene) {
@@ -3726,7 +3743,7 @@ pub const Parser = struct {
             const directive = self.current.slice;
             const index = for (mml.PART_NAMES, 0..) |part, i| {
                 if (self.current.tag == .identifier and std.mem.eql(u8, part, directive)) break i;
-            } else return self.set_error("unknown score directive '{s}'; use lead, bass, chords, drums, scene, or jump", .{directive});
+            } else return self.set_error("unknown score directive '{s}'; use lead, bass, chords, drums, scene, jump, or leave at mark", .{directive});
             if (seen[index]) return self.set_error("score '{s}' declares {s} twice", .{ name, directive });
             seen[index] = true;
             try self.advance();
@@ -3791,7 +3808,7 @@ pub const Parser = struct {
         score.deinit();
     }
 
-    fn check_score_marks(self: *Parser, decl: mml.ScoreDecl) !void {
+    fn check_score_marks(self: *Parser, decl: mml.ScoreDecl, all: []const mml.ScoreDecl) !void {
         var diag = mml.Diagnostic{};
         var part: usize = 0;
         var clock = decl.build_clock(self.allocator, &diag, &part) catch |err| switch (err) {
@@ -3818,13 +3835,46 @@ pub const Parser = struct {
             self.diagnostic = .{ .line = layer.line, .column = layer.column, .message = msg };
             return error.UnexpectedToken;
         };
-        // A jump leaves from a mark of this score and lands on one (P63-03, D-302).
-        for (decl.jumps) |j| for ([_][]const u8{ j.from, j.to }) |m| {
-            if (clock.mark_index(m) != null) continue;
-            const msg = std.fmt.bufPrint(&self.diag_buf, "score '{s}' jumps by '{s}', which is not one of its marks", .{ decl.name, m }) catch "jump names an unknown mark";
-            self.diagnostic = .{ .line = j.line, .column = j.column, .message = msg };
+        // Leaving at a mark needs one to leave at (P63-05, D-304).
+        if (decl.leave_at_mark) |at| if (!clock.has_marks()) {
+            const msg = std.fmt.bufPrint(&self.diag_buf, "score '{s}' leaves at a mark but has none", .{decl.name}) catch "leave at mark needs a mark";
+            self.diagnostic = .{ .line = at.line, .column = at.column, .message = msg };
             return error.UnexpectedToken;
         };
+        // A jump leaves from a mark of this score and lands on one of it (P63-03, D-302) or of
+        // the score it names (P63-05, D-304).
+        for (decl.jumps) |j| {
+            if (clock.mark_index(j.from) == null) return self.jump_mark_error(decl.name, j, j.from);
+            const into = j.score orelse {
+                if (clock.mark_index(j.to) == null) return self.jump_mark_error(decl.name, j, j.to);
+                continue;
+            };
+            const other = for (all) |o| {
+                if (std.mem.eql(u8, o.name, into)) break o;
+            } else {
+                const msg = std.fmt.bufPrint(&self.diag_buf, "score '{s}' jumps into undeclared score '{s}'", .{ decl.name, into }) catch "jump into an undeclared score";
+                self.diagnostic = .{ .line = j.line, .column = j.column, .message = msg };
+                return error.UnexpectedToken;
+            };
+            var other_diag = mml.Diagnostic{};
+            var other_clock = other.build_clock(self.allocator, &other_diag, &part) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                // Its own check reports it.
+                error.InvalidScore => continue,
+            };
+            defer other_clock.deinit(self.allocator);
+            if (other_clock.mark_index(j.to) == null) {
+                const msg = std.fmt.bufPrint(&self.diag_buf, "score '{s}' jumps to '{s}', which is not a mark of score '{s}'", .{ decl.name, j.to, into }) catch "jump names an unknown mark";
+                self.diagnostic = .{ .line = j.line, .column = j.column, .message = msg };
+                return error.UnexpectedToken;
+            }
+        }
+    }
+
+    fn jump_mark_error(self: *Parser, name: []const u8, j: mml.JumpDecl, mark: []const u8) error{UnexpectedToken} {
+        const msg = std.fmt.bufPrint(&self.diag_buf, "score '{s}' jumps by '{s}', which is not one of its marks", .{ name, mark }) catch "jump names an unknown mark";
+        self.diagnostic = .{ .line = j.line, .column = j.column, .message = msg };
+        return error.UnexpectedToken;
     }
 
     /// `play score <Name>` or `stop score` (P28-03, D-062).

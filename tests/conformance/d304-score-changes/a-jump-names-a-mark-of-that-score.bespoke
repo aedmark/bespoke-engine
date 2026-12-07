@@ -1,0 +1,10 @@
+# A jump into another score lands on one of that score's marks.
+# pins: D-304
+# expect error: UnexpectedToken 7:3
+
+score Theme:
+  lead "c1 !Top c1"
+  jump Top to Chase Bridge while Lit(Lamp)
+
+score Chase:
+  lead "c1 !Run c1"

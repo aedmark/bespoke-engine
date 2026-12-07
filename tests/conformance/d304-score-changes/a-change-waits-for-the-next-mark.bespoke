@@ -1,0 +1,26 @@
+# A score that says leave at mark sounds on after play score asks for another, until the
+# next mark it reaches: Top's handler asks for Chase on the third tick, and Theme plays on to
+# Turn (at 576), which it reaches on the sixth. Without the line, Chase's Go would have fired
+# on the third and been heard on the fourth.
+# pins: D-304
+# ticks: 6
+# expect no fact: Heard(Go)
+
+scene Yard:
+  cast: Hero
+
+score Theme:
+  scene Yard
+  leave at mark
+  lead "t120 c1 !Top c1 c1 !Turn c1"
+
+score Chase:
+  lead "t120 !Go c1 c1"
+
+transition to scene Yard
+
+on cue MusicAt(Theme, Top):
+  play score Chase
+
+on cue MusicAt(Chase, Go):
+  remember Heard(Go)
