@@ -1,0 +1,10 @@
+scene Yard:
+  cast: Hero, Harbour
+
+score Theme:
+  scene Yard
+  lead "t120 o4 c1 !Top e1 !Turn g1 c1"
+  bass "o3 c1 !Top g1 c1 c1" while !Safe(Harbour)
+  drums "k1 k1 k1 k1" while Tide(Harbour, 3) fade 4
+
+transition to scene Yard

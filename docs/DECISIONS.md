@@ -3894,6 +3894,21 @@ P63-03 needed the form of a jump, what guards it, what happens to the notes soun
 
 **Consequences:** a jump between marks at one moment cannot spin, by the per-second cap; a jump whose fact flips between the world's tick and the synthesizer's mark is corrected at the next mark by D-301's clock check. The synthesizer's seek replays its score from the top, so a long score's jump costs time on the audio thread, bounded by `MAX_SEEK_TICKS`.
 
+## D-303 Layers by Fact (2026-12-07, status: accepted; P63-04)
+
+P63-04 needed where a layer's fact is written, the unit of its fade, and what a layer does in a score with no mark to change at. The maintainer chose on 2026-12-07.
+
+1. **The form.** A part line may end with `while <Fact>` and an optional `fade <beats>`: `drums "k4 h4 s4 h4" while Danger(Harbour) fade 2`. The fact is a jump's (D-302 point 1): one fact of one or two named things or a number, or its negation with `!`. A part with no `while` is always heard. A layer plays in time whether heard or not, so its notes, its marks, and the score's length are the same either way.
+2. **When it changes.** The world writes `#ClockLayers`, a property of `Music`, each tick: in its low four bits the guarded parts heard, in the next four the guarded parts whose fact holds. The parts wanted change as soon as the fact does; the parts heard become the parts wanted when the clock passes a mark, so a layer comes in or goes out only at a mark. A new score hears what is wanted from its top. A save carries the bits as any fact.
+3. **The fade.** In beats at the tempo playing, 0 to 64; a line with no `fade` fades over one beat, and `fade 0` cuts at the mark. Beats keep a fade the same length of music at any tempo, and the world does not count the fade: only which parts are heard is world state.
+4. **No mark.** A score with a layer and no mark is refused at the layer, since it would never change.
+5. **The synthesizer.** At the start of a score, and after a seek to the world's position, it sets each layer's gain at once to the parts the world hears; at each mark it moves each layer toward the parts the world wants, over that layer's fade, ramping its gain every sample. A jump keeps the gains across its seek and then fades at its mark. In a turn game, which keeps no position (Q-037), the parts wanted are the parts heard at the start, and the synthesizer brings them in at its own marks. Without a report from the world, a layer stays silent. A part at full gain plays its samples exactly as before, so no audio golden moves.
+6. **Packages.** Layers ride in a new optional section, `SLYR`: one bit per guarded part, then each guard's fact as world ids and its fade. An older reader skips it and hears every part. `tests/fixtures/compat/format-1-score-layers.bspk` pins it.
+
+**Alternatives:** a score line naming the part (`layer drums while <Fact>`); a fade in seconds or in world ticks; letting a score without marks change its layers at once; the world counting the fade.
+
+**Consequences:** a fact that holds only between two marks is never heard; a layer whose fact changes just after a mark waits for the next one, which in a long section is a while, so a composer places marks where a part may enter. The synthesizer reads the world's wanted bits at its own mark, which may lie up to a tick from the world's; D-301's clock check corrects the position, and the parts heard follow at the next mark.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -1,0 +1,7 @@
+# A layer fades over 0 to 64 beats; 0 cuts it in and out at the mark.
+# pins: D-303
+# expect error: UnexpectedToken 7:16
+
+score Theme:
+  lead "c1 !Top c1"
+  bass "c1 c1" while Danger(Harbour) fade 65

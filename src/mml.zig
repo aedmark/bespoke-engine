@@ -335,6 +335,8 @@ pub const ScoreClock = struct {
     mark_ticks: []const u32 = &.{},
     /// The score's `jump` lines in source order, resolved to world ids (P63-03, D-302).
     jumps: []const ClockJump = &.{},
+    /// Each part's layer guard, resolved, or null for a part always heard (P63-04, D-303).
+    layers: [PART_COUNT]?ClockLayer = @splat(null),
     /// Tempo changes and marks of the first pass and of a loop pass, ordered by tick.
     first: []const ClockEvent = &.{},
     again: []const ClockEvent = &.{},
@@ -387,6 +389,31 @@ pub const ClockJump = struct {
     object: ?u32 = null,
 };
 
+/// A part line's `while [!]<Fact> [fade <beats>]` (P63-04, D-303), as written: the part plays
+/// in time and is heard only while the fact holds (or, negated, does not), coming in and going
+/// out at the next mark and fading over `fade` beats.
+pub const LayerDecl = struct {
+    negated: bool = false,
+    relation: []const u8,
+    args: []const []const u8,
+    fade: u8 = DEFAULT_LAYER_FADE,
+    line: u32 = 0,
+    column: u32 = 0,
+};
+
+/// A layer's fade when its line names none: one beat.
+pub const DEFAULT_LAYER_FADE: u8 = 1;
+pub const MAX_LAYER_FADE: u32 = 64;
+
+/// A layer as the world and the synthesizer read it, in world ids.
+pub const ClockLayer = struct {
+    negated: bool = false,
+    subject: u32,
+    relation: u16,
+    object: ?u32 = null,
+    fade: u8 = DEFAULT_LAYER_FADE,
+};
+
 fn has_mark(events: []const ClockEvent, at: u64, index: usize) bool {
     for (events) |e| switch (e.what) {
         .mark => |m| if (m == index and e.at == at) return true,
@@ -436,6 +463,8 @@ pub const ScoreDecl = struct {
     /// The score's `jump` lines, as parsed (P63-03, D-302). Only the parser's declaration has
     /// them; the compiler resolves them into `clock.jumps`.
     jumps: []const JumpDecl = &.{},
+    /// Each part line's layer guard, as parsed (P63-04, D-303); resolved into `clock.layers`.
+    layers: [PART_COUNT]?LayerDecl = @splat(null),
     /// The score's timeline for the world's music clock (P63-02, D-300), built by
     /// `build_clock` when the program is compiled or loaded; empty when it has no marks.
     clock: ScoreClock = .{},

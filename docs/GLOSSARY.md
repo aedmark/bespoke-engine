@@ -88,6 +88,7 @@ The words BeSpoke uses, in plain language, and which word to use where. This is 
 | distaff | The on-screen musical staff where the player plays notes | `DistaffInput` (D-030) | |
 | score | Background music written in MML, set per scene or played by a script | `score`, `play score` (D-062) | soundtrack (the host's music list) |
 | music jump | A score line that sends the music from one of its marks to another while a fact holds | `jump <From> to <To> while <Fact>` (P63-03, D-302) | goto, branch (a branch is a branch world) |
+| music layer | A part of a score heard only while a fact holds, coming in and going out at a mark | `drums "..." while <Fact> fade <beats>` (P63-04, D-303) | layer (a layer image is art), track, stem |
 | music mark | A named moment in a score, written `!Name` in a part; the world fires `MusicAt(Score, Mark)` as the playing score passes it | `!Name`, `MusicAt` (P63-02, D-301) | mark (a place in a room), cue point |
 | state inspector | The paused view of the facts around one entity, the dialogue options and why each is hidden, and what expires next | D-058, D-059 | debugger |
 

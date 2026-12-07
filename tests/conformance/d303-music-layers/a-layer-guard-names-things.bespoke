@@ -1,0 +1,7 @@
+# A layer's guard is a fact about named things, as a jump's is.
+# pins: D-303
+# expect error: UnexpectedToken 7:16
+
+score Theme:
+  lead "c1 !Top c1"
+  bass "c1 c1" while Lit(lamp)

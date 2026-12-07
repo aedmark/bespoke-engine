@@ -1,0 +1,19 @@
+# A layer whose fact does not hold is silent but in time: a mark written in it fires as the
+# score reaches it, as a mark in any part does. At t120 a tick holds 96 ticks of music, so
+# Top (at 192) is passed two ticks after the score starts, and its handler runs on the next.
+# pins: D-303
+# ticks: 3
+# expect fact: Heard(Top)
+
+scene Yard:
+  cast: Hero, Harbour
+
+score Theme:
+  scene Yard
+  lead "t120 c1 c1"
+  drums "k1 !Top k1" while Danger(Harbour) fade 2
+
+transition to scene Yard
+
+on cue MusicAt(Theme, Top):
+  remember Heard(Top)

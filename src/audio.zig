@@ -278,6 +278,9 @@ pub const ClockReport = struct {
     tempo: u16 = mml.DEFAULT_TEMPO,
     /// One bit per jump of the score whose fact holds (P63-03, D-302).
     armed: u32 = 0,
+    /// The score's layers (P63-04, D-303): guarded parts heard in the low four bits, guarded
+    /// parts whose fact holds in the next four; null for a score without layers.
+    layers: ?u8 = null,
 };
 
 /// Where the world's music clock stands, as a host passes it to the bridge.
@@ -365,6 +368,9 @@ pub const MmlScore = struct {
     /// synthesizer takes an armed jump as it reads the jump's mark.
     jumps: []const mml.ClockJump = &.{},
     mark_ticks: []const u32 = &.{},
+    /// Each part's layer guard from the clock, or null for a part always heard (P63-04, D-303).
+    /// Only `fade` is read here; which guarded parts are heard comes from the world's report.
+    layers: [MML_PART_COUNT]?mml.ClockLayer = @splat(null),
 
     pub fn part(self: *const MmlScore, which: MmlPart) MmlTrack {
         return self.parts[@intFromEnum(which)];
@@ -443,7 +449,12 @@ pub const MmlState = struct {
     followed: bool = false,
     /// One bit per mark index read since the last sample (P63-03, D-302).
     marks_hit: u64 = 0,
+    /// The layers' gains have been set from the world's report since this score started.
+    layers_set: bool = false,
 };
+
+/// A layer's full gain, in Q24 so a fade of many beats still steps each sample (D-303).
+pub const LAYER_ONE: u32 = 1 << 24;
 
 // ---------------------------------------------------------------------------
 // 5c. Two-Operator FM Voice (P53-01)
@@ -1085,6 +1096,11 @@ pub const ChiptuneSynth = struct {
     sid_voices: [3]SidVoice = @as([3]SidVoice, @splat(.{})),
     /// Live channel mute bitmask (P55-04): bit 0 = lead, 1 = bass, 2 = chords, 3 = drums.
     part_mute_mask: u8 = 0,
+    /// Each part's layer gain, its target, and its step a sample, in `LAYER_ONE`ths (P63-04,
+    /// D-303). A part that is no layer stays at full gain, which leaves its samples exact.
+    layer_gain: [MML_PART_COUNT]u32 = @splat(LAYER_ONE),
+    layer_target: [MML_PART_COUNT]u32 = @splat(LAYER_ONE),
+    layer_step: [MML_PART_COUNT]u32 = @splat(0),
 
     // Track Crossfade
     fade_level: i32 = 32767, // 0..32767
@@ -1185,9 +1201,17 @@ pub const ChiptuneSynth = struct {
         self.fm_voices = @as([3]FmVoice, @splat(.{}));
         self.sid_voices = @as([3]SidVoice, @splat(.{}));
         self.sid_voices = @as([3]SidVoice, @splat(.{}));
+        self.layer_gain = @splat(LAYER_ONE);
+        self.layer_target = @splat(LAYER_ONE);
+        self.layer_step = @splat(0);
         const music = self.music_of(track) orelse return;
         const score = music.score orelse return;
         self.mml.score = score;
+        // A layer is silent but in time until the world's report says it is heard.
+        for (score.layers, 0..) |l, i| if (l != null) {
+            self.layer_gain[i] = 0;
+            self.layer_target[i] = 0;
+        };
         for (&self.mml.parts) |*p| p.finished = false;
         self.mml_advance(score);
     }
@@ -1475,8 +1499,63 @@ pub const ChiptuneSynth = struct {
         self.world_samples +|= 1;
         // An armed jump is the world's decision at this mark; the clock check waits for the
         // next mark, since the world's report may not show the jump yet.
+        if (!self.mml.layers_set) self.snap_layers();
         if (self.mml.marks_hit != 0 and self.take_jump()) return;
+        if (self.mml.mark_reached) self.retarget_layers();
         if (self.mml.mark_reached or (!self.mml.followed and self.world_clock != null)) self.follow_world();
+    }
+
+    /// The world's report for the track playing, if it reports layers.
+    fn layer_report(self: *const ChiptuneSynth) ?u8 {
+        const report = self.world_clock orelse return null;
+        if (report.track != self.current_track) return null;
+        const bits = report.layers orelse return null;
+        // A turn game keeps no position, so the parts heard are those wanted.
+        return if (report.positioned) bits else (bits & 0xF0) | (bits >> 4);
+    }
+
+    /// Sets the layers' gains at once to the parts the world hears (P63-04, D-303).
+    fn snap_layers(self: *ChiptuneSynth) void {
+        const score = self.mml.score orelse return;
+        const bits = self.layer_report() orelse return;
+        self.mml.layers_set = true;
+        for (score.layers, 0..) |l, i| if (l != null) {
+            const g: u32 = if (bits & (@as(u8, 1) << @intCast(i)) != 0) LAYER_ONE else 0;
+            self.layer_gain[i] = g;
+            self.layer_target[i] = g;
+            self.layer_step[i] = 0;
+        };
+    }
+
+    /// At a mark, brings in the layers whose fact holds and takes out the others, each over
+    /// its fade in beats at the tempo now (D-303).
+    fn retarget_layers(self: *ChiptuneSynth) void {
+        if (!self.mml.layers_set) return;
+        const score = self.mml.score orelse return;
+        const bits = self.layer_report() orelse return;
+        for (score.layers, 0..) |maybe, i| if (maybe) |l| {
+            const target: u32 = if ((bits >> 4) & (@as(u8, 1) << @intCast(i)) != 0) LAYER_ONE else 0;
+            self.layer_target[i] = target;
+            if (l.fade == 0) {
+                self.layer_gain[i] = target;
+                self.layer_step[i] = 0;
+            } else {
+                const samples = @as(u64, l.fade) * self.sample_rate * 60 / @max(self.mml.tempo, 1);
+                self.layer_step[i] = @intCast(@max(1, LAYER_ONE / @max(samples, 1)));
+            }
+        };
+    }
+
+    /// Moves each layer's gain one sample toward its target.
+    fn step_layers(self: *ChiptuneSynth) void {
+        for (&self.layer_gain, self.layer_target, self.layer_step) |*g, target, step| {
+            if (g.* < target) g.* = @min(target, g.* + step) else if (g.* > target) g.* = target + (g.* - target) -| step;
+        }
+    }
+
+    /// A part's sample at its layer gain; exact at full gain.
+    inline fn layered(self: *const ChiptuneSynth, part: usize, sample: i32) i32 {
+        return (sample * @as(i32, @intCast(self.layer_gain[part] >> 16))) >> 8;
     }
 
     /// At a mark, takes the first armed jump from a mark just read, cutting the notes sounding
@@ -1491,7 +1570,10 @@ pub const ChiptuneSynth = struct {
             if (k >= 32 or report.armed & (@as(u32, 1) << @intCast(k)) == 0) continue;
             if (j.from >= 64 or hit & (@as(u64, 1) << @intCast(j.from)) == 0) continue;
             if (j.to >= score.mark_ticks.len) return false;
+            const gains = .{ self.layer_gain, self.layer_target, self.layer_step, self.mml.layers_set };
             self.seek_mml(false, score.mark_ticks[j.to]);
+            self.layer_gain, self.layer_target, self.layer_step, self.mml.layers_set = gains;
+            self.retarget_layers();
             return true;
         }
         return false;
@@ -1769,6 +1851,7 @@ pub const ChiptuneSynth = struct {
             if (self.mml.score != null) {
                 self.mml_clock_step();
                 self.mml_apply_envelopes();
+                self.step_layers();
             }
 
             // 2. Synthesize BGM Channels
@@ -1778,7 +1861,7 @@ pub const ChiptuneSynth = struct {
                 // Bass (Triangle)
                 if (self.bass_env > 0) {
                     const raw = eval_triangle(self.bass_phase);
-                    if ((self.part_mute_mask & 2) == 0) bgm_sample += (@as(i32, raw) * (self.bass_env >> 8)) >> 8;
+                    if ((self.part_mute_mask & 2) == 0) bgm_sample += self.layered(1, (@as(i32, raw) * (self.bass_env >> 8)) >> 8);
                     self.bass_phase +%= self.bass_phase_inc;
                     self.bass_env -= 6;
                     if (self.bass_env < 0) self.bass_env = 0;
@@ -1791,7 +1874,7 @@ pub const ChiptuneSynth = struct {
                     const delta: i32 = @divTrunc(@as(i32, vib), 80);
                     const mod_inc: u32 = @intCast(std.math.clamp(@as(i64, self.lead_phase_inc) + @as(i64, delta), 0, std.math.maxInt(u32)));
                     const raw = eval_pulse(self.lead_phase, 0x40000000);
-                    if ((self.part_mute_mask & 1) == 0) bgm_sample += (@as(i32, raw) * (self.lead_env >> 8)) >> 8;
+                    if ((self.part_mute_mask & 1) == 0) bgm_sample += self.layered(0, (@as(i32, raw) * (self.lead_env >> 8)) >> 8);
                     self.lead_phase +%= mod_inc;
                     self.lead_env -= 4;
                     if (self.lead_env < 0) self.lead_env = 0;
@@ -1802,7 +1885,7 @@ pub const ChiptuneSynth = struct {
                     const raw_tri = eval_triangle(self.chord_phase);
                     const raw_saw = eval_sawtooth(self.chord_phase);
                     const raw = (@as(i32, raw_tri) + @as(i32, raw_saw)) >> 1;
-                    if ((self.part_mute_mask & 4) == 0) bgm_sample += (raw * (self.chord_env >> 8)) >> 9;
+                    if ((self.part_mute_mask & 4) == 0) bgm_sample += self.layered(2, (raw * (self.chord_env >> 8)) >> 9);
                     self.chord_phase +%= self.chord_phase_inc;
                     self.chord_env -= 3;
                     if (self.chord_env < 0) self.chord_env = 0;
@@ -1811,7 +1894,7 @@ pub const ChiptuneSynth = struct {
                 // Percussion - Kick
                 if (self.kick_env > 0) {
                     const raw = eval_triangle(self.kick_phase);
-                    if ((self.part_mute_mask & 8) == 0) bgm_sample += (@as(i32, raw) * (self.kick_env >> 8)) >> 7;
+                    if ((self.part_mute_mask & 8) == 0) bgm_sample += self.layered(3, (@as(i32, raw) * (self.kick_env >> 8)) >> 7);
                     self.kick_phase +%= self.kick_phase_inc;
                     if (self.kick_phase_inc > 150000) {
                         self.kick_phase_inc -= (self.kick_phase_inc >> 6);
@@ -1825,7 +1908,7 @@ pub const ChiptuneSynth = struct {
                     const noise = eval_noise(&self.rng_state);
                     const tone = eval_triangle(self.snare_phase);
                     const raw = (@as(i32, noise) * 3 + @as(i32, tone)) >> 2;
-                    if ((self.part_mute_mask & 8) == 0) bgm_sample += (raw * (self.snare_env >> 8)) >> 7;
+                    if ((self.part_mute_mask & 8) == 0) bgm_sample += self.layered(3, (raw * (self.snare_env >> 8)) >> 7);
                     self.snare_phase +%= self.snare_phase_inc;
                     self.snare_env -= 40;
                     if (self.snare_env < 0) self.snare_env = 0;
@@ -1834,7 +1917,7 @@ pub const ChiptuneSynth = struct {
                 // Percussion - Hat
                 if (self.hat_env > 0) {
                     const noise = eval_noise(&self.rng_state);
-                    if ((self.part_mute_mask & 8) == 0) bgm_sample += (@as(i32, noise) * (self.hat_env >> 8)) >> 8;
+                    if ((self.part_mute_mask & 8) == 0) bgm_sample += self.layered(3, (@as(i32, noise) * (self.hat_env >> 8)) >> 8);
                     self.hat_env -= 70;
                     if (self.hat_env < 0) self.hat_env = 0;
                 }
@@ -1844,7 +1927,7 @@ pub const ChiptuneSynth = struct {
                     if (fv.is_active()) {
                         const s = fv.next_sample();
                         if ((self.part_mute_mask & (@as(u8, 1) << @intCast(i))) == 0) {
-                            bgm_sample += (@as(i32, s) * FM_PART_GAIN[i]) >> 8;
+                            bgm_sample += self.layered(i, (@as(i32, s) * FM_PART_GAIN[i]) >> 8);
                         }
                     }
                 }
@@ -1854,7 +1937,7 @@ pub const ChiptuneSynth = struct {
                     if (sv.is_active()) {
                         const s = sv.next_sample();
                         if ((self.part_mute_mask & (@as(u8, 1) << @intCast(i))) == 0) {
-                            bgm_sample += (@as(i32, s) * SID_PART_GAIN[i]) >> 8;
+                            bgm_sample += self.layered(i, (@as(i32, s) * SID_PART_GAIN[i]) >> 8);
                         }
                     }
                 }
@@ -2085,9 +2168,9 @@ pub const AudioBridge = struct {
     /// Passes the world's music position for the score playing to the synthesizer, when it
     /// changes (P63-02, D-300); null for a score without marks or a turn game. Call after
     /// `process_scene_and_cues`, which picks the track it belongs to.
-    pub fn follow_music_clock(self: *AudioBridge, position: ?ClockPosition, armed: u32) void {
-        if (position == null and armed == 0) return self.drop_music_clock();
-        var report = ClockReport{ .track = self.last_track, .positioned = position != null, .armed = armed };
+    pub fn follow_music_clock(self: *AudioBridge, position: ?ClockPosition, armed: u32, layers: ?u8) void {
+        if (position == null and armed == 0 and layers == null) return self.drop_music_clock();
+        var report = ClockReport{ .track = self.last_track, .positioned = position != null, .armed = armed, .layers = layers };
         if (position) |p| {
             report.looping = p.looping;
             report.tick = p.tick;
@@ -3578,4 +3661,38 @@ test "D-302: at a mark the synthesizer takes the jump the world armed, with or w
     w.follow_clock(.{ .track = 0, .looping = false, .tick = 0, .tempo = 120, .armed = 1 });
     render_frames(&w, 22_050 * 3 + 100);
     try testing.expectEqual(@as(u32, 48), w.mml.pass_tick);
+}
+
+test "D-303: a layer is silent until the world hears it, and comes in at a mark over its fade" {
+    var f = MmlFixture{};
+    defer f.deinit();
+    // Quarters of 48 ticks: A at 48, B at 144. The bass is a layer fading over one beat.
+    try f.init(.{ "t120 c4 !A c4 c4 !B c4 c4 c4 c4", "c1 c1", "", "" });
+    f.score.layers[1] = .{ .subject = 1, .relation = 1, .fade = 1 };
+    // No report: the layer plays in time but is not heard; other parts are at full gain.
+    var s = f.synth();
+    run_to_tick(&s, 10);
+    try testing.expectEqual(@as(u32, 0), s.layer_gain[1]);
+    try testing.expectEqual(LAYER_ONE, s.layer_gain[0]);
+    try testing.expect(part_of(&s, .bass).wait > 0);
+    // The world hears none and wants the bass: it stays out until A, then comes in over a beat.
+    var t = f.synth();
+    t.follow_clock(.{ .track = 0, .looping = false, .tick = 0, .tempo = 120, .layers = 0x20 });
+    run_to_tick(&t, 47);
+    try testing.expectEqual(@as(u32, 0), t.layer_gain[1]);
+    run_to_tick(&t, 72);
+    try testing.expect(t.layer_gain[1] > LAYER_ONE / 4 and t.layer_gain[1] < LAYER_ONE * 3 / 4);
+    run_to_tick(&t, 97);
+    try testing.expectEqual(LAYER_ONE, t.layer_gain[1]);
+    // Wanted no longer: at B it goes out.
+    t.follow_clock(.{ .track = 0, .looping = false, .tick = 97, .tempo = 120, .layers = 0x02 });
+    run_to_tick(&t, 140);
+    try testing.expectEqual(LAYER_ONE, t.layer_gain[1]);
+    run_to_tick(&t, 200);
+    try testing.expectEqual(@as(u32, 0), t.layer_gain[1]);
+    // A turn game reports no position: the parts wanted are heard at once.
+    var u = f.synth();
+    u.follow_clock(.{ .track = 0, .positioned = false, .layers = 0x20 });
+    run_to_tick(&u, 2);
+    try testing.expectEqual(LAYER_ONE, u.layer_gain[1]);
 }

@@ -26,6 +26,10 @@ pub const RELATIONS = [_][]const u8{ SCORE_RELATION, AT_RELATION, CARRY_RELATION
 /// One bit per `jump` line of the score playing whose fact holds (P63-03, D-302): written each
 /// tick, in a turn game too, so the synthesizer takes at its marks the jumps the world would.
 pub const ARMED_RELATION = "#ClockArmed";
+/// The score's layers (P63-04, D-303): in the low four bits, one per part, the guarded parts
+/// heard now, as decided at the last mark; in the next four, the guarded parts whose fact holds
+/// now, which the next mark brings in. An unguarded part is always heard and has no bit.
+pub const LAYERS_RELATION = "#ClockLayers";
 pub const LOOP_BIT: u32 = 1 << 31;
 
 /// A second is cut into this many steps; at tempo T each step moves the score T * 48 units,
@@ -174,10 +178,28 @@ pub fn armed_mask(world: *const World, clock: *const mml.ScoreClock) u32 {
     var mask: u32 = 0;
     for (clock.jumps, 0..) |j, k| {
         if (k >= 32) break;
-        const holds = world.has_fact(EntityId.from_int(j.subject), world_mod.RelationKind.from_int(j.relation), j.object);
-        if (holds != j.negated) mask |= @as(u32, 1) << @intCast(k);
+        if (fact_holds(world, j.subject, j.relation, j.object) != j.negated) mask |= @as(u32, 1) << @intCast(k);
     }
     return mask;
+}
+
+/// One bit per guarded part of `clock` whose fact holds now, or, negated, does not (D-303).
+pub fn layer_mask(world: *const World, clock: *const mml.ScoreClock) u8 {
+    var mask: u8 = 0;
+    for (clock.layers, 0..) |maybe, i| if (maybe) |l| {
+        if (fact_holds(world, l.subject, l.relation, l.object) != l.negated) mask |= @as(u8, 1) << @intCast(i);
+    };
+    return mask;
+}
+
+/// Whether any part of `clock` is a layer.
+pub fn has_layers(clock: *const mml.ScoreClock) bool {
+    for (clock.layers) |l| if (l != null) return true;
+    return false;
+}
+
+fn fact_holds(world: *const World, subject: u32, relation: u16, object: ?u32) bool {
+    return world.has_fact(EntityId.from_int(subject), world_mod.RelationKind.from_int(relation), object);
 }
 
 /// The world's step: reads the position of the score playing, steps it one second (or starts
@@ -195,12 +217,25 @@ pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fi
     const armed = armed_mask(world, clock);
     const armed_rel = try world.intern_relation_kind(ARMED_RELATION, .property, .number);
     if (clock.jumps.len > 0) try world.remember(music, armed_rel, armed, 0) else _ = world.forget(music, armed_rel, null);
+    const layered = has_layers(clock);
+    const wanted = layer_mask(world, clock);
+    const layers_rel = if (layered) try world.intern_relation_kind(LAYERS_RELATION, .property, .number) else world.lookup_relation(LAYERS_RELATION);
     if (turns) {
+        // The synthesizer reads the wanted parts at its own marks; none is heard by the world.
+        if (layers_rel) |rel| {
+            if (layered) try world.remember(music, rel, @as(u32, wanted) << 4 | wanted, 0) else _ = world.forget(music, rel, null);
+        }
         try world.remember(music, rels[0], playing.?.to_int(), 0);
         return null;
     }
     var pos: Position = undefined;
+    // The parts heard carry on from the last tick of this score; a new score hears those wanted.
+    var heard: u8 = wanted;
+    const before = fired.len;
     if (world.get_property(music, rels[0]) == playing.?.to_int() and world.get_property(music, rels[1]) != null) {
+        if (layers_rel) |rel| if (world.get_property(music, rel)) |bits| {
+            heard = @intCast(bits & 0xF);
+        };
         const at = world.get_property(music, rels[1]) orelse 0;
         pos = .{
             .looping = at & LOOP_BIT != 0,
@@ -213,6 +248,11 @@ pub fn step(world: *World, scores: []const mml.ScoreDecl, playing: ?EntityId, fi
         if (pos.tick > len or (pos.looping and clock.loop_len == 0)) pos = start(clock, fired, armed) else advance(clock, &pos, fired, armed);
     } else {
         pos = start(clock, fired, armed);
+    }
+    // A mark passed this second brings the wanted parts in and takes the others out.
+    if (fired.len > before) heard = wanted;
+    if (layers_rel) |rel| {
+        if (layered) try world.remember(music, rel, @as(u32, wanted) << 4 | heard, 0) else _ = world.forget(music, rel, null);
     }
     try world.remember(music, rels[0], playing.?.to_int(), 0);
     try world.remember(music, rels[1], pos.tick | (if (pos.looping) LOOP_BIT else 0), 0);
@@ -234,6 +274,17 @@ pub fn position(world: *const World, playing: EntityId) ?Position {
         .carry = @intCast(@min(world.get_property(music, rels[2]) orelse 0, UNITS_PER_TICK - 1)),
         .tempo = @intCast(std.math.clamp(world.get_property(music, rels[3]) orelse mml.DEFAULT_TEMPO, mml.MIN_TEMPO, mml.MAX_TEMPO)),
     };
+}
+
+/// The score's layers as the world last wrote them for the score `playing` (D-303): heard parts
+/// in the low four bits and wanted parts in the next four; null when the world holds none.
+pub fn layer_bits(world: *const World, playing: EntityId) ?u8 {
+    const music = world.lookup_entity(mml.MUSIC_ENTITY) orelse return null;
+    const score_rel = world.lookup_relation(SCORE_RELATION) orelse return null;
+    if (world.get_property(music, score_rel) != playing.to_int()) return null;
+    const rel = world.lookup_relation(LAYERS_RELATION) orelse return null;
+    const bits = world.get_property(music, rel) orelse return null;
+    return @truncate(bits);
 }
 
 /// The jumps armed for the score `playing`, as the world last wrote them; 0 when none.
@@ -265,7 +316,7 @@ pub fn relations(world: *World) ![RELATIONS.len]world_mod.RelationKind {
 
 fn clear(world: *World) !void {
     const music = world.lookup_entity(mml.MUSIC_ENTITY) orelse return;
-    for (RELATIONS ++ [_][]const u8{ARMED_RELATION}) |name| if (world.lookup_relation(name)) |rel| {
+    for (RELATIONS ++ [_][]const u8{ ARMED_RELATION, LAYERS_RELATION }) |name| if (world.lookup_relation(name)) |rel| {
         _ = world.forget(music, rel, null);
     };
 }

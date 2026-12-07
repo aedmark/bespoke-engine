@@ -2093,7 +2093,7 @@ pub const ScriptSoundtrack = struct {
         const music = try allocator.alloc(audio_mod.Music, decls.len);
         errdefer allocator.free(music);
         for (decls, 0..) |decl, i| {
-            scores[i] = .{ .fm_patches = fm_patches, .sid_patches = sid_patches, .jumps = decl.clock.jumps, .mark_ticks = decl.clock.mark_ticks };
+            scores[i] = .{ .fm_patches = fm_patches, .sid_patches = sid_patches, .jumps = decl.clock.jumps, .mark_ticks = decl.clock.mark_ticks, .layers = decl.clock.layers };
             for (decl.parts, 0..) |text, part| {
                 // Compiled and loaded scores were validated already; a failure here is a bug in
                 // that validation, reported rather than played.
@@ -7705,5 +7705,52 @@ test "D-302: the world takes a jump at its mark while the guard holds, and plays
         try testing.expectEqual(@as(u32, 384), music_clock.position(&world, theme).?.tick);
         _ = try tick(&vm, &compiled);
         try testing.expectEqual(@as(u32, 480), music_clock.position(&world, theme).?.tick);
+    }
+}
+
+test "D-303: a layer's fact changes the parts wanted at once and the parts heard at the next mark" {
+    const compiler = @import("compiler.zig");
+    for ([_]bool{ false, true }) |turns| {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        // t120 is 96 ticks a second: Top at 192.
+        const body =
+            \\scene Yard:
+            \\  cast: Hero, Harbour
+            \\score Theme:
+            \\  scene Yard
+            \\  lead "t120 c1 !Top c1 c1 c1"
+            \\  bass "c1 c1 c1 c1" while !Calm(Harbour)
+            \\  drums "k1 k1 k1 k1" while Danger(Harbour) fade 2
+            \\transition to scene Yard
+            \\
+        ;
+        const script = if (turns) "clock: turns\n" ++ body else body;
+        var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+        defer compiled.deinit();
+        var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+        defer vm.deinit();
+        _ = try start_script(&world, &spatial, &vm, &compiled);
+        const theme = world.lookup_entity("Theme").?;
+        // No Calm, no Danger: the bass is wanted and heard from the top.
+        try testing.expectEqual(@as(?u8, 0x22), music_clock.layer_bits(&world, theme));
+        try world.remember(world.lookup_entity("Harbour").?, world.lookup_relation("Danger").?, 0, 0);
+        _ = try tick(&vm, &compiled);
+        if (turns) {
+            // A turn game hears what is wanted; the synthesizer brings it in at its own mark.
+            try testing.expectEqual(@as(?u8, 0xAA), music_clock.layer_bits(&world, theme));
+            continue;
+        }
+        // Wanted at once, heard from Top.
+        try testing.expectEqual(@as(?u8, 0xA2), music_clock.layer_bits(&world, theme));
+        _ = try tick(&vm, &compiled);
+        try testing.expectEqual(@as(u32, 192), music_clock.position(&world, theme).?.tick);
+        try testing.expectEqual(@as(?u8, 0xAA), music_clock.layer_bits(&world, theme));
+        // No mark lies ahead in this pass: Calm takes the bass out of what is wanted only.
+        try world.remember(world.lookup_entity("Harbour").?, world.lookup_relation("Calm").?, 0, 0);
+        _ = try tick(&vm, &compiled);
+        try testing.expectEqual(@as(?u8, 0x8A), music_clock.layer_bits(&world, theme));
     }
 }

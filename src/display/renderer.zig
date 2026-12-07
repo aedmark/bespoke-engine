@@ -3693,7 +3693,7 @@ pub const DisplayWindow = struct {
 
         // Trigger procedural music and cue audio reactions (P16-01, P16-03, D-019)
         self.audio_bridge.process_scene_and_cues(frame.get_current_scene(), frame.get_current_score());
-        display_mod.follow_music_clock(self.audio_bridge, frame.music_clock, frame.music_armed);
+        display_mod.follow_music_clock(self.audio_bridge, frame.music_clock, frame.music_armed, frame.music_layers);
 
         // 1. Backdrop: the host's theme draws its scene; without one, a neutral stage (D-039)
         // The backdrop is the one layer D-124 lets extend behind the log; the probe keeps it

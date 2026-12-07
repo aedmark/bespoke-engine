@@ -797,6 +797,7 @@ pub const WasmRuntime = struct {
             &self.audio,
             if (score) |id| music_clock.position(world, id) else null,
             if (score) |id| music_clock.armed_jumps(world, id) else 0,
+            if (score) |id| music_clock.layer_bits(world, id) else null,
         );
     }
 

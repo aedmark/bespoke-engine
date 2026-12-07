@@ -3707,16 +3707,9 @@ pub const Parser = struct {
                 _ = try self.expect(.kw_to);
                 const to = (try self.expect(.identifier)).slice;
                 try self.take_word("while");
-                const negated = self.current.tag == .kw_not;
-                if (negated) try self.advance();
-                const pattern = try self.parse_fact_pattern();
-                if (pattern.args.len == 0 or pattern.args.len > 2) return self.error_at(at, "score '{s}' jump guards with a fact of one or two things", .{name});
-                for (pattern.args) |arg| {
-                    const ok = arg.len > 0 and ((arg[0] >= 'A' and arg[0] <= 'Z') or (arg[0] >= '0' and arg[0] <= '9'));
-                    if (!ok) return self.error_at(at, "score '{s}' jump guards with a fact of named things, not '{s}'", .{ name, arg });
-                }
+                const guard = try self.parse_music_guard(name, "jump", at);
                 if (jumps.items.len == mml.MAX_JUMPS) return self.error_at(at, "score '{s}' has more than {d} jumps", .{ name, mml.MAX_JUMPS });
-                try jumps.append(.{ .from = from, .to = to, .negated = negated, .relation = pattern.relation, .args = pattern.args, .line = at.line, .column = at.col });
+                try jumps.append(.{ .from = from, .to = to, .negated = guard.negated, .relation = guard.pattern.relation, .args = guard.pattern.args, .line = at.line, .column = at.col });
                 continue;
             }
             if (self.current.tag == .kw_scene) {
@@ -3743,12 +3736,40 @@ pub const Parser = struct {
             try self.advance();
             decl.parts[index] = tok.slice;
             try self.score_part_checks.append(self.allocator, .{ .name = name, .index = index, .tok = tok });
+            // `while [!]<Fact> [fade <beats>]`: a layer (P63-04, D-303).
+            if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "while") and self.current.line == tok.line) {
+                const at = self.current;
+                try self.advance();
+                const guard = try self.parse_music_guard(name, "layer", at);
+                var fade: u8 = mml.DEFAULT_LAYER_FADE;
+                if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "fade")) {
+                    try self.advance();
+                    const beats = try self.take_u32();
+                    if (beats > mml.MAX_LAYER_FADE) return self.error_at(at, "score '{s}' {s} fades over at most {d} beats", .{ name, directive, mml.MAX_LAYER_FADE });
+                    fade = @intCast(beats);
+                }
+                decl.layers[index] = .{ .negated = guard.negated, .relation = guard.pattern.relation, .args = guard.pattern.args, .fade = fade, .line = at.line, .column = at.col };
+            }
         }
         _ = try self.expect(.dedent);
         decl.scenes = try scenes.toOwnedSlice();
         decl.jumps = try jumps.toOwnedSlice();
         decl.end_line = end_line;
         return decl;
+    }
+
+    /// `[!]<Fact>` after a jump's or a layer's `while` (D-302, D-303): one fact of one or two
+    /// named things or a number, never a variable.
+    fn parse_music_guard(self: *Parser, name: []const u8, what: []const u8, at: Token) !struct { negated: bool, pattern: FactPattern } {
+        const negated = self.current.tag == .kw_not;
+        if (negated) try self.advance();
+        const pattern = try self.parse_fact_pattern();
+        if (pattern.args.len == 0 or pattern.args.len > 2) return self.error_at(at, "score '{s}' {s} guards with a fact of one or two things", .{ name, what });
+        for (pattern.args) |arg| {
+            const ok = arg.len > 0 and ((arg[0] >= 'A' and arg[0] <= 'Z') or (arg[0] >= '0' and arg[0] <= '9'));
+            if (!ok) return self.error_at(at, "score '{s}' {s} guards with a fact of named things, not '{s}'", .{ name, what, arg });
+        }
+        return .{ .negated = negated, .pattern = pattern };
     }
 
     /// Parses one part's MML and maps an error inside the string to the script position: the
@@ -3791,6 +3812,12 @@ pub const Parser = struct {
             },
         };
         defer clock.deinit(self.allocator);
+        // A layer comes in and goes out at a mark, so its score needs one (P63-04, D-303).
+        if (!clock.has_marks()) for (decl.layers) |maybe| if (maybe) |layer| {
+            const msg = std.fmt.bufPrint(&self.diag_buf, "score '{s}' has a layer but no mark for it to change at", .{decl.name}) catch "a layer needs a mark";
+            self.diagnostic = .{ .line = layer.line, .column = layer.column, .message = msg };
+            return error.UnexpectedToken;
+        };
         // A jump leaves from a mark of this score and lands on one (P63-03, D-302).
         for (decl.jumps) |j| for ([_][]const u8{ j.from, j.to }) |m| {
             if (clock.mark_index(m) != null) continue;

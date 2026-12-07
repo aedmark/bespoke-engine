@@ -1,0 +1,7 @@
+# A layer comes in and goes out at a mark, so a score with a layer needs one.
+# pins: D-303
+# expect error: UnexpectedToken 7:16
+
+score Theme:
+  lead "c1 c1"
+  bass "c1 c1" while Danger(Harbour)

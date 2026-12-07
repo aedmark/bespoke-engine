@@ -1408,6 +1408,23 @@ pub const Codegen = struct {
                     };
                 }
             }
+            // Layers (P63-04, D-303): each guarded part's fact to world ids, as a jump's.
+            for (ast.scores.items, mut_self.scores.items) |decl, *score| {
+                for (decl.layers, &score.clock.layers) |maybe, *out| {
+                    const l = maybe orelse continue;
+                    mut_self.error_context = decl.name;
+                    _ = try mut_self.world.intern_relation_kind(music_clock.LAYERS_RELATION, .property, .number);
+                    const rel = try mut_self.resolve_relation(l.relation);
+                    if (l.args.len > 1) try mut_self.note_object_kind(l.relation, l.args[1]);
+                    out.* = .{
+                        .negated = l.negated,
+                        .subject = (try mut_self.intern_entity_checked(l.args[0])).to_int(),
+                        .relation = rel.to_int(),
+                        .object = if (l.args.len > 1) try mut_self.fact_value(l.relation, l.args[1]) else null,
+                        .fade = l.fade,
+                    };
+                }
+            }
         }
 
         // 2b. Build the draft note table; a declared reverse becomes its own entry (D-029)
@@ -4723,6 +4740,10 @@ test "P28-03: score errors name the script position, the part, and the rule brok
         // Jumps (P63-03, D-302): between the score's own marks, guarded by named things.
         .{ .source = "score A:\n  lead \"c !X c\"\n  jump X to Y while Lit(Lamp)\n", .line = 3, .column = 3, .message = "score 'A' jumps by 'Y', which is not one of its marks" },
         .{ .source = "score A:\n  lead \"c !X c\"\n  jump X to X while Lit(lamp)\n", .line = 3, .column = 3, .message = "score 'A' jump guards with a fact of named things, not 'lamp'" },
+        // Layers (P63-04, D-303): a score with marks, a fade of at most 64 beats.
+        .{ .source = "score A:\n  lead \"c c\" while Lit(Lamp)\n", .line = 2, .column = 14, .message = "score 'A' has a layer but no mark for it to change at" },
+        .{ .source = "score A:\n  lead \"!X c\" while Lit(Lamp) fade 65\n", .line = 2, .column = 15, .message = "score 'A' lead fades over at most 64 beats" },
+        .{ .source = "score A:\n  lead \"!X c\" while Lit(lamp)\n", .line = 2, .column = 15, .message = "score 'A' layer guards with a fact of named things, not 'lamp'" },
     };
     for (cases) |case| {
         const res = compiler.check_source(testing.allocator, case.source);

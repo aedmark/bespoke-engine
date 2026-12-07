@@ -23,6 +23,7 @@ const hypervisor_mod = @import("hypervisor.zig");
 const qoi_mod = @import("qoi.zig");
 const command_mod = @import("command.zig");
 const mml = @import("mml.zig");
+const music_clock = @import("music_clock.zig");
 
 const World = world_mod.World;
 const EntityId = world_mod.EntityId;
@@ -185,6 +186,12 @@ pub const Section = enum(u8) {
     /// two-place fact, its object (u32). Optional: a reader that skips it plays every score
     /// straight through, with its marks. Written only when a score has a `jump` line.
     score_jumps,
+    /// Score layers (P63-04, D-303): a u32 score count matching `SCOR`, then per score a byte
+    /// with one bit per guarded part, and per bit, in part order, a flag byte (1: negated, 2: a
+    /// two-place fact), the fact's subject entity (u32) and relation (u16), for a two-place
+    /// fact its object (u32), and the fade in beats (a byte). Optional: a reader that skips it
+    /// hears every part. Written only when a score has a guarded part.
+    score_layers,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -194,7 +201,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -211,7 +218,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
-    "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*,
+    "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*,
 };
 
 comptime {
@@ -1090,6 +1097,29 @@ fn read_score_jumps(allocator: std.mem.Allocator, world: *const World, reader: a
             if (head[2] & 2 != 0) j.object = try reader.takeInt(u32, .little);
         }
         score.clock.jumps = jumps;
+    }
+}
+
+/// Reads `SLYR` into the scores' clocks (D-303). Untrusted: the score count must match `SCOR`,
+/// a score with layers must have marks, the fade is bounded, and the fact's thing and relation
+/// must exist.
+fn read_score_layers(world: *const World, reader: anytype, scores: []mml.ScoreDecl) !void {
+    if (try reader.takeInt(u32, .little) != scores.len) return error.InvalidScoreConfig;
+    for (scores) |*score| {
+        const mask = try reader.takeByte();
+        if (mask >> mml.PART_COUNT != 0 or (mask != 0 and !score.clock.has_marks())) return error.InvalidScoreConfig;
+        for (&score.clock.layers, 0..) |*out, i| {
+            if (mask & (@as(u8, 1) << @intCast(i)) == 0) continue;
+            const flags = try reader.takeByte();
+            if (flags & ~@as(u8, 3) != 0) return error.InvalidScoreConfig;
+            const subject = try reader.takeInt(u32, .little);
+            const relation = try reader.takeInt(u16, .little);
+            if (world.get_entity_name(EntityId.from_int(subject)) == null or world.get_relation_meta(RelationKind.from_int(relation)) == null) return error.InvalidScoreConfig;
+            const object: ?u32 = if (flags & 2 != 0) try reader.takeInt(u32, .little) else null;
+            const fade = try reader.takeByte();
+            if (fade > mml.MAX_LAYER_FADE) return error.InvalidScoreConfig;
+            out.* = .{ .negated = flags & 1 != 0, .subject = subject, .relation = relation, .object = object, .fade = fade };
+        }
     }
 }
 
@@ -2445,6 +2475,27 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .score_layers => {
+            for (compiled.scores.items) |score| {
+                if (music_clock.has_layers(&score.clock)) break;
+            } else return false;
+            try w.writeInt(u32, @intCast(compiled.scores.items.len), .little);
+            for (compiled.scores.items) |score| {
+                var mask: u8 = 0;
+                for (score.clock.layers, 0..) |l, i| if (l != null) {
+                    mask |= @as(u8, 1) << @intCast(i);
+                };
+                try w.writeByte(mask);
+                for (score.clock.layers) |maybe| if (maybe) |l| {
+                    try w.writeByte(@as(u8, if (l.negated) 1 else 0) | @as(u8, if (l.object != null) 2 else 0));
+                    try w.writeInt(u32, l.subject, .little);
+                    try w.writeInt(u16, l.relation, .little);
+                    if (l.object) |o| try w.writeInt(u32, o, .little);
+                    try w.writeByte(l.fade);
+                };
+            }
+            return true;
+        },
         .palette_effects => {
             const art = compiled.art;
             if (art.shades.len == 0 and art.palettes.len == 0 and art.fade == 0) return false;
@@ -3181,6 +3232,11 @@ pub fn load_package_linked(
     if (comptime linked.contains(.score_jumps)) if (table.get(.score_jumps)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
         try read_score_jumps(allocator, world, &stream, scores.items);
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.score_layers)) if (table.get(.score_layers)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        try read_score_layers(world, &stream, scores.items);
         try finish(&stream);
     };
     var cast = std.ArrayListUnmanaged(codegen_mod.CastPlace).empty;
@@ -5981,4 +6037,97 @@ test "D-302: compatibility fixture format-1-score-jumps.bspk loads its marks and
     try testing.expectEqual(world.lookup_relation("Safe").?.to_int(), clock.jumps[0].relation);
     try testing.expectEqual(world.lookup_relation("Tide").?.to_int(), clock.jumps[1].relation);
     try testing.expectEqual(@as(?u32, 3), clock.jumps[1].object);
+}
+
+test "D-303: score layers ride in an optional SLYR section that an older reader skips" {
+    const testing = std.testing;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator,
+        \\scene Yard:
+        \\  cast: Hero, Harbour
+        \\score Calm: "c1 c1"
+        \\score Theme:
+        \\  scene Yard
+        \\  lead "t120 c1 !Top c1"
+        \\  bass "c1 c1" while !Safe(Harbour)
+        \\  drums "k1 k1" while Tide(Harbour, 3) fade 0
+    , &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const slyr = table.get(.score_layers).?;
+    const header_at = @intFromPtr(slyr.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("SLYR", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expect(!music_clock.has_layers(&loaded.scores.items[0].clock));
+        const layers = loaded.scores.items[1].clock.layers;
+        try testing.expect(layers[0] == null and layers[2] == null);
+        try testing.expectEqual(mml.ClockLayer{ .negated = true, .subject = world.lookup_entity("Harbour").?.to_int(), .relation = world.lookup_relation("Safe").?.to_int() }, layers[1].?);
+        try testing.expectEqual(@as(?u32, 3), layers[3].?.object);
+        try testing.expectEqual(@as(u8, 0), layers[3].?.fade);
+    }
+    {
+        // A package with none writes no SLYR.
+        var plain = std.array_list.Managed(u8).init(testing.allocator);
+        defer plain.deinit();
+        try package_of(testing.allocator, "score Theme: \"c1 !Top c1\"\n", &plain);
+        try testing.expect(!(try sections_of(plain.items)).contains(.score_layers));
+    }
+    {
+        // A reader that does not know the tag skips it: every part is heard.
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "SLY9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expect(!music_clock.has_layers(&loaded.scores.items[1].clock));
+    }
+    {
+        // Layers on the score without marks are refused: count (4), Calm's mask.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(slyr.ptr) - @intFromPtr(bytes.items.ptr);
+        bad[at + 4] = 1;
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidScoreConfig, load_package(testing.allocator, &stream, &world, &spatial));
+    }
+}
+
+test "D-303: compatibility fixture format-1-score-layers.bspk loads both layers" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-score-layers.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.score_layers));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const layers = loaded.scores.items[0].clock.layers;
+    try testing.expect(layers[0] == null and layers[2] == null);
+    try testing.expect(layers[1].?.negated and layers[1].?.fade == 1);
+    try testing.expectEqual(world.lookup_relation("Safe").?.to_int(), layers[1].?.relation);
+    try testing.expectEqual(world.lookup_relation("Tide").?.to_int(), layers[3].?.relation);
+    try testing.expectEqual(@as(?u32, 3), layers[3].?.object);
+    try testing.expectEqual(@as(u8, 4), layers[3].?.fade);
 }

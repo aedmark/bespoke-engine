@@ -1062,7 +1062,8 @@
             "host.ScriptSoundtrack turns a program's scores into a soundtrack whose tracks are named after them; the audio bridge plays the track whose name the frame gives. bespoke run registers it and, headless, prints each change of music.",
             "Packages store the MML text and re-parse it on load.",
             "A mark !Name in a part names a moment in the score. While a score with marks plays, the world steps its position one second of music each tick, held in # facts of Music, and fires MusicAt(Score, Mark) for each mark passed; the synthesizer jumps to the world's position at a mark when the two drift more than a beat apart. A clock: turns game steps no music clock (P63-02, D-301).",
-            "A line jump From to To while Fact sends the score from one of its marks to another while the fact holds (! negates it). The world decides as its clock reaches From and writes the armed jumps as #ClockArmed each tick; the synthesizer takes the same jump as it reads the mark, ending the notes sounding and starting those at To. Jumps ride in the optional SJMP section (P63-03, D-302)."
+            "A line jump From to To while Fact sends the score from one of its marks to another while the fact holds (! negates it). The world decides as its clock reaches From and writes the armed jumps as #ClockArmed each tick; the synthesizer takes the same jump as it reads the mark, ending the notes sounding and starting those at To. Jumps ride in the optional SJMP section (P63-03, D-302).",
+            "A part line ending while Fact, with an optional fade in beats, is a layer: it plays in time but is heard only while the fact holds. The world writes the parts wanted and the parts heard as #ClockLayers each tick, the heard ones changing only as the clock passes a mark; the synthesizer fades each layer toward the parts wanted at its marks. Layers ride in the optional SLYR section (P63-04, D-303)."
           ],
           "why": "Music that follows the story belongs in the script, beside the scenes and rules that cause it. Keeping the choice in World facts makes save, rewind, and temporal branches restore the music with everything else, and integer time keeps four parts from drifting.",
           "why_basis": "recorded",
@@ -1072,6 +1073,7 @@
             {"label": "Architectural Decision D-062", "target": "docs/DECISIONS.md#d-062", "kind": "decision"},
             {"label": "Architectural Decision D-301", "target": "docs/DECISIONS.md#d-301", "kind": "decision"},
             {"label": "Architectural Decision D-302", "target": "docs/DECISIONS.md#d-302", "kind": "decision"},
+            {"label": "Architectural Decision D-303", "target": "docs/DECISIONS.md#d-303", "kind": "decision"},
             {"label": "MML Parser", "target": "src/mml.zig", "kind": "source"},
             {"label": "World Music Clock", "target": "src/music_clock.zig", "kind": "source"},
             {"label": "Night Watch Scenario", "target": "scenarios/scripts/night_watch.bespoke", "kind": "source"}

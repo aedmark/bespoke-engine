@@ -367,6 +367,14 @@ score Watch:
   jump Turn to Calm while !Storm(Harbour)
 ```
 
+A part line ending `while <Fact>` is a layer (P63-04, D-303): it plays in time but is heard only while the fact holds (or, with `!`, does not). It comes in and goes out at the score's next mark after the fact changes, fading over one beat, or over the beats a `fade <beats>` names (0 to 64; `fade 0` cuts). A score with a layer needs a mark. A new score starts with the layers whose facts hold, and a save keeps which are heard.
+
+```bespoke
+score Watch:
+  lead "t120 o4 c1 !Calm e1 !Turn g1 c1"
+  drums "k4 h4 s4 h4 k4 h4 s4 h4" while Storm(Harbour) fade 2
+```
+
 ```bespoke
 score Theme:
   lead "t120 o4 c1 !Bridge e1 L !Top g1"
