@@ -3730,6 +3730,20 @@ Decision:
 
 Consequences: the Lamplighter transcript changes only its art line (nine images, 65 colours); its final facts and digest are as before. Every browser frame of the deck moved, and one step lands a tick later because the walks are different lengths. The Tallow Lane render frames moved. The exit is still a walk onto the LaneEnd mark; the archway prop describes the arch.
 
+## D-293 The Borrowed Beard in Depth: a Settle, a Net Rack, a Barrel, and a Counter, and Every Person a Sprite (2026-12-06, status: accepted)
+
+P61-02 asked for the inn landing, the net loft yard, and the harbour office to recede, with layer images, scalers, and walk areas, and for Tamsin and Bramble to get direction loops so the dog's `follow` turns and walks with her. Three facts shaped how. A layer cover shows only on painted scenery tall enough to hide someone behind it (D-292). The proof drew its people as the theme's discs, and a disc and a sprite in one room do not mix. And the theme drew Tamsin's borrowed beard and the dog's "[STARTLED!]" tag on those discs, which a sprite replaces.
+
+Decision:
+
+1. Each room is painted from code (`tools/draw_art.py`) with its back wall's foot on row 82 and a floor in courses that grow toward the front edge, and one free-standing thing that hides whoever stands behind it: a high-backed settle out on the landing, which Rook passes behind as he paces; a net rack, whose cover is only its posts and strands so the yard shows through the mesh, and a rain barrel in the yard, each with its own `behind` colour and baseline; and Purser Wick's counter, waist high, with Wick behind it. Each footprint is no-go, and the walk areas leave it out.
+2. Every person is a sprite. Tamsin and Rook walk and stand in eight directions on the Lamplighter's frames (Tamsin on Nell's, Rook on Pike's with a grey beard); Wick, who stays behind his counter, has an idle loop. Bramble has a 16x12 sheet: sitting and panting as the idle, side steps mirrored for the left, and steps toward and away from the viewer. The roadmap named only Tamsin and Bramble; Rook and Wick are drawn too so no disc remains.
+3. Tamsin's beard is a look the script picks: `look TamsinBearded` carries the same loops on a bearded sheet, and the disguise handler remembers `Looks(Tamsin, TamsinBearded)`. The game shows the disguise from its own facts, not a theme hook (Phase 50). The "[STARTLED!]" tag is not carried over: the dog's flight under the gate shows it.
+4. A prop's point is its area's centre, as before. A click finds the prop there, and a walk to it ends at the area's foot (`renderer.prop_anchor`); a point on the area's bottom edge rounds to world units outside the area, where a click misses.
+5. Marks stand on several rows, and the default walkways between them pass clear of the no-go footprints: Bramble's basket stands left of the rack's front, since the line from it to the gate otherwise clips the rack's feet, and the compiler leaves such a walkway out (D-279), which left the gate unreachable for him.
+
+Consequences: the transcript is unchanged. The Borrowed Beard's browser frames and render frames moved, and the disguised variant draws the bearded look. TALK on Wick walks Tamsin behind the counter beside him, as TALK on Hobb does on Tallow Lane. `tests/test_draw_art.py` recognises a layer image named `-layers.png` as well as `_layers.png`, since this folder names files with hyphens.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -1007,3 +1007,63 @@ test "P35-04: Rook guards his coat while he stands at his door, and the papers w
     _ = try scripted_action(&world, &vm, &compiled, "Uses", tamsin, world.lookup_entity("RookDoor").?, null, 1, &buf);
     try testing.expect(world.has_fact(tamsin, carries, papers.to_int()));
 }
+
+test "P61-02: in depth, Rook paces behind the settle and Bramble turns to trot after Tamsin" {
+    const testing = std.testing;
+    var world = try bespoke.World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = bespoke.SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try load(testing.allocator, &world, &spatial);
+    defer compiled.deinit();
+    try stage(&spatial, &compiled);
+    const inn = world.lookup_entity("Inn Landing").?;
+    const yard = world.lookup_entity("Net Loft Yard").?;
+    const office = world.lookup_entity("Harbour Office").?;
+
+    // Every room has a layer image and a floor: four areas round the settle and the counter,
+    // seven round the net rack and the rain barrel.
+    for ([_]struct { room: bespoke.EntityId, areas: usize }{ .{ .room = inn, .areas = 4 }, .{ .room = yard, .areas = 7 }, .{ .room = office, .areas = 4 } }) |r| {
+        try testing.expect(compiled.art.layer_for(r.room) != null);
+        try testing.expectEqual(r.areas, spatial.floor_in_room(r.room).?.areas.len);
+    }
+
+    var vm = bespoke.VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    vm.spatial = &spatial;
+    try vm.load_compiled_rules(&compiled);
+    try vm.transition_to_scene(inn);
+
+    // Rook's pace from his door to the stairs passes behind the settle, where its cover (feet
+    // above row 97) hides him to the shoulders, and never crosses its footprint.
+    const rook = world.lookup_entity("CaptainRook").?;
+    _ = try vm.spawn_routine(rook, compiled.routine_entries.get("RookPacing").?);
+    var behind_settle = false;
+    var ticks: usize = 0;
+    const stairs = spatial.graph.find_waypoint_in_room(inn, "Stairs").?;
+    while (ticks < 120 and spatial.agents.get(rook).?.current_wp != stairs) : (ticks += 1) {
+        _ = try bespoke.host.tick(&vm, &compiled);
+        const at = bespoke.spatial.world_to_art(spatial.agents.get(rook).?.pos);
+        try testing.expect(!(at.x > 156 and at.x < 196 and at.y > 94 and at.y < 100));
+        if (at.x > 156 and at.x < 196 and at.y < 97) behind_settle = true;
+    }
+    try testing.expect(behind_settle);
+
+    // In the yard, Bramble follows Tamsin a mark behind her: with her at the inn door he leaves
+    // his basket, facing left toward her, and his sprite has a loop for that way.
+    const tamsin = world.lookup_entity("Tamsin").?;
+    const bramble = world.lookup_entity("Bramble").?;
+    try vm.transition_to_scene(yard);
+    _ = try spatial.transition_actor(tamsin, yard, spatial.graph.find_waypoint_in_room(yard, "YardPath").?);
+    const basket = spatial.agents.get(bramble).?.pos;
+    _ = try vm.spawn_routine(bramble, compiled.routine_entries.get("DogNapping").?);
+    ticks = 0;
+    while (ticks < 10 and !spatial.is_moving(bramble)) : (ticks += 1) _ = try bespoke.host.tick(&vm, &compiled);
+    _ = try bespoke.host.tick(&vm, &compiled);
+    try testing.expect(spatial.agents.get(bramble).?.pos.x < basket.x);
+    const faces = bespoke.facing.facing(&world, bramble).?;
+    try testing.expect(faces == .left or faces == .up_left);
+    const sprite = compiled.art.sprite_for(bramble).?;
+    try testing.expect(sprite.animations[@backingInt(bespoke.image.Anim.walk(faces))].len > 0 or
+        sprite.animations[@backingInt(bespoke.image.Anim.walk_left)].len > 0);
+}

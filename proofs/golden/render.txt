@@ -29,43 +29,41 @@ spitting_contest/Pip-Spitting Green +branch_collapsed: 3d61166896b2d31f
 clearance/spitting_contest/Pip-Spitting Green +branch_collapsed: 71
 spitting_contest/Pip-Spitting Green +countdown: 7b22a97e09975187
 clearance/spitting_contest/Pip-Spitting Green +countdown: 71
-thumb/borrowed_beard/Inn Landing: cd13adbb58a40c14
-borrowed_beard/Inn Landing: 56eef25b3f897789
-clearance/borrowed_beard/Inn Landing: 95
-borrowed_beard/Inn Landing +tamsin_disguised: a3fdea61e745a20b
-clearance/borrowed_beard/Inn Landing +tamsin_disguised: 95
-borrowed_beard/Inn Landing +branch_active: a4c679904cb528b2
-clearance/borrowed_beard/Inn Landing +branch_active: 95
-borrowed_beard/Inn Landing +branch_collapsed: 082db68c5de2b444
-clearance/borrowed_beard/Inn Landing +branch_collapsed: 95
-borrowed_beard/Inn Landing +countdown: b66efb4882aef711
-clearance/borrowed_beard/Inn Landing +countdown: 95
-thumb/borrowed_beard/Net Loft Yard: 9d6475fb4d2f5bc0
-borrowed_beard/Net Loft Yard: 90c99c5c18e490e3
-clearance/borrowed_beard/Net Loft Yard: 95
-borrowed_beard/Net Loft Yard +gap_taped: 0bcd5039b239b084
-clearance/borrowed_beard/Net Loft Yard +gap_taped: 95
-borrowed_beard/Net Loft Yard +gap_has_fur: af54839f7dc96a9c
-clearance/borrowed_beard/Net Loft Yard +gap_has_fur: 95
-borrowed_beard/Net Loft Yard +dog_startled: 9c588aa813a76571
-clearance/borrowed_beard/Net Loft Yard +dog_startled: 95
-borrowed_beard/Net Loft Yard +branch_active: 70eed675527ad607
-clearance/borrowed_beard/Net Loft Yard +branch_active: 95
-borrowed_beard/Net Loft Yard +branch_collapsed: dee69af6ce10b74d
-clearance/borrowed_beard/Net Loft Yard +branch_collapsed: 95
-borrowed_beard/Net Loft Yard +countdown: ac03e41ce8c6f712
-clearance/borrowed_beard/Net Loft Yard +countdown: 95
-thumb/borrowed_beard/Harbour Office: cc952f98e98ca5d6
-borrowed_beard/Harbour Office: 6cdd04a9bafb8c55
-clearance/borrowed_beard/Harbour Office: 95
-borrowed_beard/Harbour Office +berth_taken: 467bba01a8d56e06
-clearance/borrowed_beard/Harbour Office +berth_taken: 95
-borrowed_beard/Harbour Office +branch_active: 6339d6b42a4176ca
-clearance/borrowed_beard/Harbour Office +branch_active: 95
-borrowed_beard/Harbour Office +branch_collapsed: b4edf49da839089c
-clearance/borrowed_beard/Harbour Office +branch_collapsed: 95
-borrowed_beard/Harbour Office +countdown: c0ae39d156178322
-clearance/borrowed_beard/Harbour Office +countdown: 95
+thumb/borrowed_beard/Inn Landing: de6e5621f0a3e36b
+borrowed_beard/Inn Landing: a8300c0060483ae3
+clearance/borrowed_beard/Inn Landing: 160
+borrowed_beard/Inn Landing +tamsin_disguised: 6d20cfbe416d8752
+clearance/borrowed_beard/Inn Landing +tamsin_disguised: 160
+borrowed_beard/Inn Landing +branch_active: 286946e190fb1335
+clearance/borrowed_beard/Inn Landing +branch_active: 160
+borrowed_beard/Inn Landing +branch_collapsed: 3f36216ad055e053
+clearance/borrowed_beard/Inn Landing +branch_collapsed: 160
+borrowed_beard/Inn Landing +countdown: 8aa7e11cf732f5b0
+clearance/borrowed_beard/Inn Landing +countdown: 160
+thumb/borrowed_beard/Net Loft Yard: ea40aba842445dc4
+borrowed_beard/Net Loft Yard: 2daab9c96eb30749
+clearance/borrowed_beard/Net Loft Yard: 52
+borrowed_beard/Net Loft Yard +gap_taped: 6bf95b3c85c5f01f
+clearance/borrowed_beard/Net Loft Yard +gap_taped: 52
+borrowed_beard/Net Loft Yard +gap_has_fur: 2e205a26ce4edca5
+clearance/borrowed_beard/Net Loft Yard +gap_has_fur: 52
+borrowed_beard/Net Loft Yard +branch_active: f8682e947edbb9c8
+clearance/borrowed_beard/Net Loft Yard +branch_active: 52
+borrowed_beard/Net Loft Yard +branch_collapsed: a68a44334798807b
+clearance/borrowed_beard/Net Loft Yard +branch_collapsed: 52
+borrowed_beard/Net Loft Yard +countdown: 6dfc55ac3b5264b5
+clearance/borrowed_beard/Net Loft Yard +countdown: 52
+thumb/borrowed_beard/Harbour Office: aadc0ea3f9ca0b94
+borrowed_beard/Harbour Office: 7b2a189de50b9fdb
+clearance/borrowed_beard/Harbour Office: 100
+borrowed_beard/Harbour Office +berth_taken: 2fbf46e928c4d5dc
+clearance/borrowed_beard/Harbour Office +berth_taken: 100
+borrowed_beard/Harbour Office +branch_active: 04cb8a94814637bb
+clearance/borrowed_beard/Harbour Office +branch_active: 100
+borrowed_beard/Harbour Office +branch_collapsed: 66f7b0633bef40fb
+clearance/borrowed_beard/Harbour Office +branch_collapsed: 100
+borrowed_beard/Harbour Office +countdown: 37562739faf0f4cc
+clearance/borrowed_beard/Harbour Office +countdown: 100
 thumb/sword_fighting/Tidewalk: e0185a13b7445c31
 sword_fighting/Tidewalk: e3b1aad66bd5f318
 clearance/sword_fighting/Tidewalk: 89

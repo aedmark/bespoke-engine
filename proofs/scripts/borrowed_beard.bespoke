@@ -3,24 +3,35 @@ cast: Tamsin, CaptainRook
 props: RookDoor, WashStand
 marks: Room4, Room7, Stairs
 backdrop: InnBackdrop
+layers: InnLayers
 
 scene: Net Loft Yard
 cast: Bramble
 props: GateGap, RainBarrel
 marks: YardPath, GateMark, DogBed, ToHarbourOffice
 backdrop: YardBackdrop
+layers: YardLayers
 
 scene: Harbour Office
 cast: PurserWick
 props: BerthCounter, PacketBoat
 marks: OfficeDoor, CounterMark, Quay
 backdrop: OfficeBackdrop
+layers: OfficeLayers
 
 # The Borrowed Beard's art (D-232), painted by tools/draw_art.py.
 image InnBackdrop from "art/borrowed_beard/inn-landing.png"
 image YardBackdrop from "art/borrowed_beard/net-loft-yard.png"
 image GapSheet from "art/borrowed_beard/gate-gap.png" frames 32x34
 image OfficeBackdrop from "art/borrowed_beard/harbour-office.png"
+image InnLayers from "art/borrowed_beard/inn-landing-layers.png"
+image YardLayers from "art/borrowed_beard/net-loft-yard-layers.png"
+image OfficeLayers from "art/borrowed_beard/harbour-office-layers.png"
+image TamsinSheet from "art/borrowed_beard/tamsin.png" frames 12x24
+image TamsinBeardSheet from "art/borrowed_beard/tamsin-beard.png" frames 12x24
+image RookSheet from "art/borrowed_beard/rook.png" frames 12x24
+image WickSheet from "art/borrowed_beard/wick.png" frames 12x24
+image BrambleSheet from "art/borrowed_beard/bramble.png" frames 16x12
 image BerthSheet from "art/borrowed_beard/berth-counter.png" frames 36x28
 look GapOpen: GapSheet
   idle: 0
@@ -35,42 +46,159 @@ look BerthTamsin: BerthSheet
 sprite GateGap: GapOpen
 sprite BerthCounter: BerthRook
 
-# The three rooms in art pixels (P50-07): the stairs and the yard path join the landing and
-# the yard, and a lane at the yard's far side leads to the office door.
+# The people (P61-02, D-293). Tamsin and Rook walk and stand in eight directions, on the same
+# frames as the Lamplighter's Round: front, bob, and side steps on the first row, steps toward
+# and away from the viewer, a back turned, and three-quarter views on the next two, mirrored for
+# the left. Purser Wick stays behind his counter.
+sprite Tamsin: TamsinSheet
+  idle: 0 for 40, 1 for 20
+  walk right: 2 for 8, 3 for 8
+  walk left: 4 for 8, 5 for 8
+  walk down: 6 for 8, 7 for 8
+  walk up: 8 for 8, 9 for 8
+  walk down-right: 11 for 8, 12 for 8
+  walk down-left: mirror walk down-right
+  walk up-right: 14 for 8, 15 for 8
+  walk up-left: mirror walk up-right
+  stand right: 3
+  stand left: 5
+  stand up: 10
+  stand down-right: 13
+  stand down-left: mirror stand down-right
+  stand up-right: 16
+  stand up-left: mirror stand up-right
+
+# Tamsin in the borrowed beard: the script picks this look when she puts it on.
+look TamsinBearded: TamsinBeardSheet
+  idle: 0 for 40, 1 for 20
+  walk right: 2 for 8, 3 for 8
+  walk left: 4 for 8, 5 for 8
+  walk down: 6 for 8, 7 for 8
+  walk up: 8 for 8, 9 for 8
+  walk down-right: 11 for 8, 12 for 8
+  walk down-left: mirror walk down-right
+  walk up-right: 14 for 8, 15 for 8
+  walk up-left: mirror walk up-right
+  stand right: 3
+  stand left: 5
+  stand up: 10
+  stand down-right: 13
+  stand down-left: mirror stand down-right
+  stand up-right: 16
+  stand up-left: mirror stand up-right
+
+sprite CaptainRook: RookSheet
+  idle: 0 for 40, 1 for 20
+  walk right: 2 for 8, 3 for 8
+  walk left: 4 for 8, 5 for 8
+  walk down: 6 for 8, 7 for 8
+  walk up: 8 for 8, 9 for 8
+  walk down-right: 11 for 8, 12 for 8
+  walk down-left: mirror walk down-right
+  walk up-right: 14 for 8, 15 for 8
+  walk up-left: mirror walk up-right
+  stand right: 3
+  stand left: 5
+  stand up: 10
+  stand down-right: 13
+  stand down-left: mirror stand down-right
+  stand up-right: 16
+  stand up-left: mirror stand up-right
+
+sprite PurserWick: WickSheet
+  idle: 0 for 50, 1 for 30
+
+# Bramble sits facing the viewer and pants; he trots in four directions, so his `follow` turns
+# and walks with Tamsin. The right steps are mirrored for the left.
+sprite Bramble: BrambleSheet
+  idle: 0 for 50, 1 for 30
+  walk right: 2 for 6, 3 for 6
+  walk left: mirror walk right
+  walk down: 4 for 6, 5 for 6
+  walk up: 6 for 6, 7 for 6
+  stand right: 3
+  stand left: mirror stand right
+  stand up: 6
+
+# The three rooms in art pixels (P50-07), in depth (P61-02): each back wall's foot is on row 82
+# and the floor comes forward to row 118, above the message band. A prop's point is its
+# area's centre; a walk to it ends at the area's foot. The stairs and the yard path
+# join the landing and the yard, and the gate at the yard's far side leads to the office door.
 room Inn Landing:
-  mark Room4 at 69 94
-  mark Room7 at 141 94
-  mark Stairs at 213 94
-  prop RookDoor at 114 76
-  area RookDoor: 100 56 28 36
-  prop WashStand at 204 76
-  area WashStand: 188 64 28 36
+  mark Room4 at 69 86
+  mark Room7 at 141 86
+  mark Stairs at 241 86
+  prop RookDoor at 114 67
+  area RookDoor: 104 52 20 30
+  prop WashStand at 202 70
+  area WashStand: 188 58 28 24
   start CaptainRook at Room7
   exit Stairs to Net Loft Yard at YardPath
+  # The layer image (D-279): the settle hides anyone whose feet stand behind its front, so Rook
+  # vanishes to the shoulders as he paces past it, and no walk crosses its footprint.
+  behind 0 0 255 at 97
+  no-go 255 0 0
+  # People shrink toward the back wall: full size at the front, seven tenths at the doors.
+  scale 100 at 118 to 70 at 82
+  # The floor (D-282): the boards from the wall to above the message band, less the settle's
+  # footprint: a strip behind it, the floor left and right of it, and in front of it.
+  walk area 4 83, 316 83, 316 93, 4 93
+  walk area 4 93, 156 93, 156 118, 4 118
+  walk area 156 100, 196 100, 196 118, 156 118
+  walk area 196 93, 316 93, 316 118, 196 118
 
 room Net Loft Yard:
-  mark YardPath at 69 94
-  mark GateMark at 150 94
-  mark DogBed at 222 94
-  mark ToHarbourOffice at 276 94
-  prop GateGap at 114 76
-  area GateGap: 98 58 32 34
-  prop RainBarrel at 204 76
-  area RainBarrel: 190 60 28 30
+  mark YardPath at 69 86
+  mark GateMark at 147 86
+  mark DogBed at 220 112
+  mark ToHarbourOffice at 276 86
+  prop GateGap at 136 66
+  area GateGap: 120 49 32 34
+  prop RainBarrel at 39 97
+  area RainBarrel: 28 82 22 30
   start Bramble at DogBed
   exit YardPath to Inn Landing at Stairs
   exit ToHarbourOffice to Harbour Office at OfficeDoor
+  # The layer image (D-279): the net rack's posts and strands hide anyone behind them, and the
+  # yard shows through the mesh; the rain barrel hides anyone behind it. Their feet are no-go.
+  # The dog's basket stands left of the rack's front, so the walkway from it to the gate passes
+  # clear of the rack's feet.
+  behind 0 0 255 at 97
+  behind 0 255 0 at 108
+  no-go 255 0 0
+  scale 100 at 118 to 70 at 82
+  # The floor (D-282): the patio and the grass, less the rack's and the barrel's footprints. A
+  # strip behind the rack, the floor left and right of it, a band in front of it, and the floor
+  # left of, in front of, and right of the barrel.
+  walk area 4 83, 316 83, 316 95, 4 95
+  walk area 4 95, 186 95, 186 99, 4 99
+  walk area 226 95, 316 95, 316 99, 226 99
+  walk area 4 99, 316 99, 316 104, 4 104
+  walk area 4 104, 31 104, 31 118, 4 118
+  walk area 31 110, 47 110, 47 118, 31 118
+  walk area 47 104, 316 104, 316 118, 47 118
 
 room Harbour Office:
-  mark OfficeDoor at 69 94
-  mark CounterMark at 141 94
-  mark Quay at 213 94
-  prop BerthCounter at 114 76
-  area BerthCounter: 96 56 36 28
-  prop PacketBoat at 204 76
-  area PacketBoat: 184 54 44 36
+  mark OfficeDoor at 69 86
+  mark CounterMark at 108 88
+  mark Quay at 292 86
+  prop BerthCounter at 134 92
+  area BerthCounter: 116 76 36 32
+  prop PacketBoat at 224 49
+  area PacketBoat: 189 31 70 36
   start PurserWick at CounterMark
   exit OfficeDoor to Net Loft Yard at ToHarbourOffice
+  # The layer image (D-279): the counter hides Purser Wick to the waist, and anyone else who
+  # steps behind it, and no walk crosses its footprint.
+  behind 0 0 255 at 96
+  no-go 255 0 0
+  scale 100 at 118 to 70 at 82
+  # The floor (D-282): the flags, less the counter's footprint: a strip behind it, the floor
+  # left and right of it, and in front of it.
+  walk area 4 83, 316 83, 316 91, 4 91
+  walk area 4 91, 96 91, 96 118, 4 118
+  walk area 96 100, 152 100, 152 118, 96 118
+  walk area 152 91, 316 91, 316 118, 152 118
 
 player Tamsin
 speed CaptainRook 11
@@ -158,6 +286,7 @@ on cue Uses(Tamsin, GreyBeard, Tamsin):
   if PapersMarked(Tamsin):
     say Tamsin: "With Rook's papers and my bristling grey beard, the likeness is uncanny!"
     remember Disguised(Tamsin, true)
+    remember Looks(Tamsin, TamsinBearded)
   if not PapersMarked(Tamsin):
     say Tamsin: "The beard's on, but Rook's portrait is still clean-shaven. I need to fix his papers."
 

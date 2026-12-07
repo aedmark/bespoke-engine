@@ -198,6 +198,10 @@ const Status = struct {
                 if (std.mem.eql(u8, variant, "gallery_door_revealed")) {
                     if (!Looks.set_named(world, frame, "DoorPanel", "DoorOpen")) return false;
                 }
+                // Tamsin is a sprite since P61-02: in the beard she shows the look the script picks.
+                if (std.mem.eql(u8, variant, "tamsin_disguised")) {
+                    if (!Looks.set_named(world, frame, "Tamsin", "TamsinBearded")) return false;
+                }
                 return true;
             }
         }

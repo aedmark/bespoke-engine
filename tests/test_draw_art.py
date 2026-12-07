@@ -70,8 +70,9 @@ class DrawArtTests(unittest.TestCase):
         for rel, painter in draw_art.ART.items():
             canvas = painter()
             # A layer image (D-279) is a full frame too, but only its meaning colours are painted;
-            # the rest stays transparent so the backdrop shows through.
-            if canvas.w == draw_art.W and canvas.h == draw_art.H and not rel.endswith("_layers.png"):
+            # the rest stays transparent so the backdrop shows through. Its name ends in
+            # `_layers.png`, or `-layers.png` in a folder that names files with hyphens.
+            if canvas.w == draw_art.W and canvas.h == draw_art.H and not rel.endswith(("_layers.png", "-layers.png")):
                 with self.subTest(image=rel):
                     self.assertTrue(all(c is not None for row in canvas.rows() for c in row), "a backdrop is opaque")
 
