@@ -724,6 +724,9 @@ pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem, version: u32) !
                 gop.value_ptr.* = ag;
             }
             staged.clearRetainingCapacity();
+            // The restored walkers' routes were planned with the areas shut then; the next
+            // reading of `AreaShut` learns the mask without replanning them (D-297).
+            sp.forget_shut();
         } else {
             // Skip spatial section if caller did not pass a SpatialSystem
             var ai: u32 = 0;

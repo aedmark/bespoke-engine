@@ -601,6 +601,19 @@ pub const SpatialSystem = struct {
         room: EntityId,
         areas: []image_mod.WalkArea,
         scaler: ?image_mod.Scaler,
+        /// The areas `AreaShut` facts shut, a bit each (D-297), read from the world when a
+        /// tick begins and when a walk is planned. Derived from facts, so never saved.
+        shut: u8 = 0,
+        /// False until the mask is first read, and again after a save or rewind restores the
+        /// walkers, so the first reading never replans a walk the restored run did not.
+        known: bool = false,
+        /// The mask changed since the last tick: walks under way in this room replan.
+        replan: bool = false,
+
+        /// The size of feet at art pixel `at` here (D-280, D-297).
+        pub fn percent(self: *const RoomFloor, at: image_mod.ArtPoint) u16 {
+            return walk_area_mod.percent_at(self.areas, self.scaler, at.x, at.y);
+        }
     };
 
     pub fn init(allocator: std.mem.Allocator) SpatialSystem {
@@ -644,7 +657,8 @@ pub const SpatialSystem = struct {
                 self.allocator.free(areas);
             }
             for (art.walk_areas) |other| if (other.scene == wa.scene) {
-                areas[filled] = .{ .scene = other.scene, .points = try self.allocator.dupe(image_mod.ArtPoint, other.points) };
+                areas[filled] = other;
+                areas[filled].points = try self.allocator.dupe(image_mod.ArtPoint, other.points);
                 filled += 1;
             };
             try self.floors.append(.{ .room = wa.scene, .areas = areas, .scaler = art.scaler_for(wa.scene) });
@@ -724,6 +738,15 @@ pub const SpatialSystem = struct {
         return null;
     }
 
+    /// The way a walk area turns `agent` where its feet stand (P62-03, D-297), or null when it
+    /// stands in no area with a facing.
+    pub fn area_facing(self: *const SpatialSystem, agent: *const MotorAgent) ?image_mod.Direction {
+        const room = self.agent_room(agent) orelse return null;
+        const floor = self.floor_in_room(room) orelse return null;
+        const at = walk_area_mod.art_of(agent.pos);
+        return walk_area_mod.facing_at(floor.areas, at.x, at.y);
+    }
+
     /// The floor of `room`, or null when it has no walk area (D-287).
     pub fn floor_in_room(self: *const SpatialSystem, room: EntityId) ?*const RoomFloor {
         for (self.floors.items) |*f| if (f.room == room) return f;
@@ -760,8 +783,7 @@ pub const SpatialSystem = struct {
             if (under_way and p.moving and p.entity.to_int() > walker.to_int()) continue;
             if (n == out.len) break;
             const at = walk_area_mod.art_of(p.pos);
-            const pct: u16 = if (floor.scaler) |sc| sc.percent_at(at.y) else 100;
-            out[n] = walk_area_mod.footprint(at.x, at.y, pct);
+            out[n] = walk_area_mod.footprint(at.x, at.y, floor.percent(at));
             n += 1;
         }
         return out[0..n];
@@ -779,19 +801,49 @@ pub const SpatialSystem = struct {
             if (skip) |sk| if (sk == wp.id) continue;
             if (!self.waypoint_blocked(world, wp.id)) continue;
             const at = walk_area_mod.art_of(wp.pos);
-            const pct: u16 = if (floor.scaler) |sc| sc.percent_at(at.y) else 100;
-            out[count] = walk_area_mod.footprint(at.x, at.y, pct);
+            out[count] = walk_area_mod.footprint(at.x, at.y, floor.percent(at));
             count += 1;
         }
         return count;
     }
 
-    /// `floor` less the room `walker` routes round: people's footprints (D-284, D-287) and,
-    /// with a world, blocked marks other than `skip` (D-289), into `buf`.
-    fn obstacles(self: *const SpatialSystem, floor: *const RoomFloor, walker: EntityId, people: []const Person, under_way: bool, world_opt: ?*const World, skip: ?WaypointId, buf: *[walk_area_mod.MAX_HOLES]walk_area_mod.Hole) walk_area_mod.Floor {
+    /// The areas of `floor` `walker` may walk (D-297): the open ones, and a shut one it stands
+    /// in, so it can walk off it; into `buf`.
+    fn open_for(self: *const SpatialSystem, floor: *const RoomFloor, walker: EntityId, buf: *[image_mod.MAX_WALK_AREAS]image_mod.WalkArea) []image_mod.WalkArea {
+        const keep: ?image_mod.ArtPoint = if (self.agents.getPtr(walker)) |a| blk: {
+            const at = walk_area_mod.art_of(a.pos);
+            break :blk .{ .x = @intCast(std.math.clamp(at.x, 0, image_mod.ART_WIDTH - 1)), .y = @intCast(std.math.clamp(at.y, 0, image_mod.ART_HEIGHT - 1)) };
+        } else null;
+        return walk_area_mod.open_areas(floor.areas, floor.shut, keep, buf);
+    }
+
+    /// `floor` less the room `walker` routes round: shut areas (D-297), people's footprints
+    /// (D-284, D-287) and, with a world, blocked marks other than `skip` (D-289), into the
+    /// buffers.
+    fn obstacles(self: *const SpatialSystem, floor: *const RoomFloor, walker: EntityId, people: []const Person, under_way: bool, world_opt: ?*const World, skip: ?WaypointId, buf: *[walk_area_mod.MAX_HOLES]walk_area_mod.Hole, areas_buf: *[image_mod.MAX_WALK_AREAS]image_mod.WalkArea) walk_area_mod.Floor {
         var n = footprints(floor, walker, people, under_way, buf).len;
         if (world_opt) |world| n = self.blocked_marks(world, floor, skip, buf, n);
-        return .{ .areas = floor.areas, .holes = buf[0..n] };
+        return .{ .areas = self.open_for(floor, walker, areas_buf), .holes = buf[0..n] };
+    }
+
+    /// Reads which areas `AreaShut` facts shut in every floor (D-297). A change marks the floor
+    /// so the next tick replans the walks under way there; the first reading after a load only
+    /// learns the mask.
+    pub fn refresh_shut(self: *SpatialSystem, world: *const World) void {
+        for (self.floors.items) |*f| {
+            const mask = walk_area_mod.shut_mask(world, f.areas);
+            if (f.known and mask != f.shut) f.replan = true;
+            f.shut = mask;
+            f.known = true;
+        }
+    }
+
+    /// Forgets the masks read so far, for a save or rewind that restores the walkers (D-297).
+    pub fn forget_shut(self: *SpatialSystem) void {
+        for (self.floors.items) |*f| {
+            f.known = false;
+            f.replan = false;
+        }
     }
 
     /// Where a walk to `spot` on `floor` ends (D-290): `spot` itself, or, when it lies on the
@@ -800,7 +852,8 @@ pub const SpatialSystem = struct {
     /// stepping into them. A spot off the floor is the click's own business and stays.
     fn free_spot(self: *const SpatialSystem, floor: *const RoomFloor, walker: EntityId, spot: Point2D, people: []const Person, under_way: bool, world_opt: ?*const World) Point2D {
         var holes_buf: [walk_area_mod.MAX_HOLES]walk_area_mod.Hole = undefined;
-        const fl = self.obstacles(floor, walker, people, under_way, world_opt, null, &holes_buf);
+        var areas_buf: [image_mod.MAX_WALK_AREAS]image_mod.WalkArea = undefined;
+        const fl = self.obstacles(floor, walker, people, under_way, world_opt, null, &holes_buf, &areas_buf);
         const at = walk_area_mod.art_of(spot);
         if (!walk_area_mod.on_floor(fl.areas, at.x, at.y) or fl.contains(at.x, at.y)) return spot;
         const free = walk_area_mod.nearest_free(fl, at.x, at.y) orelse return spot;
@@ -834,7 +887,8 @@ pub const SpatialSystem = struct {
     /// already learned finds no route is not run again (`MotorAgent.no_route`).
     fn plan_turns(self: *SpatialSystem, floor: *const RoomFloor, entity: EntityId, agent: *MotorAgent, goal: Point2D, to_mark: bool, people: []const Person, under_way: bool, world_opt: ?*const World, skip: ?WaypointId, out: *[MotorAgent.MAX_VIA]Point2D) ?usize {
         var holes_buf: [walk_area_mod.MAX_HOLES]walk_area_mod.Hole = undefined;
-        const fl = self.obstacles(floor, entity, people, under_way, world_opt, skip, &holes_buf);
+        var areas_buf: [image_mod.MAX_WALK_AREAS]image_mod.WalkArea = undefined;
+        const fl = self.obstacles(floor, entity, people, under_way, world_opt, skip, &holes_buf, &areas_buf);
         const at = walk_area_mod.art_of(goal);
         const goal_at = if (to_mark or !fl.contains(at.x, at.y)) (walk_area_mod.nearest_free(fl, at.x, at.y) orelse return null) else at;
         if (agent.no_route) |nr| if (nr.holds(fl, walk_area_mod.art_of(agent.pos), goal_at)) return null;
@@ -884,6 +938,8 @@ pub const SpatialSystem = struct {
     fn route_new_walk(self: *SpatialSystem, entity: EntityId, world_opt: ?*const World) void {
         const agent = self.agents.getPtr(entity) orelse return;
         if (self.floors.items.len == 0) return;
+        // A walk set in the tick a script shut an area already goes round it (D-297).
+        if (world_opt) |world| self.refresh_shut(world);
         var people = std.array_list.Managed(Person).init(self.allocator);
         defer people.deinit();
         self.people_now(&people) catch return;
@@ -901,10 +957,12 @@ pub const SpatialSystem = struct {
             if (wp.room != room) return false;
         };
         var holes_buf: [walk_area_mod.MAX_HOLES]walk_area_mod.Hole = undefined;
-        const fl: walk_area_mod.Floor = .{ .areas = floor.areas, .holes = footprints(floor, entity, people, true, &holes_buf) };
+        var areas_buf: [image_mod.MAX_WALK_AREAS]image_mod.WalkArea = undefined;
+        const open = self.open_for(floor, entity, &areas_buf);
+        const fl: walk_area_mod.Floor = .{ .areas = open, .holes = footprints(floor, entity, people, true, &holes_buf) };
         if (fl.holes.len == 0) return false;
         // The floor's own edges are the route's business; only people make a leg blocked.
-        const bare: walk_area_mod.Floor = .{ .areas = floor.areas };
+        const bare: walk_area_mod.Floor = .{ .areas = open };
         const a = walk_area_mod.art_of(agent.pos);
         const b = walk_area_mod.art_of(next);
         return walk_area_mod.line_clear(bare, a, b) and !walk_area_mod.line_clear(fl, a, b);
@@ -1370,13 +1428,23 @@ pub const SpatialSystem = struct {
         return true;
     }
 
-    /// True when the waypoint's mark entity carries a `WaypointBlocked` fact (P24-02), or the
-    /// waypoint lies in a grid cell with the `blocking` attribute (P25-01, D-054). Both are
-    /// read at walk planning, so a cell that becomes blocking does not stop an in-flight walk.
+    /// True when the waypoint's mark entity carries a `WaypointBlocked` fact (P24-02), the
+    /// waypoint lies in a grid cell with the `blocking` attribute (P25-01, D-054), or it stands
+    /// on a walk area an `AreaShut` fact shuts and on no open one (P62-03, D-297). All are read
+    /// at walk planning, so a cell that becomes blocking does not stop an in-flight walk.
     pub fn waypoint_blocked(self: *const SpatialSystem, world: *const World, waypoint: WaypointId) bool {
         const wp = self.graph.get_waypoint(waypoint) orelse return false;
         if (self.waypoint_cell(waypoint)) |placed| {
             if (grid_mod.has_attribute(world, placed.grid, placed.cell, .blocking)) return true;
+        }
+        if (self.floor_in_room(wp.room)) |floor| {
+            const mask = walk_area_mod.shut_mask(world, floor.areas);
+            if (mask != 0) {
+                const at = walk_area_mod.art_of(wp.pos);
+                var buf: [image_mod.MAX_WALK_AREAS]image_mod.WalkArea = undefined;
+                const open = walk_area_mod.open_areas(floor.areas, mask, null, &buf);
+                if (walk_area_mod.on_floor(floor.areas, at.x, at.y) and !walk_area_mod.on_floor(open, at.x, at.y)) return true;
+            }
         }
         const relation = world.lookup_relation("WaypointBlocked") orelse return false;
         const mark = world.lookup_entity(wp.name) orelse return false;
@@ -1423,9 +1491,14 @@ pub const SpatialSystem = struct {
         var held = std.array_list.Managed(EntityId).init(self.allocator);
         defer held.deinit();
         if (self.floors.items.len > 0) {
+            // A walk area that shut or opened since the last tick changes routes at once
+            // (D-297): every walk under way in its room replans, in entity order, from where
+            // everyone stood as the tick began.
+            if (world_opt) |world| self.refresh_shut(world);
             var people = std.array_list.Managed(Person).init(self.allocator);
             defer people.deinit();
             if (self.people_now(&people)) {
+                self.replan_shut(people.items, world_opt);
                 var walkers = self.agents.iterator();
                 while (walkers.next()) |e| {
                     const agent = e.value_ptr;
@@ -1462,6 +1535,40 @@ pub const SpatialSystem = struct {
             }
         }
     }
+
+    /// Replans every walk under way in a room whose shut areas changed (D-297), lowest entity
+    /// id first, so every host replans alike; then clears the rooms' marks.
+    fn replan_shut(self: *SpatialSystem, people: []const Person, world_opt: ?*const World) void {
+        var any = false;
+        for (self.floors.items) |f| any = any or f.replan;
+        if (!any) return;
+        var ids: [MAX_REPLAN]EntityId = undefined;
+        var n: usize = 0;
+        var it = self.agents.iterator();
+        while (it.next()) |e| {
+            if (!e.value_ptr.is_moving or n == ids.len) continue;
+            const room = self.agent_room(e.value_ptr) orelse continue;
+            const floor = self.floor_in_room(room) orelse continue;
+            if (!floor.replan) continue;
+            ids[n] = e.key_ptr.*;
+            n += 1;
+        }
+        std.mem.sort(EntityId, ids[0..n], {}, struct {
+            fn lt(_: void, a: EntityId, b: EntityId) bool {
+                return a.to_int() < b.to_int();
+            }
+        }.lt);
+        for (ids[0..n]) |id| {
+            const agent = self.agents.getPtr(id) orelse continue;
+            // A search learned before the change may hold no longer.
+            agent.forget_no_route(self.allocator);
+            self.route_on_floor(id, agent, people, true, world_opt);
+        }
+        for (self.floors.items) |*f| f.replan = false;
+    }
+
+    /// The most walks one change of shut areas replans in a tick (D-297).
+    const MAX_REPLAN: usize = 64;
 
     /// Policy governing party inventory transfers across entities (P21-01, D-025, D-026).
     pub const TransferPolicy = enum {
@@ -2744,6 +2851,75 @@ test "P62-02: a walk to a prop aims at its walk-to point, else its area's foot; 
     const f = spatial.prop_reach(yard, well).?;
     try testing.expectEqual(art_to_world(110, 100), f.spot.?);
     try testing.expectEqual(f.spot.?, f.stand);
+}
+
+test "P62-03: a shut walk area changes routes at once, someone in it walks off, and a ruled area turns people" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const yard = EntityId.from_int(1);
+    const bridge = try world.intern_entity("Bridge");
+    // Two banks joined by a bridge across the middle and a long way round the bottom.
+    const west_pts = [_]image_mod.ArtPoint{ .{ .x = 0, .y = 60 }, .{ .x = 100, .y = 60 }, .{ .x = 100, .y = 179 }, .{ .x = 0, .y = 179 } };
+    const east_pts = [_]image_mod.ArtPoint{ .{ .x = 220, .y = 60 }, .{ .x = 319, .y = 60 }, .{ .x = 319, .y = 179 }, .{ .x = 220, .y = 179 } };
+    const bridge_pts = [_]image_mod.ArtPoint{ .{ .x = 100, .y = 80 }, .{ .x = 220, .y = 80 }, .{ .x = 220, .y = 110 }, .{ .x = 100, .y = 110 } };
+    const long_pts = [_]image_mod.ArtPoint{ .{ .x = 100, .y = 150 }, .{ .x = 220, .y = 150 }, .{ .x = 220, .y = 179 }, .{ .x = 100, .y = 179 } };
+    const art: image_mod.Art = .{ .walk_areas = &.{
+        .{ .scene = yard, .points = &west_pts },
+        .{ .scene = yard, .points = &east_pts },
+        .{ .scene = yard, .points = &bridge_pts, .name = bridge, .facing = .right },
+        .{ .scene = yard, .points = &long_pts },
+    } };
+    try spatial.set_floors(&art);
+    // West is drawn at art (25, 95), East at (250, 95), Mid at (115, 95) on the bridge.
+    const west = try spatial.graph.add_waypoint(yard, -10, 0, "West");
+    const east = try spatial.graph.add_waypoint(yard, 40, 0, "East");
+    const mid = try spatial.graph.add_waypoint(yard, 10, 0, "Mid");
+    try spatial.graph.connect(west, east, null);
+    try spatial.graph.connect(mid, east, null);
+    const hero = try world.intern_entity("Hero");
+    try spatial.register_entity(hero, west, 2);
+    const shut = try world.intern_relation(walk_area_mod.AREA_SHUT_RELATION, .set);
+
+    // Open, the walk crosses the bridge straight.
+    try testing.expect(try spatial.walk_to_with_world(&world, hero, east));
+    try testing.expectEqual(@as(usize, 0), spatial.agents.get(hero).?.via_left().len);
+    spatial.step_tick_in(&world);
+    // Shut on the way: the next tick replans round the bottom, and nobody steps on the bridge.
+    try world.remember(bridge, shut, 0, 0);
+    var went_round = false;
+    var ticks: usize = 0;
+    while (spatial.is_moving(hero) and ticks < 80) : (ticks += 1) {
+        spatial.step_tick_in(&world);
+        const here = walk_area_mod.art_of(spatial.agents.get(hero).?.pos);
+        // World points round to the art (D-199), so a turn hugging a bank's corner may land a
+        // few pixels past it; the bridge's middle is what must stay empty.
+        try testing.expect(!(here.x > 105 and here.x < 214 and here.y < 140));
+        if (here.y >= 150) went_round = true;
+    }
+    try testing.expect(went_round);
+    try testing.expectEqual(east, spatial.agents.get(hero).?.current_wp);
+
+    // Someone standing on the bridge when it shuts may still walk off it.
+    const rook = try world.intern_entity("Rook");
+    try spatial.register_entity(rook, mid, 2);
+    try testing.expectEqual(image_mod.Direction.right, spatial.area_facing(spatial.agents.getPtr(rook).?).?);
+    try testing.expect(try spatial.walk_to_with_world(&world, rook, east));
+    ticks = 0;
+    while (spatial.is_moving(rook) and ticks < 80) : (ticks += 1) spatial.step_tick_in(&world);
+    try testing.expectEqual(east, spatial.agents.get(rook).?.current_wp);
+    try testing.expect(spatial.area_facing(spatial.agents.getPtr(rook).?) == null);
+
+    // A save or rewind forgets the mask; the first reading after it learns it and replans
+    // nothing, and only a change after that marks the room.
+    spatial.forget_shut();
+    spatial.refresh_shut(&world);
+    try testing.expect(!spatial.floor_in_room(yard).?.replan and spatial.floor_in_room(yard).?.shut == 0b100);
+    _ = world.forget(bridge, shut, null);
+    spatial.refresh_shut(&world);
+    try testing.expect(spatial.floor_in_room(yard).?.replan and spatial.floor_in_room(yard).?.shut == 0);
 }
 
 test "D-282: a walk goes on past its mark to a spot, rests off the mark, and walks back through it" {

@@ -1,0 +1,26 @@
+# A walk area a fact shuts is no floor: a mark on it is blocked as a WaypointBlocked mark is,
+# so a walk to it is refused and the walker never arrives there.
+# pins: D-297
+# ticks: 40
+# expect fact: AreaShut(Pier)
+# expect no fact: AtFar(Hero)
+
+scene Yard:
+  cast: Hero
+  marks: Gate, Far
+
+room Yard:
+  mark Gate at 40 150
+  mark Far at 260 150
+  start Hero at Gate
+  walk area 20 120, 200 120, 200 170, 20 170
+  walk area Pier: 200 120, 300 120, 300 170, 200 170
+
+relation AtFar(who)
+
+when Hero arrives at Far:
+  remember AtFar(Hero)
+
+routine Go(Hero):
+  remember AreaShut(Pier)
+  walk Hero to Far

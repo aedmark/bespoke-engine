@@ -1,0 +1,19 @@
+# Someone whose feet are in a walk area with a facing faces its way, whatever way they walk:
+# the hero walks right along the stairs and ends facing up.
+# pins: D-297
+# ticks: 40
+# expect fact: Faces(Hero, Up)
+
+scene Yard:
+  cast: Hero
+  marks: Gate, Top
+
+room Yard:
+  mark Gate at 40 150
+  mark Top at 260 150
+  start Hero at Gate
+  walk area 20 120, 200 120, 200 170, 20 170
+  walk area Stairs: 200 120, 300 120, 300 170, 200 170 facing Up scale 90 at 170 to 60 at 120
+
+routine Go(Hero):
+  walk Hero to Top

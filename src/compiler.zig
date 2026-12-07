@@ -294,6 +294,8 @@ pub const RoomScale = struct { far_y: u16, far_pct: u16, near_y: u16, near_pct: 
 /// A `walk to` line (P62-02, D-295): the prop, its point in art pixels, and its facing's name,
 /// empty when the line names none.
 pub const RoomWalkTo = struct { prop: []const u8, x: u16, y: u16, facing: []const u8 = "" };
+/// A walk area's name, facing, and scale (P62-03, D-297); empty strings and null for none.
+pub const RoomWalkRule = struct { name: []const u8 = "", facing: []const u8 = "", scale: ?RoomScale = null };
 pub const RoomLayer = struct { kind: image_mod.LayerKind, r: u8, g: u8, b: u8, y: u16 = 0, prop: []const u8 = "" };
 pub const RoomGridRect = struct { attribute: []const u8, x: u32, y: u32, width: u32, height: u32 };
 pub const RoomGridPlace = struct { mark: []const u8, x: u32, y: u32 };
@@ -336,6 +338,9 @@ pub const SceneRoom = struct {
     walk_areas: []const []const image_mod.ArtPoint = &.{},
     /// The `walk to` lines (D-295), kept as written for the room editor.
     walk_tos: []const RoomWalkTo = &.{},
+    /// Each walk area's name, facing, and scale (D-297), in `walk_areas`' order, kept as
+    /// written for the room editor.
+    walk_rules: []const RoomWalkRule = &.{},
     areas: []const RoomArea,
     grids: []const RoomGrid,
     block: ?ScriptLines,
@@ -445,6 +450,15 @@ pub fn room_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSo
                 const polys = try arena.alloc([]const image_mod.ArtPoint, r.walk_areas.len);
                 for (r.walk_areas, polys) |wa, *poly| poly.* = wa.points;
                 break :blk polys;
+            } else &.{},
+            .walk_rules = if (room) |r| blk: {
+                const rules = try arena.alloc(RoomWalkRule, r.walk_areas.len);
+                for (r.walk_areas, rules) |wa, *o| o.* = .{
+                    .name = wa.name,
+                    .facing = if (wa.facing) |d| d.entity_name() else "",
+                    .scale = if (wa.scale) |sc| RoomScale{ .far_y = sc.far_y, .far_pct = sc.far_pct, .near_y = sc.near_y, .near_pct = sc.near_pct } else null,
+                };
+                break :blk rules;
             } else &.{},
             .walk_tos = if (room) |r| blk: {
                 const lines = try arena.alloc(RoomWalkTo, r.walk_tos.len);

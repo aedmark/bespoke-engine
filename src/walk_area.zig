@@ -804,6 +804,59 @@ pub fn for_scene(art: *const image_mod.Art, scene: @import("world.zig").EntityId
     return out[0..n];
 }
 
+/// The relation that shuts a named walk area (P62-03, D-297): `AreaShut(<Name>)`.
+pub const AREA_SHUT_RELATION = "AreaShut";
+
+/// Which of `areas` are shut, a bit each in order (D-297): a named area whose entity carries an
+/// `AreaShut` fact. A room has at most `MAX_WALK_AREAS` (8) areas, so one byte holds them.
+pub fn shut_mask(world: *const @import("world.zig").World, areas: []const WalkArea) u8 {
+    const rel = world.lookup_relation(AREA_SHUT_RELATION) orelse return 0;
+    var mask: u8 = 0;
+    for (areas, 0..) |a, i| {
+        if (i >= 8 or a.name == .none) continue;
+        if (world.has_fact(a.name, rel, null)) mask |= @as(u8, 1) << @intCast(i);
+    }
+    return mask;
+}
+
+/// The areas of `areas` a walk may use, into `out` (D-297): each one `shut` leaves open, and a
+/// shut one that holds `keep`, where the walker stands, so someone in an area that shuts can
+/// still walk off it. Areas keep their order.
+pub fn open_areas(areas: []const WalkArea, shut: u8, keep: ?ArtPoint, out: []WalkArea) []WalkArea {
+    var n: usize = 0;
+    for (areas, 0..) |a, i| {
+        if (n == out.len) break;
+        const is_shut = i < 8 and shut & (@as(u8, 1) << @intCast(i)) != 0;
+        if (is_shut) {
+            const k = keep orelse continue;
+            if (!inside(a.points, k.x, k.y)) continue;
+        }
+        out[n] = a;
+        n += 1;
+    }
+    return out[0..n];
+}
+
+/// The way an area turns whoever stands or walks at art pixel (`x`, `y`) (D-297): the first of
+/// `areas` holding it that names a facing, or null.
+pub fn facing_at(areas: []const WalkArea, x: i32, y: i32) ?image_mod.Direction {
+    for (areas) |a| if (a.facing) |dir| if (inside(a.points, x, y)) return dir;
+    return null;
+}
+
+/// The size, in percent, of feet at art pixel (`x`, `y`) (D-280, D-297): the scale of the first
+/// of `areas` holding them that has one, else `room`'s, else 100.
+pub fn percent_at(areas: []const WalkArea, room: ?image_mod.Scaler, x: i32, y: i32) u16 {
+    for (areas) |a| if (a.scale) |sc| if (inside(a.points, x, y)) return sc.percent_at(y);
+    return if (room) |sc| sc.percent_at(y) else 100;
+}
+
+/// `percent_at` for `scene` in `art`, reading its areas in place.
+pub fn scene_percent(art: *const image_mod.Art, scene: @import("world.zig").EntityId, x: i32, y: i32) u16 {
+    for (art.walk_areas) |a| if (a.scene == scene) if (a.scale) |sc| if (inside(a.points, x, y)) return sc.percent_at(y);
+    return if (art.scaler_for(scene)) |sc| sc.percent_at(y) else 100;
+}
+
 const testing = std.testing;
 const EntityId = @import("world.zig").EntityId;
 
@@ -988,4 +1041,31 @@ test "P61-10: the search grid opens exactly the pixels open_px opens, and a goal
     // In plain sight of the goal, the route is the goal alone, as the grid's own test gives.
     const r = (try plan_route(testing.allocator, floor, from, .{ .x = 50, .y = 88 })).?;
     try testing.expectEqualSlices(ArtPoint, &.{.{ .x = 50, .y = 88 }}, r.slice());
+}
+
+test "D-297: a shut area leaves the floor but for a walker standing in it; an area's facing and scale hold inside it" {
+    const yard = EntityId.from_int(1);
+    const left = [_]ArtPoint{ .{ .x = 0, .y = 80 }, .{ .x = 100, .y = 80 }, .{ .x = 100, .y = 170 }, .{ .x = 0, .y = 170 } };
+    const stairs = [_]ArtPoint{ .{ .x = 100, .y = 80 }, .{ .x = 140, .y = 80 }, .{ .x = 140, .y = 170 }, .{ .x = 100, .y = 170 } };
+    const ramp: image_mod.Scaler = .{ .scene = yard, .far_y = 80, .far_pct = 40, .near_y = 170, .near_pct = 80 };
+    const areas = [_]WalkArea{
+        .{ .scene = yard, .points = &left },
+        .{ .scene = yard, .points = &stairs, .name = EntityId.from_int(9), .facing = .up, .scale = ramp },
+    };
+    var buf: [image_mod.MAX_WALK_AREAS]WalkArea = undefined;
+    try testing.expectEqual(@as(usize, 2), open_areas(&areas, 0, null, &buf).len);
+    // Shut, the stairs leave the floor, unless the walker stands on them.
+    const shut = open_areas(&areas, 0b10, null, &buf);
+    try testing.expectEqual(@as(usize, 1), shut.len);
+    try testing.expect(!on_floor(shut, 120, 120));
+    try testing.expectEqual(@as(usize, 2), open_areas(&areas, 0b10, .{ .x = 120, .y = 120 }, &buf).len);
+    try testing.expectEqual(@as(usize, 1), open_areas(&areas, 0b10, .{ .x = 50, .y = 120 }, &buf).len);
+    // The stairs turn people up and size them by their own ramp; the floor beside keeps the
+    // room's scaler.
+    try testing.expectEqual(image_mod.Direction.up, facing_at(&areas, 120, 120).?);
+    try testing.expect(facing_at(&areas, 50, 120) == null);
+    const room: image_mod.Scaler = .{ .scene = yard, .far_y = 80, .far_pct = 100, .near_y = 170, .near_pct = 100 };
+    try testing.expectEqual(@as(u16, 40), percent_at(&areas, room, 120, 80));
+    try testing.expectEqual(@as(u16, 100), percent_at(&areas, room, 50, 80));
+    try testing.expectEqual(@as(u16, 100), percent_at(&areas[0..1].*, null, 120, 80));
 }

@@ -15,6 +15,7 @@ const dialogue_mod = @import("dialogue.zig");
 const mml_mod = @import("mml.zig");
 const image_mod = @import("image.zig");
 const facing_mod = @import("facing.zig");
+const walk_area_mod = @import("walk_area.zig");
 const MotorAgent = spatial_mod.MotorAgent;
 pub const WeaveOutcome = draft_mod.WeaveOutcome;
 
@@ -151,6 +152,23 @@ pub fn capture_looks(world: *const World, out: []RenderLook) usize {
         out[count] = .{ .entity = slice.items(.subject)[i] };
         @memcpy(out[count].name[0..name.len], name);
         out[count].len = @intCast(name.len);
+        count += 1;
+    }
+    return count;
+}
+
+/// The most shut walk areas a frame carries (D-297).
+pub const MAX_SHUT_AREAS = 16;
+
+/// The entities `AreaShut` facts name (D-297), into `out`; the count filled.
+pub fn capture_shut_areas(world: *const World, out: []EntityId) usize {
+    const relation = world.lookup_relation(walk_area_mod.AREA_SHUT_RELATION) orelse return 0;
+    var count: usize = 0;
+    const slice = world.facts.slice();
+    for (0..world.facts.len) |i| {
+        if (count == out.len) break;
+        if (slice.items(.relation)[i] != relation) continue;
+        out[count] = slice.items(.subject)[i];
         count += 1;
     }
     return count;
@@ -442,6 +460,10 @@ pub const RenderFrame = struct {
     /// The captured room itself, so declared art finds its backdrop by entity rather than by a
     /// name the 32-byte label may cut (P46-03).
     scene_entity: EntityId = .none,
+    /// The walk areas `AreaShut` facts shut (P62-03, D-297), by name, so a click never walks
+    /// into one; at most `MAX_SHUT_AREAS`.
+    shut_areas: [MAX_SHUT_AREAS]EntityId = undefined,
+    shut_area_count: u8 = 0,
     /// The script score that should play (P28-03, D-062): the `play score` override, else the
     /// current scene's `SceneScore`; empty when neither names one.
     current_score: [32]u8 = undefined,
@@ -575,6 +597,9 @@ pub fn current_score_entity(world: *const world_mod.World, scene: ?EntityId) ?En
 /// eight directions, with the 1.0 four-way direction (the larger world-axis distance,
 /// horizontal on a tie) as the fallback; standing, the way its `Faces` fact says.
 fn pose_of(world: *const World, spatial: *const SpatialSystem, agent: *const MotorAgent) image_mod.Pose {
+    // A walk area with a facing (stairs, a ladder) shows its way's loop whatever the heading
+    // (P62-03, D-297); a diagonal falls back to its left or right half.
+    if (facing_mod.heading(spatial, agent) != null) if (spatial.area_facing(agent)) |dir| return .{ .walk = dir, .walk4 = dir.horizontal() };
     if (facing_mod.heading(spatial, agent)) |walk| {
         const next = agent.next_point(&spatial.graph).?;
         return .{ .walk = walk, .walk4 = image_mod.Direction.four_way(next.x - agent.pos.x, next.y - agent.pos.y) };
@@ -919,6 +944,7 @@ pub const DisplayBridge = struct {
         // then the ones that expired this tick, up to MAX_DEBUG_FACTS.
         self.back_buffer.debug_fact_count = capture_debug_facts(world, &self.back_buffer.debug_facts);
         self.back_buffer.look_count = capture_looks(world, &self.back_buffer.looks);
+        self.back_buffer.shut_area_count = @intCast(capture_shut_areas(world, &self.back_buffer.shut_areas));
 
         // 8. Capture active fibers for debug inspector (P9-01, D-011)
         var fib_count: usize = 0;

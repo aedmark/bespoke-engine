@@ -1,0 +1,9 @@
+# A walk area's facing is one of the eight directions a Faces fact names.
+# pins: D-297
+# expect error: UnexpectedToken 9:45
+
+scene Yard:
+  marks: Gate
+room Yard:
+  mark Gate at 40 120
+  walk area 10 100, 300 100, 300 170 facing North

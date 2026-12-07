@@ -577,16 +577,27 @@ pub const WalkTo = struct {
 };
 
 /// One `walk area` polygon of a scene (P60-05, D-282), its corners in art pixels in the order
-/// written. A ground click maps to a point on the floor it encloses (`walk_area.zig`); the world
-/// never reads it, so it rides with the art.
+/// written. A ground click maps to a point on the floor it encloses (`walk_area.zig`), and
+/// walks route over it (D-287). A named area (P62-03, D-297) is shut while its entity carries an
+/// `AreaShut` fact; `facing` turns whoever stands or walks in it, and `scale` sizes them there in
+/// place of the room's scaler (its `scene` is the area's).
 pub const WalkArea = struct {
     scene: EntityId,
     points: []const ArtPoint,
+    name: EntityId = .none,
+    facing: ?Direction = null,
+    scale: ?Scaler = null,
 
     pub fn valid(self: WalkArea) bool {
         if (self.scene == .none or self.points.len < 3 or self.points.len > MAX_WALK_POINTS) return false;
         for (self.points) |p| if (p.x >= ART_WIDTH or p.y >= ART_HEIGHT) return false;
+        if (self.scale) |sc| if (!sc.valid() or sc.scene != self.scene) return false;
         return true;
+    }
+
+    /// Whether the area carries a rule a package keeps in its `WKRL` section (D-297).
+    pub fn ruled(self: WalkArea) bool {
+        return self.name != .none or self.facing != null or self.scale != null;
     }
 };
 
@@ -767,6 +778,8 @@ pub const Art = struct {
                 same += 1;
             };
             if (same >= MAX_WALK_AREAS) return Error.InvalidImageBinding;
+            // One area answers to a name, so an `AreaShut` fact shuts exactly one (D-297).
+            if (wa.name != .none) for (self.walk_areas[0..wi]) |prior| if (prior.name == wa.name) return Error.InvalidImageBinding;
         }
         if (self.walk_tos.len > MAX_BINDINGS) return Error.InvalidImageBinding;
         for (self.walk_tos, 0..) |w, wi| {
@@ -831,8 +844,11 @@ pub const Art = struct {
         for (walk_areas) |*wa| wa.* = .{ .scene = .none, .points = &.{} };
         art.walk_areas = walk_areas;
         for (source.walk_areas, walk_areas) |wa, *copy| {
-            copy.scene = wa.scene;
-            copy.points = try allocator.dupe(ArtPoint, wa.points);
+            // The copy owns its corners before it takes the rest, so a failed copy never
+            // frees the source's.
+            const points = try allocator.dupe(ArtPoint, wa.points);
+            copy.* = wa;
+            copy.points = points;
         }
         art.walk_tos = try allocator.dupe(WalkTo, source.walk_tos);
         return art;

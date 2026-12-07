@@ -499,6 +499,27 @@ pub const Project = struct {
                 try w.raw("]");
             }
             try w.raw("]");
+            // Walk areas' rules (D-297), one per walk area: its name and facing ("" for none)
+            // and its scale (null for none).
+            try w.raw(",\"walk_rules\":[");
+            for (sc.walk_rules, 0..) |wr, j| {
+                if (j > 0) try w.raw(",");
+                try w.raw("{\"name\":");
+                try w.string(wr.name);
+                try w.raw(",\"facing\":");
+                try w.string(wr.facing);
+                try w.raw(",\"scale\":");
+                if (wr.scale) |scl| {
+                    try w.raw("{");
+                    inline for (.{ "far_y", "far_pct", "near_y", "near_pct" }, 0..) |fld, k| {
+                        try w.raw((if (k > 0) "," else "") ++ "\"" ++ fld ++ "\":");
+                        try w.number(@field(scl, fld));
+                    }
+                    try w.raw("}");
+                } else try w.raw("null");
+                try w.raw("}");
+            }
+            try w.raw("]");
             // Walk-to points (D-295), each a prop, its point, and its facing ("" for none).
             try w.raw(",\"walk_tos\":[");
             for (sc.walk_tos, 0..) |wt, j| {
@@ -683,6 +704,27 @@ pub const Project = struct {
                 }
                 edit.room = true;
                 try edit.lines.append(a, line.items);
+            } else if (is(kind, "walkx") and (n == 3 or n == 7)) {
+                // A walk area's name, facing, and scale (D-297), kept as written: it follows
+                // the `walk` record it belongs to.
+                const items = edit.lines.items;
+                if (items.len == 0 or !std.mem.startsWith(u8, items[items.len - 1], "  walk area ")) return null;
+                const last = items[items.len - 1];
+                var line: std.ArrayListUnmanaged(u8) = .empty;
+                if (f[1].len > 0) {
+                    if (!is_image_word(f[1])) return null;
+                    try line.print(a, "  walk area {s}:{s}", .{ f[1], last["  walk area".len..] });
+                } else try line.appendSlice(a, last);
+                if (f[2].len > 0) {
+                    if (bespoke.image.Direction.from_entity_name(f[2]) == null) return null;
+                    try line.print(a, " facing {s}", .{f[2]});
+                }
+                if (n == 7) {
+                    var v: [4]u32 = undefined;
+                    for (&v, f[3..7]) |*out, t| out.* = num(t) orelse return null;
+                    try line.print(a, " scale {d} at {d} to {d} at {d}", .{ v[1], v[0], v[3], v[2] });
+                }
+                items[items.len - 1] = line.items;
             } else if (is(kind, "walkto") and (n == 4 or n == 5)) {
                 // A walk-to point (D-295), which the editor keeps as written.
                 const x = num(f[2]) orelse return null;
@@ -3792,6 +3834,19 @@ test "D-280: the room editor lists a room's scale line and writes it back" {
     try std.testing.expect(result_has(&p, "\"scale\":{\"far_y\":60,\"far_pct\":50,\"near_y\":160,\"near_pct\":100}"));
     try std.testing.expect(try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nscale\t60\t50\t160\t100\n"));
     try std.testing.expect(std.mem.indexOf(u8, p.find("main.bespoke").?, "  mark Gate at 41 121\n  scale 50 at 60 to 100 at 160\n") != null);
+}
+
+test "D-297: the room editor lists walk areas' names, facings, and scales and writes them back" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+    try p.add("main.bespoke", "scene Yard:\n  marks: Gate\n\nroom Yard:\n  mark Gate at 40 120\n  walk area 10 100, 150 100, 150 170\n  walk area Stairs: 150 100, 300 100, 300 170 facing Up scale 90 at 170 to 60 at 100\n");
+    try std.testing.expect(try p.rooms("main.bespoke"));
+    try std.testing.expect(result_has(&p, "\"walk_rules\":[{\"name\":\"\",\"facing\":\"\",\"scale\":null},{\"name\":\"Stairs\",\"facing\":\"Up\",\"scale\":{\"far_y\":100,\"far_pct\":60,\"near_y\":170,\"near_pct\":90}}]"));
+    try std.testing.expect(try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nwalk\t10\t100\t150\t100\t150\t170\nwalk\t150\t100\t300\t100\t300\t170\nwalkx\tStairs\tUp\t100\t60\t170\t90\n"));
+    try std.testing.expect(std.mem.indexOf(u8, p.find("main.bespoke").?, "  walk area 10 100, 150 100, 150 170\n  walk area Stairs: 150 100, 300 100, 300 170 facing Up scale 60 at 100 to 90 at 170\n") != null);
+    // A rule with no walk area before it, or a facing that names no direction, is refused.
+    try std.testing.expect(!try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nwalkx\tStairs\t\n"));
+    try std.testing.expect(!try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nwalk\t10\t100\t150\t100\t150\t170\nwalkx\t\tNorth\n"));
 }
 
 test "D-282: the room editor lists a room's walk areas and writes them back" {

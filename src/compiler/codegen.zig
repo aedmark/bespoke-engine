@@ -36,6 +36,7 @@ const image_mod = @import("../image.zig");
 const command_mod = @import("../command.zig");
 const mover_mod = @import("../mover.zig");
 const layers_mod = @import("../layers.zig");
+const walk_area_mod = @import("../walk_area.zig");
 const facing_mod = @import("../facing.zig");
 const mml = @import("../mml.zig");
 const dialogue_lifecycle = @import("../dialogue.zig");
@@ -1944,7 +1945,19 @@ pub const Codegen = struct {
         // Walk areas (P60-05, D-282); `Art.dupe` copies the corners.
         const walk_areas = try self.allocator.alloc(image_mod.WalkArea, decl.walk_areas.len);
         defer self.allocator.free(walk_areas);
-        for (decl.walk_areas, walk_areas) |wb, *out| out.* = .{ .scene = try self.intern_entity_checked(wb.scene), .points = wb.points };
+        for (decl.walk_areas, walk_areas) |wb, *out| {
+            const scene = try self.intern_entity_checked(wb.scene);
+            out.* = .{ .scene = scene, .points = wb.points, .facing = wb.facing };
+            // An area that turns people needs the `Faces` fact kept (D-281, D-297).
+            if (wb.facing != null) try facing_mod.intern(self.world);
+            if (wb.scale) |sc| out.scale = .{ .scene = scene, .far_y = sc.far_y, .far_pct = sc.far_pct, .near_y = sc.near_y, .near_pct = sc.near_pct };
+            // A named area's entity and the relation that shuts it are interned here, so the
+            // engine reads `AreaShut` without adding anything during a tick (D-297).
+            if (wb.name.len > 0) {
+                out.name = try self.intern_entity_checked(wb.name);
+                if (self.world.lookup_relation(walk_area_mod.AREA_SHUT_RELATION) == null) _ = try self.world.intern_relation(walk_area_mod.AREA_SHUT_RELATION, .set);
+            }
+        }
         // Walk-to points (P62-02, D-295).
         const walk_tos = try self.allocator.alloc(image_mod.WalkTo, decl.walk_tos.len);
         defer self.allocator.free(walk_tos);

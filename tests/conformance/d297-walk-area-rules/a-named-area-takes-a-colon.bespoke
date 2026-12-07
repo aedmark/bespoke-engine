@@ -1,0 +1,9 @@
+# A named walk area writes its name, then a colon, then its corners.
+# pins: D-297
+# expect error: UnexpectedToken 9:3
+
+scene Yard:
+  marks: Gate
+room Yard:
+  mark Gate at 40 120
+  walk area Pier 10 100, 300 100, 300 170

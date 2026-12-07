@@ -677,6 +677,27 @@ room WatchOffice:
 - Whoever stops there, the player or anyone a script walks, faces the direction, or toward the prop when the line names none, in a game that keeps `Faces` (D-281).
 - Stored in the optional `WKTO` package section; a reader that skips it walks to the nearest mark.
 
+### Shut and ruled walk areas (P62-03, D-297)
+
+A walk area may have a name a fact shuts it by, a facing, and a scale of its own:
+
+```bespoke
+room Quay:
+  scale 100 at 170 to 80 at 100
+  walk area 20 130, 300 130, 300 170, 20 170
+  walk area Gangway: 120 100, 200 100, 200 130, 120 130
+  walk area 200 100, 240 100, 240 130, 200 130 facing Up scale 90 at 130 to 60 at 100
+
+routine Tide(Harbourmaster):
+  remember AreaShut(Gangway)
+```
+
+- `walk area [<Name>:] <x> <y>, ... [facing <Direction>] [scale <percent> at <y> to <percent> at <y>]`: the name is one word, and one area in the whole game answers to it; the facing is a direction a `Faces` fact names; the scale is the room `scale` line's form.
+- `AreaShut(<Name>)` shuts the area: it is no floor while the fact holds, and forgetting the fact opens it. Walks under way in the room find a new route the tick it changes, clicks never walk into it, and a mark on it (and on no open area) is blocked as a `WaypointBlocked` mark is, so a walk to that mark is refused. Someone standing on the area when it shuts may still walk off it.
+- Whoever's feet are in an area with a facing faces that way, walking or standing, and walks in that direction's loop; it wins over a `face` line while they stay in the area.
+- An area's scale sizes people whose feet are in it, in place of the room's `scale` line.
+- Stored in the optional `WKRL` package section; a reader that skips it keeps every area open, unturned, and sized by the room.
+
 ### Agendas (P33-01, D-038, D-056)
 
 An agenda is an actor's intention to intercept a target when its trigger lines hold.
@@ -1121,6 +1142,7 @@ The language conformance suite (P48-18, D-173) pins each frozen rule as runnable
 | Movers (D-278) | `d278-movers/`: a chase catches and fires `Catches`, a follower stops one mark short, a wanderer leaves its mark from the dice, a walk or `stop` ends a mover, and `follow` needs `after` |
 | Scalers (D-280) | `d280-scalers/`: a scaled room plays as an unscaled one would, and a `scale` line needs `to`, two different rows, sizes from 10 to 400, and one per room |
 | Walk areas (D-282) | `d282-walk-areas/`: a room with walk areas plays as one without would, and a `walk area` line needs three or more corners, each an x and a y on the art |
+| Shut and ruled walk areas (D-297) | `d297-walk-area-rules/`: a walk to a mark on a shut area is refused, an area's facing turns whoever walks in it, a name takes a colon and shuts one area, and a facing names a direction |
 | Direction loops (D-281) | `d281-directions/`: a walk leaves a `Faces` fact a script reads, eight ways; `face` turns toward a mark, a person, or a prop; a script's own `Faces` is left alone; a sprite with diagonal, stand, and mirrored loops plays |
 | Layer images (D-279) | `d279-layers/`: stepping into a trigger colour fires `Steps` once and leaving forgets `#SteppedIn`, a no-go colour sends a walk round, and a `behind` line needs its baseline, a colour must be in the image, a trigger names a scene prop, and colour lines need `layers:` |
 | Handlers sharing a signature (D-160) | `d160-ordered-handlers/`: first holding guard wins, fall-through within a signature, unguarded default last, a handler after an unguarded one is refused |

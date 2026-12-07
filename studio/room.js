@@ -159,6 +159,7 @@ function createRooms(desk, screen, hooks) {
       scale: sc.scale ? { ...sc.scale } : null,
       walk_areas: (sc.walk_areas || []).map((w) => w.slice()),
       walk_tos: (sc.walk_tos || []).map((w) => ({ ...w })),
+      walk_rules: (sc.walk_rules || []).map((r) => ({ ...r, scale: r.scale ? { ...r.scale } : null })),
       chained: sc.chained,
       grid: gridOf(sc.grids[0]),
     };
@@ -227,7 +228,15 @@ function createRooms(desk, screen, hooks) {
     // not change them.
     if (model.scale) out.push(`scale\t${model.scale.far_y}\t${model.scale.far_pct}\t${model.scale.near_y}\t${model.scale.near_pct}`);
     // Walk areas (D-282) are kept as written too.
-    for (const w of model.walk_areas || []) out.push(`walk\t${w.join('\t')}`);
+    (model.walk_areas || []).forEach((w, i) => {
+      out.push(`walk\t${w.join('\t')}`);
+      // An area's name, facing, and scale (D-297) follow it, kept as written.
+      const r = (model.walk_rules || [])[i];
+      if (r && (r.name || r.facing || r.scale)) {
+        const sc = r.scale ? `\t${r.scale.far_y}\t${r.scale.far_pct}\t${r.scale.near_y}\t${r.scale.near_pct}` : '';
+        out.push(`walkx\t${r.name || ''}\t${r.facing || ''}${sc}`);
+      }
+    });
     // Walk-to points (D-295) are kept as written.
     for (const w of model.walk_tos || []) out.push(`walkto\t${w.prop}\t${w.x}\t${w.y}${w.facing ? `\t${w.facing}` : ''}`);
     for (const l of model.layers || []) {

@@ -1,0 +1,10 @@
+# A name shuts one walk area, so two areas may not share it.
+# pins: D-297
+# expect error: UnexpectedToken 10:3
+
+scene Yard:
+  marks: Gate
+room Yard:
+  mark Gate at 40 120
+  walk area Pier: 10 100, 150 100, 150 170
+  walk area Pier: 150 100, 300 100, 300 170

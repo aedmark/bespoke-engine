@@ -18,6 +18,7 @@ const decision_mod = @import("decision.zig");
 const value_mod = @import("value.zig");
 const dilemma_mod = @import("dilemma.zig");
 const image_mod = @import("image.zig");
+const walk_area_mod = @import("walk_area.zig");
 const hypervisor_mod = @import("hypervisor.zig");
 const qoi_mod = @import("qoi.zig");
 const command_mod = @import("command.zig");
@@ -159,6 +160,12 @@ pub const Section = enum(u8) {
     /// Optional: a reader that skips it walks to the mark nearest the prop's area, as before, so
     /// an older reader may play the package. Written only when a room has a `walk to` line.
     walk_tos,
+    /// Walk areas' rules (P62-03, D-297), one entry per walk area in `WALK`'s order: the
+    /// area's name entity (0 for none), a facing byte (0 for none, else a direction plus one),
+    /// and a flag byte then, when set, its scale as four u16s (far row, far percent, near row,
+    /// near percent). Optional: a reader that skips it keeps every area open, unturned, and
+    /// sized by the room's scaler. Written only when a walk area has a name, facing, or scale.
+    walk_rules,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -168,7 +175,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -185,7 +192,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
-    "WALK".*, "WKTO".*,
+    "WALK".*, "WKTO".*, "WKRL".*,
 };
 
 comptime {
@@ -2305,6 +2312,22 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .walk_rules => {
+            const any = for (compiled.art.walk_areas) |wa| {
+                if (wa.ruled()) break true;
+            } else false;
+            if (!any) return false;
+            try w.writeInt(u16, @intCast(compiled.art.walk_areas.len), .little);
+            for (compiled.art.walk_areas) |wa| {
+                try w.writeInt(u32, wa.name.to_int(), .little);
+                try w.writeByte(if (wa.facing) |d| @as(u8, @intFromEnum(d)) + 1 else 0);
+                if (wa.scale) |sc| {
+                    try w.writeByte(1);
+                    for ([_]u16{ sc.far_y, sc.far_pct, sc.near_y, sc.near_pct }) |v| try w.writeInt(u16, v, .little);
+                } else try w.writeByte(0);
+            }
+            return true;
+        },
         .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
         .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
@@ -3237,6 +3260,31 @@ pub fn load_package_linked(
             const f = try stream.takeByte();
             if (f > 8) return error.InvalidImageBinding;
             wt.* = .{ .entity = entity, .at = .{ .x = x, .y = y }, .facing = if (f == 0) null else @enumFromInt(f - 1) };
+        }
+        try art.validate();
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.walk_rules)) if (table.get(.walk_rules)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        // Untrusted: one entry per walk area already read, each name exists, the facing byte
+        // names a direction, and `art.validate()` checks scales and one area per name (D-297).
+        const count = try stream.takeInt(u16, .little);
+        if (count != art.walk_areas.len) return error.InvalidImageBinding;
+        const areas: []image_mod.WalkArea = @constCast(art.walk_areas);
+        for (areas) |*wa| {
+            const name = EntityId.from_int(try stream.takeInt(u32, .little));
+            if (name != .none and world.get_entity_name(name) == null) return error.InvalidImageBinding;
+            const f = try stream.takeByte();
+            if (f > 8) return error.InvalidImageBinding;
+            wa.name = name;
+            wa.facing = if (f == 0) null else @enumFromInt(f - 1);
+            const has_scale = try stream.takeByte();
+            if (has_scale > 1) return error.InvalidImageBinding;
+            if (has_scale == 1) {
+                var v: [4]u16 = undefined;
+                for (&v) |*x| x.* = try stream.takeInt(u16, .little);
+                wa.scale = .{ .scene = wa.scene, .far_y = v[0], .far_pct = v[1], .near_y = v[2], .near_pct = v[3] };
+            }
         }
         try art.validate();
         try finish(&stream);
@@ -5119,6 +5167,97 @@ test "D-295: compatibility fixture format-1-walk-tos.bspk loads its walk-to poin
     try testing.expectEqual(image_mod.ArtPoint{ .x = 200, .y = 130 }, well.at);
     try testing.expectEqual(image_mod.Direction.up, well.facing.?);
     try testing.expect(loaded.art.walk_to_for(world.lookup_entity("GatePost").?).?.facing == null);
+}
+
+test "D-297: compatibility fixture format-1-walk-rules.bspk loads its walk areas' rules" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-walk-rules.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.walk_rules));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const areas = loaded.art.walk_areas;
+    try testing.expectEqual(@as(usize, 3), areas.len);
+    try testing.expect(!areas[0].ruled());
+    try testing.expectEqual(world.lookup_entity("Bridge").?, areas[1].name);
+    try testing.expect(areas[1].facing == null and areas[1].scale == null);
+    try testing.expectEqual(image_mod.Direction.up, areas[2].facing.?);
+    try testing.expectEqual(@as(u16, 60), areas[2].scale.?.far_pct);
+    try testing.expectEqual(@as(u16, 130), areas[2].scale.?.near_y);
+    // The relation that shuts an area is there for a script to use.
+    try testing.expect(world.lookup_relation(walk_area_mod.AREA_SHUT_RELATION) != null);
+}
+
+test "D-297: walk area rules ride in an optional WKRL section that an older reader skips" {
+    const testing = std.testing;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator,
+        \\scene Yard:
+        \\  cast: Hero
+        \\  marks: Gate
+        \\room Yard:
+        \\  mark Gate at 40 120
+        \\  walk area 10 100, 300 100, 300 170
+        \\  walk area Stairs: 10 60, 60 60, 60 100, 10 100 facing UpRight scale 80 at 100 to 50 at 60
+    , &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const wkrl = table.get(.walk_rules).?;
+    const header_at = @intFromPtr(wkrl.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("WKRL", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        // It loads back into the floor the world walks.
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        const stairs = loaded.art.walk_areas[1];
+        try testing.expectEqual(world.lookup_entity("Stairs").?, stairs.name);
+        try testing.expectEqual(image_mod.Direction.up_right, stairs.facing.?);
+        try testing.expectEqual(@as(u16, 50), stairs.scale.?.percent_at(60));
+        try testing.expectEqual(world.lookup_entity("Stairs").?, spatial.floor_in_room(world.lookup_entity("Yard").?).?.areas[1].name);
+    }
+    {
+        // A reader that does not know the tag skips it: every area is open and plain.
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "WKR9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(usize, 2), loaded.art.walk_areas.len);
+        try testing.expect(!loaded.art.walk_areas[1].ruled());
+    }
+    {
+        // A facing byte past the eight directions is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(wkrl.ptr) - @intFromPtr(bytes.items.ptr);
+        // Count (2), then the first area's name (4), facing (1), and scale flag (1); then the
+        // second area's name (4) and its facing byte.
+        bad[at + 2 + 6 + 4] = 9;
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
+    }
 }
 
 test "D-295: walk-to points ride in an optional WKTO section that an older reader skips" {

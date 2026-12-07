@@ -482,12 +482,12 @@ fn scaled_offset(n: i16, pct: u16) i32 {
     return if (v >= 0) @divTrunc(v + 50, 100) else -@divTrunc(-v + 50, 100);
 }
 
-/// The size, in percent, of a person whose feet stand at screen row `feet` in `frame`'s scene
-/// (P60-03, D-280): its scaler's size for that art row, or 100 with no scaler.
-pub fn person_percent(art: ?*const image_mod.Art, frame: *const RenderFrame, feet: i32) u16 {
+/// The size, in percent, of a person whose feet stand at screen point `feet` in `frame`'s
+/// scene (P60-03, D-280): the scale of a walk area their feet stand in (P62-03, D-297), else
+/// the scene's scaler's size for that art row, or 100 with neither.
+pub fn person_percent(art: ?*const image_mod.Art, frame: *const RenderFrame, feet: Point) u16 {
     const a = art orelse return 100;
-    const sc = a.scaler_for(frame.scene_entity) orelse return 100;
-    return sc.percent_at(@divFloor(feet - 1, image_mod.SCALE));
+    return walk_area_mod.scene_percent(a, frame.scene_entity, @divFloor(feet.x, image_mod.SCALE), @divFloor(feet.y - 1, image_mod.SCALE));
 }
 
 /// The screen box of a person as drawn (D-280): `shown_box` at the size their feet give.
@@ -496,7 +496,7 @@ pub fn actor_box(art: ?*const image_mod.Art, frame: *const RenderFrame, entity: 
     if (a.area_for(entity)) |area| return area_rect(area);
     const shown = shown_for(a, frame, entity) orelse return null;
     const img = a.images[shown.image];
-    const pct = person_percent(art, frame, pt.y);
+    const pct = person_percent(art, frame, pt);
     const w = scaled_px(img.frame_width, pct);
     const h = scaled_px(img.frame_height, pct);
     return .{ .x = pt.x - @divTrunc(w, 2), .y = pt.y - h, .w = w, .h = h };
@@ -592,7 +592,7 @@ fn hit_test_actor_impl(
         if (box_opt) |box| {
             if (box.contains(screen_x, screen_y)) return idx;
         }
-        const pct: u16 = if (frame) |f| person_percent(art, f, pt.y) else 100;
+        const pct: u16 = if (frame) |f| person_percent(art, f, pt) else 100;
         if (hits_part_in(art, frame, e.entity, pt, screen_x, screen_y, pct)) return idx;
         const dx: i64 = screen_x - pt.x;
         const dy: i64 = screen_y - pt.y;
@@ -1290,8 +1290,19 @@ const StageFloor = struct {
 
     fn build(self: *StageFloor, frame: *const RenderFrame, art: ?*const image_mod.Art) ?walk_area_mod.Floor {
         const a = art orelse return null;
-        const areas = walk_area_mod.for_scene(a, frame.scene_entity, &self.areas_buf);
-        if (areas.len == 0) return null;
+        var all_buf: [image_mod.MAX_WALK_AREAS]image_mod.WalkArea = undefined;
+        const all = walk_area_mod.for_scene(a, frame.scene_entity, &all_buf);
+        if (all.len == 0) return null;
+        // A click never walks into a shut area (D-297); the world routes a walker standing in
+        // one off it.
+        var shut: u8 = 0;
+        for (all, 0..) |area, i| {
+            if (area.name == .none) continue;
+            for (frame.shut_areas[0..frame.shut_area_count]) |e| if (e.to_int() == area.name.to_int()) {
+                shut |= @as(u8, 1) << @intCast(i);
+            };
+        }
+        const areas = walk_area_mod.open_areas(all, shut, null, &self.areas_buf);
         self.mark_count = 0;
         for (frame.waypoints[0..frame.waypoint_count]) |wp| {
             if (self.mark_count == self.marks_buf.len) break;
@@ -1321,7 +1332,7 @@ fn art_point(x: i32, y: i32) image_mod.ArtPoint {
 /// A person's footprint where their feet stand, at the size their scaler draws them (D-280).
 fn person_footprint(art: ?*const image_mod.Art, frame: *const RenderFrame, e: RenderEntity) walk_area_mod.Hole {
     const at = art_point(e.x, e.y);
-    const pct: u16 = if (art) |a| (if (a.scaler_for(frame.scene_entity)) |sc| sc.percent_at(at.y) else 100) else 100;
+    const pct: u16 = if (art) |a| walk_area_mod.scene_percent(a, frame.scene_entity, at.x, at.y) else 100;
     return walk_area_mod.footprint(at.x, at.y, pct);
 }
 
@@ -3914,7 +3925,7 @@ pub const DisplayWindow = struct {
 
             const actor_sprite: ?Shown = shown_for(self.art, frame, e.entity);
             if (actor_sprite) |shown| {
-                const h = self.draw_shown(frame, e.entity, shown, e.pose, pt, &layout_resolver, colour_map, person_percent(self.art, frame, pt.y));
+                const h = self.draw_shown(frame, e.entity, shown, e.pose, pt, &layout_resolver, colour_map, person_percent(self.art, frame, pt));
                 if (art_backdrop != null) if (actor_box(self.art, frame, e.entity, pt)) |box|
                     self.redraw_props_in_front(frame, box, box.y + box.h, &layout_resolver, colour_map);
                 layout_resolver.submit(TextLabel.init(
@@ -6335,7 +6346,7 @@ test "D-280: a person in a scaled scene is drawn and clicked at the size their f
     frame.entities[0] = .{ .entity = person, .name = undefined, .name_len = 0, .x = 10, .y = -20, .current_wp = 1, .is_moving = false };
     frame.entity_count = 1;
     const feet = get_entity_screen_pos(0, frame.entities[0..1], 1280, 720);
-    const pct = person_percent(&art, &frame, feet.y);
+    const pct = person_percent(&art, &frame, feet);
     try std.testing.expect(pct > 50 and pct < 100);
     const box = actor_box(&art, &frame, person, feet).?;
     try std.testing.expectEqual(scaled_px(24, pct), box.h);
@@ -6391,6 +6402,32 @@ test "D-281: a mirror loop draws its frame flipped, and the pose picks the loop"
     try std.testing.expectEqual(@as(u8, 255), cv.pixels[0 + 2]);
     try std.testing.expectEqual(@as(u8, 0), cv.pixels[0]);
     try std.testing.expectEqual(@as(u8, 255), cv.pixels[7 * 4]);
+}
+
+test "D-297: a WALK click never walks into a shut area, and a person in an area with a scale is drawn at its size" {
+    const scene = EntityId.from_int(3);
+    const gate = EntityId.from_int(8);
+    const yard = [_]image_mod.ArtPoint{ .{ .x = 20, .y = 100 }, .{ .x = 150, .y = 100 }, .{ .x = 150, .y = 170 }, .{ .x = 20, .y = 170 } };
+    const lane = [_]image_mod.ArtPoint{ .{ .x = 150, .y = 100 }, .{ .x = 300, .y = 100 }, .{ .x = 300, .y = 170 }, .{ .x = 150, .y = 170 } };
+    const art = image_mod.Art{ .walk_areas = &.{
+        .{ .scene = scene, .points = &yard },
+        .{ .scene = scene, .points = &lane, .name = gate, .scale = .{ .scene = scene, .far_y = 100, .far_pct = 50, .near_y = 170, .near_pct = 50 } },
+    } };
+    try art.validate();
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.scene_entity = scene;
+    const west = spatial_mod.art_to_world(30, 130);
+    frame.waypoints[0] = .{ .id = 1, .room = scene, .x = west.x, .y = west.y, .name = undefined, .name_len = 0 };
+    frame.waypoint_count = 1;
+    // Open, a click on the lane walks onto it.
+    try std.testing.expectEqual(spatial_mod.art_to_world(250, 130), walk_area_target(&frame, &art, 250 * 4 + 2, 130 * 4 + 2, 1280, 720).?.spot.?);
+    // Shut, the same click stops at the yard's edge.
+    frame.shut_areas[0] = gate;
+    frame.shut_area_count = 1;
+    try std.testing.expectEqual(spatial_mod.art_to_world(150, 130), walk_area_target(&frame, &art, 250 * 4 + 2, 130 * 4 + 2, 1280, 720).?.spot.?);
+    // Feet on the lane are drawn at its 50%; in the yard at 100, as the scene has no scaler.
+    try std.testing.expectEqual(@as(u16, 50), person_percent(&art, &frame, .{ .x = 250 * 4, .y = 130 * 4 }));
+    try std.testing.expectEqual(@as(u16, 100), person_percent(&art, &frame, .{ .x = 50 * 4, .y = 130 * 4 }));
 }
 
 test "D-282: a WALK click on a walk area picks the floor point past the mark with a clear line" {

@@ -3787,6 +3787,25 @@ Consequences: Harbour's watch office drops `ChartTable` for `walk to DutyBook at
 
 **Consequences.** A click on the bar no longer walks; a game without a bar is unchanged. Tests: `wasm.zig` "D-296: a click on the command bar focuses it and walks nowhere" and `renderer.zig` "D-296: a click on the command bar focuses it instead of walking to the ground beneath", each seen to fail with the click test taken out. The engine's walk code and `walk_target` were not at fault.
 
+## D-297 Walk Areas a Fact Shuts, and Areas That Turn and Size People (2026-12-07, status: accepted)
+
+P62-03 asked for walk areas a script shuts and opens, and areas with their own facing and scale (stairs, a ladder), with the naming left to the item. The idea comes from the SCUMM study (P62-01, D-288): walk boxes there can be locked and carry their own facing and scale. Nothing was copied.
+
+Decision (maintainer, 2026-12-07):
+
+1. **The line.** `walk area [<Name>:] <x> <y>, <x> <y>, ... [facing <Direction>] [scale <percent> at <y> to <percent> at <y>]`. The name is one word and becomes an entity; one area in the whole game answers to it. An unnamed area is always open, so every earlier script reads as before.
+2. **Shutting.** `AreaShut(<Name>)` shuts the area and forgetting the fact opens it. Codegen interns the relation and the name, so the engine adds nothing during a tick.
+3. **Routes change at once.** The spatial system reads the shut areas from the world as each tick begins and when a walk is planned (`SpatialSystem.refresh_shut`). When they change, every walk under way in that room replans that tick, in entity order, and forgets a search it learned failed (D-289). Clicks never walk into a shut area: each frame carries the shut areas (`RenderFrame.shut_areas`), and the stage floor leaves them out.
+4. **People on a shut area.** Someone standing in an area when it shuts may walk off it: their own area stays open to their searches (`walk_area.open_areas` with `keep`). A mark that lies on a shut area and on no open one is blocked, as a `WaypointBlocked` mark is (P24-02), so a walk to it is refused and routes go round it.
+5. **Facing.** Whoever's feet are in an area with a facing faces its way, walking or standing, whatever else turned them that tick (`facing.step`, after headings, walk-to points, and `face` lines), and walks in that direction's loop, with a diagonal's left or right half as the four-way fallback (`display.pose_of`). An area with a facing keeps `Faces` (D-281).
+6. **Scale.** An area's scale is the room scaler's form and sizes feet in that area in place of the room's (`walk_area.percent_at`), for drawing, hit boxes, and footprints.
+7. **Storage.** The rules ride on `image.WalkArea` (`name`, `facing`, `scale`) and in a new optional `WKRL` package section, one entry per walk area in `WALK`'s order. A reader that skips it keeps every area open, unturned, and sized by the room. The shut mask is read from facts and never saved; a save or rewind that restores the walkers makes the next reading learn the mask without replanning (`forget_shut`), so a restored run walks as the uninterrupted one did.
+8. **Studio.** The room editor lists each area's rules (`walk_rules`) and writes them back as written (`walkx` records); it does not edit them yet.
+
+Alternatives: shutting by the existing `Closed` trait, rejected because `open` and `close` commands already act on it; a guard on the line naming any fact (`while Lowered(Bridge)`), rejected for a new guard form on a room line. For people on an area that shuts, stopping them where they stand was rejected. A facing only while walking, and a fixed size per area, were the other choices offered.
+
+Consequences: no golden moved, since no shipped script names an area. A fixture (`format-1-walk-rules.bspk`) and five conformance cases (`d297-walk-area-rules/`) pin the form. Facing in an area overrides a `face` line every tick, so a script that wants a person on stairs to look elsewhere moves them off the stairs first.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

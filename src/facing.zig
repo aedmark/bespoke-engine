@@ -85,6 +85,12 @@ pub fn step(world: *World, spatial: *const SpatialSystem, turns: []const Turn) !
         const to = target_point(world, spatial, agent, t.target) orelse continue;
         if (Direction.eight_way(to.x - agent.pos.x, to.y - agent.pos.y)) |dir| try set(world, t.actor, dir);
     }
+    // Someone whose feet are in a walk area with a facing (stairs, a ladder) faces its way,
+    // walking or standing, whatever else turned them this tick (P62-03, D-297).
+    for (walkers[0..n]) |walker| {
+        const agent = spatial.agents.getPtr(walker) orelse continue;
+        if (spatial.area_facing(agent)) |dir| try set(world, walker, dir);
+    }
 }
 
 /// Turns `actor` toward `other`, and `other` toward `actor` while it stands still (P61-04,
