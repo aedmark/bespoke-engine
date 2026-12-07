@@ -4,6 +4,10 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.7.0 - 2026-12-06
+
+Floors in the world and the depth forms in more games (Phase 61, `D-284` through `D-294`). Packages stay `BSP1` format 1 with no new sections; saves are `BSV1` version 5, and 1.7 reads versions 1 through 5. Projects made by `bespoke init` build against `v1.7.0`.
+
 - **Harbour in depth** (P61-03, D-294): played in BeSpoke Studio, Lantern Watch: The Harbour now shows its quay and watch office in pictures that recede. The dispatcher works behind a tall desk that hides him to the chest, the packet's cargo waits on the flags, and a chart table holds the duty book; the harbour's people walk and turn in eight directions, and the packet's deckhand wanders the quay. The text page plays as before. Each standalone page may now be up to 2.25 MiB, up from 2 MiB, since Harbour's page now reads the PNG art its script names.
 - **Faster floor routes** (P61-10): finding a way across a floor with walk areas costs about a quarter of what it did, with the same routes, so a busy room no longer slows the simulation.
 - **The Borrowed Beard in depth** (P61-02, D-293): the inn landing, the net loft yard, and the harbour office now recede. Rook paces behind a high-backed settle, the yard has a net rack you can see through and a rain barrel, and Purser Wick stands behind his counter. Tamsin, Rook, Wick, and Bramble are drawn as people and a dog that walk and turn; Bramble trots after Tamsin, and her borrowed beard shows on her once she wears it.

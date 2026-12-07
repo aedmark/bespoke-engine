@@ -12,7 +12,7 @@ Changes: [CHANGELOG.md](CHANGELOG.md). Older sessions: [archive/](archive/README
 
 ## Current state
 
-**Next team, start here (2026-12-06, session 150).** BeSpoke 1.6.0 is released (`v1.6.0`); Phases 58 to 61 are complete on `main` and archived in [the December roadmap archive](archive/ROADMAP_2026_12.md). Phase 60 added the motion and depth forms (movers D-278, layer images D-279, scalers D-280, direction loops D-281, walk areas D-282), and Phase 61 put floors in the world (people take room D-284, routes over floors D-285 to D-291, cheaper searches P61-10) and brought the forms to Tallow Lane, The Borrowed Beard, and Harbour's quay and watch office (D-292 to D-294). No phase is open; the unreleased work since 1.6.0 is in the changelog. Harbour's page reads PNG (D-294 amends D-193) and every standalone page may be 2.25 MiB. Formats: `BSP1` format 1 with `LAYR`, `DIRS` (required) and `SCAL`, `WALK` (optional); saves are `BSV1` version 5 (D-291), reading 1 to 5.
+**Next team, start here (2026-12-06, session 150).** BeSpoke 1.7.0 is released (`v1.7.0`), shipping Phase 61; Phases 58 to 61 are complete on `main` and archived in [the December roadmap archive](archive/ROADMAP_2026_12.md). Phase 60 added the motion and depth forms (movers D-278, layer images D-279, scalers D-280, direction loops D-281, walk areas D-282), and Phase 61 put floors in the world (people take room D-284, routes over floors D-285 to D-291, cheaper searches P61-10) and brought the forms to Tallow Lane, The Borrowed Beard, and Harbour's quay and watch office (D-292 to D-294). No phase is open. Harbour's page reads PNG (D-294 amends D-193) and every standalone page may be 2.25 MiB. Formats: `BSP1` format 1 with `LAYR`, `DIRS` (required) and `SCAL`, `WALK` (optional); saves are `BSV1` version 5 (D-291), reading 1 to 5.
 
 _Last updated: 2026-12-06, session 150 (Phase 61 closed and archived)._
 
@@ -52,6 +52,7 @@ _Last updated: 2026-12-06, session 150 (Phase 61 closed and archived)._
 ## Session log
 
 ### Session 150 (2026-12-04 to 2026-12-06)
+- **BeSpoke 1.7.0 released (`v1.7.0`).** Shipped Phase 61 (`D-284` through `D-294`), bumped `1.6.0` -> `1.7.0` across build, scaffold, docs, and manual; packages unchanged, saves version 5.
 - **Phase 61 consolidation pass.** Archived Phase 61 to the December roadmap archive with its lesson in `ROADMAP.md`, moved Sessions 148 and 149 to the December session archive, folded the in-depth scene rules into `AGENTS.md` and the gotchas. No held tensions were on record.
 - **Phase 60 finished and committed:** P60-02 layers (`5b52c0f`), P60-03 scalers (`eeee0f3`), P60-06a to P60-06c Market Steps repainted from code, given a layer image, and re-laid in depth (`f254b7b`, `f9d4998`, `9811925`; the fountain moved up so marks clear the message band), P60-04 direction loops (`2beda77`, D-281), Nell and Pike's eight-way art (`71f70b2`, `lamplighter_frames()` in `tools/draw_art.py`), and P60-05 walk areas (`f746c3e`, D-282, save version 3).
 - **Consolidation pass.** Archived Phases 58 to 60, added their lessons to `ROADMAP.md`, moved Sessions 146 and 147 to the December session archive, and folded the page rebuild order, the break-a-new-test rule, and the save fixture rule into `AGENTS.md`. Phase 61 roadmapped.

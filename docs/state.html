@@ -214,7 +214,7 @@
 <div class="dos-titlebar" aria-hidden="true"><span class="dos-close">[&#9632;]</span><span class="dos-title">&#9552; STATE.TXT &#9552;</span><span class="dos-zoom">[&#8593;]</span></div>
 <div class="hero">
 
-<p class="eyebrow">BeSpoke Engine 1.6.0 &middot; 5 December 2026</p>
+<p class="eyebrow">BeSpoke Engine 1.7.0 &middot; 6 December 2026</p>
 <h1>A game engine where the world keeps its own story</h1>
 <p class="lede">BeSpoke is a small, self-contained engine and writing language for story-driven games in which characters live their own lives, rules react to what happens, and puzzles can be solved in ways nobody scripted step by step. Every moment can be rewound and replayed exactly.</p>
 <p class="sub">Written for two readers at once: anyone curious about what the engine does, in plain words, and development teams who want the detail underneath. Each feature card ends with an "Under the hood" line for the second reader.</p>
@@ -491,7 +491,7 @@ routine Inspector(Moss):
 <ul>
   <li><strong>Art lives in scripts.</strong> Every demo draws its scenes from pixel art its script names, so the desktop, the browser, and the Studio show one picture; most demos' people are still drawn as coloured discs (The Lamplighter's Round, The Borrowed Beard, and Harbour's quay draw their people with direction loops), and the plain desktop runner (<code>bespoke run</code>) shows the real world rather than a branch while one is open.</li>
   <li><strong>Windows is deferred,</strong> and macOS is checked by automated builds only.</li>
-  <li><strong>Pre-1.0 files are retired.</strong> BeSpoke 1.6 reads every 1.x package and save, though a package that uses a later release's new sections needs a reader from that release or later. It reads <code>BSP1</code> format-1 packages and <code>BSV1</code> version 1 to 5 saves; packages and saves from before 1.0 must be rebuilt from their scripts.</li>
+  <li><strong>Pre-1.0 files are retired.</strong> BeSpoke 1.7 reads every 1.x package and save, though a package that uses a later release's new sections needs a reader from that release or later. It reads <code>BSP1</code> format-1 packages and <code>BSV1</code> version 1 to 5 saves; packages and saves from before 1.0 must be rebuilt from their scripts.</li>
   <li><strong>Small writing gaps:</strong> a one-shot <code>when</code> rule body cannot read its trigger's variables yet (use <code>when each</code> or <code>on cue</code>); a chosen path in a multi-path puzzle cannot be switched; a choice offers at most nine options; and the built-in 5x7 canvas font covers ASCII, Latin-1 Supplement, and common Latin Extended-A letters and punctuation while unsupported scripts render as <code>?</code>.</li>
   <li><strong>The Studio continues maturing.</strong> It shipped in 1.2.0 and grew window tiling and layout persistence, the full Deluxe Paint II-inspired Art Editor, and the Music Tracker in 1.4.0. Automated checks drive it in headless Chrome and pass across desktop and narrow viewports; it edits routines and handlers as script text only, and a block it rewrites loses the comments inside it (asking first).</li>
   <li><strong>Deliberately out of scope:</strong> 3D, physics, and networked multiplayer. BeSpoke is for narrative and systemic games.</li>
@@ -500,7 +500,7 @@ routine Inspector(Moss):
 
 <h2 id="next">What is next</h2>
 <ul>
-  <li><strong>Feedback on BeSpoke 1.6.0, The Paper Kingdom, and BeSpoke Studio,</strong> including the one-line authoring forms, movers, walk-behind depth, scalers, direction loops, and walk areas.</li>
+  <li><strong>Feedback on BeSpoke 1.7.0, The Paper Kingdom, and BeSpoke Studio,</strong> including the one-line authoring forms, movers, walk-behind depth, scalers, direction loops, walk areas, and people who route round each other on the floor.</li>
   <li><strong>Windows,</strong> once a contributor who uses Windows can maintain it.</li>
 </ul>
 
@@ -514,7 +514,7 @@ routine Inspector(Moss):
 </ol>
 <p>Found something odd? Write down the demo and roughly when it happened. Every run plays the same way, so a problem you can describe is a problem that can be reproduced and fixed.</p>
 
-<footer>BeSpoke Engine 1.6.0 &middot; status as of 5 December 2026 &middot; figures from the repository's own checks and <code>docs/BENCHMARKS.md</code>.</footer>
+<footer>BeSpoke Engine 1.7.0 &middot; status as of 6 December 2026 &middot; figures from the repository's own checks and <code>docs/BENCHMARKS.md</code>.</footer>
 <div class="dos-status" aria-hidden="true"><span><b>&#9658;</b> Ready</span><span><b>Mode</b> Read-only</span></div>
 </div>
 </main>
