@@ -86,6 +86,7 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | `duel Player with Foe` | Start the script's duel between them as the tick ends (D-226); its rounds are choice sets the host answers. |
 | `choose path Name`, `start Routine` | Select a stageplay path, as a host's `select_path` does, or run a declared routine for the actor its declaration names (D-225). Both take effect as the tick ends: the path's facts run on the next tick, and a routine already running is left to run. A second path is refused, as `select_path` refuses it. |
 | `fire Cue(Actor)`, `fire Cue(Actor, Target)`, `fire Cue(Actor, Target, Target)` | Fire a cue, as a typed command or a click does (D-223). Its handler runs on the next tick; a cue no handler answers does nothing. Arguments may be the handler's own parameters. `fire` is a word, so a parameter named `fire` still reads `fire is lit`. |
+| `act Cue(Actor, Target)`, `act Cue(Actor, Target, Target)` | Walk the actor over as a click does, face, fire the cue, and wait for its tick (D-311); a target out of reach drops the act. `LooksAt` does not walk. |
 | `play score Name`, `stop score` | Override or clear script music. |
 
 A condition is a fact (`Carries(Hero, Key)` or `Carries[Hero, Key]`), its negation (`not Carries(Hero, Key)` or `!Carries(Hero, Key)`; a lone `!` is always `not`, D-271), a unary state phrase (`Hero is Ready`, `Hero is not Ready`), a speech fact (`Hero says "Ready"`), a dice threshold (`roll 2d6 >= 8`), or an evidence threshold (P44-02).
@@ -815,6 +816,23 @@ on cue Fires(Cannon):
 - Whether the stage shakes is world state, `#Shake...` facts of the `Camera` entity, stepped each tick after the camera, so saves, rewinds, and replays agree; nothing in the game reads it. A shake that ends leaves no facts.
 - The line compiles to a `remember` and adds no opcode or section; an older reader keeps the fact and does not shake.
 
+### Acting as a click does (P64-05, D-311)
+
+`act` walks an actor over to a person or prop and acts there, as a click with that verb does:
+
+```bespoke
+routine Errand(Hero):
+  act TalksTo(Hero, Purser)
+  act Gives(Hero, Purser, Coin)
+  act Uses(Hero, Lamp)
+```
+
+- `act Cue(Actor, Target)` or `act Cue(Actor, Target, Target)`: the actor walks where a click on the target would take them (beside a person on a floor, to a prop's `walk to` point, else to the mark), the two face each other when the target is a person, and the cue fires. The line waits for the tick the cue's handler runs on, so the next line runs after it.
+- Any actor may act, not only the player.
+- An act on a target in another room or out of reach, or one whose walk does not finish (another walk sent mid-way), is dropped: no cue fires, and the script goes on. Hold the player's hands with `hands off` (D-274) where a click must not cut in.
+- `act LooksAt(...)` does not walk, as a click with LOOK does not.
+- `act` is a word, as `fire` is: a variable named `act` still reads `act is lit`.
+
 ### Agendas (P33-01, D-038, D-056)
 
 An agenda is an actor's intention to intercept a target when its trigger lines hold.
@@ -1263,6 +1281,7 @@ The language conformance suite (P48-18, D-173) pins each frozen rule as runnable
 | Walk areas (D-282) | `d282-walk-areas/`: a room with walk areas plays as one without would, and a `walk area` line needs three or more corners, each an x and a y on the art |
 | Shut and ruled walk areas (D-297) | `d297-walk-area-rules/`: a walk to a mark on a shut area is refused, an area's facing turns whoever walks in it, a name takes a colon and shuts one area, and a facing names a direction |
 | Screen shake (D-310) | `d310-shake/`: a shake plays on as the game would without it, takes 1 to 60 ticks, and a strength of 1 to 8 |
+| Acting as a click does (D-311) | `d311-act/`: acts walk, fire, and run in order, and an act needs an actor and a target and takes at most three |
 | Heights (D-309) | `d309-heights/`: remembering `Raised` forgets `Lowered` and the reverse, a walk onto a raised area arrives as on the floor, a `Raised` height is at most 120, and an area's height is from -64 to 120 |
 | Talk loops (D-298) | `d298-talk-loops/`: a talk loop names a direction or none, each is declared once, one for a direction keeps `Faces`, and a plain `talk` keeps none and changes nothing in the world |
 | Palette effects (D-299) | `d299-palette-effects/`: `Shaded` and `Palette` are facts a script remembers; a shade names palette codes and darkens to 0 to 100 percent; shades and second palettes need a `palette:` block; one palette answers to a name; a game has one `fade` line |

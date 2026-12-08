@@ -4,6 +4,7 @@ const world_mod = @import("world.zig");
 const bytecode_mod = @import("bytecode.zig");
 const spatial_mod = @import("spatial.zig");
 const mover_mod = @import("mover.zig");
+const facing_mod = @import("facing.zig");
 const parser_mod = @import("compiler/parser.zig");
 const draft_mod = @import("draft.zig");
 const society_mod = @import("society.zig");
@@ -1711,6 +1712,61 @@ pub const VM = struct {
                         f.state = .{ .waiting_motor = EntityId.from_int(entity) };
                         return;
                     }
+                },
+                .approach => {
+                    // `act` (P64-05, D-311): walk the actor to act on the target as a click
+                    // does, or act at once when it already stands there.
+                    const target = EntityId.from_int(try f.pop());
+                    const actor = EntityId.from_int(try f.pop());
+                    const sp = self.spatial orelse {
+                        try f.push(1);
+                        continue;
+                    };
+                    const reach = sp.act_reach(actor, target) orelse {
+                        try f.push(0);
+                        continue;
+                    };
+                    const agent = sp.agents.get(actor) orelse {
+                        try f.push(0);
+                        continue;
+                    };
+                    const there = if (reach.spot) |spot|
+                        !agent.is_moving and @abs(agent.pos.x - spot.x) <= 1 and @abs(agent.pos.y - spot.y) <= 1
+                    else if (sp.graph.get_waypoint(reach.mark)) |wp|
+                        !agent.is_moving and agent.current_wp == reach.mark and agent.pos.x == wp.pos.x and agent.pos.y == wp.pos.y
+                    else
+                        false;
+                    if (there) {
+                        try f.push(1);
+                        continue;
+                    }
+                    // A walk the script asks for ends the actor's mover, as `walk` does (D-278).
+                    try mover_mod.clear(self.world, actor);
+                    const ok = if (reach.spot) |spot|
+                        try sp.walk_to_spot(self.world, actor, reach.mark, spot, reach.direct)
+                    else
+                        try sp.walk_to_act(self.world, actor, reach.mark);
+                    if (!ok) {
+                        try f.push(0);
+                        continue;
+                    }
+                    try f.push(@as(u32, reach.mark) + 2);
+                    f.state = .{ .waiting_motor = actor };
+                    return;
+                },
+                .arrived_to_act => {
+                    const want = try f.pop();
+                    const target = EntityId.from_int(try f.pop());
+                    const actor = EntityId.from_int(try f.pop());
+                    // A walk that ended elsewhere, a click's or a blocked one's, drops the act
+                    // and the routine goes on (D-311), as a click's held action is (D-092).
+                    const ok = switch (want) {
+                        0 => false,
+                        1 => true,
+                        else => if (self.spatial) |sp| (if (sp.agents.get(actor)) |a| !a.is_moving and a.current_wp == want - 2 else false) else false,
+                    };
+                    if (ok) if (self.spatial) |sp| if (sp.agents.contains(target)) try facing_mod.face_each_other(self.world, sp, actor, target);
+                    try f.push(@intFromBool(ok));
                 },
                 .transition_scene => {
                     const target_scene_val = try read_u32(code, &f.pc);

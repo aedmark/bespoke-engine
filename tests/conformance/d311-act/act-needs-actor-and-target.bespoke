@@ -1,0 +1,7 @@
+# An act names an actor and a target.
+# pins: D-311
+# expect error: UnexpectedToken 7:3
+
+entity Hero
+routine Errand(Hero):
+  act TalksTo(Hero)

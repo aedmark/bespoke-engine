@@ -3224,6 +3224,30 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 const cue = try self.world.intern_entity(fr.cue);
                 try self.chunk.emit_fire_cue(cue, @intCast(fr.args.len));
             },
+            .act => |ac| {
+                // Walk over as a click does (D-092), then fire and wait for the cue's tick
+                // (P64-05, D-311). LOOK acts from where the actor stands.
+                var ents: [3]?EntityId = .{ null, null, null };
+                for (ac.args, 0..) |arg, i| ents[i] = try self.entity_arg(arg);
+                var skip_pc: ?usize = null;
+                if (!std.mem.eql(u8, ac.cue, "LooksAt")) {
+                    for (0..2) |_| {
+                        try self.emit_entity_arg(ac.args[0], ents[0]);
+                        try self.emit_entity_arg(ac.args[1], ents[1]);
+                    }
+                    _ = try self.chunk.emit_op(.approach);
+                    _ = try self.chunk.emit_op(.arrived_to_act);
+                    skip_pc = try self.chunk.emit_op(.jump_if_false);
+                    try self.chunk.emit_i16(0);
+                }
+                for (ac.args, 0..) |arg, i| try self.emit_entity_arg(arg, ents[i]);
+                try self.chunk.emit_fire_cue(try self.world.intern_entity(ac.cue), @intCast(ac.args.len));
+                try self.chunk.emit_wait_ticks(1);
+                if (skip_pc) |jp| {
+                    const offset = try check_jump_i16(jp + 3, self.chunk.count());
+                    std.mem.writeInt(i16, self.chunk.code.items[jp + 1 ..][0..2], offset, .little);
+                }
+            },
             .weave => |wv| {
                 const draft_ent = try self.resolve_entity(wv.draft);
                 const target_ent = try self.resolve_entity(wv.target);

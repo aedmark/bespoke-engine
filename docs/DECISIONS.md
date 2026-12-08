@@ -4008,6 +4008,21 @@ Decision (maintainer, 2026-12-08):
 
 **Alternatives:** a fixed strength, or a shake started and stopped by two orders; a display-only cue, lost by a save or rewind mid-shake; the whole window shaking; offsets from the game's dice.
 
+## D-311 Queued Verbs (2026-12-08, status: accepted; P64-05)
+
+P64-05 asked for a script line that acts as a click does: `fire` (D-223) fires a cue where the actor stands, so a cutscene that should walk the player over to a person or prop and act there had to spell out the walk, and a walk that failed still fired. The idea comes from the SCUMM study (P62-01, D-288); nothing was copied.
+
+Decision (maintainer, 2026-12-08):
+
+1. **Form.** `act Cue(Actor, Target[, Target])`: the actor walks over as a click with that verb would take them (beside a person on a floor, to a prop's walk-to point, else to the mark), the two face each other when the target is a person, the cue fires, and the line waits for the tick its handler runs on. Several `act` lines run one after another, each after the last has acted.
+2. **Any actor.** The actor may be the player or anyone else the script moves; the walk is the click's walk, computed by `SpatialSystem.act_reach`.
+3. **Failure drops the act.** A target in another room or out of reach, or a walk the actor never finishes (another walk sent mid-way), drops the act: no cue fires, and the script goes on to its next line. A script that must not be interrupted holds the player's hands with `hands off` (D-274).
+4. **`LooksAt` does not walk.** As a click with LOOK, `act LooksAt(...)` fires where the actor stands.
+
+The walk and the arrival check are two opcodes, `approach` and `arrived_to_act`; `act` is a word, as `fire` is, so a variable named `act` still reads `act is lit`.
+
+**Alternatives:** `fire ... walking`; a queue the host drains; only the player acts; a failed act halting the routine, or firing anyway; LOOK walking too.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

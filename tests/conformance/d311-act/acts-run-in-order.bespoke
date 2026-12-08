@@ -1,0 +1,31 @@
+# An act walks the actor over, fires its cue, and waits for it; the next line runs after.
+# pins: D-311
+# ticks: 30
+# expect fact: Talked(Hero)
+# expect fact: Lit(Hero)
+# expect fact: Done(Hero)
+
+scene Yard:
+  cast: Hero, Purser
+  props: Lamp
+  marks: Gate, Bar, Post
+
+room Yard:
+  mark Gate at 40 150
+  mark Bar at 200 150
+  mark Post at 300 150
+  start Hero at Gate
+  start Purser at Bar
+  prop Lamp at 300 140
+
+on cue TalksTo(Hero, Purser):
+  remember Talked(Hero)
+
+on cue Uses(Hero, Lamp):
+  if Talked(Hero):
+    remember Lit(Hero)
+
+routine Errand(Hero):
+  act TalksTo(Hero, Purser)
+  act Uses(Hero, Lamp)
+  remember Done(Hero)

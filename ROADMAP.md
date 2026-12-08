@@ -67,4 +67,4 @@ Goal (maintainer, 2026-12-06): the larger SCUMM-inspired systems from P62-01, re
 - [x] P64-02 Wide rooms and a camera (D-308): backdrops wider than 320, a camera that follows the player within bounds, and scripted pans. This changes the fixed 320x180 frame, so the item starts with a decision on frames, clicks, layers, walk areas, and the Studio's room editor.
 - [x] P64-03 Heights above and below the floor (D-309): a person or prop drawn raised (a ledge, a hanging sign) or lowered (wading, a pit), with its feet's row still deciding depth, scale, and the floor.
 - [x] P64-04 Screen shake (D-310): a script shakes the stage for a number of ticks. Presentation only.
-- [ ] P64-05 Queued verbs: where `fire` (D-223) falls short of a click, a script makes the player walk to the target and act there as a click does, and several such verbs run one after another.
+- [x] P64-05 Queued verbs (D-311): where `fire` (D-223) falls short of a click, a script makes the player walk to the target and act there as a click does, and several such verbs run one after another.

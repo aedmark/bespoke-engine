@@ -1,0 +1,7 @@
+# An act takes an actor, a target, and at most one more.
+# pins: D-311
+# expect error: UnexpectedToken 7:3
+
+entity Hero, Purser, Coin, Bag
+routine Errand(Hero):
+  act Gives(Hero, Purser, Coin, Bag)

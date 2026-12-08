@@ -143,6 +143,14 @@ pub const Opcode = enum(u8) {
     /// Sets a person or prop on a mark at once (P50-13, D-235). Operands: thing: u32, scene:
     /// u32, mark: u32 (EntityIds; the mark by its name, found in the scene when it runs).
     place = 0x60,
+    /// Walks an actor to act on a target as a click does (P64-05, D-311). Pops: target: u32,
+    /// actor: u32 (EntityIds). Pushes 0 when the target cannot be reached, 1 when the actor is
+    /// already there, or the mark the walk ends on plus 2, and then waits for the walk.
+    approach = 0x61,
+    /// Whether an `approach` ended where it set out for (D-311). Pops: code: u32 (what
+    /// `approach` pushed), target: u32, actor: u32. Pushes 1 or 0, and on 1 turns the two
+    /// toward each other when the target is a person (D-284).
+    arrived_to_act = 0x62,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -219,6 +227,8 @@ pub fn validate(code: []const u8) ValidationError!void {
             .start_duel,
             .query_near,
             .choices_begin,
+            .approach,
+            .arrived_to_act,
             => {},
             .push_local, .forget, .query_has => try skip_bytes(code, &pc, 1),
             .push_relation => try skip_bytes(code, &pc, 2),

@@ -136,6 +136,15 @@ pub const Stmt = union(enum) {
         line: u32,
         col: u32,
     },
+    /// `act <Cue>(<Actor>, <Target>[, <Target>])` (P64-05, D-311): walks the actor to the
+    /// target as a click does, unless the cue is `LooksAt`, then fires the cue and waits for its
+    /// tick; a walk that ends elsewhere drops it.
+    act: struct {
+        cue: []const u8,
+        args: []const []const u8,
+        line: u32,
+        col: u32,
+    },
     walk: struct {
         entity: []const u8,
         target: []const u8,
@@ -6166,6 +6175,22 @@ pub const Parser = struct {
                     }
                     // `fire <Cue>(...)` (D-223): `fire` is a word, so `fire is lit` still reads
                     // as a state of a thing called fire.
+                    // `act <Cue>(...)` (P64-05, D-311): `act` is a word, as `fire` is.
+                    if (std.mem.eql(u8, start.slice, "act")) {
+                        try self.advance();
+                        if (self.current.tag == .identifier and self.current.line == start.line) {
+                            const pat = try self.parse_fact_pattern();
+                            if (pat.args.len < 2 or pat.args.len > 3) return self.error_at(start, "act '{s}' takes an actor, a target, and at most one more", .{pat.relation});
+                            try list.append(.{ .act = .{ .cue = pat.relation, .args = pat.args, .line = @intCast(start.line), .col = @intCast(start.col) } });
+                            continue;
+                        }
+                        if (self.current.tag == .kw_is or self.current.tag == .kw_are) {
+                            try self.advance();
+                            try list.append(try self.finish_state_stmt(start.slice));
+                            continue;
+                        }
+                        return self.error_at(start, "act expects a cue with an actor and a target, such as 'act TalksTo(Hero, Purser)'", .{});
+                    }
                     if (std.mem.eql(u8, start.slice, "fire")) {
                         try self.advance();
                         if (self.current.tag == .identifier and self.current.line == start.line) {

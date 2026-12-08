@@ -81,6 +81,7 @@ The words BeSpoke uses, in plain language, and which word to use where. This is 
 | wide room | A room whose backdrop is wider than one screen, up to four; the camera shows 320 art pixels of it | `MAX_ROOM_WIDTH`, `Art.room_width` (D-308) | scrolling room, panorama |
 | camera | Which part of a wide room the screen shows: it follows the player, or holds or pans where a script says | `camera follows`, `camera at`, `pan camera to`, `src/camera.zig`, the `Camera` entity (D-308) | viewport, scroll position |
 | screen shake | The stage shaking for a few ticks, while the window around it stays still | `shake screen for N ticks`, `src/shake.zig` (D-310) | camera shake, screen jitter |
+| act | A script line that walks someone over to a person or prop and does a verb there, as a click would | `act TalksTo(Hero, Purser)` (D-311) | queued verb, scripted click |
 | height | How far above the floor (or below it) a person or prop is drawn, in art pixels, while their feet stay where they stand | a walk area's `height`, `Raised`, `Lowered`, `src/height.zig` (D-309) | elevation, z, altitude |
 | verb | A player action from the verb bar: Walk, Look, Talk, Take, Use | `verb` | |
 | choice | A dialogue option, shown only while its `if` or `where` condition holds | `choice` (D-046) | dialogue tree, flag |

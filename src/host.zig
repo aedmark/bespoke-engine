@@ -5118,6 +5118,143 @@ test "D-310: shake screen shakes the stage for its ticks and leaves no facts beh
     try testing.expectEqual(shake_mod.State{ .left = 2, .strength = shake_mod.DEFAULT_STRENGTH }, shake_mod.state_of(&world));
 }
 
+test "D-311: act walks the actor over as a click does, fires, and runs its lines one after another" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene Yard:
+        \\  cast: Hero, Purser
+        \\  props: Lamp
+        \\  marks: Gate, Bar, Post
+        \\
+        \\room Yard:
+        \\  mark Gate at 40 150
+        \\  mark Bar at 160 150
+        \\  mark Post at 280 150
+        \\  prop Lamp at 280 140
+        \\  start Hero at Gate
+        \\  start Purser at Bar
+        \\
+        \\on cue LooksAt(Hero, Lamp):
+        \\  remember Seen(Lamp)
+        \\
+        \\on cue TalksTo(Hero, Purser):
+        \\  remember Talked(Hero)
+        \\
+        \\on cue Uses(Hero, Lamp):
+        \\  remember Lit(Lamp)
+        \\
+        \\on cue Errand(Hero):
+        \\  act LooksAt(Hero, Lamp)
+        \\  act TalksTo(Hero, Purser)
+        \\  act Uses(Hero, Lamp)
+        \\  act TalksTo(Hero, Nobody)
+        \\  remember Done(Hero)
+        \\
+        \\entity Nobody
+    );
+    defer compiled.deinit();
+    var vm = VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    vm.spatial = &spatial;
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    const yard = world.lookup_entity("Yard").?;
+    const gate = spatial.graph.find_waypoint_in_room(yard, "Gate").?;
+    const bar = spatial.graph.find_waypoint_in_room(yard, "Bar").?;
+    const post = spatial.graph.find_waypoint_in_room(yard, "Post").?;
+    const has = struct {
+        fn state(w: *const World, rel: []const u8, who: []const u8) bool {
+            const r = w.lookup_relation(rel) orelse return false;
+            return w.find_first(w.lookup_entity(who).?, r, null) != null;
+        }
+    }.state;
+    _ = try vm.fire_cue(&compiled, "Errand", hero, null, null);
+    var seen_at: ?spatial_mod.WaypointId = null;
+    var talked_at: ?spatial_mod.WaypointId = null;
+    var lit_at: ?spatial_mod.WaypointId = null;
+    var ticks: usize = 0;
+    while (!has(&world, "Done", "Hero") and ticks < 200) : (ticks += 1) {
+        _ = try tick(&vm, &compiled);
+        const wp = spatial.agents.get(hero).?.current_wp;
+        if (seen_at == null and has(&world, "Seen", "Lamp")) seen_at = wp;
+        if (talked_at == null and has(&world, "Talked", "Hero")) talked_at = wp;
+        if (lit_at == null and has(&world, "Lit", "Lamp")) lit_at = wp;
+    }
+    // LOOK acts from where the hero stands; the rest walk over first, in order, and an act on
+    // someone who is not here is dropped while the routine goes on.
+    try testing.expectEqual(@as(?spatial_mod.WaypointId, gate), seen_at);
+    try testing.expectEqual(@as(?spatial_mod.WaypointId, bar), talked_at);
+    try testing.expectEqual(@as(?spatial_mod.WaypointId, post), lit_at);
+    try testing.expect(has(&world, "Done", "Hero"));
+    try testing.expect(ticks < 200);
+}
+
+test "D-311: on a floor, act stops beside the person, and a walk sent elsewhere drops the act" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene Yard:
+        \\  cast: Hero, Purser
+        \\  marks: Gate, Bar
+        \\
+        \\room Yard:
+        \\  mark Gate at 40 150
+        \\  mark Bar at 200 150
+        \\  start Hero at Gate
+        \\  start Purser at Bar
+        \\  walk area 20 120, 300 120, 300 170, 20 170
+        \\
+        \\on cue TalksTo(Hero, Purser):
+        \\  remember Talked(Hero)
+        \\
+        \\on cue Errand(Hero):
+        \\  act TalksTo(Hero, Purser)
+        \\  remember Done(Hero)
+    );
+    defer compiled.deinit();
+    var vm = VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    vm.spatial = &spatial;
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    const purser = world.lookup_entity("Purser").?;
+    const talked = struct {
+        fn of(w: *const World) bool {
+            const r = w.lookup_relation("Talked") orelse return false;
+            return w.find_first(w.lookup_entity("Hero").?, r, null) != null;
+        }
+    }.of;
+    _ = try vm.fire_cue(&compiled, "Errand", hero, null, null);
+    for (0..80) |_| _ = try tick(&vm, &compiled);
+    try testing.expect(talked(&world));
+    const h = spatial_mod.world_to_art(spatial.agents.get(hero).?.pos);
+    const p = spatial_mod.world_to_art(spatial.agents.get(purser).?.pos);
+    // Beside, on the side the hero came from, a sprite's width apart on the same row.
+    try testing.expect(h.x < p.x and p.x - h.x >= 8 and p.x - h.x <= 14);
+    try testing.expectEqual(p.y, h.y);
+
+    // Sent back and then away mid-walk, as a click would, the act is dropped.
+    _ = world.forget(hero, world.lookup_relation("Talked").?, null);
+    _ = world.forget(hero, world.lookup_relation("Done").?, null);
+    const yard = world.lookup_entity("Yard").?;
+    _ = try spatial.walk_to_with_world(&world, hero, spatial.graph.find_waypoint_in_room(yard, "Gate").?);
+    for (0..60) |_| _ = try tick(&vm, &compiled);
+    _ = try vm.fire_cue(&compiled, "Errand", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    _ = try spatial.walk_to_with_world(&world, hero, spatial.graph.find_waypoint_in_room(yard, "Gate").?);
+    for (0..60) |_| _ = try tick(&vm, &compiled);
+    try testing.expect(!talked(&world));
+    try testing.expect(world.find_first(hero, world.lookup_relation("Done").?, null) != null);
+}
+
 test "P44-05: a decision fires its cue with the winning option, once per rising trigger" {
     const compiler = @import("compiler.zig");
     var world = try World.init(testing.allocator, 1024 * 1024);

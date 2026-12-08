@@ -1981,6 +1981,24 @@ test "D-310: a screen shake needs its ticks, 1 to 60, and a strength of 1 to 8" 
     }) |src| try testing.expect(!check_source(testing.allocator, src).is_valid);
 }
 
+test "D-311: act takes a cue with an actor and a target, and act is still a word" {
+    const testing = std.testing;
+    const ok = check_source(testing.allocator,
+        \\entity Hero, Purser, Coin
+        \\routine Errand(Hero):
+        \\  act TalksTo(Hero, Purser)
+        \\  act Gives(Hero, Purser, Coin)
+        \\on cue Wakes(act):
+        \\  act is lit
+    );
+    try testing.expect(ok.is_valid);
+    for ([_][]const u8{
+        "entity Hero\nroutine Errand(Hero):\n  act TalksTo(Hero)\n",
+        "entity Hero, A, B, C\nroutine Errand(Hero):\n  act TalksTo(Hero, A, B, C)\n",
+        "entity Hero\nroutine Errand(Hero):\n  act\n",
+    }) |src| try testing.expect(!check_source(testing.allocator, src).is_valid);
+}
+
 test "D-214: player, LOOK text, and transition at a mark compile, and their mistakes are named" {
     const testing = std.testing;
     var world = try World.init(testing.allocator, 1024 * 1024);

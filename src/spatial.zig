@@ -774,6 +774,64 @@ pub const SpatialSystem = struct {
         return walk_area_mod.facing_at(floor.areas, at.x, at.y);
     }
 
+    /// Where an actor walks to act on something (P64-05, D-311): the mark the walk ends on, and
+    /// the spot on the floor past it, if any, with `direct` when the line there is clear.
+    pub const ActReach = struct { mark: WaypointId, spot: ?Point2D = null, direct: bool = false };
+
+    /// Where `actor` walks to act on `target` as a click sends the player (D-092): beside a
+    /// person on a room's floor (D-284), else onto the person's mark; to a prop's walk-to point
+    /// on a floor (D-295), else the mark nearest it (`prop_reach`). Null when either has no
+    /// place, or the target stands in another room, so the act is dropped. Read from the
+    /// world's own positions, so every host and a headless run send the actor to one place.
+    pub fn act_reach(self: *const SpatialSystem, actor: EntityId, target: EntityId) ?ActReach {
+        const walker = self.agents.getPtr(actor) orelse return null;
+        const room = self.agent_room(walker) orelse return null;
+        if (self.agents.getPtr(target)) |person| {
+            if (self.agent_room(person) != room) return null;
+            if (self.floor_in_room(room)) |floor| {
+                var areas_buf: [image_mod.MAX_WALK_AREAS]image_mod.WalkArea = undefined;
+                const areas = self.open_for(floor, actor, &areas_buf);
+                // Everyone but the actor takes room, the target too, so the actor stands clear.
+                var holes: [walk_area_mod.MAX_HOLES]walk_area_mod.Hole = undefined;
+                var n: usize = 0;
+                var it = self.agents.iterator();
+                while (it.next()) |e| {
+                    if (e.key_ptr.* == actor or n == holes.len) continue;
+                    if (self.agent_room(e.value_ptr) != room) continue;
+                    const at = walk_area_mod.art_of(e.value_ptr.pos);
+                    holes[n] = walk_area_mod.footprint(at.x, at.y, floor.percent(at));
+                    n += 1;
+                }
+                var marks: [64]walk_area_mod.Mark = undefined;
+                var m: usize = 0;
+                for (self.graph.waypoints.items) |wp| {
+                    if (wp.room != room or m == marks.len) continue;
+                    const at = walk_area_mod.art_of(wp.pos);
+                    marks[m] = .{ .id = wp.id, .at = .{ .x = @intCast(std.math.clamp(at.x, 0, image_mod.MAX_ROOM_WIDTH - 1)), .y = @intCast(std.math.clamp(at.y, 0, image_mod.ART_HEIGHT - 1)) } };
+                    m += 1;
+                }
+                const ground = walk_area_mod.Floor{ .areas = areas, .holes = holes[0..n] };
+                const pf = walk_area_mod.art_of(person.pos);
+                const hole = walk_area_mod.footprint(pf.x, pf.y, floor.percent(pf));
+                const wf = walk_area_mod.art_of(walker.pos);
+                const from: image_mod.ArtPoint = .{ .x = @intCast(std.math.clamp(wf.x, 0, image_mod.MAX_ROOM_WIDTH - 1)), .y = @intCast(std.math.clamp(wf.y, 0, image_mod.ART_HEIGHT - 1)) };
+                if (walk_area_mod.beside(ground, hole, from)) |at| {
+                    // Only a resting actor may walk straight to the spot (D-282).
+                    if (walk_area_mod.resolve_floor(ground, marks[0..m], at.x, at.y, if (walker.is_moving) null else from)) |t|
+                        return .{ .mark = t.mark, .spot = t.spot, .direct = t.direct };
+                }
+            }
+            return .{ .mark = person.current_wp };
+        }
+        for (self.hotspots.items) |hs| {
+            if (hs.entity != target) continue;
+            if (hs.room != room) return null;
+            const r = self.prop_reach(room, target) orelse return null;
+            return .{ .mark = r.mark, .spot = r.spot };
+        }
+        return null;
+    }
+
     /// The floor of `room`, or null when it has no walk area (D-287).
     pub fn floor_in_room(self: *const SpatialSystem, room: EntityId) ?*const RoomFloor {
         for (self.floors.items) |*f| if (f.room == room) return f;
