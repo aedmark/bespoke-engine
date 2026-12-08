@@ -3949,6 +3949,20 @@ Phase 63's music forms took Harbour's page from 2,286,583 bytes (P63-02) to 2,33
 
 **Consequences:** a page embeds its module as base64, so a page may now carry a module of about 1.87 MiB; the first load of a standalone page may be up to 256 KB larger than before.
 
+## D-307 Walks Cross a Room by Its Doors (2026-12-07, status: accepted; P64-01)
+
+Floor routes (D-285, D-287) searched art pixels for every walk, and Harbour's quay society searched about 2.6 times a tick, so its benchmark ran at 4,315 ticks/s native against about a million before floors. P64-01 asked for a per-room table of the next walk area toward each other area, rebuilt only when an area shuts, with the pixel search kept near people's footprints. The idea comes from the SCUMM study (P62-01, D-288); nothing was copied.
+
+Decision (maintainer, 2026-12-07):
+
+1. **Doors.** A door between two walk areas is the pixels in both, or in one beside a pixel of the other, kept as runs along rows (`walk_area.AreaTable`). The table is built from the open areas alone, when a walk first needs it, and kept per set of open areas on the room's floor (`RoomFloor.tables`, four kept, oldest replaced), so a shut area builds another and opening it again reuses the first. Footprints never enter it. It is a cache: never saved, and a world without it walks the pixel search.
+2. **The way through the doors.** The maintainer chose distance through the doors. A table of the next area, built from area centres, sent walks on Harbour's long quay rows up to five times the shortest length, since a long area's centre lies far from where most walks in it start. So the table holds the doors, and each walk searches them from where it stands: each door entered at its point nearest the point before, at most two nodes a door, ties to the lower door. A walk whose start shares an area with its goal weighs the straight line too.
+3. **Door to door, pulled taut.** Each door's point moves to the shortest way on toward the next door's point, or the goal, and the chain is pulled taut as D-285 pulls one: from each point the farthest point it sees is the next.
+4. **Pixels near people.** A leg that stays blocked (a footprint, a blocked mark, or a bend in an area) is searched in pixels over the blocked stretch of the leg, from the last open pixel before it to the first after, within 8 pixels; then over the whole leg's box; then the walk falls back to the whole floor's search, which also learns a failure as before (D-289). A goal that is not open fails at once, as before.
+5. **Routes change.** On Harbour's quay every door route is clear of people and no more than a quarter longer than the pixel search's shortest (121 percent at worst over 2,720 routes, test `P64-01: door routes cross a floor of many areas`). The lamplighter deck's wasm frames moved and Harbour's music transcript shifted by one tick of walking; text goldens did not move. Harbour's benchmark went from 4,315 to 11,537 ticks/s native and 3,617 to 8,426 in Chrome.
+
+**Alternatives:** a pixel search confined to the chain's areas; a next-area table by fewest areas; the whole floor searched for any blocked leg; the table computed by the compiler into the package.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

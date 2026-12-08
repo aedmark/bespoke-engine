@@ -48,6 +48,13 @@ The numbers support keeping linear fact scans for 1.0 (D-117). They do not measu
 | Story state | 52 | 4,315 | 3,617 |
 | Story state + archive ballast | 4,148 | 3,778 | 3,011 |
 
+2026-12-07, same machine, Chrome 158, after walks cross rooms by their doors (P64-01, D-307):
+
+| Harbour workload | Initial facts | Linux ticks/s | Chrome ticks/s |
+| --- | ---: | ---: | ---: |
+| Story state | 58 | 11,537 | 8,426 |
+| Story state + archive ballast | 4,154 | 6,878 | 4,715 |
+
 The quay's society and its wandering deckhand now walk over a floor, and each walk searches it, so the rate measures floor routing more than fact scans; the gap between the two rows, the fact-scan cost, is small beside it. Before the floors the same build measured 1,054,538 and 484,734 ticks/s for the story state, and before P61-10 the floors gave about 1,100 native.
 
 ## Enforce browser artifact budgets

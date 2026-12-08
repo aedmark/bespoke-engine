@@ -609,6 +609,32 @@ pub const SpatialSystem = struct {
         known: bool = false,
         /// The mask changed since the last tick: walks under way in this room replan.
         replan: bool = false,
+        /// Next-area tables for the sets of open areas walks here have used (P64-01, D-307),
+        /// built when first needed and replaced oldest first. A cache, never saved.
+        tables: [TABLES_KEPT]?CachedTable = @splat(null),
+        tables_next: u8 = 0,
+
+        pub const TABLES_KEPT = 4;
+        pub const CachedTable = struct { open: u8, table: walk_area_mod.AreaTable };
+
+        /// The table for the open areas `open`, built now when none is kept; null when it
+        /// cannot be built, and walks search the whole floor.
+        pub fn table_for(self: *RoomFloor, allocator: std.mem.Allocator, open: u8, areas: []const image_mod.WalkArea) ?*const walk_area_mod.AreaTable {
+            for (&self.tables) |*slot| if (slot.*) |*c| if (c.open == open) return &c.table;
+            const table = walk_area_mod.AreaTable.build(allocator, areas) catch return null;
+            const slot = &self.tables[self.tables_next];
+            if (slot.*) |*old| old.table.deinit(allocator);
+            slot.* = .{ .open = open, .table = table };
+            self.tables_next = (self.tables_next + 1) % TABLES_KEPT;
+            return &slot.*.?.table;
+        }
+
+        fn free_tables(self: *RoomFloor, allocator: std.mem.Allocator) void {
+            for (&self.tables) |*slot| if (slot.*) |*c| {
+                c.table.deinit(allocator);
+                slot.* = null;
+            };
+        }
 
         /// The size of feet at art pixel `at` here (D-280, D-297).
         pub fn percent(self: *const RoomFloor, at: image_mod.ArtPoint) u16 {
@@ -666,7 +692,8 @@ pub const SpatialSystem = struct {
     }
 
     fn clear_floors(self: *SpatialSystem) void {
-        for (self.floors.items) |f| {
+        for (self.floors.items) |*f| {
+            f.free_tables(self.allocator);
             for (f.areas) |a| self.allocator.free(a.points);
             self.allocator.free(f.areas);
         }
@@ -753,6 +780,12 @@ pub const SpatialSystem = struct {
         return null;
     }
 
+    /// `floor_in_room`, for keeping its table cache (P64-01).
+    fn floor_mut(self: *SpatialSystem, room: EntityId) ?*RoomFloor {
+        for (self.floors.items) |*f| if (f.room == room) return f;
+        return null;
+    }
+
     /// The room an agent stands in: its last mark's.
     fn agent_room(self: *const SpatialSystem, agent: *const MotorAgent) ?EntityId {
         const wp = self.graph.get_waypoint(agent.current_wp) orelse return null;
@@ -809,6 +842,15 @@ pub const SpatialSystem = struct {
 
     /// The areas of `floor` `walker` may walk (D-297): the open ones, and a shut one it stands
     /// in, so it can walk off it; into `buf`.
+    /// `open_for`'s areas as a bit each, the key of the room's table.
+    fn open_mask_for(self: *const SpatialSystem, floor: *const RoomFloor, walker: EntityId) u8 {
+        const keep: ?image_mod.ArtPoint = if (self.agents.getPtr(walker)) |a| blk: {
+            const at = walk_area_mod.art_of(a.pos);
+            break :blk .{ .x = @intCast(std.math.clamp(at.x, 0, image_mod.ART_WIDTH - 1)), .y = @intCast(std.math.clamp(at.y, 0, image_mod.ART_HEIGHT - 1)) };
+        } else null;
+        return walk_area_mod.open_mask(floor.areas, floor.shut, keep);
+    }
+
     fn open_for(self: *const SpatialSystem, floor: *const RoomFloor, walker: EntityId, buf: *[image_mod.MAX_WALK_AREAS]image_mod.WalkArea) []image_mod.WalkArea {
         const keep: ?image_mod.ArtPoint = if (self.agents.getPtr(walker)) |a| blk: {
             const at = walk_area_mod.art_of(a.pos);
@@ -888,7 +930,9 @@ pub const SpatialSystem = struct {
     fn plan_turns(self: *SpatialSystem, floor: *const RoomFloor, entity: EntityId, agent: *MotorAgent, goal: Point2D, to_mark: bool, people: []const Person, under_way: bool, world_opt: ?*const World, skip: ?WaypointId, out: *[MotorAgent.MAX_VIA]Point2D) ?usize {
         var holes_buf: [walk_area_mod.MAX_HOLES]walk_area_mod.Hole = undefined;
         var areas_buf: [image_mod.MAX_WALK_AREAS]image_mod.WalkArea = undefined;
-        const fl = self.obstacles(floor, entity, people, under_way, world_opt, skip, &holes_buf, &areas_buf);
+        var fl = self.obstacles(floor, entity, people, under_way, world_opt, skip, &holes_buf, &areas_buf);
+        // The room's next-area table for the areas open to this walker (P64-01, D-307).
+        if (self.floor_mut(floor.room)) |cache| fl.table = cache.table_for(self.allocator, self.open_mask_for(floor, entity), fl.areas);
         const at = walk_area_mod.art_of(goal);
         const goal_at = if (to_mark or !fl.contains(at.x, at.y)) (walk_area_mod.nearest_free(fl, at.x, at.y) orelse return null) else at;
         if (agent.no_route) |nr| if (nr.holds(fl, walk_area_mod.art_of(agent.pos), goal_at)) return null;
@@ -2577,6 +2621,51 @@ test "D-287: every walk in a room with a floor routes round the people on it, an
     try spatial.people_now(&people);
     try testing.expect(spatial.leg_blocked(hero, h, people.items));
     _ = &holes;
+}
+
+test "P64-01: a room keeps a door table for each set of open areas its walks use, and walks cross by its doors" {
+    const testing = std.testing;
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const yard = EntityId.from_int(1);
+    // Two rows joined at their right ends by a third area, a bridge a fact may shut.
+    const top = [_]image_mod.ArtPoint{ .{ .x = 10, .y = 80 }, .{ .x = 300, .y = 80 }, .{ .x = 300, .y = 100 }, .{ .x = 10, .y = 100 } };
+    const bottom = [_]image_mod.ArtPoint{ .{ .x = 10, .y = 140 }, .{ .x = 300, .y = 140 }, .{ .x = 300, .y = 160 }, .{ .x = 10, .y = 160 } };
+    const bridge = [_]image_mod.ArtPoint{ .{ .x = 260, .y = 100 }, .{ .x = 300, .y = 100 }, .{ .x = 300, .y = 140 }, .{ .x = 260, .y = 140 } };
+    const art: image_mod.Art = .{ .walk_areas = &.{
+        .{ .scene = yard, .points = &top },
+        .{ .scene = yard, .points = &bottom },
+        .{ .scene = yard, .points = &bridge, .name = EntityId.from_int(3) },
+    } };
+    try spatial.set_floors(&art);
+    const a = art_to_world(20, 90);
+    const b = art_to_world(20, 150);
+    const start = try spatial.graph.add_waypoint(yard, a.x, a.y, "Start");
+    const end = try spatial.graph.add_waypoint(yard, b.x, b.y, "End");
+    try spatial.graph.connect(start, end, null);
+    const hero = EntityId.from_int(7);
+    try spatial.register_entity(hero, start, 2);
+
+    // The walk goes along the top, over the bridge, and back along the bottom: its turns are
+    // on the bridge's doors, never across the gap between the rows.
+    try testing.expect(try spatial.walk_to(hero, end));
+    const turns = spatial.agents.get(hero).?.via_left();
+    try testing.expect(turns.len >= 2);
+    for (turns) |t| try testing.expect(walk_area_mod.art_of(t).x >= 250);
+    const floor = spatial.floor_mut(yard).?;
+    try testing.expectEqual(@as(u8, 0b111), floor.tables[0].?.open);
+    try testing.expect(floor.tables[1] == null);
+
+    // With the bridge shut, the next walk builds a table for the two rows, which have no door,
+    // and finds no way: the walk keeps its marks. Opening it again uses the first table.
+    floor.shut = 0b100;
+    try testing.expect(try spatial.walk_to(hero, start));
+    try testing.expect(try spatial.walk_to(hero, end));
+    try testing.expectEqual(@as(u8, 0b011), floor.tables[1].?.open);
+    try testing.expectEqual(@as(u16, 0), floor.tables[1].?.table.len[0][1]);
+    floor.shut = 0;
+    try testing.expect(try spatial.walk_to(hero, end));
+    try testing.expect(floor.tables[2] == null);
 }
 
 test "D-289: a blocked mark takes room on the floor, and a walker with no way round does not search again until someone moves" {

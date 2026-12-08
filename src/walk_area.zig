@@ -13,6 +13,10 @@
 //! A search that finds no route remembers which pixels it reached (D-289, `NoRoute`), so a
 //! walker that cannot get round need not search again until someone moves.
 //!
+//! A room's walks cross by its doors (P64-01, D-307): `AreaTable` holds the doors between its
+//! walk areas, a walk searches them from where it stands, and pixels are searched only over
+//! the stretch of a leg someone blocks.
+//!
 //! This is input mapping, read by the window and the browser when a click lands: the world only
 //! ever sees a mark to walk to and the spot past it (`MotorAgent.spot`). Every test here is
 //! integer arithmetic on art pixels, so every host picks the same spot for the same click.
@@ -193,6 +197,9 @@ pub fn footprint(x: i32, y: i32, pct: u16) Hole {
 pub const Floor = struct {
     areas: []const WalkArea,
     holes: []const Hole = &.{},
+    /// The next-area table for exactly these `areas` (P64-01, D-307), when the caller has one:
+    /// `plan_route` then walks door to door and searches pixels only where a leg is blocked.
+    table: ?*const AreaTable = null,
 
     pub fn contains(self: Floor, x: i32, y: i32) bool {
         if (!on_floor(self.areas, x, y)) return false;
@@ -345,7 +352,7 @@ const Grid = struct {
     h: i32,
     open: []u8,
 
-    fn build(allocator: std.mem.Allocator, floor: Floor, from: ArtPoint) !?Grid {
+    fn build(allocator: std.mem.Allocator, floor: Floor, from: ArtPoint, clip: ?Box) !?Grid {
         var x0: i32 = image_mod.ART_WIDTH;
         var y0: i32 = image_mod.ART_HEIGHT;
         var x1: i32 = -1;
@@ -360,6 +367,13 @@ const Grid = struct {
         y0 = @max(y0, 0);
         x1 = @min(x1, image_mod.ART_WIDTH - 1);
         y1 = @min(y1, image_mod.ART_HEIGHT - 1);
+        // A leg's search (P64-01) looks only near the leg: pixels outside the box are shut.
+        if (clip) |c| {
+            x0 = @max(x0, c.x0);
+            y0 = @max(y0, c.y0);
+            x1 = @min(x1, c.x1);
+            y1 = @min(y1, c.y1);
+        }
         if (x1 < x0 or y1 < y0) return null;
         const w = x1 - x0 + 1;
         const h = y1 - y0 + 1;
@@ -579,7 +593,25 @@ pub fn plan_route_learning(allocator: std.mem.Allocator, floor: Floor, from: Art
         _ = direct.push(goal);
         return direct;
     }
-    const grid = (try Grid.build(allocator, floor, from)) orelse return null;
+    // With a next-area table (P64-01, D-307), a walk goes door to door and searches pixels
+    // only for a leg it cannot see along; a goal that is not open fails as the search below
+    // would, and a walk the doors cannot make falls back to the search over the whole floor.
+    if (floor.table) |table| {
+        if (!open_px(floor, from, goal.x, goal.y)) {
+            if (learned) |l| l.* = .{ .key = search_key(floor, from, goal) };
+            return null;
+        }
+        if (try route_by_areas(allocator, floor, table, from, goal)) |r| return r;
+    }
+    return search_pixels(allocator, floor, from, from, goal, null, learned);
+}
+
+/// The pixel search of `plan_route` (D-285) for a walker who stands at `origin`, whose own
+/// footprints stay open to it, from `from` to `goal`, over the floor's pixels within `clip`
+/// when given. A clipped search learns nothing: its failure says nothing about the floor.
+fn search_pixels(allocator: std.mem.Allocator, floor: Floor, origin: ArtPoint, from: ArtPoint, goal: ArtPoint, clip: ?Box, learned_opt: ?*?NoRoute) !?Route {
+    const learned = if (clip == null) learned_opt else null;
+    const grid = (try Grid.build(allocator, floor, origin, clip)) orelse return null;
     defer allocator.free(grid.open);
     if (!grid.at(goal.x, goal.y)) {
         if (learned) |l| l.* = .{ .key = search_key(floor, from, goal) };
@@ -699,6 +731,380 @@ pub fn plan_route_learning(allocator: std.mem.Allocator, floor: Floor, from: Art
         turns[k] = best;
     }
     for (turns[1..count]) |t| if (!route.push(grid.point(chain.items[t]))) return null;
+    return route;
+}
+
+/// A box of art pixels, both corners inside.
+const Box = struct { x0: i32, y0: i32, x1: i32, y1: i32 };
+
+/// How far round a blocked leg its search looks (P64-01): room to step round a person or two.
+const LEG_MARGIN: i32 = 8;
+
+/// The most walk areas one table relates: a room's limit (D-282).
+const MAX_AREAS = image_mod.MAX_WALK_AREAS;
+
+/// One row of a door: art pixels `x0` to `x1` on row `y`.
+const Run = struct { y: i16, x0: i16, x1: i16 };
+
+
+/// A room's doors between walk areas (P64-01, D-307): the table a walk crosses the floor by.
+/// A door is the pixels in both of two areas, or in one beside a pixel of the other, kept as
+/// runs along rows. Built from the open areas alone, once per room and set of open areas, so
+/// a shut area rebuilds it; footprints never enter it. A cache: never saved, and a world
+/// without it walks the pixel search instead.
+pub const AreaTable = struct {
+    n: u8 = 0,
+    /// Each door's runs, `runs[first..first + len]`, the same both ways; no runs, no door.
+    first: [MAX_AREAS][MAX_AREAS]u16 = @splat(@splat(0)),
+    len: [MAX_AREAS][MAX_AREAS]u16 = @splat(@splat(0)),
+    runs: []Run = &.{},
+
+    pub fn deinit(self: *AreaTable, allocator: std.mem.Allocator) void {
+        allocator.free(self.runs);
+        self.runs = &.{};
+    }
+
+    fn door(self: *const AreaTable, a: usize, b: usize) []const Run {
+        return self.runs[self.first[a][b]..][0..self.len[a][b]];
+    }
+
+    /// The doors of `areas`, in their order (at most `MAX_AREAS`).
+    pub fn build(allocator: std.mem.Allocator, areas: []const WalkArea) !AreaTable {
+        var t: AreaTable = .{ .n = @intCast(@min(areas.len, MAX_AREAS)) };
+        const n = t.n;
+        if (n == 0) return t;
+        var x0: i32 = image_mod.ART_WIDTH;
+        var y0: i32 = image_mod.ART_HEIGHT;
+        var x1: i32 = -1;
+        var y1: i32 = -1;
+        for (areas[0..n]) |a| for (a.points) |p| {
+            x0 = @min(x0, p.x);
+            y0 = @min(y0, p.y);
+            x1 = @max(x1, p.x);
+            y1 = @max(y1, p.y);
+        };
+        x1 = @min(x1, image_mod.ART_WIDTH - 1);
+        y1 = @min(y1, image_mod.ART_HEIGHT - 1);
+        const w = x1 - x0 + 1;
+        const h = y1 - y0 + 1;
+        // Which areas hold each pixel of the areas' bounds, a bit each.
+        const held = try allocator.alloc(u8, @intCast(w * h));
+        defer allocator.free(held);
+        @memset(held, 0);
+        for (areas[0..n], 0..) |a, i| {
+            var ax0: i32 = x1;
+            var ay0: i32 = y1;
+            var ax1: i32 = x0;
+            var ay1: i32 = y0;
+            for (a.points) |p| {
+                ax0 = @min(ax0, p.x);
+                ay0 = @min(ay0, p.y);
+                ax1 = @max(ax1, p.x);
+                ay1 = @max(ay1, p.y);
+            }
+            ax1 = @min(ax1, x1);
+            ay1 = @min(ay1, y1);
+            var y = ay0;
+            while (y <= ay1) : (y += 1) {
+                var x = ax0;
+                while (x <= ax1) : (x += 1) if (inside(a.points, x, y)) {
+                    held[@intCast((y - y0) * w + (x - x0))] |= @as(u8, 1) << @intCast(i);
+                };
+            }
+        }
+        const Held = struct {
+            fn at(hd: []const u8, gx0: i32, gy0: i32, gw: i32, gh: i32, x: i32, y: i32) u8 {
+                if (x < gx0 or y < gy0 or x >= gx0 + gw or y >= gy0 + gh) return 0;
+                return hd[@intCast((y - gy0) * gw + (x - gx0))];
+            }
+        };
+        var runs = std.ArrayList(Run).empty;
+        errdefer runs.deinit(allocator);
+        var a: usize = 0;
+        while (a < n) : (a += 1) {
+            var b: usize = a + 1;
+            while (b < n) : (b += 1) {
+                t.first[a][b] = @intCast(runs.items.len);
+                const ba = @as(u8, 1) << @intCast(a);
+                const bb = @as(u8, 1) << @intCast(b);
+                var y = y0;
+                while (y <= y1) : (y += 1) {
+                    var open: ?i32 = null;
+                    var x = x0;
+                    while (x <= x1 + 1) : (x += 1) {
+                        const m = Held.at(held, x0, y0, w, h, x, y);
+                        var near: u8 = 0;
+                        for ([_][2]i32{ .{ 1, 0 }, .{ -1, 0 }, .{ 0, 1 }, .{ 0, -1 } }) |d| near |= Held.at(held, x0, y0, w, h, x + d[0], y + d[1]);
+                        const in_door = (m & ba != 0 and (m & bb != 0 or near & bb != 0)) or (m & bb != 0 and near & ba != 0);
+                        if (in_door and x <= x1) {
+                            if (open == null) open = x;
+                        } else if (open) |o| {
+                            try runs.append(allocator, .{ .y = @intCast(y), .x0 = @intCast(o), .x1 = @intCast(x - 1) });
+                            open = null;
+                        }
+                    }
+                }
+                t.len[a][b] = @intCast(runs.items.len - t.first[a][b]);
+                t.first[b][a] = t.first[a][b];
+                t.len[b][a] = t.len[a][b];
+            }
+        }
+        t.runs = try runs.toOwnedSlice(allocator);
+        return t;
+    }
+};
+
+/// The pixel of `runs` nearest `p`, the first on a tie.
+fn nearest_in_runs(runs: []const Run, p: ArtPoint) ArtPoint {
+    var best: ArtPoint = .{ .x = @intCast(runs[0].x0), .y = @intCast(runs[0].y) };
+    var best_d: i64 = std.math.maxInt(i64);
+    for (runs) |r| {
+        const x = std.math.clamp(@as(i32, p.x), r.x0, r.x1);
+        const d = dist_sq(x, r.y, p.x, p.y);
+        if (d < best_d) {
+            best_d = d;
+            best = .{ .x = @intCast(x), .y = @intCast(r.y) };
+        }
+    }
+    return best;
+}
+
+/// The pixel of `runs` on the shortest way from `a` to `b` through the door, the first on a
+/// tie: along a row the way's length has one low point, found by halving.
+fn crossing(runs: []const Run, a: ArtPoint, b: ArtPoint) ArtPoint {
+    var best: ArtPoint = .{ .x = @intCast(runs[0].x0), .y = @intCast(runs[0].y) };
+    var best_d: u64 = std.math.maxInt(u64);
+    for (runs) |r| {
+        var lo: i32 = r.x0;
+        var hi: i32 = r.x1;
+        const Way = struct {
+            fn of(pa: ArtPoint, pb: ArtPoint, x: i32, y: i32) u64 {
+                const q: ArtPoint = .{ .x = @intCast(x), .y = @intCast(y) };
+                return leg(pa, q) + leg(q, pb);
+            }
+        };
+        while (hi - lo > 2) {
+            const m1 = lo + @divTrunc(hi - lo, 3);
+            const m2 = hi - @divTrunc(hi - lo, 3);
+            if (Way.of(a, b, m1, r.y) <= Way.of(a, b, m2, r.y)) hi = m2 else lo = m1;
+        }
+        var x = lo;
+        while (x <= hi) : (x += 1) {
+            const d = Way.of(a, b, x, r.y);
+            if (d < best_d) {
+                best_d = d;
+                best = .{ .x = @intCast(x), .y = @intCast(r.y) };
+            }
+        }
+    }
+    return best;
+}
+
+/// The areas of `table`'s floor holding `p`, a bit each.
+fn areas_at(areas: []const WalkArea, n: u8, p: ArtPoint) u8 {
+    var m: u8 = 0;
+    for (areas[0..n], 0..) |a, i| if (inside(a.points, p.x, p.y)) {
+        m |= @as(u8, 1) << @intCast(i);
+    };
+    return m;
+}
+
+/// A route from `from` to an open `goal` door to door (P64-01, D-307). The way through the
+/// doors is the shortest from where the walk starts: a search over the doors, each entered at
+/// its point nearest the point before (at most two nodes a door, one for each area it leads
+/// into, so a few dozen nodes), ties to the lower door. Then each door's point moves to the
+/// shortest way on toward the next, the chain is pulled taut as `plan_route` pulls one, and a
+/// leg that stays blocked (a person, a blocked mark, a bend in an area) is searched in pixels
+/// near the leg. Null when the doors cannot make the walk, for the caller to search the whole
+/// floor.
+fn route_by_areas(allocator: std.mem.Allocator, floor: Floor, table: *const AreaTable, from: ArtPoint, goal: ArtPoint) !?Route {
+    const n: usize = table.n;
+    if (n != floor.areas.len) return null;
+    const start = search_start(floor, from) orelse return null;
+    const from_m = areas_at(floor.areas, table.n, start);
+    const goal_m = areas_at(floor.areas, table.n, goal);
+    if (from_m == 0 or goal_m == 0) return null;
+
+    // Node `a * MAX_AREAS + b`: through the door between areas a and b, into b.
+    const NODES = MAX_AREAS * MAX_AREAS;
+    const NONE: u16 = 0xFFFF;
+    var cost: [NODES]u64 = @splat(std.math.maxInt(u64));
+    var at: [NODES]ArtPoint = undefined;
+    var came: [NODES]u16 = @splat(NONE);
+    var done: [NODES]bool = @splat(false);
+    for (0..n) |a| {
+        if (from_m & (@as(u8, 1) << @intCast(a)) == 0) continue;
+        for (0..n) |b| {
+            if (a == b or table.len[a][b] == 0) continue;
+            const q = nearest_in_runs(table.door(a, b), start);
+            const c = leg(start, q);
+            const node = a * MAX_AREAS + b;
+            if (c < cost[node]) {
+                cost[node] = c;
+                at[node] = q;
+            }
+        }
+    }
+    // The best way so far: straight from the start when it shares an area with the goal.
+    var best: u64 = if (from_m & goal_m != 0) leg(start, goal) else std.math.maxInt(u64);
+    var best_node: u16 = NONE;
+    while (true) {
+        var pick: u16 = NONE;
+        for (0..NODES) |k| {
+            if (done[k] or cost[k] == std.math.maxInt(u64)) continue;
+            if (pick == NONE or cost[k] < cost[pick]) pick = @intCast(k);
+        }
+        if (pick == NONE or cost[pick] >= best) break;
+        done[pick] = true;
+        const into = pick % MAX_AREAS;
+        const p = at[pick];
+        if (goal_m & (@as(u8, 1) << @intCast(into)) != 0) {
+            const total = cost[pick] + leg(p, goal);
+            if (total < best) {
+                best = total;
+                best_node = pick;
+            }
+        }
+        for (0..n) |b| {
+            if (b == into or table.len[into][b] == 0) continue;
+            const node = into * MAX_AREAS + b;
+            if (done[node]) continue;
+            const q = nearest_in_runs(table.door(into, b), p);
+            const c = cost[pick] + leg(p, q);
+            if (c < cost[node]) {
+                cost[node] = c;
+                at[node] = q;
+                came[node] = pick;
+            }
+        }
+    }
+    if (best == std.math.maxInt(u64)) return null;
+
+    // The doors in order, from the start.
+    var doors: [MAX_AREAS * MAX_AREAS]u16 = undefined;
+    var count: usize = 0;
+    var k = best_node;
+    while (k != NONE) : (k = came[k]) {
+        if (count == MAX_AREAS) return null;
+        doors[count] = k;
+        count += 1;
+    }
+    std.mem.reverse(u16, doors[0..count]);
+    // The chain: start, each door at the shortest way from the point before toward the next
+    // door's point (or the goal), goal.
+    var chain: [MAX_AREAS + 2]ArtPoint = undefined;
+    var len: usize = 0;
+    chain[len] = start;
+    len += 1;
+    for (doors[0..count], 0..) |d, i| {
+        const aim = if (i + 1 < count) at[doors[i + 1]] else goal;
+        chain[len] = crossing(table.door(d / MAX_AREAS, d % MAX_AREAS), chain[len - 1], aim);
+        len += 1;
+    }
+    chain[len] = goal;
+    len += 1;
+
+    // Pulled taut: from each turn, the farthest point of the chain it sees is the next.
+    var route: Route = .{};
+    if (start.x != from.x or start.y != from.y) _ = route.push(start);
+    var i: usize = 0;
+    while (i < len - 1) {
+        var j = len - 1;
+        while (j > i + 1 and !sees_open(floor, from, chain[i], chain[j])) j -= 1;
+        const a = chain[i];
+        const b = chain[j];
+        if (!sees_open(floor, from, a, b)) {
+            if (!open_px(floor, from, b.x, b.y)) return null;
+            const part = (try round_blocked(allocator, floor, from, a, b)) orelse return null;
+            for (part.slice()) |p| if (!route.push(p)) return null;
+        } else if (!route.push(b)) return null;
+        i = j;
+    }
+    return route;
+}
+
+/// The way from `a` round what blocks the straight leg to open `b` (P64-01, D-307): a pixel
+/// search over the stretch of the leg that is blocked, between the last open pixel before it
+/// and the first after, with `LEG_MARGIN` round it; then over the whole leg's box; the legs
+/// either side stay straight, and the whole is pulled taut. Null when neither search finds a
+/// way, for the caller to search the floor.
+fn round_blocked(allocator: std.mem.Allocator, floor: Floor, origin: ArtPoint, a: ArtPoint, b: ArtPoint) !?Route {
+    const dx: i32 = @as(i32, b.x) - @as(i32, a.x);
+    const dy: i32 = @as(i32, b.y) - @as(i32, a.y);
+    const steps: i32 = @intCast(@max(@abs(dx), @abs(dy)));
+    const Sample = struct {
+        fn at(pa: ArtPoint, sx: i32, sy: i32, n: i32, k: i32) ArtPoint {
+            if (n == 0) return pa;
+            return .{
+                .x = @intCast(@as(i32, pa.x) + @as(i32, @intCast(round_div(@as(i64, sx) * k, n)))),
+                .y = @intCast(@as(i32, pa.y) + @as(i32, @intCast(round_div(@as(i64, sy) * k, n)))),
+            };
+        }
+    };
+    var first: ?i32 = null;
+    var last: i32 = 0;
+    var k: i32 = 0;
+    while (k <= steps) : (k += 1) {
+        const p = Sample.at(a, dx, dy, steps, k);
+        if (open_px(floor, origin, p.x, p.y)) continue;
+        if (first == null) first = k;
+        last = k;
+    }
+    const enter = Sample.at(a, dx, dy, steps, @max(0, (first orelse 0) - 1));
+    const leave = Sample.at(a, dx, dy, steps, @min(steps, last + 1));
+    var chain: [MAX_ROUTE + 3]ArtPoint = undefined;
+    var len: usize = 0;
+    chain[len] = a;
+    len += 1;
+    const near: Box = .{
+        .x0 = @as(i32, @min(enter.x, leave.x)) - LEG_MARGIN,
+        .y0 = @as(i32, @min(enter.y, leave.y)) - LEG_MARGIN,
+        .x1 = @as(i32, @max(enter.x, leave.x)) + LEG_MARGIN,
+        .y1 = @as(i32, @max(enter.y, leave.y)) + LEG_MARGIN,
+    };
+    if (first != null and open_px(floor, origin, enter.x, enter.y) and open_px(floor, origin, leave.x, leave.y)) {
+        if (try search_pixels(allocator, floor, origin, enter, leave, near, null)) |part| {
+            if (enter.x != a.x or enter.y != a.y) {
+                chain[len] = enter;
+                len += 1;
+            }
+            for (part.slice()) |p| {
+                if (len == chain.len - 1) return null;
+                chain[len] = p;
+                len += 1;
+            }
+            if (leave.x != b.x or leave.y != b.y) {
+                chain[len] = b;
+                len += 1;
+            }
+            return pull_taut(floor, origin, chain[0..len]);
+        }
+    }
+    const whole: Box = .{
+        .x0 = @as(i32, @min(a.x, b.x)) - LEG_MARGIN,
+        .y0 = @as(i32, @min(a.y, b.y)) - LEG_MARGIN,
+        .x1 = @as(i32, @max(a.x, b.x)) + LEG_MARGIN,
+        .y1 = @as(i32, @max(a.y, b.y)) + LEG_MARGIN,
+    };
+    const part = (try search_pixels(allocator, floor, origin, a, b, whole, null)) orelse return null;
+    for (part.slice()) |p| {
+        if (len == chain.len) return null;
+        chain[len] = p;
+        len += 1;
+    }
+    return pull_taut(floor, origin, chain[0..len]);
+}
+
+/// `chain`'s points after its first, with every point the one before it sees past dropped.
+fn pull_taut(floor: Floor, origin: ArtPoint, chain: []const ArtPoint) ?Route {
+    var route: Route = .{};
+    var i: usize = 0;
+    while (i + 1 < chain.len) {
+        var j = chain.len - 1;
+        while (j > i + 1 and !sees_open(floor, origin, chain[i], chain[j])) j -= 1;
+        if (!route.push(chain[j])) return null;
+        i = j;
+    }
     return route;
 }
 
@@ -824,17 +1230,30 @@ pub fn shut_mask(world: *const @import("world.zig").World, areas: []const WalkAr
 /// still walk off it. Areas keep their order.
 pub fn open_areas(areas: []const WalkArea, shut: u8, keep: ?ArtPoint, out: []WalkArea) []WalkArea {
     var n: usize = 0;
+    const open = open_mask(areas, shut, keep);
     for (areas, 0..) |a, i| {
         if (n == out.len) break;
-        const is_shut = i < 8 and shut & (@as(u8, 1) << @intCast(i)) != 0;
-        if (is_shut) {
-            const k = keep orelse continue;
-            if (!inside(a.points, k.x, k.y)) continue;
-        }
+        if (i < 8 and open & (@as(u8, 1) << @intCast(i)) == 0) continue;
         out[n] = a;
         n += 1;
     }
     return out[0..n];
+}
+
+/// Which of `areas` `open_areas` keeps, a bit each in order: the key a room's next-area table
+/// is cached under (P64-01, D-307).
+pub fn open_mask(areas: []const WalkArea, shut: u8, keep: ?ArtPoint) u8 {
+    var m: u8 = 0;
+    for (areas, 0..) |a, i| {
+        if (i >= 8) break;
+        const bit = @as(u8, 1) << @intCast(i);
+        if (shut & bit != 0) {
+            const k = keep orelse continue;
+            if (!inside(a.points, k.x, k.y)) continue;
+        }
+        m |= bit;
+    }
+    return m;
 }
 
 /// The way an area turns whoever stands or walks at art pixel (`x`, `y`) (D-297): the first of
@@ -1031,7 +1450,7 @@ test "P61-10: the search grid opens exactly the pixels open_px opens, and a goal
     const from: ArtPoint = .{ .x = 30, .y = 100 };
     const holes = [_]Hole{ footprint(30, 100, 100), footprint(150, 100, 85), footprint(2, 117, 100), footprint(318, 90, 70) };
     const floor = Floor{ .areas = &areas, .holes = &holes };
-    const grid = (try Grid.build(testing.allocator, floor, from)).?;
+    const grid = (try Grid.build(testing.allocator, floor, from, null)).?;
     defer testing.allocator.free(grid.open);
     var y: i32 = -2;
     while (y < image_mod.ART_HEIGHT + 2) : (y += 1) {
@@ -1068,4 +1487,77 @@ test "D-297: a shut area leaves the floor but for a walker standing in it; an ar
     try testing.expectEqual(@as(u16, 40), percent_at(&areas, room, 120, 80));
     try testing.expectEqual(@as(u16, 100), percent_at(&areas, room, 50, 80));
     try testing.expectEqual(@as(u16, 100), percent_at(&areas[0..1].*, null, 120, 80));
+}
+
+fn route_length(from: ArtPoint, r: Route) u64 {
+    var total: u64 = 0;
+    var prev = from;
+    for (r.slice()) |p| {
+        total += leg(prev, p);
+        prev = p;
+    }
+    return total;
+}
+
+test "P64-01: door routes cross a floor of many areas clear of people, and close to the pixel search" {
+    // Harbour's quay (P61-03): seven areas round a desk and a pile of cargo.
+    const quay = [_][]const ArtPoint{
+        &.{ .{ .x = 4, .y = 83 }, .{ .x = 316, .y = 83 }, .{ .x = 316, .y = 100 }, .{ .x = 4, .y = 100 } },
+        &.{ .{ .x = 4, .y = 100 }, .{ .x = 50, .y = 100 }, .{ .x = 50, .y = 108 }, .{ .x = 4, .y = 108 } },
+        &.{ .{ .x = 88, .y = 100 }, .{ .x = 316, .y = 100 }, .{ .x = 316, .y = 104 }, .{ .x = 88, .y = 104 } },
+        &.{ .{ .x = 88, .y = 104 }, .{ .x = 140, .y = 104 }, .{ .x = 140, .y = 108 }, .{ .x = 88, .y = 108 } },
+        &.{ .{ .x = 186, .y = 104 }, .{ .x = 316, .y = 104 }, .{ .x = 316, .y = 112 }, .{ .x = 186, .y = 112 } },
+        &.{ .{ .x = 4, .y = 108 }, .{ .x = 140, .y = 108 }, .{ .x = 140, .y = 112 }, .{ .x = 4, .y = 112 } },
+        &.{ .{ .x = 4, .y = 112 }, .{ .x = 316, .y = 112 }, .{ .x = 316, .y = 118 }, .{ .x = 4, .y = 118 } },
+    };
+    var areas: [quay.len]WalkArea = undefined;
+    for (quay, 0..) |pts, i| areas[i] = .{ .scene = EntityId.from_int(1), .points = pts };
+    var table = try AreaTable.build(testing.allocator, &areas);
+    defer table.deinit(testing.allocator);
+    // The desk's gap (51 to 87 on rows 100 to 108) and the cargo's (141 to 185 on 104 to 112)
+    // are no area, so the desk's two sides have no door; the top row meets both, along row 100.
+    try testing.expectEqual(@as(u16, 0), table.len[1][2]);
+    try testing.expect(table.len[0][1] > 0 and table.len[0][2] > 0);
+
+    const people = [_]Hole{ footprint(160, 92, 85), footprint(60, 115, 100), footprint(250, 102, 90) };
+    var worst: u64 = 0;
+    var routes: usize = 0;
+    var y: i32 = 84;
+    while (y <= 117) : (y += 11) {
+        var x: i32 = 6;
+        while (x <= 314) : (x += 44) {
+            var gy: i32 = 85;
+            while (gy <= 117) : (gy += 8) {
+                var gx: i32 = 10;
+                while (gx <= 314) : (gx += 38) {
+                    const from: ArtPoint = .{ .x = @intCast(x), .y = @intCast(y) };
+                    const goal: ArtPoint = .{ .x = @intCast(gx), .y = @intCast(gy) };
+                    for ([_][]const Hole{ &.{}, &people }) |holes| {
+                        const plain = Floor{ .areas = &areas, .holes = holes };
+                        const tabled = Floor{ .areas = &areas, .holes = holes, .table = &table };
+                        const old = try plan_route(testing.allocator, plain, from, goal);
+                        const new = try plan_route(testing.allocator, tabled, from, goal);
+                        // The doors find a route exactly when the pixel search does.
+                        try testing.expectEqual(old == null, new == null);
+                        const r = new orelse continue;
+                        routes += 1;
+                        // A walker off the floor steps onto it first, as the search has it.
+                        const off = !open_px(plain, from, from.x, from.y);
+                        var prev = if (off) r.points[0] else from;
+                        for (r.slice()[@intFromBool(off)..]) |p| {
+                            try testing.expect(sees_open(plain, from, prev, p));
+                            prev = p;
+                        }
+                        try testing.expectEqual(goal, prev);
+                        const ratio = route_length(from, r) * 100 / @max(1, route_length(from, old.?));
+                        worst = @max(worst, ratio);
+                    }
+                }
+            }
+        }
+    }
+    // Door to door and pulled taut, no route here is more than a quarter longer than the
+    // pixel search's shortest (121 percent at worst when written).
+    try testing.expect(routes > 2000);
+    try testing.expect(worst <= 125);
 }
