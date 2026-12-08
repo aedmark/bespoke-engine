@@ -18,6 +18,7 @@ const duel_mod = @import("../duel.zig");
 const phrase_mod = @import("../phrase.zig");
 const mml = @import("../mml.zig");
 const camera_mod = @import("../camera.zig");
+const shake_mod = @import("../shake.zig");
 const image_mod = @import("../image.zig");
 const height_mod = @import("../height.zig");
 const png_mod = @import("../png.zig");
@@ -199,6 +200,8 @@ pub const Stmt = union(enum) {
     /// `pan camera to <Mark> [over <N> ticks]`, `camera at <Mark>`, or `camera follows <Actor>`
     /// (P64-02, D-308).
     camera: CameraOrder,
+    /// `shake screen for <N> ticks [strength <S>]` (P64-04, D-310): ticks, then strength.
+    shake: struct { ticks: u32, strength: u32 },
     /// `talk <Dialogue>` (P47-15, D-206): replaced by the dialogue's lines once the script is
     /// read (`expand_talks`), so code generation never meets one.
     talk: struct { name: []const u8, line: u32 },
@@ -6108,6 +6111,31 @@ pub const Parser = struct {
                                 return self.error_at(start, "a camera pan takes 1 to {d} ticks", .{camera_mod.MAX_PAN_TICKS});
                         }
                         try list.append(.{ .camera = .{ .order = .pan, .target = mark, .ticks = ticks } });
+                        continue;
+                    }
+                    // `shake screen for <N> ticks [strength <S>]` (P64-04, D-310): `shake` is a word.
+                    if (std.mem.eql(u8, start.slice, "shake") and self.next_word_on_line(start, "screen", "screen") != null) {
+                        const shape = "'shake screen' expects 'shake screen for <N> ticks', then optionally 'strength <S>'";
+                        try self.advance();
+                        try self.advance();
+                        if (self.current.line != start.line or !std.mem.eql(u8, self.current.slice, "for")) return self.error_at(start, shape, .{});
+                        try self.advance();
+                        if (self.current.line != start.line or self.current.tag != .number) return self.error_at(start, shape, .{});
+                        const ticks_at = self.current;
+                        const ticks = try self.take_u32();
+                        if (ticks == 0 or ticks > shake_mod.MAX_TICKS)
+                            return self.error_at(ticks_at, "a screen shake takes 1 to {d} ticks", .{shake_mod.MAX_TICKS});
+                        if (self.current.line == start.line and (self.current.tag == .kw_ticks or std.mem.eql(u8, self.current.slice, "tick"))) try self.advance();
+                        var strength: u32 = shake_mod.DEFAULT_STRENGTH;
+                        if (self.current.line == start.line and std.mem.eql(u8, self.current.slice, "strength")) {
+                            try self.advance();
+                            if (self.current.line != start.line or self.current.tag != .number) return self.error_at(start, shape, .{});
+                            const at = self.current;
+                            strength = try self.take_u32();
+                            if (strength == 0 or strength > shake_mod.MAX_STRENGTH)
+                                return self.error_at(at, "a screen shake's strength is 1 to {d} art pixels", .{shake_mod.MAX_STRENGTH});
+                        }
+                        try list.append(.{ .shake = .{ .ticks = ticks, .strength = strength } });
                         continue;
                     }
                     if (std.mem.eql(u8, start.slice, "camera")) if (self.next_word_on_line(start, "at", "follows")) |word| {

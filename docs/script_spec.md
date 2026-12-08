@@ -799,6 +799,22 @@ on cue Wade(Hero):
 - A script that declares its own `Raised` or `Lowered` keeps it, and the engine reads no height from it (D-180).
 - Area heights ride in the optional `WKHT` package section; a reader that skips it draws everyone on the floor. The facts add no section or opcode.
 
+### Screen shake (P64-04, D-310)
+
+A script shakes the stage for a number of ticks, as presentation only:
+
+```bespoke
+on cue Fires(Cannon):
+  shake screen for 6 ticks strength 4
+```
+
+- `shake screen for <N> ticks [strength <S>]`: 1 to 60 ticks, and a strength of 1 to 8 art pixels, 2 when left out. A new shake replaces one under way.
+- The backdrop, people, props, and their names move; the status bar, verb bar, message band, and the rest of the window stay still. The edge the stage uncovers is black.
+- The stage wobbles in a fixed pattern on both axes, easing off over the last three ticks, so every host draws the same frames.
+- A click on the stage is read where things are drawn, the shake's offset taken off.
+- Whether the stage shakes is world state, `#Shake...` facts of the `Camera` entity, stepped each tick after the camera, so saves, rewinds, and replays agree; nothing in the game reads it. A shake that ends leaves no facts.
+- The line compiles to a `remember` and adds no opcode or section; an older reader keeps the fact and does not shake.
+
 ### Agendas (P33-01, D-038, D-056)
 
 An agenda is an actor's intention to intercept a target when its trigger lines hold.
@@ -1246,6 +1262,7 @@ The language conformance suite (P48-18, D-173) pins each frozen rule as runnable
 | Scalers (D-280) | `d280-scalers/`: a scaled room plays as an unscaled one would, and a `scale` line needs `to`, two different rows, sizes from 10 to 400, and one per room |
 | Walk areas (D-282) | `d282-walk-areas/`: a room with walk areas plays as one without would, and a `walk area` line needs three or more corners, each an x and a y on the art |
 | Shut and ruled walk areas (D-297) | `d297-walk-area-rules/`: a walk to a mark on a shut area is refused, an area's facing turns whoever walks in it, a name takes a colon and shuts one area, and a facing names a direction |
+| Screen shake (D-310) | `d310-shake/`: a shake plays on as the game would without it, takes 1 to 60 ticks, and a strength of 1 to 8 |
 | Heights (D-309) | `d309-heights/`: remembering `Raised` forgets `Lowered` and the reverse, a walk onto a raised area arrives as on the floor, a `Raised` height is at most 120, and an area's height is from -64 to 120 |
 | Talk loops (D-298) | `d298-talk-loops/`: a talk loop names a direction or none, each is declared once, one for a direction keeps `Faces`, and a plain `talk` keeps none and changes nothing in the world |
 | Palette effects (D-299) | `d299-palette-effects/`: `Shaded` and `Palette` are facts a script remembers; a shade names palette codes and darkens to 0 to 100 percent; shades and second palettes need a `palette:` block; one palette answers to a name; a game has one `fade` line |

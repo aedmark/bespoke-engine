@@ -1964,6 +1964,23 @@ test "D-309: a height past its range is refused, in a fact or on a walk area lin
     try testing.expect(ledge.is_valid);
 }
 
+test "D-310: a screen shake needs its ticks, 1 to 60, and a strength of 1 to 8" {
+    const testing = std.testing;
+    const ok = check_source(testing.allocator,
+        \\entity Hero
+        \\routine Boom(Hero):
+        \\  shake screen for 60 ticks strength 8
+        \\  shake screen for 1 tick
+    );
+    try testing.expect(ok.is_valid);
+    for ([_][]const u8{
+        "entity Hero\nroutine Boom(Hero):\n  shake screen for 61 ticks\n",
+        "entity Hero\nroutine Boom(Hero):\n  shake screen for 0 ticks\n",
+        "entity Hero\nroutine Boom(Hero):\n  shake screen for 4 ticks strength 9\n",
+        "entity Hero\nroutine Boom(Hero):\n  shake screen 4 ticks\n",
+    }) |src| try testing.expect(!check_source(testing.allocator, src).is_valid);
+}
+
 test "D-214: player, LOOK text, and transition at a mark compile, and their mistakes are named" {
     const testing = std.testing;
     var world = try World.init(testing.allocator, 1024 * 1024);

@@ -34,6 +34,7 @@ const audio_mod = @import("audio.zig");
 const mml_mod = @import("mml.zig");
 const music_clock = @import("music_clock.zig");
 const camera_mod = @import("camera.zig");
+const shake_mod = @import("shake.zig");
 const society_mod = @import("society.zig");
 const bout_mod = @import("bout.zig");
 const parser_mod = @import("compiler/parser.zig");
@@ -202,6 +203,8 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     }
     try step_music_clock(vm, compiled);
     try step_camera(vm, compiled);
+    // A screen shake counts down after the camera (P64-04, D-310).
+    try shake_mod.step(vm.world);
     try fire_scene_events(vm, compiled);
     const woven = try vm.dispatch_pending_weaves(compiled);
     try update_stands_at(vm);
@@ -5075,6 +5078,44 @@ test "D-309: remembering Raised forgets Lowered for the same thing, and the reve
     _ = try vm.fire_cue(&compiled, "Land", hero, null, null);
     _ = try tick(&vm, &compiled);
     try testing.expect(height_mod.fact_height(&world, hero) == null);
+}
+
+test "D-310: shake screen shakes the stage for its ticks and leaves no facts behind" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Yard
+        \\cast: Hero
+        \\marks: Gate
+        \\
+        \\on cue Boom(Hero):
+        \\  shake screen for 3 ticks strength 4
+        \\
+        \\on cue Rumble(Hero):
+        \\  shake screen for 2 ticks
+    );
+    defer compiled.deinit();
+    const hero = world.lookup_entity("Hero").?;
+    var vm = VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    vm.spatial = &spatial;
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    try testing.expectEqual(shake_mod.State{}, shake_mod.state_of(&world));
+    _ = try vm.fire_cue(&compiled, "Boom", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(shake_mod.State{ .left = 3, .strength = 4 }, shake_mod.state_of(&world));
+    _ = try tick(&vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(u32, 1), shake_mod.state_of(&world).left);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(shake_mod.State{}, shake_mod.state_of(&world));
+    // A line that names no strength shakes at the default.
+    _ = try vm.fire_cue(&compiled, "Rumble", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(shake_mod.State{ .left = 2, .strength = shake_mod.DEFAULT_STRENGTH }, shake_mod.state_of(&world));
 }
 
 test "P44-05: a decision fires its cue with the winning option, once per rising trigger" {

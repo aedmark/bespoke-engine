@@ -18,6 +18,7 @@ const image_mod = @import("image.zig");
 const facing_mod = @import("facing.zig");
 const walk_area_mod = @import("walk_area.zig");
 const camera_mod = @import("camera.zig");
+const shake_mod = @import("shake.zig");
 const height_mod = @import("height.zig");
 const MotorAgent = spatial_mod.MotorAgent;
 pub const WeaveOutcome = draft_mod.WeaveOutcome;
@@ -550,6 +551,8 @@ pub const RenderFrame = struct {
     /// The camera's left edge over a wide room, in art pixels (D-308); 0 in a room one
     /// screen wide. The display eases toward it between ticks.
     camera_x: u32 = 0,
+    /// The screen shake under way (P64-04, D-310): ticks left and strength.
+    shake: shake_mod.State = .{},
     /// This tick's `say` lines, by speaker and length (P62-04, D-298), so the window can start
     /// each speaker's talk loop; at most `MAX_TALKERS`.
     talkers: [MAX_TALKERS]talk.Talker = undefined,
@@ -1082,6 +1085,7 @@ pub const DisplayBridge = struct {
         self.back_buffer.height_count = capture_heights(world, &self.back_buffer.heights);
         self.back_buffer.shut_area_count = @intCast(capture_shut_areas(world, &self.back_buffer.shut_areas));
         self.back_buffer.camera_x = camera_mod.x_of(world);
+        self.back_buffer.shake = shake_mod.state_of(world);
         self.back_buffer.talker_count = @intCast(capture_talkers(world, vm, &self.back_buffer.talkers));
         self.back_buffer.shaded_count = @intCast(capture_subjects(world, image_mod.SHADED_RELATION, &self.back_buffer.shaded));
         self.back_buffer.palettes_on_count = @intCast(capture_subjects(world, image_mod.PALETTE_RELATION, &self.back_buffer.palettes_on));

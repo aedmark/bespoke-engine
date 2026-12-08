@@ -12,6 +12,7 @@ const font = @import("font.zig");
 const canvas_mod = @import("canvas.zig");
 const image_mod = @import("../image.zig");
 const walk_area_mod = @import("../walk_area.zig");
+const shake_mod = @import("../shake.zig");
 const spatial_mod = @import("../spatial.zig");
 const band = @import("band.zig");
 const text_layout = @import("text_layout.zig");
@@ -1469,6 +1470,9 @@ pub const DisplayWindow = struct {
     /// `camera_x` each draw and jumps there when the scene changes.
     camera_px: i32 = 0,
     camera_scene: EntityId = .none,
+    /// How far the stage is drawn moved by a screen shake this draw, in canvas pixels
+    /// (D-310); a click on the stage takes it off.
+    shake_px: [2]i32 = .{ 0, 0 },
     balloon_revision: u32 = 0,
     balloon_from_frame: bool = false,
     hovered_choice: ?u8 = null,
@@ -1848,9 +1852,10 @@ pub const DisplayWindow = struct {
         self.camera_px += if (step != 0) step else std.math.sign(gap);
     }
 
-    /// The screen point a click at (`x`, `y`) means on the stage, in room pixels (D-308).
+    /// The screen point a click at (`x`, `y`) means on the stage, in room pixels (D-308), with
+    /// a screen shake's offset taken off (D-310).
     pub fn stage_point(self: *const DisplayWindow, x: i32, y: i32) Point {
-        return .{ .x = x + self.camera_px, .y = y };
+        return .{ .x = x + self.camera_px - self.shake_px[0], .y = y - self.shake_px[1] };
     }
 
     /// Multiplies the stage above the message band by `num / den`, for a fade (D-299).
@@ -2812,11 +2817,12 @@ pub const DisplayWindow = struct {
             const panel = self.dialogue_panel_for(b);
             self.hovered_choice = hit_test_dialogue_panel(x, y, b, &panel);
         };
-        // The stage is hit in room pixels, the camera's edge added (D-308).
-        const sx = x + self.camera_px;
-        self.hovered_wp = hit_test_waypoint(sx, y, frame.waypoints[0..frame.waypoint_count], self.width, self.height);
-        self.hovered_hotspot = hit_test_hotspot_in(sx, y, frame, self.width, self.height, self.art);
-        self.hovered_actor = hit_test_actor_in(sx, y, frame, self.width, self.height, self.art);
+        // The stage is hit in room pixels, the camera's edge added (D-308) and a shake's offset
+        // taken off (D-310).
+        const sp = self.stage_point(x, y);
+        self.hovered_wp = hit_test_waypoint(sp.x, sp.y, frame.waypoints[0..frame.waypoint_count], self.width, self.height);
+        self.hovered_hotspot = hit_test_hotspot_in(sp.x, sp.y, frame, self.width, self.height, self.art);
+        self.hovered_actor = hit_test_actor_in(sp.x, sp.y, frame, self.width, self.height, self.art);
         self.hovered_party_member = hit_test_party_portrait(x, y, frame.party_count, self.width);
     }
 
@@ -3252,7 +3258,8 @@ pub const DisplayWindow = struct {
                             // the floor point it picks past the mark nearest it (D-282); otherwise
                             // walk to nearest waypoint
                             if (event.button.y >= 72 and event.button.y < self.height - 76) {
-                                if (walk_area_target(frame, self.art, event.button.x + self.camera_px, event.button.y, self.width, self.height)) |t| {
+                                const ground = self.stage_point(event.button.x, event.button.y);
+                                if (walk_area_target(frame, self.art, ground.x, ground.y, self.width, self.height)) |t| {
                                     // The mark's ring marks a walk that ends on it; a spot has none.
                                     self.target_wp = if (t.spot == null) t.mark else null;
                                     self.walk_spot = if (t.spot) |spot| .{ .spot = spot, .direct = t.direct } else null;
@@ -3260,7 +3267,7 @@ pub const DisplayWindow = struct {
                                     self.set_cue_banner("Walking...", 45);
                                     return UserAction{ .walk_player = t.mark };
                                 }
-                                if (find_nearest_waypoint(event.button.x + self.camera_px, event.button.y, frame.waypoints[0..frame.waypoint_count], self.width, self.height)) |wp_id| {
+                                if (find_nearest_waypoint(ground.x, ground.y, frame.waypoints[0..frame.waypoint_count], self.width, self.height)) |wp_id| {
                                     self.target_wp = wp_id;
                                     self.play_sfx(.footstep);
                                     self.set_cue_banner("Walking...", 45);
@@ -4179,6 +4186,12 @@ pub const DisplayWindow = struct {
                 );
             }
         }
+
+        // 5c. A screen shake moves the stage drawn so far, labels and all, and nothing after it
+        // (D-310): the pattern is the display clock's, so every host draws the same frames.
+        const wobble = shake_mod.offset(frame.shake, self.animation_clock);
+        self.shake_px = .{ wobble[0] * image_mod.SCALE, wobble[1] * image_mod.SCALE };
+        if (self.canvas) |cv| effects_mod.shift(cv.pixels, @intCast(cv.width), @intCast(cv.height), self.shake_px[0], self.shake_px[1]);
 
         // 6. Top Status HUD Bar. Everything from here down is the window's own furniture, so the
         // band check skips it by kind (P43-02). It stays put while the camera moves.
@@ -6601,6 +6614,63 @@ test "D-309: a height draws a person above or below the floor, cut at the feet, 
     // A prop painted into the backdrop, with no sprite, stays put whatever its fact says.
     frame.heights[0] = .{ .entity = EntityId.from_int(9), .height = 30 };
     try testing.expectEqual(@as(i32, 0), drawn_lift(&art, &frame, EntityId.from_int(9), feet));
+}
+
+test "D-310: a screen shake moves the stage, not the furniture, and clicks follow it" {
+    const testing = std.testing;
+    const n = @as(usize, image_mod.ART_WIDTH) * image_mod.ART_HEIGHT;
+    const pixels = try testing.allocator.alloc(image_mod.Pixel, n);
+    defer testing.allocator.free(pixels);
+    // Each art column is its own red, so a drawn pixel names the column it came from.
+    for (0..image_mod.ART_HEIGHT) |y| for (0..image_mod.ART_WIDTH) |x| {
+        pixels[y * image_mod.ART_WIDTH + x] = image_mod.Pixel.opaque_colour(.{ .r = @intCast(x / 2), .g = 90, .b = 30 });
+    };
+    const yard = EntityId.from_int(3);
+    const art = image_mod.Art{
+        .images = &.{.{ .name = "Yard", .width = image_mod.ART_WIDTH, .height = image_mod.ART_HEIGHT, .frame_width = image_mod.ART_WIDTH, .frame_height = image_mod.ART_HEIGHT, .pixels = pixels }},
+        .backdrops = &.{.{ .scene = yard, .image = 0 }},
+    };
+    try art.validate();
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+    win.set_art(&art);
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.scene_entity = yard;
+    const red_at = struct {
+        fn x(w: *DisplayWindow, sx: i32, sy: i32) u8 {
+            return w.canvas.?.pixels[@intCast((sy * 1280 + sx) * 4)];
+        }
+    };
+    win.render_frame(&frame, false);
+    const still_top = red_at.x(&win, 640, 10);
+    try testing.expectEqual(@as(u8, 160 / 2), red_at.x(&win, 640, 300));
+
+    frame.shake = .{ .left = 10, .strength = 3 };
+    win.render_frame(&frame, false);
+    const dx = win.shake_px[0];
+    try testing.expect(dx != 0 or win.shake_px[1] != 0);
+    try testing.expectEqual(@as(i32, 0), @rem(dx, 12));
+    try testing.expectEqual(@as(u8, @intCast(@divFloor(640 - dx, 4) >> 1)), red_at.x(&win, 640, 300));
+    // The status bar at the top is furniture and stays put.
+    try testing.expectEqual(still_top, red_at.x(&win, 640, 10));
+    // A click reads the stage where it is drawn.
+    try testing.expectEqual(Point{ .x = 640 - dx, .y = 300 - win.shake_px[1] }, win.stage_point(640, 300));
+    // Over the frames the stage moves both ways.
+    var lefts = false;
+    var rights = false;
+    // An offscreen window's clock stands still, so the test moves it as a shown frame would.
+    for (0..16) |k| {
+        win.animation_clock = k;
+        win.render_frame(&frame, false);
+        lefts = lefts or win.shake_px[0] < 0;
+        rights = rights or win.shake_px[0] > 0;
+    }
+    try testing.expect(lefts and rights);
+    // Once it ends nothing moves.
+    frame.shake = .{};
+    win.render_frame(&frame, false);
+    try testing.expectEqual([2]i32{ 0, 0 }, win.shake_px);
+    try testing.expectEqual(@as(u8, 160 / 2), red_at.x(&win, 640, 300));
 }
 
 test "D-280: a scaled frame samples the art under each pixel's centre" {

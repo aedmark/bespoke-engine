@@ -39,6 +39,7 @@ const layers_mod = @import("../layers.zig");
 const walk_area_mod = @import("../walk_area.zig");
 const facing_mod = @import("../facing.zig");
 const height_mod = @import("../height.zig");
+const shake_mod = @import("../shake.zig");
 const mml = @import("../mml.zig");
 const music_clock = @import("../music_clock.zig");
 const camera_mod = @import("../camera.zig");
@@ -3070,6 +3071,14 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 try self.chunk.emit_push_entity(camera);
                 try self.chunk.emit_push_relation(try self.world.intern_relation_kind(camera_mod.ORDER_RELATION, .property, .number));
                 try self.chunk.emit_push_const(camera_mod.pack_order(c.order, c.ticks));
+                try self.chunk.emit_remember(0);
+            },
+            .shake => |sh| {
+                // An order the shake takes on its next step (P64-04, D-310).
+                const camera = try shake_mod.intern(self.world);
+                try self.chunk.emit_push_entity(camera);
+                try self.chunk.emit_push_relation(self.world.lookup_relation(shake_mod.ORDER_RELATION).?);
+                try self.chunk.emit_push_const(shake_mod.pack_order(sh.ticks, sh.strength));
                 try self.chunk.emit_remember(0);
             },
             .play_score => |name| {

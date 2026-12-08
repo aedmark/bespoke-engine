@@ -124,6 +124,65 @@ pub fn darken(pixels: []u8, width: usize, rows: usize, num: u64, den: u64) void 
     }
 }
 
+/// Moves the top `rows` rows of a `width`-pixel RGBA canvas by (`dx`, `dy`) pixels, for a
+/// screen shake (D-310), and paints the edge it uncovers black. The caller draws the window's
+/// furniture afterwards, so only the stage moves.
+pub fn shift(pixels: []u8, width: usize, rows: usize, dx: i32, dy: i32) void {
+    if (dx == 0 and dy == 0) return;
+    const h: i32 = @intCast(@min(rows, pixels.len / (width * 4)));
+    const w: i32 = @intCast(width);
+    if (@abs(dx) >= w or @abs(dy) >= h) {
+        @memset(pixels[0..@as(usize, @intCast(h)) * width * 4], 0);
+        return;
+    }
+    const stride = width * 4;
+    // Rows move one at a time, in the order that never reads a row already written.
+    var k: i32 = 0;
+    while (k < h) : (k += 1) {
+        const y: i32 = if (dy > 0) h - 1 - k else k;
+        const row = pixels[@as(usize, @intCast(y)) * stride ..][0..stride];
+        const from = y - dy;
+        if (from < 0 or from >= h) {
+            @memset(row, 0);
+            continue;
+        }
+        const src_row = pixels[@as(usize, @intCast(from)) * stride ..][0..stride];
+        const n: usize = @intCast((w - @as(i32, @intCast(@abs(dx)))) * 4);
+        const gap: usize = @intCast(@abs(dx) * 4);
+        if (dx >= 0) {
+            std.mem.copyBackwards(u8, row[gap..][0..n], src_row[0..n]);
+            @memset(row[0..gap], 0);
+        } else {
+            std.mem.copyForwards(u8, row[0..n], src_row[gap..][0..n]);
+            @memset(row[n..], 0);
+        }
+    }
+    // Black is opaque.
+    var i: usize = 3;
+    while (i < @as(usize, @intCast(h)) * stride) : (i += 4) pixels[i] = 255;
+}
+
+test "D-310: a shift moves the stage and blacks the edge it uncovers" {
+    // A 3x3 canvas whose red channel numbers each pixel.
+    var px: [3 * 3 * 4]u8 = undefined;
+    for (0..9) |k| px[k * 4 ..][0..4].* = .{ @intCast(k + 1), 0, 0, 255 };
+    shift(&px, 3, 3, 1, 1);
+    const red = struct {
+        fn at(p: []const u8, x: usize, y: usize) u8 {
+            return p[(y * 3 + x) * 4];
+        }
+    }.at;
+    try std.testing.expectEqual(@as(u8, 0), red(&px, 0, 0));
+    try std.testing.expectEqual(@as(u8, 0), red(&px, 2, 0));
+    try std.testing.expectEqual(@as(u8, 0), red(&px, 0, 2));
+    try std.testing.expectEqual(@as(u8, 1), red(&px, 1, 1));
+    try std.testing.expectEqual(@as(u8, 5), red(&px, 2, 2));
+    try std.testing.expectEqual(@as(u8, 255), px[3]);
+    shift(&px, 3, 3, -1, -1);
+    try std.testing.expectEqual(@as(u8, 1), red(&px, 0, 0));
+    try std.testing.expectEqual(@as(u8, 0), red(&px, 2, 2));
+}
+
 test "D-299: a blend shows the facts' first palette at once, then blends each change over its time" {
     const t = std.testing;
     const sky = image_mod.Colour{ .r = 100, .g = 160, .b = 240 };

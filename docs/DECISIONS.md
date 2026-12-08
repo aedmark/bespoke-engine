@@ -3995,6 +3995,19 @@ Decision (maintainer, 2026-12-07):
 
 **Alternatives:** a fact alone, with wading set by triggers; room lines alone, fixed at compile time; one `Height` relation that allows negative numbers; a lowered sprite moved down whole over the floor; clicks at the feet's box.
 
+## D-310 Screen Shake (2026-12-08, status: accepted; P64-04)
+
+P64-04 asked for a script to shake the stage for a number of ticks, as presentation only. The idea comes from the SCUMM study (P62-01, D-288); nothing was copied.
+
+Decision (maintainer, 2026-12-08):
+
+1. **Form.** `shake screen for <N> ticks [strength <S>]`: 1 to 60 ticks, as a camera pan takes; strength 1 to 8 art pixels, 2 when left out. A new shake replaces one under way.
+2. **World state.** The order and the shake's ticks left and strength are `#Shake...` facts of the `Camera` entity, stepped once a tick by the host after the camera, so saves, rewinds, branch worlds, and replays agree on whether the stage shakes. The display draws the wobble; nothing else reads it.
+3. **The stage only.** The backdrop, people, props, and their labels move; the status bar, verb bar, message band, and other window furniture stay still. A click on the stage is read where things are drawn, the shake's offset taken off.
+4. **A fixed pattern.** The offset follows a fixed sequence on both axes from the display's frame clock, at the shake's strength, easing off over its last ticks, so every host draws the same frames and no dice are drawn.
+
+**Alternatives:** a fixed strength, or a shake started and stopped by two orders; a display-only cue, lost by a save or rewind mid-shake; the whole window shaking; offsets from the game's dice.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

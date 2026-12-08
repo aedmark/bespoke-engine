@@ -1,0 +1,18 @@
+# A screen shake is presentation: the game plays on as it would without it.
+# pins: D-310
+# ticks: 6
+# expect fact: Rang(Hero)
+
+scene Yard:
+  cast: Hero
+  marks: Gate
+
+room Yard:
+  mark Gate at 40 150
+  start Hero at Gate
+
+routine Bell(Hero):
+  shake screen for 3 ticks strength 4
+  wait 1 ticks
+  shake screen for 1 tick
+  remember Rang(Hero)

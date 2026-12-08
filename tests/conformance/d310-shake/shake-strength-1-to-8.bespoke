@@ -1,0 +1,7 @@
+# A screen shake's strength is 1 to 8 art pixels.
+# pins: D-310
+# expect error: UnexpectedToken 7:37
+
+entity Hero
+routine Bell(Hero):
+  shake screen for 4 ticks strength 9

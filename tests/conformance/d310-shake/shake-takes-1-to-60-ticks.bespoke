@@ -1,0 +1,7 @@
+# A screen shake takes 1 to 60 ticks.
+# pins: D-310
+# expect error: UnexpectedToken 7:20
+
+entity Hero
+routine Bell(Hero):
+  shake screen for 61 ticks
