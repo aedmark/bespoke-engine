@@ -184,3 +184,43 @@ test "P63-07: the harbour's music answers the watch, by its marks, jumps, and la
     try testing.expect(game.has("Packet", "Berthing"));
     try testing.expectEqualStrings(@embedFile("music.txt"), log.out.items);
 }
+
+test "P64-02: the quay is two screens wide, the patrols cross both, and the camera follows the watch" {
+    var game: harbour.Game = undefined;
+    try game.init(testing.allocator);
+    defer game.deinit();
+    const quay = game.world.lookup_entity("Quay").?;
+    try testing.expectEqual(@as(u16, 640), game.program.art.room_width(quay));
+    try testing.expectEqual(@as(u16, 640), game.program.art.images[game.program.art.layer_for(quay).?.image].width);
+
+    // The patrols between the desk and the rest bench take someone onto the second screen, and
+    // the camera, following the watch on the first, stays at the quay's left edge.
+    var crossed = false;
+    for (0..60) |_| {
+        try game.tick();
+        for ([_][]const u8{ "Porter", "Runner", "Lamplighter", "Clerk", "HarbourMaster" }) |name| {
+            const agent = game.spatial.agents.get(game.world.lookup_entity(name).?) orelse continue;
+            if (bespoke.spatial.world_to_art(agent.pos).x > 320) crossed = true;
+        }
+        try testing.expectEqual(@as(u32, 0), bespoke.camera.x_of(&game.world));
+    }
+    try testing.expect(crossed);
+
+    // Walking to the watch office's door at the far right, the camera moves along with the
+    // watch and reaches the quay's far edge; the office, one screen wide, keeps no camera.
+    try game.command("go forward");
+    var last: u32 = 0;
+    var furthest: u32 = 0;
+    var steps: usize = 0;
+    while (game.room() == 0 and steps < 60) : (steps += 1) {
+        try game.tick();
+        const x = bespoke.camera.x_of(&game.world);
+        if (game.room() != 0) break;
+        try testing.expect(x >= last);
+        last = x;
+        furthest = @max(furthest, x);
+    }
+    try testing.expectEqual(@as(u32, 320), furthest);
+    try testing.expectEqual(@as(usize, 1), game.room());
+    try testing.expectEqual(@as(u32, 0), bespoke.camera.x_of(&game.world));
+}

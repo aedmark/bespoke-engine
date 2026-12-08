@@ -138,6 +138,9 @@ pub const TextLayoutResolver = struct {
     obstacle_count: usize = 0,
     screen_w: i32,
     screen_h: i32,
+    /// The camera's left edge in room pixels (D-308): labels are placed in room pixels and
+    /// kept inside the part of the room on screen.
+    origin_x: i32 = 0,
     /// The message band's rows at this height (D-124, D-127). No label is placed in them: the
     /// log would cover it.
     band_top: i32,
@@ -226,7 +229,7 @@ pub const TextLayoutResolver = struct {
         var cand_x = lbl.anchor_x - half_w;
 
         // Clamp to screen bounds with margin
-        cand_x = std.math.clamp(cand_x, 10, self.screen_w - lbl.width - 10);
+        cand_x = std.math.clamp(cand_x, self.origin_x + 10, self.origin_x + self.screen_w - lbl.width - 10);
 
         const raw_y = switch (lbl.placement) {
             .above => lbl.anchor_y - lbl.preferred_offset - lbl.height,
@@ -283,7 +286,7 @@ pub const TextLayoutResolver = struct {
                 if (lbl.scale > 1 and lbl.text_len > 10) {
                     lbl.scale = 1;
                     lbl.recompute_dimensions();
-                    cand_x = std.math.clamp(lbl.anchor_x - @divTrunc(lbl.width, 2), 10, self.screen_w - lbl.width - 10);
+                    cand_x = std.math.clamp(lbl.anchor_x - @divTrunc(lbl.width, 2), self.origin_x + 10, self.origin_x + self.screen_w - lbl.width - 10);
                     candidate_rect = LabelRect{
                         .x = cand_x,
                         .y = cand_y,
@@ -352,7 +355,7 @@ pub const TextLayoutResolver = struct {
                 while (tier <= 4) : (tier += 1) {
                     for (shifts) |dx| {
                         if (tier == 0 and dx == 0) continue;
-                        const test_x = std.math.clamp(cand_x + dx, 10, self.screen_w - lbl.width - 10);
+                        const test_x = std.math.clamp(cand_x + dx, self.origin_x + 10, self.origin_x + self.screen_w - lbl.width - 10);
                         const test_rect = LabelRect{ .x = test_x, .y = cand_y - tier * row_step, .w = lbl.width, .h = lbl.height };
                         if (!self.has_collision(test_rect, placed_indices, tier > 0)) {
                             lbl.placed_x = test_x;

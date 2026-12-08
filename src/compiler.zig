@@ -2306,7 +2306,7 @@ test "P46-03: art mistakes are reported on their own line" {
         .{ .source = ART_BASE ++ "image Odd:\n  \"ry\"\n  \"r\"", .message = "image 'Odd' row 2 is 1 characters wide; its first row is 2", .line = 16 },
         .{ .source = ART_BASE ++ "image Odd frames 3x2:\n  \"ryry\"\n  \"ryry\"", .message = "image 'Odd' is 4x2, which frames of 3x2 do not tile", .line = 14 },
         .{ .source = ART_BASE ++ "image BellSheet:\n  \"r\"", .message = "image 'BellSheet' is declared twice", .line = 14 },
-        .{ .source = "scene: Shop\nbackdrop: Wall\n" ++ ART_BASE[12..] ++ "image Wall:\n  \"r\"", .message = "backdrop 'Wall' of scene 'Shop' is 1x1; a backdrop is one 320x180 frame (D-152)", .line = 2 },
+        .{ .source = "scene: Shop\nbackdrop: Wall\n" ++ ART_BASE[12..] ++ "image Wall:\n  \"r\"", .message = "backdrop 'Wall' of scene 'Shop' is 1x1; a backdrop is one frame 180 high and 320 to 1280 wide (D-152, D-308)", .line = 2 },
         .{ .source = "scene: Shop\nbackdrop: Wal\nimage Wall:\n  \"r\"\npalette:\n  \".\" transparent\n  \"r\" 1 2 3", .message = "scene 'Shop' names image 'Wal', which is not declared", .line = 2, .hint = "Wall" },
         .{ .source = "backdrop: Wall", .message = "a backdrop belongs to a scene; put it under a 'scene:' line", .line = 1 },
         .{ .source = "image Lone:\n  \"r\"", .message = "image 'Lone' needs a 'palette:' declaration for its codes", .line = 1 },
@@ -2315,7 +2315,7 @@ test "P46-03: art mistakes are reported on their own line" {
         .{ .source = "palette:\n  \".\" transparent\n  \"r\" 1 2 300", .message = "palette code \"r\" has a colour value of 300; each of red, green, and blue is 0 to 255", .line = 3 },
         .{ .source = "palette:\n  \".\" transparent\npalette:\n  \".\" transparent", .message = "the palette is declared twice; a game has one palette (D-152)", .line = 3 },
         .{ .source = ART_BASE ++ "area Bel: 0 0 4 4", .message = "area 'Bel' is for a prop no scene declares in 'props:'", .line = 14, .hint = "Bell" },
-        .{ .source = ART_BASE ++ "area Bell: 300 0 30 4", .message = "area 'Bell' is 30x4 at (300, 0); an area is at least 1x1 and inside the 320x180 art", .line = 14 },
+        .{ .source = ART_BASE ++ "area Bell: 1260 0 30 4", .message = "area 'Bell' is 30x4 at (1260, 0); an area is at least 1x1 and inside the widest room, 1280x180 (D-308)", .line = 14 },
     };
     for (cases) |case| {
         const result = check_source(testing.allocator, case.source);
@@ -2488,7 +2488,7 @@ test "D-199: room block refusals name the line and the missing thing" {
     const cases = [_]Case{
         .{ .body = "room Yard:\n  mark Gate at 1 1\n", .line = 7, .says = "does not place mark 'Well'" },
         .{ .body = "room Yard:\n  mark Gate at 1 1\n  mark Well at 2 2\n  mark Pond at 3 3\n", .line = 10, .says = "does not list" },
-        .{ .body = "room Yard:\n  mark Gate at 320 1\n  mark Well at 2 2\n", .line = 8, .says = "outside the 320x180 art" },
+        .{ .body = "room Yard:\n  mark Gate at 320 1\n  mark Well at 2 2\n", .line = 8, .says = "outside room 'Yard', which is 320 wide" },
         .{ .body = "room Yard:\n  mark Gate at 1 1\n  mark Well at 2 2\n  exit Gate to Cellar at Door\n", .line = 10, .says = "not a scene" },
         .{ .body = "room Yard:\n  mark Gate at 1 1\n  mark Well at 2 2\n  exit Gate to Hall at Hearth\n", .line = 10, .says = "not a mark of scene 'Hall'" },
         .{ .body = "room Yard:\n  mark Gate at 1 1\n  mark Well at 2 2\n  walkway Gate to Door\n", .line = 10, .says = "not a mark of scene 'Yard'" },

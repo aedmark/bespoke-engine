@@ -6416,3 +6416,22 @@ test "D-305: compatibility fixture format-1-score-fades.bspk loads both fade lin
     try testing.expectEqual(world.lookup_relation("Calm").?.to_int(), fades[0].relation);
     try testing.expect(fades[1].negated and fades[1].param == .tempo and fades[1].target == 150 and fades[1].beats == 8);
 }
+
+test "D-308: compatibility fixture format-1-wide-room.bspk loads a room two screens wide" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-wide-room.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const quay = world.lookup_entity("Quay").?;
+    try testing.expectEqual(@as(u16, 640), loaded.art.room_width(quay));
+    try testing.expectEqual(@as(u16, 640), loaded.art.images[loaded.art.layer_for(quay).?.image].width);
+    // The crane's mark stands on the second screen.
+    const crane = spatial.graph.find_waypoint_in_room(quay, "Crane").?;
+    try testing.expectEqual(@as(u32, 600), spatial_mod.world_to_art(spatial.graph.get_waypoint(crane).?.pos).x);
+}

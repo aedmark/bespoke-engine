@@ -210,8 +210,8 @@ sprite Deckhand: DeckhandSheet
 
 room Quay:
   mark QuayDesk at 69 92
-  mark RestBench at 172 87
-  mark QuayForward at 249 86
+  mark RestBench at 492 87
+  mark QuayForward at 569 86
   mark Bollards at 120 92
   mark QuayCorner at 24 112
   mark CargoEnd at 214 108
@@ -219,6 +219,9 @@ room Quay:
   area TideBoard: 100 46 28 38
   start Deckhand at Bollards
   exit QuayForward to WatchOffice at OfficeDesk
+  # Two screens wide (P64-02, D-308): the desk, the tide board, and the cargo on the first; the
+  # crane, the rest bench, and the watch office's door on the second. The camera follows the
+  # player, and the society's patrols cross both.
   # In depth (P61-03): the floor runs from the harbour wall's foot on row 82 to row 118, and
   # people shrink toward the wall. The dispatcher's desk hides whoever works behind it to the
   # chest, the cargo whoever walks behind it, and neither footprint is walked through.
@@ -226,13 +229,13 @@ room Quay:
   behind 0 0 255 at 108
   behind 0 255 0 at 112
   no-go 255 0 0
-  walk area 4 83, 316 83, 316 100, 4 100
+  walk area 4 83, 636 83, 636 100, 4 100
   walk area 4 100, 50 100, 50 108, 4 108
-  walk area 88 100, 316 100, 316 104, 88 104
+  walk area 88 100, 636 100, 636 104, 88 104
   walk area 88 104, 140 104, 140 108, 88 108
-  walk area 186 104, 316 104, 316 112, 186 112
+  walk area 186 104, 636 104, 636 112, 186 112
   walk area 4 108, 140 108, 140 112, 4 112
-  walk area 4 112, 316 112, 316 118, 4 118
+  walk area 4 112, 636 112, 636 118, 4 118
 
 room WatchOffice:
   mark OfficeDesk at 121 86

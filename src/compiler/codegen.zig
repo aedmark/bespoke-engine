@@ -40,6 +40,7 @@ const walk_area_mod = @import("../walk_area.zig");
 const facing_mod = @import("../facing.zig");
 const mml = @import("../mml.zig");
 const music_clock = @import("../music_clock.zig");
+const camera_mod = @import("../camera.zig");
 const dialogue_lifecycle = @import("../dialogue.zig");
 pub const CompiledDraft = draft_mod.CompiledDraft;
 
@@ -3041,6 +3042,18 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 try self.chunk.emit_push_entity(music);
                 try self.chunk.emit_push_relation(rel);
                 try self.chunk.emit_push_const(music_clock.pack_order(f.target, f.beats));
+                try self.chunk.emit_remember(0);
+            },
+            .camera => |c| {
+                // An order the camera takes on its next step (P64-02, D-308): what, then whom.
+                const camera = try self.world.intern_entity(camera_mod.CAMERA_ENTITY);
+                try self.chunk.emit_push_entity(camera);
+                try self.chunk.emit_push_relation(try self.world.intern_relation_kind(camera_mod.ON_RELATION, .property, .entity));
+                try self.chunk.emit_push_const((try self.resolve_entity(c.target)).to_int());
+                try self.chunk.emit_remember(0);
+                try self.chunk.emit_push_entity(camera);
+                try self.chunk.emit_push_relation(try self.world.intern_relation_kind(camera_mod.ORDER_RELATION, .property, .number));
+                try self.chunk.emit_push_const(camera_mod.pack_order(c.order, c.ticks));
                 try self.chunk.emit_remember(0);
             },
             .play_score => |name| {

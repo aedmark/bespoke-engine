@@ -56,7 +56,7 @@ pub fn frame_point(p: Point2D) Point2D {
 pub fn world_to_art(p: Point2D) struct { x: u32, y: u32 } {
     const fx = WORLD_ORIGIN_X + p.x * WORLD_UNIT_X - @divTrunc(ART_FRAME_SCALE, 2);
     const fy = WORLD_ORIGIN_Y + p.y * WORLD_UNIT_Y - @divTrunc(ART_FRAME_SCALE, 2);
-    const ax = std.math.clamp(@divFloor(fx, ART_FRAME_SCALE), 0, 319);
+    const ax = std.math.clamp(@divFloor(fx, ART_FRAME_SCALE), 0, image_mod.MAX_ROOM_WIDTH - 1);
     const ay = std.math.clamp(@divFloor(fy, ART_FRAME_SCALE), 0, 179);
     return .{ .x = @intCast(ax), .y = @intCast(ay) };
 }
@@ -846,7 +846,7 @@ pub const SpatialSystem = struct {
     fn open_mask_for(self: *const SpatialSystem, floor: *const RoomFloor, walker: EntityId) u8 {
         const keep: ?image_mod.ArtPoint = if (self.agents.getPtr(walker)) |a| blk: {
             const at = walk_area_mod.art_of(a.pos);
-            break :blk .{ .x = @intCast(std.math.clamp(at.x, 0, image_mod.ART_WIDTH - 1)), .y = @intCast(std.math.clamp(at.y, 0, image_mod.ART_HEIGHT - 1)) };
+            break :blk .{ .x = @intCast(std.math.clamp(at.x, 0, image_mod.MAX_ROOM_WIDTH - 1)), .y = @intCast(std.math.clamp(at.y, 0, image_mod.ART_HEIGHT - 1)) };
         } else null;
         return walk_area_mod.open_mask(floor.areas, floor.shut, keep);
     }
@@ -854,7 +854,7 @@ pub const SpatialSystem = struct {
     fn open_for(self: *const SpatialSystem, floor: *const RoomFloor, walker: EntityId, buf: *[image_mod.MAX_WALK_AREAS]image_mod.WalkArea) []image_mod.WalkArea {
         const keep: ?image_mod.ArtPoint = if (self.agents.getPtr(walker)) |a| blk: {
             const at = walk_area_mod.art_of(a.pos);
-            break :blk .{ .x = @intCast(std.math.clamp(at.x, 0, image_mod.ART_WIDTH - 1)), .y = @intCast(std.math.clamp(at.y, 0, image_mod.ART_HEIGHT - 1)) };
+            break :blk .{ .x = @intCast(std.math.clamp(at.x, 0, image_mod.MAX_ROOM_WIDTH - 1)), .y = @intCast(std.math.clamp(at.y, 0, image_mod.ART_HEIGHT - 1)) };
         } else null;
         return walk_area_mod.open_areas(floor.areas, floor.shut, keep, buf);
     }

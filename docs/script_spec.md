@@ -649,7 +649,7 @@ on cue Catches(Guard, Hero):
 
 ### Layer images (P60-02, D-279)
 
-A scene's layer image is a second 320x180 picture, never drawn, whose colours mean something. The room block says what each colour does:
+A scene's layer image is a second picture the room's size, never drawn, whose colours mean something. The room block says what each colour does:
 
 ```bespoke
 scene Yard:
@@ -672,7 +672,7 @@ on cue Steps(Hero, Puddle):
   say Hero: "My boots!"
 ```
 
-- `layers: <Image>` under a scene names one 320x180 frame, from rows or a PNG, laid pixel for pixel over the backdrop.
+- `layers: <Image>` under a scene names one frame the room's size (320x180, or as wide as a wide room's backdrop, D-308), from rows or a PNG, laid pixel for pixel over the backdrop.
 - `behind <r> <g> <b> at <y>`: the backdrop's pixels under that colour are drawn over anyone whose feet stand above art row `y`, so a person walks behind a hedge until their feet pass the hedge's foot. Paint the colour over the scenery that should hide people and set `y` to the row where that scenery meets the ground. Depth needs a backdrop. In a scene with a backdrop, people are drawn farthest first by their feet, and a prop's sprite standing in front of someone is drawn over them.
 - `trigger <r> <g> <b>: <Prop>`: a walker whose feet enter that colour fires `Steps(Walker, Prop)` on the next tick, once per entry. The prop must be one the scene lists; it need not have a sprite. While the feet are inside, `#SteppedIn(Walker, Prop)` holds. The check reads each walker's position on the tick clock, so a replay fires the same cues.
 - `no-go <r> <g> <b>`: a walkway whose line between its marks crosses that colour is never walked, whether a `walkway` line declared it or it is the default chain, so walks go round and a mark standing in it cannot be reached.
@@ -750,6 +750,29 @@ routine Tide(Harbourmaster):
 - Whoever's feet are in an area with a facing faces that way, walking or standing, and walks in that direction's loop; it wins over a `face` line while they stay in the area.
 - An area's scale sizes people whose feet are in it, in place of the room's `scale` line.
 - Stored in the optional `WKRL` package section; a reader that skips it keeps every area open, unturned, and sized by the room.
+
+### Wide rooms and the camera (P64-02, D-308)
+
+A room is as wide as its backdrop, from 320 to 1280 art pixels; the screen shows 320 of it. Marks, props, walk areas, walk-to points, and the layer image use the room's own x, and the camera shows the part around the player.
+
+```bespoke
+scene Quay:
+  marks: Steps, Crane
+  backdrop: QuayWide        # 640x180
+
+on enter Quay:
+  pan camera to Crane over 4 ticks
+
+on cue Looks(Hero, Steps):
+  camera follows Hero
+```
+
+- In a wide room the camera follows the player: it stays put while they stand in the middle third of the screen, moves only as far as keeps them there, and never passes the room's edges. A new room starts with the player centred.
+- `pan camera to <Mark> [over <N> ticks]` moves the camera, an even share each tick, until the mark is centred within the room's edges, then holds there; one tick if `over` is left out, at most 60.
+- `camera at <Mark>` cuts there at once and holds. `camera follows <Actor>` lets go of a hold and follows that actor.
+- The camera is world state, `#` facts of the `Camera` entity, stepped each tick after the walkers, so saves, rewinds, and branch worlds keep it; the display glides between ticks. A room one screen wide keeps no camera facts, and the orders do nothing there.
+- A click or tap on the stage is read in the room's pixels, the camera's left edge added.
+- The camera lines compile to `remember` lines and add no opcode; an older reader refuses a package with a wide backdrop by its image size check.
 
 ### Agendas (P33-01, D-038, D-056)
 
@@ -1118,7 +1141,7 @@ room Yard:
   exit Well to Hall at Door
 ```
 
-- `mark <Mark> at <x> <y>` and `prop <Prop> at <x> <y>` place a mark or prop the scene lists, in art pixels on the 320x180 art (x 0 to 319, y 0 to 179). Once a scene has a room block, every mark and prop it lists needs a line there, except a mark a grid's `place` line positions (D-201), which must not have one; naming one the scene does not list is an error. The compiler snaps each position to the nearest world unit, which is 4.5 art pixels across and 3 down, so a mark sits within 2 art pixels of the spot given.
+- `mark <Mark> at <x> <y>` and `prop <Prop> at <x> <y>` place a mark or prop the scene lists, in art pixels on the room's art (x 0 to the room's width less one, 319 for a room one screen wide; y 0 to 179, D-308). Once a scene has a room block, every mark and prop it lists needs a line there, except a mark a grid's `place` line positions (D-201), which must not have one; naming one the scene does not list is an error. The compiler snaps each position to the nearest world unit, which is 4.5 art pixels across and 3 down, so a mark sits within 2 art pixels of the spot given.
 - `walkway <Mark> to <Mark>` joins two of the scene's marks both ways. A scene with any walkway line has only its declared walkways; without one, each mark joins the next in its `marks:` order, as before.
 - `exit <Mark> to <Scene> at <Mark>`: a plain walk that ends on the first mark takes the player to the other scene, standing on the second mark; a walk asked for while standing on it leaves at once (D-094). A mark has at most one exit. Exits work on the command line, in the desktop window, and in the browser; a host's own exits are taken first.
 - `start <Actor> at <Mark>` starts a cast member the scene lists on one of its marks (D-215), rather than the first mark of the first scene that lists them; an actor starts once. It is carried in the existing `CAST` package section.
@@ -1156,8 +1179,8 @@ sprite Lamplighter: LamplighterSheet
 ```
 
 - `palette:` lists up to 256 colours, one per line: a quoted code and three numbers from 0 to 255 for red, green, and blue. The first line is the transparent code (`"." transparent`), palette index 0, which is never drawn. Every code is one or two printable characters, all of the same width. `#` starts a comment, so colours are numbers rather than `#rrggbb`. A game has at most one palette, and it is a style rule (D-166): once declared, every colour in the game's art, rows and PNG files alike, must be one of its colours. A game whose art all comes from PNG files may declare none and use any colours.
-- `image <Name>:` lists the image's rows below it, one quoted row per line, each code naming a palette colour. Every row is the same width. `frames <W>x<H>` cuts the image into a grid of equal frames, numbered from 0 left to right, then top to bottom; without it the whole image is one frame. A frame is at most 320x180, the art resolution, and is drawn 4x in the 1280x720 frame.
-- `backdrop: <Image>` under a scene draws that image as the room. It must be one 320x180 frame. Over a backdrop the walkways and resting mark discs are hidden; hovering a mark still shows its prompt, and every click target is unchanged.
+- `image <Name>:` lists the image's rows below it, one quoted row per line, each code naming a palette colour. Every row is the same width. `frames <W>x<H>` cuts the image into a grid of equal frames, numbered from 0 left to right, then top to bottom; without it the whole image is one frame. A frame is at most 1280x180, the widest room, and is drawn 4x in the 1280x720 frame, which shows 320 art pixels across.
+- `backdrop: <Image>` under a scene draws that image as the room. It must be one frame 180 high and 320 to 1280 wide; a wider one makes a wide room the camera moves over (see Wide rooms and the camera). Over a backdrop the walkways and resting mark discs are hidden; hovering a mark still shows its prompt, and every click target is unchanged.
 - `sprite <Person or Prop>: <Image>` draws that cast member or prop from the image, its frame's bottom edge on the spot and centred across it. Indented lines give animations: `idle:` and `walk up:`, `walk down:`, `walk left:`, `walk right:`, each a list of frames, with `for N` showing a frame for N display frames at 60 Hz (6 when omitted, ten a second). A walking person plays the walk toward the mark it is heading to; with no walk for that direction, or standing still, it idles; with no idle it shows frame 0.
 - Direction loops (P60-04, D-281): a sprite or look may also declare the diagonal walks `walk up-left:`, `walk up-right:`, `walk down-left:`, `walk down-right:`, and a standing loop for each of the eight directions, `stand up:` through `stand down-right:`. A walking person takes the walk for its heading in eight directions, the distances compared as drawn; with no diagonal walk it takes the four-way walk above. A person standing still takes the stand loop for the way it faces; a diagonal it has no loop for falls back to its left or right half, and then to `idle`.
 - `<loop>: mirror <loop>`, such as `walk left: mirror walk right`, draws another loop of the same block flipped left to right, so an artist draws one side. The named loop must have frames of its own, and a loop may not mirror itself.

@@ -16,7 +16,8 @@
 
 // eslint-disable-next-line no-unused-vars
 function createRooms(desk, screen, hooks) {
-  const ART_W = 320;
+  const ART_W = 320; // one screen; a room is as wide as its backdrop, up to MAX_W (D-308)
+  const MAX_W = 1280;
   const ART_H = 180;
   const ZOOMS = [1, 2, 3, 4];
   const UNDO_DEPTH = 32;
@@ -31,7 +32,7 @@ function createRooms(desk, screen, hooks) {
   }
   function worldToArt(w) {
     const clamp = (v, hi) => Math.max(0, Math.min(hi, v));
-    return { x: clamp(Math.floor((280 + 18 * w.x - 2) / 4), ART_W - 1), y: clamp(Math.floor((380 + 12 * w.y - 2) / 4), ART_H - 1) };
+    return { x: clamp(Math.floor((280 + 18 * w.x - 2) / 4), MAX_W - 1), y: clamp(Math.floor((380 + 12 * w.y - 2) / 4), ART_H - 1) };
   }
   function snap(x, y) {
     return worldToArt(artToWorld(x, y));
@@ -261,6 +262,7 @@ function createRooms(desk, screen, hooks) {
       redo: [],
       commentsOk: false,
       backdrop: null, // ImageData of the backdrop, or null
+      w: ART_W, // the room's width: its backdrop's, and the view scrolls sideways over it
       error: '',
     };
 
@@ -280,13 +282,16 @@ function createRooms(desk, screen, hooks) {
 
     function loadBackdrop() {
       E.backdrop = null;
+      E.w = ART_W;
       if (!E.scene.backdrop) return;
       const art = hooks.listArt();
       const img = art && art.valid && art.images.find((i) => i.name === E.scene.backdrop);
       if (!img || !img.file) return;
       const px = hooks.readPixels(img.file);
-      if (!px || px.width !== ART_W || px.height !== ART_H) return;
-      bctx.putImageData(new ImageData(px.rgba, ART_W, ART_H), 0, 0);
+      if (!px || px.width < ART_W || px.width > MAX_W || px.height !== ART_H) return;
+      E.w = px.width;
+      back.width = E.w;
+      bctx.putImageData(new ImageData(px.rgba, E.w, ART_H), 0, 0);
       E.backdrop = true;
     }
 
@@ -308,7 +313,7 @@ function createRooms(desk, screen, hooks) {
 
     function draw() {
       const z = E.zoom;
-      const W = ART_W * z;
+      const W = E.w * z;
       const H = ART_H * z;
       if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
       ctx.imageSmoothingEnabled = false;
@@ -399,9 +404,9 @@ function createRooms(desk, screen, hooks) {
 
     function at(e) {
       const r = canvas.getBoundingClientRect();
-      const x = Math.floor((e.clientX - r.left) * ART_W / r.width);
+      const x = Math.floor((e.clientX - r.left) * E.w / r.width);
       const y = Math.floor((e.clientY - r.top) * ART_H / r.height);
-      return { x: Math.max(0, Math.min(ART_W - 1, x)), y: Math.max(0, Math.min(ART_H - 1, y)) };
+      return { x: Math.max(0, Math.min(E.w - 1, x)), y: Math.max(0, Math.min(ART_H - 1, y)) };
     }
 
     function hit(p, wantProp) {
@@ -829,7 +834,7 @@ function createRooms(desk, screen, hooks) {
       render();
     };
     E.state = () => ({
-      name: E.name, tool: E.tool, zoom: E.zoom, undo: E.undo.length, redo: E.redo.length, error: E.error,
+      name: E.name, tool: E.tool, zoom: E.zoom, width: E.w, undo: E.undo.length, redo: E.redo.length, error: E.error,
       selected: E.selected, block: E.scene.block, chained: E.model.chained,
       places: E.model.places.map((p) => ({ ...p, drawn: drawnOf(p) })),
       walkways: E.model.walkways, exits: E.model.exits, areas: E.model.areas,
@@ -840,7 +845,7 @@ function createRooms(desk, screen, hooks) {
     // For tests: a press, drag, and release at art pixels, through the same handlers.
     E.gesture = (points) => {
       const r = canvas.getBoundingClientRect();
-      const ev = (type, p) => new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: r.left + (p[0] + 0.5) * r.width / ART_W, clientY: r.top + (p[1] + 0.5) * r.height / ART_H });
+      const ev = (type, p) => new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: r.left + (p[0] + 0.5) * r.width / E.w, clientY: r.top + (p[1] + 0.5) * r.height / ART_H });
       canvas.dispatchEvent(ev('pointerdown', points[0]));
       for (const p of points.slice(1)) canvas.dispatchEvent(ev('pointermove', p));
       canvas.dispatchEvent(ev('pointerup', points[points.length - 1]));

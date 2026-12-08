@@ -17,6 +17,7 @@ const command_mod = @import("../command.zig");
 const duel_mod = @import("../duel.zig");
 const phrase_mod = @import("../phrase.zig");
 const mml = @import("../mml.zig");
+const camera_mod = @import("../camera.zig");
 const image_mod = @import("../image.zig");
 const png_mod = @import("../png.zig");
 
@@ -48,6 +49,13 @@ pub const Note = draft_mod.Note;
 pub const Notes = draft_mod.Notes;
 
 /// A fade's what, target, and beats, as `fade music` and a score's `fade` line write them.
+/// A camera order (P64-02, D-308): what, the mark or actor it names, and a pan's ticks.
+pub const CameraOrder = struct {
+    order: camera_mod.Order,
+    target: []const u8,
+    ticks: u32 = 1,
+};
+
 pub const MusicFade = struct {
     param: mml.FadeParam,
     target: i32,
@@ -187,6 +195,9 @@ pub const Stmt = union(enum) {
     play_score: ?[]const u8,
     /// `fade music <what> to <N> [over <beats>]` (P63-06, D-305).
     music_fade: MusicFade,
+    /// `pan camera to <Mark> [over <N> ticks]`, `camera at <Mark>`, or `camera follows <Actor>`
+    /// (P64-02, D-308).
+    camera: CameraOrder,
     /// `talk <Dialogue>` (P47-15, D-206): replaced by the dialogue's lines once the script is
     /// read (`expand_talks`), so code generation never meets one.
     talk: struct { name: []const u8, line: u32 },
@@ -3065,7 +3076,17 @@ pub const Parser = struct {
                 if (std.mem.eql(u8, r.scene, scene.name)) break r;
             } else null;
             if (room) |r| if (r.scale) |sc| try scalers.append(self.allocator, .{ .scene = scene.name, .far_y = sc.far_y, .far_pct = sc.far_pct, .near_y = sc.near_y, .near_pct = sc.near_pct });
+            // A room is as wide as its backdrop (D-308): its floor stays inside it.
+            const room_w: u16 = if (scene.backdrop) |bt| ast.art.images[try self.image_index(bt, "scene", scene.name)].width else image_mod.ART_WIDTH;
+            // A line parsed before the backdrop was known is held to the widest room; here it
+            // meets its own room's width.
+            if (room) |r| for (r.places) |pl| if (pl.x >= room_w)
+                return self.error_at(pl.at, "{s} '{s}' at ({d}, {d}) is outside room '{s}', which is {d} wide (D-308)", .{ if (pl.prop) "prop" else "mark", pl.name, pl.x, pl.y, scene.name, room_w });
+            if (room) |r| for (r.walk_tos) |w| if (w.point.x >= room_w)
+                return self.error_at(w.at, "walk to '{s}' at ({d}, {d}) is outside room '{s}', which is {d} wide (D-308)", .{ w.prop, w.point.x, w.point.y, scene.name, room_w });
             if (room) |r| for (r.walk_areas) |wa| {
+                for (wa.points) |p| if (p.x >= room_w)
+                    return self.error_at(wa.at, "walk area corner ({d}, {d}) is outside room '{s}', which is {d} wide (D-308)", .{ p.x, p.y, scene.name, room_w });
                 // One area answers to a name in the whole game, so `AreaShut(<Name>)` shuts one
                 // area (D-297).
                 if (wa.name.len > 0) for (walk_areas.items) |prior| if (std.mem.eql(u8, prior.name, wa.name))
@@ -3093,8 +3114,8 @@ pub const Parser = struct {
             };
             const index = try self.image_index(tok, "scene", scene.name);
             const image = ast.art.images[index];
-            if (image.width != image_mod.ART_WIDTH or image.height != image_mod.ART_HEIGHT or image.frame_count() != 1)
-                return self.error_at(tok, "layer image '{s}' of scene '{s}' is {d}x{d}; a layer image is one {d}x{d} frame (D-279)", .{ tok.slice, scene.name, image.width, image.height, image_mod.ART_WIDTH, image_mod.ART_HEIGHT });
+            if (image.width != room_w or image.height != image_mod.ART_HEIGHT or image.frame_count() != 1)
+                return self.error_at(tok, "layer image '{s}' of scene '{s}' is {d}x{d}; a layer image is one {d}x{d} frame, the room's size (D-279, D-308)", .{ tok.slice, scene.name, image.width, image.height, room_w, image_mod.ART_HEIGHT });
             if (rules.len == 0) return self.error_at(tok, "scene '{s}' names layer image '{s}', but its room block maps no colours; add 'behind', 'trigger', or 'no-go' lines to 'room {s}:'", .{ scene.name, tok.slice, scene.name });
             if (rules.len > image_mod.MAX_LAYER_RULES) return self.error_at(rules[image_mod.MAX_LAYER_RULES].at, "a layer maps at most {d} colours", .{image_mod.MAX_LAYER_RULES});
             for (rules, 0..) |rule, i| {
@@ -3182,8 +3203,8 @@ pub const Parser = struct {
                         return self.error_at(at, "{s} '{s}' expects 'at <x> <y>' in art pixels", .{ word, name });
                     n.* = try self.take_u32();
                 }
-                if (v[0] >= image_mod.ART_WIDTH or v[1] >= image_mod.ART_HEIGHT)
-                    return self.error_at(at, "{s} '{s}' at ({d}, {d}) is outside the {d}x{d} art", .{ word, name, v[0], v[1], image_mod.ART_WIDTH, image_mod.ART_HEIGHT });
+                if (v[0] >= image_mod.MAX_ROOM_WIDTH or v[1] >= image_mod.ART_HEIGHT)
+                    return self.error_at(at, "{s} '{s}' at ({d}, {d}) is outside the widest room, {d}x{d} (D-308)", .{ word, name, v[0], v[1], image_mod.MAX_ROOM_WIDTH, image_mod.ART_HEIGHT });
                 const prop = std.mem.eql(u8, word, "prop");
                 for (places.items) |prior| if (prior.prop == prop and std.mem.eql(u8, prior.name, name))
                     return self.error_at(at, "room '{s}' places {s} '{s}' twice", .{ scene, word, name });
@@ -3257,8 +3278,8 @@ pub const Parser = struct {
                 if (self.current.tag != .number or self.current.line != at.line) return self.error_at(at, shape, .{});
                 n.* = try self.take_u32();
             }
-            if (v[0] >= image_mod.ART_WIDTH or v[1] >= image_mod.ART_HEIGHT)
-                return self.error_at(at, "walk area corner ({d}, {d}) is outside the {d}x{d} art", .{ v[0], v[1], image_mod.ART_WIDTH, image_mod.ART_HEIGHT });
+            if (v[0] >= image_mod.MAX_ROOM_WIDTH or v[1] >= image_mod.ART_HEIGHT)
+                return self.error_at(at, "walk area corner ({d}, {d}) is outside the widest room, {d}x{d} (D-308)", .{ v[0], v[1], image_mod.MAX_ROOM_WIDTH, image_mod.ART_HEIGHT });
             if (points.items.len == image_mod.MAX_WALK_POINTS) return self.error_at(at, "a walk area has at most {d} corners", .{image_mod.MAX_WALK_POINTS});
             try points.append(self.allocator, .{ .x = @intCast(v[0]), .y = @intCast(v[1]) });
             if (self.current.tag != .comma or self.current.line != at.line) break;
@@ -3297,8 +3318,8 @@ pub const Parser = struct {
             if (self.current.tag != .number or self.current.line != at.line) return self.error_at(at, shape, .{});
             n.* = try self.take_u32();
         }
-        if (v[0] >= image_mod.ART_WIDTH or v[1] >= image_mod.ART_HEIGHT)
-            return self.error_at(at, "walk to '{s}' at ({d}, {d}) is outside the {d}x{d} art", .{ prop, v[0], v[1], image_mod.ART_WIDTH, image_mod.ART_HEIGHT });
+        if (v[0] >= image_mod.MAX_ROOM_WIDTH or v[1] >= image_mod.ART_HEIGHT)
+            return self.error_at(at, "walk to '{s}' at ({d}, {d}) is outside the widest room, {d}x{d} (D-308)", .{ prop, v[0], v[1], image_mod.MAX_ROOM_WIDTH, image_mod.ART_HEIGHT });
         var facing: ?image_mod.Direction = null;
         if (self.current.line == at.line and std.mem.eql(u8, self.current.slice, "facing")) {
             try self.advance();
@@ -5000,9 +5021,9 @@ pub const Parser = struct {
             n.* = try self.take_u32();
         }
         if (v[2] == 0 or v[3] == 0 or
-            @as(u64, v[0]) + v[2] > image_mod.ART_WIDTH or
+            @as(u64, v[0]) + v[2] > image_mod.MAX_ROOM_WIDTH or
             @as(u64, v[1]) + v[3] > image_mod.ART_HEIGHT)
-            return self.error_at(at, "area '{s}' is {d}x{d} at ({d}, {d}); an area is at least 1x1 and inside the {d}x{d} art", .{ target, v[2], v[3], v[0], v[1], image_mod.ART_WIDTH, image_mod.ART_HEIGHT });
+            return self.error_at(at, "area '{s}' is {d}x{d} at ({d}, {d}); an area is at least 1x1 and inside the widest room, {d}x{d} (D-308)", .{ target, v[2], v[3], v[0], v[1], image_mod.MAX_ROOM_WIDTH, image_mod.ART_HEIGHT });
         for (self.area_srcs.items) |prior| {
             if (std.mem.eql(u8, prior.target, target)) return self.error_at(at, "'{s}' has two areas; declare one", .{target});
         }
@@ -5338,8 +5359,8 @@ pub const Parser = struct {
             total_pixels += width * height;
             if (total_pixels > image_mod.MAX_ART_PIXELS)
                 return self.error_at(src.at, "image '{s}' takes the game's art past {d} pixels in all (D-182)", .{ src.name, image_mod.MAX_ART_PIXELS });
-            if (fw == 0 or fh == 0 or fw > image_mod.ART_WIDTH or fh > image_mod.ART_HEIGHT)
-                return self.error_at(size_at, "image '{s}' has frames of {d}x{d}; a frame is 1 to {d} wide and 1 to {d} tall (D-152)", .{ src.name, fw, fh, image_mod.ART_WIDTH, image_mod.ART_HEIGHT });
+            if (fw == 0 or fh == 0 or fw > image_mod.MAX_ROOM_WIDTH or fh > image_mod.ART_HEIGHT)
+                return self.error_at(size_at, "image '{s}' has frames of {d}x{d}; a frame is 1 to {d} wide and 1 to {d} tall (D-152, D-308)", .{ src.name, fw, fh, image_mod.MAX_ROOM_WIDTH, image_mod.ART_HEIGHT });
             if (width % fw != 0 or height % fh != 0)
                 return self.error_at(size_at, "image '{s}' is {d}x{d}, which frames of {d}x{d} do not tile", .{ src.name, width, height, fw, fh });
             const pixels = if (decoded) |d| d.pixels else try self.allocator.alloc(image_mod.Pixel, width * height);
@@ -5370,8 +5391,8 @@ pub const Parser = struct {
             const tok = scene.backdrop orelse continue;
             const index = try self.image_index(tok, "scene", scene.name);
             const image = images.items[index];
-            if (image.width != image_mod.ART_WIDTH or image.height != image_mod.ART_HEIGHT or image.frame_count() != 1)
-                return self.error_at(tok, "backdrop '{s}' of scene '{s}' is {d}x{d}; a backdrop is one {d}x{d} frame (D-152)", .{ tok.slice, scene.name, image.width, image.height, image_mod.ART_WIDTH, image_mod.ART_HEIGHT });
+            if (image.width < image_mod.ART_WIDTH or image.width > image_mod.MAX_ROOM_WIDTH or image.height != image_mod.ART_HEIGHT or image.frame_count() != 1)
+                return self.error_at(tok, "backdrop '{s}' of scene '{s}' is {d}x{d}; a backdrop is one frame {d} high and {d} to {d} wide (D-152, D-308)", .{ tok.slice, scene.name, image.width, image.height, image_mod.ART_HEIGHT, image_mod.ART_WIDTH, image_mod.MAX_ROOM_WIDTH });
             try backdrops.append(.{ .scene = scene.name, .image = index });
         }
 
@@ -6043,6 +6064,46 @@ pub const Parser = struct {
                             target = try self.parse_name();
                         }
                         try list.append(.{ .mover = .{ .kind = kind, .entity = who, .target = target, .line = @intCast(start.line), .col = @intCast(start.col) } });
+                        continue;
+                    };
+                    // Camera orders (P64-02, D-308): `pan` and `camera` are words.
+                    if (std.mem.eql(u8, start.slice, "pan") and self.next_word_on_line(start, "camera", "camera") != null) {
+                        try self.advance();
+                        try self.advance();
+                        if (self.current.line != start.line or !std.mem.eql(u8, self.current.slice, "to"))
+                            return self.error_at(start, "'pan camera' needs 'to' and a mark, such as pan camera to Bollards over 4 ticks", .{});
+                        try self.advance();
+                        if (self.current.tag != .identifier or self.current.line != start.line)
+                            return self.error_at(start, "'pan camera to' needs a mark", .{});
+                        // The mark's words stop at `over`, which a mark's name never holds.
+                        const mark = if (self.current.tag == .string_literal) (try self.expect(.string_literal)).slice else blk: {
+                            var words = std.array_list.Managed(u8).init(self.allocator);
+                            try words.appendSlice((try self.expect(.identifier)).slice);
+                            while ((self.current.tag == .identifier or self.current.tag == .number) and self.current.line == start.line and !std.mem.eql(u8, self.current.slice, "over")) {
+                                try words.append(' ');
+                                try words.appendSlice(self.current.slice);
+                                try self.advance();
+                            }
+                            break :blk try words.toOwnedSlice();
+                        };
+                        var ticks: u32 = 1;
+                        if (self.current.line == start.line and std.mem.eql(u8, self.current.slice, "over")) {
+                            try self.advance();
+                            ticks = try self.take_u32();
+                            if (self.current.line == start.line and (self.current.tag == .kw_ticks or std.mem.eql(u8, self.current.slice, "tick"))) try self.advance();
+                            if (ticks == 0 or ticks > camera_mod.MAX_PAN_TICKS)
+                                return self.error_at(start, "a camera pan takes 1 to {d} ticks", .{camera_mod.MAX_PAN_TICKS});
+                        }
+                        try list.append(.{ .camera = .{ .order = .pan, .target = mark, .ticks = ticks } });
+                        continue;
+                    }
+                    if (std.mem.eql(u8, start.slice, "camera")) if (self.next_word_on_line(start, "at", "follows")) |word| {
+                        try self.advance();
+                        try self.advance();
+                        if (self.current.tag != .identifier or self.current.line != start.line)
+                            return self.error_at(start, "'camera {s}' needs {s}", .{ word, if (std.mem.eql(u8, word, "at")) "a mark" else "who to follow" });
+                        const name = try self.parse_name();
+                        try list.append(.{ .camera = .{ .order = if (std.mem.eql(u8, word, "at")) .at else .follows, .target = name, .ticks = 0 } });
                         continue;
                     };
                     // `fade music <what> to <N> [over <beats>]` (P63-06, D-305): `fade` is a word.

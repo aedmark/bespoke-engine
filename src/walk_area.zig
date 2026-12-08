@@ -69,7 +69,7 @@ pub fn on_floor(areas: []const WalkArea, x: i32, y: i32) bool {
 /// otherwise the nearest point on any area's edge, rounded to a pixel that is on the floor.
 pub fn nearest_floor(areas: []const WalkArea, x: i32, y: i32) ?ArtPoint {
     if (areas.len == 0) return null;
-    if (on_floor(areas, x, y)) return .{ .x = @intCast(std.math.clamp(x, 0, image_mod.ART_WIDTH - 1)), .y = @intCast(std.math.clamp(y, 0, image_mod.ART_HEIGHT - 1)) };
+    if (on_floor(areas, x, y)) return .{ .x = @intCast(std.math.clamp(x, 0, image_mod.MAX_ROOM_WIDTH - 1)), .y = @intCast(std.math.clamp(y, 0, image_mod.ART_HEIGHT - 1)) };
     var best: ?ArtPoint = null;
     var best_d: i64 = std.math.maxInt(i64);
     for (areas) |a| {
@@ -88,7 +88,7 @@ pub fn nearest_floor(areas: []const WalkArea, x: i32, y: i32) ?ArtPoint {
                 while (dx <= 1) : (dx += 1) {
                     const cx = @as(i32, p.x) + dx;
                     const cy = @as(i32, p.y) + dy;
-                    if (cx < 0 or cy < 0 or cx >= image_mod.ART_WIDTH or cy >= image_mod.ART_HEIGHT) continue;
+                    if (cx < 0 or cy < 0 or cx >= image_mod.MAX_ROOM_WIDTH or cy >= image_mod.ART_HEIGHT) continue;
                     if (!inside(a.points, cx, cy)) continue;
                     const d = dist_sq(cx, cy, x, y);
                     if (d < pick_d) {
@@ -213,7 +213,7 @@ pub const Floor = struct {
 pub fn nearest_free(floor: Floor, x: i32, y: i32) ?ArtPoint {
     if (floor.holes.len == 0) return nearest_floor(floor.areas, x, y);
     if (floor.areas.len == 0) return null;
-    if (floor.contains(x, y)) return .{ .x = @intCast(std.math.clamp(x, 0, image_mod.ART_WIDTH - 1)), .y = @intCast(std.math.clamp(y, 0, image_mod.ART_HEIGHT - 1)) };
+    if (floor.contains(x, y)) return .{ .x = @intCast(std.math.clamp(x, 0, image_mod.MAX_ROOM_WIDTH - 1)), .y = @intCast(std.math.clamp(y, 0, image_mod.ART_HEIGHT - 1)) };
     var best: ?ArtPoint = null;
     var best_d: i64 = std.math.maxInt(i64);
     const Pick = struct {
@@ -224,7 +224,7 @@ pub fn nearest_free(floor: Floor, x: i32, y: i32) ?ArtPoint {
                 while (dx <= 1) : (dx += 1) {
                     const cx = @as(i32, p.x) + dx;
                     const cy = @as(i32, p.y) + dy;
-                    if (cx < 0 or cy < 0 or cx >= image_mod.ART_WIDTH or cy >= image_mod.ART_HEIGHT) continue;
+                    if (cx < 0 or cy < 0 or cx >= image_mod.MAX_ROOM_WIDTH or cy >= image_mod.ART_HEIGHT) continue;
                     if (!fl.contains(cx, cy)) continue;
                     const d = dist_sq(cx, cy, tx, ty);
                     if (d < bd.*) {
@@ -235,7 +235,7 @@ pub fn nearest_free(floor: Floor, x: i32, y: i32) ?ArtPoint {
             }
         }
         fn clamp_art(px: i32, py: i32) ArtPoint {
-            return .{ .x = @intCast(std.math.clamp(px, 0, image_mod.ART_WIDTH - 1)), .y = @intCast(std.math.clamp(py, 0, image_mod.ART_HEIGHT - 1)) };
+            return .{ .x = @intCast(std.math.clamp(px, 0, image_mod.MAX_ROOM_WIDTH - 1)), .y = @intCast(std.math.clamp(py, 0, image_mod.ART_HEIGHT - 1)) };
         }
     };
     for (floor.areas) |a| {
@@ -353,7 +353,7 @@ const Grid = struct {
     open: []u8,
 
     fn build(allocator: std.mem.Allocator, floor: Floor, from: ArtPoint, clip: ?Box) !?Grid {
-        var x0: i32 = image_mod.ART_WIDTH;
+        var x0: i32 = image_mod.MAX_ROOM_WIDTH;
         var y0: i32 = image_mod.ART_HEIGHT;
         var x1: i32 = -1;
         var y1: i32 = -1;
@@ -365,7 +365,7 @@ const Grid = struct {
         };
         x0 = @max(x0, 0);
         y0 = @max(y0, 0);
-        x1 = @min(x1, image_mod.ART_WIDTH - 1);
+        x1 = @min(x1, image_mod.MAX_ROOM_WIDTH - 1);
         y1 = @min(y1, image_mod.ART_HEIGHT - 1);
         // A leg's search (P64-01) looks only near the leg: pixels outside the box are shut.
         if (clip) |c| {
@@ -459,7 +459,7 @@ const Grid = struct {
 /// Whether a walker from `from` may cross art pixel (`x`, `y`), as `Grid` holds it: on the art
 /// and the floor, and in no footprint but one that holds `from`.
 fn open_px(floor: Floor, from: ArtPoint, x: i32, y: i32) bool {
-    if (x < 0 or y < 0 or x >= image_mod.ART_WIDTH or y >= image_mod.ART_HEIGHT) return false;
+    if (x < 0 or y < 0 or x >= image_mod.MAX_ROOM_WIDTH or y >= image_mod.ART_HEIGHT) return false;
     if (!on_floor(floor.areas, x, y)) return false;
     for (floor.holes) |hole| if (hole.covers(x, y) and !hole.covers(from.x, from.y)) return false;
     return true;
@@ -773,7 +773,7 @@ pub const AreaTable = struct {
         var t: AreaTable = .{ .n = @intCast(@min(areas.len, MAX_AREAS)) };
         const n = t.n;
         if (n == 0) return t;
-        var x0: i32 = image_mod.ART_WIDTH;
+        var x0: i32 = image_mod.MAX_ROOM_WIDTH;
         var y0: i32 = image_mod.ART_HEIGHT;
         var x1: i32 = -1;
         var y1: i32 = -1;
@@ -783,7 +783,7 @@ pub const AreaTable = struct {
             x1 = @max(x1, p.x);
             y1 = @max(y1, p.y);
         };
-        x1 = @min(x1, image_mod.ART_WIDTH - 1);
+        x1 = @min(x1, image_mod.MAX_ROOM_WIDTH - 1);
         y1 = @min(y1, image_mod.ART_HEIGHT - 1);
         const w = x1 - x0 + 1;
         const h = y1 - y0 + 1;

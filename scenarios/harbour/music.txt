@@ -16,71 +16,72 @@
   44 Tide at HighWater
   49 > go forward
   50 Tide at Turning
-  54 says Watch office. Try: read duty book.
-  54 > read duty book
-  55 Inside at Hush
-  55 layers heard: none
-  55 says The watch book records the dawn handover.
-  57 > go forward
-  61 Inside at Creak
-  61 says Market. Try: read market slate.
-  61 > read market slate
-  62 says The slate lists two parcels due on the packet.
+  55 Tide at Ebb
+  61 Tide at Falling
+  61 says Watch office. Try: read duty book.
+  61 > read duty book
+  62 says The watch book records the dawn handover.
   64 > go forward
-  68 Tide at Flood
-  68 layers heard: drums
-  69 says Chandlery. Try: take wick.
-  69 > take wick
-  70 says You take the spare wick for the shuttered signal lamp.
-  72 > go forward
-  73 Inside at Hush
-  73 layers heard: lead
-  77 says Net loft. Try: take flag.
-  77 > take flag
-  78 says You take the checked flag from the net loft.
-  79 Inside at Creak
-  80 > go forward
-  85 says Customs. Try: read manifest.
-  85 > read manifest
-  86 Inside at Lantern
-  86 says The manifest matches the parcels on the market slate.
-  88 > go forward
-  92 Inside at Draught
-  93 says Pump house. Try: turn lever.
-  93 > turn lever
-  94 says The pump starts. The water below the signal steps falls.
-  96 > go forward
-  98 Inside at Ledger
- 101 says Signal steps. Try: read bell code.
- 101 > read bell code
- 102 says The packet answers two strokes. Three means wait outside.
- 105 Tide at Flood
- 105 layers heard: lead drums
- 110 Tide at Rising
- 116 Tide at HighWater
- 121 Tide at Turning
- 127 Tide at Ebb
- 132 Tide at Falling
- 137 cue MusicAt(Tide, LowWater)
- 137 Tide at LowWater
- 138 says Low water. The steps below the signal rail stand dry.
- 143 Tide at Slack
- 148 Tide at Flood
- 150 > go forward
- 154 Tide at Rising
- 155 says Breakwater. Try: secure mooring.
- 155 > secure mooring
- 156 says The loose mooring holds fast against the swell.
- 158 > go forward
- 159 Tide at HighWater
- 163 says Beacon house. Try: signal packet.
- 163 > signal packet
- 164 says Two strokes answer from the channel. The dawn packet is clear.
- 165 Dawn at Sighted
- 165 layers heard: none
- 170 cue MusicAt(Dawn, Horn)
- 170 Dawn at Horn
- 171 says A horn answers from the channel. The dawn packet comes in on the flood.
- 174 Dawn at Nearing
- 179 Dawn at Berth
- 184 Dawn at Sighted
+  66 cue MusicAt(Tide, LowWater)
+  66 Tide at Flood
+  68 says Market. Try: read market slate.
+  68 > read market slate
+  69 says The slate lists two parcels due on the packet.
+  71 Tide at Rising
+  71 > go forward
+  76 says Chandlery. Try: take wick.
+  76 > take wick
+  77 Inside at Hush
+  77 layers heard: lead
+  77 says You take the spare wick for the shuttered signal lamp.
+  79 > go forward
+  83 Inside at Creak
+  84 says Net loft. Try: take flag.
+  84 > take flag
+  85 says You take the checked flag from the net loft.
+  87 > go forward
+  89 Inside at Lantern
+  92 says Customs. Try: read manifest.
+  92 > read manifest
+  93 says The manifest matches the parcels on the market slate.
+  95 > go forward
+  96 Inside at Draught
+ 100 says Pump house. Try: turn lever.
+ 100 > turn lever
+ 101 says The pump starts. The water below the signal steps falls.
+ 102 Inside at Ledger
+ 103 > go forward
+ 108 Inside at Shutter
+ 108 says Signal steps. Try: read bell code.
+ 108 > read bell code
+ 109 says The packet answers two strokes. Three means wait outside.
+ 115 Tide at Flood
+ 115 layers heard: lead drums
+ 120 Tide at Rising
+ 126 Tide at HighWater
+ 131 Tide at Turning
+ 137 Tide at Ebb
+ 142 Tide at Falling
+ 147 cue MusicAt(Tide, LowWater)
+ 147 Tide at LowWater
+ 148 says Low water. The steps below the signal rail stand dry.
+ 153 Tide at Slack
+ 157 > go forward
+ 158 Tide at Flood
+ 162 says Breakwater. Try: secure mooring.
+ 162 > secure mooring
+ 163 says The loose mooring holds fast against the swell.
+ 164 Tide at Rising
+ 165 > go forward
+ 169 Tide at HighWater
+ 170 says Beacon house. Try: signal packet.
+ 170 > signal packet
+ 171 says Two strokes answer from the channel. The dawn packet is clear.
+ 175 Dawn at Sighted
+ 175 layers heard: none
+ 180 cue MusicAt(Dawn, Horn)
+ 180 Dawn at Horn
+ 181 says A horn answers from the channel. The dawn packet comes in on the flood.
+ 184 Dawn at Nearing
+ 189 Dawn at Berth
+ 194 Dawn at Sighted

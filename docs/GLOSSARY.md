@@ -78,6 +78,8 @@ The words BeSpoke uses, in plain language, and which word to use where. This is 
 | layer image | A second picture of a scene whose colours mark where people walk behind the scenery, where stepping fires a cue, and where nobody walks | `layers:`, `behind`, `trigger`, `no-go`, `Steps`, `#SteppedIn`, `image.Layer`, `LAYR` (D-279) | priority screen, control map |
 | mark | A named spot in a scene where characters stand and walk to | `marks:`; a waypoint in the map code | waypoint (in user copy) |
 | room block | A scene's layout in art pixels: where each mark and prop stands, the walkways between marks, and the exits to other scenes | `room <Scene>:` (D-199) | layout file, room script |
+| wide room | A room whose backdrop is wider than one screen, up to four; the camera shows 320 art pixels of it | `MAX_ROOM_WIDTH`, `Art.room_width` (D-308) | scrolling room, panorama |
+| camera | Which part of a wide room the screen shows: it follows the player, or holds or pans where a script says | `camera follows`, `camera at`, `pan camera to`, `src/camera.zig`, the `Camera` entity (D-308) | viewport, scroll position |
 | verb | A player action from the verb bar: Walk, Look, Talk, Take, Use | `verb` | |
 | choice | A dialogue option, shown only while its `if` or `where` condition holds | `choice` (D-046) | dialogue tree, flag |
 | dialogue block | A named conversation of `say`, `choice`, and `talk` lines, run from any handler or routine with `talk <Name>`; it plays exactly as the same lines written inline | `dialogue <Name>:` (D-206) | sub-dialogue, dialogue file |

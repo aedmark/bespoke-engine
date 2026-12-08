@@ -24,6 +24,9 @@ const EntityId = @import("world.zig").EntityId;
 /// The art resolution (D-152). A frame never exceeds it.
 pub const ART_WIDTH: u16 = 320;
 pub const ART_HEIGHT: u16 = 180;
+/// The widest a room may be, in art pixels (P64-02, D-308): its backdrop is 320 to this wide
+/// and 180 high, and the camera shows 320 of it at once.
+pub const MAX_ROOM_WIDTH: u16 = 1280;
 /// Whole-number scale from art pixels to the 1280x720 frame (D-097, D-152).
 pub const SCALE: u16 = 4;
 /// The most colours a script's `palette:` may declare (D-182). Art without a palette has no
@@ -122,7 +125,8 @@ pub fn validate_name(name: []const u8) Error!void {
 /// side and pixel limits, so `width * height` bytes is a bounded read.
 pub fn validate_size(width: u16, height: u16, frame_width: u16, frame_height: u16) Error!void {
     if (frame_width == 0 or frame_height == 0) return Error.InvalidImageSize;
-    if (frame_width > ART_WIDTH or frame_height > ART_HEIGHT) return Error.InvalidImageSize;
+    // A frame fits the widest room (D-308); an older reader's 320 refuses a wide backdrop.
+    if (frame_width > MAX_ROOM_WIDTH or frame_height > ART_HEIGHT) return Error.InvalidImageSize;
     if (width == 0 or height == 0 or width > MAX_SHEET_SIDE or height > MAX_SHEET_SIDE) return Error.InvalidImageSize;
     if (@as(usize, width) * height > MAX_SHEET_PIXELS) return Error.InvalidImageSize;
     if (width % frame_width != 0 or height % frame_height != 0) return Error.InvalidImageSize;
@@ -536,7 +540,7 @@ pub const Area = struct {
 
     pub fn valid(self: Area) bool {
         return self.entity != .none and self.w > 0 and self.h > 0 and
-            @as(u32, self.x) + self.w <= ART_WIDTH and @as(u32, self.y) + self.h <= ART_HEIGHT;
+            @as(u32, self.x) + self.w <= MAX_ROOM_WIDTH and @as(u32, self.y) + self.h <= ART_HEIGHT;
     }
 };
 
@@ -632,9 +636,9 @@ pub const Layer = struct {
     /// The rule for the layer pixel at art (x, y), if its colour has one. A transparent pixel
     /// has none.
     pub fn rule_at(self: Layer, art: *const Art, x: u32, y: u32) ?LayerRule {
-        if (x >= ART_WIDTH or y >= ART_HEIGHT) return null;
         const img = art.images[self.image];
-        const p = img.pixels[y * @as(usize, ART_WIDTH) + x];
+        if (x >= img.width or y >= ART_HEIGHT) return null;
+        const p = img.pixels[y * @as(usize, img.width) + x];
         if (p.a == 0) return null;
         for (self.rules) |rule| {
             if (rule.colour.r == p.r and rule.colour.g == p.g and rule.colour.b == p.b) return rule;
@@ -710,7 +714,7 @@ pub const WalkTo = struct {
     facing: ?Direction = null,
 
     pub fn valid(self: WalkTo) bool {
-        return self.entity != .none and self.at.x < ART_WIDTH and self.at.y < ART_HEIGHT;
+        return self.entity != .none and self.at.x < MAX_ROOM_WIDTH and self.at.y < ART_HEIGHT;
     }
 };
 
@@ -728,7 +732,7 @@ pub const WalkArea = struct {
 
     pub fn valid(self: WalkArea) bool {
         if (self.scene == .none or self.points.len < 3 or self.points.len > MAX_WALK_POINTS) return false;
-        for (self.points) |p| if (p.x >= ART_WIDTH or p.y >= ART_HEIGHT) return false;
+        for (self.points) |p| if (p.x >= MAX_ROOM_WIDTH or p.y >= ART_HEIGHT) return false;
         if (self.scale) |sc| if (!sc.valid() or sc.scene != self.scene) return false;
         return true;
     }
@@ -819,6 +823,12 @@ pub const Art = struct {
         return null;
     }
 
+    /// How wide `scene` is, in art pixels (D-308): its backdrop's width, or one screen.
+    pub fn room_width(self: *const Art, scene: EntityId) u16 {
+        const b = self.backdrop_for(scene) orelse return ART_WIDTH;
+        return b.width;
+    }
+
     pub fn backdrop_for(self: *const Art, scene: EntityId) ?*const Image {
         for (self.backdrops) |b| if (b.scene == scene) return &self.images[b.image];
         return null;
@@ -842,8 +852,8 @@ pub const Art = struct {
         for (self.backdrops, 0..) |b, i| {
             if (b.scene == .none or b.image >= self.images.len) return Error.InvalidImageBinding;
             const image = self.images[b.image];
-            // A backdrop fills the art resolution with one frame (D-152).
-            if (image.width != ART_WIDTH or image.height != ART_HEIGHT or image.frame_count() != 1) return Error.InvalidImageBinding;
+            // A backdrop is one frame, 180 high and one to four screens wide (D-152, D-308).
+            if (image.width < ART_WIDTH or image.width > MAX_ROOM_WIDTH or image.height != ART_HEIGHT or image.frame_count() != 1) return Error.InvalidImageBinding;
             for (self.backdrops[0..i]) |prior| if (prior.scene == b.scene) return Error.InvalidImageBinding;
         }
         for (self.sprites, 0..) |sprite, i| {
@@ -905,8 +915,8 @@ pub const Art = struct {
         for (self.layers, 0..) |layer, li| {
             if (layer.scene == .none or layer.image >= self.images.len) return Error.InvalidImageBinding;
             const image = self.images[layer.image];
-            // A layer lies pixel for pixel over the backdrop, so it is one 320x180 frame too.
-            if (image.width != ART_WIDTH or image.height != ART_HEIGHT or image.frame_count() != 1) return Error.InvalidImageBinding;
+            // A layer lies pixel for pixel over the backdrop, so it is one frame the room's size.
+            if (image.width != self.room_width(layer.scene) or image.height != ART_HEIGHT or image.frame_count() != 1) return Error.InvalidImageBinding;
             if (layer.rules.len == 0 or layer.rules.len > MAX_LAYER_RULES) return Error.InvalidImageBinding;
             for (layer.rules, 0..) |rule, ri| {
                 switch (rule.kind) {
@@ -926,6 +936,8 @@ pub const Art = struct {
         if (self.walk_areas.len > MAX_BINDINGS) return Error.InvalidImageBinding;
         for (self.walk_areas, 0..) |wa, wi| {
             if (!wa.valid()) return Error.InvalidImageBinding;
+            // Corners lie inside their room, however wide it is (D-308).
+            for (wa.points) |p| if (p.x >= self.room_width(wa.scene)) return Error.InvalidImageBinding;
             var same: usize = 0;
             for (self.walk_areas[0..wi]) |prior| if (prior.scene == wa.scene) {
                 same += 1;
@@ -1132,9 +1144,12 @@ test "P48-12: a game's images together stay under the total pixel cap" {
     try std.testing.expectError(Error.InvalidImageSize, (Art{ .images = &sheets }).validate());
 }
 
-test "P46-01: a backdrop is one 320x180 frame and a larger frame is refused" {
+test "P46-01: a backdrop is one frame up to the widest room, and a larger frame is refused" {
     try validate_size(ART_WIDTH, ART_HEIGHT, ART_WIDTH, ART_HEIGHT);
-    try std.testing.expectError(Error.InvalidImageSize, validate_size(ART_WIDTH + 1, ART_HEIGHT, ART_WIDTH + 1, ART_HEIGHT));
+    // A frame may be as wide as the widest room (D-308), never taller than the art.
+    try validate_size(MAX_ROOM_WIDTH, ART_HEIGHT, MAX_ROOM_WIDTH, ART_HEIGHT);
+    try std.testing.expectError(Error.InvalidImageSize, validate_size(MAX_ROOM_WIDTH + 1, ART_HEIGHT, MAX_ROOM_WIDTH + 1, ART_HEIGHT));
+    try std.testing.expectError(Error.InvalidImageSize, validate_size(ART_WIDTH, ART_HEIGHT + 1, ART_WIDTH, ART_HEIGHT + 1));
     try std.testing.expectError(Error.InvalidImageSize, validate_size(MAX_SHEET_SIDE, MAX_SHEET_SIDE, 32, 32));
     try validate_size(1024, 1024, 32, 32);
 }
@@ -1189,8 +1204,14 @@ test "P46-03: bindings name real images, a backdrop is one 320x180 frame, and st
 test "P46-05: an area stays on the art and names one prop once" {
     const room = Area{ .entity = EntityId.from_int(5), .x = 300, .y = 170, .w = 20, .h = 10 };
     try std.testing.expect(room.valid());
+    // An area may lie anywhere in the widest room (D-308), never past it or below the art.
     var past = room;
+    past.x = MAX_ROOM_WIDTH - 20;
+    try std.testing.expect(past.valid());
     past.w = 21;
+    try std.testing.expect(!past.valid());
+    past = room;
+    past.h = 11;
     try std.testing.expect(!past.valid());
     try (Art{ .areas = &.{room} }).validate();
     try std.testing.expectError(Error.InvalidImageBinding, (Art{ .areas = &.{ room, room } }).validate());

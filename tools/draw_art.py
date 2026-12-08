@@ -4390,6 +4390,12 @@ HB_CARGO_X0, HB_CARGO_X1, HB_CARGO_BACK, HB_CARGO_FOOT, HB_CARGO_HEIGHT = 140, 1
 HB_CARGO_TOP_X0, HB_CARGO_TOP_X1, HB_CARGO_TOP_HEIGHT = 146, 170, 10
 # The watch office's chart table, with the duty book open on it.
 HB_TABLE_X0, HB_TABLE_X1, HB_TABLE_BACK, HB_TABLE_FOOT, HB_TABLE_HEIGHT = 150, 230, 96, 104, 16
+# The quay is two screens wide (P64-02, D-308): the first holds the desk, the tide board, and the
+# cargo; the second the crane, the rest bench, and the watch office's front at the far right.
+HB_QUAY_W = 640
+HB_OFFICE_X = 546
+HB_BENCH_X = 470
+HB_CRANE_X = 352
 HB_BEHIND = (0, 0, 255)
 HB_BEHIND_2 = (0, 255, 0)
 HB_NO_GO = (255, 0, 0)
@@ -4426,37 +4432,39 @@ def harbour_cargo(cv: Canvas, top: RGB, face: RGB, edge: RGB, shade: RGB, rope: 
 
 
 def harbour_quay_backdrop() -> Canvas:
-    """The quay at dawn in depth (P61-03): the packet waiting beyond the harbour wall, the tide
-    board on its posts, the rest bench against the coping, the watch office's door at the right,
-    flagstones that grow toward the front, and the dispatcher's desk and the cargo standing out
-    on the quay."""
+    """The quay at dawn in depth (P61-03), two screens wide (P64-02): the packet waiting beyond
+    the harbour wall, the tide board on its posts, the dispatcher's desk and the cargo out on the
+    quay; then the harbour crane, the rest bench against the coping, and the watch office's door
+    at the far right. Flagstones grow toward the front across both."""
     rng = random.Random(6103)
     foot = HB_WALL_FOOT
-    cv = Canvas(W, H, (60, 70, 110))
+    qw = HB_QUAY_W
+    cv = Canvas(qw, H, (60, 70, 110))
     # A dawn sky, deep blue above to gold at the horizon.
     for y in range(0, 44):
         t = y / 43
-        cv.hline(0, W - 1, y, (int(60 + t * 180), int(70 + t * 112), int(110 + t * 30)))
+        cv.hline(0, qw - 1, y, (int(60 + t * 180), int(70 + t * 112), int(110 + t * 30)))
     # The sea out to the shoals, and the packet waiting outside them.
-    cv.rect(0, 44, W, 30, HB_SEA)
+    cv.rect(0, 44, qw, 30, HB_SEA)
     for y in range(46, 74, 4):
-        for x in range((y * 7) % 13, W, 23):
+        for x in range((y * 7) % 13, qw, 23):
             cv.hline(x, x + 6, y, HB_SEA_LIT)
-    cv.hline(0, W - 1, 44, (236, 196, 150))
+    cv.hline(0, qw - 1, 44, (236, 196, 150))
     cv.hline(224, 300, 50, (214, 196, 150))
     cv.hline(232, 290, 51, (190, 176, 140))
+    cv.hline(400, 452, 49, (214, 196, 150))
     cv.rect(146, 40, 30, 5, BB_BOAT_RED)
     cv.hline(148, 173, 45, BB_BOAT_SHADE)
     cv.vline(156, 26, 40, (52, 40, 30))
     cv.vline(166, 29, 40, (52, 40, 30))
     cv.rect(151, 28, 10, 9, (238, 230, 214))
     cv.rect(162, 31, 9, 7, (238, 230, 214))
-    # The harbour wall's coping along the back of the quay, with two bollards.
-    cv.rect(0, 74, W, foot - 74 + 1, HB_STONE)
-    cv.hline(0, W - 1, 74, HB_STONE_LIT)
-    for x in range(0, W, 18):
+    # The harbour wall's coping along the back of the quay, with three bollards.
+    cv.rect(0, 74, qw, foot - 74 + 1, HB_STONE)
+    cv.hline(0, qw - 1, 74, HB_STONE_LIT)
+    for x in range(0, qw, 18):
         cv.vline(x, 75, foot, HB_STONE_DARK)
-    for bx in (46, 206):
+    for bx in (46, 206, 300):
         cv.rect(bx, 66, 8, 12, (40, 38, 40))
         cv.rect(bx - 1, 65, 10, 3, (60, 58, 60))
     # Lobster pots stacked at the back left.
@@ -4472,29 +4480,43 @@ def harbour_quay_backdrop() -> Canvas:
     cv.hline(100, 127, 63, (78, 54, 32))
     for k, w in enumerate((18, 12, 20, 9)):
         cv.rect(103, 47 + k * 4, w, 2, (40, 72, 112) if k % 2 == 0 else (150, 52, 36))
+    # The harbour crane on the coping: a timber post, its jib out over the water, a hook on its
+    # rope, and a net of barrels hanging from it.
+    cx = HB_CRANE_X
+    cv.rect(cx, 22, 6, foot - 22 + 1, (78, 54, 32))
+    cv.rect(cx - 4, foot - 6, 14, 7, (60, 42, 26))
+    cv.line(cx + 5, 24, cx + 58, 30, (78, 54, 32))
+    cv.line(cx + 5, 25, cx + 58, 31, (78, 54, 32))
+    cv.line(cx + 5, 40, cx + 30, 27, (96, 68, 40))
+    cv.vline(cx + 56, 31, 54, (52, 40, 30))
+    cv.rect(cx + 50, 54, 13, 10, (120, 86, 52))
+    for k in range(cx + 51, cx + 63, 3):
+        cv.vline(k, 54, 63, (84, 58, 34))
     # The rest bench against the coping (`RestBench` in front of it).
-    cv.rect(150, 74, 46, 3, HB_PINE)
-    cv.rect(150, 77, 46, 2, HB_PINE_SHADE)
-    for lx in (152, 192):
+    bx0 = HB_BENCH_X
+    cv.rect(bx0, 74, 46, 3, HB_PINE)
+    cv.rect(bx0, 77, 46, 2, HB_PINE_SHADE)
+    for lx in (bx0 + 2, bx0 + 42):
         cv.vline(lx, 79, foot, HB_PINE_SHADE)
-    # The watch office's front at the right, its door open (`QuayForward` at the foot).
-    cv.rect(226, 14, 94, foot - 14 + 1, (88, 80, 76))
+    # The watch office's front at the far right, its door open (`QuayForward` at the foot).
+    ox = HB_OFFICE_X
+    cv.rect(ox, 14, qw - ox, foot - 14 + 1, (88, 80, 76))
     for y in range(18, foot, 7):
-        cv.hline(226, W - 1, y, (70, 64, 62))
-    cv.rect(222, 10, 98, 5, (54, 46, 44))
-    cv.rect(236, 48, 26, foot - 48 + 1, BB_OAK_DARK)
-    cv.rect(238, 50, 22, foot - 50 + 1, (34, 30, 30))
-    cv.rect(238, 50, 6, foot - 50 + 1, BB_OAK)
-    cv.rect(240, 36, 18, 8, (232, 224, 196))
-    cv.hline(242, 255, 39, (40, 40, 48))
-    cv.rect(276, 34, 30, 26, (64, 48, 34))
-    cv.rect(278, 36, 26, 22, (232, 196, 110))
-    cv.vline(290, 36, 57, (64, 48, 34))
-    cv.hline(278, 303, 46, (64, 48, 34))
-    cv.rect(268, 26, 4, 8, (40, 40, 44))
-    cv.rect(266, 33, 8, 6, (250, 214, 120))
+        cv.hline(ox, qw - 1, y, (70, 64, 62))
+    cv.rect(ox - 4, 10, qw - ox + 4, 5, (54, 46, 44))
+    cv.rect(ox + 10, 48, 26, foot - 48 + 1, BB_OAK_DARK)
+    cv.rect(ox + 12, 50, 22, foot - 50 + 1, (34, 30, 30))
+    cv.rect(ox + 12, 50, 6, foot - 50 + 1, BB_OAK)
+    cv.rect(ox + 14, 36, 18, 8, (232, 224, 196))
+    cv.hline(ox + 16, ox + 29, 39, (40, 40, 48))
+    cv.rect(ox + 50, 34, 30, 26, (64, 48, 34))
+    cv.rect(ox + 52, 36, 26, 22, (232, 196, 110))
+    cv.vline(ox + 64, 36, 57, (64, 48, 34))
+    cv.hline(ox + 52, ox + 77, 46, (64, 48, 34))
+    cv.rect(ox + 42, 26, 4, 8, (40, 40, 44))
+    cv.rect(ox + 40, 33, 8, 6, (250, 214, 120))
     # The quay's flagstones, growing toward the front.
-    beard_courses(cv, rng, (58, 56, 54), ((104, 100, 94), (116, 112, 104), (96, 92, 88)), (140, 136, 126), 4)
+    beard_courses(cv, rng, (58, 56, 54), ((104, 100, 94), (116, 112, 104), (96, 92, 88)), (140, 136, 126), 4, 0, qw - 1)
     # The desk and the cargo, with their shadows on the flags.
     for xx in range(HB_DESK_X0 + 2, HB_DESK_X1 + 5):
         cv.put(xx, HB_DESK_FOOT + 1, (44, 42, 42))
@@ -4508,8 +4530,9 @@ def harbour_quay_backdrop() -> Canvas:
 
 def harbour_quay_layers() -> Canvas:
     """The quay's layers (P61-03, D-279): the desk covers whoever works behind it, the cargo
-    whoever walks behind it, each from its own baseline, and both footprints are no-go."""
-    cv = Canvas(W, H, None)
+    whoever walks behind it, each from its own baseline, and both footprints are no-go. It is
+    as wide as the quay (D-308)."""
+    cv = Canvas(HB_QUAY_W, H, None)
     c = HB_BEHIND
     harbour_desk(cv, c, c, c, c)
     c = HB_BEHIND_2

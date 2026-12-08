@@ -1328,7 +1328,7 @@ const StageFloor = struct {
 
 fn art_point(x: i32, y: i32) image_mod.ArtPoint {
     const at = spatial_mod.world_to_art(.{ .x = x, .y = y });
-    return .{ .x = @intCast(std.math.clamp(at.x, 0, image_mod.ART_WIDTH - 1)), .y = @intCast(std.math.clamp(at.y, 0, image_mod.ART_HEIGHT - 1)) };
+    return .{ .x = @intCast(std.math.clamp(at.x, 0, image_mod.MAX_ROOM_WIDTH - 1)), .y = @intCast(std.math.clamp(at.y, 0, image_mod.ART_HEIGHT - 1)) };
 }
 
 /// A person's footprint where their feet stand, at the size their scaler draws them (D-280).
@@ -1411,6 +1411,10 @@ pub const DisplayWindow = struct {
     fade: effects_mod.Fade = .{},
     /// The shades the frame being drawn turns on, one bit per `Art.shades` index.
     shaded_now: u64 = 0,
+    /// The camera's left edge as drawn, in canvas pixels (D-308): it eases toward the frame's
+    /// `camera_x` each draw and jumps there when the scene changes.
+    camera_px: i32 = 0,
+    camera_scene: EntityId = .none,
     balloon_revision: u32 = 0,
     balloon_from_frame: bool = false,
     hovered_choice: ?u8 = null,
@@ -1774,6 +1778,27 @@ pub const DisplayWindow = struct {
         return self.fade.phase(self.animation_clock);
     }
 
+    /// Eases the drawn camera toward the frame's (D-308): a sixth of the way each draw, at least
+    /// a pixel, so a tick's step glides over the frames before the next tick. A new scene
+    /// starts where its camera stands.
+    fn follow_camera(self: *DisplayWindow, frame: *const RenderFrame) void {
+        const goal: i32 = @as(i32, @intCast(frame.camera_x)) * image_mod.SCALE;
+        if (frame.scene_entity != self.camera_scene) {
+            self.camera_scene = frame.scene_entity;
+            self.camera_px = goal;
+            return;
+        }
+        const gap = goal - self.camera_px;
+        if (gap == 0) return;
+        const step = @divTrunc(gap, 6);
+        self.camera_px += if (step != 0) step else std.math.sign(gap);
+    }
+
+    /// The screen point a click at (`x`, `y`) means on the stage, in room pixels (D-308).
+    pub fn stage_point(self: *const DisplayWindow, x: i32, y: i32) Point {
+        return .{ .x = x + self.camera_px, .y = y };
+    }
+
     /// Multiplies the stage above the message band by `num / den`, for a fade (D-299).
     fn darken_stage(self: *DisplayWindow, num: u64, den: u64) void {
         const cv = self.canvas orelse return;
@@ -1842,14 +1867,14 @@ pub const DisplayWindow = struct {
         const foot = @divFloor(feet - 1, s);
         const ax0: i32 = @max(0, @divFloor(box.x, s));
         const ay0: i32 = @max(0, @divFloor(box.y, s));
-        const ax1: i32 = @min(@as(i32, image_mod.ART_WIDTH), @divFloor(box.x + box.w + s - 1, s));
+        const ax1: i32 = @min(@as(i32, backdrop.width), @divFloor(box.x + box.w + s - 1, s));
         const ay1: i32 = @min(@as(i32, image_mod.ART_HEIGHT), @divFloor(box.y + box.h + s - 1, s));
         var ay = ay0;
         while (ay < ay1) : (ay += 1) {
             var ax = ax0;
             while (ax < ax1) : (ax += 1) {
                 if (!layer.covers(art, @intCast(ax), @intCast(ay), foot)) continue;
-                var px = backdrop.pixels[@as(usize, @intCast(ay)) * image_mod.ART_WIDTH + @as(usize, @intCast(ax))];
+                var px = backdrop.pixels[@as(usize, @intCast(ay)) * backdrop.width + @as(usize, @intCast(ax))];
                 if (px.a == 0) continue;
                 if (colour_map) |map| px = map.remap(px);
                 cv.put_art_pixel(ax, ay, px);
@@ -2714,9 +2739,11 @@ pub const DisplayWindow = struct {
             const panel = self.dialogue_panel_for(b);
             self.hovered_choice = hit_test_dialogue_panel(x, y, b, &panel);
         };
-        self.hovered_wp = hit_test_waypoint(x, y, frame.waypoints[0..frame.waypoint_count], self.width, self.height);
-        self.hovered_hotspot = hit_test_hotspot_in(x, y, frame, self.width, self.height, self.art);
-        self.hovered_actor = hit_test_actor_in(x, y, frame, self.width, self.height, self.art);
+        // The stage is hit in room pixels, the camera's edge added (D-308).
+        const sx = x + self.camera_px;
+        self.hovered_wp = hit_test_waypoint(sx, y, frame.waypoints[0..frame.waypoint_count], self.width, self.height);
+        self.hovered_hotspot = hit_test_hotspot_in(sx, y, frame, self.width, self.height, self.art);
+        self.hovered_actor = hit_test_actor_in(sx, y, frame, self.width, self.height, self.art);
         self.hovered_party_member = hit_test_party_portrait(x, y, frame.party_count, self.width);
     }
 
@@ -3152,7 +3179,7 @@ pub const DisplayWindow = struct {
                             // the floor point it picks past the mark nearest it (D-282); otherwise
                             // walk to nearest waypoint
                             if (event.button.y >= 72 and event.button.y < self.height - 76) {
-                                if (walk_area_target(frame, self.art, event.button.x, event.button.y, self.width, self.height)) |t| {
+                                if (walk_area_target(frame, self.art, event.button.x + self.camera_px, event.button.y, self.width, self.height)) |t| {
                                     // The mark's ring marks a walk that ends on it; a spot has none.
                                     self.target_wp = if (t.spot == null) t.mark else null;
                                     self.walk_spot = if (t.spot) |spot| .{ .spot = spot, .direct = t.direct } else null;
@@ -3160,7 +3187,7 @@ pub const DisplayWindow = struct {
                                     self.set_cue_banner("Walking...", 45);
                                     return UserAction{ .walk_player = t.mark };
                                 }
-                                if (find_nearest_waypoint(event.button.x, event.button.y, frame.waypoints[0..frame.waypoint_count], self.width, self.height)) |wp_id| {
+                                if (find_nearest_waypoint(event.button.x + self.camera_px, event.button.y, frame.waypoints[0..frame.waypoint_count], self.width, self.height)) |wp_id| {
                                     self.target_wp = wp_id;
                                     self.play_sfx(.footstep);
                                     self.set_cue_banner("Walking...", 45);
@@ -3701,6 +3728,10 @@ pub const DisplayWindow = struct {
         var cycle_storage: image_mod.ColourMap = undefined;
         const colour_map = self.active_colour_map(&cycle_storage);
         if (self.canvas) |*cv| cv.rect_kind = .backdrop;
+        // The stage draws in room pixels from here to its labels; the canvas subtracts the
+        // camera (D-308).
+        self.follow_camera(frame);
+        if (self.canvas) |*cv| cv.origin_x = self.camera_px;
         // A declared backdrop is the room (P46-03, D-155): it replaces the theme's scenery, and
         // the stage's walkways and resting mark discs are hidden over it. Hover and target
         // prompts still show, and every click target is unchanged.
@@ -3715,6 +3746,7 @@ pub const DisplayWindow = struct {
 
         // 2b. Centralized Text Layout Resolver (D-024)
         var layout_resolver = TextLayoutResolver.init(self.width, self.height);
+        layout_resolver.origin_x = self.camera_px;
 
         // 3. Render Scene Hotspots / Props (P7-01, D-009)
         for (frame.hotspots[0..frame.hotspot_count], 0..) |hs, idx| {
@@ -4072,8 +4104,11 @@ pub const DisplayWindow = struct {
         }
 
         // 6. Top Status HUD Bar. Everything from here down is the window's own furniture, so the
-        // band check skips it by kind (P43-02).
-        if (self.canvas) |*cv| cv.rect_kind = .chrome;
+        // band check skips it by kind (P43-02). It stays put while the camera moves.
+        if (self.canvas) |*cv| {
+            cv.rect_kind = .chrome;
+            cv.origin_x = 0;
+        }
         if (self.show_stage_chrome) {
         self.fill_rect(0, 0, self.width, 48, Color.hud_bg);
         self.draw_line(0, 48, self.width, 48, Color.panel_border);
@@ -6653,4 +6688,63 @@ test "D-299: a picked palette blends in and out, a shade darkens its colours, an
     win.animation_clock = 2003;
     win.render_frame(&frame, false);
     try testing.expectEqual([3]u8{ 100, 160, 240 }, Probe.at(&win));
+}
+
+test "D-308: a wide room draws the part the camera shows, eases to it, and is hit where it is drawn" {
+    const testing = std.testing;
+    const w: u16 = 640;
+    const pixels = try testing.allocator.alloc(image_mod.Pixel, @as(usize, w) * image_mod.ART_HEIGHT);
+    defer testing.allocator.free(pixels);
+    // Each art column is its own red, so a drawn pixel names the column it came from.
+    for (0..image_mod.ART_HEIGHT) |y| for (0..w) |x| {
+        pixels[y * w + x] = image_mod.Pixel.opaque_colour(.{ .r = @intCast(x / 3), .g = 90, .b = 30 });
+    };
+    const quay = EntityId.from_int(3);
+    const art = image_mod.Art{
+        .images = &.{.{ .name = "Quay", .width = w, .height = image_mod.ART_HEIGHT, .frame_width = w, .frame_height = image_mod.ART_HEIGHT, .pixels = pixels }},
+        .backdrops = &.{.{ .scene = quay, .image = 0 }},
+    };
+    try art.validate();
+    try testing.expectEqual(w, art.room_width(quay));
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+    win.set_art(&art);
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.scene_entity = quay;
+    // One mark at art x 500, off the first screen.
+    const mark_at = spatial_mod.art_to_world(500, 120);
+    frame.waypoint_count = 1;
+    frame.waypoints[0] = .{ .id = 7, .room = quay, .x = mark_at.x, .y = mark_at.y, .name = undefined, .name_len = 0 };
+    const red_at = struct {
+        fn x(win_: *DisplayWindow, sx: usize) u8 {
+            return win_.canvas.?.pixels[(250 * 1280 + sx) * 4];
+        }
+    };
+
+    // A new room starts where its camera stands: art column 240 at the screen's left.
+    frame.camera_x = 240;
+    win.render_frame(&frame, false);
+    try testing.expectEqual(@as(i32, 960), win.camera_px);
+    try testing.expectEqual(@as(u8, 240 / 3), red_at.x(&win, 0));
+    try testing.expectEqual(@as(u8, (240 + 319) / 3), red_at.x(&win, 1279));
+    // The mark is drawn at room pixel 2002, screen pixel 1042, and a hover there finds it.
+    win.update_hover(&frame, 500 * 4 + 2 - 960, 120 * 4 + 2);
+    try testing.expectEqual(@as(?WaypointId, 7), win.hovered_wp);
+    win.update_hover(&frame, 500 * 4 + 2, 120 * 4 + 2);
+    try testing.expectEqual(@as(?WaypointId, null), win.hovered_wp);
+
+    // A step back to 0 glides: part of the way each draw, there in a few dozen.
+    frame.camera_x = 0;
+    win.render_frame(&frame, false);
+    try testing.expect(win.camera_px > 0 and win.camera_px < 960);
+    var draws: usize = 1;
+    while (win.camera_px != 0 and draws < 120) : (draws += 1) win.render_frame(&frame, false);
+    try testing.expectEqual(@as(i32, 0), win.camera_px);
+    try testing.expect(draws < 60);
+    try testing.expectEqual(@as(u8, 0), red_at.x(&win, 0));
+    // The window's furniture draws after the stage with the origin back at 0, so it stays put.
+    frame.camera_x = 200;
+    win.render_frame(&frame, false);
+    try testing.expect(win.camera_px > 0);
+    try testing.expectEqual(@as(i32, 0), win.canvas.?.origin_x);
 }

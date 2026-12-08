@@ -157,6 +157,11 @@ pub const Canvas = struct {
     /// Suppresses recording for text glyphs and full-canvas clears, which are not art.
     text_depth: u8 = 0,
     suppress_rects: u8 = 0,
+    /// The camera's left edge in canvas pixels over a wide room (D-308). The stage draws in
+    /// room pixels and every primitive here subtracts it, so the drawing code stays in one
+    /// space; the window's own furniture draws with it at 0. Probes record what lands on the
+    /// canvas, so hit tests and band checks read screen pixels either way.
+    origin_x: i32 = 0,
 
     pub fn init(pixels: []u8, width: i32, height: i32) Canvas {
         std.debug.assert(pixels.len >= @as(usize, @intCast(width * height * 4)));
@@ -166,7 +171,7 @@ pub const Canvas = struct {
     pub fn clear(self: *Canvas, col: Color) void {
         self.suppress_rects += 1;
         defer self.suppress_rects -= 1;
-        self.fill_rect(0, 0, self.width, self.height, .{ .r = col.r, .g = col.g, .b = col.b, .a = col.a });
+        self.fill_rect(self.origin_x, 0, self.width, self.height, .{ .r = col.r, .g = col.g, .b = col.b, .a = col.a });
     }
 
     inline fn note_rect(self: *Canvas, x: i32, y: i32, w: i32, h: i32) void {
@@ -205,7 +210,8 @@ pub const Canvas = struct {
         return .{ .r = self.pixels[idx], .g = self.pixels[idx + 1], .b = self.pixels[idx + 2], .a = self.pixels[idx + 3] };
     }
 
-    pub fn fill_rect(self: *Canvas, x: i32, y: i32, w: i32, h: i32, col: Color) void {
+    pub fn fill_rect(self: *Canvas, room_x: i32, y: i32, w: i32, h: i32, col: Color) void {
+        const x = room_x - self.origin_x;
         const x0 = @max(0, x);
         const y0 = @max(0, y);
         const x1 = @min(self.width, x + w);
@@ -246,12 +252,13 @@ pub const Canvas = struct {
     }
 
     pub fn draw_point(self: *Canvas, x: i32, y: i32, col: Color) void {
-        self.set_pixel(x, y, col);
+        self.set_pixel(x - self.origin_x, y, col);
     }
 
     /// Bresenham's line, both ends included.
-    pub fn draw_line(self: *Canvas, x0_in: i32, y0_in: i32, x1: i32, y1: i32, col: Color) void {
-        var x0 = x0_in;
+    pub fn draw_line(self: *Canvas, x0_in: i32, y0_in: i32, x1_in: i32, y1: i32, col: Color) void {
+        var x0 = x0_in - self.origin_x;
+        const x1 = x1_in - self.origin_x;
         var y0 = y0_in;
         self.note_rect(@min(x0, x1), @min(y0, y1), @intCast(@abs(x1 - x0) + 1), @intCast(@abs(y1 - y0) + 1));
         const dx: i32 = @intCast(@abs(x1 - x0));
@@ -276,8 +283,9 @@ pub const Canvas = struct {
 
     /// A filled disc drawn as one horizontal span per row, so a translucent colour covers each
     /// pixel once.
-    pub fn fill_circle(self: *Canvas, cx: i32, cy: i32, radius: i32, col: Color) void {
+    pub fn fill_circle(self: *Canvas, room_cx: i32, cy: i32, radius: i32, col: Color) void {
         if (radius <= 0) return;
+        const cx = room_cx - self.origin_x;
         self.note_rect(cx - radius, cy - radius, radius * 2 + 1, radius * 2 + 1);
         var dy: i32 = -radius;
         while (dy <= radius) : (dy += 1) {
@@ -288,8 +296,9 @@ pub const Canvas = struct {
     }
 
     /// The midpoint circle, eight octants per step.
-    pub fn draw_circle_outline(self: *Canvas, cx: i32, cy: i32, radius: i32, col: Color) void {
+    pub fn draw_circle_outline(self: *Canvas, room_cx: i32, cy: i32, radius: i32, col: Color) void {
         if (radius <= 0) return;
+        const cx = room_cx - self.origin_x;
         self.note_rect(cx - radius, cy - radius, radius * 2 + 1, radius * 2 + 1);
         var x: i32 = radius;
         var y: i32 = 0;
@@ -316,7 +325,7 @@ pub const Canvas = struct {
 
     /// Text in the 5x7 font, each lit dot a `scale`-sized square (UTF-8 decoded, D-179).
     pub fn draw_text(self: *Canvas, text: []const u8, start_x: i32, start_y: i32, scale: i32, col: Color) void {
-        if (self.text_probe) |probe| probe.record(self.rect_kind, text, start_x, start_y, scale);
+        if (self.text_probe) |probe| probe.record(self.rect_kind, text, start_x - self.origin_x, start_y, scale);
         self.text_depth += 1;
         defer self.text_depth -= 1;
         var cur_x = start_x;
@@ -362,8 +371,9 @@ pub const Canvas = struct {
     /// (P60-03, D-280): a scaled person. Each canvas pixel samples the art pixel under its
     /// centre in whole numbers, so the same size draws the same pixels on every host.
     /// With `flip`, column 0 of the frame lands on the right edge (a `mirror` loop, D-281).
-    pub fn draw_image_scaled(self: *Canvas, img: *const image.Image, frame: u32, x: i32, y: i32, w: i32, h: i32, flip: bool, colour_map: ?*const image.ColourMap) void {
+    pub fn draw_image_scaled(self: *Canvas, img: *const image.Image, frame: u32, room_x: i32, y: i32, w: i32, h: i32, flip: bool, colour_map: ?*const image.ColourMap) void {
         std.debug.assert(frame < img.frame_count());
+        const x = room_x - self.origin_x;
         if (w <= 0 or h <= 0) return;
         const fw: i64 = img.frame_width;
         const fh: i64 = img.frame_height;
@@ -400,9 +410,9 @@ pub const Canvas = struct {
     /// backdrop it repaints was recorded when it was drawn.
     pub fn put_art_pixel(self: *Canvas, ax: i32, ay: i32, c: image.Pixel) void {
         const s: i32 = image.SCALE;
-        const px0 = @max(0, ax * s);
+        const px0 = @max(0, ax * s - self.origin_x);
         const py0 = @max(0, ay * s);
-        const px1 = @min(self.width, ax * s + s);
+        const px1 = @min(self.width, ax * s + s - self.origin_x);
         const py1 = @min(self.height, ay * s + s);
         var py = py0;
         while (py < py1) : (py += 1) {
@@ -414,8 +424,9 @@ pub const Canvas = struct {
         }
     }
 
-    pub fn draw_image_cycled(self: *Canvas, img: *const image.Image, frame: u32, x: i32, y: i32, colour_map: ?*const image.ColourMap) void {
+    pub fn draw_image_cycled(self: *Canvas, img: *const image.Image, frame: u32, room_x: i32, y: i32, colour_map: ?*const image.ColourMap) void {
         std.debug.assert(frame < img.frame_count());
+        const x = room_x - self.origin_x;
         const s: i32 = image.SCALE;
         const fw: i32 = img.frame_width;
         const fh: i32 = img.frame_height;

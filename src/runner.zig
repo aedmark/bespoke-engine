@@ -105,7 +105,7 @@ pub fn import_art(allocator: std.mem.Allocator, io: std.Io, png_path: []const u8
     const fw: u16 = if (options.frames) |f| f[0] else rgba.width;
     const fh: u16 = if (options.frames) |f| f[1] else rgba.height;
     image.validate_size(rgba.width, rgba.height, fw, fh) catch {
-        try out.print("error: '{s}' is {d}x{d}; frames of {d}x{d} must tile it, and a frame is at most {d}x{d}\n", .{ png_path, rgba.width, rgba.height, fw, fh, image.ART_WIDTH, image.ART_HEIGHT });
+        try out.print("error: '{s}' is {d}x{d}; frames of {d}x{d} must tile it, and a frame is at most {d}x{d}\n", .{ png_path, rgba.width, rgba.height, fw, fh, image.MAX_ROOM_WIDTH, image.ART_HEIGHT });
         return false;
     };
 

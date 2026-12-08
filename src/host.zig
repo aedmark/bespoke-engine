@@ -33,6 +33,7 @@ const hint_mod = @import("hint.zig");
 const audio_mod = @import("audio.zig");
 const mml_mod = @import("mml.zig");
 const music_clock = @import("music_clock.zig");
+const camera_mod = @import("camera.zig");
 const society_mod = @import("society.zig");
 const bout_mod = @import("bout.zig");
 const parser_mod = @import("compiler/parser.zig");
@@ -200,6 +201,7 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
         }
     }
     try step_music_clock(vm, compiled);
+    try step_camera(vm, compiled);
     try fire_scene_events(vm, compiled);
     const woven = try vm.dispatch_pending_weaves(compiled);
     try update_stands_at(vm);
@@ -215,6 +217,16 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     try step_branches(vm, compiled);
     vm.queued_handlers = @intCast(vm.cue_spawns - spawns_after_step);
     return woven;
+}
+
+/// The camera over a wide room (P64-02, D-308), stepped after the walkers so it follows where
+/// they stand at the end of the tick. The player is the script's first routine's actor, unless
+/// a party switch or `camera follows` named another.
+fn step_camera(vm: *VM, compiled: *const CompiledProgram) !void {
+    const sp = vm.spatial orelse return;
+    const scene = vm.current_scene orelse return;
+    const player: ?EntityId = if (player_actor(compiled)) |name| vm.world.lookup_entity(name) else null;
+    try camera_mod.step(vm.world, sp, scene, compiled.art.room_width(scene), player);
 }
 
 /// The world's music clock (P63-02, D-300): the score playing steps one second, takes the
@@ -2265,6 +2277,12 @@ pub fn switch_player(vm: *VM, compiled: *const CompiledProgram, member: EntityId
     if (std.mem.indexOfScalar(EntityId, compiled.party.items, member) == null) return error.NotInParty;
     if (vm.spatial) |sp| if (sp.get_current_waypoint(member)) |wp| if (sp.graph.get_waypoint(wp)) |w| {
         if (vm.current_scene == null or vm.current_scene.? != w.room) try vm.transition_to_scene(w.room);
+    };
+    // In a wide room the camera follows the member now played (D-308).
+    if (vm.current_scene) |scene| if (compiled.art.room_width(scene) > @import("image.zig").ART_WIDTH) {
+        const camera = try vm.world.intern_entity(camera_mod.CAMERA_ENTITY);
+        try vm.world.remember(camera, try vm.world.intern_relation_kind(camera_mod.ORDER_RELATION, .property, .number), camera_mod.pack_order(.follows, 0), 0);
+        try vm.world.remember(camera, try vm.world.intern_relation_kind(camera_mod.ON_RELATION, .property, .entity), member.to_int(), 0);
     };
     _ = try vm.fire_cue(compiled, SWITCH_CUE, member, null, null);
 }
@@ -4932,6 +4950,82 @@ test "D-199: a desktop session takes the script's own room exits, both ways" {
     try testing.expect(try session.walk_player(hatch));
     try testing.expectEqual(quay, vm.current_scene.?);
     try testing.expectEqual(gangway, spatial.agents.get(hero).?.current_wp);
+}
+
+test "D-308: script camera orders pan, cut, and follow over a room two screens wide" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var source: std.ArrayListUnmanaged(u8) = .empty;
+    defer source.deinit(testing.allocator);
+    try source.appendSlice(testing.allocator,
+        \\scene: Quay
+        \\cast: Hero
+        \\marks: Steps, Gangway
+        \\backdrop: Wide
+        \\
+        \\palette:
+        \\  "." transparent
+        \\  "s" 10 20 30
+        \\
+        \\room Quay:
+        \\  mark Steps at 40 130
+        \\  mark Gangway at 600 130
+        \\
+        \\on enter Quay:
+        \\  pan camera to Gangway over 4 ticks
+        \\
+        \\on cue Back(Hero):
+        \\  camera follows Hero
+        \\
+        \\on cue Peek(Hero):
+        \\  camera at Gangway
+        \\
+        \\image Wide:
+        \\
+    );
+    for (0..@import("image.zig").ART_HEIGHT) |_| {
+        try source.appendSlice(testing.allocator, "  \"");
+        try source.appendNTimes(testing.allocator, 's', 640);
+        try source.appendSlice(testing.allocator, "\"\n");
+    }
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, source.items);
+    defer compiled.deinit();
+    const quay = world.lookup_entity("Quay").?;
+    try testing.expectEqual(@as(u16, 640), compiled.art.room_width(quay));
+
+    var vm = VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    vm.spatial = &spatial;
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    try vm.transition_to_scene(quay);
+
+    // The enter handler's pan reaches the gangway's centring, 600 - 160 clamped to 320, in
+    // four steps, moving every step.
+    var seen: [8]u32 = undefined;
+    for (&seen) |*v| {
+        _ = try tick(&vm, &compiled);
+        v.* = camera_mod.x_of(&world);
+    }
+    try testing.expectEqual(@as(u32, 320), seen[seen.len - 1]);
+    var moves: usize = 0;
+    for (seen[1..], seen[0 .. seen.len - 1]) |now, then| moves += @intFromBool(now != then);
+    try testing.expect(moves >= 3);
+
+    // `camera follows Hero` brings it back to the hero on the steps.
+    _ = try vm.fire_cue(&compiled, "Back", hero, null, null);
+    for (0..3) |_| _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(u32, 0), camera_mod.x_of(&world));
+    // `camera at Gangway` cuts in one step and holds there.
+    _ = try vm.fire_cue(&compiled, "Peek", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(u32, 320), camera_mod.x_of(&world));
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(u32, 320), camera_mod.x_of(&world));
 }
 
 test "P44-05: a decision fires its cue with the winning option, once per rising trigger" {

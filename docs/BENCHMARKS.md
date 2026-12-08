@@ -57,6 +57,15 @@ The numbers support keeping linear fact scans for 1.0 (D-117). They do not measu
 
 The quay's society and its wandering deckhand now walk over a floor, and each walk searches it, so the rate measures floor routing more than fact scans; the gap between the two rows, the fact-scan cost, is small beside it. Before the floors the same build measured 1,054,538 and 484,734 ticks/s for the story state, and before P61-10 the floors gave about 1,100 native.
 
+2026-12-07, same machine, Chrome 158, after the quay became two screens wide (P64-02, D-308):
+
+| Harbour workload | Initial facts | Linux ticks/s | Chrome ticks/s |
+| --- | ---: | ---: | ---: |
+| Story state | 58 | 4,828 | 3,458 |
+| Story state + archive ballast | 4,154 | 3,691 | 2,617 |
+
+The rate falls to about where it stood before P64-01. The likely cause, not profiled: the society's patrols now cross from the desk to the rest bench on the second screen, so walks are longer and their searches cover a floor twice as wide.
+
 ## Enforce browser artifact budgets
 
 ```bash

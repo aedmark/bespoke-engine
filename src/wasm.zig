@@ -389,10 +389,12 @@ pub const CanvasPoint = struct { x: i32, y: i32 };
 /// and only the current scene, as the desktop frame captures it.
 pub const Projection = struct {
     room: ?EntityId = null,
+    /// The camera's left edge as drawn, in canvas pixels, over a wide room (D-308).
+    origin_x: i32 = 0,
 
-    pub fn point(_: Projection, x: i32, y: i32) CanvasPoint {
+    pub fn point(self: Projection, x: i32, y: i32) CanvasPoint {
         const p = renderer.world_to_screen(x, y, CANVAS_WIDTH, CANVAS_HEIGHT);
-        return .{ .x = p.x, .y = p.y };
+        return .{ .x = p.x - self.origin_x, .y = p.y };
     }
 
     pub fn shows(self: Projection, room: EntityId) bool {
@@ -871,7 +873,7 @@ pub const WasmRuntime = struct {
     /// The room on stage (D-069): the watched room if one is open, or the VM's current scene,
     /// as the desktop frame captures it. Without a scene every room shows, as on the desktop.
     pub fn projection(self: *const WasmRuntime) Projection {
-        return .{ .room = self.watched() orelse self.vm.current_scene };
+        return .{ .room = self.watched() orelse self.vm.current_scene, .origin_x = self.window.camera_px };
     }
 
     /// The room the player watches (D-138): the host's own `watch_scene`, else the scene a
@@ -909,7 +911,7 @@ pub const WasmRuntime = struct {
         const people = frame.entities[0..frame.entity_count];
         for (people, 0..) |e, i| {
             const pt = renderer.get_entity_screen_pos(i, people, CANVAS_WIDTH, CANVAS_HEIGHT);
-            out[i] = .{ .entity = e.entity, .x = pt.x, .y = pt.y };
+            out[i] = .{ .entity = e.entity, .x = pt.x - self.window.camera_px, .y = pt.y };
         }
         return people.len;
     }
@@ -919,9 +921,10 @@ pub const WasmRuntime = struct {
         _ = proj;
         const frame = self.capture();
         const people = frame.entities[0..frame.entity_count];
-        const i = renderer.hit_test_actor_in(x, y, frame, CANVAS_WIDTH, CANVAS_HEIGHT, self.window.art) orelse return null;
+        // The stage is hit in room pixels; the page gets canvas pixels back (D-308).
+        const i = renderer.hit_test_actor_in(x + self.window.camera_px, y, frame, CANVAS_WIDTH, CANVAS_HEIGHT, self.window.art) orelse return null;
         const pt = renderer.get_entity_screen_pos(i, people, CANVAS_WIDTH, CANVAS_HEIGHT);
-        return .{ .entity = people[i].entity, .x = pt.x, .y = pt.y };
+        return .{ .entity = people[i].entity, .x = pt.x - self.window.camera_px, .y = pt.y };
     }
 
     /// A verb on a person or prop in a script deck fires the script's cue for the player and
@@ -1931,7 +1934,7 @@ pub const WasmRuntime = struct {
 
                 // 3. With WALK, marks come first.
                 if (self.active_verb == .walk) {
-                    if (renderer.hit_test_waypoint(ev.x, ev.y, marks, CANVAS_WIDTH, CANVAS_HEIGHT)) |wp_id| {
+                    if (renderer.hit_test_waypoint(ev.x + self.window.camera_px, ev.y, marks, CANVAS_WIDTH, CANVAS_HEIGHT)) |wp_id| {
                         if (self.player_entity != .none) {
                             self.approach = null;
                             const planned = try self.plan_walk(wp_id);
@@ -1949,7 +1952,7 @@ pub const WasmRuntime = struct {
                 // 4. People, where the desktop draws them (D-088, D-097).
                 const world = self.active_world();
                 const people = frame.entities[0..frame.entity_count];
-                if (renderer.hit_test_actor_in(ev.x, ev.y, frame, CANVAS_WIDTH, CANVAS_HEIGHT, self.window.art)) |i| {
+                if (renderer.hit_test_actor_in(ev.x + self.window.camera_px, ev.y, frame, CANVAS_WIDTH, CANVAS_HEIGHT, self.window.art)) |i| {
                     const who = people[i].entity;
                     // The player can be clicked to use an item in hand on themself (D-094).
                     const on_self = who == self.player_entity and self.selected_item != .none and self.active_verb == .use_with;
@@ -1965,7 +1968,7 @@ pub const WasmRuntime = struct {
                 }
 
                 // 5. Props.
-                if (renderer.hit_test_hotspot_in(ev.x, ev.y, frame, CANVAS_WIDTH, CANVAS_HEIGHT, self.window.art)) |i| {
+                if (renderer.hit_test_hotspot_in(ev.x + self.window.camera_px, ev.y, frame, CANVAS_WIDTH, CANVAS_HEIGHT, self.window.art)) |i| {
                     const target = frame.hotspots[i].entity;
                     for (self.spatial.hotspots.items) |hs| {
                         if (hs.entity != target) continue;
@@ -1978,7 +1981,7 @@ pub const WasmRuntime = struct {
                 }
 
                 // 6. Marks with any other verb: a walk.
-                if (renderer.hit_test_waypoint(ev.x, ev.y, marks, CANVAS_WIDTH, CANVAS_HEIGHT)) |wp_id| {
+                if (renderer.hit_test_waypoint(ev.x + self.window.camera_px, ev.y, marks, CANVAS_WIDTH, CANVAS_HEIGHT)) |wp_id| {
                     if (self.player_entity != .none) {
                         if ((try self.plan_walk(wp_id)) or !self.spatial.waypoint_blocked(self.active_world(), wp_id)) self.walk_banner(wp_id) else self.set_banner("That way is blocked.");
                         return .walk_issued;
@@ -1989,7 +1992,7 @@ pub const WasmRuntime = struct {
                 // past the mark nearest it with a clear line (P60-05, D-282), on the stage the
                 // desktop window takes ground clicks on.
                 if (self.active_verb == .walk and self.player_entity != .none and ev.y >= 72 and ev.y < CANVAS_HEIGHT - 76) {
-                    if (renderer.walk_area_target(frame, self.window.art, ev.x, ev.y, CANVAS_WIDTH, CANVAS_HEIGHT)) |t| {
+                    if (renderer.walk_area_target(frame, self.window.art, ev.x + self.window.camera_px, ev.y, CANVAS_WIDTH, CANVAS_HEIGHT)) |t| {
                         self.approach = null;
                         const planned = if (t.spot) |spot| blk: {
                             const ok = try self.spatial.walk_to_spot(self.active_world(), self.player_entity, t.mark, spot, t.direct);

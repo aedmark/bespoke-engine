@@ -3963,6 +3963,23 @@ Decision (maintainer, 2026-12-07):
 
 **Alternatives:** a pixel search confined to the chain's areas; a next-area table by fewest areas; the whole floor searched for any blocked leg; the table computed by the compiler into the package.
 
+## D-308 Wide Rooms and a Camera (2026-12-07, status: accepted; P64-02)
+
+Every room's art was exactly 320x180 art pixels, one screen (D-097, D-152). P64-02 asked for backdrops wider than 320, a camera that follows the player within bounds, and scripted pans, and for the item to start with a decision on frames, clicks, layers, walk areas, and the Studio's room editor. The idea comes from the SCUMM study (P62-01, D-288); nothing was copied.
+
+Decision (maintainer, 2026-12-07):
+
+1. **Size.** A room is as wide as its backdrop, 320 to 1280 art pixels; the height stays 180. Its layer image is the same size. Marks, props, walk areas, walk-to points, scalers, and layer rules use the room's own x, from 0 to its width less one. The frame stays 1280x720, showing 320 art pixels of the room at once.
+2. **The camera is world state.** Its left edge in art pixels, the actor it follows, and a pan under way are `#` facts of a `Camera` entity, stepped each tick by the host after the walkers, so saves, rewinds, branch worlds, and headless transcripts agree on it. The display eases between ticks at 60 Hz as walkers do. A change of scene resets the camera to follow the player.
+3. **Following.** The camera stays put while the actor it follows stands in the middle third of the screen and moves only as far as keeps them there, never past the room's edges.
+4. **Script forms.** `pan camera to <Mark> [over <N> ticks]` pans so the mark is centred, within the room, over N ticks (one if left out) and holds there; `camera at <Mark>` cuts there at once and holds; `camera follows <Actor>` follows that actor again. They compile to `remember` lines of camera facts, so no opcode is added.
+5. **Clicks.** A click or tap on the stage adds the camera's left edge to the art x before walk areas, marks, props, and people are hit, in the window, the browser, and the Studio.
+6. **Old readers.** A wide backdrop fails an older reader's image size check, so it refuses the package with an error; COMPATIBILITY records that a wide room needs this release, and a fixture keeps it honest.
+7. **Studio.** The room editor keeps its zoom and scrolls sideways over a wide room.
+8. **Showcase.** Harbour's quay is repainted 640 wide by `tools/draw_art.py`, its walk areas, marks, and society spread over both screens.
+
+**Alternatives:** rooms that grow in both directions; a camera worked out by each host per frame and never saved; a new optional section an older reader skips, showing a wide room's first screen; a room editor that fits the whole width.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

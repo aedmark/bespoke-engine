@@ -1,0 +1,30 @@
+# Compatibility fixture for a wide room (P64-02, D-308): a backdrop and layer image 640 wide,
+# marks and a walk area across both screens, and the three camera lines. An older reader's image
+# size check refuses it.
+scene Quay:
+  cast: Hero
+  marks: Steps, Bollard, Crane
+  backdrop: QuayWide
+  layers: QuayWideLayers
+
+image QuayWide from "format-1-wide-room.png"
+image QuayWideLayers from "format-1-wide-room-layers.png"
+
+room Quay:
+  mark Steps at 40 140
+  mark Bollard at 300 150
+  mark Crane at 600 140
+  walkway Steps to Bollard
+  walkway Bollard to Crane
+  start Hero at Steps
+  walk area 10 120, 630 120, 630 175, 10 175
+  behind 40 40 200 at 150
+
+on enter Quay:
+  pan camera to Crane over 4 ticks
+
+on cue Looks(Hero, Crane):
+  camera at Crane
+
+on cue Looks(Hero, Steps):
+  camera follows Hero
