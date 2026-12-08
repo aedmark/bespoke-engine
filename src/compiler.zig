@@ -295,7 +295,7 @@ pub const RoomScale = struct { far_y: u16, far_pct: u16, near_y: u16, near_pct: 
 /// empty when the line names none.
 pub const RoomWalkTo = struct { prop: []const u8, x: u16, y: u16, facing: []const u8 = "" };
 /// A walk area's name, facing, and scale (P62-03, D-297); empty strings and null for none.
-pub const RoomWalkRule = struct { name: []const u8 = "", facing: []const u8 = "", scale: ?RoomScale = null };
+pub const RoomWalkRule = struct { name: []const u8 = "", facing: []const u8 = "", scale: ?RoomScale = null, height: i16 = 0 };
 pub const RoomLayer = struct { kind: image_mod.LayerKind, r: u8, g: u8, b: u8, y: u16 = 0, prop: []const u8 = "" };
 pub const RoomGridRect = struct { attribute: []const u8, x: u32, y: u32, width: u32, height: u32 };
 pub const RoomGridPlace = struct { mark: []const u8, x: u32, y: u32 };
@@ -457,6 +457,7 @@ pub fn room_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSo
                     .name = wa.name,
                     .facing = if (wa.facing) |d| d.entity_name() else "",
                     .scale = if (wa.scale) |sc| RoomScale{ .far_y = sc.far_y, .far_pct = sc.far_pct, .near_y = sc.near_y, .near_pct = sc.near_pct } else null,
+                    .height = wa.height,
                 };
                 break :blk rules;
             } else &.{},
@@ -1093,6 +1094,7 @@ fn failure_message(err: anyerror) []const u8 {
         error.InvalidAxis => "invalid axis; its name is already a relation, or the script declares too many axes",
         error.InvalidAxisValue => "a value on an axis needs a character and a whole number from -10 to +10",
         error.NegativeValueOutsideAxis => "only a value on a declared axis may be negative",
+        error.InvalidHeight => "a Raised height is at most 120 art pixels, and a Lowered one at most 64",
         error.HintTextTooLong => "a generated hint does not fit the caller's buffer",
         error.InvalidAlias => "alias phrases may use letters, digits, spaces, and apostrophes",
         error.InvalidFrame => "invalid command frame",
@@ -1913,6 +1915,53 @@ test "P48-08: a relation's object kind is inferred, and using it both ways is re
     try testing.expectEqualStrings("MixedRelationObject", mixed.kind());
     try testing.expectEqual(@as(u32, 4), mixed.diagnostic().?.line);
     try testing.expectEqual(@as(u32, 18), mixed.diagnostic().?.column);
+}
+
+test "D-309: a height past its range is refused, in a fact or on a walk area line" {
+    const testing = std.testing;
+    const high = check_source(testing.allocator,
+        \\entity Hero
+        \\remember Raised(Hero, 121)
+    );
+    try testing.expect(!high.is_valid);
+    try testing.expectEqualStrings("InvalidHeight", high.kind());
+    const deep = check_source(testing.allocator,
+        \\entity Hero
+        \\remember Lowered(Hero, 65)
+    );
+    try testing.expect(!deep.is_valid);
+    try testing.expectEqualStrings("InvalidHeight", deep.kind());
+    const fine = check_source(testing.allocator,
+        \\entity Hero
+        \\remember Raised(Hero, 120)
+        \\remember Lowered(Hero, 64)
+    );
+    try testing.expect(fine.is_valid);
+    // Facts hold no negative number outside an axis, which is why sinking is its own relation.
+    const negative = check_source(testing.allocator,
+        \\entity Hero
+        \\remember Raised(Hero, -4)
+    );
+    try testing.expect(!negative.is_valid);
+    const area = check_source(testing.allocator,
+        \\scene: Yard
+        \\cast: Hero
+        \\marks: Gate
+        \\room Yard:
+        \\  mark Gate at 40 120
+        \\  walk area 10 100, 300 100, 300 170 height -65
+    );
+    try testing.expect(!area.is_valid);
+    const ledge = check_source(testing.allocator,
+        \\scene: Yard
+        \\cast: Hero
+        \\marks: Gate
+        \\room Yard:
+        \\  mark Gate at 40 120
+        \\  walk area 10 100, 300 100, 300 170 facing Left scale 80 at 100 to 100 at 170 height -64
+        \\  walk area Ledge: 10 40, 60 40, 60 60 height 120
+    );
+    try testing.expect(ledge.is_valid);
 }
 
 test "D-214: player, LOOK text, and transition at a mark compile, and their mistakes are named" {

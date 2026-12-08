@@ -204,6 +204,11 @@ pub const Section = enum(u8) {
     /// Optional: a reader that skips it plays the score unfaded. Written only when a score has a
     /// `fade` line.
     score_fades,
+    /// Walk areas' heights (P64-03, D-309): a u16 count matching `WALK`, then per area its
+    /// height in art pixels (i16, negative below the floor). Optional: a reader that skips it
+    /// draws everyone on the floor, which changes no fact. Written only when a walk area has a
+    /// `height`.
+    walk_heights,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -213,7 +218,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -231,6 +236,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
     "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
+    "WKHT".*,
 };
 
 comptime {
@@ -2644,6 +2650,15 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .walk_heights => {
+            const any = for (compiled.art.walk_areas) |wa| {
+                if (wa.height != 0) break true;
+            } else false;
+            if (!any) return false;
+            try w.writeInt(u16, @intCast(compiled.art.walk_areas.len), .little);
+            for (compiled.art.walk_areas) |wa| try w.writeInt(i16, wa.height, .little);
+            return true;
+        },
         .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
         .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
@@ -3637,6 +3652,16 @@ pub fn load_package_linked(
                 wa.scale = .{ .scene = wa.scene, .far_y = v[0], .far_pct = v[1], .near_y = v[2], .near_pct = v[3] };
             }
         }
+        try art.validate();
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.walk_heights)) if (table.get(.walk_heights)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        // Untrusted: one height per walk area already read; `art.validate()` checks the range.
+        const count = try stream.takeInt(u16, .little);
+        if (count != art.walk_areas.len) return error.InvalidImageBinding;
+        const areas: []image_mod.WalkArea = @constCast(art.walk_areas);
+        for (areas) |*wa| wa.height = try stream.takeInt(i16, .little);
         try art.validate();
         try finish(&stream);
     };
@@ -5544,6 +5569,30 @@ test "D-297: compatibility fixture format-1-walk-rules.bspk loads its walk areas
     try testing.expect(world.lookup_relation(walk_area_mod.AREA_SHUT_RELATION) != null);
 }
 
+test "D-309: compatibility fixture format-1-heights.bspk loads its walk areas' heights" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-heights.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.walk_heights));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    const areas = loaded.art.walk_areas;
+    try testing.expectEqual(@as(usize, 3), areas.len);
+    try testing.expectEqual(@as(i16, 0), areas[0].height);
+    try testing.expectEqual(@as(i16, 24), areas[1].height);
+    try testing.expectEqual(world.lookup_entity("Ledge").?, areas[1].name);
+    try testing.expectEqual(@as(i16, -12), areas[2].height);
+    try testing.expectEqual(image_mod.Direction.up, areas[2].facing.?);
+    // The cue's `Raised` is a number property for the engine to read.
+    const raised = world.lookup_relation("Raised").?;
+    try testing.expectEqual(world_mod.ObjectKind.number, world.object_kind(raised));
+}
+
 test "D-299: compatibility fixture format-1-palette-effects.bspk loads its shade, palette, and fade" {
     const testing = std.testing;
     const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-palette-effects.bspk", testing.allocator, .limited(1024 * 1024));
@@ -5735,6 +5784,66 @@ test "D-298: talk loops ride in an optional TALK section that an older reader sk
         defer spatial.deinit();
         var stream: std.Io.Reader = .fixed(bad);
         try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
+    }
+}
+
+test "D-309: walk area heights ride in an optional WKHT section that an older reader skips" {
+    const testing = std.testing;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator,
+        \\scene Yard:
+        \\  cast: Hero
+        \\  marks: Gate
+        \\room Yard:
+        \\  mark Gate at 40 120
+        \\  walk area 10 100, 300 100, 300 170
+        \\  walk area Pond: 10 60, 60 60, 60 100, 10 100 height -12
+    , &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const wkht = table.get(.walk_heights).?;
+    const header_at = @intFromPtr(wkht.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("WKHT", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(i16, 0), loaded.art.walk_areas[0].height);
+        try testing.expectEqual(@as(i16, -12), loaded.art.walk_areas[1].height);
+    }
+    {
+        // A reader that does not know the tag skips it: everyone stands on the floor.
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "WKH9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(i16, 0), loaded.art.walk_areas[1].height);
+    }
+    {
+        // A package with no height writes no section.
+        var plain = std.array_list.Managed(u8).init(testing.allocator);
+        defer plain.deinit();
+        try package_of(testing.allocator,
+            \\scene Yard:
+            \\  cast: Hero
+            \\  marks: Gate
+            \\room Yard:
+            \\  mark Gate at 40 120
+            \\  walk area 10 100, 300 100, 300 170
+        , &plain);
+        try testing.expect((try read_section_table(plain.items[@sizeOf(PackageHeader)..])).get(.walk_heights) == null);
     }
 }
 

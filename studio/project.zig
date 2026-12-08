@@ -517,6 +517,9 @@ pub const Project = struct {
                     }
                     try w.raw("}");
                 } else try w.raw("null");
+                // Its height (D-309), 0 for the floor.
+                try w.raw(",\"height\":");
+                try w.number(wr.height);
                 try w.raw("}");
             }
             try w.raw("]");
@@ -725,6 +728,14 @@ pub const Project = struct {
                     try line.print(a, " scale {d} at {d} to {d} at {d}", .{ v[1], v[0], v[3], v[2] });
                 }
                 items[items.len - 1] = line.items;
+            } else if (is(kind, "walkh") and n == 2) {
+                // A walk area's height (D-309), kept as written: it follows the `walk` record it
+                // belongs to and any `walkx` after it, since it ends the line.
+                const items = edit.lines.items;
+                if (items.len == 0 or !std.mem.startsWith(u8, items[items.len - 1], "  walk area ")) return null;
+                const height = std.fmt.parseInt(i16, f[1], 10) catch return null;
+                if (height < bespoke.height.MIN_HEIGHT or height > bespoke.height.MAX_HEIGHT) return null;
+                items[items.len - 1] = try std.fmt.allocPrint(a, "{s} height {d}", .{ items[items.len - 1], height });
             } else if (is(kind, "walkto") and (n == 4 or n == 5)) {
                 // A walk-to point (D-295), which the editor keeps as written.
                 const x = num(f[2]) orelse return null;
@@ -3842,12 +3853,25 @@ test "D-297: the room editor lists walk areas' names, facings, and scales and wr
     defer p.deinit();
     try p.add("main.bespoke", "scene Yard:\n  marks: Gate\n\nroom Yard:\n  mark Gate at 40 120\n  walk area 10 100, 150 100, 150 170\n  walk area Stairs: 150 100, 300 100, 300 170 facing Up scale 90 at 170 to 60 at 100\n");
     try std.testing.expect(try p.rooms("main.bespoke"));
-    try std.testing.expect(result_has(&p, "\"walk_rules\":[{\"name\":\"\",\"facing\":\"\",\"scale\":null},{\"name\":\"Stairs\",\"facing\":\"Up\",\"scale\":{\"far_y\":100,\"far_pct\":60,\"near_y\":170,\"near_pct\":90}}]"));
+    try std.testing.expect(result_has(&p, "\"walk_rules\":[{\"name\":\"\",\"facing\":\"\",\"scale\":null,\"height\":0},{\"name\":\"Stairs\",\"facing\":\"Up\",\"scale\":{\"far_y\":100,\"far_pct\":60,\"near_y\":170,\"near_pct\":90},\"height\":0}]"));
     try std.testing.expect(try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nwalk\t10\t100\t150\t100\t150\t170\nwalk\t150\t100\t300\t100\t300\t170\nwalkx\tStairs\tUp\t100\t60\t170\t90\n"));
     try std.testing.expect(std.mem.indexOf(u8, p.find("main.bespoke").?, "  walk area 10 100, 150 100, 150 170\n  walk area Stairs: 150 100, 300 100, 300 170 facing Up scale 60 at 100 to 90 at 170\n") != null);
     // A rule with no walk area before it, or a facing that names no direction, is refused.
     try std.testing.expect(!try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nwalkx\tStairs\t\n"));
     try std.testing.expect(!try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nwalk\t10\t100\t150\t100\t150\t170\nwalkx\t\tNorth\n"));
+}
+
+test "D-309: the room editor lists walk areas' heights and writes them back after the other rules" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+    try p.add("main.bespoke", "scene Yard:\n  marks: Gate\n\nroom Yard:\n  mark Gate at 40 120\n  walk area 10 100, 150 100, 150 170\n  walk area Pond: 150 100, 300 100, 300 170 facing Up height -12\n");
+    try std.testing.expect(try p.rooms("main.bespoke"));
+    try std.testing.expect(result_has(&p, "\"walk_rules\":[{\"name\":\"\",\"facing\":\"\",\"scale\":null,\"height\":0},{\"name\":\"Pond\",\"facing\":\"Up\",\"scale\":null,\"height\":-12}]"));
+    try std.testing.expect(try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nwalk\t10\t100\t150\t100\t150\t170\nwalk\t150\t100\t300\t100\t300\t170\nwalkx\tPond\tUp\nwalkh\t-12\n"));
+    try std.testing.expect(std.mem.indexOf(u8, p.find("main.bespoke").?, "  walk area Pond: 150 100, 300 100, 300 170 facing Up height -12\n") != null);
+    // A height past the range, or with no walk area before it, is refused.
+    try std.testing.expect(!try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nwalk\t10\t100\t150\t100\t150\t170\nwalkh\t121\n"));
+    try std.testing.expect(!try p.write_room("main.bespoke", "scene\tYard\nmark\tGate\t41\t121\nwalkh\t4\n"));
 }
 
 test "D-282: the room editor lists a room's walk areas and writes them back" {

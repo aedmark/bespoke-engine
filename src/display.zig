@@ -18,6 +18,7 @@ const image_mod = @import("image.zig");
 const facing_mod = @import("facing.zig");
 const walk_area_mod = @import("walk_area.zig");
 const camera_mod = @import("camera.zig");
+const height_mod = @import("height.zig");
 const MotorAgent = spatial_mod.MotorAgent;
 pub const WeaveOutcome = draft_mod.WeaveOutcome;
 
@@ -158,6 +159,42 @@ pub fn capture_looks(world: *const World, out: []RenderLook) usize {
         out[count] = .{ .entity = slice.items(.subject)[i] };
         @memcpy(out[count].name[0..name.len], name);
         out[count].len = @intCast(name.len);
+        count += 1;
+    }
+    return count;
+}
+
+/// The most `Raised` or `Lowered` things a frame carries (D-309).
+pub const MAX_FRAME_HEIGHTS = 32;
+
+/// One thing a fact draws above or below the floor, in art pixels (D-309).
+pub const RenderHeight = struct { entity: EntityId, height: i16 };
+
+/// The height a fact gives `entity` in `frame`, in art pixels, or null when no fact says (D-309).
+pub fn height_of(frame: *const RenderFrame, entity: EntityId) ?i16 {
+    for (frame.heights[0..frame.height_count]) |h| if (h.entity == entity) return h.height;
+    return null;
+}
+
+/// Fills `out` with each thing a `Raised` or `Lowered` fact lifts or sinks (D-309), once each,
+/// in fact order. Returns the count.
+pub fn capture_heights(world: *const World, out: []RenderHeight) usize {
+    const up = world.lookup_relation(height_mod.RAISED_RELATION);
+    const down = world.lookup_relation(height_mod.LOWERED_RELATION);
+    if (up == null and down == null) return 0;
+    var count: usize = 0;
+    const slice = world.facts.slice();
+    for (0..world.facts.len) |i| {
+        if (count == out.len) break;
+        const rel = slice.items(.relation)[i];
+        if (!(up != null and rel == up.?) and !(down != null and rel == down.?)) continue;
+        const subject = slice.items(.subject)[i];
+        const seen = for (out[0..count]) |h| {
+            if (h.entity == subject) break true;
+        } else false;
+        if (seen) continue;
+        const height = height_mod.fact_height(world, subject) orelse continue;
+        out[count] = .{ .entity = subject, .height = height };
         count += 1;
     }
     return count;
@@ -496,6 +533,9 @@ pub const RenderFrame = struct {
     /// script picked; a thing with none shows its sprite.
     looks: [MAX_FRAME_LOOKS]RenderLook = undefined,
     look_count: usize = 0,
+    /// Things a `Raised` or `Lowered` fact draws off the floor (D-309).
+    heights: [MAX_FRAME_HEIGHTS]RenderHeight = undefined,
+    height_count: usize = 0,
     debug_fibers: [8]RenderDebugFiber,
     debug_fiber_count: usize,
     current_scene: [32]u8 = undefined,
@@ -1039,6 +1079,7 @@ pub const DisplayBridge = struct {
         // then the ones that expired this tick, up to MAX_DEBUG_FACTS.
         self.back_buffer.debug_fact_count = capture_debug_facts(world, &self.back_buffer.debug_facts);
         self.back_buffer.look_count = capture_looks(world, &self.back_buffer.looks);
+        self.back_buffer.height_count = capture_heights(world, &self.back_buffer.heights);
         self.back_buffer.shut_area_count = @intCast(capture_shut_areas(world, &self.back_buffer.shut_areas));
         self.back_buffer.camera_x = camera_mod.x_of(world);
         self.back_buffer.talker_count = @intCast(capture_talkers(world, vm, &self.back_buffer.talkers));

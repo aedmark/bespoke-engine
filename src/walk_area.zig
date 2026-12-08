@@ -1276,6 +1276,13 @@ pub fn scene_percent(art: *const image_mod.Art, scene: @import("world.zig").Enti
     return if (art.scaler_for(scene)) |sc| sc.percent_at(y) else 100;
 }
 
+/// The height, in art pixels, at which feet at art pixel (`x`, `y`) of `scene` are drawn
+/// (D-309): that of the first walk area holding them that has one, else 0 (on the floor).
+pub fn scene_height(art: *const image_mod.Art, scene: @import("world.zig").EntityId, x: i32, y: i32) i16 {
+    for (art.walk_areas) |a| if (a.scene == scene and a.height != 0 and inside(a.points, x, y)) return a.height;
+    return 0;
+}
+
 const testing = std.testing;
 const EntityId = @import("world.zig").EntityId;
 

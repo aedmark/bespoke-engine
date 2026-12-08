@@ -774,6 +774,31 @@ on cue Looks(Hero, Steps):
 - A click or tap on the stage is read in the room's pixels, the camera's left edge added.
 - The camera lines compile to `remember` lines and add no opcode; an older reader refuses a package with a wide backdrop by its image size check.
 
+### Heights above and below the floor (P64-03, D-309)
+
+A person or prop may be drawn above the floor (on a ledge, a ladder, a crate) or below it (wading, in a pit), while their feet stay where they stand:
+
+```bespoke
+room Quay:
+  walk area 20 130, 300 130, 300 170, 20 170
+  walk area Ledge: 120 100, 200 100, 200 130, 120 130 height 24
+  walk area 200 100, 240 100, 240 130, 200 130 height -12
+
+on cue Climb(Hero):
+  remember Raised(Hero, 30)
+
+on cue Wade(Hero):
+  remember Lowered(Hero, 8)
+```
+
+- `height <N>` ends a `walk area` line, after any facing and scale: anyone whose feet stand in the area is drawn `N` art pixels above the floor, or below it when `N` is negative, from -64 to 120.
+- `Raised(<Thing>, <N>)` draws one person or prop `N` art pixels above the floor, at most 120; `Lowered(<Thing>, <N>)` draws it `N` below, at most 64. A fact wins over the area. Each is a property of one number, and remembering one forgets the other for the same thing; forgetting both puts it back on the floor. Facts hold no negative number outside an axis, which is why sinking is its own relation.
+- A height moves only the drawing. Depth order, layers, the floor, routes, triggers, and scale all read the feet's own row, so a raised person still walks behind what stands in front of their feet. A height does not grow or shrink with the person's scale.
+- A thing drawn below the floor is cut at its feet's row, so only what stands above the floor shows.
+- Clicks, the hover outline, and names follow the figure where it is drawn. A prop painted into the backdrop, with no sprite or look, stays where it is painted.
+- A script that declares its own `Raised` or `Lowered` keeps it, and the engine reads no height from it (D-180).
+- Area heights ride in the optional `WKHT` package section; a reader that skips it draws everyone on the floor. The facts add no section or opcode.
+
 ### Agendas (P33-01, D-038, D-056)
 
 An agenda is an actor's intention to intercept a target when its trigger lines hold.
@@ -1221,6 +1246,7 @@ The language conformance suite (P48-18, D-173) pins each frozen rule as runnable
 | Scalers (D-280) | `d280-scalers/`: a scaled room plays as an unscaled one would, and a `scale` line needs `to`, two different rows, sizes from 10 to 400, and one per room |
 | Walk areas (D-282) | `d282-walk-areas/`: a room with walk areas plays as one without would, and a `walk area` line needs three or more corners, each an x and a y on the art |
 | Shut and ruled walk areas (D-297) | `d297-walk-area-rules/`: a walk to a mark on a shut area is refused, an area's facing turns whoever walks in it, a name takes a colon and shuts one area, and a facing names a direction |
+| Heights (D-309) | `d309-heights/`: remembering `Raised` forgets `Lowered` and the reverse, a walk onto a raised area arrives as on the floor, a `Raised` height is at most 120, and an area's height is from -64 to 120 |
 | Talk loops (D-298) | `d298-talk-loops/`: a talk loop names a direction or none, each is declared once, one for a direction keeps `Faces`, and a plain `talk` keeps none and changes nothing in the world |
 | Palette effects (D-299) | `d299-palette-effects/`: `Shaded` and `Palette` are facts a script remembers; a shade names palette codes and darkens to 0 to 100 percent; shades and second palettes need a `palette:` block; one palette answers to a name; a game has one `fade` line |
 | Direction loops (D-281) | `d281-directions/`: a walk leaves a `Faces` fact a script reads, eight ways; `face` turns toward a mark, a person, or a prop; a script's own `Faces` is left alone; a sprite with diagonal, stand, and mirrored loops plays |

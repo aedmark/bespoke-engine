@@ -426,8 +426,16 @@ pub fn shown_for(art: ?*const image_mod.Art, frame: *const RenderFrame, entity: 
     return .{ .image = sprite.image, .animations = sprite.animations, .mirror = sprite.mirror };
 }
 
-/// The screen box of `entity` as drawn by its active look, area, or sprite (P48-25, D-181).
+/// The screen box of `entity` as drawn by its active look, area, or sprite (P48-25, D-181),
+/// lifted or sunk by its height (D-309).
 pub fn shown_box(art: ?*const image_mod.Art, frame: *const RenderFrame, entity: EntityId, pt: Point) ?Rect {
+    const box = floor_box(art, frame, entity, pt) orelse return null;
+    return lifted(box, drawn_lift(art, frame, entity, pt));
+}
+
+/// `shown_box` standing on the floor: the box a height moves, whose bottom is the row the
+/// thing's feet stand on, which depth and layers read (D-309).
+pub fn floor_box(art: ?*const image_mod.Art, frame: *const RenderFrame, entity: EntityId, pt: Point) ?Rect {
     const a = art orelse return null;
     if (a.area_for(entity)) |area| return area_rect(area);
     const shown = shown_for(a, frame, entity) orelse return null;
@@ -492,8 +500,15 @@ pub fn person_percent(art: ?*const image_mod.Art, frame: *const RenderFrame, fee
     return walk_area_mod.scene_percent(a, frame.scene_entity, @divFloor(feet.x, image_mod.SCALE), @divFloor(feet.y - 1, image_mod.SCALE));
 }
 
-/// The screen box of a person as drawn (D-280): `shown_box` at the size their feet give.
+/// The screen box of a person as drawn (D-280): `shown_box` at the size their feet give,
+/// lifted or sunk by their height (D-309).
 pub fn actor_box(art: ?*const image_mod.Art, frame: *const RenderFrame, entity: EntityId, pt: Point) ?Rect {
+    const box = actor_floor_box(art, frame, entity, pt) orelse return null;
+    return lifted(box, drawn_lift(art, frame, entity, pt));
+}
+
+/// `actor_box` standing on the floor, its bottom on the feet's row (D-309).
+pub fn actor_floor_box(art: ?*const image_mod.Art, frame: *const RenderFrame, entity: EntityId, pt: Point) ?Rect {
     const a = art orelse return null;
     if (a.area_for(entity)) |area| return area_rect(area);
     const shown = shown_for(a, frame, entity) orelse return null;
@@ -502,6 +517,39 @@ pub fn actor_box(art: ?*const image_mod.Art, frame: *const RenderFrame, entity: 
     const w = scaled_px(img.frame_width, pct);
     const h = scaled_px(img.frame_height, pct);
     return .{ .x = pt.x - @divTrunc(w, 2), .y = pt.y - h, .w = w, .h = h };
+}
+
+/// How far above the floor `entity` is drawn, in screen pixels, negative below it (P64-03,
+/// D-309): its `Raised` or `Lowered` fact, else, for a person, the height of the walk area its
+/// feet at screen point `feet` stand in. The height is in room art pixels and does not scale
+/// with the person, since a ledge is as high as the backdrop paints it. Only a thing drawn by
+/// a sprite or look moves; a prop painted into the backdrop stays where it is painted.
+pub fn drawn_lift(art: ?*const image_mod.Art, frame: *const RenderFrame, entity: EntityId, feet: Point) i32 {
+    const a = art orelse return 0;
+    if (shown_for(a, frame, entity) == null) return 0;
+    const height: i16 = display_mod.height_of(frame, entity) orelse blk: {
+        const person = for (frame.entities[0..frame.entity_count]) |e| {
+            if (e.entity == entity) break true;
+        } else false;
+        if (!person) break :blk 0;
+        break :blk walk_area_mod.scene_height(a, frame.scene_entity, @divFloor(feet.x, image_mod.SCALE), @divFloor(feet.y - 1, image_mod.SCALE));
+    };
+    return @as(i32, height) * image_mod.SCALE;
+}
+
+/// `box` drawn `lift` screen pixels above the floor (D-309). Sunk below it, the box moves down
+/// and is cut at its old bottom, the feet's row, so only what stands above the floor shows.
+pub fn lifted(box: Rect, lift: i32) Rect {
+    if (lift >= 0) return .{ .x = box.x, .y = box.y - lift, .w = box.w, .h = box.h };
+    return .{ .x = box.x, .y = box.y - lift, .w = box.w, .h = @max(0, box.h + lift) };
+}
+
+/// `lifted` for a box cut at `floor`, a row that need not be its own bottom: a part hangs
+/// from its host and is cut at the host's feet (D-309).
+pub fn lifted_to(box: Rect, lift: i32, floor: i32) Rect {
+    const y = box.y - lift;
+    if (lift >= 0) return .{ .x = box.x, .y = y, .w = box.w, .h = box.h };
+    return .{ .x = box.x, .y = y, .w = box.w, .h = @max(0, @min(box.h, floor - y)) };
 }
 
 /// The bottom centre of a thing as drawn: its sprite box's when it has one, else its spot.
@@ -521,10 +569,12 @@ pub fn is_part(art: ?*const image_mod.Art, entity: EntityId) bool {
 fn hits_part_in(art: ?*const image_mod.Art, frame: ?*const RenderFrame, host: EntityId, pt: Point, x: i32, y: i32, pct: u16) bool {
     const a = art orelse return false;
     const bottom = if (frame) |f| shown_anchor_bottom(a, f, host, pt) else drawn_bottom(art, host, pt);
+    // Parts rise and sink with their host and are cut at its feet (D-309).
+    const lift: i32 = if (frame) |f| drawn_lift(art, f, host, pt) else 0;
     for (a.parts) |part| {
         if (part.host != host) continue;
         const img_idx = if (frame) |f| (shown_for(a, f, part.entity) orelse continue).image else (a.sprite_for(part.entity) orelse continue).image;
-        if (part_box_at(a, part, img_idx, bottom, pct).contains(x, y)) return true;
+        if (lifted_to(part_box_at(a, part, img_idx, bottom, pct), lift, bottom.y).contains(x, y)) return true;
     }
     return false;
 }
@@ -596,8 +646,10 @@ fn hit_test_actor_impl(
         }
         const pct: u16 = if (frame) |f| person_percent(art, f, pt) else 100;
         if (hits_part_in(art, frame, e.entity, pt, screen_x, screen_y, pct)) return idx;
+        // The disc rises with a raised person; a sunk one keeps it at the feet (D-309).
+        const disc_y = pt.y - if (frame) |f| @max(0, drawn_lift(art, f, e.entity, pt)) else 0;
         const dx: i64 = screen_x - pt.x;
-        const dy: i64 = screen_y - pt.y;
+        const dy: i64 = screen_y - disc_y;
         const dist_sq = dx * dx + dy * dy;
         const hit_radius: i64 = ACTOR_SCREEN_RADIUS + 8;
         if (dist_sq <= hit_radius * hit_radius) {
@@ -647,7 +699,8 @@ fn hit_test_hotspot_impl(
         // An area is the prop's whole target, since its spot may lie away from the painted
         // region; a sprite answers in its frame and still at the disc on its spot (D-158).
         if (art) |a| if (a.area_for(hs.entity)) |area| {
-            if (area_rect(area).contains(screen_x, screen_y)) return idx;
+            const lift: i32 = if (frame) |f| drawn_lift(art, f, hs.entity, pt) else 0;
+            if (lifted(area_rect(area), lift).contains(screen_x, screen_y)) return idx;
             if (hits_part_in(art, frame, hs.entity, pt, screen_x, screen_y, 100)) return idx;
             continue;
         };
@@ -656,8 +709,9 @@ fn hit_test_hotspot_impl(
         if (box_opt) |box| {
             if (box.contains(screen_x, screen_y)) return idx;
         }
+        const disc_y = pt.y - if (frame) |f| @max(0, drawn_lift(art, f, hs.entity, pt)) else 0;
         const dx: i64 = screen_x - pt.x;
-        const dy: i64 = screen_y - pt.y;
+        const dy: i64 = screen_y - disc_y;
         const dist_sq = dx * dx + dy * dy;
         const hit_radius: i64 = HOTSPOT_SCREEN_RADIUS + 8;
         if (dist_sq <= hit_radius * hit_radius) {
@@ -1813,12 +1867,19 @@ pub const DisplayWindow = struct {
     /// the area's top-left; anything else stands bottom-centre on `pt`. Returns the height.
     fn draw_parts(self: *DisplayWindow, frame: *const RenderFrame, host: EntityId, bottom: Point, pose: image_mod.Pose, labels: *TextLayoutResolver, colour_map: ?*const image_mod.ColourMap, pct: u16) void {
         const art = self.art.?;
+        // `bottom` is the host's bottom on the floor; its height moves the parts with it (D-309).
+        const lift = drawn_lift(art, frame, host, bottom);
         for (art.parts) |part| {
             if (part.host != host) continue;
             const part_shown = shown_for(art, frame, part.entity) orelse continue;
-            const box = part_box_at(art, part, part_shown.image, bottom, pct);
+            const full = lifted_to(part_box_at(art, part, part_shown.image, bottom, pct), lift, std.math.maxInt(i32));
+            const box = lifted_to(part_box_at(art, part, part_shown.image, bottom, pct), lift, bottom.y);
             const shows = part_shown.posed(pose, self.animation_clock);
-            if (self.canvas) |*cv| self.blit(cv, &art.images[part_shown.image], shows.frame, box, pct, shows.mirror, colour_map);
+            if (self.canvas) |*cv| {
+                if (lift < 0) cv.clip_bottom = bottom.y;
+                defer cv.clip_bottom = std.math.maxInt(i32);
+                self.blit(cv, &art.images[part_shown.image], shows.frame, full, pct, shows.mirror, colour_map);
+            }
             // A part stands where its host stands, so its host's feet decide its depth.
             self.cover_behind(frame, box, bottom.y, colour_map);
             labels.add_obstacle(box.x, box.y, box.w, box.h);
@@ -1836,13 +1897,23 @@ pub const DisplayWindow = struct {
             const r = area_rect(area);
             break :blk .{ .x = r.x, .y = r.y };
         } else .{ .x = pt.x - @divTrunc(w, 2), .y = pt.y - h };
-        const shows = shown.posed(pose, self.animation_clock);
-        if (self.canvas) |*cv| self.blit(cv, img, shows.frame, .{ .x = origin.x, .y = origin.y, .w = w, .h = h }, pct, shows.mirror, colour_map);
-        labels.add_obstacle(origin.x, origin.y, w, h);
+        // A height moves the drawing and nothing else (D-309): the floor box's bottom stays
+        // the feet's row, which depth, layers, and the parts' anchor read; a sunk sprite is cut
+        // there.
+        const on_floor = Rect{ .x = origin.x, .y = origin.y, .w = w, .h = h };
         const bottom = Point{ .x = origin.x + @divTrunc(w, 2), .y = origin.y + h };
-        self.cover_behind(frame, .{ .x = origin.x, .y = origin.y, .w = w, .h = h }, bottom.y, colour_map);
+        const lift = drawn_lift(art, frame, entity, pt);
+        const drawn = lifted(on_floor, lift);
+        const shows = shown.posed(pose, self.animation_clock);
+        if (self.canvas) |*cv| {
+            if (lift < 0) cv.clip_bottom = bottom.y;
+            defer cv.clip_bottom = std.math.maxInt(i32);
+            self.blit(cv, img, shows.frame, .{ .x = origin.x, .y = origin.y - lift, .w = w, .h = h }, pct, shows.mirror, colour_map);
+        }
+        labels.add_obstacle(drawn.x, drawn.y, drawn.w, drawn.h);
+        self.cover_behind(frame, drawn, bottom.y, colour_map);
         self.draw_parts(frame, entity, bottom, pose, labels, colour_map, pct);
-        return h;
+        return h + lift;
     }
 
     /// Draws one frame into `box`: at full size and unflipped the 4x blit every scene used
@@ -1892,7 +1963,9 @@ pub const DisplayWindow = struct {
             const shown = shown_for(art, frame, hs.entity) orelse continue;
             const pt = world_to_screen(hs.x, hs.y, self.width, self.height);
             const pbox = shown_box(art, frame, hs.entity, pt) orelse continue;
-            if (pbox.y + pbox.h <= feet) continue;
+            // Depth reads the prop's feet on the floor, not where its height draws it (D-309).
+            const pfloor = floor_box(art, frame, hs.entity, pt) orelse continue;
+            if (pfloor.y + pfloor.h <= feet) continue;
             if (pbox.x >= box.x + box.w or box.x >= pbox.x + pbox.w or pbox.y >= box.y + box.h or box.y >= pbox.y + pbox.h) continue;
             _ = self.draw_shown(frame, hs.entity, shown, .{}, pt, labels, colour_map, 100);
         }
@@ -4015,8 +4088,10 @@ pub const DisplayWindow = struct {
             const actor_sprite: ?Shown = shown_for(self.art, frame, e.entity);
             if (actor_sprite) |shown| {
                 const h = self.draw_shown(frame, e.entity, shown, self.talking_pose(e), pt, &layout_resolver, colour_map, person_percent(self.art, frame, pt));
-                if (art_backdrop != null) if (actor_box(self.art, frame, e.entity, pt)) |box|
-                    self.redraw_props_in_front(frame, box, box.y + box.h, &layout_resolver, colour_map);
+                if (art_backdrop != null) if (actor_box(self.art, frame, e.entity, pt)) |box| {
+                    const on_floor = actor_floor_box(self.art, frame, e.entity, pt).?;
+                    self.redraw_props_in_front(frame, box, on_floor.y + on_floor.h, &layout_resolver, colour_map);
+                };
                 layout_resolver.submit(TextLabel.init(
                     name,
                     pt.x,
@@ -4074,11 +4149,13 @@ pub const DisplayWindow = struct {
                 // A prompt sits under the person, clear of the name above them, unless the
                 // message band is there: the log would cover it, so it goes above instead
                 // (D-124, D-127).
-                const prompt_placement: LabelPlacement = if (self.label_reaches_band(pt.y, ACTOR_SCREEN_RADIUS, 18, font.FONT_HEIGHT * 2)) .above else .below;
+                // A raised person's prompt hangs under their drawn feet (D-309).
+                const prompt_y = pt.y - @max(0, drawn_lift(self.art, frame, e.entity, pt));
+                const prompt_placement: LabelPlacement = if (self.label_reaches_band(prompt_y, ACTOR_SCREEN_RADIUS, 18, font.FONT_HEIGHT * 2)) .above else .below;
                 layout_resolver.submit(TextLabel.init(
                     prompt,
                     pt.x,
-                    pt.y,
+                    prompt_y,
                     prompt_placement,
                     ACTOR_SCREEN_RADIUS + 18,
                     2,
@@ -6458,6 +6535,72 @@ test "D-280: a person in a scaled scene is drawn and clicked at the size their f
     // With no scaler the box is the full 4x frame, as before.
     const plain = image_mod.Art{ .images = art.images, .sprites = art.sprites };
     try std.testing.expectEqual(@as(i32, 24 * 4), actor_box(&plain, &frame, person, feet).?.h);
+}
+
+test "D-309: a height draws a person above or below the floor, cut at the feet, and clicked where drawn" {
+    const testing = std.testing;
+    const sky = image_mod.Pixel{ .r = 20, .g = 90, .b = 160, .a = 255 };
+    const ink = image_mod.Pixel{ .r = 9, .g = 9, .b = 9, .a = 255 };
+    const n = @as(usize, image_mod.ART_WIDTH) * image_mod.ART_HEIGHT;
+    const back_px = try testing.allocator.alloc(image_mod.Pixel, n);
+    defer testing.allocator.free(back_px);
+    @memset(back_px, sky);
+    var px: [12 * 24]image_mod.Pixel = @splat(ink);
+    const person = EntityId.from_int(7);
+    const scene = EntityId.from_int(3);
+    const floor = [_]image_mod.ArtPoint{ .{ .x = 10, .y = 100 }, .{ .x = 150, .y = 100 }, .{ .x = 150, .y = 170 }, .{ .x = 10, .y = 170 } };
+    const ledge = [_]image_mod.ArtPoint{ .{ .x = 151, .y = 100 }, .{ .x = 300, .y = 100 }, .{ .x = 300, .y = 170 }, .{ .x = 151, .y = 170 } };
+    const art = image_mod.Art{
+        .images = &.{
+            .{ .name = "Back", .width = 320, .height = 180, .frame_width = 320, .frame_height = 180, .pixels = back_px },
+            .{ .name = "Keeper", .width = 12, .height = 24, .frame_width = 12, .frame_height = 24, .pixels = &px },
+        },
+        .backdrops = &.{.{ .scene = scene, .image = 0 }},
+        .sprites = &.{.{ .entity = person, .image = 1 }},
+        .walk_areas = &.{ .{ .scene = scene, .points = &floor }, .{ .scene = scene, .points = &ledge, .height = 20 } },
+    };
+    try art.validate();
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.scene_entity = scene;
+    const stand = spatial_mod.art_to_world(200, 140);
+    frame.entities[0] = .{ .entity = person, .name = undefined, .name_len = 0, .x = stand.x, .y = stand.y, .current_wp = 1, .is_moving = false };
+    frame.entity_count = 1;
+    const feet = get_entity_screen_pos(0, frame.entities[0..1], 1280, 720);
+
+    // On the ledge the person is drawn 20 art pixels up; the box on the floor keeps the feet.
+    try testing.expectEqual(@as(i32, 80), drawn_lift(&art, &frame, person, feet));
+    const up = actor_box(&art, &frame, person, feet).?;
+    try testing.expectEqual(feet.y - 80, up.y + up.h);
+    try testing.expectEqual(feet.y, actor_floor_box(&art, &frame, person, feet).?.y + 96);
+    // A click on the drawn figure finds them; one where the floor box would be does not.
+    try testing.expectEqual(@as(?usize, 0), hit_test_actor_in(feet.x, up.y + 4, &frame, 1280, 720, &art));
+    try testing.expectEqual(@as(?usize, null), hit_test_actor_in(feet.x, feet.y - 2, &frame, 1280, 720, &art));
+
+    // A Lowered fact wins over the area: the figure sinks 10 art pixels, cut at the feet.
+    frame.heights[0] = .{ .entity = person, .height = -10 };
+    frame.height_count = 1;
+    const down = actor_box(&art, &frame, person, feet).?;
+    try testing.expectEqual(feet.y - 96 + 40, down.y);
+    try testing.expectEqual(feet.y, down.y + down.h);
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+    win.set_art(&art);
+    win.render_frame(&frame, false);
+    const at = struct {
+        fn rgb(w: *DisplayWindow, x: i32, y: i32) [3]u8 {
+            const i: usize = @intCast((y * 1280 + x) * 4);
+            return w.canvas.?.pixels[i..][0..3].*;
+        }
+    };
+    try testing.expectEqual([3]u8{ ink.r, ink.g, ink.b }, at.rgb(&win, feet.x, feet.y - 8));
+    try testing.expectEqual([3]u8{ sky.r, sky.g, sky.b }, at.rgb(&win, feet.x, feet.y + 8));
+    try testing.expectEqual([3]u8{ sky.r, sky.g, sky.b }, at.rgb(&win, feet.x, feet.y - 96 + 8));
+    // The canvas clip is back off once the figure is drawn.
+    try testing.expectEqual(std.math.maxInt(i32), win.canvas.?.clip_bottom);
+
+    // A prop painted into the backdrop, with no sprite, stays put whatever its fact says.
+    frame.heights[0] = .{ .entity = EntityId.from_int(9), .height = 30 };
+    try testing.expectEqual(@as(i32, 0), drawn_lift(&art, &frame, EntityId.from_int(9), feet));
 }
 
 test "D-280: a scaled frame samples the art under each pixel's centre" {

@@ -32,6 +32,7 @@ pub const mover = @import("mover.zig");
 pub const layers = @import("layers.zig");
 pub const facing = @import("facing.zig");
 pub const walk_area = @import("walk_area.zig");
+pub const height = @import("height.zig");
 pub const hint = @import("hint.zig");
 pub const spell = @import("spell.zig");
 pub const decision = @import("decision.zig");

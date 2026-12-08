@@ -49,6 +49,9 @@ pub const AUTHOR_FACING = [_]AuthorRelation{
     .{ .name = "BranchExpired", .since = .{ .major = 1, .minor = 3 } },
     // The way each person faces (D-281).
     .{ .name = "Faces", .since = .{ .major = 1, .minor = 6 } },
+    // How far a person or prop is drawn above or below the floor (D-309).
+    .{ .name = "Raised", .since = .{ .major = 1, .minor = 8 } },
+    .{ .name = "Lowered", .since = .{ .major = 1, .minor = 8 } },
 };
 
 /// The entry for `name` when it is newer than the language a script is written against.

@@ -1,0 +1,19 @@
+# A walk area's height moves only the drawing: a walk onto a ledge arrives as on the floor.
+# pins: D-309
+# ticks: 40
+# expect fact: Arrived(Hero)
+
+scene Yard:
+  cast: Hero
+  marks: Gate, Top
+
+room Yard:
+  mark Gate at 40 150
+  mark Top at 260 150
+  start Hero at Gate
+  walk area 20 120, 200 120, 200 170, 20 170
+  walk area Ledge: 200 120, 300 120, 300 170, 200 170 facing Up height 24
+
+routine Go(Hero):
+  walk Hero to Top
+  remember Arrived(Hero)

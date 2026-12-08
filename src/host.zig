@@ -5028,6 +5028,55 @@ test "D-308: script camera orders pan, cut, and follow over a room two screens w
     try testing.expectEqual(@as(u32, 320), camera_mod.x_of(&world));
 }
 
+test "D-309: remembering Raised forgets Lowered for the same thing, and the reverse" {
+    const compiler = @import("compiler.zig");
+    const height_mod = @import("height.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Yard
+        \\cast: Hero, Crate
+        \\marks: Gate
+        \\
+        \\on cue Climb(Hero):
+        \\  remember Raised(Hero, 30)
+        \\  remember Raised(Crate, 120)
+        \\
+        \\on cue Wade(Hero):
+        \\  remember Lowered(Hero, 8)
+        \\
+        \\on cue Land(Hero):
+        \\  forget Lowered(Hero)
+    );
+    defer compiled.deinit();
+    const hero = world.lookup_entity("Hero").?;
+    const crate = world.lookup_entity("Crate").?;
+    const up = world.lookup_relation(height_mod.RAISED_RELATION).?;
+    const down = world.lookup_relation(height_mod.LOWERED_RELATION).?;
+    try testing.expectEqual(world_mod.ObjectKind.number, world.object_kind(up));
+    try testing.expectEqual(world_mod.ObjectKind.number, world.object_kind(down));
+
+    var vm = VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    vm.spatial = &spatial;
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try vm.fire_cue(&compiled, "Climb", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(?i16, 30), height_mod.fact_height(&world, hero));
+    try testing.expectEqual(@as(?i16, 120), height_mod.fact_height(&world, crate));
+    _ = try vm.fire_cue(&compiled, "Wade", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.find_first(hero, up, null) == null);
+    try testing.expectEqual(@as(?i16, -8), height_mod.fact_height(&world, hero));
+    // Raising the crate never touched the hero's height, and a property holds one number.
+    try testing.expectEqual(@as(?i16, 120), height_mod.fact_height(&world, crate));
+    _ = try vm.fire_cue(&compiled, "Land", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(height_mod.fact_height(&world, hero) == null);
+}
+
 test "P44-05: a decision fires its cue with the winning option, once per rising trigger" {
     const compiler = @import("compiler.zig");
     var world = try World.init(testing.allocator, 1024 * 1024);

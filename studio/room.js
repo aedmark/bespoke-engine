@@ -237,6 +237,8 @@ function createRooms(desk, screen, hooks) {
         const sc = r.scale ? `\t${r.scale.far_y}\t${r.scale.far_pct}\t${r.scale.near_y}\t${r.scale.near_pct}` : '';
         out.push(`walkx\t${r.name || ''}\t${r.facing || ''}${sc}`);
       }
+      // Its height (D-309) ends the line, so it follows the rest.
+      if (r && r.height) out.push(`walkh\t${r.height}`);
     });
     // Walk-to points (D-295) are kept as written.
     for (const w of model.walk_tos || []) out.push(`walkto\t${w.prop}\t${w.x}\t${w.y}${w.facing ? `\t${w.facing}` : ''}`);

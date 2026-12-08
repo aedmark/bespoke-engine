@@ -1,0 +1,9 @@
+# A walk area's height is a whole number of art pixels from -64 to 120.
+# pins: D-309
+# expect error: UnexpectedToken 9:45
+
+scene Yard:
+  marks: Gate
+room Yard:
+  mark Gate at 40 120
+  walk area 10 100, 300 100, 300 170 height -65

@@ -1,0 +1,18 @@
+# Compatibility fixture for the optional WKHT section (P64-03, D-309): a ledge that draws
+# walkers 24 art pixels up, a pond that sinks them 12, and a plain yard; a cue raises the crate.
+scene Yard:
+  cast: Hero
+  props: Crate
+  marks: Gate, Door
+
+room Yard:
+  mark Gate at 40 160
+  mark Door at 260 160
+  prop Crate at 160 150
+  start Hero at Gate
+  walk area 20 130, 300 130, 300 170, 20 170
+  walk area Ledge: 120 100, 200 100, 200 130, 120 130 height 24
+  walk area 200 100, 240 100, 240 130, 200 130 facing Up height -12
+
+on cue Lift(Hero):
+  remember Raised(Crate, 16)

@@ -19,6 +19,7 @@ const phrase_mod = @import("../phrase.zig");
 const mml = @import("../mml.zig");
 const camera_mod = @import("../camera.zig");
 const image_mod = @import("../image.zig");
+const height_mod = @import("../height.zig");
 const png_mod = @import("../png.zig");
 
 /// Whether a build may read `image X from "<file>.png"` (D-151, D-193). Native builds may: the
@@ -298,10 +299,10 @@ pub const RoomLayerRule = struct { kind: image_mod.LayerKind, colour: image_mod.
 /// `scale <percent> at <y> to <percent> at <y>` (P60-03, D-280): people's size by where their
 /// feet stand, `far` the end higher on the art.
 pub const RoomScale = struct { far_y: u16, far_pct: u16, near_y: u16, near_pct: u16, at: Token };
-/// `walk area [<Name>:] <x> <y>, <x> <y>, ... [facing <Direction>] [scale ...]` (P60-05,
-/// D-282; P62-03, D-297): one floor polygon, corners in art pixels, with an optional name a fact
-/// shuts it by, a facing, and a scale.
-pub const RoomWalkArea = struct { points: []const image_mod.ArtPoint, name: []const u8 = "", facing: ?image_mod.Direction = null, scale: ?RoomScale = null, at: Token };
+/// `walk area [<Name>:] <x> <y>, <x> <y>, ... [facing <Direction>] [scale ...] [height <N>]`
+/// (P60-05, D-282; P62-03, D-297; P64-03, D-309): one floor polygon, corners in art pixels, with
+/// an optional name a fact shuts it by, a facing, a scale, and a height people stand at in it.
+pub const RoomWalkArea = struct { points: []const image_mod.ArtPoint, name: []const u8 = "", facing: ?image_mod.Direction = null, scale: ?RoomScale = null, height: i16 = 0, at: Token };
 /// `walk to <Prop> at <x> <y> [facing <Direction>]` (P62-02, D-295): where a walk to a prop ends.
 pub const RoomWalkTo = struct { prop: []const u8, point: image_mod.ArtPoint, facing: ?image_mod.Direction, at: Token };
 /// `start <Actor> at <Mark>` (P50-07, D-215): the mark a cast member starts on.
@@ -833,7 +834,7 @@ pub const PaletteBinding = struct { name: []const u8, over: u16, recolours: []co
 /// A room's `walk to` line, naming its prop (P62-02, D-295).
 pub const WalkToBinding = struct { prop: []const u8, point: image_mod.ArtPoint, facing: ?image_mod.Direction };
 /// A room's `walk area` line, named by its scene (P60-05, D-282).
-pub const WalkAreaBinding = struct { scene: []const u8, points: []const image_mod.ArtPoint, name: []const u8 = "", facing: ?image_mod.Direction = null, scale: ?RoomScale = null };
+pub const WalkAreaBinding = struct { scene: []const u8, points: []const image_mod.ArtPoint, name: []const u8 = "", facing: ?image_mod.Direction = null, scale: ?RoomScale = null, height: i16 = 0 };
 /// A room's `scale` line, named by its scene (P60-03, D-280).
 pub const ScalerBinding = struct { scene: []const u8, far_y: u16, far_pct: u16, near_y: u16, near_pct: u16 };
 /// A scene's `layers:` image and its room's colour lines (P60-02, D-279), checked.
@@ -3091,7 +3092,7 @@ pub const Parser = struct {
                 // area (D-297).
                 if (wa.name.len > 0) for (walk_areas.items) |prior| if (std.mem.eql(u8, prior.name, wa.name))
                     return self.error_at(wa.at, "two walk areas are named '{s}'; a name shuts one area", .{wa.name});
-                try walk_areas.append(self.allocator, .{ .scene = scene.name, .points = wa.points, .name = wa.name, .facing = wa.facing, .scale = wa.scale });
+                try walk_areas.append(self.allocator, .{ .scene = scene.name, .points = wa.points, .name = wa.name, .facing = wa.facing, .scale = wa.scale, .height = wa.height });
             };
             if (room) |r| for (r.walk_tos) |w| {
                 if (!contains(scene.props.items, w.prop))
@@ -3258,9 +3259,9 @@ pub const Parser = struct {
     }
 
     /// `walk area [<Name>:] <x> <y>, <x> <y>, ... [facing <Direction>] [scale <percent> at <y>
-    /// to <percent> at <y>]` (P60-05, D-282; P62-03, D-297), `at` the consumed `walk`: an
-    /// optional name and colon, at least three corners in art pixels, separated by commas, then
-    /// an optional facing and scale, on one line.
+    /// to <percent> at <y>] [height <N>]` (P60-05, D-282; P62-03, D-297; P64-03, D-309), `at`
+    /// the consumed `walk`: an optional name and colon, at least three corners in art pixels,
+    /// separated by commas, then an optional facing, scale, and height, on one line.
     fn parse_walk_area(self: *Parser, at: Token) !RoomWalkArea {
         const shape = "'walk area' expects 'walk area <x> <y>, <x> <y>, <x> <y>' with at least three corners in art pixels";
         var name: []const u8 = "";
@@ -3301,7 +3302,19 @@ pub const Parser = struct {
             try self.advance();
             scale = try self.parse_room_scale(scale_at);
         }
-        return .{ .points = points.items, .name = name, .facing = facing, .scale = scale, .at = at };
+        var height: i16 = 0;
+        if (self.current.line == at.line and std.mem.eql(u8, self.current.slice, "height")) {
+            try self.advance();
+            const range = "'height' expects a whole number of art pixels from {d} (below the floor) to {d} (above it)";
+            if (self.current.line != at.line or self.current.tag != .number)
+                return self.error_at(at, range, .{ height_mod.MIN_HEIGHT, height_mod.MAX_HEIGHT });
+            const tok = self.current;
+            const n = try self.take_i32();
+            if (n < height_mod.MIN_HEIGHT or n > height_mod.MAX_HEIGHT)
+                return self.error_at(tok, range, .{ height_mod.MIN_HEIGHT, height_mod.MAX_HEIGHT });
+            height = @intCast(n);
+        }
+        return .{ .points = points.items, .name = name, .facing = facing, .scale = scale, .height = height, .at = at };
     }
 
     /// `walk to <Prop> at <x> <y> [facing <Direction>]` (P62-02, D-295), `at` the consumed `walk`

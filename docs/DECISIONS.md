@@ -3980,6 +3980,21 @@ Decision (maintainer, 2026-12-07):
 
 **Alternatives:** rooms that grow in both directions; a camera worked out by each host per frame and never saved; a new optional section an older reader skips, showing a wide room's first screen; a room editor that fits the whole width.
 
+## D-309 Heights Above and Below the Floor (2026-12-07, status: accepted; P64-03)
+
+A person or prop stood where its feet are, drawn bottom-centre on that spot (D-155). P64-03 asked for things drawn raised (a ledge, a hanging sign) or lowered (wading, a pit), with the feet's row still deciding depth, scale, and the floor. The idea comes from the SCUMM study (P62-01, D-288); nothing was copied.
+
+Decision (maintainer, 2026-12-07):
+
+1. **Two sources.** A walk area may carry `height <N>`, so anyone whose feet stand in it is drawn N art pixels higher (N > 0) or lower (N < 0), as its facing and scale do (D-297). A `Raised(<Thing>, <N>)` or `Lowered(<Thing>, <N>)` fact lifts or lowers one person or prop; the fact wins over the area.
+2. **One height a thing.** Facts hold no negative numbers outside axes, so raising and lowering are two engine relations, each a property of one number. Remembering one forgets the other, so a thing has one height.
+3. **Range.** -64 to 120 art pixels: down a pit about a person's height, up two thirds of the screen.
+4. **Lowered is cut.** A lowered sprite moves down and nothing below the row its feet stand on is drawn, so a wader shows from the knees up and someone in a pit sinks into it.
+5. **Feet stay put.** Depth order, walk-behind layers, the floor, footprints, routes, triggers, and the size a scaler gives all read the feet's own row; only the picture moves.
+6. **Clicks follow the picture.** Hit boxes, hover outlines, and name labels use the box as drawn, as D-155 keeps them.
+
+**Alternatives:** a fact alone, with wading set by triggers; room lines alone, fixed at compile time; one `Height` relation that allows negative numbers; a lowered sprite moved down whole over the floor; clicks at the feet's box.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

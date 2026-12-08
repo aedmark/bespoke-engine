@@ -162,6 +162,10 @@ pub const Canvas = struct {
     /// space; the window's own furniture draws with it at 0. Probes record what lands on the
     /// canvas, so hit tests and band checks read screen pixels either way.
     origin_x: i32 = 0,
+    /// The canvas row images stop above (D-309): a thing drawn below the floor is cut at its
+    /// feet's row, so only what stands above the floor shows. Only images honour it; the
+    /// drawer sets it around one sprite and resets it.
+    clip_bottom: i32 = std.math.maxInt(i32),
 
     pub fn init(pixels: []u8, width: i32, height: i32) Canvas {
         std.debug.assert(pixels.len >= @as(usize, @intCast(width * height * 4)));
@@ -378,7 +382,7 @@ pub const Canvas = struct {
         const fw: i64 = img.frame_width;
         const fh: i64 = img.frame_height;
         const py0 = @max(0, y);
-        const py1 = @min(self.height, y + h);
+        const py1 = @min(@min(self.height, self.clip_bottom), y + h);
         const px0 = @max(0, x);
         const px1 = @min(self.width, x + w);
         if (px0 >= px1 or py0 >= py1) return;
@@ -434,8 +438,9 @@ pub const Canvas = struct {
         // only its visible part.
         const ax0: i32 = @max(0, -@divFloor(x, s) - 1);
         const ay0: i32 = @max(0, -@divFloor(y, s) - 1);
+        const clip_y = @min(self.height, self.clip_bottom);
         const ax1: i32 = @min(fw, @divFloor(self.width - x, s) + 1);
-        const ay1: i32 = @min(fh, @divFloor(self.height - y, s) + 1);
+        const ay1: i32 = @min(fh, @divFloor(clip_y - y, s) + 1);
         var min_x: i32 = fw;
         var min_y: i32 = fh;
         var max_x: i32 = -1;
@@ -443,7 +448,7 @@ pub const Canvas = struct {
         var ay = ay0;
         while (ay < ay1) : (ay += 1) {
             const py0 = @max(0, y + ay * s);
-            const py1 = @min(self.height, y + ay * s + s);
+            const py1 = @min(clip_y, y + ay * s + s);
             if (py0 >= py1) continue;
             var ax = ax0;
             while (ax < ax1) : (ax += 1) {
@@ -471,7 +476,7 @@ pub const Canvas = struct {
         const left = @max(0, x + min_x * s);
         const top = @max(0, y + min_y * s);
         const right = @min(self.width, x + (max_x + 1) * s);
-        const bottom = @min(self.height, y + (max_y + 1) * s);
+        const bottom = @min(clip_y, y + (max_y + 1) * s);
         const name = self.rect_name;
         if (name.len == 0) self.rect_name = img.name;
         defer self.rect_name = name;

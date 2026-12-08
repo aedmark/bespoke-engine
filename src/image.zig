@@ -20,6 +20,7 @@
 //! sheet with `frame_pixel` without checking again.
 const std = @import("std");
 const EntityId = @import("world.zig").EntityId;
+const height_mod = @import("height.zig");
 
 /// The art resolution (D-152). A frame never exceeds it.
 pub const ART_WIDTH: u16 = 320;
@@ -722,16 +723,19 @@ pub const WalkTo = struct {
 /// written. A ground click maps to a point on the floor it encloses (`walk_area.zig`), and
 /// walks route over it (D-287). A named area (P62-03, D-297) is shut while its entity carries an
 /// `AreaShut` fact; `facing` turns whoever stands or walks in it, and `scale` sizes them there in
-/// place of the room's scaler (its `scene` is the area's).
+/// place of the room's scaler (its `scene` is the area's). `height` draws whoever stands in it
+/// that many art pixels above the floor, or below it when negative (P64-03, D-309).
 pub const WalkArea = struct {
     scene: EntityId,
     points: []const ArtPoint,
     name: EntityId = .none,
     facing: ?Direction = null,
     scale: ?Scaler = null,
+    height: i16 = 0,
 
     pub fn valid(self: WalkArea) bool {
         if (self.scene == .none or self.points.len < 3 or self.points.len > MAX_WALK_POINTS) return false;
+        if (self.height < height_mod.MIN_HEIGHT or self.height > height_mod.MAX_HEIGHT) return false;
         for (self.points) |p| if (p.x >= MAX_ROOM_WIDTH or p.y >= ART_HEIGHT) return false;
         if (self.scale) |sc| if (!sc.valid() or sc.scene != self.scene) return false;
         return true;

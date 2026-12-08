@@ -38,6 +38,7 @@ const mover_mod = @import("../mover.zig");
 const layers_mod = @import("../layers.zig");
 const walk_area_mod = @import("../walk_area.zig");
 const facing_mod = @import("../facing.zig");
+const height_mod = @import("../height.zig");
 const mml = @import("../mml.zig");
 const music_clock = @import("../music_clock.zig");
 const camera_mod = @import("../camera.zig");
@@ -2037,7 +2038,7 @@ pub const Codegen = struct {
         defer self.allocator.free(walk_areas);
         for (decl.walk_areas, walk_areas) |wb, *out| {
             const scene = try self.intern_entity_checked(wb.scene);
-            out.* = .{ .scene = scene, .points = wb.points, .facing = wb.facing };
+            out.* = .{ .scene = scene, .points = wb.points, .facing = wb.facing, .height = wb.height };
             // An area that turns people needs the `Faces` fact kept (D-281, D-297).
             if (wb.facing != null) try facing_mod.intern(self.world);
             if (wb.scale) |sc| out.scale = .{ .scene = scene, .far_y = sc.far_y, .far_pct = sc.far_pct, .near_y = sc.near_y, .near_pct = sc.near_pct };
@@ -2835,6 +2836,21 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 try self.chunk.emit_push_relation(rel);
                 if (obj_local) |index| try self.chunk.emit_push_local(index) else try self.chunk.emit_push_const(obj);
                 try self.chunk.emit_remember(rem.ttl_ticks);
+                if (height_mod.is_height_relation(rem.relation) and reserved_mod.engine_may_use(self.world, rem.relation)) {
+                    // A height past the range is a value the drawing cannot show (D-309).
+                    if (obj_local == null and obj > height_mod.limit(rem.relation)) {
+                        self.error_context = rem.args[1];
+                        return error.InvalidHeight;
+                    }
+                    // A thing stands at one height: raising it forgets its lowering, and the
+                    // reverse, so the two facts never disagree.
+                    const other = height_mod.opposite(rem.relation);
+                    const other_rel = try self.resolve_relation(other);
+                    try self.emit_entity_arg(rem.args[0], subj);
+                    try self.chunk.emit_push_relation(other_rel);
+                    _ = try self.chunk.emit_op(.forget);
+                    try self.chunk.emit_u8(0);
+                }
             },
             .forget => |fg| {
                 const subj = try self.entity_arg(fg.args[0]);
@@ -3536,6 +3552,10 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         try self.check_case_twin(name);
         // `Looks(Thing, Look)` is a reserved property: a thing shows one look (D-181).
         if (std.mem.eql(u8, name, LOOKS_RELATION)) return try self.world.intern_relation_kind(name, .property, .entity);
+        // `Raised` and `Lowered` each hold one height in art pixels (D-309), unless the script
+        // declared its own (D-180).
+        if (height_mod.is_height_relation(name) and reserved_mod.engine_may_use(self.world, name))
+            return try self.world.intern_relation_kind(name, .property, .number);
         return try self.world.intern_relation(name, .set);
     }
 

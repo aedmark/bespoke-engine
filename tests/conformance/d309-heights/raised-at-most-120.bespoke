@@ -1,0 +1,7 @@
+# A Raised height is at most 120 art pixels, and a Lowered one at most 64.
+# pins: D-309
+# expect error: InvalidHeight 7:25
+
+entity Hero
+routine Climb(Hero):
+  remember Raised(Hero, 121)

@@ -1,0 +1,23 @@
+# A thing stands at one height: remembering Raised forgets its Lowered, and the reverse.
+# pins: D-309
+# ticks: 3
+# expect fact: Raised(Hero, 20)
+# expect no fact: Lowered(Hero, 8)
+# expect fact: Lowered(Crate, 4)
+
+scene Yard:
+  cast: Hero
+  props: Crate
+  marks: Gate
+
+room Yard:
+  mark Gate at 40 150
+  prop Crate at 80 150
+  start Hero at Gate
+
+routine Climb(Hero):
+  remember Lowered(Hero, 8)
+  remember Raised(Crate, 30)
+  wait 1 ticks
+  remember Raised(Hero, 20)
+  remember Lowered(Crate, 4)
