@@ -5691,8 +5691,14 @@ function createRooms(desk, screen, hooks) {
       }
       const where = E.scene.block ? `${E.scene.block.script}:${E.scene.block.line}` : `new block after ${E.scene.declared.script}:${E.scene.declared.end_line}`;
       out.push(line(fit(`${E.scene.backdrop ? `Backdrop ${E.scene.backdrop}` : 'No backdrop'} | ${where}`, n), E.error ? 'err' : ''));
+      // Re-attaching the view resets its scroll, so a wide room (D-308) would jump back to its
+      // left edge mid-drag; keep where it was.
+      const left = view.scrollLeft;
+      const top = view.scrollTop;
       E.win.body.replaceChildren(...out);
       draw();
+      view.scrollLeft = left;
+      view.scrollTop = top;
     }
 
     const a = screen.area.getBoundingClientRect();

@@ -2479,6 +2479,26 @@ async function run(pageUrl) {
     if (s.windows.includes('room:Yard') || JSON.stringify(s.rooms.scenes) !== '["Cellar"]') throw new Error(`switching scripts left ${JSON.stringify(s.windows)} ${JSON.stringify(s.rooms.scenes)}`);
     console.log(`ok  room editor: move, undo to the script's own bytes, walkway, exit, area, each checked; Save wrote only the block after the scene; ${roomCli}; a commented block asks first; another main script closes the old one's editors`);
 
+    // 9b. A wide room (P64-02, D-308): the editor is the backdrop's width, scrolls sideways, and
+    // a drag on the second screen lands where the pointer is, the view staying scrolled while
+    // the editor redraws.
+    const WIDE_SRC = 'scene Quay:\r\n  cast: Hero\r\n  marks: Steps, Crane\r\n  backdrop: Wide\r\n\r\nimage Wide from "art/wide.png"\r\n\r\nroom Quay:\r\n  mark Steps at 40 100\r\n  mark Crane at 600 100\r\n';
+    await evaluate(WRITE_FIXTURE({ 'main.bespoke': b64(WIDE_SRC), 'art/wide.png': fs.readFileSync(path.join(root, 'scenarios', 'harbour', 'art', 'quay.png')).toString('base64') }));
+    await evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d)).then(() => true)`);
+    await evaluate('window.bespokeStudio.openRooms()');
+    await evaluate("window.bespokeStudio.openScene('Quay')");
+    const quayEd = async () => (await state()).rooms.editors.find((e) => e.name === 'Quay');
+    ed = await waitFor('the wide room editor', async () => { const e = await quayEd(); return e && e.width === 640 ? e : null; });
+    const scrolled = await evaluate(`(() => { const v = document.querySelector('[data-window="room:Quay"] .paint-view'); v.scrollLeft = v.scrollWidth; return v.scrollLeft; })()`);
+    if (!(scrolled > 0)) throw new Error(`the wide room's view did not scroll: ${scrolled}`);
+    await evaluate(`window.bespokeStudio.roomGesture('Quay', [${JSON.stringify(drawnAt(ed, 'Crane'))}, [570, 104], [560, 106]], 'move')`);
+    ed = await waitFor('the crane moved', async () => { const e = await quayEd(); const c = e && e.places.find((p) => p.name === 'Crane'); return c && c.x !== 600 ? e : null; });
+    const crane = ed.places.find((p) => p.name === 'Crane');
+    if (crane.x !== 560 || crane.y !== 106) throw new Error(`a drag on the second screen landed at ${crane.x},${crane.y}, not 560,106`);
+    const kept = await evaluate(`document.querySelector('[data-window="room:Quay"] .paint-view').scrollLeft`);
+    if (kept !== scrolled) throw new Error(`the view scrolled from ${scrolled} to ${kept} as the editor redrew`);
+    console.log(`ok  wide room: the editor is 640 wide, scrolls to ${scrolled}, and a drag there lands on art x 560 with the view kept`);
+
     // 10. The Grid tool.
     const GRID_SRC = 'scene Yard:\n  cast: Hero\n  marks: Gate, Well\n\nroom Yard:\n  mark Gate at 40 120\n  mark Well at 200 132\n\nroutine Stroll(Hero):\n  wait 1 ticks\n';
     await evaluate(WRITE_FIXTURE({ 'main.bespoke': b64(GRID_SRC) }));
