@@ -214,7 +214,7 @@
 <div class="dos-titlebar" aria-hidden="true"><span class="dos-close">[&#9632;]</span><span class="dos-title">&#9552; STATE.TXT &#9552;</span><span class="dos-zoom">[&#8593;]</span></div>
 <div class="hero">
 
-<p class="eyebrow">BeSpoke Engine 1.7.0 &middot; 6 December 2026</p>
+<p class="eyebrow">BeSpoke Engine 1.8.0 &middot; 8 December 2026</p>
 <h1>A game engine where the world keeps its own story</h1>
 <p class="lede">BeSpoke is a small, self-contained engine and writing language for story-driven games in which characters live their own lives, rules react to what happens, and puzzles can be solved in ways nobody scripted step by step. Every moment can be rewound and replayed exactly.</p>
 <p class="sub">Written for two readers at once: anyone curious about what the engine does, in plain words, and development teams who want the detail underneath. Each feature card ends with an "Under the hood" line for the second reader.</p>
@@ -333,12 +333,16 @@
   <div class="card"><h3>Walking behind things</h3><p>A second picture behind the scene marks what people pass behind, where stepping in sets something off, and where nobody may walk. People shrink as they walk away from the front of the scene.</p><p class="hood"><b>Under the hood:</b> <code>layers:</code> images with <code>behind</code>, <code>trigger</code>, and <code>no-go</code> colours (<code>LAYR</code>, <code>D-279</code>); <code>scale 100 at 120 to 50 at 58</code> room lines (<code>SCAL</code>, <code>D-280</code>).</p></div>
   <div class="card"><h3>Facing the way they walk</h3><p>A character's walk shows the animation for the way they are heading, in four or eight directions, and they keep facing that way when they stop. A left-facing walk can be the right one drawn flipped.</p><p class="hood"><b>Under the hood:</b> direction loops, <code>stand</code> loops, and <code>mirror</code> lines (<code>DIRS</code>); facing kept as a <code>Faces(Actor, Direction)</code> fact (<code>D-281</code>).</p></div>
   <div class="card"><h3>Walk anywhere on the floor</h3><p>Mark the floor of a room, and a click anywhere on it walks the player there, round corners and other people; a click off the floor walks to the nearest point on it. Everyone else in the room routes the same way and steps round whoever is in the way.</p><p class="hood"><b>Under the hood:</b> <code>walk area</code> corner lines (<code>WALK</code>); the player's walk takes the shortest way over the floor, round its corners and other people's feet, and its turns are kept in <code>BSV1</code> version 4 saves (<code>D-282</code>, <code>D-285</code>).</p></div>
+  <div class="card"><h3>Rooms wider than the screen</h3><p>A room can be up to four screens wide. The camera follows the player, and a script can pan it to something or cut to it. People and props can stand on a ledge or wade in a pond, and the stage can shake.</p><p class="hood"><b>Under the hood:</b> backdrops up to 1280 art pixels; the camera is <code>#Camera</code> facts of the <code>Camera</code> entity, so saves and rewinds keep it (<code>D-308</code>); <code>height</code>, <code>Raised</code>, and <code>Lowered</code> move the drawing only (<code>D-309</code>); <code>shake screen</code> (<code>D-310</code>).</p></div>
+  <div class="card"><h3>Floors with rules</h3><p>A prop says where you stand to use it and which way you face. A script can close part of the floor (a drawbridge up), and a stair can turn whoever climbs it. Walks cross a room door to door, fast enough for a busy harbour.</p><p class="hood"><b>Under the hood:</b> <code>walk to</code> lines (<code>D-295</code>), <code>AreaShut</code> and per-area <code>facing</code> and <code>scale</code> (<code>D-297</code>), and a table of doors between walk areas (<code>D-307</code>).</p></div>
+  <div class="card"><h3>Light, talk, and staging</h3><p>Rooms fade, lights go out, and dusk falls by shifting the palette. People move their mouths while they speak. A cutscene can read as a list of acts: walk over to the purser, talk, hand over the coin.</p><p class="hood"><b>Under the hood:</b> <code>shade</code>, <code>palette</code>, and <code>fade</code> keep their state as facts (<code>D-299</code>); <code>talk:</code> loops are presentation only (<code>D-298</code>); <code>act TalksTo(Hero, Purser)</code> walks as a click does and waits (<code>D-311</code>).</p></div>
 </div>
 
 <h3>Sound and music, built in</h3>
 <div class="cards">
   <div class="card"><h3>A synthesizer, not sound files</h3><p>Retro-style chiptune, OPL2 FM, and SID subtractive music and effects are generated purely in code as the game plays, on the desktop and in the browser, with no audio samples to ship.</p><p class="hood"><b>Under the hood:</b> four-channel procedural synth mixing chiptune waves, 2-operator FM (<code>FmVoice</code>), and resonant-filtered SID voices (<code>SidVoice</code>) via SDL2 audio and Web Audio.</p></div>
   <div class="card"><h3>Music written in the script</h3><p>Write melodies, bass lines, chords, and drums as short lines of notes, switching between chiptune, FM brass/bells/bass, and SID PWM/arp/sync presets. Each scene has its own music, and an alarm can take over until it passes.</p><p class="hood"><b>Under the hood:</b> <code>score</code> blocks in MML with repeats, loops, <code>@0</code> to <code>@7</code> envelopes, <code>@f0</code> to <code>@f7</code> FM presets, and <code>@s0</code> to <code>@s7</code> SID presets with <code>A</code> arpeggios.</p></div>
+  <div class="card"><h3>Music that follows play</h3><p>The music changes at a musically safe moment, brings in drums when the port opens, loops a phrase until a pump runs, and tells the story where it is, so a line can wait for the next bar.</p><p class="hood"><b>Under the hood:</b> a world music clock with <code>!Name</code> marks that fire <code>MusicAt</code> cues, <code>jump ... while</code>, parts guarded by facts, <code>leave at mark</code>, and <code>fade music</code>, all kept in facts that saves carry (<code>D-300</code> to <code>D-305</code>). An homage to classic interactive music, written from scratch.</p></div>
 </div>
 
 <h3>Runs anywhere it is pointed</h3>
@@ -491,7 +495,7 @@ routine Inspector(Moss):
 <ul>
   <li><strong>Art lives in scripts.</strong> Every demo draws its scenes from pixel art its script names, so the desktop, the browser, and the Studio show one picture; most demos' people are still drawn as coloured discs (The Lamplighter's Round, The Borrowed Beard, and Harbour's quay draw their people with direction loops), and the plain desktop runner (<code>bespoke run</code>) shows the real world rather than a branch while one is open.</li>
   <li><strong>Windows is deferred,</strong> and macOS is checked by automated builds only.</li>
-  <li><strong>Pre-1.0 files are retired.</strong> BeSpoke 1.7 reads every 1.x package and save, though a package that uses a later release's new sections needs a reader from that release or later. It reads <code>BSP1</code> format-1 packages and <code>BSV1</code> version 1 to 5 saves; packages and saves from before 1.0 must be rebuilt from their scripts.</li>
+  <li><strong>Pre-1.0 files are retired.</strong> BeSpoke 1.8 reads every 1.x package and save, though a package that uses a later release's new sections needs a reader from that release or later. It reads <code>BSP1</code> format-1 packages and <code>BSV1</code> version 1 to 5 saves; packages and saves from before 1.0 must be rebuilt from their scripts.</li>
   <li><strong>Small writing gaps:</strong> a one-shot <code>when</code> rule body cannot read its trigger's variables yet (use <code>when each</code> or <code>on cue</code>); a chosen path in a multi-path puzzle cannot be switched; a choice offers at most nine options; and the built-in 5x7 canvas font covers ASCII, Latin-1 Supplement, and common Latin Extended-A letters and punctuation while unsupported scripts render as <code>?</code>.</li>
   <li><strong>The Studio continues maturing.</strong> It shipped in 1.2.0 and grew window tiling and layout persistence, the full Deluxe Paint II-inspired Art Editor, and the Music Tracker in 1.4.0. Automated checks drive it in headless Chrome and pass across desktop and narrow viewports; it edits routines and handlers as script text only, and a block it rewrites loses the comments inside it (asking first).</li>
   <li><strong>Deliberately out of scope:</strong> 3D, physics, and networked multiplayer. BeSpoke is for narrative and systemic games.</li>
@@ -500,7 +504,7 @@ routine Inspector(Moss):
 
 <h2 id="next">What is next</h2>
 <ul>
-  <li><strong>Feedback on BeSpoke 1.7.0, The Paper Kingdom, and BeSpoke Studio,</strong> including the one-line authoring forms, movers, walk-behind depth, scalers, direction loops, walk areas, and people who route round each other on the floor.</li>
+  <li><strong>Feedback on BeSpoke 1.8.0, The Paper Kingdom, and BeSpoke Studio,</strong> including wide rooms and the camera, heights, palette effects, talking animations, scripted acts, and music that follows play.</li>
   <li><strong>Windows,</strong> once a contributor who uses Windows can maintain it.</li>
 </ul>
 
@@ -514,7 +518,7 @@ routine Inspector(Moss):
 </ol>
 <p>Found something odd? Write down the demo and roughly when it happened. Every run plays the same way, so a problem you can describe is a problem that can be reproduced and fixed.</p>
 
-<footer>BeSpoke Engine 1.7.0 &middot; status as of 6 December 2026 &middot; figures from the repository's own checks and <code>docs/BENCHMARKS.md</code>.</footer>
+<footer>BeSpoke Engine 1.8.0 &middot; status as of 8 December 2026 &middot; figures from the repository's own checks and <code>docs/BENCHMARKS.md</code>.</footer>
 <div class="dos-status" aria-hidden="true"><span><b>&#9658;</b> Ready</span><span><b>Mode</b> Read-only</span></div>
 </div>
 </main>

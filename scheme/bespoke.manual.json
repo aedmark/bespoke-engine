@@ -3,7 +3,7 @@
   "project": {
     "name": "BeSpoke Engine",
     "short_name": "BeSpoke",
-    "version": "1.7.0",
+    "version": "1.8.0",
     "repository": "https://github.com/aedmark/bespoke-engine"
   },
   "manual": {
@@ -21,8 +21,8 @@
     ],
     "footer": "BeSpoke Engine {{project.version}} · Engine-as-Spine Narrative Simulation · Zero External Dependencies",
     "reviewed": {
-      "date": "2026-12-06",
-      "commit": "122f33e",
+      "date": "2026-12-08",
+      "commit": "cb006c4",
       "by": "BeSpoke Core Team",
       "interval_days": 180
     }

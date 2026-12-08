@@ -4,6 +4,10 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.8.0 - 2026-12-08
+
+Scene forms, interactive music, and staging drawn from a study of a classic adventure engine (Phases 62 to 64, `D-295` through `D-311`; ideas only, nothing copied). Packages stay `BSP1` format 1, with new optional sections (`WKTO`, `WKRL`, `TALK`, `PEFX`, `SJMP`, `SLYR`, `SLVE`, `SFAD`, `WKHT`) and two opcodes for `act`; a package that uses `act` or a backdrop wider than 320 needs 1.8. Saves are `BSV1` version 5, and 1.8 reads versions 1 through 5. Projects made by `bespoke init` build against `v1.8.0`.
+
 - **Acting as a click does** (P64-05, D-311): `act TalksTo(Hero, Purser)` walks Hero over as a click would, beside Purser on a floor or to a prop's walk-to point, turns the two to face each other, and fires the cue; the next line runs after it acts, so a cutscene reads as a list of acts. Anyone may act. An act on someone out of reach, or one cut short by another walk, is dropped and the script goes on. `act LooksAt(...)` does not walk. An older engine refuses a game that uses `act`. From the SCUMM study; nothing was copied.
 - **Screen shake** (P64-04, D-310): `shake screen for 6 ticks strength 4` shakes the stage, from 1 to 60 ticks and 1 to 8 art pixels (2 when left out), easing off at the end. The window around the stage stays still and clicks still land where things are drawn. Saves and rewinds keep a shake under way. From the SCUMM study; nothing was copied.
 - **Heights above and below the floor** (P64-03, D-309): a walk area line may end with `height 24` to draw whoever stands in it 24 art pixels up (a ledge, a ladder), or `height -12` to sink them (a pond, a pit); `remember Raised(Crate, 30)` and `remember Lowered(Hero, 8)` do the same for one person or prop and win over the area. A sunk figure is cut at its feet. Only the drawing moves: who walks behind whom, the floor, and size still follow the feet, while clicks and names follow the figure. BeSpoke Studio's room editor keeps the `height` it reads. An older engine draws everyone on the floor. From the SCUMM study; nothing was copied.
