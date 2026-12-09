@@ -2,9 +2,12 @@
 
 User-visible changes to the BeSpoke Engine, newest first.
 
-## Unreleased
+## 1.8.1 - 2026-12-08
+
+Smooth motion between ticks (Phase 65, `D-312`). Packages stay `BSP1` format 1 and saves `BSV1` version 5, unchanged from 1.8.0. Projects made by `bespoke init` build against `v1.8.1`.
 
 - **Smooth motion** (P65-01, D-312): people and the camera now glide between ticks instead of hopping once a tick, in the desktop window, BeSpoke Studio, the showcase pages, and pages made by `bespoke init`. The picture trails the world by up to one tick, so a walker never overshoots a corner; a door, `place`, a change of room, and a rewind still jump at once, and a click finds a person where they are drawn. A page passes how far through the tick it is with the new `wasm_set_tick_progress`; a page that does not draws as before. Nothing in the world, saves, or transcripts changes.
+
 ## 1.8.0 - 2026-12-08
 
 Scene forms, interactive music, and staging drawn from a study of a classic adventure engine (Phases 62 to 64, `D-295` through `D-311`; ideas only, nothing copied). Packages stay `BSP1` format 1, with new optional sections (`WKTO`, `WKRL`, `TALK`, `PEFX`, `SJMP`, `SLYR`, `SLVE`, `SFAD`, `WKHT`) and two opcodes for `act`; a package that uses `act` or a backdrop wider than 320 needs 1.8. Saves are `BSV1` version 5, and 1.8 reads versions 1 through 5. Projects made by `bespoke init` build against `v1.8.0`.
