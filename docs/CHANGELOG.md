@@ -4,7 +4,9 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
-Saves are now `BSV1` version 6; versions 1 to 5 still load.
+## 1.8.2 - 2026-12-08
+
+Fixes from a review of everything since 1.5.0, and of 1.8.1's smooth motion. Packages stay `BSP1` format 1; saves are now `BSV1` version 6, and 1.8.2 reads versions 1 through 6. Projects made by `bespoke init` build against `v1.8.2`.
 
 - **Saves keep a walk over to act** (D-220): a save, or a rewind in the browser, made while the player walks over to use or talk to something now restores that walk as one, so its end runs the held action and not a doorway's arrival. Version 6 adds the flag.
 - **The camera follows the party member played** (D-222, D-308): in a game with a wide room, a party switch records who is played, and every wide room the member walks into follows them, not the script's first character.
