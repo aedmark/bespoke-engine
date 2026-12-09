@@ -1161,6 +1161,8 @@ fn run_bytes_with_presenter(
                 bespoke.host.command_words(&vm, &compiled, player_entity, &window.command_words);
             }
 
+            // The window glides people and the camera between the last two ticks (D-312).
+            window.set_tick_elapsed(std.Io.Timestamp.now(io, .awake).toMilliseconds() - last_tick_time, is_paused);
             window.render_frame(display_bridge.get_frame(), is_paused);
             io.sleep(.fromMilliseconds(16), .awake) catch {};
         }

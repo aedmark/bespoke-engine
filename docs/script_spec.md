@@ -771,7 +771,7 @@ on cue Looks(Hero, Steps):
 - In a wide room the camera follows the player: it stays put while they stand in the middle third of the screen, moves only as far as keeps them there, and never passes the room's edges. A new room starts with the player centred.
 - `pan camera to <Mark> [over <N> ticks]` moves the camera, an even share each tick, until the mark is centred within the room's edges, then holds there; one tick if `over` is left out, at most 60.
 - `camera at <Mark>` cuts there at once and holds. `camera follows <Actor>` lets go of a hold and follows that actor.
-- The camera is world state, `#` facts of the `Camera` entity, stepped each tick after the walkers, so saves, rewinds, and branch worlds keep it; the display glides between ticks. A room one screen wide keeps no camera facts, and the orders do nothing there.
+- The camera is world state, `#` facts of the `Camera` entity, stepped each tick after the walkers, so saves, rewinds, and branch worlds keep it; the display glides between ticks, with the walkers (D-312), and draws a cut, or a move of more than half a screen in one tick, at once. A room one screen wide keeps no camera facts, and the orders do nothing there.
 - A click or tap on the stage is read in the room's pixels, the camera's left edge added.
 - The camera lines compile to `remember` lines and add no opcode; an older reader refuses a package with a wide backdrop by its image size check.
 
@@ -832,6 +832,16 @@ routine Errand(Hero):
 - An act on a target in another room or out of reach, or one whose walk does not finish (another walk sent mid-way), is dropped: no cue fires, and the script goes on. Hold the player's hands with `hands off` (D-274) where a click must not cut in.
 - `act LooksAt(...)` does not walk, as a click with LOOK does not.
 - `act` is a word, as `fire` is: a variable named `act` still reads `act is lit`.
+
+### Motion between ticks (P65-01, D-312)
+
+The world moves walkers once a tick; the window draws them, and the camera, gliding between ticks. There is nothing to write.
+
+- Each person is drawn a tick behind: partway from where the previous tick left them to where this tick put them, by how much of the tick interval has passed. A walker never overshoots a corner or a stop.
+- A person new to the stage, a change of room, a rewind, scrub, or load, and a move longer than the walker's own speed (`place`, a door) are drawn where they land.
+- A click or hover finds a person where they are drawn.
+- Turn games glide the same way while the player walks, since their clock runs at the same interval then (D-188).
+- It is drawing only: the world, saves, rewinds, and transcripts are the same as without it. A page that does not pass the fraction (`wasm_set_tick_progress`), an offscreen window, and render tests draw each tick's own positions.
 
 ### Agendas (P33-01, D-038, D-056)
 

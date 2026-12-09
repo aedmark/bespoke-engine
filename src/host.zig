@@ -3110,6 +3110,8 @@ pub const Session = struct {
     }
 
     pub fn render(self: *Session) void {
+        // The window glides people and the camera between the last two ticks (D-312).
+        if (self.window.io != null) self.window.set_tick_elapsed(now_ms(self.window) - self.last_tick_ms, self.is_paused);
         self.window.render_frame(self.bridge.get_frame(), self.is_paused);
     }
 };

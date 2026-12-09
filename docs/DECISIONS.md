@@ -4023,6 +4023,22 @@ The walk and the arrival check are two opcodes, `approach` and `arrived_to_act`;
 
 **Alternatives:** `fire ... walking`; a queue the host drains; only the player acts; a failed act halting the routine, or firing anyway; LOOK walking too.
 
+## D-312 Smooth Motion Between Ticks (2026-12-08, status: accepted; P65-01)
+
+Walkers move `speed` units a tick (`MotorAgent.step_toward`) and the renderer drew them where each tick left them, so at the default 1 Hz clock people hopped once a second. The camera eased a sixth of the way each draw (D-308) toward a goal that itself jumped once a tick, so it lurched and settled. The maintainer asked for both to move smoothly (2026-12-08).
+
+Decision (maintainer, 2026-12-08):
+
+1. **Presentation only.** The world, its clock, saves, rewinds, replays, and transcripts are unchanged. The window draws motion between two ticks the world has already reached; nothing in the simulation reads it.
+2. **A tick behind.** Each person is drawn partway from where the previous tick left them to where this tick put them, by the fraction of the tick interval that has passed. The picture trails the world by up to one tick and never overshoots a turn, a stop, or an interrupted walk.
+3. **The host says how far through the tick it is.** The desktop session knows when it last ticked; a browser page passes the fraction before each draw through a new optional export, `wasm_set_tick_progress`, which joins the supported browser contract (D-175) as `wasm_set_animation_clock` did. A page that never calls it, an offscreen window, and every render test draw the tick's own positions, so render goldens do not move.
+4. **The camera glides with the tick.** The drawn camera moves from the previous tick's left edge to this tick's at the same pace as the walkers, replacing the per-draw ease of D-308, so a followed player holds steady on screen and a pan moves evenly.
+5. **Always on.** No script form turns it off.
+6. **Snaps.** A person who was not on the stage last tick, a change of scene, a rewind, scrub, load, or any tick step other than one forward, and a move longer than the walker's own speed (`place`, a door) draw at the new position at once. Turn games tick at the same interval while the player walks (D-188), so they glide the same way.
+7. **Clicks where drawn.** Hit tests, hover outlines, and labels read the drawn positions, as they do for heights and shake (D-309, D-310).
+
+**Alternatives:** guessing ahead from this tick (no lag, but overshoots); the runtime counting its own draws at an assumed 60 Hz (no new export, wrong speed on other refresh rates); keeping the camera's ease toward the smoothed player; a `motion: stepped` line for games that want hops; raising the tick rate, which changes every game's timing.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

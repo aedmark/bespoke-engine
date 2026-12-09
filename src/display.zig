@@ -59,6 +59,9 @@ pub const RenderEntity = struct {
     y: i32,
     current_wp: WaypointId,
     is_moving: bool,
+    /// How far the walker moves in a tick, in world units (D-312): the window glides a move no
+    /// longer than this and snaps a longer one, such as `place`.
+    speed: u32 = 0,
     /// How a person walks or stands (P46-03, D-281): toward the next mark on its path in eight
     /// directions and four, or, standing still, the way its `Faces` fact says. It picks a
     /// sprite's loop and nothing else.
@@ -881,6 +884,7 @@ pub const DisplayBridge = struct {
                 .y = agent.pos.y,
                 .current_wp = agent.current_wp,
                 .is_moving = agent.is_moving,
+                .speed = agent.speed,
                 .pose = pose_of(world, spatial, agent),
             };
             if (world.get_entity_name(agent.entity)) |n| {

@@ -169,8 +169,19 @@ function createPlay(desk, screen, hooks) {
 
   // ------------------------------------------------------------ drawing and input
 
+  // People and the camera glide between ticks (D-312): the fraction of the tick since the draw
+  // that first showed it.
+  let seenTick = -1;
+  let tickAt = 0;
+
   function draw() {
     guard((m) => {
+      if (m.wasm_set_tick_progress) {
+        const now = performance.now();
+        const tick = m.wasm_get_tick();
+        if (tick !== seenTick) { seenTick = tick; tickAt = now; }
+        m.wasm_set_tick_progress(Math.min(1000, Math.floor((now - tickAt) * 1000 / TICK_MS)));
+      }
       m.wasm_set_animation_clock(Math.floor((performance.now() - started) * 60 / 1000));
       m.wasm_render_frame();
       image.data.set(new Uint8Array(m.memory.buffer, m.wasm_framebuffer_ptr(), m.wasm_framebuffer_len()));

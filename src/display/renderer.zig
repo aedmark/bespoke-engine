@@ -20,6 +20,7 @@ const dialogue_panel = @import("dialogue_panel.zig");
 const beats_mod = @import("beats.zig");
 const talk_mod = @import("talk.zig");
 const effects_mod = @import("effects.zig");
+const motion_mod = @import("motion.zig");
 
 pub const TextLayoutResolver = text_layout.TextLayoutResolver;
 pub const TextLabel = text_layout.TextLabel;
@@ -67,6 +68,11 @@ const RenderFrame = display_mod.RenderFrame;
 const RenderWaypoint = display_mod.RenderWaypoint;
 const RenderHotspot = display_mod.RenderHotspot;
 const RenderEntity = display_mod.RenderEntity;
+/// The one smoothed frame (D-312). It lives here rather than in each window because a frame is
+/// tens of kilobytes and a browser module builds its window on a small stack. Only a window a
+/// host feeds a tick fraction writes it, and a process has one such window (the desktop
+/// session's, or the browser runtime's), so no two windows share it.
+var motion_frame: RenderFrame = undefined;
 const RenderInventoryItem = display_mod.RenderInventoryItem;
 const WaypointId = display_mod.WaypointId;
 const EntityId = display_mod.EntityId;
@@ -1470,6 +1476,12 @@ pub const DisplayWindow = struct {
     /// `camera_x` each draw and jumps there when the scene changes.
     camera_px: i32 = 0,
     camera_scene: EntityId = .none,
+    /// How far through the current tick the host's clock stands, in thousandths (D-312), set
+    /// before each draw by a host that smooths motion; null draws each tick's own positions,
+    /// as offscreen windows and render goldens do.
+    tick_progress: ?u16 = null,
+    /// The last two ticks' positions and camera edges, for drawing between them (D-312).
+    motion: motion_mod.Motion = .{},
     /// How far the stage is drawn moved by a screen shake this draw, in canvas pixels
     /// (D-310); a click on the stage takes it off.
     shake_px: [2]i32 = .{ 0, 0 },
@@ -1836,10 +1848,39 @@ pub const DisplayWindow = struct {
         return self.fade.phase(self.animation_clock);
     }
 
+    /// Sets how far through the tick a desktop host's clock stands (D-312), from the time since
+    /// it last ticked. Paused, the window shows the tick itself. Only a window on screen
+    /// glides: an offscreen one, as tests and render goldens draw, keeps each tick's positions.
+    pub fn set_tick_elapsed(self: *DisplayWindow, elapsed_ms: i64, paused: bool) void {
+        if (comptime builtin.os.tag == .freestanding) return;
+        if (self.window == null) return;
+        const interval = @max(self.current_tick_interval_ms, 1);
+        const done = std.math.clamp(@divTrunc(elapsed_ms * motion_mod.FULL, interval), 0, motion_mod.FULL);
+        self.tick_progress = if (paused) motion_mod.FULL else @intCast(done);
+    }
+
+    /// The frame as drawn and clicked (D-312). With a tick fraction from the host, a copy whose
+    /// people stand partway between the last two ticks; without one, `raw` itself. A new tick
+    /// starts its glide from 0, since a browser page draws once right after stepping, before
+    /// it hands the next fraction in.
+    pub fn moved(self: *DisplayWindow, raw: *const RenderFrame) *const RenderFrame {
+        if (self.tick_progress == null or raw == &motion_frame) return raw;
+        if (self.motion.observe(raw)) self.tick_progress = 0;
+        motion_frame = raw.*;
+        self.motion.apply(&motion_frame, self.tick_progress.?);
+        return &motion_frame;
+    }
+
     /// Eases the drawn camera toward the frame's (D-308): a sixth of the way each draw, at least
     /// a pixel, so a tick's step glides over the frames before the next tick. A new scene
     /// starts where its camera stands.
     fn follow_camera(self: *DisplayWindow, frame: *const RenderFrame) void {
+        // A host that smooths motion glides the camera with the tick instead (D-312).
+        if (self.tick_progress) |p| {
+            self.camera_scene = frame.scene_entity;
+            self.camera_px = self.motion.camera_px(p);
+            return;
+        }
         const goal: i32 = @as(i32, @intCast(frame.camera_x)) * image_mod.SCALE;
         if (frame.scene_entity != self.camera_scene) {
             self.camera_scene = frame.scene_entity;
@@ -2811,7 +2852,8 @@ pub const DisplayWindow = struct {
     /// walk, another action, a rewind) drops the held one.
     /// What lies under the pointer at `(x, y)`: a dialogue choice, a mark, a prop, a person, a
     /// party portrait. Desktop and browser both call it (D-097), so hover reads the same.
-    pub fn update_hover(self: *DisplayWindow, frame: *const RenderFrame, x: i32, y: i32) void {
+    pub fn update_hover(self: *DisplayWindow, raw: *const RenderFrame, x: i32, y: i32) void {
+        const frame = self.moved(raw);
         self.hovered_choice = null;
         if (!self.messages.pending()) if (self.active_balloon) |*b| {
             const panel = self.dialogue_panel_for(b);
@@ -2847,8 +2889,9 @@ pub const DisplayWindow = struct {
         self.draw_state_inspector(frame, drect);
     }
 
-    pub fn poll_events(self: *DisplayWindow, frame: *const RenderFrame) UserAction {
+    pub fn poll_events(self: *DisplayWindow, raw: *const RenderFrame) UserAction {
         if (self.is_headless) return .none;
+        const frame = self.moved(raw);
         if (self.approach_ready(frame)) |held| return held;
         const action = self.poll_input(frame);
         if (self.approach) |*a| {
@@ -3785,8 +3828,9 @@ pub const DisplayWindow = struct {
 
     // --- High-Level 2D Scene Rendering (P6-02, P6-04) ---
 
-    pub fn render_frame(self: *DisplayWindow, frame: *const RenderFrame, is_paused: bool) void {
+    pub fn render_frame(self: *DisplayWindow, raw: *const RenderFrame, is_paused: bool) void {
         if (self.is_headless or self.canvas == null) return;
+        const frame = self.moved(raw);
         self.sync_dialogue_balloon(frame);
         self.talk.hear(frame.tick, frame.talkers[0..frame.talker_count], self.animation_clock);
         // Fading out, the canvas still holds the room left; it darkens in place and nothing
@@ -6901,6 +6945,51 @@ test "D-299: a picked palette blends in and out, a shade darkens its colours, an
     win.animation_clock = 2003;
     win.render_frame(&frame, false);
     try testing.expectEqual([3]u8{ 100, 160, 240 }, Probe.at(&win));
+}
+
+test "D-312: a window fed a tick fraction draws people and the camera between ticks, and is hit there" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+    // An offscreen window keeps each tick's own positions, whatever the host's clock says.
+    win.set_tick_elapsed(500, false);
+    try testing.expect(win.tick_progress == null);
+
+    const from = spatial_mod.art_to_world(100, 120);
+    const to = spatial_mod.art_to_world(200, 120);
+    const halfway = spatial_mod.art_to_world(150, 120);
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.scene_entity = EntityId.from_int(3);
+    frame.entity_count = 1;
+    frame.entities[0] = .{ .entity = EntityId.from_int(9), .name = undefined, .name_len = 0, .x = from.x, .y = from.y, .current_wp = 1, .is_moving = true, .speed = @intCast(to.x - from.x) };
+    frame.tick = 1;
+    win.tick_progress = 0;
+    win.render_frame(&frame, false);
+    // The next tick moves the walker; its first draw shows the tick before, and halfway
+    // through the interval the walker stands halfway.
+    frame.tick = 2;
+    frame.entities[0].x = to.x;
+    win.tick_progress = motion_mod.FULL;
+    win.render_frame(&frame, false);
+    try testing.expectEqual(from.x, win.moved(&frame).entities[0].x);
+    win.tick_progress = 500;
+    win.render_frame(&frame, false);
+    try testing.expectEqual(halfway.x, win.moved(&frame).entities[0].x);
+    // A hover finds the walker where it is drawn, not where the world has it.
+    const drawn = get_entity_screen_pos(0, win.moved(&frame).entities[0..1], 1280, 720);
+    win.update_hover(&frame, drawn.x, drawn.y);
+    try testing.expectEqual(@as(?usize, 0), win.hovered_actor);
+    const ahead = get_entity_screen_pos(0, frame.entities[0..1], 1280, 720);
+    win.update_hover(&frame, ahead.x, ahead.y);
+    try testing.expect(win.hovered_actor == null);
+
+    // The camera glides with the tick: halfway from art 0 to art 40 is screen pixel 80.
+    frame.tick = 3;
+    frame.camera_x = 40;
+    win.render_frame(&frame, false);
+    win.tick_progress = 500;
+    win.render_frame(&frame, false);
+    try testing.expectEqual(@as(i32, 20 * image_mod.SCALE), win.camera_px);
 }
 
 test "D-308: a wide room draws the part the camera shows, eases to it, and is hit where it is drawn" {

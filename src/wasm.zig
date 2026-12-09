@@ -907,7 +907,8 @@ pub const WasmRuntime = struct {
     /// Every person in the desktop frame, where the desktop draws them.
     pub fn actor_slots(self: *WasmRuntime, proj: Projection, out: *[MAX_ACTOR_SLOTS]ActorSlot) usize {
         _ = proj;
-        const frame = self.capture();
+        // Where the window draws them this frame, a tick behind while they glide (D-312).
+        const frame = self.window.moved(self.capture());
         const people = frame.entities[0..frame.entity_count];
         for (people, 0..) |e, i| {
             const pt = renderer.get_entity_screen_pos(i, people, CANVAS_WIDTH, CANVAS_HEIGHT);
@@ -919,7 +920,7 @@ pub const WasmRuntime = struct {
     /// The person drawn under a canvas point, by the desktop's hit test.
     pub fn actor_at(self: *WasmRuntime, proj: Projection, x: i32, y: i32) ?ActorSlot {
         _ = proj;
-        const frame = self.capture();
+        const frame = self.window.moved(self.capture());
         const people = frame.entities[0..frame.entity_count];
         // The stage is hit in room pixels; the page gets canvas pixels back (D-308).
         const i = renderer.hit_test_actor_in(self.window.stage_point(x, y).x, self.window.stage_point(x, y).y, frame, CANVAS_WIDTH, CANVAS_HEIGHT, self.window.art) orelse return null;
@@ -1952,7 +1953,9 @@ pub const WasmRuntime = struct {
                 // 4. People, where the desktop draws them (D-088, D-097).
                 const world = self.active_world();
                 const people = frame.entities[0..frame.entity_count];
-                if (renderer.hit_test_actor_in(self.window.stage_point(ev.x, ev.y).x, self.window.stage_point(ev.x, ev.y).y, frame, CANVAS_WIDTH, CANVAS_HEIGHT, self.window.art)) |i| {
+                // A click finds a person where they are drawn (D-312); the walk to them reads the
+                // world's own positions, in the same order.
+                if (renderer.hit_test_actor_in(self.window.stage_point(ev.x, ev.y).x, self.window.stage_point(ev.x, ev.y).y, self.window.moved(frame), CANVAS_WIDTH, CANVAS_HEIGHT, self.window.art)) |i| {
                     const who = people[i].entity;
                     // The player can be clicked to use an item in hand on themself (D-094).
                     const on_self = who == self.player_entity and self.selected_item != .none and self.active_verb == .use_with;
@@ -2303,6 +2306,13 @@ pub fn export_runtime(comptime decks: []const Deck) void {
             if (runtime()) |rt| rt.window.animation_clock = frames;
         }
 
+        /// How far through the tick the page's clock stands, in thousandths (D-312). A page
+        /// that calls it before each draw sees people and the camera glide between ticks; one
+        /// that never does draws each tick's own positions.
+        fn wasm_set_tick_progress(thousandths: u32) callconv(.c) void {
+            if (runtime()) |rt| rt.window.tick_progress = @intCast(@min(thousandths, 1000));
+        }
+
         fn wasm_framebuffer_ptr() callconv(.c) [*]const u8 {
             // Valid memory of the right length before a runtime exists, so the page can read it
             // without a check.
@@ -2631,6 +2641,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
     @export(&Exports.wasm_audio_sample_rate, .{ .name = "wasm_audio_sample_rate" });
     @export(&Exports.wasm_load_scenario, .{ .name = "wasm_load_scenario" });
     @export(&Exports.wasm_step_tick, .{ .name = "wasm_step_tick" });
+    @export(&Exports.wasm_set_tick_progress, .{ .name = "wasm_set_tick_progress" });
     @export(&Exports.wasm_render_frame, .{ .name = "wasm_render_frame" });
     @export(&Exports.wasm_set_animation_clock, .{ .name = "wasm_set_animation_clock" });
     @export(&Exports.wasm_framebuffer_ptr, .{ .name = "wasm_framebuffer_ptr" });

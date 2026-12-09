@@ -36,6 +36,12 @@ What recent phases taught:
 
 Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with macOS CI on generated projects), keeping 1.x `.bspk` and `.sav` compatibility intact while evaluating optional extensions below.
 
+## Phase 65: Smooth Motion
+
+Goal (maintainer, 2026-12-08): people and the camera move smoothly between ticks, as presentation only (D-312).
+
+- [x] P65-01 Smooth motion between ticks (D-312): the window draws each walker and the camera a tick behind, partway between the last two ticks by the fraction of the interval passed; the desktop session supplies the fraction and browser pages pass it through `wasm_set_tick_progress`; snaps for scene changes, rewinds, loads, and moves longer than a walker's speed; clicks read the drawn positions. Offscreen renders and goldens draw the tick's own positions. Update the bundled pages (`bespoke init`, proof pages, Studio, Harbour and the three game pages) to pass the fraction, and check walks and a camera follow in Chrome.
+
 ## Phase 42: Release Preparation (Deferred Item)
 
 - [ ] P42-07 Windows as a release target, once a contributor who uses Windows maintains it (D-143). Restore the template's Windows CI job, make the engine's SDL2 translation find MSYS2 headers through `--search-prefix`, and add Windows to the release hand-test. Deferred 2026-11-21 by the maintainer.

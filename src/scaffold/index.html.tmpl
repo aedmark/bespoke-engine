@@ -58,7 +58,17 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   };
   enableSaves();
   const startMs = performance.now();
+  // People and the camera glide between ticks (D-312): the page says how far through the tick
+  // it is, counted from the draw that first showed it.
+  let seenTick = -1;
+  let tickAt = startMs;
   const draw = () => {
+    if (w.wasm_set_tick_progress) {
+      const now = performance.now();
+      const tick = w.wasm_get_tick();
+      if (tick !== seenTick) { seenTick = tick; tickAt = now; }
+      w.wasm_set_tick_progress(Math.min(1000, Math.floor((now - tickAt) * 1000 / TICK_MS)));
+    }
     if (w.wasm_set_animation_clock) w.wasm_set_animation_clock(Math.floor((performance.now() - startMs) * 60 / 1000) >>> 0);
     w.wasm_render_frame();
     const px = new Uint8ClampedArray(w.memory.buffer, w.wasm_framebuffer_ptr(), w.wasm_framebuffer_len());

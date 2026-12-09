@@ -302,6 +302,8 @@
       exp.wasm_step_tick();
       lastTickTime = now;
     }
+    // People and the camera glide between ticks (D-312).
+    if (exp && exp.wasm_set_tick_progress) exp.wasm_set_tick_progress(Math.min(1000, Math.floor((now - lastTickTime) * 1000 / TICK_INTERVAL_MS)));
     draw();
     requestAnimationFrame(loop);
   }
