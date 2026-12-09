@@ -228,7 +228,8 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
 fn step_camera(vm: *VM, compiled: *const CompiledProgram) !void {
     const sp = vm.spatial orelse return;
     const scene = vm.current_scene orelse return;
-    const player: ?EntityId = if (player_actor(compiled)) |name| vm.world.lookup_entity(name) else null;
+    // The party member played, once a switch names one; else the script's first actor.
+    const player: ?EntityId = camera_mod.player_of(vm.world) orelse if (player_actor(compiled)) |name| vm.world.lookup_entity(name) else null;
     try camera_mod.step(vm.world, sp, scene, compiled.art.room_width(scene), player);
 }
 
@@ -2281,6 +2282,9 @@ pub fn switch_player(vm: *VM, compiled: *const CompiledProgram, member: EntityId
     if (vm.spatial) |sp| if (sp.get_current_waypoint(member)) |wp| if (sp.graph.get_waypoint(wp)) |w| {
         if (vm.current_scene == null or vm.current_scene.? != w.room) try vm.transition_to_scene(w.room);
     };
+    // A program with a wide room records who is played, so a camera in any wide room the
+    // member walks into follows them, not the script's first actor (D-308).
+    if (has_wide_room(&compiled.art)) try camera_mod.set_player(vm.world, member);
     // In a wide room the camera follows the member now played (D-308).
     if (vm.current_scene) |scene| if (compiled.art.room_width(scene) > @import("image.zig").ART_WIDTH) {
         const camera = try vm.world.intern_entity(camera_mod.CAMERA_ENTITY);
@@ -2288,6 +2292,12 @@ pub fn switch_player(vm: *VM, compiled: *const CompiledProgram, member: EntityId
         try vm.world.remember(camera, try vm.world.intern_relation_kind(camera_mod.ON_RELATION, .property, .entity), member.to_int(), 0);
     };
     _ = try vm.fire_cue(compiled, SWITCH_CUE, member, null, null);
+}
+
+/// Whether any room's backdrop is wider than one screen (D-308).
+fn has_wide_room(art: *const @import("image.zig").Art) bool {
+    for (art.backdrops) |b| if (art.room_width(b.scene) > @import("image.zig").ART_WIDTH) return true;
+    return false;
 }
 
 /// Presses the script's `index`-th `button` for `actor` (P50-24, D-221): an open dialogue offer
@@ -4691,6 +4701,67 @@ test "D-223: fire queues a cue in the tick it runs, and host.tick fires it for t
     try testing.expect(!world.has_fact(keeper, answered, hero.to_int()));
     _ = try tick(&vm, &compiled);
     try testing.expect(world.has_fact(keeper, answered, hero.to_int()));
+}
+
+test "D-308: a wide room's camera follows the party member played, room after room" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var source: std.ArrayListUnmanaged(u8) = .empty;
+    defer source.deinit(testing.allocator);
+    try source.appendSlice(testing.allocator,
+        \\scene Quay:
+        \\  cast: Ossie, Nell
+        \\  marks: Steps, Far
+        \\  backdrop: Wide
+        \\scene Pier:
+        \\  marks: Dock, End
+        \\  backdrop: Wide
+        \\party Ossie, Nell
+        \\transition to scene Quay
+        \\routine Idle(Ossie):
+        \\  wait 600 ticks
+        \\
+        \\palette:
+        \\  "." transparent
+        \\  "s" 10 20 30
+        \\
+        \\room Quay:
+        \\  mark Steps at 40 130
+        \\  mark Far at 600 130
+        \\
+        \\room Pier:
+        \\  mark Dock at 40 130
+        \\  mark End at 600 130
+        \\
+        \\image Wide:
+        \\
+    );
+    for (0..@import("image.zig").ART_HEIGHT) |_| {
+        try source.appendSlice(testing.allocator, "  \"");
+        try source.appendNTimes(testing.allocator, 's', 640);
+        try source.appendSlice(testing.allocator, "\"\n");
+    }
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, source.items);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const nell = world.lookup_entity("Nell").?;
+    const pier = world.lookup_entity("Pier").?;
+    // Nell stands on the far mark of the quay; the camera follows her once she is played.
+    try testing.expect(try spatial.transition_actor(nell, world.lookup_entity("Quay").?, spatial.graph.find_waypoint_in_room(world.lookup_entity("Quay").?, "Far")));
+    try switch_player(&vm, &compiled, nell);
+    for (0..2) |_| _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(u32, 320), camera_mod.x_of(&world));
+    // She goes on to the far end of the pier, a new room: its camera starts on her, not on
+    // the first party member, who stays on the quay's steps.
+    try testing.expect(try spatial.transition_actor(nell, pier, spatial.graph.find_waypoint_in_room(pier, "End")));
+    try vm.transition_to_scene(pier);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(u32, 320), camera_mod.x_of(&world));
 }
 
 test "D-222: switching to a party member moves the stage to their scene and fires Switches" {

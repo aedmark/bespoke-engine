@@ -32,6 +32,10 @@ pub const SCENE_RELATION = "#CameraScene";
 /// A script's order (`Order`, with a pan's ticks above it) and the mark or actor it names.
 pub const ORDER_RELATION = "#CameraOrder";
 pub const ON_RELATION = "#CameraOn";
+/// The party member the player plays (D-222), written by a party switch in a program with a
+/// wide room: the one a new room's camera follows. Kept through rooms one screen wide, since it
+/// says who is played, not where the camera stands.
+pub const PLAYER_RELATION = "#CameraPlayer";
 
 pub const Mode = enum(u32) { follow = 0, hold = 1, pan = 2 };
 pub const Order = enum(u32) { follows = 0, at = 1, pan = 2 };
@@ -92,6 +96,28 @@ fn mark_x(world: *const World, spatial: *const spatial_mod.SpatialSystem, mark: 
 pub fn x_of(world: *const World) u32 {
     const camera = world.lookup_entity(CAMERA_ENTITY) orelse return 0;
     return get(world, camera, X_RELATION) orelse 0;
+}
+
+/// The camera's left edge over `scene`: its edge when the camera stands over that scene, and 0
+/// for any other, such as a room the player watches (D-138), since the camera's facts are the
+/// player's room's. Null `scene` (every room on stage) reads the edge as it is.
+pub fn x_in(world: *const World, scene: ?EntityId) u32 {
+    const here = scene orelse return x_of(world);
+    const camera = world.lookup_entity(CAMERA_ENTITY) orelse return 0;
+    if (get(world, camera, SCENE_RELATION) != here.to_int()) return 0;
+    return get(world, camera, X_RELATION) orelse 0;
+}
+
+/// The party member a party switch made the one played, or null when none has (D-222).
+pub fn player_of(world: *const World) ?EntityId {
+    const camera = world.lookup_entity(CAMERA_ENTITY) orelse return null;
+    return EntityId.from_int(get(world, camera, PLAYER_RELATION) orelse return null);
+}
+
+/// Records `member` as the one played, for a program with a wide room (D-222, D-308).
+pub fn set_player(world: *World, member: EntityId) !void {
+    const camera = try world.intern_entity(CAMERA_ENTITY);
+    try set(world, camera, PLAYER_RELATION, .entity, member.to_int());
 }
 
 /// Steps the camera one tick (D-308) for the stage on `scene`, `room_w` art pixels wide, with
@@ -257,4 +283,25 @@ test "D-308: the camera follows within the middle third, cuts and pans to marks,
     // Back to one screen: the facts go.
     try step(&world, &spatial, office, 320, hero);
     try testing.expect(get(&world, camera, X_RELATION) == null);
+}
+
+test "D-308: a watched room reads no other room's camera, and the member played outlasts a narrow room" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = spatial_mod.SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const quay = try world.intern_entity("Quay");
+    const office = try world.intern_entity("Office");
+    const hero = try world.intern_entity("Hero");
+    const far = try spatial.graph.add_waypoint(quay, spatial_mod.art_to_world(600, 100).x, spatial_mod.art_to_world(600, 100).y, "Far");
+    try spatial.register_entity(hero, far, 2);
+    try step(&world, &spatial, quay, 640, hero);
+    try testing.expectEqual(@as(u32, 320), x_in(&world, quay));
+    try testing.expectEqual(@as(u32, 320), x_in(&world, null));
+    try testing.expectEqual(@as(u32, 0), x_in(&world, office));
+
+    try set_player(&world, hero);
+    try step(&world, &spatial, office, 320, hero);
+    try testing.expectEqual(hero, player_of(&world).?);
 }

@@ -1088,7 +1088,8 @@ pub const DisplayBridge = struct {
         self.back_buffer.look_count = capture_looks(world, &self.back_buffer.looks);
         self.back_buffer.height_count = capture_heights(world, &self.back_buffer.heights);
         self.back_buffer.shut_area_count = @intCast(capture_shut_areas(world, &self.back_buffer.shut_areas));
-        self.back_buffer.camera_x = camera_mod.x_of(world);
+        // The camera's facts are the player's room's; a watched room is drawn from its left edge.
+        self.back_buffer.camera_x = camera_mod.x_in(world, active_scene_id);
         self.back_buffer.shake = shake_mod.state_of(world);
         self.back_buffer.talker_count = @intCast(capture_talkers(world, vm, &self.back_buffer.talkers));
         self.back_buffer.shaded_count = @intCast(capture_subjects(world, image_mod.SHADED_RELATION, &self.back_buffer.shaded));
@@ -1382,6 +1383,18 @@ test "P44-06: capture_scene shows another room without moving the VM" {
 
     // The capture read the studio; it did not take the VM there.
     try testing.expectEqual(gallery, vm.current_scene.?);
+
+    // A camera over a wide gallery moves only the gallery: the watched studio is drawn from its
+    // left edge (D-308).
+    const camera = try world.intern_entity(camera_mod.CAMERA_ENTITY);
+    try world.remember(camera, try world.intern_relation_kind(camera_mod.SCENE_RELATION, .property, .entity), gallery.to_int(), 0);
+    try world.remember(camera, try world.intern_relation_kind(camera_mod.X_RELATION, .property, .number), 200, 0);
+    bridge.capture_scene(&world, &spatial, &vm, studio);
+    bridge.swap();
+    try testing.expectEqual(@as(u32, 0), bridge.get_frame().camera_x);
+    bridge.capture_frame(&world, &spatial, &vm);
+    bridge.swap();
+    try testing.expectEqual(@as(u32, 200), bridge.get_frame().camera_x);
     for (vm.fibers.items) |fiber| {
         if (fiber.id == fiber_id) try testing.expectEqual(vm_mod.FiberStateTag.paused, std.meta.activeTag(fiber.state));
     }

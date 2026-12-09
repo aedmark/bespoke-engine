@@ -4,6 +4,11 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+Saves are now `BSV1` version 6; versions 1 to 5 still load.
+
+- **Saves keep a walk over to act** (D-220): a save, or a rewind in the browser, made while the player walks over to use or talk to something now restores that walk as one, so its end runs the held action and not a doorway's arrival. Version 6 adds the flag.
+- **The camera follows the party member played** (D-222, D-308): in a game with a wide room, a party switch records who is played, and every wide room the member walks into follows them, not the script's first character.
+- **A watched room keeps its own edge** (D-138, D-308): watching another room while the camera stands over a wide room no longer draws the watched room shifted sideways.
 - **Smooth motion fixes** (P65-01, D-312): a paused showcase page, or a turn game standing still, no longer replays the last step once a second; a tick a click takes glides over the time left before the next tick instead of jumping; on the desktop, stepping while paused no longer flashes the tick before, and a walk toward a moving person aims where the world has them, as in the browser; a load, restart, undo, rewind, or scrub always jumps.
 
 ## 1.8.1 - 2026-12-08
