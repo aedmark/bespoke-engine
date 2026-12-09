@@ -59,15 +59,18 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   enableSaves();
   const startMs = performance.now();
   // People and the camera glide between ticks (D-312): the page says how far through the tick
-  // it is, counted from the draw that first showed it.
+  // it is, counted from the draw that first showed it, over the time left before the timer's
+  // next tick, so a tick a click took finishes its glide too.
   let seenTick = -1;
   let tickAt = startMs;
+  let tickSpan = TICK_MS;
+  let stepAt = startMs;
   const draw = () => {
     if (w.wasm_set_tick_progress) {
       const now = performance.now();
       const tick = w.wasm_get_tick();
-      if (tick !== seenTick) { seenTick = tick; tickAt = now; }
-      w.wasm_set_tick_progress(Math.min(1000, Math.floor((now - tickAt) * 1000 / TICK_MS)));
+      if (tick !== seenTick) { seenTick = tick; tickAt = now; tickSpan = Math.max(1, stepAt + TICK_MS - now); }
+      w.wasm_set_tick_progress(Math.min(1000, Math.max(0, Math.floor((now - tickAt) * 1000 / tickSpan))));
     }
     if (w.wasm_set_animation_clock) w.wasm_set_animation_clock(Math.floor((performance.now() - startMs) * 60 / 1000) >>> 0);
     w.wasm_render_frame();
@@ -164,7 +167,7 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
     e.target.textContent = 'Sound: on';
   });
   const frame = () => { draw(); requestAnimationFrame(frame); };
-  setInterval(() => { w.wasm_step_tick(); draw(); }, TICK_MS);
+  setInterval(() => { stepAt = performance.now(); w.wasm_step_tick(); draw(); }, TICK_MS);
   draw();
   requestAnimationFrame(frame);
 });

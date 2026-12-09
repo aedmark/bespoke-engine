@@ -2955,6 +2955,7 @@ pub const Session = struct {
                 self.timeline.reset();
                 try self.record_snapshot();
                 self.cursor = 0;
+                self.window.cut_motion();
             }
             self.refresh();
             return true;
@@ -2972,6 +2973,7 @@ pub const Session = struct {
             .rewind => {
                 if (try self.timeline.step_back_run(self.world, self.spatial, self.vm, self.hypervisor, self.compiled.rewinds_reroll)) |i| {
                     self.cursor = i;
+                    self.window.cut_motion();
                     self.sync_active_world();
                     self.vm.sync_dialogue();
                     self.refresh();
@@ -2989,6 +2991,7 @@ pub const Session = struct {
     pub fn jump_to(self: *Session, index: usize) !?usize {
         const i = (try self.timeline.restore_run(self.world, self.spatial, self.vm, self.hypervisor, index, self.compiled.rewinds_reroll)) orelse return null;
         self.cursor = i;
+        self.window.cut_motion();
         self.sync_active_world();
         self.vm.sync_dialogue();
         self.is_paused = true;

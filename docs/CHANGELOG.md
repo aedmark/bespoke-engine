@@ -2,6 +2,10 @@
 
 User-visible changes to the BeSpoke Engine, newest first.
 
+## Unreleased
+
+- **Smooth motion fixes** (P65-01, D-312): a paused showcase page, or a turn game standing still, no longer replays the last step once a second; a tick a click takes glides over the time left before the next tick instead of jumping; on the desktop, stepping while paused no longer flashes the tick before, and a walk toward a moving person aims where the world has them, as in the browser; a load, restart, undo, rewind, or scrub always jumps.
+
 ## 1.8.1 - 2026-12-08
 
 Smooth motion between ticks (Phase 65, `D-312`). Packages stay `BSP1` format 1 and saves `BSV1` version 5, unchanged from 1.8.0. Projects made by `bespoke init` build against `v1.8.1`.

@@ -1480,6 +1480,10 @@ pub const DisplayWindow = struct {
     /// before each draw by a host that smooths motion; null draws each tick's own positions,
     /// as offscreen windows and render goldens do.
     tick_progress: ?u16 = null,
+    /// True once a desktop host feeds the fraction from its own clock (`set_tick_elapsed`),
+    /// which already reads 0 just after a tick and the whole tick while paused, so `moved`
+    /// leaves it alone on a new tick rather than drawing a stepped frame a tick back (D-312).
+    host_clock: bool = false,
     /// The last two ticks' positions and camera edges, for drawing between them (D-312).
     motion: motion_mod.Motion = .{},
     /// How far the stage is drawn moved by a screen shake this draw, in canvas pixels
@@ -1857,15 +1861,24 @@ pub const DisplayWindow = struct {
         const interval = @max(self.current_tick_interval_ms, 1);
         const done = std.math.clamp(@divTrunc(elapsed_ms * motion_mod.FULL, interval), 0, motion_mod.FULL);
         self.tick_progress = if (paused) motion_mod.FULL else @intCast(done);
+        self.host_clock = true;
+    }
+
+    /// Starts the glide afresh, so the next draw shows where everyone is with no glide (D-312).
+    /// Hosts call it on a load, restart, undo, rewind, or scrub: such a jump can land on the
+    /// tick number a step would, which `Motion.observe` cannot tell apart.
+    pub fn cut_motion(self: *DisplayWindow) void {
+        self.motion = .{};
     }
 
     /// The frame as drawn and clicked (D-312). With a tick fraction from the host, a copy whose
     /// people stand partway between the last two ticks; without one, `raw` itself. A new tick
-    /// starts its glide from 0, since a browser page draws once right after stepping, before
-    /// it hands the next fraction in.
+    /// starts its glide from 0 when a page sets the fraction, since a browser page draws once
+    /// right after stepping, before it hands the next fraction in; a desktop host's clock
+    /// already says where the tick stands.
     pub fn moved(self: *DisplayWindow, raw: *const RenderFrame) *const RenderFrame {
         if (self.tick_progress == null or raw == &motion_frame) return raw;
-        if (self.motion.observe(raw)) self.tick_progress = 0;
+        if (self.motion.observe(raw) and !self.host_clock) self.tick_progress = 0;
         motion_frame = raw.*;
         self.motion.apply(&motion_frame, self.tick_progress.?);
         return &motion_frame;
@@ -2889,9 +2902,11 @@ pub const DisplayWindow = struct {
         self.draw_state_inspector(frame, drect);
     }
 
-    pub fn poll_events(self: *DisplayWindow, raw: *const RenderFrame) UserAction {
+    pub fn poll_events(self: *DisplayWindow, frame: *const RenderFrame) UserAction {
         if (self.is_headless) return .none;
-        const frame = self.moved(raw);
+        // The world's own frame: a click finds a person where they are drawn (`poll_input` hit
+        // tests `moved`), but the walk it plans reads where the world has everyone (D-312), as
+        // the browser's does (D-097).
         if (self.approach_ready(frame)) |held| return held;
         const action = self.poll_input(frame);
         if (self.approach) |*a| {
@@ -3270,7 +3285,7 @@ pub const DisplayWindow = struct {
                             const clicked_actor = hit_test_actor_in(
                                 event.button.x,
                                 event.button.y,
-                                frame,
+                                self.moved(frame),
                                 self.width,
                                 self.height,
                                 self.art,
@@ -3323,7 +3338,7 @@ pub const DisplayWindow = struct {
                             const clicked_actor = hit_test_actor_in(
                                 event.button.x,
                                 event.button.y,
-                                frame,
+                                self.moved(frame),
                                 self.width,
                                 self.height,
                                 self.art,
@@ -6990,6 +7005,36 @@ test "D-312: a window fed a tick fraction draws people and the camera between ti
     win.tick_progress = 500;
     win.render_frame(&frame, false);
     try testing.expectEqual(@as(i32, 20 * image_mod.SCALE), win.camera_px);
+}
+
+test "D-312: a host clock keeps its fraction on a new tick, and a cut draws a jump without a glide" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+    const from = spatial_mod.art_to_world(100, 120);
+    const to = spatial_mod.art_to_world(110, 120);
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.scene_entity = EntityId.from_int(3);
+    frame.entity_count = 1;
+    frame.entities[0] = .{ .entity = EntityId.from_int(9), .name = undefined, .name_len = 0, .x = from.x, .y = from.y, .current_wp = 1, .is_moving = true, .speed = @intCast(to.x - from.x) };
+    frame.tick = 1;
+    // A desktop host's clock, paused: a step shows the new tick at once, not a frame of the
+    // tick before.
+    win.host_clock = true;
+    win.tick_progress = motion_mod.FULL;
+    win.render_frame(&frame, true);
+    frame.tick = 2;
+    frame.entities[0].x = to.x;
+    try testing.expectEqual(to.x, win.moved(&frame).entities[0].x);
+    try testing.expectEqual(@as(?u16, motion_mod.FULL), win.tick_progress);
+
+    // A load that lands on the next tick number, a walker's step away, would glide from the
+    // run it replaced; the host's cut draws it where the load put it.
+    win.tick_progress = 500;
+    frame.tick = 3;
+    frame.entities[0].x = from.x;
+    win.cut_motion();
+    try testing.expectEqual(from.x, win.moved(&frame).entities[0].x);
 }
 
 test "D-308: a wide room draws the part the camera shows, eases to it, and is hit where it is drawn" {

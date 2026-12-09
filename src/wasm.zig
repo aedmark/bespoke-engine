@@ -693,6 +693,7 @@ pub const WasmRuntime = struct {
         if (reply.ending == .restore) reply.text = try self.restore_saved();
         if (reply.ending) |ending| if (ending != .restore) {
             self.approach = null;
+            self.window.cut_motion();
             self.bind();
             self.vm.sync_dialogue();
             self.is_paused = false;
@@ -750,6 +751,7 @@ pub const WasmRuntime = struct {
             return phrase_mod.text(&self.world, .save_refused);
         self.vm.queued_handlers = 0;
         self.approach = null;
+        self.window.cut_motion();
         self.bind();
         self.vm.sync_dialogue();
         self.is_paused = false;
@@ -1653,8 +1655,9 @@ pub const WasmRuntime = struct {
             }
         }
         if (best_slot) |slot| {
-            // A held action belongs to the timeline being left.
+            // A held action belongs to the timeline being left, and so does the glide (D-312).
             self.approach = null;
+            self.window.cut_motion();
             // A failed read below leaves the VM where it was mid-restore; `read_temporal` can
             // free the branch arena the VM is still bound to, so every exit rebinds it to the
             // world that is current then (D-235).

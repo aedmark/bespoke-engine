@@ -151,7 +151,8 @@ function createPlay(desk, screen, hooks) {
     P.status = 'running';
     P.runs += 1;
     started = performance.now();
-    timer = setInterval(() => { guard((m) => m.wasm_step_tick()); draw(); }, TICK_MS);
+    stepAt = started;
+    timer = setInterval(() => { stepAt = performance.now(); guard((m) => m.wasm_step_tick()); draw(); }, TICK_MS);
     const anim = () => {
       if (!x) return;
       draw();
@@ -170,17 +171,20 @@ function createPlay(desk, screen, hooks) {
   // ------------------------------------------------------------ drawing and input
 
   // People and the camera glide between ticks (D-312): the fraction of the tick since the draw
-  // that first showed it.
+  // that first showed it, over the time left before the timer's next tick, so a tick a click
+  // took finishes its glide too.
   let seenTick = -1;
   let tickAt = 0;
+  let tickSpan = TICK_MS;
+  let stepAt = 0;
 
   function draw() {
     guard((m) => {
       if (m.wasm_set_tick_progress) {
         const now = performance.now();
         const tick = m.wasm_get_tick();
-        if (tick !== seenTick) { seenTick = tick; tickAt = now; }
-        m.wasm_set_tick_progress(Math.min(1000, Math.floor((now - tickAt) * 1000 / TICK_MS)));
+        if (tick !== seenTick) { seenTick = tick; tickAt = now; tickSpan = Math.max(1, stepAt + TICK_MS - now); }
+        m.wasm_set_tick_progress(Math.min(1000, Math.max(0, Math.floor((now - tickAt) * 1000 / tickSpan))));
       }
       m.wasm_set_animation_clock(Math.floor((performance.now() - started) * 60 / 1000));
       m.wasm_render_frame();

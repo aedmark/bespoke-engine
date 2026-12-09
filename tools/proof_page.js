@@ -29,6 +29,12 @@
 
   let exp = null;
   let lastTickTime = 0;
+  // People and the camera glide between ticks (D-312): a new tick, from the timer or from an
+  // action, glides over the time left before the timer's next one. Keyed to the tick number,
+  // so a paused game or an idle turn clock never replays the last glide.
+  let seenTick = -1;
+  let glideAt = 0;
+  let glideSpan = TICK_INTERVAL_MS;
   let engineAudio = null;
   let soundOn = false;
 
@@ -302,8 +308,16 @@
       exp.wasm_step_tick();
       lastTickTime = now;
     }
-    // People and the camera glide between ticks (D-312).
-    if (exp && exp.wasm_set_tick_progress) exp.wasm_set_tick_progress(Math.min(1000, Math.floor((now - lastTickTime) * 1000 / TICK_INTERVAL_MS)));
+    if (exp && exp.wasm_set_tick_progress) {
+      const tick = exp.wasm_get_tick();
+      if (tick !== seenTick) {
+        seenTick = tick;
+        glideAt = now;
+        glideSpan = Math.max(1, lastTickTime + TICK_INTERVAL_MS - now);
+      }
+      // A handler's performance.now() can run ahead of this frame's timestamp; never negative.
+      exp.wasm_set_tick_progress(Math.min(1000, Math.max(0, Math.floor((now - glideAt) * 1000 / glideSpan))));
+    }
     draw();
     requestAnimationFrame(loop);
   }

@@ -879,6 +879,7 @@ fn run_bytes_with_presenter(
                     timeline.reset();
                     try timeline.record_run(&world, &spatial, &vm, null);
                     cursor = 0;
+                    window.cut_motion();
                     display_bridge.capture_frame(&world, &spatial, &vm);
                     display_bridge.set_max_history_tick(timeline.last_index());
                     display_bridge.swap();
@@ -977,6 +978,7 @@ fn run_bytes_with_presenter(
                             timeline.reset();
                             try timeline.record_run(&world, &spatial, &vm, null);
                             cursor = 0;
+                            window.cut_motion();
                             display_bridge.capture_frame(&world, &spatial, &vm);
                             display_bridge.set_max_history_tick(timeline.last_index());
                             display_bridge.swap();
@@ -1078,6 +1080,7 @@ fn run_bytes_with_presenter(
                     if (timeline.len() > 2) {
                         is_paused = true;
                         cursor = (try timeline.restore_run(&world, &spatial, &vm, null, 2, compiled.rewinds_reroll)).?;
+                        window.cut_motion();
                         vm.sync_dialogue();
                         display_bridge.capture_frame(&world, &spatial, &vm);
                         display_bridge.set_max_history_tick(timeline.last_index());
@@ -1090,6 +1093,7 @@ fn run_bytes_with_presenter(
                     if (timeline.len() > 0) {
                         is_paused = true;
                         cursor = (try timeline.restore_run(&world, &spatial, &vm, null, target_tick, compiled.rewinds_reroll)).?;
+                        window.cut_motion();
                         vm.sync_dialogue();
                         display_bridge.capture_frame(&world, &spatial, &vm);
                         display_bridge.set_max_history_tick(timeline.last_index());
