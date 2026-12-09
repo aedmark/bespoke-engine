@@ -1439,7 +1439,7 @@ Format:
 
 **Decision.** The page presents a transcript and text field by default, with the interactive map opt-in. The scenario host forwards lines through the supported BeSpoke command API and collects speech with `host.speech_lines`. The script owns command aliases and narrates movement on arrival. The text view does not advance movement itself or infer outcomes from input strings.
 
-**Consequences.** The map is a second view of the same watch. Parser-only play and the arrival transcript can be tested in a browser with the map closed. The starter project and other proofs keep their existing presentation.
+**Consequences.** The map is a second view of the same watch. Parser-only play and the arrival transcript can be tested in a browser with the map closed. The starter project and other proofs keep their existing presentation. P66-02 (2026-12-08) adds the packed parser page to the public showcase export.
 
 ## D-115 Measure Simulation Throughput and Gate Browser Artifact Size (2026-11-17, status: accepted)
 
@@ -4038,6 +4038,10 @@ Decision (maintainer, 2026-12-08):
 7. **Clicks where drawn.** Hit tests, hover outlines, and labels read the drawn positions, as they do for heights and shake (D-309, D-310).
 
 **Alternatives:** guessing ahead from this tick (no lag, but overshoots); the runtime counting its own draws at an assumed 60 Hz (no new export, wrong speed on other refresh rates); keeping the camera's ease toward the smoothed player; a `motion: stepped` line for games that want hops; raising the tick rate, which changes every game's timing.
+
+## D-313 The Lamplighter's Round Is Untimed (2026-12-08, status: accepted; P66-01)
+
+The showcase described a deadline. The script triggers Pike's round when both lamps are lit and permits either order. The maintainer chose to keep the untimed puzzle and make its opening and showcase copy agree with the script. Nell names the market lamp when she lights it. The closing exchange marks completion once both lamps are lit.
 
 ## Open questions
 

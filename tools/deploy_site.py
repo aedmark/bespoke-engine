@@ -5,7 +5,7 @@
     python3 tools/deploy_site.py export [--site-url https://NAME.neocities.org/]
 
 `export` writes dist/site/: the homepage with sharing metadata and a service worker,
-The Harbour, The Sunken Vault, Signal 47, The Paper Kingdom, the nineteen standalone proof pages, the
+The Harbour, Lantern Watch, The Sunken Vault, Signal 47, The Paper Kingdom, the nineteen standalone proof pages, the
 Studio, the homepage's screenshots, the FM, SID, and Custom Synth pages, and the manual and state pages
 it links (docs/manual.html, docs/state.html). The worker precaches the homepage
 and Harbour under a content-named cache. The source pages are not changed. Export refuses
@@ -178,6 +178,7 @@ def export(out_dir: Path, site_url: str | None, page_path: Path = SITE_HTML, che
         build = load_build_site()
         inputs = [
             (build.HARBOUR_PATH, lambda _: build.load_harbour(), str.__eq__),
+            (build.LANTERN_WATCH_PATH, lambda _: build.load_lantern_watch(), str.__eq__),
             (build.SUNKEN_VAULT_PATH, lambda _: build.load_sunken_vault(), str.__eq__),
             (build.SIGNAL_47_PATH, lambda _: build.load_signal_47(), str.__eq__),
             (build.PAPER_KINGDOM_PATH, lambda _: build.load_paper_kingdom(), str.__eq__),

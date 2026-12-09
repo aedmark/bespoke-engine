@@ -1,6 +1,6 @@
 //! The Lamplighter's Round (P46-05): an original proof drawn entirely from imported PNG art.
 //!
-//! At dusk Nell lights the lamps of Tallow Lane and Market Steps before Constable Pike walks his
+//! At dusk Nell lights the lamps of Tallow Lane and Market Steps so Constable Pike can walk his
 //! round. Hobb the chandler gives her a taper, the oil cask fills her can, and one fill lights
 //! one lamp, so she returns to the cask before crossing to the market.
 //!
@@ -189,7 +189,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     try writer.writeAll("===================================================================\n");
 }
 
-pub const INTRO = "Dusk on Tallow Lane, and Nell Brindle is late: light both lamps before Pike walks his round. LOOK at your items to see how they stand.";
+pub const INTRO = "Light the lamps on Tallow Lane and Market Steps so Pike can start his round. LOOK at your items to see how they stand.";
 
 fn cue_for(verb: r.AdventureVerb) ?[]const u8 {
     return switch (verb) {

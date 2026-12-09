@@ -8,6 +8,10 @@ import subprocess
 import sys
 import tempfile
 
+if __package__:
+    from .pack_game_page import pack
+else:
+    from pack_game_page import pack
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / "scenarios" / "lantern_watch"
@@ -23,8 +27,8 @@ def replace_once(page: str, old: str, new: str) -> str:
     return page.replace(old, new, 1)
 
 
-def build(output: Path, browser_check: bool) -> None:
-    if output.suffix != ".html" or output.exists():
+def build(output: Path, browser_check: bool, force: bool = False) -> None:
+    if output.suffix != ".html" or (output.exists() and not force):
         raise ValueError("choose a new .html output path")
     run("zig", "build", "-j2", cwd=ROOT)
     cli = ROOT / "zig-out" / "bin" / "bespoke"
@@ -60,6 +64,7 @@ def build(output: Path, browser_check: bool) -> None:
             "  #transcript .command { color: #a8cce3; font-family: monospace; }\n"
             "  #command-form { display: flex; align-items: center; gap: 8px; margin: 12px 0; }\n"
             "  #command { flex: 1; min-width: 0; background: #17202a; color: inherit; border: 1px solid #58697e; padding: 6px 8px; }\n"
+            "  #watch-stage button, #watch-stage input { box-sizing: border-box; min-height: 44px; }\n"
             "</style>"
         ))
         page = replace_once(
@@ -83,7 +88,7 @@ def build(output: Path, browser_check: bool) -> None:
         page = replace_once(
             page,
             "  const frame = () => { draw(); requestAnimationFrame(frame); };\n"
-            "  setInterval(() => { w.wasm_step_tick(); draw(); }, TICK_MS);\n"
+            "  setInterval(() => { stepAt = performance.now(); w.wasm_step_tick(); draw(); }, TICK_MS);\n"
             "  draw();\n"
             "  requestAnimationFrame(frame);",
             (GAME / "text_ui.js").read_text(encoding="utf-8")
@@ -95,7 +100,7 @@ def build(output: Path, browser_check: bool) -> None:
             "    document.getElementById('start-prompt').hidden = true;\n"
             "    command.focus();\n"
             "    draw();\n"
-            "    setInterval(() => { w.wasm_step_tick(); draw(); }, TICK_MS);\n"
+            "    setInterval(() => { stepAt = performance.now(); w.wasm_step_tick(); draw(); }, TICK_MS);\n"
             "  }, { once: true });\n"
             "  start.disabled = false;\n"
             "  start.focus();",
@@ -133,7 +138,11 @@ def build(output: Path, browser_check: bool) -> None:
         run(cli, "check", "scripts/main.bespoke", cwd=project)
         run("zig", "build", "test", "web", "-j2", "--summary", "all", cwd=project)
         run("node", GAME / "check_keyboard.js", project / "zig-out" / "web" / "lantern_watch.wasm", cwd=project)
-        run(sys.executable, ROOT / "tools" / "pack_game_page.py", "zig-out/web", output, cwd=project)
+        packed = pack(project / "zig-out" / "web")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("w" if force else "x", encoding="utf-8") as page:
+            page.write(packed)
+        print(f"Packed {output}", flush=True)
         if browser_check:
             run("node", ROOT / "tools" / "browser_smoke.js", "--starter", output, cwd=project)
 
@@ -142,9 +151,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new HTML file for manual upload")
     parser.add_argument("--chrome", action="store_true", help="also render the exact upload file in Chrome")
+    parser.add_argument("--force", action="store_true", help="replace an existing HTML output")
     args = parser.parse_args()
     try:
-        build(args.output.resolve(), args.chrome)
+        build(args.output.resolve(), args.chrome, args.force)
     except (OSError, ValueError, subprocess.CalledProcessError) as err:
         parser.exit(1, f"Lantern Watch build failed: {err}\n")
 

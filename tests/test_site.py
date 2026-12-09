@@ -180,6 +180,15 @@ class GalleryTests(unittest.TestCase):
             for key in ("id", "title", "tag", "blurb", "page", "deck", "flag"):
                 self.assertIn(key, entry, entry["id"])
 
+    def test_homepage_links_the_standalone_lantern_watch_parser(self):
+        homepage = build_site.HTML_PATH.read_text(encoding="utf-8")
+        self.assertIn('href="lantern-watch.html">Play Lantern Watch</a>', homepage)
+        page = build_site.LANTERN_WATCH_PATH.read_text(encoding="utf-8")
+        self.assertIn("<title>Lantern Watch</title>", page)
+        self.assertIn('id="command-form"', page)
+        self.assertIn('id="start-watch"', page)
+        self.assertIn("WebAssembly.instantiate(Uint8Array.from(atob(", page)
+
 
 if __name__ == "__main__":
     unittest.main()

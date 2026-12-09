@@ -3,7 +3,7 @@
 # proof, its headless run, and its browser page all load that package. The art and the talk
 # live in `art.bespoke` and `talk.bespoke`, included where they belong (P48-15, D-169).
 #
-# Dusk: Nell Brindle, lamplighter, is late. Hobb the chandler gives her a taper and the run of
+# Dusk: Nell Brindle, lamplighter, has two lamps to light. Hobb the chandler gives her a taper and the run of
 # his oil cask; one fill of her can lights one lamp. The lane lamp lights, but a jackdaw, Mrs
 # Jessop, has nested in the market lamp, and only something shinier than Constable Pike's
 # buttons will shift her. Hobb parts with a brass thimble. Nightfall: both lamps burn, Pike walks
@@ -126,7 +126,7 @@ remember Carries(Nell, OilCan)
 # The beginning: Hobb sees the clock before Nell does.
 routine Dusk(Hobb):
   wait 1 ticks
-  say Hobb: "Nell Brindle! The clock's struck six and not a lamp lit. Pike walks his round at dark."
+  say Hobb: "Nell Brindle! Two lamps to light. Pike won't start his round until both are burning."
   wait 2 ticks
   say Nell: "Taper, oil, lamps. I know, Hobb. I know."
 
@@ -171,7 +171,7 @@ on cue Uses(Nell, StepsLamp):
           remember Lit(StepsLamp)
           remember Looks(StepsLamp, LampLit)
           forget CanFull(Nell)
-          say Nell: "And the market steps, with the last of my oil. That's the round."
+          say Nell: "The market steps are lit, and my can is empty."
     if Nesting(Jackdaw, StepsLamp):
       if not Carries(Nell, Thimble):
         say Nell: "Mrs Jessop glares at me from the lamp. I can't light a lamp with a bird in it."
@@ -181,10 +181,10 @@ on cue Uses(Nell, StepsLamp):
         remember Looks(StepsLamp, LampDark)
         say Nell: "A brass thimble for your trouble, Mrs Jessop. She snatches it and is gone over the rooftops."
 
-# The end: both lamps burn before dark.
+# The round ends when both lamps are lit, in either order.
 when Lit(LaneLamp) and Lit(StepsLamp):
   remember RoundDone(Nell)
-  say Pike: "Both lamps lit before dark, and Mrs Jessop rehoused. Good night, Nell Brindle."
+  say Pike: "Both lamps lit, and Mrs Jessop rehoused. Good night, Nell Brindle."
   walk Pike to StepsPost
   wait 3 ticks
   say Nell: "Round done. Tomorrow I'm buying my own thimble."

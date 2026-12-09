@@ -14,7 +14,7 @@ From the engine checkout:
 python3 tools/build_lantern_watch.py dist/lantern-watch-story/index.html
 ```
 
-The tool generates a temporary project with `bespoke init`, tests the script through the command parser, and builds a browser deck using the supported Wasm host API. Both routes run through its WebAssembly keyboard bridge. Add `--chrome` to check the exact standalone HTML over local HTTP, including the command form and optional map. Set `CHROME` to the browser command if needed. The game runs at one simulation tick per second. The export includes its WebAssembly and the engine license; upload just the new HTML file. The tool refuses to overwrite an existing export.
+The tool generates a temporary project with `bespoke init`, tests the script through the command parser, and builds a browser deck using the supported Wasm host API. Both routes run through its WebAssembly keyboard bridge. Add `--chrome` to check the exact standalone HTML over local HTTP, including the command form and optional map. Set `CHROME` to the browser command if needed. The game runs at one simulation tick per second. The export includes its WebAssembly and the engine license; upload just the new HTML file. The tool refuses to overwrite an existing export unless given `--force`. The [showcase build](../../docs/TESTING.md#showcase-build) uses `zig-out/lantern-watch/index.html` and copies it to [the showcase page](../../site/lantern-watch.html).
 
 The [first-game tutorial](../../docs/FIRST_GAME.md) remains a separate, smaller example.
 

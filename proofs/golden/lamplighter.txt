@@ -7,7 +7,7 @@
 
 
 [Dusk]
-  Hobb: "Nell Brindle! The clock's struck six and not a lamp lit. Pike walks his round at dark."
+  Hobb: "Nell Brindle! Two lamps to light. Pike won't start his round until both are burning."
   Nell: "Taper, oil, lamps. I know, Hobb. I know."
 > walk to Doorstep
 > LooksAt OilCan
@@ -51,8 +51,8 @@
 
 [Nightfall]
 > Uses StepsLamp
-  Nell: "And the market steps, with the last of my oil. That's the round."
-  Pike: "Both lamps lit before dark, and Mrs Jessop rehoused. Good night, Nell Brindle."
+  Nell: "The market steps are lit, and my can is empty."
+  Pike: "Both lamps lit, and Mrs Jessop rehoused. Good night, Nell Brindle."
   Nell: "Round done. Tomorrow I'm buying my own thimble."
 > TalksTo Pike
   Pike: "Every lamp burning, and not a button missing. A quiet night ahead."

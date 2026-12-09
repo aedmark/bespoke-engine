@@ -56,7 +56,7 @@ jobs:
         timeout-minutes: 8
         env:
           CHROME: google-chrome
-        run: python3 tools/build_lantern_watch.py --chrome "$RUNNER_TEMP/lantern-watch/index.html"
+        run: python3 tools/build_lantern_watch.py --chrome --force zig-out/lantern-watch/index.html
       - name: Test The Sunken Vault classic parser adventure (P49-03)
         timeout-minutes: 8
         env:
@@ -91,7 +91,7 @@ jobs:
           CHROME: google-chrome
         run: node tools/studio_smoke.js
       - name: Check browser size budgets (P41-01)
-        run: python3 tools/check_web_budgets.py --lantern-page "$RUNNER_TEMP/lantern-watch/index.html"
+        run: python3 tools/check_web_budgets.py
       - name: Measure simulation on Linux and in Chrome (P41-01)
         timeout-minutes: 5
         env:

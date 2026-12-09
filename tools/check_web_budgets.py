@@ -7,10 +7,10 @@ from pathlib import Path
 import sys
 
 if __package__:
-    from .build_site import HARBOUR_PATH, HTML_PATH, PAPER_KINGDOM_PATH, PROOF_PAGE_PATHS, ROOT, SIGNAL_47_PATH, SUNKEN_VAULT_PATH
+    from .build_site import HARBOUR_PATH, HTML_PATH, LANTERN_WATCH_PATH, PAPER_KINGDOM_PATH, PROOF_PAGE_PATHS, ROOT, SIGNAL_47_PATH, SUNKEN_VAULT_PATH
     from .build_studio import STUDIO_PATH
 else:
-    from build_site import HARBOUR_PATH, HTML_PATH, PAPER_KINGDOM_PATH, PROOF_PAGE_PATHS, ROOT, SIGNAL_47_PATH, SUNKEN_VAULT_PATH
+    from build_site import HARBOUR_PATH, HTML_PATH, LANTERN_WATCH_PATH, PAPER_KINGDOM_PATH, PROOF_PAGE_PATHS, ROOT, SIGNAL_47_PATH, SUNKEN_VAULT_PATH
     from build_studio import STUDIO_PATH
 
 
@@ -43,6 +43,7 @@ def main() -> int:
     entries = [(p, budgets["wasmModuleBytes"]) for p in modules]
     entries.append((HTML_PATH, budgets["showcasePageBytes"]))
     entries.append((HARBOUR_PATH, budgets["standalonePageBytes"]))
+    entries.append((LANTERN_WATCH_PATH, budgets["standalonePageBytes"]))
     entries.append((SUNKEN_VAULT_PATH, budgets["standalonePageBytes"]))
     entries.append((SIGNAL_47_PATH, budgets["standalonePageBytes"]))
     entries.append((PAPER_KINGDOM_PATH, budgets["standalonePageBytes"]))

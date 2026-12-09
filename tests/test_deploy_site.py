@@ -66,13 +66,17 @@ class ExportTests(unittest.TestCase):
 
     def test_the_repository_page_is_current_and_exports(self):
         # Guards the real page: export refuses a stale one, as build_site.py --check does.
-        if not all((ROOT / "zig-out" / artifact).exists() for artifact in ("bin/bespoke-proofs.wasm", "harbour/index.html", "sunken-vault/index.html", "signal-47/index.html", "paper-kingdom/index.html", "bin/bespoke-studio.wasm", "bin/bespoke-play.wasm")):
-            self.skipTest("run `zig build wasm-proofs harbour`, `tools/build_sunken_vault.py`, `tools/build_signal_47.py`, and `tools/build_paper_kingdom.py` first")
+        if not all((ROOT / "zig-out" / artifact).exists() for artifact in ("bin/bespoke-proofs.wasm", "harbour/index.html", "lantern-watch/index.html", "sunken-vault/index.html", "signal-47/index.html", "paper-kingdom/index.html", "bin/bespoke-studio.wasm", "bin/bespoke-play.wasm")):
+            self.skipTest("build the showcase artifacts first (see docs/TESTING.md)")
         with tempfile.TemporaryDirectory() as tmp:
             written = deploy.export(Path(tmp), None)
+            self.assertEqual(
+                (ROOT / "site" / "lantern-watch.html").read_bytes(),
+                (Path(tmp) / "lantern-watch.html").read_bytes(),
+            )
         self.assertEqual(
             [
-                "index.html", "sw.js", "harbour.html", "sunken-vault.html", "signal-47.html",
+                "index.html", "sw.js", "harbour.html", "lantern-watch.html", "sunken-vault.html", "signal-47.html",
                 "paper-kingdom.html",
                 "tavern.html", "pips.html", "beard.html", "village.html", "donkey.html", "tides.html",
                 "grog.html", "barbs.html", "saltmarket.html", "weathercock.html", "bell-tower.html",

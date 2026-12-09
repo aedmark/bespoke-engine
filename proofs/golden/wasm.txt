@@ -180,7 +180,7 @@ deck/13/inspector: 382451103189d1b0 facts=18 tick=1 banner="Scrubbed timeline to
 deck/13/inspector-next: ae06883a2993421d facts=18 tick=1 banner="Scrubbed timeline to Tick 1."
 deck/13/inspector-closed: 47728ed2af258d4d facts=18 tick=1 banner="Scrubbed timeline to Tick 1."
 deck/13/two-finger: 7da95858c68f24a6 facts=18 tick=1 banner="Scrubbed timeline to Tick 1."
-deck/14/loaded: 0352c75555d778dd facts=5 tick=1 banner="Dusk on Tallow Lane, and Nell Brindle is late: light both lamps before Pike walks his round. LOOK at your items to see how they stand. [S] plays the next step."
+deck/14/loaded: 26bdec1a50e6fa47 facts=5 tick=1 banner="Light the lamps on Tallow Lane and Market Steps so Pike can start his round. LOOK at your items to see how they stand. [S] plays the next step."
 deck/14/walked: 1e6cdaeb94077ca7 facts=6 tick=21 banner="Tallow Lane."
 deck/14/verb: 9eb55bab9ce1fbaf facts=6 tick=21 banner="Active verb: LOOK"
 deck/14/props: f8c67321b08b17b1 facts=6 tick=23 banner="[LOOK] Nell"

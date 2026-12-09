@@ -4,6 +4,10 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Lantern Watch** (P66-02) has a standalone showcase page with keyboard play, a transcript, and an optional map.
+
+- **The Lamplighter's Round** (P66-01, D-313) describes its untimed goal in the opening and showcase. The completion line belongs to the end of the round, whichever lamp Nell lights first.
+
 ## 1.8.2 - 2026-12-08
 
 Fixes from a review of everything since 1.5.0, and of 1.8.1's smooth motion. Packages stay `BSP1` format 1; saves are now `BSV1` version 6, and 1.8.2 reads versions 1 through 6. Projects made by `bespoke init` build against `v1.8.2`.

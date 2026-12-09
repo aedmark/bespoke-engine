@@ -227,6 +227,13 @@ async function smoke(pageUrl, starter, layout = false, touchTargets = false, tou
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'h', code: 'KeyH', windowsVirtualKeyCode: 72 });
       await waitFor('hint banner on Observatory page', async () => (await frameDigest()) !== beforeHint);
       console.log('ok  gallery opens each proof on its own page, including the Observatory deck (and [H] shows a hint)');
+      await cdp.send('Page.navigate', { url: pageUrl });
+      await waitFor('Lantern Watch link', () => evaluate("document.querySelector('#lantern-watch a[href=\"lantern-watch.html\"]') !== null"));
+      await evaluate("document.querySelector('#lantern-watch a').click()");
+      await waitFor('Lantern Watch ready from the showcase', () => evaluate(
+        "location.pathname.endsWith('/lantern-watch.html') && document.querySelector('#start-watch:enabled') !== null"
+      ));
+      console.log('ok  showcase opens the standalone Lantern Watch parser game');
       cdp.close();
       return;
     }
@@ -423,7 +430,7 @@ async function main() {
     return;
   }
   if (args.length === 1 && args[0] === '--showcase-layout') {
-    const names = ['index.html', 'signal-47.html', 'paper-kingdom.html', 'observatory.html'];
+    const names = ['index.html', 'signal-47.html', 'paper-kingdom.html', 'observatory.html', 'lantern-watch.html'];
     const pages = new Map(names.map(name => [`/site/${name}`, fs.readFileSync(path.join(root, 'site', name))]));
     addShots(pages);
     await servePages(pages, '/site/index.html', url => smoke(url, false, true));
