@@ -818,6 +818,8 @@ fn run_bytes_with_presenter(
         window.set_button_keys(button_keys[0..compiled.buttons.items.len]);
         // Declared backdrops and sprites draw in the stock window (P46-03, D-155).
         window.set_art(&compiled.art);
+        // Custom stage verb sets switched by `Verbs(<Name>)` (P68-01, D-319).
+        window.set_verbsets(compiled.verbsets.items);
         // Saves from this window name this build, and loads refuse another's (P48-08, D-162).
         window.save_manager.program = compiled.identity();
         // Names on screen read the script's `name` lines (P48-09, D-179).
@@ -830,9 +832,11 @@ fn run_bytes_with_presenter(
         vm.offers_restore = true;
         var pending_restore = false;
 
-        // The script's party draws its portraits; 1 to 4 and a click switch (D-222).
-        display_bridge.set_party(compiled.party.items);
-        if (player_entity != .none) display_bridge.set_active_character(player_entity);
+        if (try bespoke.host.reconcile_party_player(&vm, &compiled, player_entity)) |next| {
+            player_entity = next;
+        }
+        // The script's party draws its portraits; 1 to 4 and a click switch (D-222, D-321).
+        sync_runner_party(&world, &compiled, &display_bridge, player_entity);
         display_bridge.capture_frame(&world, &spatial, &vm);
         display_bridge.set_max_history_tick(0);
         display_bridge.swap();
@@ -880,6 +884,7 @@ fn run_bytes_with_presenter(
                     try timeline.record_run(&world, &spatial, &vm, null);
                     cursor = 0;
                     window.cut_motion();
+                    sync_runner_party(&world, &compiled, &display_bridge, player_entity);
                     display_bridge.capture_frame(&world, &spatial, &vm);
                     display_bridge.set_max_history_tick(timeline.last_index());
                     display_bridge.swap();
@@ -952,11 +957,13 @@ fn run_bytes_with_presenter(
                 .switch_party_member => |index| {
                     // A scripted beat or an ended game takes no click (D-274, D-275).
                     if (bespoke.host.input_locked(&world)) continue;
-                    if (index < compiled.party.items.len and compiled.party.items[index] != player_entity) {
-                        const member = compiled.party.items[index];
+                    var party_buf: [bespoke.display.MAX_PARTY_MEMBERS]bespoke.EntityId = undefined;
+                    const party = bespoke.host.active_party(&world, &compiled, &party_buf);
+                    if (index < party.len and party[index] != player_entity) {
+                        const member = party[index];
                         try bespoke.host.switch_player(&vm, &compiled, member);
                         player_entity = member;
-                        display_bridge.set_active_character(member);
+                        sync_runner_party(&world, &compiled, &display_bridge, player_entity);
                         bespoke.host.command_words(&vm, &compiled, player_entity, &window.command_words);
                         display_bridge.capture_frame(&world, &spatial, &vm);
                         display_bridge.swap();
@@ -979,6 +986,7 @@ fn run_bytes_with_presenter(
                             try timeline.record_run(&world, &spatial, &vm, null);
                             cursor = 0;
                             window.cut_motion();
+                            sync_runner_party(&world, &compiled, &display_bridge, player_entity);
                             display_bridge.capture_frame(&world, &spatial, &vm);
                             display_bridge.set_max_history_tick(timeline.last_index());
                             display_bridge.swap();
@@ -1036,6 +1044,44 @@ fn run_bytes_with_presenter(
                         }
                     }
                 },
+                .interact_hotspot_custom => |act| {
+                    if (bespoke.host.input_locked(&world)) continue;
+                    const frame = display_bridge.get_frame();
+                    if (act.hotspot_index < frame.hotspot_count) {
+                        if (bespoke.display.active_verbset(compiled.verbsets.items, frame)) |vs| {
+                            if (act.verb_index < vs.verbs.len) {
+                                const v = vs.verbs[act.verb_index];
+                                const res = try runner_act_cue(&world, &vm, &compiled, player_entity, v.cue, frame.hotspots[act.hotspot_index].entity);
+                                if (res.fired) {
+                                    should_step_now = true;
+                                } else if (res.text) |t| {
+                                    window.set_cue_banner(t, 120);
+                                    if (compiled.turn_clock) should_step_now = true;
+                                }
+                            }
+                        }
+                    }
+                },
+                .interact_actor_custom => |act| {
+                    if (bespoke.host.input_locked(&world)) continue;
+                    const frame = display_bridge.get_frame();
+                    if (act.actor_index < frame.entity_count) {
+                        if (bespoke.display.active_verbset(compiled.verbsets.items, frame)) |vs| {
+                            if (act.verb_index < vs.verbs.len) {
+                                const v = vs.verbs[act.verb_index];
+                                const target = frame.entities[act.actor_index].entity;
+                                if (!v.at_range) try bespoke.host.face_each_other(&world, &spatial, player_entity, target);
+                                const res = try runner_act_cue(&world, &vm, &compiled, player_entity, v.cue, target);
+                                if (res.fired) {
+                                    should_step_now = true;
+                                } else if (res.text) |t| {
+                                    window.set_cue_banner(t, 120);
+                                    if (compiled.turn_clock) should_step_now = true;
+                                }
+                            }
+                        }
+                    }
+                },
                 .use_inventory_on_hotspot => |u| {
                     const frame = display_bridge.get_frame();
                     if (u.item_index < frame.inventory_count and u.hotspot_index < frame.hotspot_count) {
@@ -1076,12 +1122,54 @@ fn run_bytes_with_presenter(
                         }
                     }
                 },
+                .use_actor_on_hotspot => |u| {
+                    const frame = display_bridge.get_frame();
+                    if (u.hotspot_index < frame.hotspot_count) {
+                        var fallback_buf: [256]u8 = undefined;
+                        const res = try runner_act(&world, &vm, &compiled, player_entity, .use_with, frame.hotspots[u.hotspot_index].entity, null, u.tool_actor, &pending_narration_buf, &fallback_buf);
+                        if (res.fired) {
+                            should_step_now = true;
+                            if (res.text) |t| pending_narration_len = t.len;
+                        } else if (res.text) |t| {
+                            window.set_cue_banner(t, 120);
+                        }
+                    }
+                },
+                .use_actor_on_actor => |u| {
+                    const frame = display_bridge.get_frame();
+                    if (u.target_actor_index < frame.entity_count) {
+                        const target = frame.entities[u.target_actor_index].entity;
+                        try bespoke.host.face_each_other(&world, &spatial, player_entity, target);
+                        var fallback_buf: [256]u8 = undefined;
+                        const res = try runner_act(&world, &vm, &compiled, player_entity, .use_with, target, null, u.tool_actor, &pending_narration_buf, &fallback_buf);
+                        if (res.fired) {
+                            should_step_now = true;
+                            if (res.text) |t| pending_narration_len = t.len;
+                        } else if (res.text) |t| {
+                            window.set_cue_banner(t, 120);
+                        }
+                    }
+                },
+                .use_actor_on_inventory => |u| {
+                    const frame = display_bridge.get_frame();
+                    if (u.item_index < frame.inventory_count) {
+                        var fallback_buf: [256]u8 = undefined;
+                        const res = try runner_act(&world, &vm, &compiled, player_entity, .use_with, frame.inventory[u.item_index].entity, null, u.tool_actor, &pending_narration_buf, &fallback_buf);
+                        if (res.fired) {
+                            should_step_now = true;
+                            if (res.text) |t| pending_narration_len = t.len;
+                        } else if (res.text) |t| {
+                            window.set_cue_banner(t, 120);
+                        }
+                    }
+                },
                 .rewind => {
                     if (timeline.len() > 2) {
                         is_paused = true;
                         cursor = (try timeline.restore_run(&world, &spatial, &vm, null, 2, compiled.rewinds_reroll)).?;
                         window.cut_motion();
                         vm.sync_dialogue();
+                        sync_runner_party(&world, &compiled, &display_bridge, player_entity);
                         display_bridge.capture_frame(&world, &spatial, &vm);
                         display_bridge.set_max_history_tick(timeline.last_index());
                         display_bridge.swap();
@@ -1095,6 +1183,7 @@ fn run_bytes_with_presenter(
                         cursor = (try timeline.restore_run(&world, &spatial, &vm, null, target_tick, compiled.rewinds_reroll)).?;
                         window.cut_motion();
                         vm.sync_dialogue();
+                        sync_runner_party(&world, &compiled, &display_bridge, player_entity);
                         display_bridge.capture_frame(&world, &spatial, &vm);
                         display_bridge.set_max_history_tick(timeline.last_index());
                         display_bridge.swap();
@@ -1116,6 +1205,7 @@ fn run_bytes_with_presenter(
                     timeline.discard_after(cursor);
                     try timeline.record_run(&world, &spatial, &vm, null);
                     cursor = timeline.last_index();
+                    sync_runner_party(&world, &compiled, &display_bridge, player_entity);
                     display_bridge.capture_frame(&world, &spatial, &vm);
                     display_bridge.set_max_history_tick(timeline.last_index());
                     display_bridge.swap();
@@ -1141,6 +1231,10 @@ fn run_bytes_with_presenter(
                 }
                 // After the exit check, so a player set down on a doorway stays (D-208).
                 _ = try bespoke.host.follow_transition(&vm, &spatial, player_entity);
+                if (try bespoke.host.reconcile_party_player(&vm, &compiled, player_entity)) |next| {
+                    player_entity = next;
+                    window.cut_motion();
+                }
                 if (compiled.turn_clock and player_entity != .none and spatial.is_moving(player_entity)) is_paused = false;
                 // The window draws script speech only from the message log, so each tick's `say`
                 // lines are added one line at a time (P29-02, D-064).
@@ -1159,6 +1253,7 @@ fn run_bytes_with_presenter(
                 try timeline.record_run(&world, &spatial, &vm, null);
                 cursor = timeline.last_index();
 
+                sync_runner_party(&world, &compiled, &display_bridge, player_entity);
                 display_bridge.capture_frame(&world, &spatial, &vm);
                 display_bridge.set_max_history_tick(timeline.last_index());
                 display_bridge.swap();
@@ -1171,6 +1266,17 @@ fn run_bytes_with_presenter(
             io.sleep(.fromMilliseconds(16), .awake) catch {};
         }
     }
+}
+
+fn sync_runner_party(
+    world: *const World,
+    compiled: *const CompiledProgram,
+    display_bridge: *bespoke.display.DisplayBridge,
+    player_entity: bespoke.EntityId,
+) void {
+    var party_buf: [bespoke.display.MAX_PARTY_MEMBERS]bespoke.EntityId = undefined;
+    display_bridge.set_party(bespoke.host.active_party(world, compiled, &party_buf));
+    if (player_entity != .none) display_bridge.set_active_character(player_entity);
 }
 
 /// The window's banner on arriving in `scene` through an exit, in the phrase every host uses.
@@ -1608,6 +1714,26 @@ fn runner_act(
             }
         }
     }
+    return .{ .fired = false, .text = bespoke.phrase.text(world, .nothing_happens) };
+}
+
+/// Fires a custom `verbset` cue for `actor` on `target` (P68-01, D-319), falling back to
+/// `respond` tables and the `"Nothing happens."` phrase.
+fn runner_act_cue(
+    world: *World,
+    vm: *VM,
+    compiled: *const CompiledProgram,
+    actor: bespoke.EntityId,
+    cue: []const u8,
+    target: bespoke.EntityId,
+) !RunnerActOutcome {
+    if (actor == .none) return .{};
+    if (bespoke.host.table_answers_first(vm, compiled, actor, cue, target, null) == null and
+        (try vm.fire_cue(compiled, cue, actor, target, null)) != null)
+    {
+        return .{ .fired = true };
+    }
+    if (bespoke.command.response_for(compiled.responses.items, cue, target, null)) |text| return .{ .fired = false, .text = text };
     return .{ .fired = false, .text = bespoke.phrase.text(world, .nothing_happens) };
 }
 

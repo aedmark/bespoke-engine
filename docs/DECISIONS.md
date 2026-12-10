@@ -2732,6 +2732,8 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Alternatives:** offering only the demos that play the same from their script, rejected because the maintainer asked for every demo; porting every mechanic first, deferred to Phase 50's items; example folders in the repository, rejected because the published site could not reach them.
 
+Amended by D-314. Studio’s bundled picker covers the showcase roster.
+
 ## D-214 Scripts Name Their Player, Their Props' LOOK Text, and Where a Transition Lands (2026-11-28, status: accepted; P50-14, extends D-208)
 
 **Context.** Porting the proofs into their scripts (Phase 50) found three things each deck said in Zig that no script could: who the player is (thirteen proof scripts have no routine, so `host.player_actor` finds no one, and each deck passed `.player`), a prop's LOOK text (`add_hotspot`'s examine text, shown when no handler answers), and which mark a scene change lands the player on (D-208 uses the first mark; the Bell Tower's descent lands on the stair foot). The maintainer chose on 2026-11-28.
@@ -4043,6 +4045,68 @@ Decision (maintainer, 2026-12-08):
 
 The showcase described a deadline. The script triggers Pike's round when both lamps are lit and permits either order. The maintainer chose to keep the untimed puzzle and make its opening and showcase copy agree with the script. Nell names the market lamp when she lights it. The closing exchange marks completion once both lamps are lit.
 
+## D-314 Studio Bundles the Showcase Roster (2026-12-08, status: accepted; P66-03, amends D-213)
+
+The maintainer chose to remove The Night Watch and Guard Patrol from Studio’s bundled examples. Both remain standalone repository scripts with their artwork and CLI checks. The Night Watch also remains in the Linux release sample. The retained 27 examples each have a playable showcase page.
+
+## D-315 Check Studio Counterparts in the Showcase Export (2026-12-09, status: accepted; P66-04)
+
+`studio/examples.json` names each example's exported showcase route. CI builds the same static export the maintainer uploads and opens those files in Chrome. The check matches proof routes to the gallery and exercises a defining control for each example. Proof checks use a fixed seed and assert the change in ticks and facts, with named facts and full solutions covered by the native proof tests. Parser checks read scene names or story replies. Synth checks select an instrument and observe non-silent audio from the page's AudioWorklet pump. Published entry points stay in the release hand test (D-074).
+
+## D-316 One Music Showcase Links Three Reproducible Concerts (2026-12-09, status: accepted; P66-05)
+
+The maintainer chose one Music Showcase entry for the FM, SID, and custom patches on 2026-12-08. The homepage links `site/music.html`. The hub links each existing concert URL, and each concert links back to the hub.
+
+`tools/build_site.py` compiles the concert sources named in `studio/examples.json` and embeds each package with the compressed `bespoke-play.wasm` in the stage shell (D-207). The concert buttons come from each script. The site check and export rebuild the expected pages from the local CLI and play module and refuse stale copies. Studio still lists each concert as an editable example.
+
+## D-317 Signal 47 Leads the Showcase (2026-12-09, status: accepted; P66-06)
+
+Signal 47 is the main homepage feature. The Harbour and The Sunken Vault are available from a More games section and remain listed on the state page. The homepage keeps direct links to the standalone games. The Chrome export check follows both More games links.
+
+## D-318 Scripted Liquid Transfer Reuses Container Degradation (2026-12-09, status: accepted; P66-06)
+
+The maintainer chose a direct Talk and Take route for The Tavern Heist and a timed, player-controlled route for Caustic Grog on the showcase and in Studio. The public guided steps use the same scripted actions. The original native proof runners retain their demonstrations.
+
+Scripts can use `pour <source> into <target>` to transfer the full contents between two vessels in one declared degradation profile. It uses the atomic transfer from D-051 against the active world. Successful transfers conserve volume, keep both damage stages, and arm the destination at its own stage. A refused transfer leaves the vessel facts intact. Scripts can then inspect their declared volume and other vessel facts to narrate the outcome. Quote a source name with spaces.
+
+The instruction adds opcode 0x63. Older engines refuse packages that use it, and the save format stays at version 6. The declaration stays in the compiled program, while vessel facts and their expiry ride in saves and rewinds as before.
+
+## D-319 Named Verb Sets Switched by `Verbs(<Name>)` (2026-12-09, status: accepted; P68-01)
+
+A game can declare named verb sets (`verbset <Name>:`) containing 1 to 5 targeted `verb <Cue>: "<Label>" [word "<Phrase>"] [at range]` lines, and activate or clear them through the unary world fact `Verbs(<Name>)` (matching `Palette(<Name>)` in D-299). The first active set in declaration order replaces the stock 5-verb bar (`WALK`, `LOOK`, `TALK`, `TAKE`, `USE`); when no `Verbs` fact holds, the stock bar is shown.
+
+Custom verbs target actors, props, and items (with an inventory item in hand still firing `Uses(Player, Item, Target)`). Clicking an actor or prop walks to it first (D-092), or acts immediately when the verb is marked `at range`, then fires `<Cue>(Player, Target)` with fallback to `respond` tables and the `"Nothing happens."` phrase; immediate no-target actions remain `button`s (D-221).
+
+Verb sets ride in the optional `VRBS` section of `BSP1` format 1 (D-172), so older readers skip them. Saves need no format change: `Verbs(<Name>)` is a regular world fact, and the currently selected verb slot is peripheral UI state.
+
+## D-320 Script-Controlled Stage HUD Visibility and Modal Screens via `HudHidden(<Scene>)` (2026-12-09, status: accepted; P68-02)
+
+`remember HudHidden(<Scene>)` hides the entire stage chrome (top status bar, timeline scrubber, party portraits, verb/inventory bar, action sentence, footer, and message log) while `<Scene>` is on stage. Leaving the scene restores the HUD automatically, and `forget HudHidden(<Scene>)` restores it in place. Dialogue choices, click-through messages, and inspector/pause keys remain active.
+
+Clicks in hidden chrome bands pass through to stage props, areas, and actors rather than hitting invisible HUD controls. When the HUD is hidden and no `Verbs(<Name>)` verbset is active, clicking a prop/area or actor acts in direct-click modal mode: it fires `Uses(Player, Target)` immediately (`at range`, without walking), falling back to `respond` tables and the `"Nothing happens."` phrase; if a `Verbs(<Name>)` verbset is active, the active custom verb is used instead.
+
+Saves and `.bspk` packages need no format change: `HudHidden` is an ordinary unary world fact.
+
+## D-321 Dynamic Party Membership via `InParty(<Character>)` (2026-12-09, status: accepted; P68-03, extends D-222)
+
+Any script (with or without a `party` declaration) can add or remove playable party members at runtime with `remember InParty(<Character>)` and `forget InParty(<Character>)`, up to `MAX_PARTY_MEMBERS` (4). When a script uses `InParty`, `host.start_script` seeds `InParty` before running initial statements for each member of `party`, or for the starting `player` when no `party` line exists; scripts that never mention `InParty` keep static `party` behavior unchanged.
+
+Active portraits list declared `party` members that hold `InParty` first in declared order (or the active `player` first when no `party` line exists), followed by any dynamically added `InParty` members sorted by entity ID. If `forget InParty(<Character>)` removes the currently controlled character, the host automatically switches control to the first remaining `InParty` member (moving the stage if needed and firing `Switches(<Next>)`); if no `InParty` member remains, control stays on the current character and the portrait bar hides.
+
+Saves and `.bspk` packages need no format change: `InParty` is an ordinary unary world fact.
+
+## D-322 Actor-as-Tool Two-Object `USE` via `Usable(<Actor>)` (2026-12-09, status: accepted; P68-04)
+
+`remember Usable(<Actor>)` marks a standing character so clicking `USE` on them (when they are not the active player) selects them as the active tool rather than firing a single-target verb. Clicking a prop, another character, or an inventory item then walks to the target (`D-092`, unless in modal `HudHidden` mode) and fires `Uses(Player, Actor, Target)`, matching typed parser mode (`use max on door`).
+
+Clicking the already-selected `Usable` character a second time deselects them (`Action cancelled.`), matching inventory items; right-click, switching verbs, switching party members, or the actor leaving the scene or losing `Usable` also clears the selection. `TALK`, `LOOK`, and `TAKE` on a `Usable` character behave normally. Saves and `.bspk` packages need no format change.
+
+## D-323 Mid-Dialogue Staging Statements in `dialogue` Blocks (2026-12-09, status: accepted; P68-05, extends D-206)
+
+`dialogue <Name>:` blocks accept a bounded set of staging actions alongside `say`, `choice`, `remember`, `forget`, and `talk`: `wait` (`wait <N> [ticks]` and `wait until <expr>`), `animate` (`animate <Clip>` and `animate(<Target>, <Clip>)`), `act <Cue>(...)`, `fire <Cue>(...)`, and `shake screen for <N> [ticks] [strength <S>]`. Because `expand_talks` expands `talk <Name>` directly into the enclosing handler or routine AST before codegen (D-206), these statements compile, run, save, and rewind identically to inline statements with zero bytecode, package, or save format changes.
+
+Studio's Dialogue editor already stores and rewrites `dialogue` blocks as indented line records validated by `compiler.dialogue_sources`, so staging lines round-trip intact while non-choice statements remain omitted from the tree map nodes. Choreography and routing statements such as `walk`, `face`, loops, and branches remain outside `dialogue` blocks in handlers and routines.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
@@ -4084,3 +4148,4 @@ Questions requiring maintainer or stakeholder input. This is their one home: HAN
 - **Q-035** ~~A stray `!` in a script (raised 2026-12-04, session 149, P58-05).~~ Answered 2026-12-04 by the maintainer: make the engine match what the spec promises, D-271. The lexer reads `!=` and skips a lone `!` without an error, so `on cue X where !Lit(Hero):` compiles as `where Lit(Hero)`: the guard holds exactly when the author meant it not to. The P57-05 scenario-craft patterns in `docs/script_spec.md` use `where !X, !Y`, and one uses `else:`, which the parser rejects. Should the lexer reject a stray `!` (authors put the negation in the handler body, as The Paper Kingdom does), or should negated `where` guards become part of the language? Either way the spec examples are corrected with the answer.
 - **Q-036** ~~Converting the graphical showcases to P59 forms (raised 2026-12-04, P59-06).~~ Answered 2026-12-04 by the maintainer: either, depending on context (D-276). In The Paper Kingdom a `respond` line or `look` line reads exactly as the handler it replaced, since every line is text. In the graphical games and proof decks (Sunken Vault, The Long Gallery, The Lantern Watch, The Cinder Table, and others), a one-line `say Scene:` handler shows as stage narration after the tick, while a `respond` or `look` reply shows on the banner at once. Converting them simplifies the scripts but changes how those lines appear and moves the proof goldens. Should they convert (accepting the banner), stay as handlers, or should a reply be shown as narration in graphical hosts?
 - **Q-037** ~~The music clock against clock speed and turns (raised 2026-12-07, P63-01, D-300).~~ Answered 2026-12-07 by the maintainer: a tick holds a fixed second of music whatever the speed, option (a); in a `clock: turns` game the music runs on its own, as today, its marks fire no cues, and no position is saved (D-300 point 1). The world music clock steps a score's position each tick, so it needs to know how much music a tick holds. A player may run the world from 10 Hz to 0.33 Hz (D-028), and a `clock: turns` game ticks only when the player acts (D-188). Options: (a) a tick holds a fixed second of music whatever the speed, so at other speeds the synthesizer and the world drift apart and resynchronize at marks; (b) the music's tempo follows the clock speed, so a game run at 2x plays its music at twice the tempo; (c) the position steps by the real time a tick took, which a save records, at the cost of runs at different speeds deciding jumps on different ticks. For turns: the clock may stand still between turns, so marks wait for the player, or the music runs on its own and its marks fire no cues in a turn-based game. P63-02 needs an answer before it starts.
+- **Q-038** ~~Homepage placement for The Harbour and The Sunken Vault (raised 2026-12-09, P66-06).~~ Answered 2026-12-09 by the maintainer (D-317). Keep Signal 47 as the main feature and give both games direct links under More games.

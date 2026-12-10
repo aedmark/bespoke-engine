@@ -130,7 +130,7 @@ pub const decks = [_]wasm.Deck{
     }),
     package_deck_with("CAUSTIC GROG (CONTAINER DEGRADATION)", GROG_PUZZLE_PACKAGE, .{
         .player = "Mara",
-        .intro = "Caustic Grog: press [S] now to run for the lock before the cups fail.",
+        .intro = "Caustic Grog: walk to the lock. Use Cup A on B, B on C, then C on the lock. [S] guides.",
         .soundtrack = &art.soundtrack,
         .theme = &art.theme,
         .status_hook = art.capture_status,
@@ -172,7 +172,6 @@ pub const decks = [_]wasm.Deck{
         .status_hook = art.capture_status,
         .background = .{ .r = 24, .g = 28, .b = 46 },
         .catalyst = solver(&BELL_TOWER_SOLUTION),
-        .cues = .{ .take = "PicksUp" },
     }),
     package_deck_with("THE CASTLE FIRE ESCAPE (FIRE, SMOKE, WATER)", grid_puzzle.PACKAGE, .{
         .player = "Wren",
@@ -266,7 +265,7 @@ const Fact = struct {
 };
 
 /// One host action. Cues are what a player does; the rest is host work the desktop proof does
-/// in Zig (walks, scene changes, item transfers, pours) or facts its host sets directly.
+/// in Zig (walks, scene changes, item transfers) or facts its host sets directly.
 const Action = union(enum) {
     cue: struct { name: []const u8, actor: []const u8, a: ?[]const u8 = null, b: ?[]const u8 = null },
     /// Runs ticks; an open dialogue is answered with its first option, as the proofs do.
@@ -281,8 +280,6 @@ const Action = union(enum) {
     remember: Fact,
     forget: Fact,
     transfer: struct { item: []const u8, from: []const u8, to: []const u8 },
-    /// A container pour; the beat stops with a hint when nothing moves.
-    pour: struct { from: []const u8, to: []const u8 },
     /// Moves an actor to a mark without changing the scene on stage.
     place: struct { actor: []const u8, scene: []const u8, mark: []const u8 },
     /// Plays a four-note phrase on the distaff at `target`, through the same path as the keys.
@@ -403,30 +400,18 @@ fn perform(rt: *WasmRuntime, action: Action) !bool {
             rt.distaff.target = try entity(rt, w.target);
             for (w.notes) |n| _ = try rt.play_note(n);
         },
-        .pour => |p| {
-            const program = if (rt.program) |*prog| prog else return false;
-            if (program.degradations.items.len == 0) return false;
-            const system = try bespoke.container.ContainerSystem.init(&rt.world, program.degradations.items[0].config);
-            const moved = system.pour(&rt.world, try entity(rt, p.from), try entity(rt, p.to)) catch 0;
-            if (moved == 0) {
-                rt.set_banner("The cup gave out before the pour. Press [R] to rewind, then [S] at once.");
-                return false;
-            }
-        },
     }
     return true;
 }
 
-// The Tavern Heist's desktop host charms the Guard and moves the Cheese itself; the script's
-// rules make the Guard turn to each.
+// The guide fires the same Talk and Take cues as the stage controls.
 const TAVERN_SOLUTION = [_]Beat{
     .{ .note = "The Bard's lute charms the Guard.", .actions = &.{
-        .{ .remember = .{ .subject = "Guard", .relation = "CharmedBy", .object = "Bard", .ttl = 10 } },
+        .{ .cue = .{ .name = "TalksTo", .actor = "Cat", .a = "Bard" } },
         .{ .ticks = 2 },
     } },
     .{ .note = "While the Guard is charmed, the Cat takes the Cheese.", .actions = &.{
-        .{ .forget = .{ .subject = "Guard", .relation = "Carries", .object = "Cheese" } },
-        .{ .remember = .{ .subject = "Cat", .relation = "Carries", .object = "Cheese" } },
+        .{ .cue = .{ .name = "Takes", .actor = "Cat", .a = "Guard" } },
         .{ .ticks = 2 },
     } },
 };
@@ -524,14 +509,13 @@ const GROG_SOLUTION = [_]Beat{
     .{ .note = "Mara runs for the lock, pouring before each cup fails.", .actions = &.{
         .{ .walk = .{ .actor = "Mara", .mark = "LockMark" } },
         .{ .ticks = 2 },
-        .{ .pour = .{ .from = "CupA", .to = "CupB" } },
-        .{ .cue = .{ .name = "Pours", .actor = "Mara", .a = "CupA", .b = "CupB" } },
+        .{ .cue = .{ .name = "Uses", .actor = "Mara", .a = "CupA", .b = "CupB" } },
         .{ .ticks = 2 },
-        .{ .pour = .{ .from = "CupB", .to = "CupC" } },
-        .{ .cue = .{ .name = "Pours", .actor = "Mara", .a = "CupB", .b = "CupC" } },
+        .{ .cue = .{ .name = "Uses", .actor = "Mara", .a = "CupB", .b = "CupC" } },
         .{ .settle = "Mara" },
-        .{ .cue = .{ .name = "Dissolves", .actor = "Mara", .a = "CellLock" } },
-        .{ .ticks = 1 },
+        .{ .cue = .{ .name = "Uses", .actor = "Mara", .a = "CupC", .b = "CellLock" } },
+        .{ .ticks = 2 },
+        .{ .require = .{ .subject = "CellLock", .relation = "Dissolved" } },
     } },
 };
 
@@ -570,7 +554,7 @@ const BELL_TOWER_SOLUTION = [_]Beat{
     .{ .note = "The ivy teaches Bind.", .actions = &.{ .{ .cue = .{ .name = "LooksAt", .actor = "Maren", .a = "Ivy" } }, .{ .ticks = 1 } } },
     .{ .note = "Maren climbs to the belfry by firelight.", .actions = &.{ .{ .cue = .{ .name = "Uses", .actor = "Maren", .a = "Stairwell" } }, .{ .ticks = 2 } } },
     .{ .note = "Bind played backwards: Loose (F D E F) frees the chain.", .actions = &.{.{ .weave = .{ .notes = "FDEF", .target = "IronChain" } }} },
-    .{ .note = "Maren takes the tuning fork; the distaff reaches all seven notes.", .actions = &.{ .{ .cue = .{ .name = "PicksUp", .actor = "Maren", .a = "TuningFork" } }, .{ .ticks = 1 } } },
+    .{ .note = "Maren takes the tuning fork; the distaff reaches all seven notes.", .actions = &.{ .{ .cue = .{ .name = "Takes", .actor = "Maren", .a = "TuningFork" } }, .{ .ticks = 1 } } },
     .{ .note = "Maren weaves Toll (G A B G) on the great bell.", .actions = &.{.{ .weave = .{ .notes = "GABG", .target = "GreatBell" } }} },
 };
 
@@ -1003,6 +987,18 @@ test "P30-01: the Bell Tower deck weaves drafts from note keys and tolls the bel
     try testing.expectEqualStrings(bell_tower.BELFRY_SCENE, rt.world.get_entity_name(rt.vm.current_scene.?).?);
 }
 
+test "P66-06: the Bell Tower accepts the stock Take cue after the chain loosens" {
+    const rt = try load(10);
+    defer unload(rt);
+    try testing.expectEqualStrings((wasm.VerbCues{}).take, decks[10].cues.take);
+    for (0..5) |_| try rt.trigger_catalyst();
+
+    try pick_verb(rt, .pick_up);
+    _ = try click_on(rt, "TuningFork");
+    try tick_until(rt, "Maren", "Carries", "TuningFork", 20);
+    try testing.expect(holds(rt, "Maren", "DistaffReach", null));
+}
+
 test "P30-01: the Copper Weathercock deck runs a branch world and closes its loop" {
     const rt = try load(9);
     defer unload(rt);
@@ -1208,6 +1204,45 @@ fn tick_until_scene(rt: *WasmRuntime, scene: []const u8, limit: usize) !void {
     }
     std.debug.print("never reached {s}; banner: {s}\n", .{ scene, rt.get_banner() });
     return error.NeverArrived;
+}
+
+test "P66-06: the Tavern Heist is playable through Talk and Take" {
+    const rt = try load(0);
+    defer unload(rt);
+
+    try pick_verb(rt, .pick_up);
+    _ = try click_on(rt, "Guard");
+    for (0..20) |_| try rt.step_tick();
+    try testing.expect(holds(rt, "Guard", "Carries", "Cheese"));
+    try testing.expect(!holds(rt, "Cat", "Carries", "Cheese"));
+
+    try pick_verb(rt, .talk_to);
+    _ = try click_on(rt, "Bard");
+    try tick_until(rt, "Guard", "CharmedBy", "Bard", 40);
+
+    try pick_verb(rt, .pick_up);
+    _ = try click_on(rt, "Guard");
+    try tick_until(rt, "Cat", "Carries", "Cheese", 20);
+    try testing.expect(!holds(rt, "Guard", "Carries", "Cheese"));
+}
+
+test "P66-06: Caustic Grog plays through the tray and lock without the guide" {
+    const rt = try load(6);
+    defer unload(rt);
+
+    try pick_verb(rt, .walk);
+    _ = try click_on(rt, "LockMark");
+    for (0..2) |_| try rt.step_tick();
+    _ = try click_item(rt, "CupA");
+    _ = try click_item(rt, "CupB");
+    try rt.step_tick();
+    _ = try click_item(rt, "CupB");
+    _ = try click_item(rt, "CupC");
+    _ = try perform(rt, .{ .settle = "Mara" });
+    _ = try click_item(rt, "CupC");
+    _ = try click_on(rt, "CellLock");
+    try tick_until(rt, "CellLock", "Dissolved", null, 5);
+    try testing.expect(!holds(rt, "Ivo", "Imprisoned", null));
 }
 
 test "D-094: the Borrowed Beard plays to the berth ticket with clicks alone" {

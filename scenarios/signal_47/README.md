@@ -21,4 +21,4 @@ zig-out/bin/bespoke check scenarios/signal_47/main.bespoke
 zig-out/bin/bespoke run scenarios/signal_47/main.bespoke
 ```
 
-Press `/` in the graphical window to focus the on-canvas command bar, `I` to open the State Inspector, `H` for hints, `R` to rewind, or click props, exits, and cast members directly on stage.
+Press Enter in the graphical window, Studio, or the showcase to focus the on-canvas command bar, `I` to open the State Inspector, `H` for hints, `R` to rewind, or click props, exits, and cast members directly on stage.

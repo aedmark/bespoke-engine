@@ -2272,13 +2272,73 @@ pub fn answer_duel(vm: *VM, compiled: *const CompiledProgram, action: u32, buf: 
 /// The cue fired when the player switches to a party member (P50-25, D-222):
 /// `Switches(<Member>)`, answered on the next tick like any fired cue.
 pub const SWITCH_CUE = "Switches";
+/// The unary relation whose fact puts a character in the active party (P68-03, D-321).
+pub const IN_PARTY_RELATION = "InParty";
 
-/// Makes `member` of the script's `party` the one the player plays (P50-25, D-222): the stage
+/// Returns the active playable party members into `out` (P68-03, D-321): when `InParty` exists
+/// in `world`, declared `party` members holding `InParty` (or `compiled.player` when no `party`
+/// line exists) appear first, followed by any remaining `InParty` subjects sorted by entity id.
+/// When `InParty` does not exist in `world`, returns `compiled.party.items` unchanged.
+pub fn active_party(
+    world: *const World,
+    compiled: *const CompiledProgram,
+    out: *[display_mod.MAX_PARTY_MEMBERS]EntityId,
+) []EntityId {
+    const rel = world.lookup_relation(IN_PARTY_RELATION) orelse {
+        const n = @min(compiled.party.items.len, out.len);
+        @memcpy(out[0..n], compiled.party.items[0..n]);
+        return out[0..n];
+    };
+    var count: usize = 0;
+    if (compiled.party.items.len > 0) {
+        for (compiled.party.items) |member| {
+            if (count == out.len) break;
+            if (!world.has_fact(member, rel, null)) continue;
+            if (std.mem.indexOfScalar(EntityId, out[0..count], member) != null) continue;
+            out[count] = member;
+            count += 1;
+        }
+    } else if (compiled.player != .none and world.has_fact(compiled.player, rel, null)) {
+        out[count] = compiled.player;
+        count += 1;
+    }
+    var extra: [64]EntityId = undefined;
+    var extra_n: usize = 0;
+    const slice = world.facts.slice();
+    for (0..world.facts.len) |i| {
+        if (slice.items(.relation)[i] != rel) continue;
+        const member = slice.items(.subject)[i];
+        if (std.mem.indexOfScalar(EntityId, out[0..count], member) != null) continue;
+        if (std.mem.indexOfScalar(EntityId, extra[0..extra_n], member) != null) continue;
+        if (extra_n < extra.len) {
+            extra[extra_n] = member;
+            extra_n += 1;
+        }
+    }
+    std.mem.sort(EntityId, extra[0..extra_n], {}, struct {
+        fn less(_: void, a: EntityId, b: EntityId) bool {
+            return a.to_int() < b.to_int();
+        }
+    }.less);
+    for (extra[0..extra_n]) |member| {
+        if (count == out.len) break;
+        out[count] = member;
+        count += 1;
+    }
+    return out[0..count];
+}
+
+pub fn is_in_party(world: *const World, compiled: *const CompiledProgram, member: EntityId) bool {
+    var buf: [display_mod.MAX_PARTY_MEMBERS]EntityId = undefined;
+    return std.mem.indexOfScalar(EntityId, active_party(world, compiled, &buf), member) != null;
+}
+
+/// Makes `member` of the active party the one the player plays (P50-25, D-222, P68-03): the stage
 /// moves to the scene the member stands in, so `on leave` and `on enter` run on the next tick,
 /// and `Switches(<Member>)` fires. No tick passes. The host keeps `member` as its player and
 /// tells its display bridge (`set_active_character`).
 pub fn switch_player(vm: *VM, compiled: *const CompiledProgram, member: EntityId) !void {
-    if (std.mem.indexOfScalar(EntityId, compiled.party.items, member) == null) return error.NotInParty;
+    if (!is_in_party(vm.world, compiled, member)) return error.NotInParty;
     if (vm.spatial) |sp| if (sp.get_current_waypoint(member)) |wp| if (sp.graph.get_waypoint(wp)) |w| {
         if (vm.current_scene == null or vm.current_scene.? != w.room) try vm.transition_to_scene(w.room);
     };
@@ -2292,6 +2352,20 @@ pub fn switch_player(vm: *VM, compiled: *const CompiledProgram, member: EntityId
         try vm.world.remember(camera, try vm.world.intern_relation_kind(camera_mod.ON_RELATION, .property, .entity), member.to_int(), 0);
     };
     _ = try vm.fire_cue(compiled, SWITCH_CUE, member, null, null);
+}
+
+/// If `InParty` removed `current_player` while other `InParty` members remain, switches control
+/// to the first remaining member and returns them (P68-03, D-321). Returns null when no switch
+/// is needed or when no `InParty` member remains.
+pub fn reconcile_party_player(vm: *VM, compiled: *const CompiledProgram, current_player: EntityId) !?EntityId {
+    if (vm.world.lookup_relation(IN_PARTY_RELATION) == null) return null;
+    var buf: [display_mod.MAX_PARTY_MEMBERS]EntityId = undefined;
+    const members = active_party(vm.world, compiled, &buf);
+    if (members.len == 0) return null;
+    if (std.mem.indexOfScalar(EntityId, members, current_player) != null) return null;
+    const next = members[0];
+    try switch_player(vm, compiled, next);
+    return next;
 }
 
 /// Whether any room's backdrop is wider than one screen (D-308).
@@ -2420,6 +2494,19 @@ pub fn player_actor(compiled: *const CompiledProgram) ?[]const u8 {
 /// actor still unplaced on the script's first mark. Returns the player (`player_actor`, else an
 /// entity named `Player`). Call once, after `vm.load_compiled_rules`.
 pub fn start_script(world: *World, spatial: *SpatialSystem, vm: *VM, compiled: *const CompiledProgram) !EntityId {
+    if (world.lookup_relation(IN_PARTY_RELATION)) |rel| {
+        if (compiled.party.items.len > 0) {
+            for (compiled.party.items) |member| try world.remember(member, rel, 0, 0);
+        } else {
+            const starter: EntityId = if (compiled.player != .none)
+                compiled.player
+            else if (player_actor(compiled)) |name|
+                try world.intern_entity(name)
+            else
+                .none;
+            if (starter != .none) try world.remember(starter, rel, 0, 0);
+        }
+    }
     try run_initial_statements(world, vm, compiled);
     try place_cast(spatial, compiled);
     try spawn_script_routines(world, spatial, vm, compiled);
@@ -3586,6 +3673,48 @@ test "P25-02: host lifecycle spreads a scripted fire to an actor and fires a haz
     _ = try tick(&vm, &compiled);
     try testing.expect(world.has_fact(hero, scorched, null));
     try testing.expect(world.has_fact(hero, world.lookup_relation("InSmokeCell").?, null));
+}
+
+test "P66-06: scripted pours transfer volume and refuse to fill an occupied vessel" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, null,
+        \\entity Keeper
+        \\degradation Corrosion:
+        \\  substance Liquid
+        \\  stage Sound 8
+        \\  stage Failed 0
+        \\  vessel Jug 10 6 Sound
+        \\  vessel Mug 10 0 Sound
+        \\  vessel Filled 10 2 Sound
+        \\on cue Transfers(Keeper, source, target):
+        \\  pour source into target
+    );
+    defer compiled.deinit();
+    var vm = VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    try vm.load_compiled_rules(&compiled);
+    try initialize_subsystems(&world, &compiled);
+    const keeper = world.lookup_entity("Keeper").?;
+    const jug = world.lookup_entity("Jug").?;
+    const mug = world.lookup_entity("Mug").?;
+    const filled = world.lookup_entity("Filled").?;
+    _ = (try vm.fire_cue(&compiled, "Transfers", keeper, jug, mug)).?;
+    _ = try tick(&vm, &compiled);
+    const volume = world.lookup_relation("Volume").?;
+    const exposure = world.lookup_relation("ContainerExposure").?;
+    try testing.expectEqual(@as(?u32, 0), world.get_property(jug, volume));
+    try testing.expectEqual(@as(?u32, 6), world.get_property(mug, volume));
+    try testing.expect(!world.has_fact(jug, exposure, null));
+    const deadline = world.find_first(mug, exposure, null).?.expires_at_tick;
+    try testing.expectEqual(world.current_tick + 8, deadline);
+
+    _ = (try vm.fire_cue(&compiled, "Transfers", keeper, mug, filled)).?;
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(?u32, 6), world.get_property(mug, volume));
+    try testing.expectEqual(@as(?u32, 2), world.get_property(filled, volume));
+    try testing.expectEqual(deadline, world.find_first(mug, exposure, null).?.expires_at_tick);
 }
 
 test "P33-01: host lifecycle seeds agendas and starts pursuit when an omission holds" {
@@ -4874,6 +5003,89 @@ test "D-221: button lines are checked as they are read" {
             std.debug.print("{s}: {s}\n", .{ case.line, result.message_buf[0..result.message_len] });
             return error.TestUnexpectedResult;
         }
+    }
+}
+
+test "P68-03 / D-321: InParty adds and removes playable members dynamically and auto-switches when active member leaves" {
+    const compiler = @import("compiler.zig");
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+            \\scene Street:
+            \\  cast: Joey, Rosa
+            \\  marks: Curb
+            \\player Rosa
+            \\on cue Join(Rosa):
+            \\  remember InParty(Joey)
+            \\on cue Leave(Rosa):
+            \\  forget InParty(Joey)
+            \\on cue Switches(Joey):
+            \\  remember Switched(Joey)
+        );
+        defer compiled.deinit();
+        var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+        defer vm.deinit();
+        const rosa = try start_script(&world, &spatial, &vm, &compiled);
+        const joey = world.lookup_entity("Joey").?;
+        var buf: [display_mod.MAX_PARTY_MEMBERS]EntityId = undefined;
+        try testing.expectEqual(@as(usize, 1), active_party(&world, &compiled, &buf).len);
+        try testing.expectError(error.NotInParty, switch_player(&vm, &compiled, joey));
+
+        _ = try vm.fire_cue(&compiled, "Join", rosa, null, null);
+        _ = try tick(&vm, &compiled);
+        const members = active_party(&world, &compiled, &buf);
+        try testing.expectEqual(@as(usize, 2), members.len);
+        try testing.expectEqual(rosa, members[0]);
+        try testing.expectEqual(joey, members[1]);
+        try switch_player(&vm, &compiled, joey);
+        _ = try tick(&vm, &compiled);
+        try testing.expect(world.has_fact(joey, world.lookup_relation("Switched").?, null));
+
+        _ = try vm.fire_cue(&compiled, "Leave", rosa, null, null);
+        _ = try tick(&vm, &compiled);
+        try testing.expectEqual(@as(usize, 1), active_party(&world, &compiled, &buf).len);
+        try testing.expectError(error.NotInParty, switch_player(&vm, &compiled, joey));
+    }
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+            \\scene Yard:
+            \\  cast: Ossie
+            \\  marks: Gate
+            \\scene Parlour:
+            \\  cast: Nell
+            \\  marks: Desk
+            \\party Ossie, Nell
+            \\transition to scene Yard
+            \\on cue DropOssie(Ossie):
+            \\  forget InParty(Ossie)
+            \\on cue DropNell(Nell):
+            \\  forget InParty(Nell)
+        );
+        defer compiled.deinit();
+        var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+        defer vm.deinit();
+        var player = try start_script(&world, &spatial, &vm, &compiled);
+        const ossie = world.lookup_entity("Ossie").?;
+        const nell = world.lookup_entity("Nell").?;
+        try testing.expectEqual(ossie, player);
+        _ = try vm.fire_cue(&compiled, "DropOssie", player, null, null);
+        _ = try tick(&vm, &compiled);
+        player = (try reconcile_party_player(&vm, &compiled, player)).?;
+        try testing.expectEqual(nell, player);
+        try testing.expectEqual(world.lookup_entity("Parlour").?, vm.current_scene.?);
+
+        _ = try vm.fire_cue(&compiled, "DropNell", player, null, null);
+        _ = try tick(&vm, &compiled);
+        try testing.expect((try reconcile_party_player(&vm, &compiled, player)) == null);
+        var buf: [display_mod.MAX_PARTY_MEMBERS]EntityId = undefined;
+        try testing.expectEqual(@as(usize, 0), active_party(&world, &compiled, &buf).len);
     }
 }
 

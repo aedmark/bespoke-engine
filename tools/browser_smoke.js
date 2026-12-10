@@ -7,6 +7,7 @@
 // P40-02: --starter path/to/index.html serves and checks a packed starter game instead.
 // P42-03: --showcase-layout checks the showcase at a 375 CSS-pixel viewport.
 // P42-06: --touch-targets fails when any control on any showcase page measures under 44 px tall.
+// P66-04: --showcase-parity <export-dir> exercises every Studio counterpart in the export.
 'use strict';
 
 const fs = require('fs');
@@ -15,6 +16,7 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
+const { parityPages, checkShowcase } = require('./showcase_parity');
 
 const root = path.resolve(__dirname, '..');
 const chrome = process.env.CHROME || 'google-chrome';
@@ -53,6 +55,9 @@ const pageReady = `(async () => {
   if (document.fonts && document.fonts.status !== 'loaded') await document.fonts.ready;
   if (document.querySelector('#game-canvas')) {
     return Boolean(window.bespokePageState && window.bespokePageState().ready);
+  }
+  if (document.querySelector('#stage') && document.querySelector('a[href="music.html"]')) {
+    return document.querySelector('#controls button:not(#sound)') !== null;
   }
   // The homepage shows its games as screenshots; it is ready once they have decoded.
   const shots = [...document.querySelectorAll('.game-shot img')];
@@ -121,7 +126,7 @@ class Cdp {
   }
 }
 
-async function smoke(pageUrl, starter, layout = false, touchTargets = false, touchPageNames = []) {
+async function smoke(pageUrl, { starter = false, layout = false, touchPageNames, showcaseChecks } = {}) {
   const child = spawn(chrome, [
     '--headless=new',
     '--no-sandbox',
@@ -154,10 +159,15 @@ async function smoke(pageUrl, starter, layout = false, touchTargets = false, tou
 
     const evaluate = async (expression) => {
       const result = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-      if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+      if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
       return result.result.value;
     };
-    if (touchTargets) {
+    if (showcaseChecks) {
+      await checkShowcase(cdp, evaluate, waitFor, new URL(pageUrl).origin, showcaseChecks);
+      cdp.close();
+      return;
+    }
+    if (touchPageNames) {
       await cdp.send('Emulation.setDeviceMetricsOverride', {
         width: 375, height: 820, deviceScaleFactor: 1, mobile: false,
       });
@@ -426,30 +436,36 @@ async function smoke(pageUrl, starter, layout = false, touchTargets = false, tou
 async function main() {
   const args = process.argv.slice(2);
   if (args.length === 0) {
-    await smoke(pathToFileURL(path.join(root, 'site', 'pips.html')).href, false);
+    await smoke(pathToFileURL(path.join(root, 'site', 'pips.html')).href);
     return;
   }
   if (args.length === 1 && args[0] === '--showcase-layout') {
     const names = ['index.html', 'signal-47.html', 'paper-kingdom.html', 'observatory.html', 'lantern-watch.html'];
     const pages = new Map(names.map(name => [`/site/${name}`, fs.readFileSync(path.join(root, 'site', name))]));
     addShots(pages);
-    await servePages(pages, '/site/index.html', url => smoke(url, false, true));
+    await servePages(pages, '/site/index.html', url => smoke(url, { layout: true }));
     return;
   }
   if (args.length === 1 && args[0] === '--touch-targets') {
     const names = fs.readdirSync(path.join(root, 'site')).filter((name) => name.endsWith('.html')).sort();
     const pages = new Map(names.map(name => [`/site/${name}`, fs.readFileSync(path.join(root, 'site', name))]));
     addShots(pages);
-    await servePages(pages, '/site/index.html', url => smoke(url, false, false, true, names));
+    await servePages(pages, '/site/index.html', url => smoke(url, { touchPageNames: names }));
+    return;
+  }
+  if (args.length === 2 && args[0] === '--showcase-parity') {
+    const { pages, checks } = parityPages(root, args[1]);
+    pages.set('/', fs.readFileSync(path.join(args[1], 'index.html')));
+    await servePages(pages, '/', url => smoke(url, { showcaseChecks: checks }));
     return;
   }
   if (args.length !== 2 || args[0] !== '--starter') {
-    throw new Error('usage: node tools/browser_smoke.js [--starter path/to/index.html | --showcase-layout | --touch-targets]');
+    throw new Error('usage: node tools/browser_smoke.js [--starter path/to/index.html | --showcase-layout | --touch-targets | --showcase-parity export-dir]');
   }
 
   const page = fs.readFileSync(args[1]);
   // Serve only the exact upload artifact, at a subdirectory path like a hosted game.
-  await servePages(new Map([['/game/', page]]), '/game/', url => smoke(url, true));
+  await servePages(new Map([['/game/', page]]), '/game/', url => smoke(url, { starter: true }));
 }
 
 // The homepage's game screenshots (tools/capture_shots.js), served beside the pages.

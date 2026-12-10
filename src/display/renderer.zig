@@ -173,6 +173,15 @@ pub const UserAction = union(enum) {
         verb: AdventureVerb,
         hotspot_index: usize,
     },
+    /// Custom verb from an active `verbset` (P68-01, D-319).
+    interact_actor_custom: struct {
+        verb_index: u8,
+        actor_index: usize,
+    },
+    interact_hotspot_custom: struct {
+        verb_index: u8,
+        hotspot_index: usize,
+    },
     dialogue_choice: u8, // Index of selected dialogue option (P7-04, D-009)
     dismiss_dialogue,
     toggle_pause,
@@ -209,6 +218,19 @@ pub const UserAction = union(enum) {
     use_inventory_on_hotspot: struct {
         item_index: usize,
         hotspot_index: usize,
+    },
+    /// Actor-as-tool two-object USE (`Usable(<Actor>)`, P68-04, D-322).
+    use_actor_on_hotspot: struct {
+        tool_actor: display_mod.EntityId,
+        hotspot_index: usize,
+    },
+    use_actor_on_actor: struct {
+        tool_actor: display_mod.EntityId,
+        target_actor_index: usize,
+    },
+    use_actor_on_inventory: struct {
+        tool_actor: display_mod.EntityId,
+        item_index: usize,
     },
     // P17-03: In-engine Save/Load drawer & quick-save/load actions (D-008, D-011, D-020)
     toggle_save_drawer,
@@ -751,7 +773,8 @@ pub fn hit_test_timeline(screen_x: i32, screen_y: i32, screen_w: i32, max_tick: 
     return @min(max_tick, rel * max_tick / width);
 }
 
-pub fn hit_test_verb_button(screen_x: i32, screen_y: i32, screen_h: i32) ?AdventureVerb {
+/// Hit-tests screen coordinates against `count` verb bar buttons starting at x=20 (P68-01).
+pub fn hit_test_verb_slot(screen_x: i32, screen_y: i32, screen_h: i32, count: usize) ?u8 {
     const y_start = bar_band_top(screen_h);
     const btn_h = BAR_BAND_H;
     const btn_w = 68;
@@ -760,13 +783,18 @@ pub fn hit_test_verb_button(screen_x: i32, screen_y: i32, screen_h: i32) ?Advent
     if (screen_y < y_start or screen_y > y_start + btn_h) return null;
 
     var i: usize = 0;
-    while (i < 5) : (i += 1) {
+    while (i < count) : (i += 1) {
         const btn_x = 20 + @as(i32, @intCast(i)) * (btn_w + spacing);
         if (screen_x >= btn_x and screen_x <= btn_x + btn_w) {
-            return @enumFromInt(@as(u8, @intCast(i)));
+            return @intCast(i);
         }
     }
     return null;
+}
+
+pub fn hit_test_verb_button(screen_x: i32, screen_y: i32, screen_h: i32) ?AdventureVerb {
+    const slot = hit_test_verb_slot(screen_x, screen_y, screen_h, 5) orelse return null;
+    return @enumFromInt(slot);
 }
 
 /// Hit-tests screen coordinates against visible inventory tray items (P7-03, D-007).
@@ -1447,6 +1475,11 @@ pub const DisplayWindow = struct {
     width: i32,
     height: i32,
     active_verb: AdventureVerb = .walk,
+    /// Declared `verbset`s from the compiled program (P68-01, D-319).
+    verbsets: []const command_mod.VerbSetDecl = &.{},
+    active_custom_verb: u8 = 0,
+    last_verbset: display_mod.EntityId = .none,
+    hud_hidden_active: bool = false,
     hovered_wp: ?WaypointId = null,
     hovered_hotspot: ?usize = null,
     hovered_actor: ?usize = null,
@@ -1506,6 +1539,8 @@ pub const DisplayWindow = struct {
     log_count: usize = 0,
     // Phase 11 Inventory In-Hand Selection & Combining (P11-03, D-013)
     selected_inventory_item: ?usize = null,
+    /// Standing `Usable` actor selected as the first operand of a two-object USE (P68-04, D-322).
+    selected_tool_actor: ?display_mod.EntityId = null,
     // Phase 9 Debug, Scrubber & REPL (P9-01, P9-02, P9-03, D-011)
     show_debug_overlay: bool = false,
     show_console: bool = false,
@@ -2706,6 +2741,47 @@ pub const DisplayWindow = struct {
         @memcpy(self.button_keys[0..self.button_count], keys[0..self.button_count]);
     }
 
+    /// Sets the script's `verbset`s (P68-01, D-319) and resets custom verb selection.
+    pub fn set_verbsets(self: *DisplayWindow, verbsets: []const command_mod.VerbSetDecl) void {
+        self.verbsets = verbsets;
+        self.active_custom_verb = 0;
+        self.last_verbset = .none;
+    }
+
+    /// Returns the display name of `selected_tool_actor` while still present and `Usable` in
+    /// `frame`, else null (P68-04, D-322).
+    pub fn selected_tool_name(self: *const DisplayWindow, frame: *const RenderFrame) ?[]const u8 {
+        const tool = self.selected_tool_actor orelse return null;
+        for (frame.entities[0..frame.entity_count]) |e| {
+            if (e.entity == tool and e.usable) return words(e.get_name());
+        }
+        return null;
+    }
+
+    /// Returns true when the stage HUD chrome should be drawn and clicked (P68-02, D-320).
+    pub fn chrome_visible(self: *const DisplayWindow, frame: *const RenderFrame) bool {
+        return self.show_stage_chrome and !frame.hud_hidden;
+    }
+
+    /// Returns the active custom `verbset` for `frame`, resetting `active_custom_verb` when the
+    /// active set changes.
+    pub fn sync_verbset(self: *DisplayWindow, frame: *const RenderFrame) ?*const command_mod.VerbSetDecl {
+        self.hud_hidden_active = frame.hud_hidden;
+        if (self.selected_tool_actor != null and self.selected_tool_name(frame) == null) {
+            self.selected_tool_actor = null;
+        }
+        const vs = display_mod.active_verbset(self.verbsets, frame);
+        const cur: display_mod.EntityId = if (vs) |s| s.entity else .none;
+        if (cur != self.last_verbset) {
+            self.last_verbset = cur;
+            self.active_custom_verb = 0;
+        }
+        if (vs) |s| {
+            if (self.active_custom_verb >= s.verbs.len) self.active_custom_verb = 0;
+        }
+        return vs;
+    }
+
     /// A click on the drawn command bar focuses it (D-296), as Enter does; true when it did.
     /// Hosts test it before the world, so the click is not also a WALK to the ground beneath.
     pub fn command_bar_click(self: *DisplayWindow, x: i32, y: i32) bool {
@@ -2848,7 +2924,7 @@ pub const DisplayWindow = struct {
     /// people, then props, then marks. Only that one is highlighted, so the highlight never
     /// points at something the click will skip.
     pub fn hover_target(self: *const DisplayWindow) HoverKind {
-        if (self.active_verb == .walk and self.selected_inventory_item == null) {
+        if (self.last_verbset == .none and !self.hud_hidden_active and self.active_verb == .walk and self.selected_inventory_item == null and self.selected_tool_actor == null) {
             if (self.hovered_wp != null) return .mark;
             if (self.hovered_hotspot != null) return .prop;
             if (self.hovered_actor != null) return .person;
@@ -2856,7 +2932,7 @@ pub const DisplayWindow = struct {
         }
         if (self.hovered_actor != null) return .person;
         if (self.hovered_hotspot != null) return .prop;
-        if (self.hovered_wp != null) return .mark;
+        if (self.last_verbset == .none and !self.hud_hidden_active and self.hovered_wp != null) return .mark;
         return .none;
     }
 
@@ -2867,6 +2943,7 @@ pub const DisplayWindow = struct {
     /// party portrait. Desktop and browser both call it (D-097), so hover reads the same.
     pub fn update_hover(self: *DisplayWindow, raw: *const RenderFrame, x: i32, y: i32) void {
         const frame = self.moved(raw);
+        _ = self.sync_verbset(frame);
         self.hovered_choice = null;
         if (!self.messages.pending()) if (self.active_balloon) |*b| {
             const panel = self.dialogue_panel_for(b);
@@ -3011,7 +3088,8 @@ pub const DisplayWindow = struct {
     }
 
     fn poll_input(self: *DisplayWindow, frame: *const RenderFrame) UserAction {
-
+        const active_vs = self.sync_verbset(frame);
+        const chrome = self.chrome_visible(frame);
         var event: c.SDL_Event = undefined;
         var action: UserAction = .none;
 
@@ -3117,126 +3195,155 @@ pub const DisplayWindow = struct {
                     }
 
                     if (event.button.button == c.SDL_BUTTON_RIGHT) {
-                        // Right-click cancels in-hand item selection if active (P11-03, D-013)
-                        if (self.selected_inventory_item != null) {
+                        // Right-click cancels in-hand item or actor-tool selection if active (P11-03, P68-04)
+                        if (self.selected_inventory_item != null or self.selected_tool_actor != null) {
                             self.selected_inventory_item = null;
+                            self.selected_tool_actor = null;
                             self.set_cue_banner("Action cancelled.", 60);
                             self.play_sfx(.click);
                             return .none;
                         }
-                        // Otherwise cycles the active adventure verb (P7-02, D-009)
-                        self.active_verb = self.active_verb.next();
-                        self.play_sfx(.click);
+                        // Otherwise cycles the active verb (P7-02, D-009, P68-01, P68-02)
+                        if (active_vs) |vs| {
+                            self.active_custom_verb = @intCast((@as(usize, self.active_custom_verb) + 1) % vs.verbs.len);
+                            self.play_sfx(.click);
+                        } else if (chrome) {
+                            self.active_verb = self.active_verb.next();
+                            self.play_sfx(.click);
+                        }
                     } else if (event.button.button == c.SDL_BUTTON_LEFT) {
-                        // 1. Check Timeline Scrubber (P9-02, D-011)
-                        if (hit_test_timeline(event.button.x, event.button.y, self.width, frame.max_history_tick)) |target_tick| {
-                            self.play_sfx(.click);
-                            return .{ .scrub_to_tick = target_tick };
-                        }
-
-                        // A click on the command bar focuses it, and is no walk (D-296).
-                        if (self.command_bar_click(event.button.x, event.button.y)) {
-                            self.play_sfx(.click);
-                            return .none;
-                        }
-
-                        // 2. Check Verb Bar buttons
-                        const clicked_verb = hit_test_verb_button(event.button.x, event.button.y, self.height);
-                        if (clicked_verb) |verb| {
-                            if (self.selected_inventory_item != null) {
-                                self.selected_inventory_item = null;
-                                self.set_cue_banner("Action cancelled.", 60);
+                        if (chrome) {
+                            // 1. Check Timeline Scrubber (P9-02, D-011)
+                            if (hit_test_timeline(event.button.x, event.button.y, self.width, frame.max_history_tick)) |target_tick| {
+                                self.play_sfx(.click);
+                                return .{ .scrub_to_tick = target_tick };
                             }
-                            self.active_verb = verb;
-                            self.play_sfx(.click);
-                            return .none;
-                        }
 
-                        // 2b. Check Party Member Portraits (P21-01, D-025)
-                        const clicked_party_idx = hit_test_party_portrait(event.button.x, event.button.y, frame.party_count, self.width);
-                        if (clicked_party_idx) |p_idx| {
-                            if (self.selected_inventory_item) |sel_idx| {
-                                if (p_idx != frame.active_party_index and self.active_verb == .use_with) {
-                                    self.selected_inventory_item = null;
-                                    self.play_sfx(.combine);
-                                    var buf: [64]u8 = undefined;
-                                    const iname = if (sel_idx < frame.inventory_count) words(frame.inventory[sel_idx].get_name()) else "item";
-                                    const pname = if (p_idx < frame.party_count) words(frame.party[p_idx].get_name()) else "member";
-                                    const banner = std.fmt.bufPrint(&buf, "Giving {s} to {s}...", .{ iname, pname }) catch "Transferring item...";
-                                    self.set_cue_banner(banner, 90);
-                                    return UserAction{
-                                        .transfer_inventory_item = .{
-                                            .item_index = sel_idx,
-                                            .target_party_index = p_idx,
-                                        },
-                                    };
+                            // A click on the command bar focuses it, and is no walk (D-296).
+                            if (self.command_bar_click(event.button.x, event.button.y)) {
+                                self.play_sfx(.click);
+                                return .none;
+                            }
+
+                            // 2. Check Verb Bar buttons
+                            if (active_vs) |vs| {
+                                if (hit_test_verb_slot(event.button.x, event.button.y, self.height, vs.verbs.len)) |slot| {
+                                    if (self.selected_inventory_item != null or self.selected_tool_actor != null) {
+                                        self.selected_inventory_item = null;
+                                        self.selected_tool_actor = null;
+                                        self.set_cue_banner("Action cancelled.", 60);
+                                    }
+                                    self.active_custom_verb = slot;
+                                    self.play_sfx(.click);
+                                    return .none;
+                                }
+                            } else {
+                                const clicked_verb = hit_test_verb_button(event.button.x, event.button.y, self.height);
+                                if (clicked_verb) |verb| {
+                                    if (self.selected_inventory_item != null or self.selected_tool_actor != null) {
+                                        self.selected_inventory_item = null;
+                                        self.selected_tool_actor = null;
+                                        self.set_cue_banner("Action cancelled.", 60);
+                                    }
+                                    self.active_verb = verb;
+                                    self.play_sfx(.click);
+                                    return .none;
+                                }
+                            }
+
+                            // 2b. Check Party Member Portraits (P21-01, D-025)
+                            const clicked_party_idx = hit_test_party_portrait(event.button.x, event.button.y, frame.party_count, self.width);
+                            if (clicked_party_idx) |p_idx| {
+                                self.selected_tool_actor = null;
+                                if (self.selected_inventory_item) |sel_idx| {
+                                    if (p_idx != frame.active_party_index and self.active_verb == .use_with) {
+                                        self.selected_inventory_item = null;
+                                        self.play_sfx(.combine);
+                                        var buf: [64]u8 = undefined;
+                                        const iname = if (sel_idx < frame.inventory_count) words(frame.inventory[sel_idx].get_name()) else "item";
+                                        const pname = if (p_idx < frame.party_count) words(frame.party[p_idx].get_name()) else "member";
+                                        const banner = std.fmt.bufPrint(&buf, "Giving {s} to {s}...", .{ iname, pname }) catch "Transferring item...";
+                                        self.set_cue_banner(banner, 90);
+                                        return UserAction{
+                                            .transfer_inventory_item = .{
+                                                .item_index = sel_idx,
+                                                .target_party_index = p_idx,
+                                            },
+                                        };
+                                    } else {
+                                        self.selected_inventory_item = null;
+                                        self.play_sfx(.click);
+                                        return UserAction{
+                                            .switch_party_member = p_idx,
+                                        };
+                                    }
                                 } else {
-                                    self.selected_inventory_item = null;
                                     self.play_sfx(.click);
                                     return UserAction{
                                         .switch_party_member = p_idx,
                                     };
                                 }
-                            } else {
-                                self.play_sfx(.click);
-                                return UserAction{
-                                    .switch_party_member = p_idx,
-                                };
                             }
-                        }
 
-                        // 3. Check Inventory items (P11-03, D-013)
-                        const clicked_item_idx = hit_test_inventory_item(event.button.x, event.button.y, self.width, self.height, frame.inventory[0..frame.inventory_count]);
-                        if (clicked_item_idx) |idx| {
-                            if (self.active_verb == .look_at) {
-                                self.play_sfx(.click);
-                                return UserAction{
-                                    .interact_inventory = .{
-                                        .verb = .look_at,
-                                        .item_index = idx,
-                                    },
-                                };
-                            }
-                            if (self.selected_inventory_item) |primary_idx| {
-                                if (primary_idx == idx) {
-                                    // Clicking same selected item deselects it
-                                    self.selected_inventory_item = null;
-                                    self.set_cue_banner("Item unselected.", 60);
-                                    self.play_sfx(.click);
-                                    return .none;
-                                } else {
-                                    // Combining two distinct inventory items
-                                    self.selected_inventory_item = null;
-                                    var buf: [64]u8 = undefined;
-                                    const p_name = if (primary_idx < frame.inventory_count) words(frame.inventory[primary_idx].get_name()) else "item";
-                                    const s_name = if (idx < frame.inventory_count) words(frame.inventory[idx].get_name()) else "item";
-                                    const banner = std.fmt.bufPrint(&buf, "Using {s} on {s}...", .{ p_name, s_name }) catch "Combining items...";
-                                    self.set_cue_banner(banner, 90);
+                            // 3. Check Inventory items (P11-03, D-013, P68-04)
+                            const clicked_item_idx = hit_test_inventory_item(event.button.x, event.button.y, self.width, self.height, frame.inventory[0..frame.inventory_count]);
+                            if (clicked_item_idx) |idx| {
+                                if (self.selected_tool_actor) |tool| {
+                                    self.selected_tool_actor = null;
                                     self.play_sfx(.combine);
-                                    return .{
-                                        .combine_inventory_items = .{
-                                            .primary_index = primary_idx,
-                                            .secondary_index = idx,
+                                    return .{ .use_actor_on_inventory = .{ .tool_actor = tool, .item_index = idx } };
+                                }
+                                if (active_vs == null and self.active_verb == .look_at) {
+                                    self.play_sfx(.click);
+                                    return UserAction{
+                                        .interact_inventory = .{
+                                            .verb = .look_at,
+                                            .item_index = idx,
                                         },
                                     };
                                 }
-                            } else {
-                                // Select item into hand
-                                self.selected_inventory_item = idx;
-                                self.active_verb = .use_with;
-                                var buf: [64]u8 = undefined;
-                                const iname = if (idx < frame.inventory_count) words(frame.inventory[idx].get_name()) else "item";
-                                const banner = std.fmt.bufPrint(&buf, "Use {s} with...", .{iname}) catch "Use item with...";
-                                self.set_cue_banner(banner, 180);
-                                self.play_sfx(.click);
-                                return .none;
+                                if (self.selected_inventory_item) |primary_idx| {
+                                    if (primary_idx == idx) {
+                                        // Clicking same selected item deselects it
+                                        self.selected_inventory_item = null;
+                                        self.set_cue_banner("Item unselected.", 60);
+                                        self.play_sfx(.click);
+                                        return .none;
+                                    } else {
+                                        // Combining two distinct inventory items
+                                        self.selected_inventory_item = null;
+                                        var buf: [64]u8 = undefined;
+                                        const p_name = if (primary_idx < frame.inventory_count) words(frame.inventory[primary_idx].get_name()) else "item";
+                                        const s_name = if (idx < frame.inventory_count) words(frame.inventory[idx].get_name()) else "item";
+                                        const banner = std.fmt.bufPrint(&buf, "Using {s} on {s}...", .{ p_name, s_name }) catch "Combining items...";
+                                        self.set_cue_banner(banner, 90);
+                                        self.play_sfx(.combine);
+                                        return .{
+                                            .combine_inventory_items = .{
+                                                .primary_index = primary_idx,
+                                                .secondary_index = idx,
+                                            },
+                                        };
+                                    }
+                                } else {
+                                    // Select item into hand
+                                    self.selected_inventory_item = idx;
+                                    self.active_verb = .use_with;
+                                    var buf: [64]u8 = undefined;
+                                    const iname = if (idx < frame.inventory_count) words(frame.inventory[idx].get_name()) else "item";
+                                    const banner = std.fmt.bufPrint(&buf, "Use {s} with...", .{iname}) catch "Use item with...";
+                                    self.set_cue_banner(banner, 180);
+                                    self.play_sfx(.click);
+                                    return .none;
+                                }
                             }
                         }
 
-                        if (self.active_verb == .walk) {
+                        if (active_vs == null and !frame.hud_hidden and self.active_verb == .walk) {
                             self.walk_spot = null;
-                            if (self.selected_inventory_item != null) {
+                            if (self.selected_inventory_item != null or self.selected_tool_actor != null) {
                                 self.selected_inventory_item = null;
+                                self.selected_tool_actor = null;
                                 self.set_cue_banner("Action cancelled.", 60);
                             }
 
@@ -3360,6 +3467,32 @@ pub const DisplayWindow = struct {
                                     };
                                     if (is_player) return self.approach_then(frame, use, reach, words(target.get_name()));
                                     return self.approach_person(frame, use, actor_idx, words(target.get_name()));
+                                } else if (self.selected_tool_actor) |tool| {
+                                    self.selected_tool_actor = null;
+                                    if (target.entity == tool) {
+                                        self.set_cue_banner("Action cancelled.", 60);
+                                        self.play_sfx(.click);
+                                        return .none;
+                                    }
+                                    self.play_sfx(.combine);
+                                    const use: UserAction = .{ .use_actor_on_actor = .{ .tool_actor = tool, .target_actor_index = actor_idx } };
+                                    if (frame.hud_hidden or is_player) return use;
+                                    return self.approach_person(frame, use, actor_idx, words(target.get_name()));
+                                } else if (active_vs) |vs| {
+                                    self.play_sfx(.click);
+                                    const act: UserAction = .{ .interact_actor_custom = .{ .verb_index = self.active_custom_verb, .actor_index = actor_idx } };
+                                    const at_range = vs.verbs[self.active_custom_verb].at_range;
+                                    action = if (at_range or is_player) act else self.approach_person(frame, act, actor_idx, words(target.get_name()));
+                                } else if ((self.active_verb == .use_with or frame.hud_hidden) and target.usable and !is_player) {
+                                    self.selected_tool_actor = target.entity;
+                                    var buf: [64]u8 = undefined;
+                                    const banner = std.fmt.bufPrint(&buf, "Use {s} with...", .{words(target.get_name())}) catch "Use with...";
+                                    self.set_cue_banner(banner, 180);
+                                    self.play_sfx(.click);
+                                    return .none;
+                                } else if (frame.hud_hidden) {
+                                    self.play_sfx(.click);
+                                    action = .{ .interact_actor = .{ .verb = .use_with, .actor_index = actor_idx } };
                                 } else {
                                     switch (self.active_verb) {
                                         .talk_to => self.play_sfx(.dialogue_blip),
@@ -3392,6 +3525,21 @@ pub const DisplayWindow = struct {
                                         const act: UserAction = .{ .use_inventory_on_hotspot = .{ .item_index = item_idx, .hotspot_index = hs_idx } };
                                         if (on_floor) return self.approach_prop(frame, act, hs_idx, words(hs.get_name()));
                                         return self.approach_then(frame, act, reach, words(hs.get_name()));
+                                    } else if (self.selected_tool_actor) |tool| {
+                                        self.selected_tool_actor = null;
+                                        self.play_sfx(.combine);
+                                        const act: UserAction = .{ .use_actor_on_hotspot = .{ .tool_actor = tool, .hotspot_index = hs_idx } };
+                                        if (frame.hud_hidden) return act;
+                                        if (on_floor) return self.approach_prop(frame, act, hs_idx, words(hs.get_name()));
+                                        return self.approach_then(frame, act, reach, words(hs.get_name()));
+                                    } else if (active_vs) |vs| {
+                                        self.play_sfx(.click);
+                                        const act: UserAction = .{ .interact_hotspot_custom = .{ .verb_index = self.active_custom_verb, .hotspot_index = hs_idx } };
+                                        const at_range = vs.verbs[self.active_custom_verb].at_range;
+                                        action = if (at_range) act else if (on_floor) self.approach_prop(frame, act, hs_idx, words(hs.get_name())) else self.approach_then(frame, act, reach, words(hs.get_name()));
+                                    } else if (frame.hud_hidden) {
+                                        self.play_sfx(.click);
+                                        action = .{ .interact_hotspot = .{ .verb = .use_with, .hotspot_index = hs_idx } };
                                     } else if (self.active_verb == .look_at) {
                                         self.play_sfx(.click);
                                         action = .{ .examine_hotspot = hs_idx };
@@ -3404,7 +3552,7 @@ pub const DisplayWindow = struct {
                                         const act: UserAction = .{ .interact_hotspot = .{ .verb = self.active_verb, .hotspot_index = hs_idx } };
                                         action = if (on_floor) self.approach_prop(frame, act, hs_idx, words(hs.get_name())) else self.approach_then(frame, act, reach, words(hs.get_name()));
                                     }
-                                } else {
+                                } else if (active_vs == null and !frame.hud_hidden) {
                                     // 6. Direct click on Waypoint with non-walk verb:
                                     // Clicking a waypoint anchor indicates navigation intent -> switch to WALK and move!
                                     const clicked_wp = hit_test_waypoint(
@@ -3846,6 +3994,7 @@ pub const DisplayWindow = struct {
     pub fn render_frame(self: *DisplayWindow, raw: *const RenderFrame, is_paused: bool) void {
         if (self.is_headless or self.canvas == null) return;
         const frame = self.moved(raw);
+        const active_vs = self.sync_verbset(frame);
         self.sync_dialogue_balloon(frame);
         self.talk.hear(frame.tick, frame.talkers[0..frame.talker_count], self.animation_clock);
         // Fading out, the canvas still holds the room left; it darkens in place and nothing
@@ -3935,7 +4084,16 @@ pub const DisplayWindow = struct {
                 const prompt_at: Point = if (box) |b| .{ .x = b.x + @divTrunc(b.w, 2), .y = b.y } else pt;
                 const prompt_gap: i32 = if (box != null) 4 else HOTSPOT_SCREEN_RADIUS + 4;
                 var prompt_buf: [64]u8 = undefined;
-                const prompt = switch (self.active_verb) {
+                const prompt = if (self.selected_inventory_item) |sel| (if (sel < frame.inventory_count)
+                    std.fmt.bufPrint(&prompt_buf, "[Use {s} on {s}]", .{ words(frame.inventory[sel].get_name()), name }) catch name
+                else
+                    name) else if (self.selected_tool_name(frame)) |tname|
+                    std.fmt.bufPrint(&prompt_buf, "[Use {s} on {s}]", .{ tname, name }) catch name
+                else if (active_vs) |vs|
+                    std.fmt.bufPrint(&prompt_buf, "[{s} {s}]", .{ vs.verbs[self.active_custom_verb].word, name }) catch name
+                else if (frame.hud_hidden)
+                    std.fmt.bufPrint(&prompt_buf, "[Use {s}]", .{name}) catch "[Use]"
+                else switch (self.active_verb) {
                     .look_at => std.fmt.bufPrint(&prompt_buf, "[Look at {s}]", .{name}) catch "[Look]",
                     .pick_up => std.fmt.bufPrint(&prompt_buf, "[Take {s}]", .{name}) catch "[Take]",
                     .use_with => std.fmt.bufPrint(&prompt_buf, "[Use {s}]", .{name}) catch "[Use]",
@@ -4208,10 +4366,13 @@ pub const DisplayWindow = struct {
                     self.draw_circle_outline(pt.x, pt.y, ACTOR_SCREEN_RADIUS + 5, Color.wp_target);
                 }
                 var hover_buf: [96]u8 = undefined;
+                const verb_word = if (active_vs) |vs| vs.verbs[self.active_custom_verb].word else if (frame.hud_hidden) "Use" else self.active_verb.word();
                 const prompt = if (self.selected_inventory_item) |sel| (if (sel < frame.inventory_count)
                     std.fmt.bufPrint(&hover_buf, "[Use {s} on {s}]", .{ words(frame.inventory[sel].get_name()), name }) catch name
                 else
-                    name) else std.fmt.bufPrint(&hover_buf, "[{s} {s}]", .{ self.active_verb.word(), name }) catch name;
+                    name) else if (self.selected_tool_name(frame)) |tname|
+                    std.fmt.bufPrint(&hover_buf, "[Use {s} on {s}]", .{ tname, name }) catch name
+                else std.fmt.bufPrint(&hover_buf, "[{s} {s}]", .{ verb_word, name }) catch name;
                 // A prompt sits under the person, clear of the name above them, unless the
                 // message band is there: the log would cover it, so it goes above instead
                 // (D-124, D-127).
@@ -4258,7 +4419,7 @@ pub const DisplayWindow = struct {
             cv.rect_kind = .chrome;
             cv.origin_x = 0;
         }
-        if (self.show_stage_chrome) {
+        if (self.chrome_visible(frame)) {
         self.fill_rect(0, 0, self.width, 48, Color.hud_bg);
         self.draw_line(0, 48, self.width, 48, Color.panel_border);
 
@@ -4372,39 +4533,42 @@ pub const DisplayWindow = struct {
         var action_sentence_buf: [128]u8 = undefined;
         var action_sentence: ?[]const u8 = null;
 
-        if (self.selected_inventory_item) |sel_idx| {
-            if (sel_idx < frame.inventory_count) {
-                const sel_name = words(frame.inventory[sel_idx].get_name());
-                if (self.hovered_party_member) |p_idx| {
-                    if (p_idx < frame.party_count) {
-                        const target_name = words(frame.party[p_idx].get_name());
-                        if (p_idx == frame.active_party_index) {
-                            action_sentence = std.fmt.bufPrint(&action_sentence_buf, "[IN HAND: {s}] (Current character)", .{sel_name}) catch null;
-                        } else {
-                            action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Give {s} to {s}", .{ sel_name, target_name }) catch null;
-                        }
+        const held_name: ?[]const u8 = if (self.selected_inventory_item) |sel_idx|
+            (if (sel_idx < frame.inventory_count) words(frame.inventory[sel_idx].get_name()) else null)
+        else
+            self.selected_tool_name(frame);
+
+        if (held_name) |sel_name| {
+            if (self.selected_inventory_item != null and self.hovered_party_member != null) {
+                const p_idx = self.hovered_party_member.?;
+                if (p_idx < frame.party_count) {
+                    const target_name = words(frame.party[p_idx].get_name());
+                    if (p_idx == frame.active_party_index) {
+                        action_sentence = std.fmt.bufPrint(&action_sentence_buf, "[IN HAND: {s}] (Current character)", .{sel_name}) catch null;
+                    } else {
+                        action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Give {s} to {s}", .{ sel_name, target_name }) catch null;
                     }
-                } else if (self.hovered_actor) |act_idx| {
-                    if (act_idx < frame.entity_count) {
-                        action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Use {s} on {s}", .{ sel_name, words(frame.entities[act_idx].get_name()) }) catch null;
-                    }
-                } else if (self.hovered_hotspot) |hs_idx| {
-                    if (hs_idx < frame.hotspot_count) {
-                        action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Use {s} on {s}", .{ sel_name, words(frame.hotspots[hs_idx].get_name()) }) catch null;
-                    }
-                } else if (self.hovered_wp) |wp_id| {
-                    for (frame.waypoints[0..frame.waypoint_count]) |wp| {
-                        if (wp.id == wp_id) {
-                            action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Use {s} on {s}", .{ sel_name, words(wp.get_name()) }) catch null;
-                            break;
-                        }
-                    }
-                } else {
-                    action_sentence = std.fmt.bufPrint(&action_sentence_buf, "[IN HAND: {s}] (Click target/item to use | Right-Click to cancel)", .{sel_name}) catch null;
                 }
+            } else if (self.hovered_actor) |act_idx| {
+                if (act_idx < frame.entity_count) {
+                    action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Use {s} on {s}", .{ sel_name, words(frame.entities[act_idx].get_name()) }) catch null;
+                }
+            } else if (self.hovered_hotspot) |hs_idx| {
+                if (hs_idx < frame.hotspot_count) {
+                    action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Use {s} on {s}", .{ sel_name, words(frame.hotspots[hs_idx].get_name()) }) catch null;
+                }
+            } else if (self.hovered_wp) |wp_id| {
+                for (frame.waypoints[0..frame.waypoint_count]) |wp| {
+                    if (wp.id == wp_id) {
+                        action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Use {s} on {s}", .{ sel_name, words(wp.get_name()) }) catch null;
+                        break;
+                    }
+                }
+            } else {
+                action_sentence = std.fmt.bufPrint(&action_sentence_buf, "[IN HAND: {s}] (Click target/item to use | Right-Click to cancel)", .{sel_name}) catch null;
             }
         } else {
-            const verb_word = switch (self.active_verb) {
+            const verb_word = if (active_vs) |vs| vs.verbs[self.active_custom_verb].word else switch (self.active_verb) {
                 .walk => "Walk to",
                 .look_at => "Look at",
                 .talk_to => "Talk to",
@@ -4428,14 +4592,14 @@ pub const DisplayWindow = struct {
                 if (hs_idx < frame.hotspot_count) {
                     action_sentence = std.fmt.bufPrint(&action_sentence_buf, "{s} {s}", .{ verb_word, words(frame.hotspots[hs_idx].get_name()) }) catch null;
                 }
-            } else if (self.hovered_wp) |wp_id| {
+            } else if (active_vs == null) if (self.hovered_wp) |wp_id| {
                 for (frame.waypoints[0..frame.waypoint_count]) |wp| {
                     if (wp.id == wp_id) {
                         action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Walk to {s}", .{words(wp.get_name())}) catch null;
                         break;
                     }
                 }
-            }
+            };
         }
 
         if (action_sentence) |sentence| {
@@ -4446,25 +4610,44 @@ pub const DisplayWindow = struct {
         self.fill_rect(0, bar_y - 6, self.width, 42, Color{ .r = 15, .g = 23, .b = 42, .a = 240 });
         self.draw_line(0, bar_y - 6, self.width, bar_y - 6, Color.panel_border);
 
-        // 5 Verb Buttons: WALK, LOOK, TALK, TAKE, USE
-        var vi: usize = 0;
-        while (vi < 5) : (vi += 1) {
-            const verb: AdventureVerb = @enumFromInt(@as(u8, @intCast(vi)));
-            const bx = 20 + @as(i32, @intCast(vi)) * 74;
-            const is_active = (self.active_verb == verb);
+        // Verb Buttons: custom verbset (P68-01, D-319) or stock 5 (WALK, LOOK, TALK, TAKE, USE)
+        if (active_vs) |vs| {
+            for (vs.verbs, 0..) |v, vi| {
+                const bx = 20 + @as(i32, @intCast(vi)) * 74;
+                const is_active = (vi == self.active_custom_verb);
+                const scale: i32 = if (font.text_width(v.label, 2) <= 62) 2 else 1;
+                const lw = font.text_width(v.label, scale);
+                const ly = bar_y + @divTrunc(26 - font.FONT_HEIGHT * scale, 2);
+                if (is_active) {
+                    self.fill_rect(bx, bar_y, 68, 26, Color.wp_hover);
+                    self.draw_rect_outline(bx, bar_y, 68, 26, Color.white);
+                    self.draw_text(v.label, bx + @divTrunc(68 - lw, 2), ly, scale, Color.black);
+                } else {
+                    self.fill_rect(bx, bar_y, 68, 26, Color{ .r = 30, .g = 41, .b = 59 });
+                    self.draw_rect_outline(bx, bar_y, 68, 26, Color{ .r = 71, .g = 85, .b = 105 });
+                    self.draw_text(v.label, bx + @divTrunc(68 - lw, 2), ly, scale, Color.hud_text);
+                }
+            }
+        } else {
+            var vi: usize = 0;
+            while (vi < 5) : (vi += 1) {
+                const verb: AdventureVerb = @enumFromInt(@as(u8, @intCast(vi)));
+                const bx = 20 + @as(i32, @intCast(vi)) * 74;
+                const is_active = (self.active_verb == verb);
 
-            if (is_active) {
-                self.fill_rect(bx, bar_y, 68, 26, Color.wp_hover);
-                self.draw_rect_outline(bx, bar_y, 68, 26, Color.white);
-                const label = verb.label();
-                const lw = font.text_width(label, 2);
-                self.draw_text(label, bx + @divTrunc(68 - lw, 2), bar_y + 6, 2, Color.black);
-            } else {
-                self.fill_rect(bx, bar_y, 68, 26, Color{ .r = 30, .g = 41, .b = 59 });
-                self.draw_rect_outline(bx, bar_y, 68, 26, Color{ .r = 71, .g = 85, .b = 105 });
-                const label = verb.label();
-                const lw = font.text_width(label, 2);
-                self.draw_text(label, bx + @divTrunc(68 - lw, 2), bar_y + 6, 2, Color.hud_text);
+                if (is_active) {
+                    self.fill_rect(bx, bar_y, 68, 26, Color.wp_hover);
+                    self.draw_rect_outline(bx, bar_y, 68, 26, Color.white);
+                    const label = verb.label();
+                    const lw = font.text_width(label, 2);
+                    self.draw_text(label, bx + @divTrunc(68 - lw, 2), bar_y + 6, 2, Color.black);
+                } else {
+                    self.fill_rect(bx, bar_y, 68, 26, Color{ .r = 30, .g = 41, .b = 59 });
+                    self.draw_rect_outline(bx, bar_y, 68, 26, Color{ .r = 71, .g = 85, .b = 105 });
+                    const label = verb.label();
+                    const lw = font.text_width(label, 2);
+                    self.draw_text(label, bx + @divTrunc(68 - lw, 2), bar_y + 6, 2, Color.hud_text);
+                }
             }
         }
 
@@ -4684,7 +4867,7 @@ pub const DisplayWindow = struct {
         }
 
         // 10b. Typed-command bar (P26-03, D-057), above the verb bar.
-        if (self.command_bar_enabled and !self.show_console) {
+        if (self.chrome_visible(frame) and self.command_bar_enabled and !self.show_console) {
             const bar = get_command_bar_rect(self.width, self.height);
             const cmd_x = bar.x;
             const cmd_w = bar.w;
@@ -7094,4 +7277,102 @@ test "D-308: a wide room draws the part the camera shows, eases to it, and is hi
     win.render_frame(&frame, false);
     try testing.expect(win.camera_px > 0);
     try testing.expectEqual(@as(i32, 0), win.canvas.?.origin_x);
+}
+
+test "P68-01 / D-319: Verbs fact swaps the verb bar, hits custom slots, and restores stock on forget" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+
+    var verbs = [_]command_mod.VerbDecl{
+        .{ .cue = "Swims", .label = "SWIM", .word = "Swim to", .at_range = false },
+        .{ .cue = "Breathes", .label = "BREATHE", .word = "Breathe", .at_range = true },
+    };
+    const drowning = EntityId.from_int(42);
+    const sets = [_]command_mod.VerbSetDecl{
+        .{ .name = "Drowning", .entity = drowning, .verbs = &verbs },
+    };
+    win.set_verbsets(&sets);
+
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.verbs_on[0] = drowning;
+    frame.verbs_on_count = 1;
+
+    // Active custom verbset replaces stock bar; hit-test admits slots 0..1 and rejects slot 2.
+    const active = win.sync_verbset(&frame).?;
+    try testing.expectEqual(drowning, active.entity);
+    const bar_y = bar_band_top(720) + 10;
+    try testing.expectEqual(@as(?u8, 0), hit_test_verb_slot(40, bar_y, 720, active.verbs.len));
+    try testing.expectEqual(@as(?u8, 1), hit_test_verb_slot(114, bar_y, 720, active.verbs.len));
+    try testing.expectEqual(@as(?u8, null), hit_test_verb_slot(188, bar_y, 720, active.verbs.len));
+
+    win.hovered_wp = 1;
+    win.hovered_hotspot = 0;
+    try testing.expectEqual(HoverKind.prop, win.hover_target());
+    win.render_frame(&frame, false);
+
+    // Forgetting Verbs restores the stock 5-verb bar and WALK mark hover priority.
+    frame.verbs_on_count = 0;
+    try testing.expect(win.sync_verbset(&frame) == null);
+    win.active_verb = .walk;
+    try testing.expectEqual(HoverKind.mark, win.hover_target());
+}
+
+test "P68-02 / D-320: HudHidden hides stage chrome pixels and prioritizes props over marks" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+    win.backdrop_color = Color{ .r = 12, .g = 34, .b = 56 };
+
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.hud_hidden = true;
+    try testing.expect(!win.chrome_visible(&frame));
+    win.update_hover(&frame, 0, 0);
+    win.hovered_wp = 1;
+    win.hovered_hotspot = 0;
+    win.active_verb = .walk;
+    try testing.expectEqual(HoverKind.prop, win.hover_target());
+
+    win.render_frame(&frame, false);
+    const cv = win.canvas.?;
+    const top_px = cv.pixels[(10 * 1280 + 10) * 4 ..][0..3];
+    try testing.expectEqual(@as(u8, 12), top_px[0]);
+    try testing.expectEqual(@as(u8, 34), top_px[1]);
+    try testing.expectEqual(@as(u8, 56), top_px[2]);
+
+    frame.hud_hidden = false;
+    try testing.expect(win.chrome_visible(&frame));
+}
+
+test "P68-04 / D-322: Usable actor selection renders, takes non-walk hover priority, and clears when not usable" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+
+    const max = EntityId.from_int(77);
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.entity_count = 1;
+    frame.entities[0] = .{
+        .entity = max,
+        .name = undefined,
+        .name_len = 3,
+        .x = 0,
+        .y = 0,
+        .current_wp = 1,
+        .is_moving = false,
+        .usable = true,
+    };
+    @memcpy(frame.entities[0].name[0..3], "Max");
+
+    win.selected_tool_actor = max;
+    win.active_verb = .walk;
+    win.hovered_wp = 1;
+    win.hovered_hotspot = 0;
+    try testing.expectEqualStrings("Max", win.selected_tool_name(&frame).?);
+    try testing.expectEqual(HoverKind.prop, win.hover_target());
+    win.render_frame(&frame, false);
+
+    frame.entities[0].usable = false;
+    try testing.expect(win.sync_verbset(&frame) == null);
+    try testing.expect(win.selected_tool_actor == null);
 }

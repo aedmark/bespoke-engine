@@ -1,6 +1,6 @@
 # Roadmap Archive: December 2026
 
-Completed phases and finished items moved from `ROADMAP.md` on 2026-12-02 (Phases 42 completed releases, 51, 52, and core items of 53 through 55), with Phases 56 and 57 on 2026-12-04, Phases 58 through 60 on 2026-12-05, Phase 61 on 2026-12-06, and Phases 62 through 64 on 2026-12-08. Their item IDs stay reserved.
+Completed phases and finished items moved from `ROADMAP.md` on 2026-12-02 (Phases 42 completed releases, 51, 52, and core items of 53 through 55), with Phases 56 and 57 on 2026-12-04, Phases 58 through 60 on 2026-12-05, Phase 61 on 2026-12-06, Phases 62 through 64 on 2026-12-08, and Phase 66 on 2026-12-09. Their item IDs stay reserved.
 
 ## Phase 51: Studio window management
 
@@ -172,3 +172,16 @@ Goal (maintainer, 2026-12-06): the larger SCUMM-inspired systems from P62-01, re
 - [x] P64-03 Heights above and below the floor (D-309): a person or prop drawn raised (a ledge, a hanging sign) or lowered (wading, a pit), with its feet's row still deciding depth, scale, and the floor.
 - [x] P64-04 Screen shake (D-310): a script shakes the stage for a number of ticks. Presentation only.
 - [x] P64-05 Queued verbs (D-311): where `fire` (D-223) falls short of a click, a script makes the player walk to the target and act there as a click does, and several such verbs run one after another.
+
+## Phase 66: Demo Parity and Polish
+
+Goal (maintainer, 2026-12-08). Give every Studio demo a playable counterpart in the public showcase. Finish the retained demos through play on both surfaces and use the results to decide what to feature or combine.
+
+Starting evidence (local Chrome and showcase export, 2026-12-08). Studio bundles 29 examples. The export has 26 counterparts that launch and respond. The separately packed Lantern Watch reaches the bell repair but is absent from the export. The Night Watch and Guard Patrol have no showcase pages. The Paper Kingdom and The Sunken Vault reach their winning endings in Chrome. The remaining checks cover startup and interaction. Live deployment is unverified.
+
+- [x] P66-01 Finish the first polish pass on The Lamplighter's Round (P46-05, D-313). Keep the puzzle untimed, align the opening and showcase copy, and reserve the completion line for both lamps. Verified on 2026-12-08 in local Chrome. Both lamp orders play through ordinary controls in Studio and the showcase, including the round trip through the arch and the thimble trade. Studio's live facts show both lamps lit and `RoundDone` after the second lamp. The showcase renders Pike's closing line in both orders. The headless transcript records the closing exchange.
+- [x] P66-02 Add Lantern Watch to the showcase export (D-114). The homepage links the standalone parser build as its own game. CI builds the packed page and checks its freshness and size. On 2026-12-08, local Chrome followed the showcase link and repaired the bell by keyboard in the exact export with the map closed. The page passed the 375 px touch-target check.
+- [x] P66-03 Remove The Night Watch and Guard Patrol from Studio's demo picker (D-314). Both repository scripts compile and run headlessly. Chrome lists 27 examples and opens Lantern Watch from the picker. The showcase and state page describe the same 27 examples.
+- [x] P66-04 Enforce Studio-to-showcase parity in CI (D-315). Each Studio example declares its showcase route. Chrome checks a defining interaction on every page in the static export. Local verification on 2026-12-09 passed all 27 routes and rejected a missing Sunken Vault page and an unwired Tavern Heist control. The release hand test covers published entry points after the maintainer's upload (D-074).
+- [x] P66-05 Group FM, SID, and custom patches under one Music Showcase entry point (D-316). The homepage links the hub, and all three concerts keep their standalone URLs. The site build compiles their Studio example scripts and checks the generated pages at export. On 2026-12-09, Chrome verified non-silent FM, SID, and custom FM/SID auditions in the local export and Studio. Fresh compilation matched all three embedded packages byte for byte.
+- [x] P66-06 Finish and curate the remaining demos (D-317, D-318). The [playtest record](../runbooks/demo-playtest.md) covers all 27 retained entries, their controls and recovery, and the outcome observed in each host. All five games reached an ending in both hosts. Signal 47 leads the homepage, and More games links to The Harbour and The Sunken Vault. The Tavern Heist, Caustic Grog, and The Bell Tower now offer their direct routes in Studio and the showcase. The three concerts share one Music Showcase.

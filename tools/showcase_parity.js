@@ -1,0 +1,254 @@
+// P66-04: check the exact exported HTML in Chrome, through its own controls.
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+// An input sequence and its immediate change in engine ticks and fact count. Native proof tests
+// cover the underlying named facts and the full solutions; these checks cover the page wiring.
+const proofChecks = {
+  tavern: ['charm the guard and take the cheese', ['next', 'next'], 4, 3],
+  spitting_contest: ['drink the cider and blow the conch', ['next', 'next'], 4, 4],
+  borrowed_beard: ['collect disguise supplies from the washstand', ['next'], 1, 5],
+  village: ['stir the village and advance the theft', ['next', 'n', 'n', 'n', 'n'], 4, 17],
+  lamp_point: ['get shoved at the hatch and tangle the rope', ['next', 'next'], 10, 8],
+  three_tides: ['send the cheap port to 1712', ['next'], 1, 1],
+  grog_puzzle: ['pour through the cups and dissolve the lock', ['next'], 8, 4],
+  sword_fighting: ['open a dialogue duel', ['next'], 0, 16],
+  saltmarket: ['choose Cunning and run its logbook route',
+    ['n', 'n', 'n', 'n', '1', 'next', 'next', '1', 'next'], 13, 12],
+  weathercock: ['follow the current and flood Customs', ['next', 'next', 'next'], 3, 6],
+  bell_tower: ['learn Kindle and weave it on the brazier', ['next', 'next'], 3, 5],
+  grid_puzzle: ['fill the bucket and light the tapestry', ['next', 'next', 'next'], 4, 3],
+  observatory_puzzle: ['start the archive search', ['next', 'next'], 1, 3],
+  valerius: ['open the hearing and ask about Mercy', ['next', 'next'], 2, 5],
+  lamplighter: ['get the taper and light the lane lamp', ['next', 'next', 'next'], 7, 5],
+  long_gallery: ['watch the Locked Studio next door', ['v'], 1, 1],
+  word_foundry: ['discover the words and cast Kindle', ['next', 'next', 'next', 'next'], 4, 11],
+  cinder_table: ['start a round with private hands', ['g'], 1, 2],
+  tide_beacon: ['stoke the signal brazier', ['next', 'next', 'next', 'next'], 12, 2],
+};
+
+const synthChecks = {
+  fm_concert: ['Brass [B]'],
+  sid_concert: ['PWM Lead [W]'],
+  custom_synth: ['FM Brass [W]', 'SID PWM [P]'],
+};
+
+const parserChecks = {
+  harbour: ['#start', '#form', '#log .story', [
+    ['read tide board', 'Ebb tide. Keep the packet outside the eastern shoals.'],
+  ]],
+  lantern_watch: ['#start-watch', '#command-form', '#turns .story', [
+    ['go watch room', 'You enter the watch room.'],
+    ['take oilcan', 'You take the oilcan.'],
+    ['go bell landing', 'You reach the bell landing.'],
+    ['oil bell', 'the pivot gives.'],
+  ]],
+  paper_kingdom: [null, '#command-form', '#room-name', [
+    ['take thimble'], ['wear it'], ['east', 'Inkwell Rim'],
+  ]],
+  sunken_vault: [null, '#command-form', '#room-name', [
+    ['east', 'Guardhouse'],
+  ]],
+};
+
+function parityPages(root, exported) {
+  const examples = JSON.parse(fs.readFileSync(path.join(root, 'studio/examples.json'), 'utf8')).examples;
+  const gallery = JSON.parse(fs.readFileSync(path.join(root, 'tools/site_gallery.json'), 'utf8')).proofs;
+  const pages = new Map();
+  const routes = new Set();
+  const checks = examples.map(({ id, title, showcase, deck }) => {
+    assert.match(showcase || '', /^[a-z0-9-]+\.html(?:#[a-z0-9-]+)?$/, `${id}: missing or invalid showcase route`);
+    assert(!routes.has(showcase), `${id}: duplicate showcase route ${showcase}`);
+    routes.add(showcase);
+    const file = showcase.split('#')[0];
+    const destination = path.join(exported, file);
+    assert(fs.existsSync(destination), `${id}: missing exported page ${file}`);
+    pages.set('/' + file, fs.readFileSync(destination));
+
+    if (deck) {
+      const proof = gallery.find(entry => entry.page === file);
+      assert(proof && (proof.title === title || proof.title.startsWith(title + ': ')),
+        `${id}: ${file} does not match the proof gallery`);
+      assert(proofChecks[id], `${id}: missing proof interaction check`);
+      return { id, route: showcase, deck: proof.deck };
+    }
+    assert(parserChecks[id] || synthChecks[id] || id === 'signal_47', `${id}: missing interaction check`);
+    return { id, route: showcase };
+  });
+  assert(checks.length > 0, 'Studio example roster is empty');
+  pages.set('/music.html', fs.readFileSync(path.join(exported, 'music.html')));
+  return { pages, checks };
+}
+
+// Observe the Wasm instance and the existing audio pump in pages without a diagnostic hook.
+// Actions below still go through the exported page's click and keyboard handlers.
+function observePage() {
+  const instantiate = WebAssembly.instantiate;
+  WebAssembly.instantiate = async (...args) => {
+    const result = await instantiate(...args);
+    window.parityWasm = (result.instance || result).exports;
+    return result;
+  };
+}
+
+function observeAudio() {
+  const postMessage = MessagePort.prototype.postMessage;
+  MessagePort.prototype.postMessage = function (data, ...rest) {
+    if ([data?.l, data?.r].some(channel =>
+      channel instanceof Float32Array && channel.some(sample => Number.isFinite(sample) && sample !== 0))) {
+      window.parityAudio = true;
+    }
+    return postMessage.call(this, data, ...rest);
+  };
+}
+
+function proofResult(actions) {
+  const now = Date.now;
+  const random = Math.random;
+  Date.now = () => 1;
+  Math.random = () => 0;
+  try {
+    document.querySelector('#btn-restart').click();
+  } finally {
+    Date.now = now;
+    Math.random = random;
+  }
+  const initial = window.bespokePageState();
+  for (const action of actions) {
+    if (action === 'next') document.querySelector('#btn-next').click();
+    else window.dispatchEvent(new KeyboardEvent('keydown', { key: action, bubbles: true }));
+  }
+  const after = window.bespokePageState();
+  return {
+    ticks: after.tick - initial.tick,
+    facts: after.facts - initial.facts,
+    dialogue: Boolean(window.parityWasm.wasm_dialogue_open()),
+  };
+}
+
+function signalResult() {
+  const wasm = window.parityWasm;
+  const before = wasm.wasm_get_fact_count();
+  const key = key => window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+  key('Enter');
+  const focused = Boolean(wasm.wasm_command_bar_focused());
+  for (const letter of 'open emergency locker') key(letter);
+  key('Enter');
+  return { focused, facts: wasm.wasm_get_fact_count() - before };
+}
+
+function stageHasPixels(selector) {
+  const canvas = document.querySelector(selector);
+  const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  const colours = new Set();
+  for (let i = 0; i < pixels.length; i += 4 * 101) {
+    colours.add((pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2]);
+    if (colours.size > 3) return true;
+  }
+  return false;
+}
+
+async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${observePage})(); (${observeAudio})();` });
+  const homeUrl = new URL('/', origin).href;
+  await waitFor('homepage', () => evaluate(`location.href === ${JSON.stringify(homeUrl)} && document.readyState === 'complete'`));
+  for (const [route, control] of [['harbour.html', '#start:enabled'], ['sunken-vault.html', '#command-form input:enabled']]) {
+    const link = `#more-games a[href="${route}"]`;
+    const linked = await evaluate(`(() => {
+      const link = document.querySelector(${JSON.stringify(link)});
+      if (!link) return false;
+      link.click();
+      return true;
+    })()`);
+    assert(linked, `homepage More games is missing its link to ${route}`);
+    const gameUrl = new URL(route, origin).href;
+    await waitFor(route, () => evaluate(
+      `location.href === ${JSON.stringify(gameUrl)} && document.querySelector(${JSON.stringify(control)}) !== null`
+    ));
+    await cdp.send('Page.navigate', { url: homeUrl });
+    await waitFor('homepage', () => evaluate(`location.href === ${JSON.stringify(homeUrl)} && document.readyState === 'complete'`));
+  }
+  console.log('ok  More games: homepage opens The Harbour and The Sunken Vault');
+  await waitFor('Music Showcase link', () => evaluate("document.querySelector('#synth-showcases a[href=\"music.html\"]') !== null"));
+  const homeMusicLinks = await evaluate("[...document.querySelectorAll('#synth-showcases a')].map(link => link.getAttribute('href'))");
+  assert.deepEqual(homeMusicLinks, ['music.html'], 'homepage must offer one Music Showcase entry');
+  await evaluate("document.querySelector('#synth-showcases a').click()");
+  await waitFor('Music Showcase hub', () => evaluate("location.pathname === '/music.html' && document.querySelector('main li a') !== null"));
+  const musicRoutes = checks.filter(({ id }) => synthChecks[id]).map(({ route }) => route);
+  const musicLinks = await evaluate("[...document.querySelectorAll('main li a')].map(link => link.getAttribute('href'))");
+  assert.deepEqual(musicLinks, musicRoutes, 'Music Showcase links must match the Studio concerts');
+  console.log('ok  Music Showcase: homepage opens the hub and the hub lists all three concerts');
+  for (const { id, route, deck } of checks) {
+    const url = new URL(route, origin).href;
+    try {
+      await cdp.send('Page.navigate', { url });
+      await waitFor('exported page', () => evaluate(`location.href === ${JSON.stringify(url)} && document.readyState === 'complete'`));
+      if (deck !== undefined) {
+        await waitFor('proof engine', () => evaluate('window.bespokePageState?.().ready'));
+        assert.equal(await evaluate("Number(document.querySelector('#game-canvas').dataset.deck)"), deck, 'wrong canvas deck');
+        assert.equal(await evaluate("document.querySelector('#game-status').textContent.trim()"), '', 'proof reported a startup error');
+        assert(await evaluate(`(${stageHasPixels})('#game-canvas')`), 'proof stage is blank');
+        const [label, actions, ticks, facts] = proofChecks[id];
+        const actual = await evaluate(`(${proofResult})(${JSON.stringify(actions)})`);
+        assert.equal(actual.ticks, ticks, `${label}: unexpected tick change (${JSON.stringify(actual)})`);
+        assert.equal(actual.facts, facts, `${label}: unexpected fact change (${JSON.stringify(actual)})`);
+        if (id === 'sword_fighting') assert(actual.dialogue, 'duel did not open its choices');
+        console.log(`ok  ${id}: ${label}`);
+      } else if (parserChecks[id]) {
+        const [start, form, output, commands] = parserChecks[id];
+        if (start) {
+          await waitFor('start button', () => evaluate(`document.querySelector(${JSON.stringify(start + ':enabled')}) !== null`));
+          await evaluate(`document.querySelector(${JSON.stringify(start)}).click()`);
+        } else {
+          await waitFor('parser engine', () => evaluate('window.parityWasm?.wasm_get_tick() > 0'));
+        }
+        for (const [command, expected] of commands) {
+          await evaluate(`(() => {
+            const form = document.querySelector(${JSON.stringify(form)});
+            form.querySelector('input').value = ${JSON.stringify(command)};
+            form.requestSubmit();
+          })()`);
+          if (expected) {
+            await waitFor(`reply to "${command}"`, () => evaluate(
+              `[...document.querySelectorAll(${JSON.stringify(output)})]
+                .some(node => node.textContent.includes(${JSON.stringify(expected)}))`
+            ));
+          }
+        }
+        console.log(`ok  ${id}: ${commands.at(-1)[1]}`);
+      } else if (id === 'signal_47') {
+        await waitFor('stage engine', () => evaluate('window.parityWasm?.wasm_get_tick() > 0'));
+        assert(await evaluate(`(${stageHasPixels})('#stage')`), 'Signal 47 stage is blank');
+        assert.deepEqual(await evaluate(`(${signalResult})()`), { focused: true, facts: -1 },
+          'the typed parser did not open the emergency locker');
+        console.log('ok  signal_47: open the emergency locker through the stage command bar');
+      } else {
+        await waitFor('synth engine', () => evaluate('window.parityWasm?.wasm_get_tick() > 0'));
+        for (const audition of synthChecks[id]) {
+          const auditionTicks = await evaluate(`(() => {
+            const before = window.parityWasm.wasm_get_tick();
+            [...document.querySelectorAll('#controls button')]
+              .find(button => button.textContent.trim() === ${JSON.stringify(audition)}).click();
+            window.parityAudio = false;
+            const sound = document.querySelector('#sound');
+            if (sound.textContent === 'Sound: off') sound.click();
+            return window.parityWasm.wasm_get_tick() - before;
+          })()`);
+          assert(auditionTicks > 0, `audition control did not respond: ${audition}`);
+          await waitFor('non-silent audition audio', () => evaluate(
+            "window.parityAudio && document.querySelector('#sound').textContent === 'Sound: on'"
+          ));
+          console.log(`ok  ${id}: audition ${audition} with non-silent audio`);
+        }
+      }
+    } catch (error) {
+      throw new Error(`${id} (${route}): ${error.message}`, { cause: error });
+    }
+  }
+  console.log(`ok  showcase parity: ${checks.length} exported counterparts`);
+}
+
+module.exports = { parityPages, checkShowcase, observeAudio };

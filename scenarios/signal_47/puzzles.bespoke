@@ -3,7 +3,7 @@
 routine Opening(Operator):
   wait 1 ticks
   say Operator: "Relay Station 47. The aurora is humming through the steel ribs."
-  say Spine47: "BOOT COMPLETE. PRESS / FOR COMMANDS, [I] FOR FACTS, OR CLICK TO ACT."
+  say Spine47: "BOOT COMPLETE. PRESS ENTER FOR COMMANDS, [I] FOR FACTS, OR CLICK TO ACT."
 
 on cue Surveys(Operator):
   if Here(ObsDeck):

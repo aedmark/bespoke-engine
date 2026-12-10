@@ -28,6 +28,7 @@ This directory stores durable project knowledge for the BeSpoke Engine. Each fac
 | [Editor setup](../editors/vscode/README.md) | Game authors | Install and regenerate the TextMate syntax grammar | Compiler diagnostics or language semantics |
 | [`SEPARATION.md`](SEPARATION.md) | Developers and auditors | Engine / proof separation rule, classification rubric, audit and extraction method, checks, baseline inventory | Decision rationale (DECISIONS) or task status (ROADMAP) |
 | [`runbooks/studio-hand-test.md`](runbooks/studio-hand-test.md) | The maintainer and Studio contributors | The Studio hand-test pass: workspace, open and save, play, each editor, export, and failures, judged by `git diff` on scratch copies, with a results table | Automated Studio checks (TESTING) |
+| [`runbooks/demo-playtest.md`](runbooks/demo-playtest.md) | Studio and showcase maintainers | Demo goals, controls, recovery, host differences, and observed playthrough outcomes for P66-06 | Release hand check procedure (release-hand-test) |
 | [`runbooks/release-hand-test.md`](runbooks/release-hand-test.md) | Release owners and the maintainer | The hand-test pass before a release: desktop proofs, listening, browser builds, export, the hand-uploaded site (maintainer only), macOS CI, and its results table | Automated suites and commands (TESTING) |
 | [`manual.html`](manual.html) | Developers and agents | Standalone 3x interactive manual & developer guide (What, How, Why) | Raw Markdown sources |
 
@@ -55,7 +56,7 @@ This directory stores durable project knowledge for the BeSpoke Engine. Each fac
 | --- | --- |
 | Build pages and games | `build_site.py` (showcase and proof pages, with `proof_page.js`, `engine_audio.js`, `site_gallery.json`), `build_studio.py`, `build_examples.py` (the Studio's examples, with `studio/examples.json`), `build_sunken_vault.py`, `build_lantern_watch.py`, `pack_game_page.py`, `build_editor_grammar.py`, `manual.py` |
 | Check the repository | `check_docs.py` (runs the next two), `check_third_party.py` (with `third_party_terms.json` and `third_party_baseline.json`), `check_separation.py` (with `separation_baseline.json`), `check_conformance.py`, `check_version.py`, `check_web_budgets.py` (with `web_budgets.json`), `check_tutorial.py`, `check_template_deps.sh` |
-| Drive a browser | `wasm_smoke.js`, `browser_smoke.js`, `studio_smoke.js` (Studio checks also live in `studio/check_wasm.js`) |
+| Drive a browser | `wasm_smoke.js`, `browser_smoke.js` (showcase parity in `showcase_parity.js`), `studio_smoke.js` (Studio checks also live in `studio/check_wasm.js`) |
 | Release and publish | `package_linux_release.py`, `package_browser_release.py`, `release_archive.py`, `check_linux_release.py`, `deploy_site.py` |
 
 ## Update Triggers

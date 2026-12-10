@@ -303,6 +303,52 @@ pub const ButtonDecl = struct {
     }
 };
 
+/// The unary relation whose fact activates a named `verbset` on the stage verb bar (P68-01, D-319).
+pub const VERBS_RELATION = "Verbs";
+/// The unary relation whose fact hides the stage HUD chrome while in `<Scene>` (P68-02, D-320).
+pub const HUD_HIDDEN_RELATION = "HudHidden";
+/// The unary relation whose fact marks a standing character usable as a two-object USE tool (P68-04, D-322).
+pub const USABLE_RELATION = "Usable";
+/// The most `verbset` blocks a script may declare.
+pub const MAX_VERBSETS: usize = 16;
+/// The most verbs in one `verbset` (matches the 5-slot width before the inventory tray).
+pub const MAX_VERBS_PER_SET: usize = 5;
+/// The longest verb button label, in bytes.
+pub const MAX_VERB_LABEL: usize = 12;
+/// The longest verb action-sentence phrase (`word "..."`), in bytes.
+pub const MAX_VERB_WORD: usize = 24;
+
+/// One verb inside a `verbset <Name>:` block (P68-01, D-319).
+pub const VerbDecl = struct {
+    cue: []const u8,
+    label: []const u8,
+    /// Action sentence prefix (e.g. "Swim to"); defaults to `label` when `word` is omitted.
+    word: []const u8,
+    /// When true, clicking a target fires immediately without walking to it first.
+    at_range: bool = false,
+
+    pub fn deinit_owned(self: *VerbDecl, allocator: std.mem.Allocator) void {
+        allocator.free(self.cue);
+        allocator.free(self.label);
+        allocator.free(self.word);
+        self.* = undefined;
+    }
+};
+
+/// A script `verbset <Name>:` block (P68-01, D-319), activated by `remember Verbs(<Name>)`.
+pub const VerbSetDecl = struct {
+    name: []const u8,
+    entity: EntityId = .none,
+    verbs: []VerbDecl,
+
+    pub fn deinit_owned(self: *VerbSetDecl, allocator: std.mem.Allocator) void {
+        allocator.free(self.name);
+        for (self.verbs) |*v| v.deinit_owned(allocator);
+        allocator.free(self.verbs);
+        self.* = undefined;
+    }
+};
+
 /// A script `command <Cue>: <frame>` line, owned by the compiled program.
 pub const CommandDecl = struct {
     cue: []const u8,

@@ -1,6 +1,7 @@
 """The demos' drawn art stays equal to the code that paints it, and rebuilds its packages (D-232)."""
 
 import importlib.util
+import re
 import struct
 import unittest
 import zlib
@@ -46,9 +47,9 @@ class DrawArtTests(unittest.TestCase):
             with self.subTest(image=rel):
                 self.assertEqual(draw_art.encode(painter()), draw_art.encode(painter()))
 
-    def test_every_image_is_an_input_of_its_package(self):
-        # A painted image the build does not list would leave a stale package after a redraw;
-        # standalone scenario examples (not built as proof packages) must be listed in examples.json.
+    def test_every_image_reaches_its_demo(self):
+        # Packages and bundled examples both need to pick up repainted art. The two CLI-only
+        # scenarios read their images directly from the repository when they compile.
         build = (ROOT / "build.zig").read_text(encoding="utf-8")
         examples_spec = importlib.util.spec_from_file_location("build_examples", ROOT / "tools" / "build_examples.py")
         examples = importlib.util.module_from_spec(examples_spec)
@@ -59,10 +60,24 @@ class DrawArtTests(unittest.TestCase):
             for ex in examples.manifest()
             for path, _ in examples.example_files(ex)
         }
+        scripts = Path("scenarios/scripts")
+        cli_only = ("night_watch", "guard_patrol")
+        cli_art = {
+            (scripts / image).as_posix()
+            for scenario in cli_only
+            for image in re.findall(
+                r'^image [^\n]+? from "([^"\n]+)"',
+                (ROOT / scripts / f"{scenario}.bespoke").read_text(encoding="utf-8"),
+                re.MULTILINE,
+            )
+        }
+        cli_art_dirs = tuple(f"{scripts.as_posix()}/art/{scenario}/" for scenario in cli_only)
         for rel in draw_art.ART:
             with self.subTest(image=rel):
                 if rel.startswith("proofs/") or rel.startswith("scenarios/scripts/art/tavern_heist/"):
                     self.assertIn(f'"{rel}"', build)
+                elif rel.startswith(cli_art_dirs):
+                    self.assertIn(rel, cli_art)
                 else:
                     self.assertIn(rel, studio_bundled)
 

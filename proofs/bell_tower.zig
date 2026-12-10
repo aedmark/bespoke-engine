@@ -250,7 +250,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     try expect_true(host.has_state(&world, ids.chain, "Loosed"), error.ChainNotLoosed);
 
     try writer.print("\n[Step 11] Take the tuning fork: the distaff reaches all seven notes.\n", .{});
-    if (try host.act(&world, &vm, &compiled, "PicksUp", ids.maren, ids.fork, &buf)) |m| try writer.print("  -> {s}\n", .{m});
+    if (try host.act(&world, &vm, &compiled, "Takes", ids.maren, ids.fork, &buf)) |m| try writer.print("  -> {s}\n", .{m});
     sync_reach(&world, ids, &input);
     try writer.print("  -> Distaff reach: {d} notes\n", .{input.reach});
     try expect_true(input.reach == 7 and knows(&world, ids, "Toll"), error.ForkDidNotExtendReach);
@@ -389,7 +389,7 @@ pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype
                     const cue_name: ?[]const u8 = switch (verb) {
                         .look_at => "LooksAt",
                         .use_with => "Uses",
-                        .pick_up => "PicksUp",
+                        .pick_up => "Takes",
                         else => null,
                     };
                     if (cue_name) |cn| {
@@ -492,7 +492,7 @@ test "P22-03: drafts weave only where the script allows" {
     try std.testing.expect(!host.has_state(&world, ids.beacon, "Lit"));
 
     // The fork cannot be taken while the chain lies on it.
-    _ = try host.act(&world, &vm, &compiled, "PicksUp", ids.maren, ids.fork, &buf);
+    _ = try host.act(&world, &vm, &compiled, "Takes", ids.maren, ids.fork, &buf);
     sync_reach(&world, ids, &input);
     try std.testing.expectEqual(@as(u8, 4), input.reach);
 }

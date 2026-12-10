@@ -4,6 +4,16 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **The Tavern Heist and Caustic Grog** (P66-06, D-318) support direct play in Studio and their standalone pages. Talk to the Bard and take the cheese, or pour between cups while carrying grog to the lock. Scripts can now use `pour <source> into <target>` with a declared degradation profile.
+
+- **The Bell Tower** (P66-06) uses the standard Take verb for the tuning fork, so the full seven-note phrase can be played in Studio.
+
+- **Signal 47** (P66-06) now tells players to press Enter to open the command bar in its opening message and showcase description. Signal 47 leads the homepage, and More games links directly to The Harbour and The Sunken Vault (D-317).
+
+- **Music Showcase** (P66-05, D-316) provides one homepage entry for the FM, SID, and custom concerts. Each concert keeps its own URL and builds from the script that Studio opens.
+
+- **Studio examples** (P66-03, D-314) now include 27 showcase titles. The Night Watch and Guard Patrol remain standalone repository scripts.
+
 - **Lantern Watch** (P66-02) has a standalone showcase page with keyboard play, a transcript, and an optional map.
 
 - **The Lamplighter's Round** (P66-01, D-313) describes its untimed goal in the opening and showcase. The completion line belongs to the end of the round, whichever lamp Nell lights first.

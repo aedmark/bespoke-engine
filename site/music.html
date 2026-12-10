@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Music Showcase | BeSpoke Engine</title>
+  <meta name="description" content="Listen to BeSpoke's FM and SID concerts and audition custom patches.">
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; background: #12161d; color: #c8d0dc; font: 1rem/1.5 system-ui, sans-serif; }
+    main { width: min(42rem, calc(100% - 2rem)); margin: 2rem auto; }
+    h1, h2 { color: #e2e8f0; line-height: 1.2; }
+    h1 { margin: .5rem 0; }
+    h2, p { margin: 0; }
+    a { color: #b8e3ff; display: inline-flex; align-items: center; min-height: 44px; }
+    a:focus-visible { outline: 2px solid #b8e3ff; outline-offset: 4px; }
+    ul { list-style: none; padding: 0; margin: 1.5rem 0; }
+    li { border-top: 1px solid #3a4555; padding: .75rem 0 1rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <nav aria-label="BeSpoke showcase"><a href="index.html">BeSpoke showcase</a></nav>
+    <h1>Music Showcase</h1>
+    <p>Hear the engine synthesize three concerts. Each concert lets you switch between the ensemble and solo instruments.</p>
+    <ul>
+      <li>
+        <h2><a href="fm-concert.html">OPL2 FM Concert</a></h2>
+        <p>Hear eight built-in two-operator FM presets, from brass to flute.</p>
+      </li>
+      <li>
+        <h2><a href="sid-concert.html">6581/8580 SID Concert</a></h2>
+        <p>Audition SID presets for pulse-width modulation, sync, filters, and arpeggios.</p>
+      </li>
+      <li>
+        <h2><a href="custom-synth.html">Custom FM &amp; SID Patches</a></h2>
+        <p>Compare eight instruments defined in a BeSpoke script, including FM brass and SID strings.</p>
+      </li>
+    </ul>
+  </main>
+</body>
+</html>

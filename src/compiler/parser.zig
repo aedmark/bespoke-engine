@@ -136,6 +136,7 @@ pub const Stmt = union(enum) {
         line: u32,
         col: u32,
     },
+    pour: struct { source: []const u8, target: []const u8 },
     /// `act <Cue>(<Actor>, <Target>[, <Target>])` (P64-05, D-311): walks the actor to the
     /// target as a click does, unless the cue is `LooksAt`, then fires the cue and waits for its
     /// tick; a walk that ends elsewhere drops it.
@@ -930,6 +931,8 @@ pub const AST = struct {
     party_line: u32 = 0,
     /// `button <Cue>: "<Label>" [key <K>]` lines (P50-24, D-221), in source order.
     buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty,
+    /// `verbset <Name>:` blocks (P68-01, D-319), in declaration order.
+    verbsets: std.ArrayListUnmanaged(command_mod.VerbSetDecl) = .empty,
     /// `phrase <Key>: "<text>"` lines (P48-09, D-179), already checked against the phrase table.
     phrases: std.ArrayListUnmanaged(PhraseDecl) = .empty,
     entities: std.array_list.Managed([]const u8),
@@ -1010,6 +1013,7 @@ pub const AST = struct {
         self.regions.deinit(self.allocator);
         self.speeds.deinit(self.allocator);
         self.buttons.deinit(self.allocator);
+        self.verbsets.deinit(self.allocator);
         self.party.deinit(self.allocator);
         self.phrases.deinit(self.allocator);
         self.entities.deinit();
@@ -1811,6 +1815,9 @@ pub const Parser = struct {
                     // `branch <Name>:` (P50-13, D-235), matched by the colon after the name, so
                     // `branch` stays a usable name.
                     if (try self.take_branch_decl(&ast, start)) continue;
+                    // `verbset <Name>:` (P68-01, D-319), matched by the colon after the name, so
+                    // `verbset` stays a usable name.
+                    if (try self.take_verbset_decl(&ast, start)) continue;
                     // `instrument <Name> fm:` (P53-04, D-257), matched contextually so `instrument`
                     // stays a usable identifier.
                     if (try self.take_instrument_decl(&ast, start)) continue;
@@ -2277,6 +2284,104 @@ pub const Parser = struct {
         decl.carry = try carry.toOwnedSlice(self.allocator);
         decl.keep = try keep.toOwnedSlice(self.allocator);
         try ast.branches.append(self.allocator, decl);
+        return true;
+    }
+
+    /// `verbset <Name>:` and its `verb` lines, with `start` the consumed `verbset` (P68-01, D-319).
+    /// Returns false, leaving the tokens alone, when no name and colon follow on its line.
+    fn take_verbset_decl(self: *Parser, ast: *AST, start: Token) !bool {
+        if (!std.mem.eql(u8, start.slice, "verbset") or self.current.tag != .identifier or self.current.line != start.line) return false;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        const name_tok = self.current;
+        const name = name_tok.slice;
+        try self.advance();
+        if (self.current.tag != .colon) {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            return false;
+        }
+        if (name.len == 0 or std.ascii.isLower(name[0])) {
+            return self.error_at(name_tok, "verbset '{s}' needs a capitalised name (D-161)", .{name});
+        }
+        for (ast.verbsets.items) |prior| {
+            if (std.mem.eql(u8, prior.name, name)) return self.error_at(start, "verbset '{s}' is declared twice", .{name});
+        }
+        if (ast.verbsets.items.len == command_mod.MAX_VERBSETS) {
+            return self.error_at(start, "a script has at most {d} verbsets", .{command_mod.MAX_VERBSETS});
+        }
+        try self.advance();
+        if (self.current.tag != .indent) {
+            return self.error_at(start, "verbset '{s}' needs indented 'verb' lines below it", .{name});
+        }
+        try self.advance();
+        var verbs: std.ArrayListUnmanaged(command_mod.VerbDecl) = .empty;
+        while (self.current.tag != .dedent and self.current.tag != .eof) {
+            const at = self.current;
+            if (at.tag != .kw_verb) {
+                return self.error_at(at, "verbset '{s}' expects 'verb <Cue>: \"<Label>\" [word \"<Phrase>\"] [at range]'", .{name});
+            }
+            try self.advance();
+            const cue_tok = self.current;
+            if (cue_tok.line != at.line or cue_tok.tag != .identifier) {
+                return self.error_at(at, "verb in '{s}' needs a cue name, such as 'verb Swims: \"SWIM\"'", .{name});
+            }
+            const cue = cue_tok.slice;
+            if (cue.len == 0 or std.ascii.isLower(cue[0])) {
+                return self.error_at(cue_tok, "verb cue '{s}' needs a capitalised name (D-161)", .{cue});
+            }
+            try self.advance();
+            if (self.current.tag != .colon) {
+                return self.error_at(at, "verb '{s}' needs a label, such as 'verb {s}: \"SWIM\"'", .{ cue, cue });
+            }
+            try self.advance();
+            if (self.current.line != at.line or self.current.tag != .string_literal) {
+                return self.error_at(at, "verb '{s}' needs a label in quotes", .{cue});
+            }
+            const label = (try self.expect(.string_literal)).slice;
+            if (label.len == 0 or label.len > command_mod.MAX_VERB_LABEL) {
+                return self.error_at(at, "verb '{s}' label is {d} characters; a label is 1 to {d}", .{ cue, label.len, command_mod.MAX_VERB_LABEL });
+            }
+            var word: []const u8 = label;
+            if (self.current.line == at.line and self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "word")) {
+                try self.advance();
+                if (self.current.line != at.line or self.current.tag != .string_literal) {
+                    return self.error_at(at, "verb '{s}' 'word' needs a phrase in quotes", .{cue});
+                }
+                word = (try self.expect(.string_literal)).slice;
+                if (word.len == 0 or word.len > command_mod.MAX_VERB_WORD) {
+                    return self.error_at(at, "verb '{s}' phrase is {d} characters; a phrase is 1 to {d}", .{ cue, word.len, command_mod.MAX_VERB_WORD });
+                }
+            }
+            var at_range = false;
+            if (self.current.line == at.line and self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "at")) {
+                try self.advance();
+                if (self.current.line != at.line or self.current.tag != .identifier or !std.mem.eql(u8, self.current.slice, "range")) {
+                    return self.error_at(at, "verb '{s}' expected 'at range'", .{cue});
+                }
+                try self.advance();
+                at_range = true;
+            }
+            if (self.current.line == at.line and self.current.tag != .dedent and self.current.tag != .eof) {
+                return self.error_at(self.current, "unexpected '{s}' on verb '{s}' line", .{ self.current.slice, cue });
+            }
+            if (verbs.items.len == command_mod.MAX_VERBS_PER_SET) {
+                return self.error_at(at, "verbset '{s}' has at most {d} verbs", .{ name, command_mod.MAX_VERBS_PER_SET });
+            }
+            for (verbs.items) |prior| {
+                if (std.mem.eql(u8, prior.cue, cue)) {
+                    return self.error_at(at, "verbset '{s}' declares verb '{s}' twice", .{ name, cue });
+                }
+            }
+            try verbs.append(self.allocator, .{ .cue = cue, .label = label, .word = word, .at_range = at_range });
+        }
+        _ = try self.expect(.dedent);
+        if (verbs.items.len == 0) {
+            return self.error_at(start, "verbset '{s}' needs at least one verb", .{name});
+        }
+        try ast.verbsets.append(self.allocator, .{ .name = name, .verbs = try verbs.toOwnedSlice(self.allocator) });
         return true;
     }
 
@@ -2887,8 +2992,9 @@ pub const Parser = struct {
         try self.dialogue_srcs.append(self.allocator, .{ .name = name_tok.slice, .speaker = speaker, .line = @intCast(start.line), .end_line = self.last_line, .body = body });
     }
 
-    /// A dialogue's lines (D-206 item 2): `say`, `choice` with its guard and nested lines,
-    /// `remember`, `forget`, and `talk`. A `say` without a speaker takes the dialogue's.
+    /// A dialogue's lines (D-206 item 2, D-323): `say`, `choice` with its guard and nested lines,
+    /// `remember`, `forget`, `talk`, and the bounded staging actions (`wait`, `animate`, `act`,
+    /// `fire`, `shake screen`). A `say` without a speaker takes the dialogue's.
     fn parse_dialogue_lines(self: *Parser, dialogue: []const u8, speaker: []const u8) ![]const Stmt {
         if (self.stmt_depth >= MAX_STMT_DEPTH) return error.NestingTooDeep;
         self.stmt_depth += 1;
@@ -2915,6 +3021,8 @@ pub const Parser = struct {
                     const pat = try self.parse_fact_pattern();
                     try list.append(.{ .forget = .{ .relation = pat.relation, .args = pat.args } });
                 },
+                .kw_wait => try list.append(try self.parse_wait_stmt()),
+                .kw_animate => try list.append(try self.parse_animate_stmt()),
                 .kw_choice => {
                     var choices = std.array_list.Managed(DialogueChoice).init(self.allocator);
                     while (self.current.tag == .kw_choice) {
@@ -2944,10 +3052,30 @@ pub const Parser = struct {
                         try list.append(talk);
                         continue;
                     }
+                    if (std.mem.eql(u8, at.slice, "shake") and self.next_word_on_line(at, "screen", "screen") != null) {
+                        try list.append(try self.parse_shake_stmt(at));
+                        continue;
+                    }
+                    if (std.mem.eql(u8, at.slice, "act")) {
+                        try self.advance();
+                        if (self.current.tag == .identifier and self.current.line == at.line) {
+                            try list.append(try self.parse_act_cue_stmt(at));
+                            continue;
+                        }
+                        return self.error_at(at, "act expects a cue with an actor and a target, such as 'act TalksTo(Hero, Purser)'", .{});
+                    }
+                    if (std.mem.eql(u8, at.slice, "fire")) {
+                        try self.advance();
+                        if (self.current.tag == .identifier and self.current.line == at.line) {
+                            try list.append(try self.parse_fire_cue_stmt(at));
+                            continue;
+                        }
+                        return self.error_at(at, "fire expects a cue, such as 'fire Answers(Keeper, Hero)'", .{});
+                    }
                     if (std.mem.eql(u8, at.slice, "speaker")) return self.error_at(at, "dialogue '{s}' names its speaker once, on its first line", .{dialogue});
-                    return self.error_at(at, "a dialogue holds 'say', 'choice', 'remember', 'forget', and 'talk' lines; '{s}' belongs in a handler or routine", .{at.slice});
+                    return self.error_at(at, "a dialogue holds 'say', 'choice', 'remember', 'forget', 'talk', and staging lines ('wait', 'animate', 'act', 'fire', 'shake screen'); '{s}' belongs in a handler or routine", .{at.slice});
                 },
-                else => return self.error_at(at, "a dialogue holds 'say', 'choice', 'remember', 'forget', and 'talk' lines; '{s}' belongs in a handler or routine", .{at.slice}),
+                else => return self.error_at(at, "a dialogue holds 'say', 'choice', 'remember', 'forget', 'talk', and staging lines ('wait', 'animate', 'act', 'fire', 'shake screen'); '{s}' belongs in a handler or routine", .{at.slice}),
             }
         }
         return list.toOwnedSlice();
@@ -5843,27 +5971,7 @@ pub const Parser = struct {
                     const target = try self.parse_name();
                     try list.append(.{ .face = .{ .entity = ent, .target = target } });
                 },
-                .kw_wait => {
-                    try self.advance();
-                    if (self.current.tag == .number) {
-                        const num_tok = self.current;
-                        try self.advance();
-                        // `wait 3` and `wait 3 ticks` are the same (D-271). A word after the count
-                        // on its line is still read as `ticks`, so `wait 1 tikcs` keeps its hint.
-                        if (self.current.tag == .kw_ticks or (self.current.line == num_tok.line and self.current.tag == .identifier)) {
-                            _ = try self.expect(.kw_ticks);
-                        }
-                        const ticks = try self.parse_number(u32, num_tok, "tick count", num_tok.slice);
-                        try list.append(.{ .wait_ticks = ticks });
-                    } else if (self.current.tag == .kw_until) {
-                        try self.advance();
-                        const expr = try self.parse_expr();
-                        try list.append(.{ .wait_until = expr });
-                    } else {
-                        self.suggest_keyword(self.current.slice, &.{.kw_until});
-                        return self.set_error("expected a tick count or 'until' after 'wait', found '{s}'", .{self.current.slice});
-                    }
-                },
+                .kw_wait => try list.append(try self.parse_wait_stmt()),
                 .kw_loop => {
                     try self.advance();
                     _ = try self.expect(.colon);
@@ -5923,20 +6031,7 @@ pub const Parser = struct {
                     } else (try self.parse_name());
                     try list.append(.{ .say = .{ .speaker = speaker, .text = text, .line = say_line } });
                 },
-                .kw_animate => {
-                    try self.advance();
-                    if (self.current.tag == .lparen) {
-                        try self.advance();
-                        const target = try self.parse_name();
-                        _ = try self.expect(.comma);
-                        const clip = try self.parse_name();
-                        _ = try self.expect(.rparen);
-                        try list.append(.{ .animate = .{ .target = target, .clip = clip, .is_stop = false } });
-                    } else {
-                        const clip = try self.parse_name();
-                        try list.append(.{ .animate = .{ .target = "Scene", .clip = clip, .is_stop = false } });
-                    }
-                },
+                .kw_animate => try list.append(try self.parse_animate_stmt()),
                 .kw_play => try list.append(try self.parse_music_stmt()),
                 .kw_stop => {
                     const stop_line = self.current.line;
@@ -6004,6 +6099,22 @@ pub const Parser = struct {
                     const start = self.current;
                     if (try self.take_talk(start)) |talk| {
                         try list.append(talk);
+                        continue;
+                    }
+                    if (std.mem.eql(u8, start.slice, "pour")) {
+                        try self.advance();
+                        if (self.current.tag == .kw_is or self.current.tag == .kw_are) {
+                            try self.advance();
+                            try list.append(try self.finish_state_stmt(start.slice));
+                            continue;
+                        }
+                        const source = if (self.current.tag == .string_literal)
+                            (try self.expect(.string_literal)).slice
+                        else
+                            (try self.expect(.identifier)).slice;
+                        try self.take_word("into");
+                        const target = try self.parse_name();
+                        try list.append(.{ .pour = .{ .source = source, .target = target } });
                         continue;
                     }
                     // `open branch <Name>` and `place <Thing> at <Scene> <Mark>` (D-235).
@@ -6124,27 +6235,7 @@ pub const Parser = struct {
                     }
                     // `shake screen for <N> ticks [strength <S>]` (P64-04, D-310): `shake` is a word.
                     if (std.mem.eql(u8, start.slice, "shake") and self.next_word_on_line(start, "screen", "screen") != null) {
-                        const shape = "'shake screen' expects 'shake screen for <N> ticks', then optionally 'strength <S>'";
-                        try self.advance();
-                        try self.advance();
-                        if (self.current.line != start.line or !std.mem.eql(u8, self.current.slice, "for")) return self.error_at(start, shape, .{});
-                        try self.advance();
-                        if (self.current.line != start.line or self.current.tag != .number) return self.error_at(start, shape, .{});
-                        const ticks_at = self.current;
-                        const ticks = try self.take_u32();
-                        if (ticks == 0 or ticks > shake_mod.MAX_TICKS)
-                            return self.error_at(ticks_at, "a screen shake takes 1 to {d} ticks", .{shake_mod.MAX_TICKS});
-                        if (self.current.line == start.line and (self.current.tag == .kw_ticks or std.mem.eql(u8, self.current.slice, "tick"))) try self.advance();
-                        var strength: u32 = shake_mod.DEFAULT_STRENGTH;
-                        if (self.current.line == start.line and std.mem.eql(u8, self.current.slice, "strength")) {
-                            try self.advance();
-                            if (self.current.line != start.line or self.current.tag != .number) return self.error_at(start, shape, .{});
-                            const at = self.current;
-                            strength = try self.take_u32();
-                            if (strength == 0 or strength > shake_mod.MAX_STRENGTH)
-                                return self.error_at(at, "a screen shake's strength is 1 to {d} art pixels", .{shake_mod.MAX_STRENGTH});
-                        }
-                        try list.append(.{ .shake = .{ .ticks = ticks, .strength = strength } });
+                        try list.append(try self.parse_shake_stmt(start));
                         continue;
                     }
                     if (std.mem.eql(u8, start.slice, "camera")) if (self.next_word_on_line(start, "at", "follows")) |word| {
@@ -6179,9 +6270,7 @@ pub const Parser = struct {
                     if (std.mem.eql(u8, start.slice, "act")) {
                         try self.advance();
                         if (self.current.tag == .identifier and self.current.line == start.line) {
-                            const pat = try self.parse_fact_pattern();
-                            if (pat.args.len < 2 or pat.args.len > 3) return self.error_at(start, "act '{s}' takes an actor, a target, and at most one more", .{pat.relation});
-                            try list.append(.{ .act = .{ .cue = pat.relation, .args = pat.args, .line = @intCast(start.line), .col = @intCast(start.col) } });
+                            try list.append(try self.parse_act_cue_stmt(start));
                             continue;
                         }
                         if (self.current.tag == .kw_is or self.current.tag == .kw_are) {
@@ -6194,9 +6283,7 @@ pub const Parser = struct {
                     if (std.mem.eql(u8, start.slice, "fire")) {
                         try self.advance();
                         if (self.current.tag == .identifier and self.current.line == start.line) {
-                            const pat = try self.parse_fact_pattern();
-                            if (pat.args.len > 3) return self.error_at(start, "fire '{s}' takes an actor and at most two targets", .{pat.relation});
-                            try list.append(.{ .fire = .{ .cue = pat.relation, .args = pat.args, .line = @intCast(start.line), .col = @intCast(start.col) } });
+                            try list.append(try self.parse_fire_cue_stmt(start));
                             continue;
                         }
                         if (self.current.tag == .kw_is or self.current.tag == .kw_are) {
@@ -6226,6 +6313,78 @@ pub const Parser = struct {
         }
 
         return try list.toOwnedSlice();
+    }
+
+    fn parse_wait_stmt(self: *Parser) !Stmt {
+        try self.advance();
+        if (self.current.tag == .number) {
+            const num_tok = self.current;
+            try self.advance();
+            // `wait 3` and `wait 3 ticks` are the same (D-271). A word after the count
+            // on its line is still read as `ticks`, so `wait 1 tikcs` keeps its hint.
+            if (self.current.tag == .kw_ticks or (self.current.line == num_tok.line and self.current.tag == .identifier)) {
+                _ = try self.expect(.kw_ticks);
+            }
+            const ticks = try self.parse_number(u32, num_tok, "tick count", num_tok.slice);
+            return .{ .wait_ticks = ticks };
+        }
+        if (self.current.tag == .kw_until) {
+            try self.advance();
+            const expr = try self.parse_expr();
+            return .{ .wait_until = expr };
+        }
+        self.suggest_keyword(self.current.slice, &.{.kw_until});
+        return self.set_error("expected a tick count or 'until' after 'wait', found '{s}'", .{self.current.slice});
+    }
+
+    fn parse_animate_stmt(self: *Parser) !Stmt {
+        try self.advance();
+        if (self.current.tag == .lparen) {
+            try self.advance();
+            const target = try self.parse_name();
+            _ = try self.expect(.comma);
+            const clip = try self.parse_name();
+            _ = try self.expect(.rparen);
+            return .{ .animate = .{ .target = target, .clip = clip, .is_stop = false } };
+        }
+        const clip = try self.parse_name();
+        return .{ .animate = .{ .target = "Scene", .clip = clip, .is_stop = false } };
+    }
+
+    fn parse_shake_stmt(self: *Parser, start: Token) !Stmt {
+        const shape = "'shake screen' expects 'shake screen for <N> ticks', then optionally 'strength <S>'";
+        try self.advance();
+        try self.advance();
+        if (self.current.line != start.line or !std.mem.eql(u8, self.current.slice, "for")) return self.error_at(start, shape, .{});
+        try self.advance();
+        if (self.current.line != start.line or self.current.tag != .number) return self.error_at(start, shape, .{});
+        const ticks_at = self.current;
+        const ticks = try self.take_u32();
+        if (ticks == 0 or ticks > shake_mod.MAX_TICKS)
+            return self.error_at(ticks_at, "a screen shake takes 1 to {d} ticks", .{shake_mod.MAX_TICKS});
+        if (self.current.line == start.line and (self.current.tag == .kw_ticks or std.mem.eql(u8, self.current.slice, "tick"))) try self.advance();
+        var strength: u32 = shake_mod.DEFAULT_STRENGTH;
+        if (self.current.line == start.line and std.mem.eql(u8, self.current.slice, "strength")) {
+            try self.advance();
+            if (self.current.line != start.line or self.current.tag != .number) return self.error_at(start, shape, .{});
+            const at = self.current;
+            strength = try self.take_u32();
+            if (strength == 0 or strength > shake_mod.MAX_STRENGTH)
+                return self.error_at(at, "a screen shake's strength is 1 to {d} art pixels", .{shake_mod.MAX_STRENGTH});
+        }
+        return .{ .shake = .{ .ticks = ticks, .strength = strength } };
+    }
+
+    fn parse_act_cue_stmt(self: *Parser, start: Token) !Stmt {
+        const pat = try self.parse_fact_pattern();
+        if (pat.args.len < 2 or pat.args.len > 3) return self.error_at(start, "act '{s}' takes an actor, a target, and at most one more", .{pat.relation});
+        return .{ .act = .{ .cue = pat.relation, .args = pat.args, .line = @intCast(start.line), .col = @intCast(start.col) } };
+    }
+
+    fn parse_fire_cue_stmt(self: *Parser, start: Token) !Stmt {
+        const pat = try self.parse_fact_pattern();
+        if (pat.args.len > 3) return self.error_at(start, "fire '{s}' takes an actor and at most two targets", .{pat.relation});
+        return .{ .fire = .{ .cue = pat.relation, .args = pat.args, .line = @intCast(start.line), .col = @intCast(start.col) } };
     }
 
     fn parse_now_stmt(self: *Parser) !Stmt {

@@ -3,6 +3,7 @@
 import glob
 import importlib.util
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -71,6 +72,20 @@ class ExampleTests(unittest.TestCase):
         if not cli.exists():
             self.skipTest("run `zig build` first")
         self.assertEqual(examples.check(cli), 0)
+
+    def test_repository_only_demos_are_not_bundled(self):
+        mains = {ex["main"] for ex in examples.manifest()}
+        self.assertTrue(mains.isdisjoint({"night_watch.bespoke", "guard_patrol.bespoke"}))
+
+    def test_repository_only_demos_compile(self):
+        cli = ROOT / "zig-out" / "bin" / "bespoke"
+        if not cli.exists():
+            self.skipTest("run `zig build` first")
+        for name in ("night_watch", "guard_patrol"):
+            with self.subTest(scenario=name):
+                script = ROOT / "scenarios" / "scripts" / f"{name}.bespoke"
+                result = subprocess.run([str(cli), "check", str(script)], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_every_deck_player_is_declared_in_its_script(self):
         deck = (ROOT / "proofs" / "wasm_deck.zig").read_text(encoding="utf-8")

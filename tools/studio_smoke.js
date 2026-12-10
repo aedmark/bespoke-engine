@@ -54,10 +54,9 @@
 //      refuses one that is not empty), the script window edits text, keeping an edit only when
 //      the project compiles and keeping the file's line endings, and New script adds a file
 //      and its include line; Save writes exactly those bytes, and the command line checks them;
-//  18. (P50-03, D-213) Open example lists every demo; one whose showcase deck runs Zig hooks
-//      opens with a note and one without opens silently; an example with code-drawn art carries
-//      its backdrop PNGs, checks, and plays; Save writes it into an empty folder byte for byte as
-//      tools/build_examples.py assembles it.
+//  18. (P50-03, P66-03) Open example lists the bundled demos. Lantern Watch opens silently.
+//      Weathercock carries its backdrop PNGs, checks, and plays; Save writes it into an empty
+//      folder byte for byte as tools/build_examples.py assembles it.
 'use strict';
 
 const fs = require('fs');
@@ -65,6 +64,7 @@ const http = require('http');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { observeAudio } = require('./showcase_parity');
 
 const root = path.resolve(__dirname, '..');
 const chrome = process.env.CHROME || 'google-chrome';
@@ -3131,6 +3131,9 @@ async function run(pageUrl) {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'studio', 'examples.json'), 'utf8')).examples;
     if (exList.length !== manifest.length || exList.some((e, i) => e.id !== manifest[i].id)) throw new Error(`examples: ${exList.map((e) => e.id).join(', ')}`);
     await evaluate('window.bespokeStudio.openExamples()');
+    const pickerIds = await evaluate(`[...document.querySelectorAll('[data-window="examples"] [data-gadget^="ex:"]')]
+      .map(button => button.dataset.gadget.slice(3))`);
+    if (JSON.stringify(pickerIds) !== JSON.stringify(exList.map(e => e.id))) throw new Error(`example picker: ${pickerIds.join(', ')}`);
     const beforeResize = await evaluate(`(() => {
       const win = document.querySelector('[data-window="examples"]');
       const body = win && win.querySelector('.body');
@@ -3153,7 +3156,7 @@ async function run(pageUrl) {
       };
     })()`);
     if (afterResize.listH <= beforeResize.listH + 50 || afterResize.harbour !== 'Lantern Watch: The Harbour') throw new Error(`examples resize failed: ${JSON.stringify({ beforeResize, afterResize })}`);
-    await click('[data-window="examples"] [data-gadget="ex:night_watch"]');
+    await click('[data-window="examples"] [data-gadget="ex:lantern_watch"]');
     const examplesGone = await evaluate(`new Promise((resolve) => {
       const deadline = Date.now() + 3000;
       const poll = () => {
@@ -3165,10 +3168,15 @@ async function run(pageUrl) {
     })`);
     if (!examplesGone) throw new Error('examples window stayed open after picking an example');
     s = await state();
-    if (s.requester || !s.result || !s.result.valid || s.project.main !== 'night_watch.bespoke') throw new Error(`night watch example: ${JSON.stringify({ req: s.requester, result: s.result, main: s.project && s.project.main })}`);
+    if (s.requester || !s.result || !s.result.valid || s.project?.name !== 'Lantern Watch' || s.project.main !== 'main.bespoke') throw new Error(`Lantern Watch example: ${JSON.stringify({ req: s.requester, result: s.result, project: s.project?.name, main: s.project?.main })}`);
     // Every demo plays from its script now (P50-13, D-235), so none opens with a Zig note.
     if (manifest.some((e) => e.host.length > 0)) throw new Error(`examples with Zig hooks: ${manifest.filter((e) => e.host.length > 0).map((e) => e.id).join(', ')}`);
-    for (const [synthId, instCount] of [['fm_concert', 0], ['sid_concert', 0], ['custom_synth', 8]]) {
+    await evaluate(`(${observeAudio})()`);
+    for (const [synthId, instCount, auditions] of [
+      ['fm_concert', 0, ['Brass [B]']],
+      ['sid_concert', 0, ['PWM Lead [W]']],
+      ['custom_synth', 8, ['FM Brass [W]', 'SID PWM [P]']],
+    ]) {
       await evaluate(`window.bespokeStudio.openExample('${synthId}').then(() => true)`);
       await noRequester();
       s = await state();
@@ -3183,7 +3191,23 @@ async function run(pageUrl) {
         throw new Error(`${synthId} tracker editability mismatch: ${JSON.stringify(stSynth)}`);
       }
       await click('[data-window="tracker"] .g-close');
+      for (const audition of auditions) {
+        const synthRun = await evaluate('window.bespokeStudio.play().then(p => p.status)');
+        if (synthRun !== 'running') throw new Error(`${synthId} did not run in Play: ${synthRun}`);
+        const gadget = await evaluate(`[...document.querySelectorAll('[data-window="play"] [data-gadget^="button:"]')]
+          .find(button => button.textContent.trim() === ${JSON.stringify(audition)})?.dataset.gadget`);
+        if (!gadget) throw new Error(`${synthId} lacks ${audition}`);
+        const before = (await state()).play.tick;
+        await click(`[data-window="play"] [data-gadget="${gadget}"]`);
+        await waitFor(`${synthId} ${audition} button tick`, async () => (await state()).play.tick > before, 450);
+        await evaluate('window.parityAudio = false');
+        await waitFor(`${synthId} ${audition} audio`, () => evaluate(
+          'window.bespokeStudio.state().play.sound && window.parityAudio'
+        ));
+      }
+      await click('[data-window="play"] .g-close');
     }
+    console.log('ok  Studio concerts: FM, SID, and custom FM/SID auditions play non-silent audio');
     await evaluate("window.bespokeStudio.openExample('weathercock').then(() => true)");
     await noRequester();
     s = await state();
@@ -3236,7 +3260,7 @@ print(json.dumps({p: base64.b64encode(d).decode() for p, d in b.example_files(ex
     for (const [p, b] of Object.entries(want)) if (exSaved[p].b64 !== b) throw new Error(`saved example ${p} differs from build_examples.py`);
     s = await state();
     if (s.project.name !== 'project' || !s.project.writable || s.project.files.some((f) => f.dirty)) throw new Error(`after saving the example: ${JSON.stringify(s.project)}`);
-    console.log(`ok  examples: ${exList.length} demos listed; night_watch and weathercock (with its 8 art PNGs) open silently, no example has Zig hooks, weathercock checks and plays; Save wrote its ${gotNames.length} files into an empty folder byte for byte`);
+    console.log(`ok  examples: ${exList.length} demos listed; Lantern Watch and Weathercock (with its 8 art PNGs) open silently, no example has Zig hooks, Weathercock checks and plays; Save wrote its ${gotNames.length} files into an empty folder byte for byte`);
 
     // 19. Last-project restore on refresh, in-browser draft autosave, Close project prompts, and Autosave to disk.
     await load('restore last project');

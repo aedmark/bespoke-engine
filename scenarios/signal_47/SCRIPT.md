@@ -292,7 +292,7 @@ Triggered when briefing Maren or Toby in Act III; delta = axis - Trust.
 
 ### `routine Opening(Operator)` (`puzzles.bespoke:3`)
   - `Operator` (`puzzles.bespoke:5`): "Relay Station 47. The aurora is humming through the steel ribs."
-  - `Spine47` (`puzzles.bespoke:6`): "BOOT COMPLETE. PRESS / FOR COMMANDS, [I] FOR FACTS, OR CLICK TO ACT."
+  - `Spine47` (`puzzles.bespoke:6`): "BOOT COMPLETE. PRESS ENTER FOR COMMANDS, [I] FOR FACTS, OR CLICK TO ACT."
 
 ### `on cue Surveys(Operator)` (`puzzles.bespoke:8`)
   - [if Here(ObsDeck) & if ActOneComplete(Operator)] `Operator` (`puzzles.bespoke:11`): "Observation Deck. Through the frost glass, Signal 47 holds a narrow aurora lock. East leads to Relay Hall."

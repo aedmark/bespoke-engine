@@ -177,7 +177,7 @@ on cue LooksAt(Maren, TuningFork):
   if IronChain is loosed:
     say Maren: "A bronze tuning fork, green with age."
 
-on cue PicksUp(Maren, TuningFork):
+on cue Takes(Maren, TuningFork):
   if IronChain is not loosed:
     say Maren: "The chain is in the way."
   if IronChain is loosed:

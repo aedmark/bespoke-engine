@@ -122,3 +122,10 @@ jobs:
         env:
           CHROME: google-chrome
         run: node tools/browser_smoke.js --touch-targets
+      - name: Check Studio examples against the showcase export (P66-04)
+        timeout-minutes: 4
+        env:
+          CHROME: google-chrome
+        run: |
+          python3 tools/deploy_site.py export --out "$RUNNER_TEMP/showcase-parity"
+          node tools/browser_smoke.js --showcase-parity "$RUNNER_TEMP/showcase-parity"

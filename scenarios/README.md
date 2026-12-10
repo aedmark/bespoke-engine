@@ -1,6 +1,6 @@
 # Scenarios
 
-Sample games and standalone scripts for the BeSpoke Engine. Full projects pair a script with custom host code and tests; standalone scripts run directly through the stock `bespoke` CLI or open as examples in BeSpoke Studio.
+Sample games and standalone scripts for the BeSpoke Engine. Full projects pair a script with custom host code and tests; standalone scripts run directly through the stock `bespoke` CLI. Studio bundles the scripts for its showcase examples.
 
 ## Full game projects
 
@@ -24,7 +24,7 @@ zig build run -- run scenarios/scripts/night_watch.bespoke --headless --ticks 60
 | Script | Demonstrates | Showcase page / notes |
 | --- | --- | --- |
 | [`scripts/tavern_heist.bespoke`](scripts/tavern_heist.bespoke) | Facts, ambient patrolling routine, reactive `when` interrupts, drawn tavern backdrop | Compiled into `bespoke-proofs` and shown on [`site/tavern.html`](../site/tavern.html) |
-| [`scripts/guard_patrol.bespoke`](scripts/guard_patrol.bespoke) | Ambient patrol routines across courtyard marks and drawn backdrop | Opens in Studio examples |
+| [`scripts/guard_patrol.bespoke`](scripts/guard_patrol.bespoke) | Ambient patrol routines across courtyard marks and drawn backdrop | Standalone CLI script |
 | [`scripts/night_watch.bespoke`](scripts/night_watch.bespoke) | Scene-default and cue-triggered MML `score` transitions (`Calm`, `Chase`, `Wind`) | Bundled with Linux release archives |
 | [`scripts/fm_concert.bespoke`](scripts/fm_concert.bespoke) | OPL2-style 2-operator FM presets (`@f0`..`@f7`) in a 16-bar concert and solo auditions | [`site/fm-concert.html`](../site/fm-concert.html) |
 | [`scripts/sid_concert.bespoke`](scripts/sid_concert.bespoke) | SID-style subtractive/PWM presets (`@s0`..`@s7`) and `A` frame arpeggios | [`site/sid-concert.html`](../site/sid-concert.html) |

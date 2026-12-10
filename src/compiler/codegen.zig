@@ -188,6 +188,9 @@ pub const CompiledProgram = struct {
     /// The script's `button` lines (P50-24, D-221), in source order, carried in the optional
     /// `BTNS` package section. Strings are owned.
     buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty,
+    /// The script's `verbset` blocks (P68-01, D-319), in source order, carried in the optional
+    /// `VRBS` package section. Strings are owned.
+    verbsets: std.ArrayListUnmanaged(command_mod.VerbSetDecl) = .empty,
     /// The script's `respond` tables (P59-02, D-272), carried in the required `RESP`
     /// package section. Strings are owned.
     responses: std.ArrayListUnmanaged(command_mod.Response) = .empty,
@@ -226,6 +229,8 @@ pub const CompiledProgram = struct {
         self.speeds.deinit(self.chunk.allocator);
         for (self.buttons.items) |*b| b.deinit_owned(self.chunk.allocator);
         self.buttons.deinit(self.chunk.allocator);
+        for (self.verbsets.items) |*vs| vs.deinit_owned(self.chunk.allocator);
+        self.verbsets.deinit(self.chunk.allocator);
         for (self.responses.items) |*r| r.deinit_owned(self.chunk.allocator);
         self.responses.deinit(self.chunk.allocator);
         for (self.regions.items) |rg| self.chunk.allocator.free(rg.rooms);
@@ -861,6 +866,9 @@ pub const Codegen = struct {
     /// The script's `button` lines (P50-24, D-221), in source order, carried in the optional
     /// `BTNS` package section. Strings are owned.
     buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty,
+    /// The script's `verbset` blocks (P68-01, D-319), in source order, carried in the optional
+    /// `VRBS` package section. Strings are owned.
+    verbsets: std.ArrayListUnmanaged(command_mod.VerbSetDecl) = .empty,
     /// The script's `respond` tables (P59-02, D-272), carried in the required `RESP`
     /// package section. Strings are owned.
     responses: std.ArrayListUnmanaged(command_mod.Response) = .empty,
@@ -916,6 +924,8 @@ pub const Codegen = struct {
         self.speeds.deinit(self.chunk.allocator);
         for (self.buttons.items) |*b| b.deinit_owned(self.chunk.allocator);
         self.buttons.deinit(self.chunk.allocator);
+        for (self.verbsets.items) |*vs| vs.deinit_owned(self.chunk.allocator);
+        self.verbsets.deinit(self.chunk.allocator);
         for (self.responses.items) |*r| r.deinit_owned(self.chunk.allocator);
         self.responses.deinit(self.chunk.allocator);
         for (self.regions.items) |rg| self.chunk.allocator.free(rg.rooms);
@@ -1819,6 +1829,31 @@ pub const Codegen = struct {
             errdefer a.free(label);
             try mut_self.buttons.append(a, .{ .cue = cue, .label = label, .key = bd.key });
         }
+        for (ast.verbsets.items) |vsd| {
+            const a = mut_self.chunk.allocator;
+            const entity = mut_self.world.lookup_entity(vsd.name) orelse try mut_self.intern_entity_checked(vsd.name);
+            const name = try a.dupe(u8, vsd.name);
+            errdefer a.free(name);
+            const verbs = try a.alloc(command_mod.VerbDecl, vsd.verbs.len);
+            var initialized: usize = 0;
+            errdefer {
+                for (verbs[0..initialized]) |*v| v.deinit_owned(a);
+                a.free(verbs);
+            }
+            for (vsd.verbs, 0..) |vd, i| {
+                const cue = try a.dupe(u8, vd.cue);
+                errdefer a.free(cue);
+                const label = try a.dupe(u8, vd.label);
+                errdefer a.free(label);
+                const word = try a.dupe(u8, vd.word);
+                verbs[i] = .{ .cue = cue, .label = label, .word = word, .at_range = vd.at_range };
+                initialized += 1;
+            }
+            try mut_self.verbsets.append(a, .{ .name = name, .entity = entity, .verbs = verbs });
+        }
+        if (ast.verbsets.items.len > 0 and mut_self.world.lookup_relation(command_mod.VERBS_RELATION) == null) {
+            _ = try mut_self.world.intern_relation(command_mod.VERBS_RELATION, .set);
+        }
         // The parser has checked every table names a scene's prop and a cue a verb produces.
         for (ast.responses.items) |rd| {
             // A spoken line is a handler the parser added (D-276), not a reply.
@@ -1889,6 +1924,7 @@ pub const Codegen = struct {
             .branches = branches,
             .speeds = mut_self.speeds,
             .buttons = mut_self.buttons,
+            .verbsets = mut_self.verbsets,
             .responses = mut_self.responses,
             .regions = mut_self.regions,
             .party = mut_self.party,
@@ -3216,6 +3252,11 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             },
             .choose_path => |cp| try self.chunk.emit_named(.choose_path, try self.world.intern_entity(cp.name)),
             .start_routine => |sr| try self.chunk.emit_named(.start_routine, try self.world.intern_entity(sr.name)),
+            .pour => |transfer| {
+                try self.emit_entity_arg(transfer.source, try self.entity_arg(transfer.source));
+                try self.emit_entity_arg(transfer.target, try self.entity_arg(transfer.target));
+                _ = try self.chunk.emit_op(.pour);
+            },
             .fire => |fr| {
                 // The cue's name travels as an interned entity, as choice text does (D-223).
                 var ents: [3]?EntityId = .{ null, null, null };
@@ -5744,6 +5785,156 @@ test "P48-25: object kind classification, D-161 declarations/walk checks, and pa
     var c3 = try compiler.compile_source(testing.allocator, &w3, &sp3, part_name_ok);
     defer c3.deinit();
     try testing.expectEqualStrings("brass clapper", w3.display_text(w3.lookup_entity("Clapper").?).?);
+}
+
+test "P68-01 / D-319: verbset compiles, interns Verbs and set entities, and rejects invalid declarations" {
+    const testing = std.testing;
+    const compiler = @import("../compiler.zig");
+    const script =
+        \\scene Reef:
+        \\  cast: Hero
+        \\  props: Anchor
+        \\  marks: Bottom
+        \\entity Verbset
+        \\verbset Drowning:
+        \\  verb Swims: "SWIM" word "Swim to"
+        \\  verb Breathes: "BREATHE" at range
+        \\remember Verbs(Drowning)
+    ;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = spatial_mod.SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+
+    try testing.expectEqual(@as(usize, 1), compiled.verbsets.items.len);
+    const vs = compiled.verbsets.items[0];
+    try testing.expectEqualStrings("Drowning", vs.name);
+    try testing.expectEqual(world.lookup_entity("Drowning").?, vs.entity);
+    try testing.expect(world.lookup_relation(command_mod.VERBS_RELATION) != null);
+    try testing.expectEqual(@as(usize, 2), vs.verbs.len);
+    try testing.expectEqualStrings("Swims", vs.verbs[0].cue);
+    try testing.expectEqualStrings("SWIM", vs.verbs[0].label);
+    try testing.expectEqualStrings("Swim to", vs.verbs[0].word);
+    try testing.expect(!vs.verbs[0].at_range);
+    try testing.expectEqualStrings("Breathes", vs.verbs[1].cue);
+    try testing.expectEqualStrings("BREATHE", vs.verbs[1].label);
+    try testing.expectEqualStrings("BREATHE", vs.verbs[1].word);
+    try testing.expect(vs.verbs[1].at_range);
+
+    const bad_cases = [_][]const u8{
+        "verbset drowning:\n  verb Swims: \"SWIM\"\n",
+        "verbset Drowning:\n  verb swims: \"SWIM\"\n",
+        "verbset Drowning:\n  verb Swims: \"TOOLONGLABEL1\"\n",
+        "verbset Drowning:\n  verb Swims: \"SWIM\"\n  verb Swims: \"HOLD\"\n",
+        "verbset Drowning:\n  verb A: \"A\"\n  verb B: \"B\"\n  verb C: \"C\"\n  verb D: \"D\"\n  verb E: \"E\"\n  verb F: \"F\"\n",
+        "verbset A:\n  verb One: \"ONE\"\nverbset A:\n  verb Two: \"TWO\"\n",
+    };
+    for (bad_cases) |bad| {
+        const res = compiler.check_source(testing.allocator, bad);
+        try testing.expect(!res.is_valid);
+    }
+}
+
+test "P68-05: dialogue blocks run wait, animate, act, fire, and shake screen mid-conversation" {
+    const testing = std.testing;
+    const compiler = @import("../compiler.zig");
+    const host_mod = @import("../host.zig");
+    const script =
+        \\scene Quay:
+        \\  cast: Hero, Guide
+        \\  marks: Spot
+        \\
+        \\room Quay:
+        \\  mark Spot at 100 150
+        \\  start Hero at Spot
+        \\  start Guide at Spot
+        \\
+        \\relation Chimed(who)
+        \\relation Greeted(a, b)
+        \\
+        \\on cue Chime(who):
+        \\  remember Chimed(who)
+        \\
+        \\on cue Greets(a, b):
+        \\  remember Greeted(a, b)
+        \\
+        \\dialogue SpinWheel:
+        \\  speaker Guide
+        \\  say "Hold still."
+        \\  animate(Hero, Wave)
+        \\  shake screen for 2 ticks strength 3
+        \\  fire Chime(Hero)
+        \\  act Greets(Hero, Guide)
+        \\  wait 1 ticks
+        \\  say "Right on cue."
+        \\  choice "Spin again.":
+        \\    wait 1 ticks
+        \\    fire Chime(Guide)
+        \\    say "There it goes."
+        \\
+        \\on cue TalksTo(Hero, Guide):
+        \\  talk SpinWheel
+    ;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = spatial_mod.SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try host_mod.init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try host_mod.start_script(&world, &spatial, &vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    const guide = world.lookup_entity("Guide").?;
+    const chimed = world.lookup_relation("Chimed").?;
+    const greeted = world.lookup_relation("Greeted").?;
+    var speech_buf: [1024]u8 = undefined;
+    var speech = host_mod.SpeechLog.init(&speech_buf);
+
+    // Tick 1 fires TalksTo: executes pre-wait lines (`say`, `animate`, `shake`, `fire`, `act`)
+    // and pauses on `act`'s 1-tick wait before `wait 1 ticks`.
+    _ = try vm.fire_cue(&compiled, "TalksTo", hero, guide, null);
+    _ = try host_mod.tick(&vm, &compiled);
+    speech.collect(&world, &vm);
+    try testing.expect(std.mem.indexOf(u8, speech.message() orelse "", "Hold still.") != null);
+    try testing.expect(std.mem.indexOf(u8, speech.message() orelse "", "Right on cue.") == null);
+    try testing.expect(vm.dialogue_view() == null);
+    try testing.expectEqual(@as(u32, 2), shake_mod.state_of(&world).left);
+    try testing.expectEqual(@as(u32, 3), shake_mod.state_of(&world).strength);
+
+    var saw_animate = false;
+    for (vm.emitted_cues.items) |cue| {
+        if (cue.cue_id == 3 and cue.args[0] == hero.to_int() and cue.args[1] == world.lookup_entity("Wave").?.to_int()) {
+            saw_animate = true;
+        }
+    }
+    try testing.expect(saw_animate);
+
+    // Tick 2: fired Chime & Greets handlers complete, and dialogue advances into `wait 1 ticks`.
+    _ = try host_mod.tick(&vm, &compiled);
+    speech.collect(&world, &vm);
+    try testing.expect(world.has_fact(hero, chimed, 0));
+    try testing.expect(world.has_fact(hero, greeted, guide.to_int()));
+    try testing.expect(std.mem.indexOf(u8, speech.message() orelse "", "Right on cue.") == null);
+
+    // Tick 3: `wait 1 ticks` finishes, speaking "Right on cue." and opening the choice.
+    _ = try host_mod.tick(&vm, &compiled);
+    speech.collect(&world, &vm);
+    try testing.expect(std.mem.indexOf(u8, speech.message() orelse "", "Right on cue.") != null);
+    try testing.expectEqualStrings("Spin again.", vm.dialogue_view().?.text(0));
+
+    // Selecting the choice pauses on its nested `wait 1 ticks`, then executes `fire Chime(Guide)` and `say`.
+    _ = (try vm.choose(0)).?;
+    _ = try host_mod.tick(&vm, &compiled);
+    speech.collect(&world, &vm);
+    try testing.expect(std.mem.indexOf(u8, speech.message() orelse "", "There it goes.") == null);
+    _ = try host_mod.tick(&vm, &compiled);
+    speech.collect(&world, &vm);
+    try testing.expect(std.mem.indexOf(u8, speech.message() orelse "", "There it goes.") != null);
+    _ = try host_mod.tick(&vm, &compiled);
+    try testing.expect(world.has_fact(guide, chimed, 0));
 }
 
 /// A stand loop or a talk loop with a direction needs the way a person faces; a plain `talk`

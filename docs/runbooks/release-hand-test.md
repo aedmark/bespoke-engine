@@ -161,7 +161,7 @@ zig build web && node web/smoke.js
 
 Open `site/index.html` from `file://`, then again over HTTP (`python3 -m http.server -d site`), in both browsers.
 
-- [ ] The homepage has one live game, The Harbour. It leaves the clock stopped before Start. With the map closed, start the watch, enter `read tide board`, then `go forward`; the transcript reports the tide and the Watch office. Open the game on its own page as well.
+- [ ] Open both games under More games. The Sunken Vault opens at the Keep Courtyard. The Harbour leaves the clock stopped before Start. With the map closed, start the watch, enter `read tide board`, then `go forward`. The transcript reports the tide and the Watch office.
 - [ ] Every gallery card opens its proof's own page, and each page loads with no console errors (open the developer tools).
 - [ ] All nineteen proof pages load their deck: Tavern, Spit, Beard, Village, Lamp Point, Three Tides, Grog, Barbs, Saltmarket, Copper Weathercock, Bell Tower, Castle Fire Escape, Larkspur Observatory (Enter opens its command bar), Valerius and the Bread, The Lamplighter's Round, The Long Gallery, The Word Foundry, The Cinder Table, and The Tide Beacon.
 - [ ] In each page: S plays a solve step and the stage advances; verbs fire on a click; a dialogue answers to number keys; H steps through available hints on Observatory (and Valerius / Harbour); each proof plays its own unique audio arrangement.
@@ -193,6 +193,7 @@ Maintainer only (D-074, 2026-11-21): agents skip this section and do not report 
 
 The maintainer uploads the complete export from section 7 by hand, including all standalone proof pages, and places the manual at `docs/manual.html` (D-074, D-086, D-094).
 
+- [ ] After uploading, open each showcase route listed in `studio/examples.json` (P66-04). Each loads the expected game, proof, or synth showcase.
 - [ ] Open the live site in a private window. The Harbour plays, the service worker activates, and audio plays after a click on a proof page.
 - [ ] The Manual link in the page header opens the manual. Upload `docs/manual.html` to `docs/manual.html` on the site: the export does not include it (Q-007).
 - [ ] Share the URL in a link preview (a chat app, or an OpenGraph checker): the title and description show. The export adds no preview image, so none is expected.

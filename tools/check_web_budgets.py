@@ -7,10 +7,10 @@ from pathlib import Path
 import sys
 
 if __package__:
-    from .build_site import HARBOUR_PATH, HTML_PATH, LANTERN_WATCH_PATH, PAPER_KINGDOM_PATH, PROOF_PAGE_PATHS, ROOT, SIGNAL_47_PATH, SUNKEN_VAULT_PATH
+    from .build_site import HARBOUR_PATH, HTML_PATH, LANTERN_WATCH_PATH, MUSIC_HUB_PATH, PAPER_KINGDOM_PATH, PROOF_PAGE_PATHS, ROOT, SIGNAL_47_PATH, SUNKEN_VAULT_PATH, music_examples, music_page_path
     from .build_studio import STUDIO_PATH
 else:
-    from build_site import HARBOUR_PATH, HTML_PATH, LANTERN_WATCH_PATH, PAPER_KINGDOM_PATH, PROOF_PAGE_PATHS, ROOT, SIGNAL_47_PATH, SUNKEN_VAULT_PATH
+    from build_site import HARBOUR_PATH, HTML_PATH, LANTERN_WATCH_PATH, MUSIC_HUB_PATH, PAPER_KINGDOM_PATH, PROOF_PAGE_PATHS, ROOT, SIGNAL_47_PATH, SUNKEN_VAULT_PATH, music_examples, music_page_path
     from build_studio import STUDIO_PATH
 
 
@@ -49,6 +49,8 @@ def main() -> int:
     entries.append((PAPER_KINGDOM_PATH, budgets["standalonePageBytes"]))
     entries.append((STUDIO_PATH, budgets["standalonePageBytes"]))
     entries.extend((p, budgets["standalonePageBytes"]) for p in PROOF_PAGE_PATHS)
+    entries.append((MUSIC_HUB_PATH, budgets["standalonePageBytes"]))
+    entries.extend((music_page_path(ex), budgets["standalonePageBytes"]) for ex in music_examples())
     if args.lantern_page is not None:
         entries.append((args.lantern_page, budgets["standalonePageBytes"]))
     if args.sunken_vault_page is not None:

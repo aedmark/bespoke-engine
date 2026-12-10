@@ -8,6 +8,7 @@ const facing_mod = @import("facing.zig");
 const parser_mod = @import("compiler/parser.zig");
 const draft_mod = @import("draft.zig");
 const society_mod = @import("society.zig");
+const container_mod = @import("container.zig");
 const duel_mod = @import("duel.zig");
 const bout_mod = @import("bout.zig");
 const hypervisor_mod = @import("hypervisor.zig");
@@ -291,6 +292,8 @@ pub const VM = struct {
     /// (D-219). Built on first use; they hold only configuration and a display chronicle, and
     /// every state a step changes is a World fact, so save and rewind need nothing here.
     societies: std.ArrayListUnmanaged(society_mod.Society) = .empty,
+    /// Borrowed program declarations. Vessel state lives entirely in the active World.
+    degradations: []const container_mod.Declaration = &.{},
     current_scene: ?EntityId = null,
     /// The scene a script's own `transition to scene` statement named this tick, for the host
     /// to bring its player along (`host.follow_transition`, P49-07, D-208). A host calling
@@ -814,6 +817,7 @@ pub const VM = struct {
 
     /// Registers all reactive simulation rules from a compiled program (P8-02, P10-02, D-010, D-012).
     pub fn load_compiled_rules(self: *VM, compiled: anytype) !void {
+        self.degradations = compiled.degradations.items;
         for (compiled.reactive_rules.items) |r| {
             const edge: ReactiveEdge = switch (r.edge) {
                 .rising => .rising,
@@ -1864,6 +1868,21 @@ pub const VM = struct {
                         pending.args[idx] = EntityId.from_int(try f.pop());
                     }
                     try self.pending_fires.append(self.allocator, pending);
+                },
+                .pour => {
+                    const target = EntityId.from_int(try f.pop());
+                    const source = EntityId.from_int(try f.pop());
+                    for (self.degradations) |decl| {
+                        const system = try container_mod.ContainerSystem.init(self.world, decl.config);
+                        if (!system.owns(source) or !system.owns(target)) continue;
+                        // A refused transfer leaves the vessel facts intact. A script can test
+                        // those facts immediately and say what happened.
+                        _ = system.pour(self.world, source, target) catch |err| switch (err) {
+                            error.SameVessel, error.SourceEmpty, error.TargetNotEmpty, error.InsufficientCapacity, error.VesselFailed => {},
+                            else => return err,
+                        };
+                        break;
+                    }
                 },
                 .emit_cue => {
                     const cue_id = try read_u16(code, &f.pc);

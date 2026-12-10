@@ -11,6 +11,7 @@ pub const VM = vm_mod.VM;
 pub const EmittedCue = vm_mod.EmittedCue;
 const draft_mod = @import("draft.zig");
 pub const DistaffInput = draft_mod.DistaffInput;
+const command_mod = @import("command.zig");
 const dialogue_mod = @import("dialogue.zig");
 const mml_mod = @import("mml.zig");
 const music_clock_mod = @import("music_clock.zig");
@@ -66,6 +67,8 @@ pub const RenderEntity = struct {
     /// directions and four, or, standing still, the way its `Faces` fact says. It picks a
     /// sprite's loop and nothing else.
     pose: image_mod.Pose = .{},
+    /// True when `Usable(<entity>)` holds for actor-as-tool USE selection (P68-04, D-322).
+    usable: bool = false,
 
     pub fn get_name(self: *const RenderEntity) []const u8 {
         return self.name[0..self.name_len];
@@ -243,6 +246,8 @@ pub fn capture_shut_areas(world: *const World, out: []EntityId) usize {
 /// The most shades and second palettes a frame carries as on (D-299).
 pub const MAX_SHADED = 64;
 pub const MAX_PALETTES_ON = 16;
+/// The most active `Verbs(<Name>)` facts a frame carries (P68-01, D-319).
+pub const MAX_VERBS_ON = 8;
 
 /// The subjects of every fact of the relation named `relation_name`, into `out`; the count.
 pub fn capture_subjects(world: *const World, relation_name: []const u8, out: []EntityId) usize {
@@ -566,6 +571,11 @@ pub const RenderFrame = struct {
     shaded_count: u8 = 0,
     palettes_on: [MAX_PALETTES_ON]EntityId = undefined,
     palettes_on_count: u8 = 0,
+    /// Active `Verbs(<Name>)` subjects for custom stage verb sets (P68-01, D-319).
+    verbs_on: [MAX_VERBS_ON]EntityId = undefined,
+    verbs_on_count: u8 = 0,
+    /// True when `HudHidden(<active_scene>)` holds (P68-02, D-320).
+    hud_hidden: bool = false,
     /// The script score that should play (P28-03, D-062): the `play score` override, else the
     /// current scene's `SceneScore`; empty when neither names one.
     current_score: [32]u8 = undefined,
@@ -612,6 +622,17 @@ pub const RenderFrame = struct {
         return self.current_score[0..self.current_score_len];
     }
 };
+
+/// The active `verbset` for `frame`: the first set in declaration order whose entity appears in
+/// `frame.verbs_on`, or null when the stock 5-verb bar is active (P68-01, D-319).
+pub fn active_verbset(verbsets: []const command_mod.VerbSetDecl, frame: *const RenderFrame) ?*const command_mod.VerbSetDecl {
+    for (verbsets) |*vs| {
+        for (frame.verbs_on[0..frame.verbs_on_count]) |on| {
+            if (vs.entity == on) return vs;
+        }
+    }
+    return null;
+}
 
 /// Size of `RenderFrame.host_status_bytes`.
 pub const HOST_STATUS_BYTES: usize = 2048;
@@ -864,6 +885,7 @@ pub const DisplayBridge = struct {
         const active_scene_id = scene;
 
         // 1. Capture entities and positions (scoped to active scene if set)
+        const usable_rel = world.lookup_relation(command_mod.USABLE_RELATION);
         var e_count: usize = 0;
         var it = spatial.agents.iterator();
         while (it.next()) |entry| {
@@ -886,6 +908,7 @@ pub const DisplayBridge = struct {
                 .is_moving = agent.is_moving,
                 .speed = agent.speed,
                 .pose = pose_of(world, spatial, agent),
+                .usable = if (usable_rel) |rel| world.has_fact(agent.entity, rel, null) else false,
             };
             if (world.get_entity_name(agent.entity)) |n| {
                 const len = @min(n.len, re.name.len);
@@ -1094,6 +1117,11 @@ pub const DisplayBridge = struct {
         self.back_buffer.talker_count = @intCast(capture_talkers(world, vm, &self.back_buffer.talkers));
         self.back_buffer.shaded_count = @intCast(capture_subjects(world, image_mod.SHADED_RELATION, &self.back_buffer.shaded));
         self.back_buffer.palettes_on_count = @intCast(capture_subjects(world, image_mod.PALETTE_RELATION, &self.back_buffer.palettes_on));
+        self.back_buffer.verbs_on_count = @intCast(capture_subjects(world, command_mod.VERBS_RELATION, &self.back_buffer.verbs_on));
+        self.back_buffer.hud_hidden = if (world.lookup_relation(command_mod.HUD_HIDDEN_RELATION)) |rel|
+            active_scene_id != .none and world.has_fact(active_scene_id, rel, null)
+        else
+            false;
 
         // 8. Capture active fibers for debug inspector (P9-01, D-011)
         var fib_count: usize = 0;
@@ -1576,4 +1604,37 @@ test "P48-25: RenderLook captures 60-byte names and debug_fact renders numeric o
         }
     }
     try testing.expect(saw_coins);
+}
+
+test "P68-02 / D-320: HudHidden(Scene) sets hud_hidden only while that scene is active" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const terminal = try world.intern_entity("Terminal");
+    const hall = try world.intern_entity("Hall");
+    const hud_rel = try world.intern_relation(command_mod.HUD_HIDDEN_RELATION, .set);
+    try world.remember(terminal, hud_rel, 0, 0);
+
+    var chunk = vm_mod.BytecodeChunk.init(testing.allocator);
+    defer chunk.deinit();
+    var vm = VM.init(testing.allocator, &world, &chunk);
+    defer vm.deinit();
+
+    var bridge = DisplayBridge.init();
+    try vm.transition_to_scene(hall);
+    bridge.capture_frame(&world, &spatial, &vm);
+    bridge.swap();
+    try testing.expect(!bridge.get_frame().hud_hidden);
+
+    try vm.transition_to_scene(terminal);
+    bridge.capture_frame(&world, &spatial, &vm);
+    bridge.swap();
+    try testing.expect(bridge.get_frame().hud_hidden);
+
+    _ = world.forget(terminal, hud_rel, null);
+    bridge.capture_frame(&world, &spatial, &vm);
+    bridge.swap();
+    try testing.expect(!bridge.get_frame().hud_hidden);
 }

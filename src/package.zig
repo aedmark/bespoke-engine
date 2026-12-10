@@ -209,6 +209,10 @@ pub const Section = enum(u8) {
     /// draws everyone on the floor, which changes no fact. Written only when a walk area has a
     /// `height`.
     walk_heights,
+    /// Named verb sets (`verbset <Name>:`, P68-01, D-319): a u8 count, then per verbset its
+    /// entity id (u32), name, u8 verb count, and per verb its cue, label, word, and flags
+    /// (`bit 0 = at_range`). Optional: a reader that skips it keeps the stock 5-verb bar.
+    verbsets,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -218,7 +222,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -236,7 +240,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
     "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
-    "WKHT".*,
+    "WKHT".*, "VRBS".*,
 };
 
 comptime {
@@ -2722,6 +2726,22 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .verbsets => {
+            if (compiled.verbsets.items.len == 0) return false;
+            try w.writeByte(@intCast(compiled.verbsets.items.len));
+            for (compiled.verbsets.items) |vs| {
+                try w.writeInt(u32, vs.entity.to_int(), .little);
+                try write_str(w, vs.name);
+                try w.writeByte(@intCast(vs.verbs.len));
+                for (vs.verbs) |v| {
+                    try write_str(w, v.cue);
+                    try write_str(w, v.label);
+                    try write_str(w, v.word);
+                    try w.writeByte(if (v.at_range) 1 else 0);
+                }
+            }
+            return true;
+        },
         .fm_patches => return used(compiled.fm_patches.items.len) and try done(write_fm_patches(w, compiled.fm_patches.items)),
         .sid_patches => return used(compiled.sid_patches.items.len) and try done(write_sid_patches(w, compiled.sid_patches.items)),
         .regions => {
@@ -3773,6 +3793,56 @@ pub fn load_package_linked(
         }
         try finish(&stream);
     };
+    var verbsets: std.ArrayListUnmanaged(command_mod.VerbSetDecl) = .empty;
+    errdefer {
+        for (verbsets.items) |*vs| vs.deinit_owned(allocator);
+        verbsets.deinit(allocator);
+    }
+    if (comptime linked.contains(.verbsets)) if (table.get(.verbsets)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        const count = try stream.takeByte();
+        if (count == 0 or count > command_mod.MAX_VERBSETS) return error.InvalidVerbSet;
+        try verbsets.ensureTotalCapacity(allocator, count);
+        for (0..count) |_| {
+            const entity = EntityId.from_int(try stream.takeInt(u32, .little));
+            if (world.get_entity_name(entity) == null) return error.InvalidVerbSet;
+            const name = try read_str(allocator, &stream);
+            errdefer allocator.free(name);
+            if (name.len == 0) return error.InvalidVerbSet;
+            for (verbsets.items) |prior| {
+                if (std.mem.eql(u8, prior.name, name)) return error.InvalidVerbSet;
+            }
+            const verb_count = try stream.takeByte();
+            if (verb_count == 0 or verb_count > command_mod.MAX_VERBS_PER_SET) return error.InvalidVerbSet;
+            const verbs = try allocator.alloc(command_mod.VerbDecl, verb_count);
+            var initialized: usize = 0;
+            errdefer {
+                for (verbs[0..initialized]) |*v| v.deinit_owned(allocator);
+                allocator.free(verbs);
+            }
+            for (0..verb_count) |vi| {
+                const cue = try read_str(allocator, &stream);
+                errdefer allocator.free(cue);
+                const label = try read_str(allocator, &stream);
+                errdefer allocator.free(label);
+                const word = try read_str(allocator, &stream);
+                errdefer allocator.free(word);
+                const vflags = try stream.takeByte();
+                if (cue.len == 0 or label.len == 0 or label.len > command_mod.MAX_VERB_LABEL or
+                    word.len == 0 or word.len > command_mod.MAX_VERB_WORD or (vflags & ~@as(u8, 1)) != 0)
+                {
+                    return error.InvalidVerbSet;
+                }
+                for (verbs[0..vi]) |prior| {
+                    if (std.mem.eql(u8, prior.cue, cue)) return error.InvalidVerbSet;
+                }
+                verbs[vi] = .{ .cue = cue, .label = label, .word = word, .at_range = (vflags & 1) != 0 };
+                initialized += 1;
+            }
+            verbsets.appendAssumeCapacity(.{ .name = name, .entity = entity, .verbs = verbs });
+        }
+        try finish(&stream);
+    };
     var responses: std.ArrayListUnmanaged(command_mod.Response) = .empty;
     errdefer {
         for (responses.items) |*r| r.deinit_owned(allocator);
@@ -3900,6 +3970,7 @@ pub fn load_package_linked(
         .branches = branches,
         .speeds = speeds,
         .buttons = buttons,
+        .verbsets = verbsets,
         .responses = responses,
         .regions = regions,
         .party = party,
@@ -6543,4 +6614,74 @@ test "D-308: compatibility fixture format-1-wide-room.bspk loads a room two scre
     // The crane's mark stands on the second screen.
     const crane = spatial.graph.find_waypoint_in_room(quay, "Crane").?;
     try testing.expectEqual(@as(u32, 600), spatial_mod.world_to_art(spatial.graph.get_waypoint(crane).?.pos).x);
+}
+
+test "P68-01 / D-319: verbsets ride in optional VRBS section, unknown readers skip it, and bad VRBS bytes are refused" {
+    const testing = std.testing;
+    const script =
+        \\scene Reef:
+        \\  cast: Hero
+        \\  props: Anchor
+        \\  marks: Bottom
+        \\verbset Drowning:
+        \\  verb Swims: "SWIM" word "Swim to"
+        \\  verb Breathes: "BREATHE" at range
+    ;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, script, &bytes);
+    const payload = bytes.items[@sizeOf(PackageHeader)..];
+    const table = try read_section_table(payload);
+    const vrbs = table.get(.verbsets).?;
+    const header_at = @intFromPtr(vrbs.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("VRBS", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(usize, 1), loaded.verbsets.items.len);
+        const vs = loaded.verbsets.items[0];
+        try testing.expectEqualStrings("Drowning", vs.name);
+        try testing.expectEqual(world.lookup_entity("Drowning").?, vs.entity);
+        try testing.expectEqual(@as(usize, 2), vs.verbs.len);
+        try testing.expectEqualStrings("Swim to", vs.verbs[0].word);
+        try testing.expect(!vs.verbs[0].at_range);
+        try testing.expect(vs.verbs[1].at_range);
+    }
+    {
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "VRB9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(usize, 0), loaded.verbsets.items.len);
+    }
+    {
+        // Corrupt the first verb's flags byte: count (1) + entity (4) + name (2+8) + verb_count (1)
+        // + cue (2+5) + label (2+4) + word (2+7) = 38 bytes into VRBS.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(vrbs.ptr) - @intFromPtr(bytes.items.ptr) + 38;
+        try testing.expectEqual(@as(u8, 0), bad[at]);
+        bad[at] = 2;
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidVerbSet, load_package(testing.allocator, &stream, &world, &spatial));
+    }
 }

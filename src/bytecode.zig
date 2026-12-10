@@ -151,6 +151,8 @@ pub const Opcode = enum(u8) {
     /// `approach` pushed), target: u32, actor: u32. Pushes 1 or 0, and on 1 turns the two
     /// toward each other when the target is a person (D-284).
     arrived_to_act = 0x62,
+    /// Transfers liquid between declared vessels. Pops target, then source (EntityIds).
+    pour = 0x63,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -229,6 +231,7 @@ pub fn validate(code: []const u8) ValidationError!void {
             .choices_begin,
             .approach,
             .arrived_to_act,
+            .pour,
             => {},
             .push_local, .forget, .query_has => try skip_bytes(code, &pc, 1),
             .push_relation => try skip_bytes(code, &pc, 2),

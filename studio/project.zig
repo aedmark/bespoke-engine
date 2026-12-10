@@ -4094,6 +4094,44 @@ test "the dialogue editor lists a block's lines with depths, writes one, and pre
     try std.testing.expect(result_has(&p, "no dialogue 'Nowhere'"));
 }
 
+test "P68-05: the dialogue editor round-trips staging lines inside a dialogue block" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+    const before =
+        "scene Quay:\n  cast: Hero, Guide\n\n" ++
+        "on cue Chime(who):\n  say Hero: \"Ding.\"\n\n" ++
+        "on cue Greets(a, b):\n  say Guide: \"Well met.\"\n\n" ++
+        "dialogue AskGuide:\n  speaker Guide\n  say \"Watch.\"\n  choice \"Goodbye.\":\n    say \"Bye.\"\n\n" ++
+        "on cue TalksTo(Hero, Guide):\n  talk AskGuide\n";
+    try p.add("main.bespoke", before);
+
+    const edit =
+        "dialogue\tAskGuide\n" ++
+        "line\t0\tspeaker Guide\n" ++
+        "line\t0\tsay \"Watch.\"\n" ++
+        "line\t0\tanimate(Guide, Nod)\n" ++
+        "line\t0\tshake screen for 2 ticks\n" ++
+        "line\t0\tfire Chime(Guide)\n" ++
+        "line\t0\tact Greets(Hero, Guide)\n" ++
+        "line\t0\twait 2 ticks\n" ++
+        "line\t0\tchoice \"Goodbye.\":\n" ++
+        "line\t1\twait 1 ticks\n" ++
+        "line\t1\tsay \"Bye.\"\n";
+    try std.testing.expect(try p.preview_dialogue(edit));
+    try std.testing.expect(try p.write_dialogue("main.bespoke", edit));
+    try std.testing.expectEqualStrings(
+        "scene Quay:\n  cast: Hero, Guide\n\n" ++
+            "on cue Chime(who):\n  say Hero: \"Ding.\"\n\n" ++
+            "on cue Greets(a, b):\n  say Guide: \"Well met.\"\n\n" ++
+            "dialogue AskGuide:\n  speaker Guide\n  say \"Watch.\"\n  animate(Guide, Nod)\n  shake screen for 2 ticks\n  fire Chime(Guide)\n  act Greets(Hero, Guide)\n  wait 2 ticks\n  choice \"Goodbye.\":\n    wait 1 ticks\n    say \"Bye.\"\n\n" ++
+            "on cue TalksTo(Hero, Guide):\n  talk AskGuide\n",
+        p.find("main.bespoke").?,
+    );
+    try std.testing.expect(try p.dialogue("main.bespoke"));
+    try std.testing.expect(result_has(&p, "\"text\":\"wait 2 ticks\""));
+    try std.testing.expect(!try p.preview_dialogue("dialogue\tAskGuide\nline\t0\tspeaker Guide\nline\t0\twalk Hero to Quay\n"));
+}
+
 test "set_image_frames rewrites only frames WxH, checks with the compiler, and rolls back on refusal" {
     var p = Project.init(std.testing.allocator);
     defer p.deinit();

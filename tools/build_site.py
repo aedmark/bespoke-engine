@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Generate the showcase gallery and the standalone proof pages.
 
-    zig build wasm-proofs harbour
+    zig build wasm-proofs studio harbour
     python3 tools/build_site.py
     python3 tools/build_site.py --check
 
-The homepage links to standalone game and proof pages. The proof pages
-carry bespoke-proofs.wasm and run from file://. Edit the inputs, not the generated regions.
+The homepage links to standalone games, proofs, and the Music Showcase. Proof pages carry
+bespoke-proofs.wasm. Concert pages pair bespoke-play.wasm with packages compiled from the
+Studio example scripts.
 """
 from __future__ import annotations
 
@@ -16,7 +17,9 @@ import gzip
 import html as html_lib
 import json
 import re
+import subprocess
 import sys
+import tempfile
 import textwrap
 from pathlib import Path
 
@@ -32,6 +35,12 @@ SIGNAL_47_PATH = ROOT / "site" / "signal-47.html"
 SIGNAL_47_ARTIFACT = ROOT / "zig-out" / "signal-47" / "index.html"
 PAPER_KINGDOM_PATH = ROOT / "site" / "paper-kingdom.html"
 PAPER_KINGDOM_ARTIFACT = ROOT / "zig-out" / "paper-kingdom" / "index.html"
+MUSIC_HUB_PATH = ROOT / "site" / "music.html"
+MUSIC_ROUTES = {
+    "fm_concert": "fm-concert.html",
+    "sid_concert": "sid-concert.html",
+    "custom_synth": "custom-synth.html",
+}
 # What each built game page is made from. A build older than any of these is stale: the check
 # would otherwise compare the committed page with an old build and pass, as it did for the
 # 1.2.0 release commit, which CI (building fresh) then failed.
@@ -92,6 +101,7 @@ PLACEHOLDER = "__BESPOKE_PROOFS_WASM_BASE64__"
 GALLERY_PATH = Path(__file__).with_name("site_gallery.json")
 GALLERY_START = "<!-- SITE_GALLERY_START -->"
 GALLERY_END = "<!-- SITE_GALLERY_END -->"
+MUSIC_SHELL_LOADER = "WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {})"
 
 
 def load_wasm(path: Path = WASM_ARTIFACT) -> bytes:
@@ -262,6 +272,87 @@ def render_proof_page(html: str) -> str:
     return render_page(html, PROOF_PAGE_JS_PATH.read_text(encoding="utf-8"), load_wasm(), PROOF_PAGE_JS_PATH)
 
 
+def music_examples() -> list[dict]:
+    manifest = json.loads((ROOT / "studio" / "examples.json").read_text(encoding="utf-8"))
+    by_id = {example["id"]: example for example in manifest["examples"]}
+    return [by_id[example_id] for example_id in MUSIC_ROUTES]
+
+
+def music_page_path(example: dict) -> Path:
+    name = MUSIC_ROUTES[example["id"]]
+    if example["showcase"] != name:
+        raise SystemExit(f"{example['id']} must retain its standalone showcase route {name}")
+    return ROOT / "site" / name
+
+
+def render_music_page(shell: str, title: str, wasm: str, package: bytes, license_text: str) -> str:
+    title = html_lib.escape(title)
+    package_b64 = base64.b64encode(package).decode("ascii")
+    loader = (
+        "new Response(new Blob([fromBase64(WASM_BASE64)]).stream().pipeThrough(new DecompressionStream('gzip')))\n"
+        "  .arrayBuffer().then(bytes => WebAssembly.instantiate(bytes, {})).then(({ instance }) => {\n"
+        f"    const pkg = fromBase64('{package_b64}');\n"
+        "    const e = instance.exports;\n"
+        "    const at = e.play_alloc(pkg.length);\n"
+        "    if (!at) throw new Error('The music package does not fit in memory.');\n"
+        "    new Uint8Array(e.memory.buffer, at, pkg.length).set(pkg);\n"
+        "    return { instance };\n"
+        "  })"
+    )
+    if shell.count(MUSIC_SHELL_LOADER) != 1:
+        raise SystemExit("the stage shell must contain one generated Wasm loader")
+    shell = shell.replace(MUSIC_SHELL_LOADER, loader).replace("{{name}}", title)
+    controls = shell.index('<p id="controls">')
+    script_start = shell.index("<script>", controls)
+    clock = shell.index("const TICK_MS", script_start)
+    canvas = shell.index('<canvas id="stage"')
+    return (
+        shell[:canvas].replace(
+            "</style>",
+            "  a, button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; }\n"
+            "  a { color: #b8e3ff; }\n"
+            "  #controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 0 12px; }\n"
+            "</style>",
+        )
+        + '<nav aria-label="Music Showcase"><a href="music.html">Music Showcase</a></nav>\n'
+        + f"<h1>{title}</h1>\n"
+        + "<p>Turn sound on and choose Ensemble or an instrument.</p>\n"
+        + shell[controls:shell.index("</p>", controls) + 4] + "\n"
+        + shell[canvas:controls]
+        + f"{START_MARKER}\n<script>\n"
+        + f"const WASM_BASE64 = '{wasm}';\n"
+        + "const fromBase64 = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));\n"
+        + shell[clock:].replace(
+            "</script>\n</body>",
+            f'</script>\n{END_MARKER}\n<template id="bespoke-license"><pre>{html_lib.escape(license_text)}</pre></template>\n</body>',
+        )
+    )
+
+
+def render_music_pages() -> dict[Path, str]:
+    cli = ROOT / "zig-out" / "bin" / "bespoke"
+    play = cli.with_name("bespoke-play.wasm")
+    if not cli.is_file() or not play.is_file():
+        raise SystemExit("music pages need the CLI and play module; run `zig build` and `zig build studio` first")
+    wasm = base64.b64encode(gzip.compress(load_wasm(play), compresslevel=9, mtime=0)).decode("ascii")
+    shell = (ROOT / "src" / "scaffold" / "index.html.tmpl").read_text(encoding="utf-8")
+    license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    pages = {}
+    with tempfile.TemporaryDirectory(prefix="bespoke-music-") as tmp:
+        package = Path(tmp) / "music.bspk"
+        for example in music_examples():
+            source_root = ROOT / example["root"]
+            source = source_root / example["main"]
+            result = subprocess.run(
+                [str(cli), "compile", str(source), "--root", str(source_root), "-o", str(package)],
+                capture_output=True, text=True,
+            )
+            if result.returncode:
+                raise SystemExit(f"{shown(source)}: {result.stderr.strip() or result.stdout.strip()}")
+            pages[music_page_path(example)] = render_music_page(shell, example["title"], wasm, package.read_bytes(), license_text)
+    return pages
+
+
 _WASM_B64_RE = re.compile(r"(const WASM_BASE64 = ')([A-Za-z0-9+/=]+)(')")
 
 
@@ -314,6 +405,8 @@ def main(argv: list[str] | None = None) -> int:
     rendered.append((SIGNAL_47_PATH, signal47, load_signal_47()))
     paper = PAPER_KINGDOM_PATH.read_text(encoding="utf-8") if PAPER_KINGDOM_PATH.exists() else None
     rendered.append((PAPER_KINGDOM_PATH, paper, load_paper_kingdom()))
+    for path, page in render_music_pages().items():
+        rendered.append((path, path.read_text(encoding="utf-8") if path.exists() else None, page))
 
     if args.check:
         stale = [path for path, html, page in rendered if html is None or not pages_match(html, page)]

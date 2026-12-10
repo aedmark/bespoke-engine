@@ -7,6 +7,22 @@ scene Tavern:
   marks: Hearth, Bar, Cellar
   backdrop: TavernBackdrop
 
+room Tavern:
+  mark Hearth at 69 94
+  mark Bar at 159 94
+  mark Cellar at 249 94
+  prop Fireplace at 68 64
+  prop BarCounter at 160 72
+  prop WineCask at 250 71
+  walk to Fireplace at 68 94
+  walk to BarCounter at 160 94
+  walk to WineCask at 250 94
+  walkway Hearth to Bar
+  walkway Bar to Cellar
+  start Guard at Hearth
+  start Bard at Bar
+  start Cat at Hearth
+
 image TavernBackdrop from "art/tavern_heist/tavern.png"
 area Fireplace: 42 40 52 48
 area BarCounter: 122 56 76 32
@@ -24,6 +40,25 @@ routine Patrol(Guard):
   walk Guard to Cellar
   wait 5 ticks
   walk Guard to Hearth
+
+on cue TalksTo(Cat, Bard):
+  if Carries(Cat, Cheese):
+    say Bard: "Enjoy your supper, little thief."
+    done
+  say Bard: "A tune for the guard? I know just the one."
+  remember CharmedBy(Guard, Bard) for 18 ticks
+
+on cue Takes(Cat, Guard):
+  if Carries(Cat, Cheese):
+    say Cat: "One wedge is plenty."
+    done
+  if not CharmedBy(Guard, Bard):
+    say Guard: "Paws off. This cheese is mine."
+    done
+  if Carries(Guard, Cheese):
+    forget Carries(Guard, Cheese)
+    remember Carries(Cat, Cheese)
+    say Cat: "The cheese is mine. Supper at last!"
 
 when CharmedBy(Guard, Bard):
   interrupt Guard with:

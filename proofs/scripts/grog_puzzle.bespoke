@@ -33,6 +33,7 @@ look LockDissolved: CellLockSheet
 sprite CellLock: LockIntact
 
 relation Carries(holder, item)
+property Volume(vessel, measures)
 
 player Mara
 remember Carries(Mara, CupA)
@@ -58,7 +59,35 @@ on cue LooksAt(Mara, CellLock):
   if CellLock is dissolved:
     say Ivo: "The lock is gone. I owe you a drink that stays in its cup."
   if CellLock is not dissolved:
-    say Ivo: "Four measures should reach the tumblers. Hurry before the cups surrender."
+    say Ivo: "Four measures must reach the tumblers. Pour cup A into B, then B into C as you walk."
+
+on cue Uses(Mara, CupA, CupB):
+  if Volume(CupA, 0):
+    say Mara: "Cup A is empty. Restart to try the crossing again."
+    done
+  pour CupA into CupB
+  if Volume(CupA, 0):
+    fire Pours(Mara, CupA, CupB)
+
+on cue Uses(Mara, CupB, CupC):
+  if Volume(CupB, 0):
+    say Mara: "Cup B is empty. Restart to try the crossing again."
+    done
+  pour CupB into CupC
+  if Volume(CupB, 0):
+    fire Pours(Mara, CupB, CupC)
+
+on cue Uses(Mara, CupC, CellLock):
+  if CellLock is dissolved:
+    say Ivo: "The lock is already gone."
+    done
+  if not StandsAt(Mara, LockMark):
+    say Mara: "I need to stand by the lock to pour without spilling."
+    done
+  if 4 points of Volume(CupC, _):
+    fire Dissolves(Mara, CellLock)
+    done
+  say Mara: "Less than four measures left. Restart and pour sooner."
 
 on cue Pours(Mara, CupA, CupB):
   say Mara: "Cup A hisses. I throw the grog into Cup B without losing a drop."

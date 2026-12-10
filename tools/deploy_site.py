@@ -6,7 +6,7 @@
 
 `export` writes dist/site/: the homepage with sharing metadata and a service worker,
 The Harbour, Lantern Watch, The Sunken Vault, Signal 47, The Paper Kingdom, the nineteen standalone proof pages, the
-Studio, the homepage's screenshots, the FM, SID, and Custom Synth pages, and the manual and state pages
+Studio, the homepage's screenshots, the Music Showcase and its three concert pages, and the manual and state pages
 it links (docs/manual.html, docs/state.html). The worker precaches the homepage
 and Harbour under a content-named cache. The source pages are not changed. Export refuses
 stale input. Uploading dist/site/ is done by hand (D-074).
@@ -24,8 +24,6 @@ ROOT = Path(__file__).resolve().parent.parent
 SITE_HTML = ROOT / "site" / "index.html"
 DEFAULT_OUT = ROOT / "dist" / "site"
 DOCS_PAGES = (ROOT / "docs" / "manual.html", ROOT / "docs" / "state.html")
-# Audio pages the homepage links; committed as written, with no build step to check against.
-AUDIO_PAGES = tuple(ROOT / "site" / name for name in ("fm-concert.html", "sid-concert.html", "custom-synth.html"))
 HEAD_MARKER = "<!-- DEPLOY_METADATA -->"
 BODY_MARKER = "<!-- DEPLOY_SERVICE_WORKER -->"
 
@@ -184,6 +182,13 @@ def export(out_dir: Path, site_url: str | None, page_path: Path = SITE_HTML, che
             (build.PAPER_KINGDOM_PATH, lambda _: build.load_paper_kingdom(), str.__eq__),
         ]
         inputs.extend((p, build.render_proof_page, build.pages_match) for p in build.PROOF_PAGE_PATHS)
+        try:
+            music = build.render_music_pages() if check_current else {}
+        except SystemExit as exc:
+            raise DeployError(str(exc)) from exc
+        for example in build.music_examples():
+            path = build.music_page_path(example)
+            inputs.append((path, lambda _, page=path: music[page], build.pages_match))
         # The Studio goes out as a page to try (D-212), checked against a fresh build like the rest.
         studio = load_build_studio()
         inputs.append((studio.STUDIO_PATH, lambda _: studio.build_page(), studio.pages_match))
@@ -214,7 +219,7 @@ def export(out_dir: Path, site_url: str | None, page_path: Path = SITE_HTML, che
             path.write_bytes(shot.read_bytes())
             written.append(path)
         # The homepage links these by relative path; without them the uploaded site has dead links.
-        for source, target in [*((a, out_dir) for a in AUDIO_PAGES), *((d, out_dir / "docs") for d in DOCS_PAGES)]:
+        for source, target in [(build.MUSIC_HUB_PATH, out_dir), *((d, out_dir / "docs") for d in DOCS_PAGES)]:
             if not source.is_file():
                 raise DeployError(f"{source.relative_to(ROOT)} is missing")
             path = target / source.name

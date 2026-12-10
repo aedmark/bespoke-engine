@@ -326,6 +326,8 @@ pub const BrowserInputEvent = struct {
 /// A verb on a person or prop, held while the player walks to `wp` beside it (D-092).
 pub const Approach = struct {
     verb: WasmVerb,
+    /// When set, the held verb belongs to the active `verbset` (P68-01, D-319).
+    custom_verb_index: ?u8 = null,
     target: EntityId,
     examine: ?[]const u8,
     wp: u16,
@@ -415,6 +417,8 @@ pub const WasmRuntime = struct {
     decks: []const Deck,
     deck_index: u8 = 0,
     active_verb: WasmVerb = .walk,
+    active_custom_verb: u8 = 0,
+    last_verbset: EntityId = .none,
     is_paused: bool = false,
     hovered_x: i32 = 0,
     hovered_y: i32 = 0,
@@ -633,6 +637,7 @@ pub const WasmRuntime = struct {
         if (self.hypervisor) |hv| dialogue_panel.clear_display_names_for(hv.active_world());
         // The art is borrowed from the program about to be dropped.
         self.window.set_art(null);
+        self.window.set_verbsets(&.{});
         var new_world = try World.init(self.allocator, WASM_WORLD_ARENA_SIZE);
         var new_world_owned = true;
         errdefer if (new_world_owned) new_world.deinit();
@@ -668,6 +673,8 @@ pub const WasmRuntime = struct {
         self.window.inspector_filter = .{};
         self.distaff = .{};
         self.active_verb = .walk;
+        self.active_custom_verb = 0;
+        self.last_verbset = .none;
         self.is_paused = false;
         self.max_history_tick = 0;
         self.snapshot_head = 0;
@@ -844,6 +851,7 @@ pub const WasmRuntime = struct {
         const program = &self.program.?;
         // The script's art draws on the browser frame as on the desktop (P46-03, D-097).
         self.window.set_art(&program.art);
+        self.window.set_verbsets(program.verbsets.items);
         // Browser saves name this build too (P48-08, D-162).
         self.saves.program = program.identity();
         // Names on screen read the script's `name` lines (P48-09, D-179).
@@ -858,6 +866,7 @@ pub const WasmRuntime = struct {
         try host_mod.initialize_subsystems(&self.world, program);
         try self.vm.load_compiled_rules(program);
         self.player_entity = try host_mod.start_script(&self.world, &self.spatial, &self.vm, program);
+        if (try host_mod.reconcile_party_player(&self.vm, program, self.player_entity)) |next| self.player_entity = next;
         // A script that never names its opening scene starts in its first mark's room, the room
         // the stage shows anyway, so music and scene rules have a scene (D-071).
         if (self.vm.current_scene == null and self.spatial.graph.waypoints.items.len > 0) {
@@ -933,23 +942,51 @@ pub const WasmRuntime = struct {
     /// A verb on a person or prop in a script deck fires the script's cue for the player and
     /// runs the tick that answers it (D-069). Without a handler the banner says so; LOOK at a
     /// prop then falls back to its examine text.
+    fn sync_verbset(self: *WasmRuntime, frame: *const display_mod.RenderFrame) ?*const command_mod.VerbSetDecl {
+        const prog = if (self.program) |*p| p else {
+            self.last_verbset = .none;
+            self.active_custom_verb = 0;
+            return null;
+        };
+        const vs = display_mod.active_verbset(prog.verbsets.items, frame);
+        const cur: EntityId = if (vs) |s| s.entity else .none;
+        if (cur != self.last_verbset) {
+            self.last_verbset = cur;
+            self.active_custom_verb = 0;
+        }
+        if (vs) |s| {
+            if (self.active_custom_verb >= s.verbs.len) self.active_custom_verb = 0;
+        }
+        return vs;
+    }
+
     fn act_on(self: *WasmRuntime, target: EntityId, examine: ?[]const u8) anyerror!?BrowserActionTag {
         if (self.program == null) return null;
+        const frame = self.capture();
+        const active_vs = self.sync_verbset(frame);
         // An item in hand goes with a USE click, and leaves the hand once given (D-094).
-        const item: EntityId = if (self.active_verb == .use_with) self.selected_item else .none;
+        const item: EntityId = if (self.selected_item != .none and (active_vs != null or frame.hud_hidden or self.active_verb == .use_with)) self.selected_item else .none;
         self.selected_item = .none;
-        // Walk to the person or prop first (D-092); LOOK acts from where the player stands.
-        if (self.active_verb != .look_at and self.player_entity != .none and target != self.player_entity) {
+        if (frame.hud_hidden and active_vs == null and item == .none) {
+            const prev_verb = self.active_verb;
+            self.active_verb = .use_with;
+            defer self.active_verb = prev_verb;
+            return self.act_now_verb(target, examine, .none, null, true);
+        }
+        const custom_idx: ?u8 = if (item == .none and active_vs != null) self.active_custom_verb else null;
+        const at_range = if (custom_idx) |ci| active_vs.?.verbs[ci].at_range else (item == .none and self.active_verb == .look_at);
+        // Walk to the person or prop first (D-092); LOOK and `at range` act from where the player stands.
+        if (!at_range and self.player_entity != .none and target != self.player_entity) {
             // A person in a scene with walk areas is reached beside them, on the floor (D-284).
-            if (try self.approach_person(target, examine, item)) |tag| return tag;
+            if (try self.approach_person(target, examine, item, custom_idx)) |tag| return tag;
             // A prop with a walk-to point on a floor is reached on it (D-295).
-            if (try self.approach_prop(target, examine, item)) |tag| return tag;
+            if (try self.approach_prop(target, examine, item, custom_idx)) |tag| return tag;
             if (self.reach_mark(target)) |wp| {
                 const at = self.spatial.agents.get(self.player_entity);
                 const there = if (at) |a| a.current_wp == wp and !self.spatial.is_moving(self.player_entity) else true;
                 if (!there and try self.plan_walk_to_act(wp)) {
                     const world = self.active_world();
-                    self.approach = .{ .verb = self.active_verb, .target = target, .examine = examine, .wp = wp, .asked_tick = self.clock(), .item = item };
+                    self.approach = .{ .verb = self.active_verb, .custom_verb_index = custom_idx, .target = target, .examine = examine, .wp = wp, .asked_tick = self.clock(), .item = item };
                     var name_buf: [48]u8 = undefined;
                     const name = dialogue_panel.entity_name(world, target, &name_buf) orelse phrase_mod.text(world, .thing_fallback);
                     var buf: [80]u8 = undefined;
@@ -958,7 +995,7 @@ pub const WasmRuntime = struct {
                 }
             }
         }
-        return self.act_now(target, examine, item, true);
+        return self.act_now_verb(target, examine, item, custom_idx, true);
     }
 
     /// Plans the player's walk around marks the world blocks (`WaypointBlocked`, blocking grid
@@ -1061,7 +1098,7 @@ pub const WasmRuntime = struct {
     /// the caller walks to the person's mark as before; `.walk_issued` once the walk starts; a
     /// player already resting within two art pixels of the spot gets null too and acts at once
     /// from the caller's own check.
-    fn approach_person(self: *WasmRuntime, target: EntityId, examine: ?[]const u8, item: EntityId) anyerror!?BrowserActionTag {
+    fn approach_person(self: *WasmRuntime, target: EntityId, examine: ?[]const u8, item: EntityId, custom_verb_index: ?u8) anyerror!?BrowserActionTag {
         if (self.spatial.agents.get(target) == null) return null;
         const frame = self.capture();
         var idx: ?usize = null;
@@ -1074,7 +1111,7 @@ pub const WasmRuntime = struct {
         const off_x = @as(i32, @intCast(here.x)) - at.at.x;
         const off_y = @as(i32, @intCast(here.y)) - at.at.y;
         if (!walker.is_moving and @abs(off_x) <= 2 and @abs(off_y) <= 2) {
-            return try self.act_now(target, examine, item, true);
+            return try self.act_now_verb(target, examine, item, custom_verb_index, true);
         }
         const t = at.target;
         const planned = if (t.spot) |spot| blk: {
@@ -1084,7 +1121,7 @@ pub const WasmRuntime = struct {
         } else try self.plan_walk_to_act(t.mark);
         if (!planned) return null;
         self.window.target_wp = if (t.spot == null) t.mark else null;
-        self.approach = .{ .verb = self.active_verb, .target = target, .examine = examine, .wp = t.mark, .asked_tick = self.clock(), .item = item, .to_spot = t.spot != null };
+        self.approach = .{ .verb = self.active_verb, .custom_verb_index = custom_verb_index, .target = target, .examine = examine, .wp = t.mark, .asked_tick = self.clock(), .item = item, .to_spot = t.spot != null };
         const world = self.active_world();
         var name_buf: [48]u8 = undefined;
         const name = dialogue_panel.entity_name(world, target, &name_buf) orelse phrase_mod.text(world, .thing_fallback);
@@ -1096,18 +1133,18 @@ pub const WasmRuntime = struct {
     /// Walks the player to prop `target`'s walk-to point (P62-02, D-295) and holds the verb until
     /// it arrives. Null when the prop has no walk-to point or its room no floor, so the caller
     /// walks to the mark nearest it; a player already resting there acts at once.
-    fn approach_prop(self: *WasmRuntime, target: EntityId, examine: ?[]const u8, item: EntityId) anyerror!?BrowserActionTag {
+    fn approach_prop(self: *WasmRuntime, target: EntityId, examine: ?[]const u8, item: EntityId, custom_verb_index: ?u8) anyerror!?BrowserActionTag {
         const walker = self.spatial.agents.get(self.player_entity) orelse return null;
         const here = self.spatial.graph.get_waypoint(walker.current_wp) orelse return null;
         const reach = self.spatial.prop_reach(here.room, target) orelse return null;
         const spot = reach.spot orelse return null;
         if (!walker.is_moving and @abs(walker.pos.x - spot.x) <= 1 and @abs(walker.pos.y - spot.y) <= 1) {
-            return try self.act_now(target, examine, item, true);
+            return try self.act_now_verb(target, examine, item, custom_verb_index, true);
         }
         if (!try self.spatial.walk_to_spot(self.active_world(), self.player_entity, reach.mark, spot, false)) return null;
         self.is_paused = false;
         self.window.target_wp = null;
-        self.approach = .{ .verb = self.active_verb, .target = target, .examine = examine, .wp = reach.mark, .asked_tick = self.clock(), .item = item, .to_spot = true };
+        self.approach = .{ .verb = self.active_verb, .custom_verb_index = custom_verb_index, .target = target, .examine = examine, .wp = reach.mark, .asked_tick = self.clock(), .item = item, .to_spot = true };
         const world = self.active_world();
         var name_buf: [48]u8 = undefined;
         const name = dialogue_panel.entity_name(world, target, &name_buf) orelse phrase_mod.text(world, .thing_fallback);
@@ -1146,7 +1183,7 @@ pub const WasmRuntime = struct {
             const verb = self.active_verb;
             self.active_verb = held.verb;
             defer self.active_verb = verb;
-            _ = try self.act_now(held.target, held.examine, held.item, false);
+            _ = try self.act_now_verb(held.target, held.examine, held.item, held.custom_verb_index, false);
         } else if (a.seen_moving) {
             self.approach = null;
             self.set_banner("You can't get there from here.");
@@ -1156,8 +1193,43 @@ pub const WasmRuntime = struct {
     /// Acts on a target now. `run_tick` runs the tick that answers the cue; a held action
     /// released inside a tick leaves that to the tick already running.
     fn act_now(self: *WasmRuntime, target: EntityId, examine: ?[]const u8, item: EntityId, run_tick: bool) anyerror!?BrowserActionTag {
+        return self.act_now_verb(target, examine, item, null, run_tick);
+    }
+
+    fn act_now_verb(self: *WasmRuntime, target: EntityId, examine: ?[]const u8, item: EntityId, custom_verb_index: ?u8, run_tick: bool) anyerror!?BrowserActionTag {
         const program = if (self.program) |*p| p else return null;
         const world = self.active_world();
+        if (item == .none) if (custom_verb_index) |ci| {
+            if (self.player_entity == .none) return null;
+            const frame = self.capture();
+            if (display_mod.active_verbset(program.verbsets.items, frame)) |vs| {
+                if (ci < vs.verbs.len) {
+                    const v = vs.verbs[ci];
+                    if (!v.at_range) try host_mod.face_each_other(world, &self.spatial, self.player_entity, target);
+                    self.distaff.target = target;
+                    self.bind();
+                    if (host_mod.table_answers_first(&self.vm, program, self.player_entity, v.cue, target, null) == null and
+                        (try self.vm.fire_cue(program, v.cue, self.player_entity, target, null)) != null)
+                    {
+                        var name_buf: [48]u8 = undefined;
+                        const tname = dialogue_panel.entity_name(world, target, &name_buf) orelse phrase_mod.text(world, .thing_fallback);
+                        var bbuf: [96]u8 = undefined;
+                        self.set_banner(std.fmt.bufPrint(&bbuf, "{s} {s}.", .{ v.word, tname }) catch v.label);
+                        self.audio.enqueue_sfx(.click);
+                        if (run_tick) try self.step_tick();
+                        return .cue_fired;
+                    }
+                    if (command_mod.response_for(program.responses.items, v.cue, target, null)) |text| {
+                        self.set_banner(text);
+                        if (run_tick and self.turn_clock()) try self.step_tick();
+                        return .cue_fired;
+                    }
+                    self.set_banner(phrase_mod.text(world, .nothing_happens));
+                    if (run_tick and self.turn_clock()) try self.step_tick();
+                    return .cue_fired;
+                }
+            }
+        };
         // A verb other than LOOK on a person turns the two toward each other (D-284).
         if (self.player_entity != .none and (item != .none or self.active_verb != .look_at)) {
             try host_mod.face_each_other(world, &self.spatial, self.player_entity, target);
@@ -1314,7 +1386,8 @@ pub const WasmRuntime = struct {
         const name = dialogue_panel.entity_name(world, item, &name_buf) orelse phrase_mod.text(world, .thing_fallback);
         var buf: [96]u8 = undefined;
         self.bind();
-        if (self.active_verb == .look_at) {
+        const in_custom = self.sync_verbset(self.capture()) != null;
+        if (!in_custom and self.active_verb == .look_at) {
             if ((try self.vm.fire_cue(program, cues.look, self.player_entity, item, null)) != null) {
                 self.narrate(.look_at, .none, item);
                 try self.step_tick();
@@ -1772,16 +1845,27 @@ pub const WasmRuntime = struct {
         // never runs backwards (D-071).
         if (self.clock() < before) self.world.current_tick = before;
         self.bind();
+        if (self.program) |*p| {
+            if (try host_mod.reconcile_party_player(&self.vm, p, self.player_entity)) |next| {
+                self.player_entity = next;
+                self.selected_item = .none;
+                self.approach = null;
+                self.window.cut_motion();
+            }
+        }
 
         self.record_snapshot();
     }
 
-    /// Plays the script's `index`-th party member (P50-25, D-222): the stage follows them, a
-    /// held item and a walk to act stay with the one who was playing, and no tick passes.
+    /// Plays the script's `index`-th active party member (P50-25, D-222, P68-03): the stage
+    /// follows them, a held item and a walk to act stay with the one who was playing, and no tick
+    /// passes.
     pub fn switch_member(self: *WasmRuntime, index: usize) !bool {
         const program = if (self.program) |*p| p else return false;
-        if (index >= program.party.items.len) return false;
-        const member = program.party.items[index];
+        var party_buf: [display_mod.MAX_PARTY_MEMBERS]EntityId = undefined;
+        const members = host_mod.active_party(self.active_world(), program, &party_buf);
+        if (index >= members.len) return false;
+        const member = members[index];
         if (member == self.player_entity) return false;
         self.bind();
         self.selected_item = .none;
@@ -1853,6 +1937,16 @@ pub const WasmRuntime = struct {
                     self.set_banner("Put it away.");
                     return .item_selected;
                 }
+                const frame = self.capture();
+                const chrome = self.window.chrome_visible(frame);
+                if (self.sync_verbset(frame)) |vs| {
+                    self.active_custom_verb = @intCast((@as(usize, self.active_custom_verb) + 1) % vs.verbs.len);
+                    var buf: [48]u8 = undefined;
+                    const msg = std.fmt.bufPrint(&buf, "Active verb: {s}", .{vs.verbs[self.active_custom_verb].label}) catch "Verb changed";
+                    self.set_banner(msg);
+                    return .verb_changed;
+                }
+                if (!chrome) return .none;
                 self.active_verb = self.active_verb.next();
                 var buf: [48]u8 = undefined;
                 const msg = std.fmt.bufPrint(&buf, "Active verb: {s}", .{self.active_verb.label()}) catch "Verb changed";
@@ -1865,24 +1959,32 @@ pub const WasmRuntime = struct {
                 // Every place below is where the desktop window draws it (D-097).
                 const frame = self.capture();
                 const w = self.screen(frame);
+                const chrome = w.chrome_visible(frame);
+                const active_vs = self.sync_verbset(frame);
 
                 // While the inspector is open, the stage belongs to it; the timeline still scrubs.
-                const on_timeline = renderer.on_timeline(ev.x, ev.y, CANVAS_WIDTH);
+                const on_timeline = chrome and renderer.on_timeline(ev.x, ev.y, CANVAS_WIDTH);
                 if (self.inspector_open and !on_timeline) {
                     return if (w.inspector_click(frame, ev.x, ev.y)) .inspector_navigated else .none;
                 }
 
                 // Two-finger touch tap cycles the active adventure verb
                 if (ev.kind == .touch_start and ev.touch_points >= 2) {
-                    self.active_verb = self.active_verb.next();
-                    return .verb_changed;
+                    if (active_vs) |vs| {
+                        self.active_custom_verb = @intCast((@as(usize, self.active_custom_verb) + 1) % vs.verbs.len);
+                        return .verb_changed;
+                    } else if (chrome) {
+                        self.active_verb = self.active_verb.next();
+                        return .verb_changed;
+                    }
+                    return .none;
                 }
 
                 // 1. The timeline bar scrubs.
-                if (renderer.hit_test_timeline(ev.x, ev.y, CANVAS_WIDTH, self.max_history_tick)) |target_tick| {
+                if (chrome) if (renderer.hit_test_timeline(ev.x, ev.y, CANVAS_WIDTH, self.max_history_tick)) |target_tick| {
                     self.scrub_to_tick(target_tick);
                     return .timeline_scrubbed;
-                }
+                };
 
                 // A waiting message takes any other click as "continue" (D-080).
                 if (self.messages.advance()) return .message_dismissed;
@@ -1902,9 +2004,9 @@ pub const WasmRuntime = struct {
                 }
 
                 // A party portrait plays that member (D-222), as on the desktop.
-                if (renderer.hit_test_party_portrait(ev.x, ev.y, frame.party_count, CANVAS_WIDTH)) |p_idx| {
+                if (chrome) if (renderer.hit_test_party_portrait(ev.x, ev.y, frame.party_count, CANVAS_WIDTH)) |p_idx| {
                     return if (try self.switch_member(p_idx)) .party_switched else .none;
-                }
+                };
 
                 // The distaff's note buttons (D-071) take clicks before the world below them.
                 if (frame.distaff.enabled) {
@@ -1917,17 +2019,27 @@ pub const WasmRuntime = struct {
                     }
                 }
 
-                // A click on the command bar focuses it, as Enter does, and is no WALK to the
-                // ground drawn beneath it (D-296).
-                if (self.command_bar_on() and w.command_bar_click(ev.x, ev.y)) return .command_edited;
+                if (chrome) {
+                    // A click on the command bar focuses it, as Enter does, and is no WALK to the
+                    // ground drawn beneath it (D-296).
+                    if (self.command_bar_on() and w.command_bar_click(ev.x, ev.y)) return .command_edited;
 
-                // 2. The verb bar, then the item tray.
-                if (renderer.hit_test_verb_button(ev.x, ev.y, CANVAS_HEIGHT)) |verb| {
-                    self.active_verb = @enumFromInt(@intFromEnum(verb));
-                    self.selected_item = .none;
-                    return .verb_changed;
+                    // 2. The verb bar, then the item tray.
+                    if (active_vs) |vs| {
+                        if (renderer.hit_test_verb_slot(ev.x, ev.y, CANVAS_HEIGHT, vs.verbs.len)) |slot| {
+                            self.active_custom_verb = slot;
+                            self.selected_item = .none;
+                            return .verb_changed;
+                        }
+                    } else {
+                        if (renderer.hit_test_verb_button(ev.x, ev.y, CANVAS_HEIGHT)) |verb| {
+                            self.active_verb = @enumFromInt(@intFromEnum(verb));
+                            self.selected_item = .none;
+                            return .verb_changed;
+                        }
+                    }
+                    if (self.tray_hit(ev.x, ev.y)) |item| return try self.click_item(item);
                 }
-                if (self.tray_hit(ev.x, ev.y)) |item| return try self.click_item(item);
 
                 if (self.watching_other_scene()) {
                     self.set_banner("Watching another room (read-only). Toggle View to return.");
@@ -1937,7 +2049,7 @@ pub const WasmRuntime = struct {
                 const marks = frame.waypoints[0..frame.waypoint_count];
 
                 // 3. With WALK, marks come first.
-                if (self.active_verb == .walk) {
+                if (active_vs == null and !frame.hud_hidden and self.active_verb == .walk) {
                     if (renderer.hit_test_waypoint(self.window.stage_point(ev.x, ev.y).x, self.window.stage_point(ev.x, ev.y).y, marks, CANVAS_WIDTH, CANVAS_HEIGHT)) |wp_id| {
                         if (self.player_entity != .none) {
                             self.approach = null;
@@ -1960,15 +2072,30 @@ pub const WasmRuntime = struct {
                 // world's own positions, in the same order.
                 if (renderer.hit_test_actor_in(self.window.stage_point(ev.x, ev.y).x, self.window.stage_point(ev.x, ev.y).y, self.window.moved(frame), CANVAS_WIDTH, CANVAS_HEIGHT, self.window.art)) |i| {
                     const who = people[i].entity;
-                    // The player can be clicked to use an item in hand on themself (D-094).
-                    const on_self = who == self.player_entity and self.selected_item != .none and self.active_verb == .use_with;
+                    if (self.selected_item != .none and who == self.selected_item) {
+                        self.selected_item = .none;
+                        self.set_banner("Action cancelled.");
+                        return .item_selected;
+                    }
+                    if (self.selected_item == .none and active_vs == null and (self.active_verb == .use_with or frame.hud_hidden) and people[i].usable and who != self.player_entity) {
+                        self.selected_item = who;
+                        var name_buf: [48]u8 = undefined;
+                        const name = dialogue_panel.entity_name(world, who, &name_buf) orelse phrase_mod.text(world, .someone);
+                        var buf: [80]u8 = undefined;
+                        self.set_banner(std.fmt.bufPrint(&buf, "Use {s} on what? Right-click to cancel.", .{name}) catch "Use on what?");
+                        return .item_selected;
+                    }
+                    // The player can be clicked to use an item in hand on themself (D-094), or
+                    // with a custom verbset active.
+                    const on_self = who == self.player_entity and (active_vs != null or frame.hud_hidden or (self.selected_item != .none and self.active_verb == .use_with));
                     if (who != self.player_entity or on_self) {
                         if (try self.act_on(who, null)) |tag| return tag;
                     }
                     var name_buf: [48]u8 = undefined;
                     const name = dialogue_panel.entity_name(world, who, &name_buf) orelse phrase_mod.text(world, .someone);
                     var buf: [80]u8 = undefined;
-                    const msg = std.fmt.bufPrint(&buf, "[{s}] {s}", .{ self.active_verb.label(), name }) catch name;
+                    const vlabel = if (active_vs) |vs| vs.verbs[self.active_custom_verb].label else if (frame.hud_hidden) "USE" else self.active_verb.label();
+                    const msg = std.fmt.bufPrint(&buf, "[{s}] {s}", .{ vlabel, name }) catch name;
                     self.set_banner(msg);
                     return .actor_interacted;
                 }
@@ -1986,18 +2113,18 @@ pub const WasmRuntime = struct {
                     }
                 }
 
-                // 6. Marks with any other verb: a walk.
-                if (renderer.hit_test_waypoint(self.window.stage_point(ev.x, ev.y).x, self.window.stage_point(ev.x, ev.y).y, marks, CANVAS_WIDTH, CANVAS_HEIGHT)) |wp_id| {
+                // 6. Marks with any other stock verb: a walk.
+                if (active_vs == null and !frame.hud_hidden) if (renderer.hit_test_waypoint(self.window.stage_point(ev.x, ev.y).x, self.window.stage_point(ev.x, ev.y).y, marks, CANVAS_WIDTH, CANVAS_HEIGHT)) |wp_id| {
                     if (self.player_entity != .none) {
                         if ((try self.plan_walk(wp_id)) or !self.spatial.waypoint_blocked(self.active_world(), wp_id)) self.walk_banner(wp_id) else self.set_banner("That way is blocked.");
                         return .walk_issued;
                     }
-                }
+                };
 
                 // 7. With WALK, open ground in a scene with walk areas: the floor point it picks,
                 // past the mark nearest it with a clear line (P60-05, D-282), on the stage the
                 // desktop window takes ground clicks on.
-                if (self.active_verb == .walk and self.player_entity != .none and ev.y >= 72 and ev.y < CANVAS_HEIGHT - 76) {
+                if (active_vs == null and !frame.hud_hidden and self.active_verb == .walk and self.player_entity != .none and ev.y >= 72 and ev.y < CANVAS_HEIGHT - 76) {
                     if (renderer.walk_area_target(frame, self.window.art, self.window.stage_point(ev.x, ev.y).x, self.window.stage_point(ev.x, ev.y).y, CANVAS_WIDTH, CANVAS_HEIGHT)) |t| {
                         self.approach = null;
                         const planned = if (t.spot) |spot| blk: {
@@ -2093,10 +2220,13 @@ pub const WasmRuntime = struct {
                             try self.answer(idx);
                             return .dialogue_answered;
                         }
-                        // With no dialogue open, a script's party takes the number keys (D-222).
-                        if (self.program) |*p| if (p.party.items.len > 0) {
-                            return if (try self.switch_member(idx)) .party_switched else .none;
-                        };
+                        // With no dialogue open, an active multi-member party takes number keys (D-222, D-321).
+                        if (self.program) |*p| {
+                            var party_buf: [display_mod.MAX_PARTY_MEMBERS]EntityId = undefined;
+                            if (host_mod.active_party(self.active_world(), p, &party_buf).len > 1) {
+                                return if (try self.switch_member(idx)) .party_switched else .none;
+                            }
+                        }
                         if (idx >= self.decks.len or !self.decks[idx].keyed) return .none;
                         try self.load_deck(idx);
                         return .scenario_switched;
@@ -2138,8 +2268,9 @@ pub const WasmRuntime = struct {
     pub fn capture(self: *WasmRuntime) *const display_mod.RenderFrame {
         const b = self.frame_bridge;
         b.set_status_hook(if (self.decks.len > 0) self.decks[self.deck_index].status_hook else null);
-        // A script's party draws its portraits (D-222); every other deck has none.
-        b.set_party(if (self.program) |*p| p.party.items else &.{});
+        // A script's active party draws its portraits (D-222, D-321); every other deck has none.
+        var party_buf: [display_mod.MAX_PARTY_MEMBERS]EntityId = undefined;
+        b.set_party(if (self.program) |*p| host_mod.active_party(self.active_world(), p, &party_buf) else &.{});
         b.active_player_character = if (self.player_entity != .none) self.player_entity else null;
         if (self.player_entity != .none) b.set_active_character(self.player_entity);
         b.distaff = if (self.has_drafts()) &self.distaff else null;
@@ -2178,11 +2309,20 @@ pub const WasmRuntime = struct {
         w.backdrop_color = if (self.decks.len > 0) self.decks[self.deck_index].background else NO_DECK_BACKGROUND;
         const has_catalyst = self.decks.len > 0 and self.decks[self.deck_index].catalyst != null;
         w.footer_text = if (has_catalyst) BROWSER_FOOTER else BROWSER_FOOTER_NO_CATALYST;
+        _ = self.sync_verbset(frame);
         w.active_verb = @enumFromInt(@intFromEnum(self.active_verb));
+        w.active_custom_verb = self.active_custom_verb;
+        w.last_verbset = self.last_verbset;
         w.selected_inventory_item = null;
+        w.selected_tool_actor = null;
         if (self.selected_item != .none) {
             for (frame.inventory[0..frame.inventory_count], 0..) |item, i| {
                 if (item.entity == self.selected_item) w.selected_inventory_item = i;
+            }
+            if (w.selected_inventory_item == null) {
+                for (frame.entities[0..frame.entity_count]) |e| {
+                    if (e.entity == self.selected_item and e.usable) w.selected_tool_actor = e.entity;
+                }
             }
         }
         w.messages = self.messages;
@@ -4084,4 +4224,193 @@ test "P59-07: typed SAVE and RESTORE keep one slot, game over offers RESTORE, an
     try testing.expectEqual(tick, rt.world.current_tick);
     try testing.expect(rt.reserve_save(0) == null);
     try testing.expect(rt.reserve_save(WasmRuntime.MAX_SAVE_BYTES + 1) == null);
+}
+
+test "P68-01 / D-319: browser runtime switches to custom verbset by Verbs fact, clicks custom verb, and restores stock" {
+    const testing = std.testing;
+    const script =
+        \\scene Reef:
+        \\  cast: Hero
+        \\  props: Rope
+        \\  marks: Bottom
+        \\  player Hero
+        \\room Reef:
+        \\  mark Bottom at 60 120
+        \\  prop Rope at 220 110
+        \\verbset Drowning:
+        \\  verb Dive: "DIVE"
+        \\  verb Grab: "GRAB" word "Grab" at range
+        \\remember Verbs(Drowning)
+        \\on cue Grab(Hero, Rope):
+        \\  remember Grabbed(Rope)
+        \\on cue Restores(Hero):
+        \\  forget Verbs(Drowning)
+    ;
+    const decks = [_]Deck{script_deck_with("REEF", script, .{ .player = "Hero" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+
+    const frame = rt.capture();
+    try testing.expect(rt.sync_verbset(frame) != null);
+    try testing.expectEqual(@as(u8, 0), rt.active_custom_verb);
+
+    // Click slot 1 ("GRAB") on the verb bar, then right-click wraps back to 0 and again to 1.
+    const bar_y = renderer.bar_band_top(CANVAS_HEIGHT) + 10;
+    try testing.expectEqual(BrowserActionTag.verb_changed, try rt.dispatch_event(.{ .kind = .pointer_down, .x = 114, .y = bar_y }));
+    try testing.expectEqual(@as(u8, 1), rt.active_custom_verb);
+    try testing.expectEqual(BrowserActionTag.verb_changed, try rt.dispatch_event(.{ .kind = .right_click }));
+    try testing.expectEqual(@as(u8, 0), rt.active_custom_verb);
+    try testing.expectEqual(BrowserActionTag.verb_changed, try rt.dispatch_event(.{ .kind = .right_click }));
+    try testing.expectEqual(@as(u8, 1), rt.active_custom_verb);
+
+    // Click Rope with Grab (`at range`): fires Grab(Hero, Rope) immediately without walking.
+    const pt = renderer.prop_anchor(rt.window.art, frame.hotspots[0], CANVAS_WIDTH, CANVAS_HEIGHT);
+    try testing.expectEqual(BrowserActionTag.cue_fired, try rt.dispatch_event(.{ .kind = .pointer_down, .x = pt.x, .y = pt.y }));
+    const rope = rt.world.lookup_entity("Rope").?;
+    const grabbed = rt.world.lookup_relation("Grabbed").?;
+    try testing.expect(rt.world.has_fact(rope, grabbed, null));
+
+    // Forgetting Verbs restores the stock 5-verb bar.
+    _ = try rt.vm.fire_cue(&rt.program.?, "Restores", rt.player_entity, null, null);
+    try rt.step_tick();
+    try testing.expect(rt.sync_verbset(rt.capture()) == null);
+}
+
+test "P68-02 / D-320: HudHidden passes clicks through hidden verb bar and fires direct modal Uses" {
+    const testing = std.testing;
+    const script =
+        \\scene Hall:
+        \\  cast: Hero
+        \\  marks: Door
+        \\scene Terminal:
+        \\  props: ExitBtn
+        \\  marks: Desk
+        \\  player Hero
+        \\room Terminal:
+        \\  mark Desk at 60 120
+        \\  prop ExitBtn at 40 165
+        \\remember HudHidden(Terminal)
+        \\on cue Uses(Hero, ExitBtn):
+        \\  remember Exited(Terminal)
+        \\on cue Leave(Hero):
+        \\  transition to scene Hall at Door
+    ;
+    const decks = [_]Deck{script_deck_with("TERM", script, .{ .player = "Hero" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+
+    const terminal = rt.world.lookup_entity("Terminal").?;
+    try rt.vm.transition_to_scene(terminal);
+    const frame = rt.capture();
+    try testing.expect(!rt.window.chrome_visible(frame));
+
+    const pt = renderer.prop_anchor(rt.window.art, frame.hotspots[0], CANVAS_WIDTH, CANVAS_HEIGHT);
+    try testing.expectEqual(BrowserActionTag.cue_fired, try rt.dispatch_event(.{ .kind = .pointer_down, .x = pt.x, .y = pt.y }));
+    const exited = rt.world.lookup_relation("Exited").?;
+    try testing.expect(rt.world.has_fact(terminal, exited, null));
+
+    _ = try rt.vm.fire_cue(&rt.program.?, "Leave", rt.player_entity, null, null);
+    try rt.step_tick();
+    try testing.expect(rt.window.chrome_visible(rt.capture()));
+}
+
+test "P68-03 / D-321: browser runtime updates portraits from InParty and auto-switches when current leaves" {
+    const testing = std.testing;
+    const script =
+        \\scene Street:
+        \\  cast: Rosa, Joey
+        \\  marks: Curb
+        \\player Rosa
+        \\on cue Join(Rosa):
+        \\  remember InParty(Joey)
+        \\on cue DropRosa(Rosa):
+        \\  forget InParty(Rosa)
+    ;
+    const decks = [_]Deck{script_deck_with("STREET", script, .{ .player = "Rosa" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+
+    const rosa = rt.world.lookup_entity("Rosa").?;
+    const joey = rt.world.lookup_entity("Joey").?;
+    try testing.expectEqual(@as(usize, 1), rt.capture().party_count);
+    try testing.expect(!(try rt.switch_member(1)));
+
+    _ = try rt.vm.fire_cue(&rt.program.?, "Join", rosa, null, null);
+    try rt.step_tick();
+    try testing.expectEqual(@as(usize, 2), rt.capture().party_count);
+    try testing.expect(try rt.switch_member(1));
+    try testing.expectEqual(joey, rt.player_entity);
+    try testing.expect(try rt.switch_member(0));
+    try testing.expectEqual(rosa, rt.player_entity);
+
+    _ = try rt.vm.fire_cue(&rt.program.?, "DropRosa", rosa, null, null);
+    try rt.step_tick();
+    try testing.expectEqual(joey, rt.player_entity);
+    try testing.expectEqual(@as(usize, 1), rt.capture().party_count);
+}
+
+test "P68-04 / D-322: USE on a Usable actor selects them as a tool and fires Uses(Player, Actor, Target)" {
+    const testing = std.testing;
+    const script =
+        \\scene Office:
+        \\  cast: Sam, Max
+        \\  props: Door
+        \\  marks: Curb, Rug
+        \\  player Sam
+        \\room Office:
+        \\  mark Curb at 60 120
+        \\  mark Rug at 200 120
+        \\  prop Door at 64 110
+        \\  walkway Curb to Rug
+        \\remember Usable(Max)
+        \\on cue TalksTo(Sam, Max):
+        \\  remember Talked(Max)
+        \\on cue Uses(Sam, Max, Door):
+        \\  remember Opened(Door)
+    ;
+    const decks = [_]Deck{script_deck_with("OFFICE", script, .{ .player = "Sam" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+
+    const max = rt.world.lookup_entity("Max").?;
+    const door = rt.world.lookup_entity("Door").?;
+    const office = rt.world.lookup_entity("Office").?;
+    const rug = rt.spatial.graph.find_waypoint_in_room(office, "Rug").?;
+    try testing.expect(try rt.spatial.transition_actor(max, office, rug));
+
+    // Find Max and Door positions on screen.
+    var frame = rt.capture();
+    var max_idx: usize = 0;
+    for (frame.entities[0..frame.entity_count], 0..) |e, i| {
+        if (e.entity == max) max_idx = i;
+    }
+    const max_pt = renderer.get_entity_screen_pos(max_idx, frame.entities[0..frame.entity_count], CANVAS_WIDTH, CANVAS_HEIGHT);
+    const door_pt = renderer.prop_anchor(rt.window.art, frame.hotspots[0], CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    // USE on Max selects Max as tool; clicking Max again cancels; selecting again then clicking Door fires Uses(Sam, Max, Door).
+    rt.active_verb = .use_with;
+    try testing.expectEqual(BrowserActionTag.item_selected, try rt.dispatch_event(.{ .kind = .pointer_down, .x = max_pt.x, .y = max_pt.y }));
+    try testing.expectEqual(max, rt.selected_item);
+    try testing.expectEqual(@as(?EntityId, max), rt.screen(rt.capture()).selected_tool_actor);
+
+    try testing.expectEqual(BrowserActionTag.item_selected, try rt.dispatch_event(.{ .kind = .pointer_down, .x = max_pt.x, .y = max_pt.y }));
+    try testing.expectEqual(EntityId.none, rt.selected_item);
+
+    try testing.expectEqual(BrowserActionTag.item_selected, try rt.dispatch_event(.{ .kind = .pointer_down, .x = max_pt.x, .y = max_pt.y }));
+    try testing.expectEqual(BrowserActionTag.cue_fired, try rt.dispatch_event(.{ .kind = .pointer_down, .x = door_pt.x, .y = door_pt.y }));
+    try testing.expectEqual(EntityId.none, rt.selected_item);
+    const opened = rt.world.lookup_relation("Opened").?;
+    try testing.expect(rt.world.has_fact(door, opened, null));
 }

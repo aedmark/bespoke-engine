@@ -4,7 +4,7 @@
 
 **Design thesis:** Build BeSpoke's flagship full-stack vertical epic inside pure `.bespoke` scripts (`bespoke init` / Studio-editable with zero custom Zig gameplay hooks), escalating one core Engine-as-Spine subsystem per act in the spirit of *Half-Life 2*:
 
-1. **Act I — Calibration & The Storm:** Waypoint rooms, exits, 320x180 palette-cycled PNG art, stage point-and-click + `/` parser commands, custom FM/SID synthesis, and a diegetic **State Inspector (`I`)** meta-fact puzzle.
+1. **Act I — Calibration & The Storm:** Waypoint rooms, exits, 320x180 palette-cycled PNG art, stage point-and-click + typed parser commands (Enter), custom FM/SID synthesis, and a diegetic **State Inspector (`I`)** meta-fact puzzle.
 2. **Act II — The Thermal Grid:** Cellular `grid` heat and short-circuit propagation, `container` battery degradation, `forgets` TTL timers, and `when each` reactive relay cascades.
 3. **Act III — Voices on the Band:** Multi-party `dialogue` with conflicting `value` scores and `red line` boundaries, NPC `agenda` and `society` schedules, and a `duel` / `bout` protocol override against Central Dispatch.
 4. **Act IV — The Tape Loop & Final Broadcast:** `TemporalHypervisor` copy-on-write branch worlds (`branch`), `dilemma` tradeoffs, and `appeal` resolution across the three mutually exclusive transmissions.
@@ -25,7 +25,7 @@
 
 | Character | Location (Act I) | Role & Voice | Core Dynamic (Acts I–IV) |
 | --- | --- | --- | --- |
-| **Operator** | Observation Deck (start) | Relief technician, player (`player Operator`) | Dry observer toggling between stage clicks, `/` commands, and SPINE-47 quirks. |
+| **Operator** | Observation Deck (start) | Relief technician, player (`player Operator`) | Dry observer toggling between stage clicks, typed commands, and SPINE-47 quirks. |
 | **Maren** | Generator Room | Chief electrical engineer; pragmatic, brusque, fiercely protective of Oakhaven Valley below | Owns diesel/bus stability; holds a red line against letting the valley sirens go unpowered. |
 | **Toby** | Relay Hall | Night archivist; coffee-fueled, superstitious about SPINE-47's magnetic tape logs | Tracks coded frequencies and the missing Station 46 black-box tape. |
 | **SPINE-47** | Relay Hall (prop/terminal) | 1986 telemetry & dispatch mainframe | Speaks in formal system notices; literally exposes engine behavior inside the fiction. |

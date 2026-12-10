@@ -66,7 +66,7 @@ class ExportTests(unittest.TestCase):
 
     def test_the_repository_page_is_current_and_exports(self):
         # Guards the real page: export refuses a stale one, as build_site.py --check does.
-        if not all((ROOT / "zig-out" / artifact).exists() for artifact in ("bin/bespoke-proofs.wasm", "harbour/index.html", "lantern-watch/index.html", "sunken-vault/index.html", "signal-47/index.html", "paper-kingdom/index.html", "bin/bespoke-studio.wasm", "bin/bespoke-play.wasm")):
+        if not all((ROOT / "zig-out" / artifact).exists() for artifact in ("bin/bespoke", "bin/bespoke-proofs.wasm", "harbour/index.html", "lantern-watch/index.html", "sunken-vault/index.html", "signal-47/index.html", "paper-kingdom/index.html", "bin/bespoke-studio.wasm", "bin/bespoke-play.wasm")):
             self.skipTest("build the showcase artifacts first (see docs/TESTING.md)")
         with tempfile.TemporaryDirectory() as tmp:
             written = deploy.export(Path(tmp), None)
@@ -74,6 +74,7 @@ class ExportTests(unittest.TestCase):
                 (ROOT / "site" / "lantern-watch.html").read_bytes(),
                 (Path(tmp) / "lantern-watch.html").read_bytes(),
             )
+            music_links = set(re.findall(r'href="([^"#:]+\.html)"', (Path(tmp) / "music.html").read_text(encoding="utf-8")))
         self.assertEqual(
             [
                 "index.html", "sw.js", "harbour.html", "lantern-watch.html", "sunken-vault.html", "signal-47.html",
@@ -82,8 +83,8 @@ class ExportTests(unittest.TestCase):
                 "grog.html", "barbs.html", "saltmarket.html", "weathercock.html", "bell-tower.html",
                 "fire-escape.html", "observatory.html", "valerius.html", "lamplighter.html",
                 "long-gallery.html", "word-foundry.html", "cinder-table.html", "tide-beacon.html",
-                "studio.html", "paper-kingdom.webp", "signal-47.webp", "fm-concert.html", "sid-concert.html",
-                "custom-synth.html", "manual.html", "state.html",
+                "fm-concert.html", "sid-concert.html", "custom-synth.html", "studio.html",
+                "paper-kingdom.webp", "signal-47.webp", "music.html", "manual.html", "state.html",
             ],
             [p.name for p in written],
         )
@@ -92,6 +93,8 @@ class ExportTests(unittest.TestCase):
         self.assertTrue({"docs/manual.html", "docs/state.html"} <= hrefs)
         exported = {p.relative_to(tmp).as_posix() for p in written}
         self.assertEqual(set(), hrefs - exported)
+        self.assertEqual({"index.html", "fm-concert.html", "sid-concert.html", "custom-synth.html"}, music_links)
+        self.assertTrue(music_links <= exported)
         # The state page sits in docs/ and links back up to the games.
         state = (ROOT / "docs" / "state.html").read_text(encoding="utf-8")
         state_hrefs = {"docs/" + h if not h.startswith("../") else h[3:] for h in re.findall(r'href="([^"#:]+\.html)"', state)}

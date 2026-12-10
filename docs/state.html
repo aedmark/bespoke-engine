@@ -233,8 +233,8 @@
 </nav>
 
 <div class="facts">
-  <div class="fact"><b>26</b><span>playable demos and proofs, from a tavern heist to a paper kingdom</span></div>
-  <div class="fact"><b>26</b><span>standalone web pages; 29 examples (with the three synth showcases) open in BeSpoke Studio</span></div>
+  <div class="fact"><b>24</b><span>playable games and proofs on the web, from a tavern heist to a paper kingdom</span></div>
+  <div class="fact"><b>27</b><span>standalone web pages with examples in BeSpoke Studio, including the three synth showcases</span></div>
   <div class="fact"><b>193</b><span>language conformance cases, 25 recorded play-throughs, and full smoke suites</span></div>
   <div class="fact"><b>0</b><span>outside libraries in the core engine</span></div>
   <div class="fact"><b>100%</b><span>repeatable: same inputs, same game, every time</span></div>
@@ -457,12 +457,13 @@ routine Inspector(Moss):
 </ul>
 
 <h2 id="demos">The demo games</h2>
-<p>Each demo exists to prove one or more engine features in a small, complete story. All 26 demos (the 19 proofs, Signal 47, The Paper Kingdom, Lantern Watch, Night Watch, Guard Patrol, The Harbour, and The Sunken Vault) and the three synth showcases open from their scripts in BeSpoke Studio's Examples window, and these 26 pages (23 playable games and proofs plus the FM, SID, and custom synth showcases) run standalone in the <code>site/</code> folder of the repository.</p>
+<p>Studio’s Examples window opens the scripts for 19 proofs, five games, and the FM, SID, and custom synth showcases. Each of these 27 examples has a standalone page in the repository’s <code>site/</code> folder.</p>
 <div class="table-wrap">
 <table>
   <tr><th>Demo</th><th>What it shows</th><th>Plays in</th></tr>
   <tr><td><a href="../signal-47.html">Signal 47</a></td><td>The flagship: a four-act mystery written entirely in script, with palette-cycled art and its own music.</td><td><span class="tag">Window</span><span class="tag">Web</span></td></tr>
   <tr><td><a href="../paper-kingdom.html">The Paper Kingdom</a></td><td>A text-only parser adventure that holds the language to every promise its spec makes.</td><td><span class="tag">Web</span><span class="tag">Text</span></td></tr>
+  <tr><td><a href="../lantern-watch.html">Lantern Watch</a></td><td>A storm watch in a bell tower, played by typed commands with an optional map.</td><td><span class="tag">Web</span><span class="tag">Text</span></td></tr>
   <tr><td><a href="../tavern.html">The Tavern Heist</a></td><td>A cat steals the cheese while a bard charms the guard. No cutscene, just rules reacting.</td><td><span class="tag">Window</span><span class="tag">Web</span></td></tr>
   <tr><td><a href="../pips.html">The Pip-Spitting Green</a></td><td>Rig a fair contest: lure the judge back, move the pegs, wait for the breeze. A spit counts only if the judge sees it.</td><td><span class="tag">Window</span><span class="tag">Web</span></td></tr>
   <tr><td><a href="../beard.html">The Borrowed Beard</a></td><td>A disguise gathered piece by piece across three scenes.</td><td><span class="tag">Window</span><span class="tag">Web</span></td></tr>
@@ -513,7 +514,7 @@ routine Inspector(Moss):
   <li><strong>Play.</strong> Open any page in the repository's <code>site/</code> folder in a browser (starting with <a href="../signal-47.html">Signal 47</a>), or run a demo in a window with <code>zig build run-proof -- --tavern</code>.</li>
   <li><strong>Download.</strong> The <a href="https://github.com/aedmark/bespoke-engine/releases/latest">latest release</a> has a static Linux command-line tool, an SDL2 desktop build, and the browser runtime.</li>
   <li><strong>Make a game.</strong> Follow <a href="https://github.com/aedmark/bespoke-engine/blob/main/docs/FIRST_GAME.md">FIRST_GAME.md</a> from <code>bespoke init</code> to a single HTML file you can upload anywhere. The tutorial is run by CI, so it works as written.</li>
-  <li><strong>Edit in the browser.</strong> Open <a href="../studio.html">BeSpoke Studio</a> (<code>site/studio.html</code>) in a browser to start a new game, try any of the 29 examples, or open your project folder (browsers without folder access open files instead and save edits as downloads, while drafts autosave in the browser).</li>
+  <li><strong>Edit in the browser.</strong> Open <a href="../studio.html">BeSpoke Studio</a> (<code>site/studio.html</code>) in a browser to start a new game, try any of the 27 examples, or open your project folder (browsers without folder access open files instead and save edits as downloads, while drafts autosave in the browser).</li>
   <li><strong>Go deeper.</strong> The <a href="https://github.com/aedmark/bespoke-engine/blob/main/docs/AUTHORING.md">authoring guide</a>, the <a href="https://github.com/aedmark/bespoke-engine/blob/main/docs/ARCHITECTURE.md">architecture</a>, and the <a href="https://github.com/aedmark/bespoke-engine">source on GitHub</a>.</li>
 </ol>
 <p>Found something odd? Write down the demo and roughly when it happened. Every run plays the same way, so a problem you can describe is a problem that can be reproduced and fixed.</p>
