@@ -1,0 +1,27 @@
+# 'when each ... forgets' fires only on TTL fact expiry, running expired rows in name order,
+# and does not fire for explicit 'forget'.
+# pins: D-325; D-186
+# ticks: 6
+# expect fact: Dark(Ada)
+# expect fact: Dark(Zed)
+# expect fact: LastExpired(Hall, Zed)
+# expect no fact: Dark(Ben)
+
+scene: Hall
+cast: Zed, Ada, Ben
+marks: Door
+relation Lit(who)
+relation Dark(who)
+property LastExpired(place, who)
+
+remember Lit(Zed) for 2 ticks
+remember Lit(Ada) for 2 ticks
+remember Lit(Ben)
+
+when each who forgets Lit:
+  remember Dark(who)
+  remember LastExpired(Hall, who)
+
+routine Snuff(Ben):
+  wait 1 ticks
+  forget Lit(Ben)

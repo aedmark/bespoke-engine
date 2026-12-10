@@ -1047,7 +1047,7 @@ fn failure_message(err: anyerror) []const u8 {
         error.DuplicateRoutineName => "routine name is already in use",
         error.UnboundVariable => "a lowercase name is a variable, and nothing binds this one here; names of things start with a capital letter",
         error.VariableNotAllowedHere => "a cue parameter cannot be used in this statement",
-        error.WhenBodyVariable => "a when rule's variables cannot be used in its body yet; name the entity",
+        error.WhenBodyVariable => "a falling one-shot when rule has no matching row to bind; use 'when each' or name the entity",
         error.LowercaseName => "names of things start with a capital letter",
         error.CaseTwinName => "this name differs from an existing name only in letter case; names are case-sensitive",
         error.UnknownLook => "this names a look the script does not declare with 'look'",
@@ -1819,7 +1819,7 @@ test "P48-02: lowercase names of things and unbound variables are refused where 
         .{ .source = "entity Hero\nroutine Idle(Hero):\n  remember Holds(Hero, sword)\n", .line = 3, .column = 24, .message = "a lowercase name is a variable, and nothing binds this one here; names of things start with a capital letter", .help = "Sword" },
         .{ .source = "entity Hero, hero\n", .line = 1, .column = 14, .message = "names of things start with a capital letter", .help = "Hero" },
         .{ .source = "relation lit(thing)\n", .line = 1, .column = 10, .message = "names of things start with a capital letter", .help = "Lit" },
-        .{ .source = "entity Hero, Sword\nwhen Holds(who, Sword):\n  remember Armed(who)\n", .line = 3, .column = 18, .message = "a when rule's variables cannot be used in its body yet; name the entity", .help = null },
+        .{ .source = "entity Hero\nwhen who stops being Armed:\n  remember Alert(who)\n", .line = 3, .column = 18, .message = "a falling one-shot when rule has no matching row to bind; use 'when each' or name the entity", .help = null },
         .{ .source = "entity Hero\nscene: Yard\nmarks: Gate\non cue Goes(Hero, place):\n  transition to scene place\n", .line = 5, .column = 23, .message = "a cue parameter cannot be used in this statement", .help = null },
     };
     for (cases) |case| {

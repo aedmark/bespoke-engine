@@ -7,7 +7,9 @@
 const std = @import("std");
 const bespoke = @import("bespoke");
 const golden = @import("golden_digest.zig");
+const art = @import("art.zig");
 const host = bespoke.host;
+const r = bespoke.display.renderer;
 const spell = bespoke.spell;
 
 pub const WORD_FOUNDRY_SCRIPT = @embedFile("scripts/word_foundry.bespoke");
@@ -161,4 +163,205 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     try writer.writeAll("  VERIFICATION COMPLETE: two spells found by their words alone.  \n");
     try writer.writeAll("===================================================================\n\n");
     try golden.final_facts(allocator, writer, &world);
+}
+
+pub const INTRO = "Word Foundry: LOOK at Bellows, ColdHearth, and PatternBook to learn words, USE the Crucible, press [W] for Known words, or [Enter] and type 'combine <power> <element> <form>'.";
+
+fn cue_for(verb: r.AdventureVerb) ?[]const u8 {
+    return switch (verb) {
+        .look_at => "LooksAt",
+        .use_with, .pick_up => "Uses",
+        .talk_to => "TalksTo",
+        .walk => null,
+    };
+}
+
+const Play = struct {
+    world: *bespoke.World,
+    vm: *bespoke.VM,
+    compiled: *const bespoke.CompiledProgram,
+    session: *host.Session,
+    interp: *bespoke.command.Interpreter,
+    window: *bespoke.display.DisplayWindow,
+    maren: bespoke.EntityId,
+
+    fn refresh_words(self: Play) void {
+        host.command_words(self.vm, self.compiled, self.maren, &self.window.command_words);
+    }
+
+    fn advance(self: Play) !void {
+        _ = try self.session.advance();
+        var buf: [512]u8 = undefined;
+        if (host.speech_this_tick(self.world, self.vm, &buf)) |line| self.window.set_cue_banner(line, 300);
+        self.refresh_words();
+    }
+
+    fn act(self: Play, cue: []const u8, target: bespoke.EntityId) !void {
+        var spell_buf: [192]u8 = undefined;
+        if (try host.offer_spell_menu(self.vm, self.compiled, self.maren, cue, target, &spell_buf)) |menu| {
+            switch (menu) {
+                .reply => |t| self.window.set_cue_banner(t, 120),
+                .cast => try self.advance(),
+                .opened, .closed => {},
+            }
+            return;
+        }
+        _ = try self.vm.fire_cue(self.compiled, cue, self.maren, target, null);
+        try self.advance();
+    }
+
+    fn handle(self: Play, action: r.UserAction) !void {
+        const frame = self.session.frame();
+        switch (action) {
+            .walk_player => |wp| _ = try self.session.walk_player(wp),
+            .interact_actor => |a| if (cue_for(a.verb)) |cue| {
+                if (a.actor_index < frame.entity_count) try self.act(cue, frame.entities[a.actor_index].entity);
+            },
+            .interact_hotspot => |h| if (cue_for(h.verb)) |cue| {
+                if (h.hotspot_index < frame.hotspot_count) try self.act(cue, frame.hotspots[h.hotspot_index].entity);
+            },
+            .examine_hotspot => |i| if (i < frame.hotspot_count) try self.act("LooksAt", frame.hotspots[i].entity),
+            .dialogue_choice => |idx| {
+                if (try self.session.choose_dialogue(idx)) |selection| {
+                    if (!selection.is_scripted()) {
+                        var spell_buf: [192]u8 = undefined;
+                        if (try host.answer_spell_menu(self.vm, self.compiled, self.maren, selection, &spell_buf)) |menu| {
+                            switch (menu) {
+                                .cast => try self.advance(),
+                                .reply => |t| self.window.set_cue_banner(t, 120),
+                                .opened, .closed => {},
+                            }
+                        }
+                    }
+                }
+            },
+            .press_button => |index| {
+                if (index < self.compiled.buttons.items.len) {
+                    if (try host.press_button(self.vm, self.compiled, self.maren, index)) try self.advance();
+                }
+            },
+            .typed_command => |t| {
+                var buf: [160]u8 = undefined;
+                const reply = try host.run_command(self.vm, self.compiled, self.interp, self.maren, t.buf[0..t.len], &buf);
+                if (reply.text) |text| self.window.set_cue_banner(text, 240);
+                if (reply.fired) try self.advance();
+                self.refresh_words();
+            },
+            else => {},
+        }
+    }
+};
+
+fn bind_buttons(compiled: *const bespoke.CompiledProgram, window: *bespoke.display.DisplayWindow) void {
+    var button_keys: [bespoke.command.MAX_BUTTONS]u8 = undefined;
+    for (compiled.buttons.items, 0..) |b, i| button_keys[i] = b.key;
+    window.set_button_keys(button_keys[0..compiled.buttons.items.len]);
+}
+
+/// Native window proof. The Session supplies pause, save/load, scrub, rewind, and dialogue.
+pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype) !void {
+    var world = try bespoke.World.init(allocator, bespoke.world.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = bespoke.SpatialSystem.init(allocator);
+    defer spatial.deinit();
+    var compiled = try load(allocator, &world, &spatial);
+    defer compiled.deinit();
+    var vm = try host.init_vm(allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    try host.initialize_subsystems(&world, &compiled);
+    const maren = try host.start_script(&world, &spatial, &vm, &compiled);
+    if (vm.current_scene == null) {
+        if (world.lookup_entity("TheWordFoundry")) |sc| try vm.transition_to_scene(sc);
+    }
+
+    var window = try bespoke.display.DisplayWindow.init(io, "BeSpoke Engine - The Word Foundry", 1280, 720);
+    defer window.deinit();
+    window.set_theme(&art.theme);
+    if (window.is_headless) return run_headless(allocator, stdout);
+    try stdout.writeAll("\nThe Word Foundry: LOOK at Bellows, ColdHearth, and PatternBook to learn words; USE Crucible for the word menu; press [W] for Known words; press [Enter] and type 'combine forge ember bolt'.\n");
+    try stdout.writeAll("Pause/save/load, single-step, scrub, rewind, debug, and console use the standard engine controls.\n\n");
+
+    window.enable_command_bar(true);
+    bind_buttons(&compiled, &window);
+    window.set_art(&compiled.art);
+
+    var bridge = bespoke.DisplayBridge.init();
+    bridge.set_status_hook(art.capture_status);
+    bridge.attach_audio_bridge(window.audio_bridge);
+    bridge.set_active_character(maren);
+    var session = try host.Session.init(allocator, &world, &spatial, &vm, &compiled, &bridge, &window);
+    defer session.deinit();
+    session.player = maren;
+    window.set_cue_banner(INTRO, 300);
+    var interp = bespoke.command.Interpreter{};
+    const p = Play{ .world = &world, .vm = &vm, .compiled = &compiled, .session = &session, .interp = &interp, .window = &window, .maren = maren };
+    p.refresh_words();
+
+    while (true) {
+        const action = window.poll_events(session.frame());
+        if (action == .quit) break;
+        if (!(try session.handle_common(action))) try p.handle(action);
+        if (action != .none and action != .step_tick and action != .toggle_pause) session.refresh();
+        if (session.tick_due()) try p.advance();
+        session.render();
+        r.c.SDL_Delay(16);
+    }
+}
+
+test "P67-04: Word Foundry interactive session learns words, presses Known words, and combines spells" {
+    const allocator = std.testing.allocator;
+    var world = try bespoke.World.init(allocator, bespoke.world.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = bespoke.SpatialSystem.init(allocator);
+    defer spatial.deinit();
+    var compiled = try load(allocator, &world, &spatial);
+    defer compiled.deinit();
+    var vm = try host.init_vm(allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    try host.initialize_subsystems(&world, &compiled);
+    const maren = try host.start_script(&world, &spatial, &vm, &compiled);
+    if (vm.current_scene == null) {
+        if (world.lookup_entity("TheWordFoundry")) |sc| try vm.transition_to_scene(sc);
+    }
+
+    var window = try bespoke.display.DisplayWindow.init_offscreen(std.testing.io, 1280, 720);
+    defer window.deinit();
+    window.set_theme(&art.theme);
+    window.enable_command_bar(true);
+    bind_buttons(&compiled, &window);
+    window.set_art(&compiled.art);
+
+    var bridge = bespoke.DisplayBridge.init();
+    bridge.set_status_hook(art.capture_status);
+    bridge.set_active_character(maren);
+    var session = try host.Session.init(allocator, &world, &spatial, &vm, &compiled, &bridge, &window);
+    defer session.deinit();
+    session.player = maren;
+    var interp = bespoke.command.Interpreter{};
+    const p = Play{ .world = &world, .vm = &vm, .compiled = &compiled, .session = &session, .interp = &interp, .window = &window, .maren = maren };
+    p.refresh_words();
+
+    // Learn all six words by examining the three clues, then press Known words (`Words`, button 0).
+    for ([_][]const u8{ "Bellows", "ColdHearth", "PatternBook" }) |clue_name| {
+        const idx = for (session.frame().hotspots[0..session.frame().hotspot_count], 0..) |hs, i| {
+            if (std.mem.eql(u8, hs.get_name(), clue_name)) break i;
+        } else return error.ClueNotFound;
+        try p.handle(.{ .examine_hotspot = idx });
+        session.refresh();
+    }
+    try p.handle(.{ .press_button = 0 });
+    session.refresh();
+    try std.testing.expect(std.mem.indexOf(u8, window.cue_banner_text[0..window.cue_banner_len], "knows 6 of 6 words") != null);
+
+    var typed = r.UserAction{ .typed_command = .{ .buf = @splat(0), .len = 0 } };
+    const cmd = "combine forge ember bolt";
+    @memcpy(typed.typed_command.buf[0..cmd.len], cmd);
+    typed.typed_command.len = cmd.len;
+    try p.handle(typed);
+    session.refresh();
+
+    const crucible = world.lookup_entity("Crucible").?;
+    try std.testing.expect(host.has_state(&world, crucible, "Glowing"));
+    window.render_frame(session.frame(), true);
+    try std.testing.expect(window.frame_hash() != null);
 }

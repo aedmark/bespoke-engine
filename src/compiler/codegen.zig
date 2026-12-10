@@ -1627,15 +1627,16 @@ pub const Codegen = struct {
             const entry_pc = mut_self.chunk.count();
             try mut_self.when_rule_entries.append(entry_pc);
 
-            // A `when each` body reads its row (D-170): each trigger variable sits at its guard
-            // slot above the three unused argument places, as in a cue handler (D-161). A once
-            // rule's body still cannot read them.
+            // A `when` body reads its bound row when rising, expiring, or `each` (D-170, D-324):
+            // each trigger variable sits at its guard slot above the three unused argument
+            // places, as in a cue handler (D-161). `owner_slot` stays for `when each` only; a
+            // falling one-shot rule has no active row to bind, so its variables stay refused.
             var each_locals = std.StringHashMap(u8).init(mut_self.allocator);
             defer each_locals.deinit();
             var each_entity_locals = std.StringHashMap(void).init(mut_self.allocator);
             defer each_entity_locals.deinit();
             var owner_slot: ?u8 = null;
-            if (rule.each) {
+            if (rule.each or rule.edge == .rising or rule.edge == .on_expire) {
                 var it = var_map.iterator();
                 while (it.next()) |entry| try each_locals.put(entry.key_ptr.*, CUE_BINDING_BASE + entry.value_ptr.*);
                 for (rule.trigger_patterns) |pat| {
@@ -1643,7 +1644,7 @@ pub const Codegen = struct {
                         try each_entity_locals.put(pat.args[0], {});
                     }
                 }
-                if (clauses.items.len > 0) switch (clauses.items[0].subject) {
+                if (rule.each and clauses.items.len > 0) switch (clauses.items[0].subject) {
                     .variable => |slot| owner_slot = slot,
                     else => {},
                 };
@@ -2274,6 +2275,7 @@ pub const Codegen = struct {
                     .goods = try self.intern_entity_checked(merchant.goods),
                 } else null,
                 .broadcaster = source.broadcaster,
+                .enforcer = source.enforcer,
                 .owns = owns,
                 .carries = carries,
             };
@@ -5935,6 +5937,208 @@ test "P68-05: dialogue blocks run wait, animate, act, fire, and shake screen mid
     try testing.expect(std.mem.indexOf(u8, speech.message() orelse "", "There it goes.") != null);
     _ = try host_mod.tick(&vm, &compiled);
     try testing.expect(world.has_fact(guide, chimed, 0));
+}
+
+test "P67-01 / D-324: one-shot when binds first matching row in name order across package and save" {
+    const testing = std.testing;
+    const compiler = @import("../compiler.zig");
+    const host_mod = @import("../host.zig");
+    const package_mod = @import("../package.zig");
+    const script =
+        \\scene Hall:
+        \\  cast: Zed, Ada, Ben
+        \\  marks: Door
+        \\entity Coin
+        \\relation Holds(who, thing)
+        \\relation First(who)
+        \\relation Lit(who)
+        \\relation Dark(who)
+        \\
+        \\remember Holds(Zed, Coin)
+        \\remember Holds(Ada, Coin)
+        \\remember Lit(Ada) for 2 ticks
+        \\
+        \\when Holds(who, Coin):
+        \\  remember First(who)
+        \\
+        \\when who forgets Lit:
+        \\  remember Dark(who)
+    ;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = spatial_mod.SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+
+    var pkg_bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg_bytes.deinit();
+    var pkg_writer = ListWriter.init(&pkg_bytes);
+    try package_mod.save_package(testing.allocator, &pkg_writer.writer, &compiled, &world, &spatial);
+
+    var w2 = try World.init(testing.allocator, 256 * 1024);
+    defer w2.deinit();
+    var sp2 = spatial_mod.SpatialSystem.init(testing.allocator);
+    defer sp2.deinit();
+    var pkg_reader: std.Io.Reader = .fixed(pkg_bytes.items);
+    var loaded = try package_mod.load_package(testing.allocator, &pkg_reader, &w2, &sp2);
+    defer loaded.deinit();
+
+    var vm = try host_mod.init_vm(testing.allocator, &w2, &sp2, &loaded);
+    defer vm.deinit();
+    _ = try host_mod.start_script(&w2, &sp2, &vm, &loaded);
+
+    const zed = w2.lookup_entity("Zed").?;
+    const ada = w2.lookup_entity("Ada").?;
+    const ben = w2.lookup_entity("Ben").?;
+    const coin = w2.lookup_entity("Coin").?;
+    const holds = w2.lookup_relation("Holds").?;
+    const first = w2.lookup_relation("First").?;
+    const dark = w2.lookup_relation("Dark").?;
+
+    // Tick 1: rising edge binds Ada (before Zed alphabetically) once.
+    _ = try host_mod.tick(&vm, &loaded);
+    try testing.expect(w2.has_fact(ada, first, 0));
+    try testing.expect(!w2.has_fact(zed, first, 0));
+    try testing.expect(!w2.has_fact(ada, dark, 0));
+
+    // Save & restore while active; adding Ben while rule stays active must not re-fire.
+    var sav_bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer sav_bytes.deinit();
+    var sav_writer = ListWriter.init(&sav_bytes);
+    _ = try save_mod.write_save_state(testing.allocator, &sav_writer.writer, &w2, &sp2, &vm, .{});
+
+    var w3 = try World.init(testing.allocator, 256 * 1024);
+    defer w3.deinit();
+    var sp3 = spatial_mod.SpatialSystem.init(testing.allocator);
+    defer sp3.deinit();
+    var pkg_reader2: std.Io.Reader = .fixed(pkg_bytes.items);
+    var loaded2 = try package_mod.load_package(testing.allocator, &pkg_reader2, &w3, &sp3);
+    defer loaded2.deinit();
+    var vm2 = try host_mod.init_vm(testing.allocator, &w3, &sp3, &loaded2);
+    defer vm2.deinit();
+    var sav_reader: std.Io.Reader = .fixed(sav_bytes.items);
+    _ = try save_mod.read_save_state(testing.allocator, &sav_reader, &w3, &sp3, &vm2);
+
+    try w3.remember(ben, holds, coin.to_int(), 0);
+    // Tick 2: Lit(Ada) expires and binds Ada; Holds(Ben, Coin) does not re-fire active rising rule.
+    _ = try host_mod.tick(&vm2, &loaded2);
+    try testing.expect(!w3.has_fact(ben, first, 0));
+    try testing.expect(w3.has_fact(ada, dark, 0));
+
+    // Clearing all Holds rows disarms the rule, then adding Ben fires once for Ben.
+    _ = w3.forget(zed, holds, coin.to_int());
+    _ = w3.forget(ada, holds, coin.to_int());
+    _ = w3.forget(ben, holds, coin.to_int());
+    _ = try host_mod.tick(&vm2, &loaded2);
+    try w3.remember(ben, holds, coin.to_int(), 0);
+    _ = try host_mod.tick(&vm2, &loaded2);
+    try testing.expect(w3.has_fact(ben, first, 0));
+}
+
+test "P67-02 / D-325: when each falling and expiry edges preserve rows across package and save" {
+    const testing = std.testing;
+    const compiler = @import("../compiler.zig");
+    const host_mod = @import("../host.zig");
+    const package_mod = @import("../package.zig");
+    const script =
+        \\scene Hall:
+        \\  cast: Zed, Ada, Ben
+        \\  marks: Door
+        \\relation Lit(who)
+        \\relation Temp(who)
+        \\relation Fallen(who)
+        \\relation Expired(who)
+        \\property LastFallen(place, who)
+        \\property LastExpired(place, who)
+        \\
+        \\remember Lit(Zed)
+        \\remember Lit(Ada)
+        \\remember Temp(Zed) for 3 ticks
+        \\remember Temp(Ada) for 3 ticks
+        \\remember Temp(Ben)
+        \\
+        \\when each who stops being Lit:
+        \\  remember Fallen(who)
+        \\  remember LastFallen(Hall, who)
+        \\
+        \\when each who forgets Temp:
+        \\  remember Expired(who)
+        \\  remember LastExpired(Hall, who)
+    ;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = spatial_mod.SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+
+    var pkg_bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg_bytes.deinit();
+    var pkg_writer = ListWriter.init(&pkg_bytes);
+    try package_mod.save_package(testing.allocator, &pkg_writer.writer, &compiled, &world, &spatial);
+
+    var w2 = try World.init(testing.allocator, 256 * 1024);
+    defer w2.deinit();
+    var sp2 = spatial_mod.SpatialSystem.init(testing.allocator);
+    defer sp2.deinit();
+    var pkg_reader: std.Io.Reader = .fixed(pkg_bytes.items);
+    var loaded = try package_mod.load_package(testing.allocator, &pkg_reader, &w2, &sp2);
+    defer loaded.deinit();
+
+    var vm = try host_mod.init_vm(testing.allocator, &w2, &sp2, &loaded);
+    defer vm.deinit();
+    _ = try host_mod.start_script(&w2, &sp2, &vm, &loaded);
+
+    const zed = w2.lookup_entity("Zed").?;
+    const ada = w2.lookup_entity("Ada").?;
+    const ben = w2.lookup_entity("Ben").?;
+    const hall = w2.lookup_entity("Hall").?;
+    const lit = w2.lookup_relation("Lit").?;
+    const temp = w2.lookup_relation("Temp").?;
+    const fallen = w2.lookup_relation("Fallen").?;
+    const expired_rel = w2.lookup_relation("Expired").?;
+    const last_fallen = w2.lookup_relation("LastFallen").?;
+    const last_expired = w2.lookup_relation("LastExpired").?;
+
+    // Tick 1 seeds `rows` for the falling `when each` rule without firing.
+    _ = try host_mod.tick(&vm, &loaded);
+    try testing.expect(!w2.has_fact(ada, fallen, 0));
+    try testing.expect(!w2.has_fact(zed, fallen, 0));
+
+    // Save after Tick 1, restore into fresh VM: `rows` retains Zed & Ada so stopping fires cleanly.
+    var sav_bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer sav_bytes.deinit();
+    var sav_writer = ListWriter.init(&sav_bytes);
+    _ = try save_mod.write_save_state(testing.allocator, &sav_writer.writer, &w2, &sp2, &vm, .{});
+
+    var w3 = try World.init(testing.allocator, 256 * 1024);
+    defer w3.deinit();
+    var sp3 = spatial_mod.SpatialSystem.init(testing.allocator);
+    defer sp3.deinit();
+    var pkg_reader2: std.Io.Reader = .fixed(pkg_bytes.items);
+    var loaded2 = try package_mod.load_package(testing.allocator, &pkg_reader2, &w3, &sp3);
+    defer loaded2.deinit();
+    var vm2 = try host_mod.init_vm(testing.allocator, &w3, &sp3, &loaded2);
+    defer vm2.deinit();
+    var sav_reader: std.Io.Reader = .fixed(sav_bytes.items);
+    _ = try save_mod.read_save_state(testing.allocator, &sav_reader, &w3, &sp3, &vm2);
+
+    _ = w3.forget(zed, lit, 0);
+    _ = w3.forget(ada, lit, 0);
+    _ = w3.forget(ben, temp, 0);
+    // Tick 2: Lit falls for both Ada and Zed (Ada first, Zed second -> LastFallen = Zed).
+    _ = try host_mod.tick(&vm2, &loaded2);
+    try testing.expect(w3.has_fact(ada, fallen, 0));
+    try testing.expect(w3.has_fact(zed, fallen, 0));
+    try testing.expectEqual(zed.to_int(), w3.get_property(hall, last_fallen).?);
+
+    // Tick 3: Temp expires for Ada and Zed (explicit forget on Ben must not fire expiry).
+    _ = try host_mod.tick(&vm2, &loaded2);
+    try testing.expect(w3.has_fact(ada, expired_rel, 0));
+    try testing.expect(w3.has_fact(zed, expired_rel, 0));
+    try testing.expect(!w3.has_fact(ben, expired_rel, 0));
+    try testing.expectEqual(zed.to_int(), w3.get_property(hall, last_expired).?);
 }
 
 /// A stand loop or a talk loop with a direction needs the way a person faces; a plain `talk`

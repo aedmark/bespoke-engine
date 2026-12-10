@@ -4,6 +4,20 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.9.0 - 2026-12-09
+
+Demo parity, breaking long-standing engine/proof/Studio limits, and script-driven stage UI, sidekicks, and dialogue staging (Phases 66 to 68, `D-313` through `D-326`). Packages stay `BSP1` format 1 with one new optional section (`VRBS`) and opcode `0x63` (`pour`); saves stay `BSV1` version 6, reading versions 1 through 6. Projects made by `bespoke init` build against `v1.9.0`.
+
+- **Bound rising and expiry one-shot `when` rules** (P67-01, D-324): rising and expiry one-shot `when` rule bodies now read their trigger variables, binding the first matching row in canonical name order (or the expired fact) while keeping the single fired flag; falling one-shot `when` bodies still cannot read trigger variables because no active row remains (`D-161`).
+- **Falling and expiry edges for `when each`** (P67-02, D-325): `when each ... stops being` and `when each ... forgets` now fire per departing row in canonical name order using existing saved rule rows.
+- **Multi-enforcer societies** (P67-03, D-326): `society` members may carry `enforcer` alongside `Config.enforcer`; broadcasters seek the nearest unaware enforcer, any rumor-aware enforcer issues a warrant and pursues, and an arrest clears stale warrants on the remaining enforcers.
+- **Replaceable verb bars** (P68-01, D-319): `verbset <Name>:` declares 1 to 5 targeted verbs (`verb <Cue>: "<Label>" [word "<Phrase>"] [at range]`), switched on desktop and browser stages by `Verbs(<Name>)` and stored in the optional `VRBS` package section; forgetting `Verbs` restores the stock 5-verb bar.
+- **Modal scenes without HUD chrome** (P68-02, D-320): `HudHidden(<Scene>)` hides the verb bar, inventory strip, party bar, command bar, and message band for card indexes, terminals, or minigames; without an active `Verbs` set, clicking a prop or actor fires `Uses(<player>, <target>)` directly.
+- **Dynamic party membership and actor-as-tool `USE`** (P68-03, P68-04, D-321, D-322): `InParty(<Character>)` adds or removes playable party members mid-game, and `Usable(<Actor>)` lets players click `USE <Actor> ON <Target>` to interact with companions as objects.
+- **Mid-dialogue staging** (P68-05, D-323): `dialogue <Name>:` blocks now accept `wait`, `animate`, `act`, `fire`, and `shake screen` while staying round-trippable in BeSpoke Studio.
+- **All nineteen proofs windowed on desktop** (P67-04): The Word Foundry and The Cinder Table now open interactive desktop SDL windows alongside their headless and browser runs.
+- **Automated Studio coverage & single-command site rebuild** (P67-05, P67-06): Studio CI now checks non-FSA `<input type="file">` loading/blob export and 390x844 mobile touch Paint/Room editing, `tools/rebuild_site.py` rebuilds all Wasm modules, packed games, showcase pages, and `site/studio.html` in order, and `README.md` removes resolved limitations.
+
 - **The Tavern Heist and Caustic Grog** (P66-06, D-318) support direct play in Studio and their standalone pages. Talk to the Bard and take the cheese, or pour between cups while carrying grog to the lock. Scripts can now use `pour <source> into <target>` with a declared degradation profile.
 
 - **The Bell Tower** (P66-06) uses the standard Take verb for the tuning fork, so the full seven-note phrase can be played in Studio.

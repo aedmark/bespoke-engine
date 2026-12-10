@@ -766,5 +766,5 @@ A window host follows the loop documented on `host.Session`: poll an action, let
 
 These are recorded under Claims vs. code in [`ARCHITECTURE.md`](ARCHITECTURE.md):
 
-- A plain `when` rule fires once however many rows match, so its body cannot use its trigger's variables (D-161): `when Holds(who, Sword): remember Armed(who)` is a compile error. Write `when each Holds(who, Sword):` to fire once per row with `who` bound (D-170).
+- A rising or expiry one-shot `when` rule binds the first matching row in canonical name order (or the expired fact) if its body reads trigger variables (`D-324`), while a falling one-shot `when` rule cannot read trigger variables because no active row remains (`D-161`). Write `when each <trigger>:` to fire once per matching (or departing) row with each row's variables bound (`D-170`, `D-325`).
 - The stock window answers dialogue and typed commands, but clicking a person does not talk to them; type `talk to <name>`.

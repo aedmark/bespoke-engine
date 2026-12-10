@@ -4107,6 +4107,24 @@ Clicking the already-selected `Usable` character a second time deselects them (`
 
 Studio's Dialogue editor already stores and rewrites `dialogue` blocks as indented line records validated by `compiler.dialogue_sources`, so staging lines round-trip intact while non-choice statements remain omitted from the tree map nodes. Choreography and routing statements such as `walk`, `face`, loops, and branches remain outside `dialogue` blocks in handlers and routines.
 
+## D-324 Bound One-Shot `when` Rule Bodies (2026-12-09, status: accepted; P67-01, amends D-161, D-170)
+
+A rising one-shot `when <pattern>:` rule whose body references trigger variables binds the first matching row in canonical name order (`row_before` in `src/vm.zig`, matching `when each` in D-186), runs once when the rule transitions from inactive to active, and keeps the single `is_active` fired flag. An expiry rule (`when <who> forgets <Rel>:`) whose body references trigger variables binds the expired fact's subject (and object slot if present) from the expired event. Both emit `bind_cue_args` when read and keep `owner_slot` unset (`when each` only), so `BSP1` packages and `BSV1` saves stay unchanged.
+
+A falling one-shot `when` rule (`when <who> stops being <State>:`) has no holding row when triggered and `BSV1` stores only `is_active`, so reading trigger variables in a falling one-shot body remains refused with `WhenBodyVariable`. Multi-row edge handling across falling and expiry rules belongs to `when each` (P67-02).
+
+## D-325 Falling and Expiry Edges for `when each` (2026-12-09, status: accepted; P67-02, amends D-186)
+
+`when each` supports rising triggers, falling state triggers (`when each <who> stops being <State>:`), and TTL expiry triggers (`when each <who> forgets <Relation>:`), refusing only `when each <Actor> arrives at <Mark>:`.
+
+Falling `when each` rules reuse the saved `rows` set on each rule: `evaluate_each` diffs `prev_set` minus `now_set` (`rows` held on the prior tick that no longer match) and runs each departed row once in canonical name order (`row_before`), updating `rows` to the matches holding now. After a load or rewind, `save.zig` populates `rows` from the restored world's holding facts, so only rows departing later fire. Expiry `when each` rules scan the tick's expired facts, match clause 0, deduplicate by row key, and run expired rows once in canonical name order. `BSP1` packages and `BSV1` saves keep their format (`read_each` allows `.rising`, `.falling`, and `.on_expire`).
+
+## D-326 Multi-Enforcer Societies via `Member.enforcer` (2026-12-09, status: accepted; P67-03, extends D-032)
+
+A society now supports zero, one, or multiple enforcers via `Member.enforcer: bool = false` in Zig configs and the `enforcer` directive inside `member <Name>:` blocks in script declarations. Society-level `Config.enforcer: ?usize = null` (and top-level `enforcer <Name>` in scripts) remains supported as shorthand enabling that roster member, and `MemberState.enforcer` combines both at configuration time.
+
+A broadcaster seeking to report unarrested crimes selects the nearest unaware enforcer by squared world distance (with roster order breaking ties), falls back to walking to `gathering` only if no enforcer is placed or unaware, and skips arrested enforcers. In `evaluate_justice`, any enforcer who has heard a rumor issues a warrant, interrupts, and pursues; whichever enforcer arrests the culprit first clears stale `WarrantFor` facts on every other enforcer (restoring their `idle` activity when no other warrants remain). In `SOCY` (`BSP1` packages), `Member.enforcer` rides in bit 1 (`0x02`) of the existing `broadcaster` flag byte, keeping 1.x `.bspk` packages and `BSV1` saves unchanged.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

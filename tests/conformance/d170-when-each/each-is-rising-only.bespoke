@@ -1,7 +1,9 @@
-# 'when each' fires as rows start to hold; it does not follow 'stops being'.
-# pins: D-186
-# expect error: UnexpectedToken 6:6
+# 'when each' fires on rising, falling, and expiry edges; it cannot follow 'arrives at'.
+# pins: D-186; D-325
+# expect error: UnexpectedToken 8:6
 
-entity Lamp
-when each Lamp stops being Lit:
-  forget Lit(Lamp)
+scene: Hall
+cast: Hero
+marks: Door
+when each Hero arrives at Door:
+  remember Arrived(Hero)

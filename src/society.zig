@@ -162,8 +162,10 @@ pub const Member = struct {
     idle: Activity = .working,
     routine: Routine = .{},
     merchant: ?Merchant = null,
-    /// A broadcaster shares rumors with anyone and seeks out the enforcer with news.
+    /// A broadcaster shares rumors with anyone and seeks out the nearest unaware enforcer with news.
     broadcaster: bool = false,
+    /// Enforcers hear any rumor directly, issue warrants, pursue culprits, and make arrests.
+    enforcer: bool = false,
     owns: []const EntityId = &.{},
     carries: []const EntityId = &.{},
 };
@@ -347,6 +349,7 @@ const MemberState = struct {
     entity: EntityId,
     idle: Activity,
     broadcaster: bool,
+    enforcer: bool,
     merchant: ?Merchant,
     rates: [MAX_NEEDS]u32,
     providers: [MAX_NEEDS]?usize,
@@ -451,6 +454,7 @@ pub const Society = struct {
                 .entity = m.entity,
                 .idle = m.idle,
                 .broadcaster = m.broadcaster,
+                .enforcer = m.enforcer or (config.enforcer != null and config.enforcer.? == mi),
                 .merchant = m.merchant,
                 .rates = undefined,
                 .providers = undefined,
@@ -647,8 +651,63 @@ pub const Society = struct {
         return if (spatial.graph.get_waypoint(wp)) |w| w.name else "somewhere";
     }
 
-    fn enforcer_entity(self: *const Society) ?EntityId {
-        return if (self.enforcer) |e| self.members[e].entity else null;
+    fn any_enforcer_knows(self: *const Society, world: *const World, thief: EntityId) bool {
+        for (self.members[0..self.member_count]) |*m| {
+            if (m.enforcer and world.has_fact(m.entity, self.rel.knows_rumor, thief.to_int())) return true;
+        }
+        return false;
+    }
+
+    /// Nearest unaware enforcer (in world distance, breaking ties by roster order) who still lacks
+    /// at least one rumor `broadcaster` holds about an unarrested culprit.
+    fn nearest_unaware_enforcer(self: *const Society, world: *const World, spatial: *const SpatialSystem, broadcaster: EntityId) ?EntityId {
+        var best: ?EntityId = null;
+        var best_dist: i64 = std.math.maxInt(i64);
+        const b_pos = if (spatial.agents.get(broadcaster)) |a| a.pos else null;
+
+        for (self.members[0..self.member_count]) |*e| {
+            if (!e.enforcer or e.entity == broadcaster) continue;
+            if (world.has_fact(e.entity, self.rel.arrested, null)) continue;
+
+            var lacks_rumor = false;
+            for (self.members[0..self.member_count]) |*t| {
+                const thief = t.entity;
+                if (world.has_fact(thief, self.rel.arrested, null)) continue;
+                if (world.has_fact(broadcaster, self.rel.knows_rumor, thief.to_int()) and
+                    !world.has_fact(e.entity, self.rel.knows_rumor, thief.to_int()))
+                {
+                    lacks_rumor = true;
+                    break;
+                }
+            }
+            if (!lacks_rumor) continue;
+
+            const dist: i64 = if (b_pos != null and spatial.agents.get(e.entity) != null) blk: {
+                const e_pos = spatial.agents.get(e.entity).?.pos;
+                const dx: i64 = b_pos.?.x - e_pos.x;
+                const dy: i64 = b_pos.?.y - e_pos.y;
+                break :blk dx * dx + dy * dy;
+            } else std.math.maxInt(i64);
+
+            if (best == null or dist < best_dist) {
+                best = e.entity;
+                best_dist = dist;
+            }
+        }
+        return best;
+    }
+
+    fn clear_warrants_for(self: *const Society, world: *World, thief: EntityId) !void {
+        for (self.members[0..self.member_count]) |*e| {
+            if (!e.enforcer) continue;
+            if (world.forget(e.entity, self.rel.warrant_for, thief.to_int())) {
+                if (!world.has_fact(e.entity, self.rel.warrant_for, null) and
+                    !world.has_fact(e.entity, self.rel.arrested, null))
+                {
+                    try world.remember(e.entity, self.rel.activity, @intFromEnum(e.idle), 0);
+                }
+            }
+        }
     }
 
     /// Members meeting a stay need marked `unaware` cannot witness or hear rumors.
@@ -690,7 +749,6 @@ pub const Society = struct {
     /// considered in config order.
     pub fn step_drives(self: *Society, world: *World, spatial: *SpatialSystem) !void {
         const tick = world.current_tick;
-        const enforcer = self.enforcer_entity();
 
         for (self.members[0..self.member_count], 0..) |*m, mi| {
             const npc = m.entity;
@@ -735,7 +793,7 @@ pub const Society = struct {
             }
 
             // An enforcer holding a warrant ignores routine drives until the arrest.
-            if (enforcer != null and npc == enforcer.? and world.has_fact(npc, self.rel.warrant_for, null)) continue;
+            if (m.enforcer and world.has_fact(npc, self.rel.warrant_for, null)) continue;
 
             // Start a stay.
             if (cur_act != .stealing and cur_act != .fleeing) {
@@ -793,14 +851,14 @@ pub const Society = struct {
             }
             if (traded) continue;
 
-            // A broadcaster with news the enforcer lacks goes looking for the enforcer.
-            if (m.broadcaster and enforcer != null and world.has_fact(npc, self.rel.knows_rumor, null) and
-                !world.has_fact(enforcer.?, self.rel.knows_rumor, null))
-            {
-                try world.remember(npc, self.rel.activity, @intFromEnum(Activity.socializing), 0);
-                const dest = if (spatial.agents.get(enforcer.?)) |a| a.current_wp else self.gathering;
-                _ = try walk_to(world, spatial, npc, dest);
-                continue;
+            // A broadcaster with news an enforcer lacks goes looking for the nearest unaware enforcer.
+            if (m.broadcaster) {
+                if (self.nearest_unaware_enforcer(world, spatial, npc)) |target_enforcer| {
+                    try world.remember(npc, self.rel.activity, @intFromEnum(Activity.socializing), 0);
+                    const dest = if (spatial.agents.get(target_enforcer)) |a| a.current_wp else self.gathering;
+                    _ = try walk_to(world, spatial, npc, dest);
+                    continue;
+                }
             }
 
             try self.follow_routine(world, spatial, m, gold, tick);
@@ -873,7 +931,6 @@ pub const Society = struct {
     /// still there learns of the crime, holds a grudge, and heads to the gathering place.
     pub fn evaluate_witnesses(self: *Society, world: *World, spatial: *SpatialSystem) !void {
         const tick = world.current_tick;
-        const enforcer = self.enforcer_entity();
 
         for (self.members[0..self.member_count]) |*t| {
             const thief = t.entity;
@@ -904,7 +961,7 @@ pub const Society = struct {
                     name_of(world, witness), name_of(world, thief), goods, world.get_relation_meta(self.rel.grudge).?.name,
                 });
 
-                if (enforcer == null or witness != enforcer.?) _ = try walk_to(world, spatial, witness, self.gathering);
+                if (!w.enforcer) _ = try walk_to(world, spatial, witness, self.gathering);
             }
         }
     }
@@ -914,7 +971,6 @@ pub const Society = struct {
     /// a broadcaster, or the listener is the enforcer.
     pub fn propagate_rumors(self: *Society, world: *World, spatial: *SpatialSystem) !void {
         const tick = world.current_tick;
-        const enforcer = self.enforcer_entity();
 
         for (self.members[0..self.member_count]) |*t| {
             const thief = t.entity;
@@ -934,8 +990,8 @@ pub const Society = struct {
                 const speaker = self.members[si].entity;
                 if (self.is_unaware(world, speaker)) continue;
 
-                const enforcer_knows = if (enforcer) |e| world.has_fact(e, self.rel.knows_rumor, thief.to_int()) else false;
-                if (!enforcer_knows and (enforcer == null or speaker != enforcer.?)) {
+                const enforcer_knows = self.any_enforcer_knows(world, thief);
+                if (!enforcer_knows and !self.members[si].enforcer) {
                     _ = try walk_to(world, spatial, speaker, self.gathering);
                 }
 
@@ -949,7 +1005,7 @@ pub const Society = struct {
                     const friends = world.has_fact(speaker, self.rel.friend, listener.to_int()) or
                         world.has_fact(listener, self.rel.friend, speaker.to_int());
                     const is_witness = world.has_fact(speaker, self.rel.witnessed, thief.to_int());
-                    const to_enforcer = enforcer != null and listener == enforcer.?;
+                    const to_enforcer = l.enforcer;
                     if (!(friends or is_witness or self.members[si].broadcaster or to_enforcer)) continue;
 
                     try world.remember(listener, self.rel.knows_rumor, thief.to_int(), 0);
@@ -962,57 +1018,67 @@ pub const Society = struct {
         }
     }
 
-    /// Justice. For each member the enforcer has heard about: issue a warrant (with a priority
-    /// interrupt on the enforcer's fiber), pursue, and on contact arrest, recover any stolen
-    /// goods, and escort the culprit to the holding place.
+    /// Justice. Any enforcer who has heard a rumor issues a warrant (with a priority interrupt on
+    /// that enforcer's fiber), pursues, and on contact arrests, recovers any stolen goods, clears
+    /// stale warrants on other enforcers, and escorts the culprit to the holding place.
     pub fn evaluate_justice(self: *Society, world: *World, spatial: *SpatialSystem, vm: ?*VM) !void {
         const tick = world.current_tick;
-        const enforcer = self.enforcer_entity() orelse return;
-        const enforcer_idle = self.members[self.enforcer.?].idle;
 
+        // Clear any stale warrants for members already marked Arrested.
         for (self.members[0..self.member_count]) |*t| {
-            const thief = t.entity;
-            if (thief == enforcer) continue;
-            if (!world.has_fact(enforcer, self.rel.knows_rumor, thief.to_int())) continue;
-            if (world.has_fact(thief, self.rel.arrested, null)) continue;
+            if (world.has_fact(t.entity, self.rel.arrested, null)) {
+                try self.clear_warrants_for(world, t.entity);
+            }
+        }
 
-            if (!world.has_fact(enforcer, self.rel.warrant_for, thief.to_int())) {
-                try world.remember(enforcer, self.rel.warrant_for, thief.to_int(), 0);
+        for (self.members[0..self.member_count]) |*e| {
+            if (!e.enforcer) continue;
+            const enforcer = e.entity;
+            if (world.has_fact(enforcer, self.rel.arrested, null)) continue;
+
+            for (self.members[0..self.member_count]) |*t| {
+                const thief = t.entity;
+                if (thief == enforcer) continue;
+                if (!world.has_fact(enforcer, self.rel.knows_rumor, thief.to_int())) continue;
+                if (world.has_fact(thief, self.rel.arrested, null)) continue;
+
+                if (!world.has_fact(enforcer, self.rel.warrant_for, thief.to_int())) {
+                    try world.remember(enforcer, self.rel.warrant_for, thief.to_int(), 0);
+                    try world.remember(enforcer, self.rel.activity, @intFromEnum(Activity.investigating), 0);
+                    if (vm) |v| _ = try v.interrupt_entity_priority(enforcer, 0, self.warrant_priority);
+                    self.chronicle.logf(tick, .justice, "{s} heard rumor and issued {s}({s}, {s})!", .{
+                        name_of(world, enforcer), world.get_relation_meta(self.rel.warrant_for).?.name, name_of(world, enforcer), name_of(world, thief),
+                    });
+                }
+
                 try world.remember(enforcer, self.rel.activity, @intFromEnum(Activity.investigating), 0);
-                if (vm) |v| _ = try v.interrupt_entity_priority(enforcer, 0, self.warrant_priority);
-                self.chronicle.logf(tick, .justice, "{s} heard rumor and issued {s}({s}, {s})!", .{
-                    name_of(world, enforcer), world.get_relation_meta(self.rel.warrant_for).?.name, name_of(world, enforcer), name_of(world, thief),
-                });
-            }
+                if (spatial.agents.get(thief)) |a| _ = try walk_to(world, spatial, enforcer, a.current_wp);
 
-            try world.remember(enforcer, self.rel.activity, @intFromEnum(Activity.investigating), 0);
-            if (spatial.agents.get(thief)) |a| _ = try walk_to(world, spatial, enforcer, a.current_wp);
+                if (!are_colocated(spatial, enforcer, thief, self.radii.arrest)) continue;
 
-            if (!are_colocated(spatial, enforcer, thief, self.radii.arrest)) continue;
+                try world.remember(thief, self.rel.arrested, enforcer.to_int(), 0);
+                try self.clear_warrants_for(world, thief);
+                _ = world.forget(thief, self.rel.tending, null);
+                try world.remember(thief, self.rel.activity, @intFromEnum(Activity.arrested), 0);
 
-            try world.remember(thief, self.rel.arrested, enforcer.to_int(), 0);
-            _ = world.forget(enforcer, self.rel.warrant_for, thief.to_int());
-            _ = world.forget(thief, self.rel.tending, null);
-            try world.remember(thief, self.rel.activity, @intFromEnum(Activity.arrested), 0);
-            try world.remember(enforcer, self.rel.activity, @intFromEnum(enforcer_idle), 0);
+                const stolen = self.stolen_goods(world, thief);
+                if (stolen) |s| {
+                    _ = world.forget(thief, self.rel.carries, s.goods.to_int());
+                    try world.remember(s.victim, self.rel.owns, s.goods.to_int(), 0);
+                    try world.remember(s.victim, self.rel.carries, s.goods.to_int(), 0);
+                }
+                if (self.holding) |h| {
+                    _ = try walk_to(world, spatial, thief, h);
+                    _ = try walk_to(world, spatial, enforcer, h);
+                }
 
-            const stolen = self.stolen_goods(world, thief);
-            if (stolen) |s| {
-                _ = world.forget(thief, self.rel.carries, s.goods.to_int());
-                try world.remember(s.victim, self.rel.owns, s.goods.to_int(), 0);
-                try world.remember(s.victim, self.rel.carries, s.goods.to_int(), 0);
-            }
-            if (self.holding) |h| {
-                _ = try walk_to(world, spatial, thief, h);
-                _ = try walk_to(world, spatial, enforcer, h);
-            }
-
-            if (stolen) |s| {
-                self.chronicle.logf(tick, .arrest, "{s} arrested {s}, recovered {s}, and jailed offender!", .{
-                    name_of(world, enforcer), name_of(world, thief), name_of(world, s.goods),
-                });
-            } else {
-                self.chronicle.logf(tick, .arrest, "{s} arrested {s} and jailed offender!", .{ name_of(world, enforcer), name_of(world, thief) });
+                if (stolen) |s| {
+                    self.chronicle.logf(tick, .arrest, "{s} arrested {s}, recovered {s}, and jailed offender!", .{
+                        name_of(world, enforcer), name_of(world, thief), name_of(world, s.goods),
+                    });
+                } else {
+                    self.chronicle.logf(tick, .arrest, "{s} arrested {s} and jailed offender!", .{ name_of(world, enforcer), name_of(world, thief) });
+                }
             }
         }
     }
@@ -1279,4 +1345,110 @@ test "P33-02: society routines do not move an actor that is pursuing an agenda" 
     _ = world.forget(npc, pursuing, null);
     _ = try Society.walk_to(&world, &spatial, npc, work);
     try testing.expect(spatial.is_moving(npc));
+}
+
+test "P67-03: broadcaster routes to nearest unaware enforcer with roster-order tie break" {
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const room = try world.intern_entity("Town");
+    const crier = try world.intern_entity("Crier");
+    const guard_a = try world.intern_entity("GuardA");
+    const guard_b = try world.intern_entity("GuardB");
+    const rogue = try world.intern_entity("Rogue");
+
+    const wp_mid = try spatial.graph.add_waypoint(room, 50, 0, "Mid");
+    const wp_near = try spatial.graph.add_waypoint(room, 60, 0, "Near");
+    const wp_far = try spatial.graph.add_waypoint(room, 100, 0, "Far");
+    const wp_sym = try spatial.graph.add_waypoint(room, 40, 0, "Sym");
+    try spatial.graph.connect(wp_mid, wp_near, null);
+    try spatial.graph.connect(wp_mid, wp_far, null);
+    try spatial.graph.connect(wp_mid, wp_sym, null);
+
+    try spatial.register_entity(crier, wp_mid, 5);
+    try spatial.register_entity(guard_a, wp_far, 5);
+    try spatial.register_entity(guard_b, wp_near, 5);
+    try spatial.register_entity(rogue, wp_far, 5);
+
+    var soc = try Society.init(&world, .{
+        .needs = &.{},
+        .members = &.{
+            .{ .entity = crier, .needs = &.{}, .broadcaster = true },
+            .{ .entity = guard_a, .needs = &.{}, .enforcer = true },
+            .{ .entity = guard_b, .needs = &.{}, .enforcer = true },
+            .{ .entity = rogue, .needs = &.{} },
+        },
+        .gathering = wp_mid,
+        .flight = .{ .to = wp_far },
+    });
+
+    try world.remember(crier, soc.rel.knows_rumor, rogue.to_int(), 0);
+    // GuardB (dist 10) is closer than GuardA (dist 50): Crier walks toward Near.
+    try testing.expectEqual(guard_b, soc.nearest_unaware_enforcer(&world, &spatial, crier).?);
+    try soc.step_drives(&world, &spatial);
+    try testing.expectEqual(wp_near, spatial.agents.get(crier).?.target_wp);
+
+    // Once GuardB already knows the rumor, Crier picks GuardA next.
+    try world.remember(guard_b, soc.rel.knows_rumor, rogue.to_int(), 0);
+    try testing.expectEqual(guard_a, soc.nearest_unaware_enforcer(&world, &spatial, crier).?);
+
+    // When both are unaware and equidistant (both dist 10), roster order breaks tie to GuardA.
+    _ = world.forget(guard_b, soc.rel.knows_rumor, rogue.to_int());
+    spatial.agents.getPtr(guard_a).?.pos = .{ .x = 40, .y = 0 };
+    spatial.agents.getPtr(guard_a).?.current_wp = wp_sym;
+    try testing.expectEqual(guard_a, soc.nearest_unaware_enforcer(&world, &spatial, crier).?);
+}
+
+test "P67-03: multiple enforcers issue warrants and arrest clears stale warrants on others" {
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const room = try world.intern_entity("PlazaRoom");
+    const guard_a = try world.intern_entity("GuardA");
+    const guard_b = try world.intern_entity("GuardB");
+    const thief = try world.intern_entity("Thief");
+    const jail = try spatial.graph.add_waypoint(room, 100, 0, "Jail");
+    const post_a = try spatial.graph.add_waypoint(room, 0, 0, "PostA");
+    const post_b = try spatial.graph.add_waypoint(room, 50, 0, "PostB");
+    try spatial.graph.connect(post_a, post_b, null);
+    try spatial.graph.connect(post_b, jail, null);
+
+    try spatial.register_entity(guard_a, post_a, 5);
+    try spatial.register_entity(guard_b, post_b, 5);
+    try spatial.register_entity(thief, post_b, 5);
+
+    var soc = try Society.init(&world, .{
+        .needs = &.{},
+        .members = &.{
+            .{ .entity = guard_a, .needs = &.{}, .idle = .patrolling, .enforcer = true },
+            .{ .entity = guard_b, .needs = &.{}, .idle = .working },
+            .{ .entity = thief, .needs = &.{} },
+        },
+        .enforcer = 1, // Config.enforcer shorthand enables guard_b alongside guard_a.
+        .holding = jail,
+        .gathering = post_a,
+        .flight = .{ .to = post_b },
+        .radii = .{ .arrest = 10 },
+    });
+
+    try world.remember(thief, soc.rel.stolen_from, guard_b.to_int(), 0);
+    // GuardA learns the rumor first (from afar) and issues a warrant; GuardB has not heard yet.
+    try world.remember(guard_a, soc.rel.knows_rumor, thief.to_int(), 0);
+    try soc.evaluate_justice(&world, &spatial, null);
+    try testing.expect(world.has_fact(guard_a, soc.rel.warrant_for, thief.to_int()));
+    try testing.expect(!world.has_fact(thief, soc.rel.arrested, null));
+
+    // GuardB learns the rumor at PostB (colocated with Thief): GuardB issues a warrant and arrests,
+    // clearing GuardA's stale warrant and restoring GuardA to patrolling.
+    try world.remember(guard_b, soc.rel.knows_rumor, thief.to_int(), 0);
+    try soc.evaluate_justice(&world, &spatial, null);
+    try testing.expect(world.has_fact(thief, soc.rel.arrested, guard_b.to_int()));
+    try testing.expect(!world.has_fact(guard_a, soc.rel.warrant_for, thief.to_int()));
+    try testing.expect(!world.has_fact(guard_b, soc.rel.warrant_for, thief.to_int()));
+    try testing.expectEqual(@intFromEnum(Activity.patrolling), @intFromEnum(soc.get_activity(&world, guard_a)));
+    try testing.expectEqual(@intFromEnum(Activity.working), @intFromEnum(soc.get_activity(&world, guard_b)));
 }

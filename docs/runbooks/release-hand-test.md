@@ -90,8 +90,8 @@ For every proof: reach the ending, then check the shared items in 2.3 at least o
 | `--long-gallery` | `Q` watch Locked Studio, `G` lantern/door, `B` bell, `F` light fire | Toggling into the watched Locked Studio captures Corin without moving Audra; lantern, bell, and fire clues converge to open the studio door. |
 | `--valerius` | 1 to 4 appeal / trial steps | Valerius weighs Justice, Mercy, and Loyalty across four trials; red lines veto forbidden outcomes; learned values teach and sway appeals. |
 | `--lamplighter` | 1 to 5 steps, Enter or clicks on art areas | Imported PNG backdrops and sprites draw the streets; clicked props use pixel areas, and the three lamp looks track story state (`Lit`, jackdaw nest, nightfall). |
-| `--word-foundry --headless` | headless only (`</dev/null`) | Compiles spellbook vocabularies (`Word`, `Power`, `Element`, `Form`) and casts resolved three-word spells gated by discovery. |
-| `--cinder-table --headless` | headless only (`</dev/null`) | Evaluates private hands and scored decisions with deterministic tie-breaking and rising triggers. |
+| `--word-foundry` | LOOK Bellows/ColdHearth/PatternBook, USE Crucible, W Known words, Enter `combine forge ember bolt` | Compiles spellbook vocabularies (`Word`, `Power`, `Element`, `Form`) and casts resolved three-word spells gated by discovery. |
+| `--cinder-table` | G Next round, LOOK TallyBoard | Evaluates private hands and scored decisions with deterministic tie-breaking and rising triggers. |
 
 ### 2.3 Shared features (check each in at least one proof)
 

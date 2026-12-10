@@ -132,8 +132,8 @@ const usage =
     \\  --saltmarket         The Saltmarket (three paths, route locks)
     \\  --grid               The Castle Fire Escape (grid fire, smoke, water, hazards)
     \\  --observatory        The Larkspur Observatory (agendas, pursuit, interception)
-    \\  --word-foundry       The Word Foundry (spell vocabularies; headless only)
-    \\  --cinder-table       The Cinder Table (private hands and scored decisions; headless only)
+    \\  --word-foundry       The Word Foundry (spell vocabularies)
+    \\  --cinder-table       The Cinder Table (private hands and scored decisions)
     \\  --long-gallery       The Long Gallery (watching a room the player is not in)
     \\  --valerius           Valerius and the Bread (values, red lines, dilemmas, appeals)
     \\  --lamplighter        The Lamplighter's Round (imported PNG art, animated sprites)
@@ -196,8 +196,8 @@ pub fn main(init: std.process.Init) !void {
         .saltmarket => if (headless) try saltmarket.run_headless(allocator, stdout) else try saltmarket.run_interactive(allocator, io, stdout),
         .grid => if (headless) try grid_puzzle.run_headless(allocator, stdout) else try grid_puzzle.run_interactive(allocator, io, stdout),
         .observatory => if (headless) try observatory_puzzle.run_headless(allocator, stdout) else try observatory_puzzle.run_interactive(allocator, io, stdout),
-        .word_foundry => if (headless) try word_foundry.run_headless(allocator, stdout) else try stdout.writeAll("The Word Foundry is a headless proof; run it with --headless.\n"),
-        .cinder_table => if (headless) try cinder_table.run_headless(allocator, stdout) else try stdout.writeAll("The Cinder Table is a headless proof; run it with --headless.\n"),
+        .word_foundry => if (headless) try word_foundry.run_headless(allocator, stdout) else try word_foundry.run_interactive(allocator, io, stdout),
+        .cinder_table => if (headless) try cinder_table.run_headless(allocator, stdout) else try cinder_table.run_interactive(allocator, io, stdout),
         .long_gallery => if (headless) try long_gallery.run_headless(allocator, stdout) else try long_gallery.run_interactive(allocator, io, stdout),
         .valerius => if (headless) try valerius.run_headless(allocator, stdout) else try valerius.run_interactive(allocator, io, stdout),
         .lamplighter => if (headless) try lamplighter.run_headless(allocator, stdout) else try lamplighter.run_interactive(allocator, io, stdout),

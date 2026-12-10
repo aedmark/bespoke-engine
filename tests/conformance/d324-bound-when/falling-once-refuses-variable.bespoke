@@ -1,0 +1,12 @@
+# A falling one-shot 'when' rule has no active row to bind, so reading a trigger variable is refused.
+# pins: D-324; D-161
+# expect error: WhenBodyVariable 12:17
+
+scene: Hall
+cast: Ada
+marks: Door
+relation Ready(who)
+relation Gone(who)
+
+when who stops being Ready:
+  remember Gone(who)

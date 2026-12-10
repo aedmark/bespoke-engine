@@ -537,16 +537,17 @@ pub const VM = struct {
         }
     };
 
-    /// `when each` (D-170, D-186): every row that matches now and did not match at the last
-    /// evaluation fires once, in the order of its bound values' names; `rows` becomes the set
-    /// that matches now, so a row that stops can start again. Returns the rows fired.
+    /// `when each` (D-170, D-186, D-325): for rising rules, every row matching now that did not
+    /// match at the last evaluation fires once; for falling rules, every row in `rule.rows`
+    /// that no longer matches fires once; `rows` becomes the set matching now. Fired rows run
+    /// in canonical name order. Returns the rows fired.
     fn evaluate_each(self: *VM, rule: *ReactiveRule) !usize {
         const found = try self.world.find_all_matches_capped(self.allocator, rule.clauses, MAX_EACH_ROWS * 16);
         defer self.allocator.free(found);
         var now = std.ArrayListUnmanaged(world_mod.VariableBindings).empty;
         errdefer now.deinit(self.allocator);
-        var started = std.ArrayListUnmanaged(world_mod.VariableBindings).empty;
-        defer started.deinit(self.allocator);
+        var fired = std.ArrayListUnmanaged(world_mod.VariableBindings).empty;
+        defer fired.deinit(self.allocator);
         var prev_set: std.AutoHashMapUnmanaged(RowKey, void) = .empty;
         defer prev_set.deinit(self.allocator);
         try prev_set.ensureTotalCapacity(self.allocator, @intCast(rule.rows.items.len));
@@ -560,16 +561,62 @@ pub const VM = struct {
             if ((try now_set.getOrPut(self.allocator, key)).found_existing) continue;
             if (now.items.len == MAX_EACH_ROWS) return error.TooManyEachRows;
             try now.append(self.allocator, row);
-            if (!prev_set.contains(key)) try started.append(self.allocator, row);
+            if (rule.edge == .rising and !prev_set.contains(key)) try fired.append(self.allocator, row);
+        }
+        if (rule.edge == .falling) {
+            for (rule.rows.items) |row| {
+                if (!now_set.contains(RowKey.from(row))) try fired.append(self.allocator, row);
+            }
         }
         rule.rows.deinit(self.allocator);
         rule.rows = now;
         now = .empty;
-        std.sort.insertion(world_mod.VariableBindings, started.items, self.world, row_before);
+        return try self.dispatch_each_rows(rule, fired.items);
+    }
+
+    /// Collects matching expired facts for `when each ... forgets ...` and runs them once in
+    /// canonical name order (D-325).
+    fn evaluate_each_expire(self: *VM, rule: *const ReactiveRule, expired: []const world_mod.Fact) !usize {
+        if (rule.clauses.len == 0 or expired.len == 0) return 0;
+        const clause = rule.clauses[0];
+        var fired = std.ArrayListUnmanaged(world_mod.VariableBindings).empty;
+        defer fired.deinit(self.allocator);
+        var seen: std.AutoHashMapUnmanaged(RowKey, void) = .empty;
+        defer seen.deinit(self.allocator);
+        for (expired) |ef| {
+            if (clause.relation != ef.relation) continue;
+            switch (clause.subject) {
+                .constant => |c| if (c != ef.subject.to_int()) continue,
+                else => {},
+            }
+            switch (clause.object) {
+                .constant => |c| if (c != ef.object_or_value) continue,
+                else => {},
+            }
+            var row = world_mod.VariableBindings{};
+            switch (clause.subject) {
+                .variable => |slot| row.values[slot] = ef.subject.to_int(),
+                else => {},
+            }
+            switch (clause.object) {
+                .variable => |slot| row.values[slot] = ef.object_or_value,
+                else => {},
+            }
+            if ((try seen.getOrPut(self.allocator, RowKey.from(row))).found_existing) continue;
+            if (fired.items.len == MAX_EACH_ROWS) return error.TooManyEachRows;
+            try fired.append(self.allocator, row);
+        }
+        return try self.dispatch_each_rows(rule, fired.items);
+    }
+
+    /// Sorts `rows` by canonical name order and runs each on its matching owner fiber (D-186).
+    fn dispatch_each_rows(self: *VM, rule: *const ReactiveRule, rows: []world_mod.VariableBindings) !usize {
+        if (rows.len == 0) return 0;
+        std.sort.insertion(world_mod.VariableBindings, rows, self.world, row_before);
         const existing_fibers = self.fibers.items.len;
-        const targets = try self.allocator.alloc(?usize, started.items.len);
+        const targets = try self.allocator.alloc(?usize, rows.len);
         defer self.allocator.free(targets);
-        for (started.items, targets) |row, *out| {
+        for (rows, targets) |row, *out| {
             const owner = if (rule.owner_slot) |slot| EntityId.from_int(row.get(slot) orelse 0) else rule.target_entity;
             out.* = for (self.fibers.items[0..existing_fibers], 0..) |*f, fi| {
                 if (f.owner != owner or f.state == .halted) continue;
@@ -579,17 +626,17 @@ pub const VM = struct {
         }
         // Push interrupts for each existing fiber in reverse order so its LIFO interrupt stack
         // runs the rows in ascending name order; rows that spawn new fibers spawn in order.
-        var ri = started.items.len;
+        var ri = rows.len;
         while (ri > 0) {
             ri -= 1;
             if (targets[ri]) |fi| {
-                try self.interrupt_each_fiber(rule, started.items[ri], &self.fibers.items[fi]);
+                try self.interrupt_each_fiber(rule, rows[ri], &self.fibers.items[fi]);
             }
         }
-        for (started.items, targets) |row, target| {
+        for (rows, targets) |row, target| {
             if (target == null) try self.spawn_each_row(rule, row);
         }
-        return started.items.len;
+        return rows.len;
     }
 
     pub fn contains_row(rows: []const world_mod.VariableBindings, row: world_mod.VariableBindings) bool {
@@ -646,6 +693,24 @@ pub const VM = struct {
         _ = try self.spawn_cue_handler(owner, build_each_args(rule, row));
     }
 
+    /// Runs a one-shot bound `when` rule against `row` (D-324), interrupting `rule.target_entity`
+    /// when it has an active interruptible fiber or spawning a routine otherwise.
+    fn fire_rule_row(self: *VM, rule: *const ReactiveRule, row: world_mod.VariableBindings) !void {
+        if (rule.handler_pc > std.math.maxInt(u16)) return error.InvalidJumpTarget;
+        for (self.fibers.items) |*f| {
+            if (f.owner != rule.target_entity or f.state == .halted) continue;
+            if (rule.priority < f.active_priority and f.interrupt_stack.items.len > 0) continue;
+            try self.interrupt_each_fiber(rule, row, f);
+            return;
+        }
+        _ = try self.spawn_cue_handler(rule.target_entity, build_each_args(rule, row));
+    }
+
+    fn rule_binds(self: *const VM, rule: *const ReactiveRule) bool {
+        const code = self.chunk.code.items;
+        return rule.handler_pc < code.len and code[rule.handler_pc] == @intFromEnum(Opcode.bind_cue_args);
+    }
+
     /// Preempts an entity's active fiber with default priority (0).
     pub fn interrupt_entity(self: *VM, target: EntityId, handler_pc: u16) !bool {
         return self.interrupt_entity_priority(target, handler_pc, 0);
@@ -697,13 +762,20 @@ pub const VM = struct {
             }
         }.lessThan);
 
-        // 1. Check TTL fact expiration rules (on_expire) (P10-02, D-012)
+        // 1. Check TTL fact expiration rules (on_expire) (P10-02, D-012, D-325)
         const expired = self.world.get_recently_expired();
+        if (expired.len > 0) {
+            for (self.reactive_rules.items) |*rule| {
+                if (rule.edge == .on_expire and rule.each) {
+                    fired_count += try self.evaluate_each_expire(rule, expired);
+                }
+            }
+        }
         for (expired) |ef| {
             var i: usize = 0;
             while (i < self.reactive_rules.items.len) : (i += 1) {
                 const rule = &self.reactive_rules.items[i];
-                if (rule.edge == .on_expire) {
+                if (rule.edge == .on_expire and !rule.each) {
                     if (rule.clauses.len > 0) {
                         const clause = rule.clauses[0];
                         var match = true;
@@ -715,14 +787,27 @@ pub const VM = struct {
                             else => {},
                         }
                         if (match) {
-                            if (rule.handler_pc > std.math.maxInt(u16)) return error.InvalidJumpTarget;
-                            const interrupted = try self.interrupt_entity_priority(
-                                rule.target_entity,
-                                @intCast(rule.handler_pc),
-                                rule.priority,
-                            );
-                            if (!interrupted) {
-                                _ = try self.spawn_routine(rule.target_entity, rule.handler_pc);
+                            if (self.rule_binds(rule)) {
+                                var row = world_mod.VariableBindings{};
+                                switch (clause.subject) {
+                                    .variable => |slot| row.values[slot] = ef.subject.to_int(),
+                                    else => {},
+                                }
+                                switch (clause.object) {
+                                    .variable => |slot| row.values[slot] = ef.object_or_value,
+                                    else => {},
+                                }
+                                try self.fire_rule_row(rule, row);
+                            } else {
+                                if (rule.handler_pc > std.math.maxInt(u16)) return error.InvalidJumpTarget;
+                                const interrupted = try self.interrupt_entity_priority(
+                                    rule.target_entity,
+                                    @intCast(rule.handler_pc),
+                                    rule.priority,
+                                );
+                                if (!interrupted) {
+                                    _ = try self.spawn_routine(rule.target_entity, rule.handler_pc);
+                                }
                             }
                             fired_count += 1;
                         }
@@ -780,16 +865,29 @@ pub const VM = struct {
                     // Positive edge transition: false -> true
                     rule.is_active = true;
                     if (rule.edge == .rising) {
-                        if (rule.handler_pc > std.math.maxInt(u16)) return error.InvalidJumpTarget;
-                        const interrupted = try self.interrupt_entity_priority(
-                            rule.target_entity,
-                            @intCast(rule.handler_pc),
-                            rule.priority,
-                        );
-                        if (!interrupted) {
-                            _ = try self.spawn_routine(rule.target_entity, rule.handler_pc);
+                        if (self.rule_binds(rule)) {
+                            const found = try self.world.find_all_matches_capped(self.allocator, rule.clauses, MAX_EACH_ROWS * 16);
+                            defer self.allocator.free(found);
+                            if (found.len > 0) {
+                                var best = found[0];
+                                for (found[1..]) |cand| {
+                                    if (row_before(self.world, cand, best)) best = cand;
+                                }
+                                try self.fire_rule_row(rule, best);
+                                fired_count += 1;
+                            }
+                        } else {
+                            if (rule.handler_pc > std.math.maxInt(u16)) return error.InvalidJumpTarget;
+                            const interrupted = try self.interrupt_entity_priority(
+                                rule.target_entity,
+                                @intCast(rule.handler_pc),
+                                rule.priority,
+                            );
+                            if (!interrupted) {
+                                _ = try self.spawn_routine(rule.target_entity, rule.handler_pc);
+                            }
+                            fired_count += 1;
                         }
-                        fired_count += 1;
                     }
                 }
             } else {

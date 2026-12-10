@@ -437,6 +437,7 @@ pub const SocietyMemberDecl = struct {
     work: ?SocietyWorkDecl,
     merchant: ?SocietyMerchantDecl,
     broadcaster: bool,
+    enforcer: bool = false,
     owns: []const []const u8,
     carries: []const []const u8,
 };
@@ -1634,7 +1635,7 @@ pub const Parser = struct {
                     }
 
                     if (each_tok) |tok| {
-                        if (edge != .rising) return self.error_at(tok, "'when each' fires as each row starts to hold; it cannot follow 'stops being', 'forgets', or 'arrives at' (D-186)", .{});
+                        if (edge == .on_arrive) return self.error_at(tok, "'when each' cannot follow 'arrives at' (D-325)", .{});
                     }
                     _ = try self.expect(.colon);
                     _ = try self.expect(.indent);
@@ -3707,6 +3708,7 @@ pub const Parser = struct {
                 var work: ?SocietyWorkDecl = null;
                 var merchant: ?SocietyMerchantDecl = null;
                 var broadcaster = false;
+                var member_enforcer = false;
                 var owns: []const []const u8 = &.{};
                 var carries: []const []const u8 = &.{};
                 while (self.current.tag != .dedent and self.current.tag != .eof) {
@@ -3728,6 +3730,8 @@ pub const Parser = struct {
                         merchant = .{ .post = try self.take_atom(), .goods = try self.take_atom() };
                     } else if (std.mem.eql(u8, member_directive, "broadcaster")) {
                         broadcaster = true;
+                    } else if (std.mem.eql(u8, member_directive, "enforcer")) {
+                        member_enforcer = true;
                     } else if (std.mem.eql(u8, member_directive, "owns")) {
                         owns = try self.take_line_names(line);
                     } else if (std.mem.eql(u8, member_directive, "carries")) {
@@ -3735,7 +3739,7 @@ pub const Parser = struct {
                     } else return self.set_error("unknown society member directive '{s}'", .{member_directive});
                 }
                 _ = try self.expect(.dedent);
-                try members.append(.{ .name = member_name, .gold = gold, .idle = idle, .needs = try member_needs.toOwnedSlice(), .routine_activity = routine_activity, .stops = stops, .period = period, .work = work, .merchant = merchant, .broadcaster = broadcaster, .owns = owns, .carries = carries });
+                try members.append(.{ .name = member_name, .gold = gold, .idle = idle, .needs = try member_needs.toOwnedSlice(), .routine_activity = routine_activity, .stops = stops, .period = period, .work = work, .merchant = merchant, .broadcaster = broadcaster, .enforcer = member_enforcer, .owns = owns, .carries = carries });
             } else {
                 try self.advance();
                 if (std.mem.eql(u8, directive, "enforcer")) enforcer = try self.take_optional_name() else if (std.mem.eql(u8, directive, "holding")) holding = try self.take_optional_name() else if (std.mem.eql(u8, directive, "gathering")) gathering = try self.take_atom() else if (std.mem.eql(u8, directive, "flight")) {

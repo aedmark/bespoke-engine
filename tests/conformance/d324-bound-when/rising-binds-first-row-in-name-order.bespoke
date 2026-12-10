@@ -1,0 +1,41 @@
+# A rising one-shot 'when' rule binds the first matching row in canonical name order,
+# does not re-fire while any match stays true, and re-arms once all matches clear.
+# pins: D-324
+# ticks: 12
+# expect fact: First(Ada)
+# expect no fact: First(Zed)
+# expect fact: StayedActive(Ben)
+# expect fact: First(Ben)
+# expect fact: Rearmed(Ben)
+# expect no fact: Rearmed(Ada)
+
+scene: Hall
+cast: Zed, Ada, Ben
+marks: Door
+entity Coin
+relation Holds(who, thing)
+relation First(who)
+relation Armed(place)
+relation Rearmed(who)
+relation StayedActive(who)
+
+remember Holds(Zed, Coin)
+remember Holds(Ada, Coin)
+
+when Holds(who, Coin):
+  remember First(who)
+  if Armed(Hall):
+    remember Rearmed(who)
+
+routine Timeline(Ben):
+  wait 2 ticks
+  remember Holds(Ben, Coin)
+  wait 1 ticks
+  if not First(Ben):
+    remember StayedActive(Ben)
+  forget Holds(Zed, Coin)
+  forget Holds(Ada, Coin)
+  forget Holds(Ben, Coin)
+  wait 2 ticks
+  remember Armed(Hall)
+  remember Holds(Ben, Coin)

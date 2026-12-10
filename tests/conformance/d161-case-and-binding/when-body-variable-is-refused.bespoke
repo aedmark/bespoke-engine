@@ -1,5 +1,5 @@
-# A `when` rule body cannot read its trigger's variables yet.
-# pins: D-161
+# A falling one-shot `when` rule has no active row to bind, so its body cannot read trigger variables.
+# pins: D-161; D-324
 # expect error: WhenBodyVariable 11:18
 
 scene: Yard
@@ -7,8 +7,8 @@ cast: Scout
 props: Lamp, Cask, Coin
 marks: Gate
 
-when Holds(who, Coin):
-  remember Armed(who)
+when who stops being Armed:
+  remember Alert(who)
 
 routine Idle(Scout):
   wait 20 ticks

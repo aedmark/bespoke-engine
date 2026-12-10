@@ -1,0 +1,9 @@
+# 'when each' cannot follow 'arrives at'.
+# pins: D-325
+# expect error: UnexpectedToken 8:6
+
+scene: Hall
+cast: Hero
+marks: Door
+when each Hero arrives at Door:
+  remember Arrived(Hero)

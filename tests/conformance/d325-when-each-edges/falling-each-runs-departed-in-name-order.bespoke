@@ -1,0 +1,28 @@
+# 'when each ... stops being' fires once for each row that leaves the active set,
+# running departed rows in canonical name order.
+# pins: D-325; D-186
+# ticks: 6
+# expect fact: Dark(Ada)
+# expect fact: Dark(Zed)
+# expect fact: LastDark(Hall, Zed)
+# expect no fact: Dark(Ben)
+
+scene: Hall
+cast: Zed, Ada, Ben
+marks: Door
+relation Lit(who)
+relation Dark(who)
+property LastDark(place, who)
+
+remember Lit(Zed)
+remember Lit(Ada)
+remember Lit(Ben)
+
+when each who stops being Lit:
+  remember Dark(who)
+  remember LastDark(Hall, who)
+
+routine BlowOut(Ada):
+  wait 1 ticks
+  forget Lit(Zed)
+  forget Lit(Ada)

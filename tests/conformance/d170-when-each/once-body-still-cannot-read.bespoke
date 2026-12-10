@@ -1,8 +1,17 @@
-# A once 'when' rule fires once however many rows match, so its body has no row to read.
-# pins: D-170; D-161
-# expect error: WhenBodyVariable 8:18
+# A once 'when' rule fires once for the first matching row in name order, not for every row.
+# pins: D-170; D-324
+# ticks: 4
+# expect fact: First(Ada)
+# expect no fact: First(Zed)
 
+scene: Hall
+cast: Zed, Ada
+marks: Door
 entity Sword
 relation Holds(who, thing)
+relation First(who)
+remember Holds(Zed, Sword)
+remember Holds(Ada, Sword)
+
 when Holds(who, Sword):
-  remember Holds(who, Sword)
+  remember First(who)

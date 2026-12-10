@@ -1,6 +1,6 @@
 # Roadmap Archive: December 2026
 
-Completed phases and finished items moved from `ROADMAP.md` on 2026-12-02 (Phases 42 completed releases, 51, 52, and core items of 53 through 55), with Phases 56 and 57 on 2026-12-04, Phases 58 through 60 on 2026-12-05, Phase 61 on 2026-12-06, Phases 62 through 64 on 2026-12-08, and Phase 66 on 2026-12-09. Their item IDs stay reserved.
+Completed phases and finished items moved from `ROADMAP.md` on 2026-12-02 (Phases 42 completed releases, 51, 52, and core items of 53 through 55), with Phases 56 and 57 on 2026-12-04, Phases 58 through 60 on 2026-12-05, Phase 61 on 2026-12-06, Phases 62 through 64 on 2026-12-08, and Phases 65 through 68 on 2026-12-09. Their item IDs stay reserved.
 
 ## Phase 51: Studio window management
 
@@ -185,3 +185,30 @@ Starting evidence (local Chrome and showcase export, 2026-12-08). Studio bundles
 - [x] P66-04 Enforce Studio-to-showcase parity in CI (D-315). Each Studio example declares its showcase route. Chrome checks a defining interaction on every page in the static export. Local verification on 2026-12-09 passed all 27 routes and rejected a missing Sunken Vault page and an unwired Tavern Heist control. The release hand test covers published entry points after the maintainer's upload (D-074).
 - [x] P66-05 Group FM, SID, and custom patches under one Music Showcase entry point (D-316). The homepage links the hub, and all three concerts keep their standalone URLs. The site build compiles their Studio example scripts and checks the generated pages at export. On 2026-12-09, Chrome verified non-silent FM, SID, and custom FM/SID auditions in the local export and Studio. Fresh compilation matched all three embedded packages byte for byte.
 - [x] P66-06 Finish and curate the remaining demos (D-317, D-318). The [playtest record](../runbooks/demo-playtest.md) covers all 27 retained entries, their controls and recovery, and the outcome observed in each host. All five games reached an ending in both hosts. Signal 47 leads the homepage, and More games links to The Harbour and The Sunken Vault. The Tavern Heist, Caustic Grog, and The Bell Tower now offer their direct routes in Studio and the showcase. The three concerts share one Music Showcase.
+
+## Phase 65: Smooth Motion
+
+Goal (maintainer, 2026-12-08): people and the camera move smoothly between ticks, as presentation only (D-312).
+
+- [x] P65-01 Smooth motion between ticks (D-312): the window draws each walker and the camera a tick behind, partway between the last two ticks by the fraction of the interval passed; the desktop session supplies the fraction and browser pages pass it through `wasm_set_tick_progress`; snaps for scene changes, rewinds, loads, and moves longer than a walker's speed; clicks read the drawn positions. Offscreen renders and goldens draw the tick's own positions. Update the bundled pages (`bespoke init`, proof pages, Studio, Harbour and the three game pages) to pass the fraction, and check walks and a camera follow in Chrome.
+
+## Phase 67: Breaking Known Limitations
+
+Goal (maintainer, 2026-12-08): resolve the remaining actionable limitations listed in README.md while keeping 1.x `.bspk` and `.sav` compatibility, static manual (`D-047`), manual showcase upload (`D-074`), and deferred Windows (`P42-07`, `D-143`) intact.
+
+- [x] P67-01 Bound one-shot `when` rule bodies (D-324, amends D-161, D-170): sort matching rows in canonical name order (reusing `row_before` in `src/vm.zig`), bind the first row's trigger variables for the body, and keep the single fired flag with no `.bspk` or `.sav` format change. Record the decision in `docs/DECISIONS.md` and add conformance tests.
+- [x] P67-02 Falling and expiry edges for `when each` (D-325, amends D-186): lift the rising-only check in `src/compiler/parser.zig` so `when each ... stops being` and `forgets` diff `prev_set` minus `now_set` in `evaluate_each` and run departed rows in canonical name order, reusing the existing saved `rows` state. Record the decision in `docs/DECISIONS.md` and add conformance tests.
+- [x] P67-03 Multi-enforcer societies (`src/society.zig`, D-326): add `enforcer: bool = false` on `Member` (keeping `Config.enforcer: ?usize` as shorthand), route broadcasters toward the nearest unaware enforcer (roster order breaks ties), let any enforcer who learns a rumor issue a warrant and pursue, and clear stale warrants on other enforcers once `arrested` holds. Preserve single-enforcer behavior and add unit tests.
+- [x] P67-04 Windowed desktop runs for The Word Foundry and The Cinder Table (`proofs/word_foundry.zig`, `proofs/cinder_table.zig`, `proofs/main.zig`): add `run_interactive` using the `Session`, `PACKAGE`, command bar, and script button plumbing their browser decks already use so all nineteen proofs run windowed on desktop.
+- [x] P67-05 Automate Studio non-FSA file pickers and narrow-viewport touch checks (`tools/studio_smoke.js`, `docs/runbooks/studio-hand-test.md`): stub `showOpenFilePicker` and `showSaveFilePicker` as absent to verify `<input type="file">` load and blob download export, add narrow-viewport pointer and touch flows in the Paint and Room editors, and trim `docs/runbooks/studio-hand-test.md` to OS-native File System Access permission dialogs.
+- [x] P67-06 Single-command showcase and Studio rebuild plus `README.md` cleanup: add one rebuild entrypoint (`zig build site` or `tools/rebuild_site.py`) that runs `zig build wasm wasm-proofs studio harbour`, packs `sunken-vault`, `signal-47`, and `paper-kingdom`, and runs `build_site.py` and `build_studio.py` in order; update `README.md` to remove resolved limitations, move showcase roster and build notes out of Known Limitations, and keep `D-047`, `D-074`, and `D-143` stated accurately.
+
+## Phase 68: Stage UI, Sidekicks, and Dialogue Staging
+
+Goal (maintainer, 2026-12-09): add script-driven stage UI control, dynamic sidekicks, and mid-dialogue staging while keeping 1.x `.bspk` and `.sav` compatibility intact.
+
+- [x] P68-01 Replaceable verb bar (D-319): declare named verb sets (`verbset <Name>:`) with targeted `verb <Cue>: "<Label>" [word "<Phrase>"] [at range]` entries, switched by the unary world fact `Verbs(<Name>)` (forgetting `Verbs` restores the stock 5-verb bar). Carry in optional `VRBS` package section; render and dispatch identically on desktop SDL and browser Wasm hosts with zero save-format change.
+- [x] P68-02 Script-controlled stage HUD visibility and modal screens (D-320): let scripts hide and restore the stock verb/inventory/scrubber chrome by `HudHidden(<Scene>)` so full-backdrop screens (card indexes, terminals, turn-based minigames) run cleanly inside the engine.
+- [x] P68-03 Dynamic party membership (D-321): allow adding and removing characters from the active `party` portrait bar via `InParty(<Character>)` so sidekicks can join and leave mid-game.
+- [x] P68-04 Actor-as-tool `USE` (`Use Max on X`, D-322): allow a standing character marked `Usable(<Actor>)` to be selected as the first operand of a two-object point-and-click `USE <Actor> ON <Target>`, matching parser mode.
+- [x] P68-05 Mid-dialogue staging statements in `dialogue` blocks (D-323): allow a bounded set of staging actions (`wait`, `animate`, `act`, `fire`, `shake screen`) inside `dialogue <Name>:` blocks while keeping Studio's Dialogue editor round-trippable.

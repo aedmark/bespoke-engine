@@ -81,7 +81,7 @@ Read it as: the Guard patrols; if the Bard charms him, or the Cat gets the Chees
 
 ## Quick Start
 
-The current release is [1.8.2](https://github.com/aedmark/bespoke-engine/releases/tag/v1.8.2), with a static Linux x86_64 CLI, an SDL2 desktop build, and the stock browser runtime. To build from source on Linux, use Zig 0.17.1 and the SDL2 development libraries.
+The current release is [1.9.0](https://github.com/aedmark/bespoke-engine/releases/tag/v1.9.0), with a static Linux x86_64 CLI, an SDL2 desktop build, and the stock browser runtime. To build from source on Linux, use Zig 0.17.1 and the SDL2 development libraries.
 
 ```bash
 # Engine and proof tests, and the WebAssembly builds
@@ -98,9 +98,8 @@ zig build run -- check scenarios/scripts/tavern_heist.bespoke
 zig build run -- compile scenarios/scripts/tavern_heist.bespoke -o /tmp/tavern_heist.bspk
 zig build run -- run /tmp/tavern_heist.bspk --headless
 
-# BeSpoke Studio: rebuild its page after changing studio/, then open site/studio.html
-zig build studio
-python3 tools/build_studio.py
+# Showcase and Studio: rebuild Wasm modules, packed games, site/, and site/studio.html
+python3 tools/rebuild_site.py
 
 # Start your own game beside this checkout (default stage UI, or `--template text` for a parser game)
 ./zig-out/bin/bespoke init lighthouse
@@ -125,7 +124,7 @@ The repository layers:
 
 ## Proofs of Concept
 
-Each proof is a small playable scene that shows an engine feature working end to end. All nineteen run headless and check their own outcome with exact rewind/replay where applicable; seventeen open in the SDL2 window on desktop (The Word Foundry and The Cinder Table are headless on desktop and interactive in the browser), and all nineteen have standalone browser pages in [`site/`](site/index.html). Proofs depend on the engine; the engine never imports a proof (the compiler enforces this, see [D-031](docs/DECISIONS.md)).
+Each proof is a small playable scene that shows an engine feature working end to end. All nineteen run headless, open in the SDL2 window on desktop, check their own outcome with exact rewind/replay where applicable, and have standalone browser pages in [`site/`](site/index.html). Proofs depend on the engine; the engine never imports a proof (the compiler enforces this, see [D-031](docs/DECISIONS.md)).
 
 ```bash
 zig build run-proof -- --bell-tower       # interactive
@@ -148,8 +147,8 @@ zig build test-proofs                     # every proof's tests
 | `--saltmarket` | The Saltmarket | Three routes through one puzzle; choosing one locks the others and limits the dialogue |
 | `--grid` | The Castle Fire Escape | Fire, smoke, and water spreading across a grid of cells |
 | `--observatory` | The Larkspur Observatory | Characters with goals who chase and intercept the player; typed commands |
-| `--word-foundry` | The Word Foundry | Spell words learned from clues; two combinations resolve and a wrong one refuses without changing anything (headless only) |
-| `--cinder-table` | The Cinder Table | Private hands and scored plays: each seat plays only cards it knows, follows the led suit, and leads into a suit an opponent has shown to be void in (headless only) |
+| `--word-foundry` | The Word Foundry | Spell words learned from clues; two combinations resolve and a wrong one refuses without changing anything |
+| `--cinder-table` | The Cinder Table | Private hands and scored plays: each seat plays only cards it knows, follows the led suit, and leads into a suit an opponent has shown to be void in |
 | `--valerius` | Valerius and the Bread | Values, red lines, a five-tier dilemma, appeals the player must learn, and drift carried into a later scene |
 | `--lamplighter` | The Lamplighter's Round | Pixel art imported from PNG files at build time: backdrops, animated sprites, and lamps whose art follows a fact |
 | `--tide-beacon` | The Tide Beacon | Four palette colour cycles animating one static 320x180 PNG backdrop and a hand lantern at 60 Hz without touching world state |
@@ -157,13 +156,20 @@ zig build test-proofs                     # every proof's tests
 
 ---
 
+## Showcase Website
+
+The showcase homepage links [Lantern Watch](site/lantern-watch.html), [BeSpoke Studio](site/studio.html), the [Music Showcase](site/music.html) (FM, SID, and custom patches), and standalone pages for all nineteen proofs in `site/`. [The Harbour](site/harbour.html), [The Sunken Vault](site/sunken-vault.html), [Signal 47](site/signal-47.html), and [The Paper Kingdom](site/paper-kingdom.html) also have standalone pages. All showcase pages run from `file://` with the engine's audio (`D-122`); the [manual](docs/manual.html) is a static reference (`D-047`).
+
+Run `python3 tools/rebuild_site.py` (or `python3 tools/rebuild_site.py --check`) to rebuild the Wasm modules, packed game pages, showcase pages, and BeSpoke Studio in order. See the [showcase build sequence](docs/TESTING.md#showcase-build) for individual steps and `python3 tools/deploy_site.py export` to prepare `dist/site/` for hand upload (`D-074`).
+
+---
+
 ## Known Limitations
 
-- A one-shot `when` rule's body cannot use its trigger's variables (`D-161`); `when each` (`D-186`) and `on cue` handler bodies can.
-- A society has one enforcer.
-- BeSpoke Studio includes tiled window management, the Art Editor, and the 4-channel Music Tracker; automated checks drive it in headless Chrome, and manual pointer/touch and file-picker steps live in [`docs/runbooks/studio-hand-test.md`](docs/runbooks/studio-hand-test.md).
-- All seventeen windowed proofs and both headless proofs passed the 1.0.0 [release hand-test](docs/runbooks/release-hand-test.md) on Linux (2026-11-26, `P48-05`); The Word Foundry and The Cinder Table are headless on desktop and interactive in the browser. A project made by `bespoke init` builds, tests, and runs on Linux and macOS in its own GitHub CI; Windows is not a release target until a Windows contributor maintains it (`D-143`). The uploaded showcase site is checked by hand by the maintainer (`D-074`).
-- The showcase homepage links [Lantern Watch](site/lantern-watch.html), [BeSpoke Studio](site/studio.html), the [Music Showcase](site/music.html) for FM, SID, and custom patches, and standalone pages for all nineteen proofs in `site/`. [The Harbour](site/harbour.html) and [The Sunken Vault](site/sunken-vault.html) also have standalone pages. The proof pages run their scripts from `file://` with the engine's audio; the manual is a static reference (`D-047`, `D-122`). See the [showcase build sequence](docs/TESTING.md#showcase-build) to refresh the pages.
+- A falling one-shot `when` rule (`when !...`) still cannot read trigger variables because no active row remains (`D-161`); rising and expiry one-shot `when` rules (`D-324`), `when each` (`D-170`, `D-325`), and `on cue` handler bodies bind them.
+- BeSpoke Studio's automated checks cover tiled window management, the Art Editor, the 4-channel Music Tracker, non-FSA file pickers, and narrow-viewport touch flows in headless Chrome; OS-native File System Access permission dialogs and physical-device touch feel live in [`docs/runbooks/studio-hand-test.md`](docs/runbooks/studio-hand-test.md).
+- All nineteen proofs run headless and open in the SDL2 desktop window (`P67-04`); seventeen windowed proofs passed the 1.0.0 [release hand-test](docs/runbooks/release-hand-test.md) on Linux (2026-11-26, `P48-05`). A project made by `bespoke init` builds, tests, and runs on Linux and macOS in its own GitHub CI; Windows is not a release target until a Windows contributor maintains it (`D-143`).
+- The uploaded showcase site is checked by hand by the maintainer (`D-074`), and the [manual](docs/manual.html) stays a static reference (`D-047`).
 
 ---
 

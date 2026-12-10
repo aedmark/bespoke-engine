@@ -1409,8 +1409,8 @@
         <div class="section-eyebrow">Proofs of Concept</div>
         <h2 class="section-title">Classic Adventure &amp; Systemic Proofs</h2>
         <p class="section-desc">
-          Nineteen proofs of concept drive the engine end to end. Each runs without a window and checks its own outcome,
-          and rewinds verify the simulation replays the same way.
+          Nineteen proofs of concept drive the engine end to end. Each runs headless to verify its own outcome,
+          opens in the SDL2 desktop window, and rewinds verify the simulation replays the same way.
           They live in <code>proofs/</code>, depend on the engine through its public module, and build as a separate
           <code>bespoke-proofs</code> binary. Each card below opens that proof on its own page, where the
           deck runs the proof's own script in your browser.

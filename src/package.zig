@@ -383,7 +383,8 @@ fn write_societies(world: *const World, writer: anytype, compiled: *const Compil
                 try writer.writeInt(u16, merchant.post, .little);
                 try writer.writeInt(u32, merchant.goods.to_int(), .little);
             }
-            try writer.writeByte(@intFromBool(member.broadcaster));
+            const member_flags: u8 = (@as(u8, @intFromBool(member.broadcaster))) | (@as(u8, @intFromBool(member.enforcer)) << 1);
+            try writer.writeByte(member_flags);
             try writer.writeInt(u16, @intCast(member.owns.len), .little);
             for (member.owns) |item| try writer.writeInt(u32, item.to_int(), .little);
             try writer.writeInt(u16, @intCast(member.carries.len), .little);
@@ -1667,11 +1668,10 @@ fn read_society_declaration(allocator: std.mem.Allocator, world: *const World, r
             1 => .{ .post = try read_waypoint(reader, waypoint_count), .goods = try read_entity_ref(world, reader) },
             else => return error.InvalidSocietyConfig,
         };
-        const broadcaster = switch (try reader.takeByte()) {
-            0 => false,
-            1 => true,
-            else => return error.InvalidSocietyConfig,
-        };
+        const member_flags = try reader.takeByte();
+        if (member_flags > 3) return error.InvalidSocietyConfig;
+        const broadcaster = (member_flags & 1) != 0;
+        const is_enforcer = (member_flags & 2) != 0;
         const owns_count = try reader.takeInt(u16, .little);
         if (owns_count > MAX_SOCIETY_ITEMS) return error.InvalidSocietyConfig;
         const owns = try allocator.alloc(EntityId, owns_count);
@@ -1690,6 +1690,7 @@ fn read_society_declaration(allocator: std.mem.Allocator, world: *const World, r
             .routine = .{ .activity = if (routine_activity_raw == 255) null else @enumFromInt(routine_activity_raw), .stops = stops, .period = period, .work = work },
             .merchant = merchant,
             .broadcaster = broadcaster,
+            .enforcer = is_enforcer,
             .owns = owns,
             .carries = carries,
         };
@@ -3994,7 +3995,7 @@ const parser_party_cap = @import("compiler/parser.zig").MAX_PARTY;
 fn read_each(rule: *CompiledWhenRule, bytes: [2]u8) !void {
     if (bytes[0] > 1) return error.InvalidWhenEdge;
     rule.each = bytes[0] == 1;
-    if (rule.each and rule.edge != .rising) return error.InvalidWhenEdge;
+    if (rule.each and rule.edge == .on_arrive) return error.InvalidWhenEdge;
     if (bytes[1] == NO_OWNER_SLOT) return;
     if (!rule.each or rule.clauses.len == 0) return error.InvalidWhenEdge;
     switch (rule.clauses[0].subject) {
@@ -4508,6 +4509,44 @@ test "P48-24: read_str frees buffer on truncated stream and package bounds refus
     try write_societies(&w, &sw.writer, &cp);
     var soc_stream: std.Io.Reader = .fixed(soc_buf.items[4..]);
     try testing.expectError(error.InvalidSocietyConfig, read_society_declaration(testing.allocator, &w, &soc_stream, sp_mut.graph.waypoints.items.len));
+
+    // P67-03: multi-enforcer member flags round-trip through package save and load.
+    const multi_src =
+        \\scene Town:
+        \\  cast: GuardA, GuardB, Thief
+        \\  marks: Plaza, Jail
+        \\society Watch:
+        \\  need Rest low 100 0 0 22 stay Jail 14 90 sleeping true "weary" "rest"
+        \\  gathering Plaza
+        \\  holding Jail
+        \\  flight Plaza none 4
+        \\  member GuardA 0 patrolling:
+        \\    need Rest 95 none none
+        \\    enforcer
+        \\  member GuardB 0 working:
+        \\    need Rest 95 none none
+        \\    enforcer
+        \\    broadcaster
+        \\  member Thief 0 working:
+        \\    need Rest 95 none none
+        \\    routine working 1 Plaza
+    ;
+    var multi_pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer multi_pkg.deinit();
+    try package_of(testing.allocator, multi_src, &multi_pkg);
+    var wm = try World.init(testing.allocator, 256 * 1024);
+    defer wm.deinit();
+    var spm = SpatialSystem.init(testing.allocator);
+    defer spm.deinit();
+    var multi_stream: std.Io.Reader = .fixed(multi_pkg.items);
+    var loaded_multi = try load_package(testing.allocator, &multi_stream, &wm, &spm);
+    defer loaded_multi.deinit();
+    const members = loaded_multi.societies.items[0].config.members;
+    try testing.expect(members[0].enforcer);
+    try testing.expect(!members[0].broadcaster);
+    try testing.expect(members[1].enforcer);
+    try testing.expect(members[1].broadcaster);
+    try testing.expect(!members[2].enforcer);
 
     // 5. Malformed bytecode in CODE is rejected at package load time (D-189).
     var code_pkg = std.array_list.Managed(u8).init(testing.allocator);

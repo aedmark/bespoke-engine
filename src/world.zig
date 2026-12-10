@@ -996,15 +996,13 @@ pub const World = struct {
         if (self.entity_names.capacity < header.entity_count) {
             try self.entity_names.ensureTotalCapacity(alloc, header.entity_count);
         }
-        if (self.entity_map.capacity() < header.entity_count) {
-            try self.entity_map.ensureTotalCapacity(alloc, @max(self.entity_map.count(), header.entity_count));
-        }
+        // HashMap.capacity() is raw bucket count, not max-load capacity (~80%), so compare via
+        // ensureTotalCapacity directly rather than skipping on `.capacity() < count`.
+        try self.entity_map.ensureTotalCapacity(alloc, @max(self.entity_map.count(), header.entity_count));
         if (self.relation_meta.capacity < header.relation_count) {
             try self.relation_meta.ensureTotalCapacity(alloc, header.relation_count);
         }
-        if (self.relation_map.capacity() < header.relation_count) {
-            try self.relation_map.ensureTotalCapacity(alloc, @max(self.relation_map.count(), header.relation_count));
-        }
+        try self.relation_map.ensureTotalCapacity(alloc, @max(self.relation_map.count(), header.relation_count));
 
         // All allocations and validations succeeded; commit atomically.
         self.recently_expired_count = 0;

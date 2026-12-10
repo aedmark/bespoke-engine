@@ -3459,6 +3459,208 @@ print(json.dumps({p: base64.b64encode(d).decode() for p, d in b.example_files(ex
     await waitFor('P51 cleanup closed', async () => ((await state()).project === null ? true : null));
     console.log('ok  P51 window tiling: Alt+Left/Right + gadgets, Alt+G 2x2 grid, Alt+F float restore, reload persistence, 1920px split, and <900px full area');
 
+    // P67-05a: Non-FSA file pickers (<input type="file"> load, blob download save and HTML export).
+    const nonFsaScript = `(() => {
+      try { delete window.showDirectoryPicker; } catch {}
+      try { delete window.showOpenFilePicker; } catch {}
+      try { delete window.showSaveFilePicker; } catch {}
+      Object.defineProperty(window, 'showDirectoryPicker', { value: undefined, configurable: true });
+      Object.defineProperty(window, 'showOpenFilePicker', { value: undefined, configurable: true });
+      Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true });
+      window.__p67Blobs = new Map();
+      window.__p67Downloads = [];
+      window.__p67InputClicks = 0;
+      const origCreateUrl = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => {
+        const u = origCreateUrl(blob);
+        window.__p67Blobs.set(u, blob);
+        return u;
+      };
+      const origAnchorClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.hasAttribute('download')) {
+          const blob = window.__p67Blobs.get(this.href);
+          const rec = { download: this.download, type: blob ? blob.type : '', size: blob ? blob.size : 0, text: null };
+          window.__p67Downloads.push(rec);
+          if (blob) rec._p = blob.text().then((t) => { rec.text = t; });
+          return;
+        }
+        return origAnchorClick.call(this);
+      };
+      const origInputClick = HTMLInputElement.prototype.click;
+      HTMLInputElement.prototype.click = function () {
+        if (this.type === 'file' && Array.isArray(window.__p67Files)) {
+          window.__p67InputClicks += 1;
+          const dt = new DataTransfer();
+          for (const f of window.__p67Files) {
+            const bytes = Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0));
+            dt.items.add(new File([bytes], f.name, { type: f.type || 'text/plain' }));
+          }
+          this.files = dt.files;
+          this.dispatchEvent(new Event('change'));
+          return;
+        }
+        return origInputClick.call(this);
+      };
+    })()`;
+    const nonFsaHook = await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: nonFsaScript });
+    s = await load('P67-05 non-FSA');
+    const apisGone = await evaluate('typeof window.showDirectoryPicker === "undefined" && typeof window.showOpenFilePicker === "undefined" && typeof window.showSaveFilePicker === "undefined"');
+    if (!apisGone) throw new Error('FSA APIs still defined in non-FSA stub');
+    const NON_FSA_SRC = 'scene Hall:\n  cast: Hero\n  marks: Door\n\nroutine Greet(Hero):\n  say Hero: "Before."\n';
+    await evaluate(`window.__p67Files = [{ name: 'main.bespoke', type: 'text/plain', b64: ${JSON.stringify(b64(NON_FSA_SRC))} }]; true`);
+    await click('[data-window="project"] [data-gadget="open-files"]');
+    await waitFor('P67-05 non-FSA project opened', async () => {
+      const cur = await state();
+      return cur.project && cur.project.files.some((f) => f.path === 'main.bespoke') ? cur : null;
+    });
+    const inputClicks = await evaluate('window.__p67InputClicks');
+    s = await state();
+    if (inputClicks !== 1 || s.project.writable !== false || !s.result || !s.result.valid) {
+      throw new Error(`non-FSA open state: clicks=${inputClicks} ${JSON.stringify(s.project)} ${JSON.stringify(s.result)}`);
+    }
+    await evaluate("window.bespokeStudio.openScript('main.bespoke', 1, 0, { edit: true })");
+    await waitFor('non-FSA script window', async () => (((await evaluate("window.bespokeStudio.scriptState('main.bespoke')")) || {}).editing ? true : null));
+    await evaluate(`window.bespokeStudio.scriptText('main.bespoke', ${JSON.stringify(NON_FSA_SRC.replace('Before.', 'After.'))})`);
+    await evaluate("window.bespokeStudio.scriptGadget('main.bespoke', 'script-apply')");
+    await waitFor('non-FSA script applied dirty', async () => ((await state()).project.files.find((f) => f.path === 'main.bespoke').dirty ? true : null));
+    await evaluate('window.__p67Save = window.bespokeStudio.save(); true');
+    await requester('Save');
+    await click('.req-buttons .gad');
+    await noRequester();
+    await waitFor('non-FSA save cleared dirty', async () => (!(await state()).project.files.find((f) => f.path === 'main.bespoke').dirty ? true : null));
+    await evaluate('Promise.all(window.__p67Downloads.map((d) => d._p || Promise.resolve()))');
+    const saveRes = await evaluate('window.__p67Save');
+    const saveDl = await evaluate('window.__p67Downloads.find((d) => d.download === "main.bespoke")');
+    if (!saveRes || saveRes.downloaded !== 1 || !saveDl || !saveDl.text.includes('After.')) {
+      throw new Error(`non-FSA save download: ${JSON.stringify(saveRes)} ${JSON.stringify(saveDl)}`);
+    }
+    await evaluate("window.bespokeStudio.exportPage({ kind: 'text' }); true");
+    await requester('Export page');
+    await click('.req-buttons .gad');
+    await noRequester();
+    const expDl = await evaluate(`Promise.all(window.__p67Downloads.map((d) => d._p || Promise.resolve())).then(() => {
+      const d = window.__p67Downloads.find((x) => /\\.html$/i.test(x.download));
+      return d ? { download: d.download, size: d.size, hasDoctype: Boolean(d.text && /<!doctype html>/i.test(d.text)), hasLicense: Boolean(d.text && d.text.includes('bespoke-license')), head: d.text ? d.text.slice(0, 80) : null } : null;
+    })`);
+    if (!expDl || !expDl.hasDoctype || !expDl.hasLicense) {
+      throw new Error(`non-FSA html export: ${JSON.stringify(expDl)}`);
+    }
+    await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: nonFsaHook.identifier });
+    await evaluate('window.bespokeStudio.closeProject({ force: true })');
+    await waitFor('P67-05 non-FSA project closed', async () => ((await state()).project === null ? true : null));
+    console.log(`ok  P67-05 non-FSA pickers: <input type="file"> load, blob download save (${saveDl.size} B), and HTML export (${expDl.size} B)`);
+
+    // P67-05b: Narrow-viewport (390x844) touch flows in Paint and Room editors.
+    const atMost = (label, p, ms = 15000) => Promise.race([p, delay(ms).then(() => { throw new Error(`hung at ${label}`); })]);
+    s = await load('P67-05 narrow touch');
+    await atMost('write vault', evaluate(WRITE_FIXTURE(VAULT)));
+    await delay(20);
+    await atMost('open vault dir', evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d))`));
+    await atMost('open art', evaluate('window.bespokeStudio.openArt().then(() => true)'));
+    await waitFor('Vault open for touch test', async () => ((await state()).project && (await state()).paint.images.length ? true : null));
+    await atMost('mobile viewport', cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }));
+    await atMost('touch emulation', cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }));
+
+    const touchSheet = (await state()).paint.images.find((i) => i.file);
+    await atMost('open image', evaluate(`window.bespokeStudio.openImage(${JSON.stringify(touchSheet.name)}).then(() => true)`));
+    const touchPaintWin = `[data-window="paint:${touchSheet.name}"]`;
+    const touchPaintSel = `${touchPaintWin} .paint-canvas`;
+    const paintPt = await waitFor('paint canvas at 390px', async () => evaluate(`(() => {
+      const c = document.querySelector(${JSON.stringify(touchPaintSel)});
+      const v = c && c.parentElement;
+      if (!c || !v) return null;
+      const r = c.getBoundingClientRect();
+      const vr = v.getBoundingClientRect();
+      const left = Math.max(r.left, vr.left, 0);
+      const top = Math.max(r.top, vr.top, 0);
+      const right = Math.min(r.right, vr.right, window.innerWidth);
+      const bottom = Math.min(r.bottom, vr.bottom, window.innerHeight);
+      if (right - left < 12 || bottom - top < 12) return null;
+      const x = Math.round(left + Math.min(16, (right - left) / 2));
+      const y = Math.round(top + Math.min(16, (bottom - top) / 2));
+      if (document.elementFromPoint(x, y) !== c) return null;
+      const ed = window.bespokeStudio.state().paint.editors.find((e) => e.name === ${JSON.stringify(touchSheet.name)});
+      const px = Math.floor((x - r.left) * ed.size[0] / r.width);
+      const py = Math.floor((y - r.top) * ed.size[1] / r.height);
+      const cur = window.bespokeStudio.pixelAt(${JSON.stringify(touchSheet.name)}, px, py);
+      const pal = ed.panelColours || [];
+      const diffIdx = pal.findIndex((col) => !cur || col[0] !== cur[0] || col[1] !== cur[1] || col[2] !== cur[2]);
+      return { x, y, diffIdx };
+    })()`));
+    if (paintPt.diffIdx >= 0) {
+      await atMost('pick contrasting swatch', evaluate(`document.querySelector('${touchPaintWin} [data-gadget="colour:${paintPt.diffIdx}"]').click(); true`));
+    }
+    const paintOverflow = await atMost('paint overflow', evaluate('document.documentElement.scrollWidth > window.innerWidth + 1'));
+    if (paintOverflow) throw new Error('horizontal overflow in Paint at 390px');
+    await atMost('paint touchStart', cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: paintPt.x, y: paintPt.y, id: 1 }] }));
+    await atMost('paint touchMove', cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: paintPt.x + 6, y: paintPt.y, id: 1 }] }));
+    await atMost('paint touchEnd', cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }));
+    await waitFor('Paint touch stroke undo increment', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === touchSheet.name);
+      return ed && ed.undo >= 1 ? ed : null;
+    });
+    const undoPt = await waitFor('Paint undo gadget visible at 390px', async () => evaluate(`(() => {
+      const b = document.querySelector('[data-window="paint:${touchSheet.name}"] [data-gadget="undo"]');
+      if (!b) return null;
+      b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const r = b.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    })()`));
+    await atMost('undo touchStart', cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: undoPt.x, y: undoPt.y, id: 1 }] }));
+    await atMost('undo touchEnd', cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }));
+    await waitFor('Paint touch undo restored', async () => {
+      const ed = (await state()).paint.editors.find((e) => e.name === touchSheet.name);
+      return ed && ed.undo === 0 ? ed : null;
+    });
+    await atMost('close paint', evaluate(`document.querySelector('[data-window="paint:${touchSheet.name}"] .g-close').click(); true`));
+
+    await atMost('open rooms', evaluate('window.bespokeStudio.openRooms()'));
+    const touchScene = (await state()).rooms.scenes[0];
+    await atMost('open scene', evaluate(`window.bespokeStudio.openScene(${JSON.stringify(touchScene)})`));
+    const touchRoomSel = `[data-window="room:${touchScene}"] .room-canvas`;
+    const roomBeforeTouch = await waitFor('room place coordinates at 390px', async () => evaluate(`(() => {
+      const s = window.bespokeStudio.state();
+      const ed = s.rooms.editors.find((e) => e.name === ${JSON.stringify(touchScene)});
+      const c = document.querySelector(${JSON.stringify(touchRoomSel)});
+      const v = c && c.parentElement;
+      if (!ed || !ed.places.length || !c || !v) return null;
+      const p = ed.places.find((x) => !x.prop) || ed.places[0];
+      const r0 = c.getBoundingClientRect();
+      const targetX = (p.drawn.x * r0.width) / ed.width;
+      const targetY = (p.drawn.y * r0.height) / (ed.width * 9 / 16);
+      v.scrollLeft = Math.max(0, Math.round(targetX - v.clientWidth / 2));
+      v.scrollTop = Math.max(0, Math.round(targetY - v.clientHeight / 2));
+      const r = c.getBoundingClientRect();
+      const vr = v.getBoundingClientRect();
+      const cx = Math.round(r.left + (p.drawn.x * r.width) / ed.width);
+      const cy = Math.round(r.top + (p.drawn.y * r.height) / (ed.width * 9 / 16));
+      const minX = Math.max(vr.left, 0);
+      const maxX = Math.min(vr.right, window.innerWidth);
+      const moveDx = cx + 20 < maxX ? 20 : -20;
+      if (cx < minX || cx > maxX || document.elementFromPoint(cx, cy) !== c) return null;
+      return { name: p.name, x: p.x, y: p.y, cx, cy, moveDx };
+    })()`));
+    await atMost('room touchStart', cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: roomBeforeTouch.cx, y: roomBeforeTouch.cy, id: 1 }] }));
+    await atMost('room touchMove', cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: roomBeforeTouch.cx + roomBeforeTouch.moveDx, y: roomBeforeTouch.cy, id: 1 }] }));
+    await atMost('room touchEnd', cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }));
+    await waitFor('Room touch drag moved mark', async () => {
+      const ed = (await state()).rooms.editors.find((e) => e.name === touchScene);
+      const p = ed && ed.places.find((q) => q.name === roomBeforeTouch.name);
+      return p && p.x !== roomBeforeTouch.x ? p : null;
+    });
+    await atMost('room undo', evaluate(`window.bespokeStudio.roomGadget(${JSON.stringify(touchScene)}, 'undo')`));
+    await waitFor('Room touch undo restored mark', async () => {
+      const ed = (await state()).rooms.editors.find((e) => e.name === touchScene);
+      const p = ed && ed.places.find((q) => q.name === roomBeforeTouch.name);
+      return p && p.x === roomBeforeTouch.x && p.y === roomBeforeTouch.y ? p : null;
+    });
+    await atMost('disable touch', cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false }));
+    await atMost('restore viewport', cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }));
+    await atMost('close touch project', evaluate('window.bespokeStudio.closeProject({ force: true })'));
+    await waitFor('P67-05 touch cleanup closed', async () => ((await state()).project === null ? true : null));
+    console.log('ok  P67-05 narrow touch (390px): Paint stroke/undo without overflow and Room drag/undo via CDP touch events');
+
     // 4. The compiler module fails to load.
     const hook = await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
       source: 'WebAssembly.instantiate = () => Promise.reject(new Error("test fault"));',

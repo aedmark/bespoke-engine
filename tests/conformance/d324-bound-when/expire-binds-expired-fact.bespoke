@@ -1,0 +1,16 @@
+# An expiry one-shot 'when' rule binds the expired fact's subject variable for its body.
+# pins: D-324
+# ticks: 5
+# expect fact: Dark(Ada)
+# expect no fact: Dark(Ben)
+
+scene: Hall
+cast: Ada, Ben
+marks: Door
+relation Lit(who)
+relation Dark(who)
+
+remember Lit(Ada) for 2 ticks
+
+when who forgets Lit:
+  remember Dark(who)

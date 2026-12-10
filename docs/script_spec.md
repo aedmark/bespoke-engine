@@ -59,7 +59,7 @@ during Crowd:
 
 `on enter <Scene>:` and `on leave <Scene>:` handle the stage changing scene (D-216), however it changes: a `transition`, a doorway, or a host. Leaving runs first, then entering, on the tick after the change; the opening scene's `transition` is an entry too. They are cue handlers for the engine's `EntersScene` and `LeavesScene` cues with the scene as the one argument, so a lowercase name (`on enter room:`) handles any scene that has no handler of its own, as every cue takes its most specific handler. The engine remembers `Visited(<Scene>)` when the stage leaves a scene, so `if not Visited(Reliquary):` in an `on enter` handler means a first visit; it keeps `Visited` only for a script that reads it and does not declare its own `relation Visited` (D-180). It also keeps `Here(<Scene>)`, true of the scene on stage and of no other, moved as the scene changes and before the leave and enter handlers run (D-217), on the same terms: `if Here(Courtyard):` replaces a script's own record of where the player is.
 
-`on cue Name(parameters)` and its synonym `verb Name(parameters)` declare externally fired handlers. Parameters beginning with an uppercase letter match that entity; lowercase parameters match any entity. An optional `where` clause contains fact patterns joined by `and`. The body reads each lowercase parameter as the entity the cue was fired with, and each variable the guard binds as the entity it matched (D-161), in `remember`, `forget`, conditions, `wait until`, `say`, `face`, `walk`, `animate`, and `interrupt`. A statement that takes a fixed name, such as `transition to scene` or `weave`, refuses a parameter. A `when` rule body cannot use its trigger's variables yet; name the entity instead.
+`on cue Name(parameters)` and its synonym `verb Name(parameters)` declare externally fired handlers. Parameters beginning with an uppercase letter match that entity; lowercase parameters match any entity. An optional `where` clause contains fact patterns joined by `and`. The body reads each lowercase parameter as the entity the cue was fired with, and each variable the guard binds as the entity it matched (D-161), in `remember`, `forget`, conditions, `wait until`, `say`, `face`, `walk`, `animate`, and `interrupt`. A statement that takes a fixed name, such as `transition to scene` or `weave`, refuses a parameter. Rising and expiry one-shot `when` rule bodies also bind their trigger variables (D-324); falling one-shot `when` rule bodies cannot read trigger variables because no active row remains.
 
 Several handlers may share a signature (P48-01, D-160). They are tried in source order: a handler whose guard fails passes the cue to the next one with the same signature, and only when all of them decline does dispatch move to a less specific signature. Write the guarded handlers first and an unguarded default last; a handler after an unguarded one of the same signature can never run and is a compile error naming both lines. Parameters declared as variables share one signature whatever they are called, so `Uses(Hero, thing)` and `Uses(Hero, item)` are the same.
 
@@ -120,7 +120,7 @@ Where actors stand (D-229): the engine keeps `StandsAt(<Actor>, <Mark>)` for eac
 
 An actor arrives when a walk ends on the mark, including a walk to the mark it already stands on (D-036). The walk a host makes to bring the player over to a clicked person or prop (D-092) is not an arrival: the action it fires decides, so `on cue Uses(Hero, Hatch): walk Hero to HatchMark` arrives once, whether the player clicked from across the room or typed the command (D-220).
 
-A plain `when` rule fires once when its trigger starts to hold, however many rows match, so its body cannot read the trigger's variables (D-161, D-170). `when each` fires once for each matching row as that row starts to hold, and its body reads the row's variables as a cue handler reads its parameters (P48-16, D-170, D-186):
+A rising or expiry one-shot `when` rule fires once when its trigger starts to hold (or forgets), binding the first matching row in canonical name order (or the expired fact) when its body reads trigger variables (D-324); a falling one-shot `when` rule still cannot read trigger variables (D-161). `when each` fires once for each matching row as that row starts to hold, and its body reads the row's variables as a cue handler reads its parameters (P48-16, D-170, D-186):
 
 ```bespoke
 when each Holds(who, Sword):
@@ -128,8 +128,8 @@ when each Holds(who, Sword):
   say Hero: "Someone has a sword."
 ```
 
-- Only the rising form takes `each`; `when each X stops being ...` and `when each X forgets ...` are compile errors.
-- A row that stops holding and starts again fires again. Rows that start on the same tick run in the order of their bound values' names, first trigger variable first.
+- Rising, falling (`stops being`), and expiry (`forgets`) forms all take `each`; only `when each X arrives at Y:` is a compile error (`D-325`).
+- For rising `when each`, a row that stops holding and starts again fires again; for falling `when each`, each row that stops holding fires once (`D-325`); for expiry `when each`, each expired row fires once (`D-325`). Rows that fire on the same tick run in canonical name order, first trigger variable first.
 - A row's body runs on the entity its first trigger pattern's subject binds: it interrupts that entity's routine, or runs as a fiber of its own when the entity has none. An `interrupt X with:` body names its own target.
 - The rows each rule holds are saved, and rewinds restore them, so a load or a rewind fires only rows that start afterwards.
 
@@ -301,7 +301,7 @@ The complete society directive set is:
 | --- | --- |
 | Society | `need Name high|low Max Rate RestingRate Seek trade Provider|none Price Relief Floor Critical|none TheftRelief TheftFloor Item` |
 | Society | `need Name high|low Max Rate RestingRate Seek stay Place Restore Until Activity Unaware State Verb` |
-| Society | `member Name Gold IdleActivity:`; nested `need Name Value Rate|none Provider|none`, `routine Activity|none Period [Stops...]`, `work Place Every Earn Restock`, `merchant Post Goods`, `broadcaster`, `owns [Items...]`, and `carries [Items...]` |
+| Society | `member Name Gold IdleActivity:`; nested `need Name Value Rate|none Provider|none`, `routine Activity|none Period [Stops...]`, `work Place Every Earn Restock`, `merchant Post Goods`, `broadcaster`, `enforcer` (`D-326`), `owns [Items...]`, and `carries [Items...]` |
 | Society | `enforcer Name|none`, `holding Place|none`, required `gathering Place`, required `flight FirstPlace SecondPlace|none Every`, and repeatable `friend A B` |
 | Society tuning | `radii Witness Gossip Warrant Arrest`, `grudges WitnessTicks TheftTicks`, `priority N`, `currency Unit`, and `relations Gold Activity Tending Friend Rival Grudge Owns Carries StolenFrom CrimeScene Witnessed KnowsRumor WarrantFor Arrested` |
 
@@ -1303,7 +1303,7 @@ The language conformance suite (P48-18, D-173) pins each frozen rule as runnable
 | Direction loops (D-281) | `d281-directions/`: a walk leaves a `Faces` fact a script reads, eight ways; `face` turns toward a mark, a person, or a prop; a script's own `Faces` is left alone; a sprite with diagonal, stand, and mirrored loops plays |
 | Layer images (D-279) | `d279-layers/`: stepping into a trigger colour fires `Steps` once and leaving forgets `#SteppedIn`, a no-go colour sends a walk round, and a `behind` line needs its baseline, a colour must be in the image, a trigger names a scene prop, and colour lines need `layers:` |
 | Handlers sharing a signature (D-160) | `d160-ordered-handlers/`: first holding guard wins, fall-through within a signature, unguarded default last, a handler after an unguarded one is refused |
-| Case decides role; bound bodies (D-161) | `d161-case-and-binding/`: a body reads parameters and guard variables, a state word is the relation, lowercase declarations, unbound lowercase names, and `when` body variables are refused |
+| Case decides role; bound bodies (D-161, D-324) | `d161-case-and-binding/`, `d324-bound-when/`: a body reads parameters and guard variables, a state word is the relation, lowercase declarations and unbound lowercase names are refused, falling one-shot `when` body variables are refused, and rising/expiry one-shot `when` bodies bind their first matching row in name order or expired fact |
 | Case-only name twins (D-177) | `d177-case-twins/`: entity, relation, routine, and scene names differing only in case from an existing name are refused with help naming the existing spelling |
 | Colour cycling (D-190) | `d190-colour-cycling/`: valid cycle runs with no extra facts; missing `palette:`, transparent code, and overlapping RGB across cycles are refused |
 

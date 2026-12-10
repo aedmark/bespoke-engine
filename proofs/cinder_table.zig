@@ -9,7 +9,9 @@
 const std = @import("std");
 const bespoke = @import("bespoke");
 const golden = @import("golden_digest.zig");
+const art = @import("art.zig");
 const host = bespoke.host;
+const r = bespoke.display.renderer;
 const decision = bespoke.decision;
 const spell = bespoke.spell;
 const ListWriter = bespoke.ListWriter;
@@ -235,4 +237,145 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
     try writer.writeAll("       (Four Rounds * Scored Plays * One Inference)\n");
     try writer.writeAll("===================================================================\n\n");
     try run_headless_inner(allocator, writer);
+}
+
+pub const INTRO = "Cinder Table: three seats play four rounds from private hands. Press Next round [G] to deal each round, or [Space]/[N] to pause and step.";
+
+const Interactive = struct {
+    world: *bespoke.World,
+    vm: *bespoke.VM,
+    compiled: *const bespoke.CompiledProgram,
+    session: *host.Session,
+    window: *bespoke.display.DisplayWindow,
+    maren: bespoke.EntityId,
+
+    fn advance(self: Interactive) !void {
+        _ = try self.session.advance();
+        var buf: [512]u8 = undefined;
+        if (host.speech_this_tick(self.world, self.vm, &buf)) |line| self.window.set_cue_banner(line, 300);
+    }
+
+    fn handle(self: Interactive, action: r.UserAction) !void {
+        const frame = self.session.frame();
+        switch (action) {
+            .walk_player => |wp| _ = try self.session.walk_player(wp),
+            .press_button => |index| {
+                if (index < self.compiled.buttons.items.len) {
+                    if (try host.press_button(self.vm, self.compiled, self.maren, index)) try self.advance();
+                }
+            },
+            .examine_hotspot => |i| if (i < frame.hotspot_count) {
+                _ = try self.vm.fire_cue(self.compiled, "LooksAt", self.maren, frame.hotspots[i].entity, null);
+                try self.advance();
+            },
+            .interact_hotspot => |h| if (h.hotspot_index < frame.hotspot_count) {
+                const cue = switch (h.verb) {
+                    .look_at => "LooksAt",
+                    .use_with, .pick_up => "Uses",
+                    .talk_to => "TalksTo",
+                    .walk => return,
+                };
+                _ = try self.vm.fire_cue(self.compiled, cue, self.maren, frame.hotspots[h.hotspot_index].entity, null);
+                try self.advance();
+            },
+            else => {},
+        }
+    }
+};
+
+fn bind_buttons(compiled: *const bespoke.CompiledProgram, window: *bespoke.display.DisplayWindow) void {
+    var button_keys: [bespoke.command.MAX_BUTTONS]u8 = undefined;
+    for (compiled.buttons.items, 0..) |b, i| button_keys[i] = b.key;
+    window.set_button_keys(button_keys[0..compiled.buttons.items.len]);
+}
+
+/// Native window proof. Press Next round [G] to deal each round and watch the seats play.
+pub fn run_interactive(allocator: std.mem.Allocator, io: std.Io, stdout: anytype) !void {
+    var world = try bespoke.World.init(allocator, bespoke.world.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = bespoke.SpatialSystem.init(allocator);
+    defer spatial.deinit();
+    var compiled = try load(allocator, &world, &spatial);
+    defer compiled.deinit();
+    var vm = try host.init_vm(allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    try host.initialize_subsystems(&world, &compiled);
+    const maren = try host.start_script(&world, &spatial, &vm, &compiled);
+    if (vm.current_scene == null) {
+        if (world.lookup_entity("TheCinderTable")) |sc| try vm.transition_to_scene(sc);
+    }
+
+    var window = try bespoke.display.DisplayWindow.init(io, "BeSpoke Engine - The Cinder Table", 1280, 720);
+    defer window.deinit();
+    window.set_theme(&art.theme);
+    if (window.is_headless) return run_headless(allocator, stdout);
+    try stdout.writeAll("\nThe Cinder Table: press [G] (Next round) to deal each round; LOOK at TallyBoard to inspect plays.\n");
+    try stdout.writeAll("Pause/save/load, single-step, scrub, rewind, debug, and console use the standard engine controls.\n\n");
+
+    bind_buttons(&compiled, &window);
+    window.set_art(&compiled.art);
+
+    var bridge = bespoke.DisplayBridge.init();
+    bridge.set_status_hook(art.capture_status);
+    bridge.attach_audio_bridge(window.audio_bridge);
+    bridge.set_active_character(maren);
+    var session = try host.Session.init(allocator, &world, &spatial, &vm, &compiled, &bridge, &window);
+    defer session.deinit();
+    session.player = maren;
+    window.set_cue_banner(INTRO, 300);
+    const p = Interactive{ .world = &world, .vm = &vm, .compiled = &compiled, .session = &session, .window = &window, .maren = maren };
+
+    while (true) {
+        const action = window.poll_events(session.frame());
+        if (action == .quit) break;
+        if (!(try session.handle_common(action))) try p.handle(action);
+        if (action != .none and action != .step_tick and action != .toggle_pause) session.refresh();
+        if (session.tick_due()) try p.advance();
+        session.render();
+        r.c.SDL_Delay(16);
+    }
+}
+
+test "P67-04: Cinder Table interactive session deals rounds via Next round button and renders" {
+    const allocator = std.testing.allocator;
+    var world = try bespoke.World.init(allocator, bespoke.world.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = bespoke.SpatialSystem.init(allocator);
+    defer spatial.deinit();
+    var compiled = try load(allocator, &world, &spatial);
+    defer compiled.deinit();
+    var vm = try host.init_vm(allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    try host.initialize_subsystems(&world, &compiled);
+    const maren = try host.start_script(&world, &spatial, &vm, &compiled);
+    if (vm.current_scene == null) {
+        if (world.lookup_entity("TheCinderTable")) |sc| try vm.transition_to_scene(sc);
+    }
+
+    var window = try bespoke.display.DisplayWindow.init_offscreen(std.testing.io, 1280, 720);
+    defer window.deinit();
+    window.set_theme(&art.theme);
+    bind_buttons(&compiled, &window);
+    window.set_art(&compiled.art);
+
+    var bridge = bespoke.DisplayBridge.init();
+    bridge.set_status_hook(art.capture_status);
+    bridge.set_active_character(maren);
+    var session = try host.Session.init(allocator, &world, &spatial, &vm, &compiled, &bridge, &window);
+    defer session.deinit();
+    session.player = maren;
+    const p = Interactive{ .world = &world, .vm = &vm, .compiled = &compiled, .session = &session, .window = &window, .maren = maren };
+
+    // Initial tick runs deal statements, then button 0 (`Next round`, key G) opens round 1.
+    try p.advance();
+    try p.handle(.{ .press_button = 0 });
+    var step: usize = 0;
+    const played_rel = world.lookup_relation("Played").?;
+    while (world.find_first(null, played_rel, null) == null and step < 6) : (step += 1) {
+        try p.advance();
+    }
+    try std.testing.expect(world.find_first(null, played_rel, null) != null);
+    session.refresh();
+    window.render_frame(session.frame(), true);
+    try std.testing.expect(window.frame_hash() != null);
 }

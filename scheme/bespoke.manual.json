@@ -3,7 +3,7 @@
   "project": {
     "name": "BeSpoke Engine",
     "short_name": "BeSpoke",
-    "version": "1.8.2",
+    "version": "1.9.0",
     "repository": "https://github.com/aedmark/bespoke-engine"
   },
   "manual": {
@@ -21,8 +21,8 @@
     ],
     "footer": "BeSpoke Engine {{project.version}} · Engine-as-Spine Narrative Simulation · Zero External Dependencies",
     "reviewed": {
-      "date": "2026-12-08",
-      "commit": "cb006c4",
+      "date": "2026-12-09",
+      "commit": "87dec6e",
       "by": "BeSpoke Core Team",
       "interval_days": 180
     }
@@ -558,8 +558,9 @@
           "what": "Distinguishes between continuous state and transitional edges, firing rising-edge handlers on positive transition and falling-edge handlers on negative transition without repeated triggers.",
           "how": [
             "ReactiveRule tracks was_active from the preceding tick.",
-            "Rising edge fires when was_active is false and the pattern match becomes true.",
-            "Falling edge (when X stops being Y) fires when was_active was true and the condition becomes false.",
+            "Rising edge fires when was_active is false and the pattern match becomes true; rising one-shot rules may bind the first matching row in canonical name order (D-324).",
+            "Falling edge (when X stops being Y) fires when was_active was true and the condition becomes false (falling one-shot bodies still cannot bind trigger variables because no active row remains, D-161).",
+            "when each supports rising, falling (stops being), and expiry (forgets) edges, running each matching or departed row in canonical name order (D-186, D-325).",
             "Re-arming occurs automatically once the condition clears."
           ],
           "why": "Continuous level-triggered rules would re-execute every tick while a condition remains true, spawning runaway fibers. Edge-triggering ensures handlers fire exactly once per state transition.",
@@ -580,7 +581,7 @@
           "what": "Allows scripts to react to the natural decay of temporary facts (e.g. distraction timers, charmed status, temporary alerts) without requiring manual bookkeeping or timers.",
           "how": [
             "When World.prune_expired removes a fact whose TTL has elapsed, it copies the row into a recently_expired buffer.",
-            "VM evaluates on_expire reactive rules against recently_expired during the tick step.",
+            "VM evaluates on_expire reactive rules against recently_expired during the tick step; both one-shot when forgets (D-324) and when each forgets (D-325) rules bind the expired fact's variables in their bodies.",
             "Matches trigger interrupt routines (e.g. Organiser walks back to the starting line after crowd distraction ends)."
           ],
           "why": "Manual timer countdown routines in scripts are error-prone and hard to synchronize with world state. Integrating expiration into the fact store means an expiry and its rule fire on the same tick every run.",
@@ -830,7 +831,8 @@
           "how": [
             "DisplayWindow renders verb buttons in the bottom HUD bar, highlighting the active verb in amber gold.",
             "Right-click cycles active_verb through the enumeration.",
-            "Left-click evaluates hit testing: waypoints trigger walk_player, actors trigger interact_actor, and hotspots trigger interact_hotspot."
+            "Left-click evaluates hit testing: waypoints trigger walk_player, actors trigger interact_actor, and hotspots trigger interact_hotspot.",
+            "Scripts can swap the stock 5-verb bar with verbset <Name>: blocks switched by Verbs(<Name>) (VRBS section, D-319), suppress HUD chrome for modal scenes with HudHidden(<Scene>) (D-320), or mark a standing companion Usable(<Actor>) for two-object USE <Actor> ON <Target> (D-322)."
           ],
           "why": "Direct point-and-click single-verb interfaces lack expressiveness. The 5-verb system empowers players to inspect, converse, take, and use objects systemically.",
           "why_basis": "recorded",
@@ -853,7 +855,7 @@
             "Fibers executing choice blocks evaluate relational guards, record the eligible options as World facts, and suspend until a selection resumes the chosen body.",
             "The renderer displays numbered hotkey labels [1] through [9] and supports mouse clicks on any row of a choice, mouse wheel scrolling, and number keys 1-9; the browser answers clicks and number keys.",
             "The open set lives in World facts, so snapshots and rewinds carry it; RenderFrame.dialogue publishes it to the balloon by revision.",
-            "A conversation may live in a named dialogue block, run by talk from any handler or routine; the parser replaces each talk with the block's lines, so it compiles to the same choice sets, and an unknown or circular talk is refused (P47-15, D-206).",
+            "A conversation may live in a named dialogue block, run by talk from any handler or routine; the parser replaces each talk with the block's lines, so it compiles to the same choice sets, supports mid-dialogue staging (wait, animate, act, fire, shake screen, D-323), and an unknown or circular talk is refused (P47-15, D-206).",
             "Dismissing a balloon or choosing an option emits dialogue_choice or dismiss_dialogue user actions.",
             "A host can queue click-through messages (queue_message, D-080): each shows alone in the panel's place with a continue hint, a click, Enter, or Space dismisses it, and the choices beneath stay hidden and unanswerable until all are read."
           ],
@@ -1437,7 +1439,7 @@
           "tags": ["save", "load", "persistence", "slots", "crc32", "thumbnail"],
           "what": "Provides durable cross-session save/load persistence on disk (.sav), managing 8 numbered save slots plus a dedicated Quick-Save slot with metadata headers, miniature visual frame thumbnails, automatic backup recovery, and an interactive SDL2 Save/Load drawer.",
           "how": [
-            "write_save_state and read_save_state serialize and restore World relational arenas, SpatialSystem motor agent paths, VM fiber/interrupt stacks, and dice state (D-184) inside a BSV1 version 1 binary envelope storing build identity, save version (D-162), and a 32-bit CRC32 checksum.",
+            "write_save_state and read_save_state serialize and restore World relational arenas, SpatialSystem motor agent paths, VM fiber/interrupt stacks, and dice state (D-184) inside a BSV1 binary envelope (writing version 6 and reading versions 1 through 6) storing build identity, save version (D-162), and a 32-bit CRC32 checksum.",
             "When save version matches across compatible builds, load_from_other_build remaps stored facts by entity name and restarts routines cleanly (D-162).",
             "SaveMetadata embeds playtime, simulation tick, Unix timestamp, fact count, active scene name, actor coordinates, and a 16x12 RGB332 miniature graphical scene thumbnail.",
             "SaveManager preserves any existing valid save as .sav.bak before overwriting; if a primary .sav file fails checksum or header validation on load, it automatically recovers from .sav.bak and repairs the primary file.",
@@ -1465,7 +1467,7 @@
             "Each tick a member takes the first applicable branch: held, staying, decay, enforcer on duty, start a stay, desperation theft, flight, trade, broadcast, routine.",
             "Aware members near a crime scene while the culprit is there record Witnessed, KnowsRumor, and expiring Grudge facts.",
             "Rumors spread one hop per tick between co-located members who are friends, or when the speaker is a witness or broadcaster, or the listener is the enforcer.",
-            "The enforcer issues a warrant with a priority fiber interrupt, pursues, arrests on contact, recovers stolen goods, and escorts the culprit to the holding place. All of this is World facts, so rewind and saves cover it.",
+            "One or more members may carry the enforcer role (D-326); broadcasters seek the nearest unaware enforcer, any rumor-aware enforcer issues a warrant with a priority fiber interrupt, pursues, arrests on contact, recovers stolen goods, clears stale warrants on other enforcers, and escorts the culprit to the holding place. All of this is World facts, so rewind and saves cover it.",
             "CompiledProgram owns society declarations in source order; The package serializes them and validates their member, waypoint, and entity references."
           ],
           "why": "Shows that the flat relational fact store, property auto-overwrite, and priority interrupt spine support unscripted systemic emergence for any cast and setting, with full time-travel scrubbing and disk save compatibility.",
