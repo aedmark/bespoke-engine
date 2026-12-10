@@ -1,0 +1,9 @@
+# Note names past C5 are refused cleanly during draft declaration parsing.
+# pins: D-327
+# expect error: UnexpectedToken 9:22
+
+scene Spire:
+  cast: Maren
+  marks: Porch
+
+draft Bad(C, D, E, C6)

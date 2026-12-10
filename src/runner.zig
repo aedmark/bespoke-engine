@@ -837,6 +837,12 @@ fn run_bytes_with_presenter(
         }
         // The script's party draws its portraits; 1 to 4 and a click switch (D-222, D-321).
         sync_runner_party(&world, &compiled, &display_bridge, player_entity);
+        var distaff = bespoke.draft.DistaffInput{};
+        const has_drafts = compiled.drafts.items.len > 0;
+        if (has_drafts) {
+            sync_runner_distaff(&world, &compiled, player_entity, &distaff);
+            display_bridge.attach_distaff(&distaff);
+        }
         display_bridge.capture_frame(&world, &spatial, &vm);
         display_bridge.set_max_history_tick(0);
         display_bridge.swap();
@@ -885,6 +891,10 @@ fn run_bytes_with_presenter(
                     cursor = 0;
                     window.cut_motion();
                     sync_runner_party(&world, &compiled, &display_bridge, player_entity);
+                    if (has_drafts) {
+                        distaff.clear();
+                        sync_runner_distaff(&world, &compiled, player_entity, &distaff);
+                    }
                     display_bridge.capture_frame(&world, &spatial, &vm);
                     display_bridge.set_max_history_tick(timeline.last_index());
                     display_bridge.swap();
@@ -987,6 +997,10 @@ fn run_bytes_with_presenter(
                             cursor = 0;
                             window.cut_motion();
                             sync_runner_party(&world, &compiled, &display_bridge, player_entity);
+                            if (has_drafts) {
+                                distaff.clear();
+                                sync_runner_distaff(&world, &compiled, player_entity, &distaff);
+                            }
                             display_bridge.capture_frame(&world, &spatial, &vm);
                             display_bridge.set_max_history_tick(timeline.last_index());
                             display_bridge.swap();
@@ -1001,6 +1015,7 @@ fn run_bytes_with_presenter(
                     const frame = display_bridge.get_frame();
                     if (hs_idx < frame.hotspot_count) {
                         const hs = frame.hotspots[hs_idx];
+                        if (has_drafts) distaff.target = hs.entity;
                         var fallback_buf: [256]u8 = undefined;
                         const res = try runner_act(&world, &vm, &compiled, player_entity, .look_at, hs.entity, hs.get_examine_text(), bespoke.EntityId.none, &pending_narration_buf, &fallback_buf);
                         if (res.fired) {
@@ -1018,6 +1033,7 @@ fn run_bytes_with_presenter(
                     const frame = display_bridge.get_frame();
                     if (act.hotspot_index < frame.hotspot_count) {
                         const hs = frame.hotspots[act.hotspot_index];
+                        if (has_drafts) distaff.target = hs.entity;
                         var fallback_buf: [256]u8 = undefined;
                         const res = try runner_act(&world, &vm, &compiled, player_entity, act.verb, hs.entity, hs.get_examine_text(), bespoke.EntityId.none, &pending_narration_buf, &fallback_buf);
                         if (res.fired) {
@@ -1032,6 +1048,7 @@ fn run_bytes_with_presenter(
                     const frame = display_bridge.get_frame();
                     if (act.actor_index < frame.entity_count) {
                         const target = frame.entities[act.actor_index].entity;
+                        if (has_drafts) distaff.target = target;
                         // The two face each other for any verb but LOOK (D-284).
                         if (act.verb != .look_at) try bespoke.host.face_each_other(&world, &spatial, player_entity, target);
                         var fallback_buf: [256]u8 = undefined;
@@ -1051,6 +1068,7 @@ fn run_bytes_with_presenter(
                         if (bespoke.display.active_verbset(compiled.verbsets.items, frame)) |vs| {
                             if (act.verb_index < vs.verbs.len) {
                                 const v = vs.verbs[act.verb_index];
+                                if (has_drafts) distaff.target = frame.hotspots[act.hotspot_index].entity;
                                 const res = try runner_act_cue(&world, &vm, &compiled, player_entity, v.cue, frame.hotspots[act.hotspot_index].entity);
                                 if (res.fired) {
                                     should_step_now = true;
@@ -1070,6 +1088,7 @@ fn run_bytes_with_presenter(
                             if (act.verb_index < vs.verbs.len) {
                                 const v = vs.verbs[act.verb_index];
                                 const target = frame.entities[act.actor_index].entity;
+                                if (has_drafts) distaff.target = target;
                                 if (!v.at_range) try bespoke.host.face_each_other(&world, &spatial, player_entity, target);
                                 const res = try runner_act_cue(&world, &vm, &compiled, player_entity, v.cue, target);
                                 if (res.fired) {
@@ -1170,6 +1189,10 @@ fn run_bytes_with_presenter(
                         window.cut_motion();
                         vm.sync_dialogue();
                         sync_runner_party(&world, &compiled, &display_bridge, player_entity);
+                        if (has_drafts) {
+                            distaff.clear();
+                            sync_runner_distaff(&world, &compiled, player_entity, &distaff);
+                        }
                         display_bridge.capture_frame(&world, &spatial, &vm);
                         display_bridge.set_max_history_tick(timeline.last_index());
                         display_bridge.swap();
@@ -1184,6 +1207,10 @@ fn run_bytes_with_presenter(
                         window.cut_motion();
                         vm.sync_dialogue();
                         sync_runner_party(&world, &compiled, &display_bridge, player_entity);
+                        if (has_drafts) {
+                            distaff.clear();
+                            sync_runner_distaff(&world, &compiled, player_entity, &distaff);
+                        }
                         display_bridge.capture_frame(&world, &spatial, &vm);
                         display_bridge.set_max_history_tick(timeline.last_index());
                         display_bridge.swap();
@@ -1192,6 +1219,41 @@ fn run_bytes_with_presenter(
                         var banner_buf: [96]u8 = undefined;
                         const text = std.fmt.bufPrint(&banner_buf, "Scrubbed to tick {d} (paused).", .{world.current_tick}) catch "Scrubbed";
                         window.set_cue_banner(text, 90);
+                    }
+                },
+                .play_note => |deg| {
+                    if (bespoke.host.input_locked(&world)) continue;
+                    if (!has_drafts or player_entity == .none) continue;
+                    sync_runner_distaff(&world, &compiled, player_entity, &distaff);
+                    if (bespoke.draft.Note.from_int(deg)) |note| {
+                        if (!distaff.can_play(note)) {
+                            distaff.clear();
+                            window.set_cue_banner("That note is beyond the distaff's reach.", 90);
+                        } else if (distaff.press(note)) |phrase| {
+                            if (distaff.target == .none) {
+                                distaff.outcome = .fizzled;
+                                window.play_sfx(.weave_fizzle);
+                                window.set_cue_banner("Act on something first: it becomes what the draft is woven on.", 120);
+                            } else {
+                                const fiber = try vm.weave_notes(&compiled, player_entity, phrase, distaff.target);
+                                distaff.outcome = if (fiber != null) .woven else .fizzled;
+                                window.play_sfx(if (fiber != null) .weave_success else .weave_fizzle);
+                                if (fiber != null) {
+                                    should_step_now = true;
+                                } else {
+                                    window.set_cue_banner("The draft unravels.", 120);
+                                }
+                            }
+                        }
+                        display_bridge.capture_frame(&world, &spatial, &vm);
+                        display_bridge.swap();
+                    }
+                },
+                .clear_distaff => {
+                    if (has_drafts) {
+                        distaff.clear();
+                        display_bridge.capture_frame(&world, &spatial, &vm);
+                        display_bridge.swap();
                     }
                 },
                 .repl_command => |cmd| {
@@ -1206,6 +1268,10 @@ fn run_bytes_with_presenter(
                     try timeline.record_run(&world, &spatial, &vm, null);
                     cursor = timeline.last_index();
                     sync_runner_party(&world, &compiled, &display_bridge, player_entity);
+                    if (has_drafts) {
+                        distaff.clear();
+                        sync_runner_distaff(&world, &compiled, player_entity, &distaff);
+                    }
                     display_bridge.capture_frame(&world, &spatial, &vm);
                     display_bridge.set_max_history_tick(timeline.last_index());
                     display_bridge.swap();
@@ -1254,6 +1320,7 @@ fn run_bytes_with_presenter(
                 cursor = timeline.last_index();
 
                 sync_runner_party(&world, &compiled, &display_bridge, player_entity);
+                if (has_drafts) sync_runner_distaff(&world, &compiled, player_entity, &distaff);
                 display_bridge.capture_frame(&world, &spatial, &vm);
                 display_bridge.set_max_history_tick(timeline.last_index());
                 display_bridge.swap();
@@ -1277,6 +1344,18 @@ fn sync_runner_party(
     var party_buf: [bespoke.display.MAX_PARTY_MEMBERS]bespoke.EntityId = undefined;
     display_bridge.set_party(bespoke.host.active_party(world, compiled, &party_buf));
     if (player_entity != .none) display_bridge.set_active_character(player_entity);
+}
+
+fn sync_runner_distaff(
+    world: *const World,
+    compiled: *const CompiledProgram,
+    player_entity: bespoke.EntityId,
+    distaff: *bespoke.draft.DistaffInput,
+) void {
+    const show_octave = bespoke.draft.uses_eighth_note(compiled.drafts.items);
+    distaff.show_octave = show_octave;
+    const fallback: u8 = if (show_octave) bespoke.draft.MAX_NOTES else bespoke.draft.BASE_NOTES;
+    distaff.set_reach_from(world, player_entity, "DistaffReach", fallback);
 }
 
 /// The window's banner on arriving in `scene` through an exit, in the phrase every host uses.

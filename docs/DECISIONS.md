@@ -4125,6 +4125,20 @@ A society now supports zero, one, or multiple enforcers via `Member.enforcer: bo
 
 A broadcaster seeking to report unarrested crimes selects the nearest unaware enforcer by squared world distance (with roster order breaking ties), falls back to walking to `gathering` only if no enforcer is placed or unaware, and skips arrested enforcers. In `evaluate_justice`, any enforcer who has heard a rumor issues a warrant, interrupts, and pursues; whichever enforcer arrests the culprit first clears stale `WarrantFor` facts on every other enforcer (restoring their `idle` activity when no other warrants remain). In `SOCY` (`BSP1` packages), `Member.enforcer` rides in bit 1 (`0x02`) of the existing `broadcaster` flag byte, keeping 1.x `.bspk` packages and `BSV1` saves unchanged.
 
+## D-327 Eight-Note Octave Distaff (`C` through `C5`) (2026-12-10, status: accepted; P69-01, extends D-029)
+
+**Context.** `src/draft.zig` capped drafts and `DistaffInput.reach` at seven degrees (`C` through `B`), whereas musical-draft puzzle design in the *Loom* tradition relies on a full eight-note diatonic octave ending on high C (`C5`, MIDI 72). Extending the scale had to preserve existing seven-note proofs, goldens, save compatibility, and case-role conventions (`D-161`).
+
+**Decision.**
+1. Extend `draft.Note` with `.C5 = 7`, raise `MAX_NOTES` and `DistaffReach` capping from `7` to `8`, and extend `DISTAFF_MIDI` in `src/audio.zig` to `{ 60, 62, 64, 65, 67, 69, 71, 72 }`. Scripts spell the eighth degree `C5` inside `draft` declarations (`C5` lexes as a plain `.identifier` without changing `D-161` case rules or apostrophe scanning).
+2. Keep the distaff HUD inside the existing `336 px` panel width with an adaptive 7/8 button row (`src/display/renderer.zig`): scripts whose drafts stay within `C..B` and `DistaffReach <= 7` render the existing 7-button layout (preserving all existing 7-note render and browser goldens), while scripts declaring `C5` or setting `DistaffReach` to `8` switch to 8 `35 px` buttons at step `40`.
+3. Map keyboard degree `7` to both `8` and `Shift+C` on SDL2 desktop (`distaff_event_to_degree`) and to `'8'` in `src/wasm.zig` (keeping single-byte `'C'` mapped to `.C` for existing browser callers). Wire `DistaffInput` in `src/runner.zig` so desktop `bespoke run` plays draft scripts identically to the browser runtime.
+4. `DRFT` keeps one `u8` per note byte: `1.0` to `1.9` packages load unchanged, while eight-note packages emit byte `7`, which older readers refuse with `InvalidDraftNote`.
+
+**Alternatives considered.**
+- Using lowercase `c` or `c'`: rejected because lowercase `c` conflicts with `D-161` casing expectations and apostrophes require special-casing `.identifier` scanning.
+- Always drawing 8 buttons or widening the HUD panel: rejected because shrinking the message band moves all existing Bell Tower render and browser goldens unnecessarily.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

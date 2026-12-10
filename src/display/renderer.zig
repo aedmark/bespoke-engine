@@ -248,7 +248,7 @@ pub const UserAction = union(enum) {
         verb: AdventureVerb,
         item_index: usize,
     },
-    // P22-02: Distaff note input for musical drafts (D-029). Degree 0 = C .. 6 = B.
+    // P22-02, P69-01: Distaff note input for musical drafts (D-029). Degree 0 = C .. 7 = C5.
     play_note: u8,
     clear_distaff,
 };
@@ -880,12 +880,14 @@ pub const Rect = struct {
 // The panel sits above the verb bar on the right, clear of the verb buttons and the
 // inventory tray row (both at screen_h - 78), so enabling the distaff never hides them.
 
-pub const DISTAFF_NOTE_NAMES = [7][]const u8{ "C", "D", "E", "F", "G", "A", "B" };
+pub const DISTAFF_NOTE_NAMES = [8][]const u8{ "C", "D", "E", "F", "G", "A", "B", "C5" };
 const DISTAFF_PANEL_W: i32 = 336;
 const DISTAFF_PANEL_H: i32 = 124;
 const DISTAFF_BUTTON_W: i32 = 40;
 const DISTAFF_BUTTON_H: i32 = 22;
 const DISTAFF_BUTTON_STEP: i32 = 46;
+const DISTAFF_BUTTON_W_8: i32 = 35;
+const DISTAFF_BUTTON_STEP_8: i32 = 40;
 /// Vertical gap between staff positions (one diatonic step) in pixels.
 const DISTAFF_STEP_PX: i32 = 4;
 
@@ -899,10 +901,16 @@ pub fn get_distaff_panel_rect(screen_w: i32, screen_h: i32) Rect {
 }
 
 pub fn get_distaff_note_button_rect(degree: u8, panel: Rect) Rect {
+    return get_distaff_note_button_rect_for(degree, 7, panel);
+}
+
+pub fn get_distaff_note_button_rect_for(degree: u8, slots: u8, panel: Rect) Rect {
+    const button_w = if (slots >= 8) DISTAFF_BUTTON_W_8 else DISTAFF_BUTTON_W;
+    const button_step = if (slots >= 8) DISTAFF_BUTTON_STEP_8 else DISTAFF_BUTTON_STEP;
     return .{
-        .x = panel.x + 10 + @as(i32, degree) * DISTAFF_BUTTON_STEP,
+        .x = panel.x + 10 + @as(i32, degree) * button_step,
         .y = panel.y + panel.h - DISTAFF_BUTTON_H - 8,
-        .w = DISTAFF_BUTTON_W,
+        .w = button_w,
         .h = DISTAFF_BUTTON_H,
     };
 }
@@ -912,23 +920,28 @@ fn distaff_staff_bottom(panel: Rect) i32 {
     return panel.y + 58;
 }
 
-/// Y of a notehead for a degree: E4 sits on the bottom line, C4 on a ledger line below.
+/// Y of a notehead for a degree: E4 sits on the bottom line, C4 on a ledger line below, C5 in the top space.
 pub fn get_distaff_note_y(degree: u8, panel: Rect) i32 {
     return distaff_staff_bottom(panel) - (@as(i32, degree) - 2) * DISTAFF_STEP_PX;
 }
 
 /// Returns the note degree under the cursor, or null. Notes beyond `reach` are not hit.
 pub fn hit_test_distaff_note(mouse_x: i32, mouse_y: i32, screen_w: i32, screen_h: i32, reach: u8) ?u8 {
+    return hit_test_distaff_note_slots(mouse_x, mouse_y, screen_w, screen_h, reach, if (reach >= 8) 8 else 7);
+}
+
+pub fn hit_test_distaff_note_slots(mouse_x: i32, mouse_y: i32, screen_w: i32, screen_h: i32, reach: u8, slots: u8) ?u8 {
     const panel = get_distaff_panel_rect(screen_w, screen_h);
     if (!panel.contains(mouse_x, mouse_y)) return null;
+    const limit = @min(reach, @min(slots, 8));
     var d: u8 = 0;
-    while (d < @min(reach, 7)) : (d += 1) {
-        if (get_distaff_note_button_rect(d, panel).contains(mouse_x, mouse_y)) return d;
+    while (d < limit) : (d += 1) {
+        if (get_distaff_note_button_rect_for(d, slots, panel).contains(mouse_x, mouse_y)) return d;
     }
     return null;
 }
 
-/// Maps the letter keys C D E F G A B to note degrees while the distaff is active.
+/// Maps the letter keys C D E F G A B and 8 to note degrees while the distaff is active.
 /// These letters shadow the global d (debug) and c (console) shortcuts only in that mode;
 /// F1 and the backquote remain available for both.
 pub fn distaff_key_to_degree(sym: Keycode) ?u8 {
@@ -940,8 +953,15 @@ pub fn distaff_key_to_degree(sym: Keycode) ?u8 {
         c.SDLK_g => 4,
         c.SDLK_a => 5,
         c.SDLK_b => 6,
+        c.SDLK_8 => 7,
         else => null,
     };
+}
+
+/// Maps SDL key symbol + modifiers to a distaff degree (`Shift+C` or `8` yields degree 7).
+pub fn distaff_event_to_degree(sym: Keycode, mods: u16) ?u8 {
+    if (sym == c.SDLK_c and (mods & c.KMOD_SHIFT) != 0) return 7;
+    return distaff_key_to_degree(sym);
 }
 
 /// Computes screen bounding box for a party member portrait button (P21-01, D-025).
@@ -3182,11 +3202,12 @@ pub const DisplayWindow = struct {
                         }
                     }
 
-                    // Distaff note buttons take clicks before the world below them (P22-02, D-029)
+                    // Distaff note buttons take clicks before the world below them (P22-02, P69-01, D-029)
                     if (frame.distaff.enabled and event.button.button == c.SDL_BUTTON_LEFT) {
                         const dpanel = get_distaff_panel_rect(self.width, self.height);
                         if (dpanel.contains(event.button.x, event.button.y)) {
-                            if (hit_test_distaff_note(event.button.x, event.button.y, self.width, self.height, frame.distaff.reach)) |deg| {
+                            const slots = frame.distaff.effective_slots();
+                            if (hit_test_distaff_note_slots(event.button.x, event.button.y, self.width, self.height, frame.distaff.reach, slots)) |deg| {
                                 self.audio_bridge.enqueue_note(deg);
                                 return .{ .play_note = deg };
                             }
@@ -3752,9 +3773,9 @@ pub const DisplayWindow = struct {
                         }
                     }
 
-                    // Distaff note input (P22-02, D-029): letters play notes while enabled.
+                    // Distaff note input (P22-02, P69-01, D-029): letters + 8/Shift+C play notes while enabled.
                     if (self.active_balloon == null and frame.distaff.enabled) {
-                        if (distaff_key_to_degree(sym)) |deg| {
+                        if (distaff_event_to_degree(sym, event.key.keysym.mod)) |deg| {
                             if (deg < frame.distaff.reach) {
                                 self.audio_bridge.enqueue_note(deg);
                                 return .{ .play_note = deg };
@@ -3930,15 +3951,18 @@ pub const DisplayWindow = struct {
         }
 
         // Note buttons
-        for (0..7) |i| {
+        const slots = d.effective_slots();
+        for (0..slots) |i| {
             const deg: u8 = @intCast(i);
-            const r = get_distaff_note_button_rect(deg, panel);
+            const r = get_distaff_note_button_rect_for(deg, slots, panel);
             const reachable = deg < d.reach;
             self.fill_rect(r.x, r.y, r.w, r.h, if (reachable) Color{ .r = 30, .g = 41, .b = 59 } else Color.hud_bg);
             self.draw_rect_outline(r.x, r.y, r.w, r.h, if (reachable) ink else dim);
             const label = DISTAFF_NOTE_NAMES[i];
-            const lx = r.x + @divTrunc(r.w - font.text_width(label, 2), 2);
-            self.draw_text(label, lx, r.y + 4, 2, if (reachable) Color.hud_text else dim);
+            const scale: i32 = if (label.len > 1) 1 else 2;
+            const lx = r.x + @divTrunc(r.w - font.text_width(label, scale), 2);
+            const ly = r.y + if (scale == 1) @as(i32, 7) else @as(i32, 4);
+            self.draw_text(label, lx, ly, scale, if (reachable) Color.hud_text else dim);
         }
     }
 
@@ -4687,8 +4711,12 @@ pub const DisplayWindow = struct {
         const theme_footer: ?FooterHint = if (self.theme) |t| (if (t.footer) |ask| ask(frame) else null) else null;
         if (frame.distaff.enabled) {
             // Letter keys play notes in this mode, so advertise the shortcuts that still work
+            const distaff_footer = if (frame.distaff.effective_slots() >= 8)
+                "[C..B / 8 / Shift+C]: Notes | [Bksp]: Clear | [F1]: Debug | [`]: REPL | [Space]: Pause"
+            else
+                "[C D E F G A B]: Notes | [Bksp]: Clear | [F1]: Debug | [`]: REPL | [Space]: Pause";
             self.draw_footer_text(
-                "[C D E F G A B]: Notes | [Bksp]: Clear | [F1]: Debug | [`]: REPL | [Space]: Pause",
+                distaff_footer,
                 Color{ .r = 250, .g = 204, .b = 21 },
             );
         } else if (self.footer_text) |text| {
@@ -5676,7 +5704,24 @@ test "P22-02: distaff panel geometry, note hit-testing, and reach limits" {
 
     try testing.expectEqual(@as(?u8, 0), distaff_key_to_degree(c.SDLK_c));
     try testing.expectEqual(@as(?u8, 5), distaff_key_to_degree(c.SDLK_a));
+    try testing.expectEqual(@as(?u8, 7), distaff_key_to_degree(c.SDLK_8));
+    try testing.expectEqual(@as(?u8, 7), distaff_event_to_degree(c.SDLK_c, c.KMOD_LSHIFT));
+    try testing.expectEqual(@as(?u8, 0), distaff_event_to_degree(c.SDLK_c, c.KMOD_NONE));
     try testing.expectEqual(@as(?u8, null), distaff_key_to_degree(c.SDLK_h));
+
+    // P69-01: 8-slot adaptive buttons fit inside the same 336 px panel without overlap, and C5 stays inside it.
+    var d8: u8 = 0;
+    while (d8 < 8) : (d8 += 1) {
+        const r = get_distaff_note_button_rect_for(d8, 8, panel);
+        try testing.expect(r.x >= panel.x and r.x + r.w <= panel.x + panel.w);
+        if (d8 > 0) try testing.expect(r.x >= get_distaff_note_button_rect_for(d8 - 1, 8, panel).x + DISTAFF_BUTTON_W_8);
+        const cx = r.x + @divTrunc(r.w, 2);
+        const cy = r.y + @divTrunc(r.h, 2);
+        try testing.expectEqual(@as(?u8, d8), hit_test_distaff_note_slots(cx, cy, w, h, 8, 8));
+        if (d8 == 7) try testing.expectEqual(@as(?u8, null), hit_test_distaff_note_slots(cx, cy, w, h, 7, 8));
+    }
+    try testing.expect(get_distaff_note_y(7, panel) < get_distaff_note_y(6, panel));
+    try testing.expect(get_distaff_note_y(7, panel) - 5 > panel.y + 14);
 }
 
 test "P42-06: the distaff reserves the message log's right edge" {

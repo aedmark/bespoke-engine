@@ -9,9 +9,11 @@ const EntityId = world_mod.EntityId;
 /// stays a pure memory copy on save/restore (D-003), and what a caster has *learned* is an
 /// ordinary relational fact the script asserts (e.g. `Knows(Player, SomeDraft)`).
 pub const DRAFT_LEN: usize = 4;
+pub const BASE_NOTES: u8 = 7;
+pub const MAX_NOTES: u8 = 8;
 
-/// The seven diatonic staff pitches. Values are stable: they are serialized in `.bspk`
-/// packages and travel through `AudioEvent` to the synthesizer (P22-02).
+/// The diatonic staff pitches (`C` through `B`, plus octave `C5`). Values are stable: they
+/// are serialized in `.bspk` packages and travel through `AudioEvent` to the synthesizer (P22-02, P69-01).
 pub const Note = enum(u8) {
     C = 0,
     D = 1,
@@ -20,8 +22,10 @@ pub const Note = enum(u8) {
     G = 4,
     A = 5,
     B = 6,
+    C5 = 7,
 
     pub fn from_name(name: []const u8) ?Note {
+        if (std.mem.eql(u8, name, "C5")) return .C5;
         if (name.len != 1) return null;
         return switch (name[0]) {
             'C' => .C,
@@ -36,7 +40,7 @@ pub const Note = enum(u8) {
     }
 
     pub fn from_int(val: u8) ?Note {
-        if (val > 6) return null;
+        if (val >= MAX_NOTES) return null;
         return @enumFromInt(val);
     }
 };
@@ -82,6 +86,17 @@ pub fn find_by_entity(drafts: []const CompiledDraft, entity: EntityId) ?Compiled
     return null;
 }
 
+/// True when any declared draft uses the octave note `C5` (P69-01). Hosts keep the classic
+/// 7-button layout for 7-note scripts and expand to 8 buttons when `C5` is present or reached.
+pub fn uses_eighth_note(drafts: []const CompiledDraft) bool {
+    for (drafts) |d| {
+        for (d.notes) |n| {
+            if (n == .C5) return true;
+        }
+    }
+    return false;
+}
+
 /// A weave queued by the `weave` opcode for host re-dispatch (D-029). The VM cannot run cue
 /// handlers mid-tick because it does not hold the compiled program, so in-script weaves wait
 /// here until the host calls `VM.dispatch_pending_weaves` after `step_tick`.
@@ -113,10 +128,15 @@ pub const WeaveOutcome = enum(u8) {
 pub const DistaffInput = struct {
     played: Notes = undefined,
     len: u8 = 0,
-    reach: u8 = 7,
+    reach: u8 = BASE_NOTES,
+    show_octave: bool = false,
     outcome: WeaveOutcome = .none,
     /// What a completed phrase will be woven on; `.none` until the player picks something.
     target: EntityId = .none,
+
+    pub fn slot_count(self: *const DistaffInput) u8 {
+        return if (self.show_octave or self.reach >= MAX_NOTES) MAX_NOTES else BASE_NOTES;
+    }
 
     pub fn can_play(self: *const DistaffInput, note: Note) bool {
         return @intFromEnum(note) < self.reach;
@@ -140,15 +160,15 @@ pub const DistaffInput = struct {
     }
 
     pub fn set_reach(self: *DistaffInput, reach: u8) void {
-        self.reach = @min(reach, 7);
+        self.reach = @min(reach, MAX_NOTES);
     }
 
-    /// Sets reach from a numeric property fact, e.g. `DistaffReach(Player, 4)` (P32-16). Scripts
+    /// Sets reach from a numeric property fact, e.g. `DistaffReach(Player, 4)` (P32-16, P69-01). Scripts
     /// grow the distaff by remembering a larger value; `fallback` applies when no fact exists.
     pub fn set_reach_from(self: *DistaffInput, world: *const world_mod.World, subject: EntityId, relation_name: []const u8, fallback: u8) void {
         const rel = world.lookup_relation(relation_name) orelse return self.set_reach(fallback);
         const value = world.get_property(subject, rel) orelse return self.set_reach(fallback);
-        self.set_reach(@intCast(@min(value, 7)));
+        self.set_reach(@intCast(@min(value, MAX_NOTES)));
     }
 
     /// Notes of the phrase in progress.
@@ -160,9 +180,11 @@ pub const DistaffInput = struct {
 test "P22-01: note names, reversal, and palindromes" {
     const testing = std.testing;
     try testing.expectEqual(Note.G, Note.from_name("G").?);
+    try testing.expectEqual(Note.C5, Note.from_name("C5").?);
     try testing.expect(Note.from_name("H") == null);
     try testing.expect(Note.from_name("CC") == null);
-    try testing.expect(Note.from_int(7) == null);
+    try testing.expect(Note.from_int(7) == .C5);
+    try testing.expect(Note.from_int(8) == null);
 
     const kindle = Notes{ .C, .E, .G, .E };
     try testing.expect(notes_eql(reversed(kindle), Notes{ .E, .G, .E, .C }));
@@ -209,7 +231,7 @@ test "P22-02: distaff input completes a phrase on the fourth note and honours re
     try testing.expect(input.press(.F) == null);
     try testing.expectEqual(@as(usize, 0), input.current().len);
     input.set_reach(200);
-    try testing.expectEqual(@as(u8, 7), input.reach);
+    try testing.expectEqual(@as(u8, 8), input.reach);
 }
 
 test "P32-16: distaff reach follows a property fact, with a fallback" {
@@ -226,5 +248,31 @@ test "P32-16: distaff reach follows a property fact, with a fallback" {
     try testing.expectEqual(@as(u8, 5), input.reach);
     try world.remember(hero, rel, 99, 0);
     input.set_reach_from(&world, hero, "Reach", 3);
-    try testing.expectEqual(@as(u8, 7), input.reach);
+    try testing.expectEqual(@as(u8, 8), input.reach);
+}
+
+test "P69-01: C5 extends the octave to 8 notes while 7-note scripts keep 7 slots" {
+    const testing = std.testing;
+    const seven_table = [_]CompiledDraft{
+        .{ .entity = EntityId.from_int(1), .notes = .{ .C, .D, .E, .C } },
+    };
+    const eight_table = [_]CompiledDraft{
+        .{ .entity = EntityId.from_int(1), .notes = .{ .C, .E, .G, .C5 } },
+    };
+    try testing.expect(!uses_eighth_note(&seven_table));
+    try testing.expect(uses_eighth_note(&eight_table));
+
+    var input = DistaffInput{};
+    try testing.expectEqual(@as(u8, 7), input.slot_count());
+    try testing.expect(!input.can_play(.C5));
+    try testing.expect(input.press(.C5) == null);
+    input.set_reach(8);
+    try testing.expectEqual(@as(u8, 8), input.slot_count());
+    try testing.expect(input.can_play(.C5));
+    _ = input.press(.C);
+    _ = input.press(.E);
+    _ = input.press(.G);
+    const phrase = input.press(.C5).?;
+    try testing.expect(notes_eql(phrase, .{ .C, .E, .G, .C5 }));
+    try testing.expect(notes_eql(reversed(phrase), .{ .C5, .G, .E, .C }));
 }

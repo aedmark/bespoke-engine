@@ -24,6 +24,7 @@ note/3: b77aa0b7983354a8
 note/4: c60f695feff61f6f
 note/5: 039ecc1e6454a52f
 note/6: 04f1117453f64a1f
+note/7: e0f1010e57c36cde
 track/tavern: c535f39c0f8322aa
 track/cellar: a7f579ff36bcf56f
 track/spitting_contest: 35f8dd220f6a3ed6

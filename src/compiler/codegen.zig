@@ -4229,6 +4229,50 @@ test "P22-01: weaving by notes, reversed notes, in-script weaves, and fizzles en
     try testing.expect(world.has_fact(brazier, lit, player.to_int()));
 }
 
+test "P69-01: C5 octave notes compile, reverse, and weave end to end" {
+    const testing = std.testing;
+    const vm_mod = @import("../vm.zig");
+    const source =
+        \\entity Maren, Prism
+        \\relation Glowing(target)
+        \\draft Ascend(C, E, G, C5) reverse Descend
+        \\on cue Weave(Maren, Ascend, Prism):
+        \\  remember Glowing(Prism)
+        \\on cue Weave(Maren, Descend, Prism):
+        \\  forget Glowing(Prism)
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    var world = try World.init(allocator, 1024 * 1024);
+    defer world.deinit();
+    var lexer = lexer_mod.Lexer.init(allocator, source);
+    defer lexer.deinit();
+    var parser = try parser_mod.Parser.init(allocator, &lexer);
+    const ast = try parser.parse_program();
+    var codegen = Codegen.init(allocator, &world, null);
+    var compiled = try codegen.compile(&ast);
+    defer compiled.deinit();
+
+    try testing.expect(draft_mod.uses_eighth_note(compiled.drafts.items));
+    try testing.expectEqual(@as(usize, 2), compiled.drafts.items.len);
+
+    var vm = vm_mod.VM.init(allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    const player = world.lookup_entity("Maren").?;
+    const prism = world.lookup_entity("Prism").?;
+    const glowing = world.lookup_relation("Glowing").?;
+
+    try testing.expect((try vm.weave_notes(&compiled, player, .{ .C, .E, .G, .C5 }, prism)) != null);
+    _ = try vm.step_tick();
+    try testing.expect(world.has_fact(prism, glowing, null));
+
+    try testing.expect((try vm.weave_notes(&compiled, player, .{ .C5, .G, .E, .C }, prism)) != null);
+    _ = try vm.step_tick();
+    try testing.expect(!world.has_fact(prism, glowing, null));
+}
+
 test "P22-01: saving with undispatched weaves is refused" {
     const testing = std.testing;
     const vm_mod = @import("../vm.zig");

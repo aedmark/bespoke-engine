@@ -1562,12 +1562,21 @@ pub const WasmRuntime = struct {
     }
 
     /// A note key in a deck with drafts (D-071): adds the note within the reach the script grants
-    /// (`DistaffReach` on the player, else all seven), and weaves the fourth note's phrase on the
+    fn sync_distaff(self: *WasmRuntime) void {
+        if (!self.has_drafts()) return;
+        const show_octave = draft_mod.uses_eighth_note(self.program.?.drafts.items);
+        self.distaff.show_octave = show_octave;
+        const fallback: u8 = if (show_octave) draft_mod.MAX_NOTES else draft_mod.BASE_NOTES;
+        self.distaff.set_reach_from(self.active_world(), self.player_entity, "DistaffReach", fallback);
+    }
+
+    /// Plays one distaff note (`C` through `B`, plus `8` for `C5` when drafts exist), guards reach against
+    /// (`DistaffReach` on the player, else seven or eight), and weaves the fourth note's phrase on the
     /// last person or prop acted on. Two ticks run, so a weave queued by the handler dispatches
-    /// and its own handler speaks, as on desktop (D-029).
+    /// and its own handler speaks, as on desktop (D-029, P69-01).
     pub fn play_note(self: *WasmRuntime, key_code: u8) !BrowserActionTag {
         if (!self.has_drafts() or self.player_entity == .none) return .none;
-        const note: draft_mod.Note = switch (std.ascii.toUpper(key_code)) {
+        const note: draft_mod.Note = if (key_code == '8') .C5 else switch (std.ascii.toUpper(key_code)) {
             'C' => .C,
             'D' => .D,
             'E' => .E,
@@ -1577,7 +1586,7 @@ pub const WasmRuntime = struct {
             'B' => .B,
             else => return .none,
         };
-        self.distaff.set_reach_from(self.active_world(), self.player_entity, "DistaffReach", 7);
+        self.sync_distaff();
         if (!self.distaff.can_play(note)) {
             self.distaff.clear();
             self.set_banner("That note is beyond the distaff's reach.");
@@ -2008,12 +2017,12 @@ pub const WasmRuntime = struct {
                     return if (try self.switch_member(p_idx)) .party_switched else .none;
                 };
 
-                // The distaff's note buttons (D-071) take clicks before the world below them.
+                // The distaff's note buttons (D-071, P69-01) take clicks before the world below them.
                 if (frame.distaff.enabled) {
                     const dpanel = renderer.get_distaff_panel_rect(CANVAS_WIDTH, CANVAS_HEIGHT);
                     if (dpanel.contains(ev.x, ev.y)) {
-                        if (renderer.hit_test_distaff_note(ev.x, ev.y, CANVAS_WIDTH, CANVAS_HEIGHT, frame.distaff.reach)) |deg| {
-                            return try self.play_note("CDEFGAB"[deg]);
+                        if (renderer.hit_test_distaff_note_slots(ev.x, ev.y, CANVAS_WIDTH, CANVAS_HEIGHT, frame.distaff.reach, frame.distaff.effective_slots())) |deg| {
+                            return try self.play_note("CDEFGAB8"[deg]);
                         }
                         return .none;
                     }
@@ -2213,6 +2222,9 @@ pub const WasmRuntime = struct {
                         return .none;
                     },
                     '1'...'9' => {
+                        if (ev.key_code == '8' and self.has_drafts() and !self.choices_open()) {
+                            return try self.play_note('8');
+                        }
                         const idx: u8 = ev.key_code - '1';
                         // While a script deck's dialogue is open, the number keys answer it;
                         // a scripted choice ticks at once so its body runs.
@@ -2355,7 +2367,7 @@ pub const WasmRuntime = struct {
     /// The same draw, recording what it paints when `probes` are lent (P43-05). `screen` makes
     /// the canvas, so the probes are set after it and before the window draws.
     pub fn render_frame_probed(self: *WasmRuntime, probes: ?CanvasProbes) void {
-        if (self.has_drafts()) self.distaff.set_reach_from(self.active_world(), self.player_entity, "DistaffReach", 7);
+        self.sync_distaff();
         const frame = self.capture();
         const w = self.screen(frame);
         if (probes) |p| if (w.canvas) |*cv| {
@@ -4413,4 +4425,69 @@ test "P68-04 / D-322: USE on a Usable actor selects them as a tool and fires Use
     try testing.expectEqual(EntityId.none, rt.selected_item);
     const opened = rt.world.lookup_relation("Opened").?;
     try testing.expect(rt.world.has_fact(door, opened, null));
+}
+
+test "P69-01: browser runtime supports 8-note C5 drafts via key 8 and panel click while 7-note decks keep 7 slots" {
+    const testing = std.testing;
+    const seven_script =
+        \\scene Yard:
+        \\  cast: Maren
+        \\  props: Bell
+        \\  marks: Porch
+        \\draft Tune(C, D, E, C)
+        \\on cue Weave(Maren, Tune, Bell):
+        \\  say Maren: "Seven notes."
+    ;
+    const seven_decks = [_]Deck{script_deck_with("YARD", seven_script, .{ .player = "Maren" })};
+    const rt7 = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt7);
+    rt7.* = try WasmRuntime.init(testing.allocator, &seven_decks, 0);
+    defer rt7.deinit();
+    try testing.expectEqual(@as(u8, 7), rt7.capture().distaff.effective_slots());
+
+    const eight_script =
+        \\scene Belfry:
+        \\  cast: Maren
+        \\  props: Prism
+        \\  marks: Bench
+        \\room Belfry:
+        \\  mark Bench at 60 120
+        \\  prop Prism at 160 90
+        \\relation Glowing(target)
+        \\draft Ascend(C, E, G, C5) reverse Descend
+        \\on cue Weave(Maren, Ascend, Prism):
+        \\  remember Glowing(Prism)
+    ;
+    const eight_decks = [_]Deck{script_deck_with("BELFRY", eight_script, .{ .player = "Maren" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &eight_decks, 0);
+    defer rt.deinit();
+    rt.bind();
+
+    const frame = rt.capture();
+    try testing.expect(frame.distaff.enabled);
+    try testing.expectEqual(@as(u8, 8), frame.distaff.reach);
+    try testing.expectEqual(@as(u8, 8), frame.distaff.effective_slots());
+
+    const prism = rt.world.lookup_entity("Prism").?;
+    rt.distaff.target = prism;
+    try testing.expectEqual(BrowserActionTag.note_played, try rt.dispatch_event(.{ .kind = .key_down, .key_code = 'c' }));
+    try testing.expectEqual(BrowserActionTag.note_played, try rt.dispatch_event(.{ .kind = .key_down, .key_code = 'e' }));
+    try testing.expectEqual(BrowserActionTag.note_played, try rt.dispatch_event(.{ .kind = .key_down, .key_code = 'g' }));
+    // Click button 7 (C5) on the 8-slot panel to complete the phrase and weave Ascend.
+    const panel = renderer.get_distaff_panel_rect(CANVAS_WIDTH, CANVAS_HEIGHT);
+    const c5_btn = renderer.get_distaff_note_button_rect_for(7, 8, panel);
+    try testing.expectEqual(BrowserActionTag.note_played, try rt.dispatch_event(.{
+        .kind = .pointer_down,
+        .x = c5_btn.x + @divTrunc(c5_btn.w, 2),
+        .y = c5_btn.y + @divTrunc(c5_btn.h, 2),
+    }));
+    const glowing = rt.world.lookup_relation("Glowing").?;
+    try testing.expect(rt.world.has_fact(prism, glowing, null));
+
+    // Also verify pressing key '8' plays C5 directly into the phrase buffer.
+    try testing.expectEqual(BrowserActionTag.note_played, try rt.dispatch_event(.{ .kind = .key_down, .key_code = '8' }));
+    try testing.expectEqual(@as(u8, 1), rt.distaff.len);
+    try testing.expectEqual(draft_mod.Note.C5, rt.distaff.played[0]);
 }

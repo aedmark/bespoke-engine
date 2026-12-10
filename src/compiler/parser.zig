@@ -5778,7 +5778,7 @@ pub const Parser = struct {
             }
             const tok = try self.expect(.identifier);
             notes[count] = Note.from_name(tok.slice) orelse {
-                return self.set_error("unknown note '{s}' in draft '{s}'; expected one of C D E F G A B", .{ tok.slice, name });
+                return self.set_error("unknown note '{s}' in draft '{s}'; expected one of C D E F G A B C5", .{ tok.slice, name });
             };
             count += 1;
             if (self.current.tag == .comma) try self.advance();

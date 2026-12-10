@@ -443,9 +443,14 @@ pub const RenderDistaff = struct {
     played: [draft_mod.DRAFT_LEN]u8 = @as([draft_mod.DRAFT_LEN]u8, @splat(0)),
     played_len: u8 = 0,
     reach: u8 = 0,
+    slots: u8 = draft_mod.BASE_NOTES,
     outcome: WeaveOutcome = .none,
     target_name: [24]u8 = @as([24]u8, @splat(0)),
     target_len: u8 = 0,
+
+    pub fn effective_slots(self: *const RenderDistaff) u8 {
+        return if (self.slots >= draft_mod.MAX_NOTES or self.reach >= draft_mod.MAX_NOTES) draft_mod.MAX_NOTES else draft_mod.BASE_NOTES;
+    }
 
     pub fn get_played(self: *const RenderDistaff) []const u8 {
         return self.played[0..self.played_len];
@@ -652,6 +657,7 @@ fn capture_distaff(world: *const World, maybe_input: ?*const DistaffInput) Rende
         .enabled = true,
         .played_len = input.len,
         .reach = input.reach,
+        .slots = input.slot_count(),
         .outcome = input.outcome,
     };
     for (input.current(), 0..) |n, i| out.played[i] = @intFromEnum(n);

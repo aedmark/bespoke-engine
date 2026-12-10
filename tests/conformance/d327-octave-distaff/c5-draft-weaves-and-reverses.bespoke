@@ -1,0 +1,25 @@
+# An 8-note draft using C5 weaves, reverses, and dispatches through queued script weaves.
+# pins: D-327
+# ticks: 6
+# expect fact: Lit(Prism)
+# expect fact: Warm(Maren)
+
+scene Spire:
+  cast: Maren
+  props: Prism
+  marks: Porch
+
+relation Lit(target)
+relation Warm(who)
+
+draft Ascend(C, E, G, C5) reverse Descend
+
+on cue Weave(Maren, Ascend, Prism):
+  remember Lit(Prism)
+  weave Descend on Prism
+
+on cue Weave(Maren, Descend, Prism):
+  remember Warm(Maren)
+
+routine Play(Maren):
+  weave Ascend on Prism

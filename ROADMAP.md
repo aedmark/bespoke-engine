@@ -40,6 +40,42 @@ What recent phases taught:
 
 Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with macOS CI on generated projects), keeping 1.x `.bspk` and `.sav` compatibility intact while evaluating optional extensions below.
 
+## Phase 69: Musical Draft Extensions and Loom Ergonomics
+
+Goal (maintainer, 2026-12-10): close the remaining engine and presentation gaps needed to build a full *Loom*-grade musical-draft adventure natively inside `.bespoke` scripts without breaking 1.x `.bspk` or `.sav` compatibility.
+
+- [x] P69-01 Eight-note octave distaff (`C`..`c'`): extend `draft.Note`, `DistaffReach` (cap 7 to 8), staff HUD geometry (`src/display/renderer.zig`), compiler note parsing (`C5`), desktop runner (`src/runner.zig`), browser (`src/wasm.zig`), audio (`DISTAFF_MIDI`), and `.bspk` `DRFT` validation cleanly while preserving existing 7-note scripts and goldens (`D-327`).
+- [ ] P69-02 By-ear distaff modes and world motif playback: let scripts toggle labelled vs. unlabelled/staff-hidden distaff feedback ("Practice" vs. "Expert") and trigger echoed 4-note draft audio cues directly from world interactions.
+- [ ] P69-03 Seeded runtime-randomized drafts: allow scripts to mark non-fixed drafts whose 4-note melodies derive deterministically from `VM.dice` / run seed (preserved across saves and rewinds) alongside compile-time fixed `draft` declarations.
+- [ ] P69-04 Dialogue close-up portrait insets: add an optional portrait frame/look attachment during dialogue balloons without distorting the `1280x720` frame or message-band clearance rules (`D-124`, `D-133`).
+
+## Phase 70: Studio Authoring Ergonomics for 1.8 and 1.9 Forms
+
+Goal (maintainer, 2026-12-10): bring BeSpoke Studio's visual editors up to parity with the script language features added in Phases 62 through 68.
+
+- [ ] P70-01 Room editor depth, rules, and palette previews: preview and edit `walk area` `height` (`D-309`), `AreaShut` testing, and `shade`/`palette` lighting previews (`D-299`) inside `studio/room.js`.
+- [ ] P70-02 Interactive Music Tracker forms: author and round-trip `!Name` marks, `jump ... while`, layer guards (`while ... fade`), `leave at mark`, and `fade` score lines (`D-301`..`D-305`) inside `studio/tracker.js` and `studio/project.zig`.
+- [ ] P70-03 Stage UI and sidekick inspection in Studio: surface `verbset` previews, `HudHidden` toggle testing, `InParty` roster switches, and `Usable(<Actor>)` cues (`D-319`..`D-322`) inside Studio's project/Play panels.
+- [ ] P70-04 Mid-dialogue staging support in `studio/talk.js`: parse, display, and round-trip `wait`, `animate`, `act`, `fire`, and `shake screen` lines inside `dialogue` blocks (`D-323`).
+
+## Phase 71: Signal 47 Expansion (1.8 and 1.9 Engine Showcase)
+
+Goal (maintainer, 2026-12-10): expand `scenarios/signal_47/` so the flagship game exercises the 1.8 and 1.9 spatial, UI, staging, sidekick, and interactive music features while staying pure `.bespoke` scripts under the standalone page budget (`D-306`).
+
+- [ ] P71-01 Scene depth and camera upgrade: upgrade Signal 47's rooms with `walk area` floors, layer images (`behind`/`trigger`/`no-go`), scalers, `talk:` loops, `height` (`Raised`/`Lowered`), and at least one wide scrolling room with camera panning (`D-279`..`D-309`).
+- [ ] P71-02 Stage UI, modal terminal, and companion mechanics: add at least one context-specific `verbset`, a `HudHidden` modal terminal/calibration screen (`D-320`), and dynamic `InParty` / `Usable(<Actor>)` team puzzle beats (`D-321`, `D-322`).
+- [ ] P71-03 Cutscene choreography and atmosphere: upgrade station crisis beats with `act` sequences (`D-311`), `shake screen` bursts (`D-310`), `shade`/`palette` lighting shifts (`D-299`), and mid-dialogue staging (`D-323`).
+- [ ] P71-04 Interactive station score: wire Signal 47's existing custom FM/SID soundtrack to world-clock `!Name` marks, jumps, layers, and fades reacting to storm intensity and relay power (`D-301`..`D-305`).
+- [ ] P71-05 Verification and showcase rebuild: keep Signal 47 100% pure `.bespoke` (zero custom Zig hooks), update `scenarios/signal_47/DESIGN.md` and `SCRIPT.md`, pass native/Chrome walkthroughs, and rebuild `site/signal-47.html` via `tools/rebuild_site.py` within the `2.5 MiB` budget.
+
+## Phase 72: External Jam Game in BeSpoke
+
+Goal (maintainer, 2026-12-10): build and ship a standalone jam-scale game strictly as an external user via `bespoke init` and BeSpoke Studio to test real authoring ergonomics end to end.
+
+- [ ] P72-01 External project bootstrap: scaffold a fresh repository with `bespoke init` pinned to the published engine release tag (`v1.9.0`+), exercising multi-file `include` layout, PNG asset imports, and Studio disk folder editing.
+- [ ] P72-02 Complete jam game build and release: scope, implement, playtest, and publish a complete playable single-file HTML jam entry outside the engine tree, logging language, Studio, and diagnostic friction found during real production.
+- [ ] P72-03 Fold learnings back upstream: turn confirmed authoring, compiler diagnostic, Studio, and onboarding (`FIRST_GAME.md`, `AUTHORING.md`) improvements from the jam postmortem into scoped fixes or roadmap items.
+
 ## Phase 42: Release Preparation (Deferred Item)
 
 - [ ] P42-07 Windows as a release target, once a contributor who uses Windows maintains it (D-143). Restore the template's Windows CI job, make the engine's SDL2 translation find MSYS2 headers through `--search-prefix`, and add Windows to the release hand-test. Deferred 2026-11-21 by the maintainer.

@@ -6724,3 +6724,48 @@ test "P68-01 / D-319: verbsets ride in optional VRBS section, unknown readers sk
         try testing.expectError(error.InvalidVerbSet, load_package(testing.allocator, &stream, &world, &spatial));
     }
 }
+
+test "P69-01: 8-note C5 drafts round-trip through DRFT and degree 8 is refused" {
+    const testing = std.testing;
+    const source =
+        \\scene BellDeck:
+        \\  cast: Maren
+        \\  props: Chime
+        \\  marks: Bench
+        \\draft Ascend(C, E, G, C5) reverse Descend
+        \\on cue Weave(Maren, Ascend, Chime):
+        \\  say Maren: "High C!"
+    ;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, source, &bytes);
+
+    var world2 = try World.init(testing.allocator, 256 * 1024);
+    defer world2.deinit();
+    var spatial2 = SpatialSystem.init(testing.allocator);
+    defer spatial2.deinit();
+    var stream: std.Io.Reader = .fixed(bytes.items);
+    var loaded = try load_package(testing.allocator, &stream, &world2, &spatial2);
+    defer loaded.deinit();
+    try testing.expectEqual(@as(usize, 2), loaded.drafts.items.len);
+    try testing.expectEqual(draft_mod.Note.C5, loaded.drafts.items[0].notes[3]);
+    try testing.expectEqual(draft_mod.Note.C5, loaded.drafts.items[1].notes[0]);
+
+    // Degree 8 inside DRFT is outside 0..7 and is rejected with InvalidDraftNote.
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const drft = table.get(.drafts).?;
+    // count (4) + ent (4) + notes[0..4] (at offset 8..12)
+    const at = @intFromPtr(drft.ptr) - @intFromPtr(bytes.items.ptr) + 11;
+    const bad = try testing.allocator.dupe(u8, bytes.items);
+    defer testing.allocator.free(bad);
+    try testing.expectEqual(@as(u8, 7), bad[at]);
+    bad[at] = 8;
+    reseal_for_test(bad);
+
+    var world3 = try World.init(testing.allocator, 256 * 1024);
+    defer world3.deinit();
+    var spatial3 = SpatialSystem.init(testing.allocator);
+    defer spatial3.deinit();
+    var bad_stream: std.Io.Reader = .fixed(bad);
+    try testing.expectError(error.InvalidDraftNote, load_package(testing.allocator, &bad_stream, &world3, &spatial3));
+}

@@ -103,9 +103,9 @@ pub const SoundEffectKind = enum(u8) {
     weave_fizzle,
 };
 
-/// MIDI pitches for the seven distaff notes, indexed by `draft.Note` value (C4 to B4).
-/// Audio takes the raw degree (0 to 6) so the synthesizer stays free of simulation imports.
-pub const DISTAFF_MIDI = [7]u8{ 60, 62, 64, 65, 67, 69, 71 };
+/// MIDI pitches for the eight distaff notes, indexed by `draft.Note` value (C4 to C5).
+/// Audio takes the raw degree (0 to 7) so the synthesizer stays free of simulation imports.
+pub const DISTAFF_MIDI = [8]u8{ 60, 62, 64, 65, 67, 69, 71, 72 };
 pub const DISTAFF_NOTE_COUNT: u8 = DISTAFF_MIDI.len;
 
 /// A sound to play: one of the engine's, or an index into the host soundtrack's `sfx`.
@@ -1874,7 +1874,7 @@ pub const ChiptuneSynth = struct {
         }
     }
 
-    /// Plays one distaff note (P22-02). Degrees outside 0..6 come from an untrusted caller
+    /// Plays one distaff note (P22-02, P69-01). Degrees outside 0..7 come from an untrusted caller
     /// (host input or a wasm export) and are ignored rather than clamped to a wrong pitch.
     pub fn trigger_note(self: *ChiptuneSynth, degree: u8) void {
         if (degree >= DISTAFF_NOTE_COUNT) return;
@@ -2673,7 +2673,7 @@ test "P22-02: distaff notes render at distinct pitches through the bridge" {
 
 test "P22-02: out-of-range note degrees are dropped and weave stingers synthesize" {
     var bridge = AudioBridge.init();
-    bridge.enqueue_note(7);
+    bridge.enqueue_note(8);
     bridge.enqueue_note(255);
     var buf: [1024]i16 = undefined;
     bridge.render_samples(&buf);

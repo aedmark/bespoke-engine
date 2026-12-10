@@ -135,7 +135,7 @@ when each Holds(who, Sword):
 
 ## Musical Drafts
 
-`draft Name(C, D, E, F)` declares exactly four note names from C through B. `reverse OtherName` optionally names the reversed sequence. Draft names and note sequences must be unambiguous. `weave Name on Target` is valid only in an executable body and the draft may be declared later in the file.
+`draft Name(C, D, E, F)` declares exactly four note names from `C` through `B`, plus octave `C5` (`D-029`, `D-327`). `reverse OtherName` optionally names the reversed sequence. Draft names and note sequences must be unambiguous. `weave Name on Target` is valid only in an executable body and the draft may be declared later in the file; `DistaffReach(<Actor>, N)` caps playable notes from `1` to `8`.
 
 ## The clock (P48-22, D-188)
 
@@ -1306,6 +1306,7 @@ The language conformance suite (P48-18, D-173) pins each frozen rule as runnable
 | Case decides role; bound bodies (D-161, D-324) | `d161-case-and-binding/`, `d324-bound-when/`: a body reads parameters and guard variables, a state word is the relation, lowercase declarations and unbound lowercase names are refused, falling one-shot `when` body variables are refused, and rising/expiry one-shot `when` bodies bind their first matching row in name order or expired fact |
 | Case-only name twins (D-177) | `d177-case-twins/`: entity, relation, routine, and scene names differing only in case from an existing name are refused with help naming the existing spelling |
 | Colour cycling (D-190) | `d190-colour-cycling/`: valid cycle runs with no extra facts; missing `palette:`, transparent code, and overlapping RGB across cycles are refused |
+| Octave distaff (D-327) | `d327-octave-distaff/`: `C5` compiles, reverses, and weaves across forward/reverse drafts, and notes past `C5` are refused |
 
 Each later Phase 48 item adds the cases for the rule it builds.
 
@@ -1321,7 +1322,7 @@ P38-01 audits the accepted grammar against this document. Exact Zig test names a
 | Scenes and Execution Blocks | `P12-02: parser groups multiple scenes with scoped cast, props, and marks`; `D-101: a quoted name keeps characters a word cannot, in scene, cast, props, marks, and transitions` | `P12-01: codegen compiles multi-scene transitions and registers scoped marks`; `P38-01: documented core statements parse and compile` |
 | Statements and Conditions | `P4-02: parser parses complete tavern heist AST`; `P10-01: parser parses stageplay taxonomy, state declarations, and falling-edge/expiration rules`; `P38-01: parser rejects undocumented top-level text and body statements`; `P44-02: parser recognizes count and points conditions` | `P38-01: documented core statements parse and compile`; `P44-02: count and points conditions compile and read the fact table`; `P44-02: a wait-until aggregate counts facts and sums their third slots` (`src/vm.zig`) |
 | Reactive Rules | `P8-01: multi-clause when rule parsing`; `P10-01: parser parses stageplay taxonomy, state declarations, and falling-edge/expiration rules` | `P8-02: codegen compiles multi-clause when rules into reactive rules executed on VM`; `P32-18: an arrival rule fires once per completed walk, not while resting or when placed` (`src/compiler.zig`) |
-| Musical Drafts | `P22-01: parser parses draft declarations with reverse and weave statements` | `P22-01: weaving by notes, reversed notes, in-script weaves, and fizzles end to end` |
+| Musical Drafts | `P22-01: parser parses draft declarations with reverse and weave statements` | `P22-01: weaving by notes, reversed notes, in-script weaves, and fizzles end to end`; `P69-01: C5 octave notes compile, reverse, and weave end to end` |
 | Key Grammar Notes | `P4-02: parser parses complete tavern heist AST`; `D-101: a quoted name keeps characters a word cannot, in scene, cast, props, marks, and transitions` | `P7-02: codegen compiles verb declarations and say statements into cue emitters`; `P38-01: documented core statements parse and compile` |
 | Dialogue Choices | `P13-01: parser parses conditionally guarded dialogue choice blocks`; `P13-01: parser parses relational where-clause guarded dialogue choices` | `P32-30: a scripted choice set suspends, prunes, and resumes at the chosen body` |
 | Stageplay Paths | `P24-01: parser parses path declarations with locked facts and path-owned routines` | `P24-01: selecting a path asserts its facts and mutes inactive routines`; `P24-02: active path mutates obstacle facts and prunes rival dialogue choices` |
