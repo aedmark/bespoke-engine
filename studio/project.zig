@@ -1475,23 +1475,7 @@ pub const Project = struct {
                 try write_block_lines(&w, text, b.line + 1, b.end_line);
             }
             try w.raw(",\"nodes\":[");
-            for (c.nodes, 0..) |n, j| {
-                if (j > 0) try w.raw(",");
-                try w.raw(if (n.choice) "{\"choice\":true" else "{\"choice\":false");
-                try w.raw(",\"depth\":");
-                try w.number(n.depth);
-                try w.raw(",\"speaker\":");
-                try w.string(n.speaker);
-                try w.raw(",\"text\":");
-                try w.string(n.text);
-                try w.raw(",\"guard\":");
-                try w.string(n.guard);
-                try w.raw(",\"never\":");
-                try w.number(n.never);
-                try w.raw(",\"line\":");
-                try w.number(n.line);
-                try w.raw("}");
-            }
+            try write_dialogue_nodes(&w, c.nodes, true);
             try w.raw("]}");
         }
         try w.raw("]}");
@@ -2005,21 +1989,7 @@ pub const Project = struct {
         };
         try w.raw("{\"nodes\":[");
         const nodes = if (conv.len > 0) conv[0].nodes else &.{};
-        for (nodes, 0..) |n, j| {
-            if (j > 0) try w.raw(",");
-            try w.raw(if (n.choice) "{\"choice\":true" else "{\"choice\":false");
-            try w.raw(",\"depth\":");
-            try w.number(n.depth);
-            try w.raw(",\"speaker\":");
-            try w.string(n.speaker);
-            try w.raw(",\"text\":");
-            try w.string(n.text);
-            try w.raw(",\"guard\":");
-            try w.string(n.guard);
-            try w.raw(",\"never\":0,\"line\":");
-            try w.number(n.line);
-            try w.raw("}");
-        }
+        try write_dialogue_nodes(&w, nodes, false);
         try w.raw("]}");
         return true;
     }
@@ -2216,6 +2186,27 @@ fn engine_system(relation: []const u8) []const u8 {
 /// Writes `"lines":[{"depth":D,"text":".."}]` for lines `from` to `to` of `text`: each
 /// non-blank line's nesting depth, counted from the distinct indents in order, and its text
 /// with the indent trimmed (P47-14).
+fn write_dialogue_nodes(w: *Json, nodes: []const compiler.DialogueNode, include_never: bool) !void {
+    for (nodes, 0..) |n, j| {
+        if (j > 0) try w.raw(",");
+        try w.raw(if (n.choice) "{\"choice\":true" else "{\"choice\":false");
+        try w.raw(if (n.stage) ",\"stage\":true" else ",\"stage\":false");
+        try w.raw(",\"depth\":");
+        try w.number(n.depth);
+        try w.raw(",\"speaker\":");
+        try w.string(n.speaker);
+        try w.raw(",\"text\":");
+        try w.string(n.text);
+        try w.raw(",\"guard\":");
+        try w.string(n.guard);
+        try w.raw(",\"never\":");
+        try w.number(if (include_never) n.never else 0);
+        try w.raw(",\"line\":");
+        try w.number(n.line);
+        try w.raw("}");
+    }
+}
+
 fn write_block_lines(w: *Json, text: []const u8, from: u32, to: u32) !void {
     var indents: [64]usize = undefined;
     var count: usize = 0;
@@ -4487,6 +4478,8 @@ test "P68-05: the dialogue editor round-trips staging lines inside a dialogue bl
         "line\t1\twait 1 ticks\n" ++
         "line\t1\tsay \"Bye.\"\n";
     try std.testing.expect(try p.preview_dialogue(edit));
+    try std.testing.expect(result_has(&p, "\"choice\":false,\"stage\":true"));
+    try std.testing.expect(result_has(&p, "\"text\":\"shake screen for 2 ticks\""));
     try std.testing.expect(try p.write_dialogue("main.bespoke", edit));
     try std.testing.expectEqualStrings(
         "scene Quay:\n  cast: Hero, Guide\n\n" ++
@@ -4497,7 +4490,10 @@ test "P68-05: the dialogue editor round-trips staging lines inside a dialogue bl
         p.find("main.bespoke").?,
     );
     try std.testing.expect(try p.dialogue("main.bespoke"));
+    var parsed_dlg = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, p.result.items, .{});
+    parsed_dlg.deinit();
     try std.testing.expect(result_has(&p, "\"text\":\"wait 2 ticks\""));
+    try std.testing.expect(result_has(&p, "\"stage\":true,\"depth\":1,\"speaker\":\"\",\"text\":\"wait 1 ticks\""));
     try std.testing.expect(!try p.preview_dialogue("dialogue\tAskGuide\nline\t0\tspeaker Guide\nline\t0\twalk Hero to Quay\n"));
 }
 

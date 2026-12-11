@@ -3,7 +3,7 @@
 Item IDs are permanent: `P<phase>-<nn>`. Never renumber; append new items at the end of their phase.
 `[ ]` open · `[~]` in progress · `[x]` done · `[-]` dropped.
 
-Phases 1 through 41 and 43 through 50 are complete and archived in [the November 2026 roadmap archive](docs/archive/ROADMAP_2026_11.md). Phases 51 through 68 and the completed items of 42 are archived in [the December 2026 roadmap archive](docs/archive/ROADMAP_2026_12.md). Phase 42 retains `P42-07` while Windows waits on a contributor.
+Phases 1 through 41 and 43 through 50 are complete and archived in [the November 2026 roadmap archive](docs/archive/ROADMAP_2026_11.md). Phases 51 through 70 and the completed items of 42 are archived in [the December 2026 roadmap archive](docs/archive/ROADMAP_2026_12.md). Phase 42 retains `P42-07` while Windows waits on a contributor.
 
 What recent phases taught:
 - Phase 34 (loose ends): deferrals inside finished items were real work, and each browser deck exposed host gaps (startup routines, lock-aware walks, typed command bars).
@@ -35,28 +35,12 @@ What recent phases taught:
 - Phase 65 ([smooth motion](docs/archive/ROADMAP_2026_12.md#phase-65-smooth-motion)): drawing a tick behind keeps interpolation purely presentational across native and Wasm hosts while snaps and tick resets prevent stale slides when paused or jumping.
 - Phase 67 ([breaking known limitations](docs/archive/ROADMAP_2026_12.md#phase-67-breaking-known-limitations)): deterministic canonical ordering lets rising/expiry one-shot `when` rules bind rows and `when each` fire on departing edges without breaking saved rule state, while one rebuild entrypoint keeps every showcase surface aligned.
 - Phase 68 ([stage UI, sidekicks, and dialogue staging](docs/archive/ROADMAP_2026_12.md#phase-68-stage-ui-sidekicks-and-dialogue-staging)): world facts (`Verbs`, `HudHidden`, `InParty`, `Usable`) and an optional `VRBS` section express custom verb bars, modal scenes, sidekick rosters, and actor tools across desktop and Wasm with zero save-format changes.
+- Phase 69 ([musical draft extensions](docs/archive/ROADMAP_2026_12.md#phase-69-musical-draft-extensions-and-loom-ergonomics)): resolving constrained randomized drafts at startup into `#DraftNotes` world facts and routing feedback modes, motifs, and `Portrait` insets cleanly through `RenderFrame` keeps 7-note goldens and `BSV1` saves untouched.
+- Phase 70 ([Studio authoring ergonomics](docs/archive/ROADMAP_2026_12.md#phase-70-studio-authoring-ergonomics-for-18-and-19-forms)): non-destructive Play/Room inspection toggles and byte-exact structured line emitters let Studio surface depth, interactive music, sidekick/stage UI, and mid-dialogue staging without inventing separate file formats.
 
 ## Post-1.0 Maintenance and Optional Extensions
 
 Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with macOS CI on generated projects), keeping 1.x `.bspk` and `.sav` compatibility intact while evaluating optional extensions below.
-
-## Phase 69: Musical Draft Extensions and Loom Ergonomics
-
-Goal (maintainer, 2026-12-10): close the remaining engine and presentation gaps needed to build a full *Loom*-grade musical-draft adventure natively inside `.bespoke` scripts without breaking 1.x `.bspk` or `.sav` compatibility.
-
-- [x] P69-01 Eight-note octave distaff (`C`..`c'`): extend `draft.Note`, `DistaffReach` (cap 7 to 8), staff HUD geometry (`src/display/renderer.zig`), compiler note parsing (`C5`), desktop runner (`src/runner.zig`), browser (`src/wasm.zig`), audio (`DISTAFF_MIDI`), and `.bspk` `DRFT` validation cleanly while preserving existing 7-note scripts and goldens (`D-327`).
-- [x] P69-02 By-ear distaff modes and world motif playback: let scripts toggle labelled vs. unlabelled/staff-hidden distaff feedback (`DistaffMode(Practice | Standard | Expert)`) and trigger echoed 4-note draft audio cues (`echo <Draft>` and literal notes) directly from world interactions (`D-328`).
-- [x] P69-03 Seeded runtime-randomized drafts: allow scripts to mark constrained `random` drafts (`palindrome`, `up to <Note>`, `needs <Note>`, `reverse`) resolved deterministically from `VM.dice.seed` into `#DraftNotes` world facts (preserved across saves, rewinds, and branches) with compile/load pool validation and required `DRND` packaging (`D-329`).
-- [x] P69-04 Dialogue close-up portrait insets: add an optional portrait frame/look attachment (`Portrait(<Speaker>, <LookOrImage>)`) during `Beats` and `SpeechBalloon` dialogue panels without distorting the `1280x720` frame or message-band clearance rules (`D-124`, `D-133`, `D-330`).
-
-## Phase 70: Studio Authoring Ergonomics for 1.8 and 1.9 Forms
-
-Goal (maintainer, 2026-12-10): bring BeSpoke Studio's visual editors up to parity with the script language features added in Phases 62 through 68.
-
-- [x] P70-01 Room editor depth, rules, and palette previews: preview and edit `walk area` `height` (`D-309`), `AreaShut` testing, and `shade`/`palette` lighting previews (`D-299`) inside `studio/room.js`.
-- [x] P70-02 Interactive Music Tracker forms: author and round-trip `!Name` marks, `jump ... while`, layer guards (`while ... fade`), `leave at mark`, and `fade` score lines (`D-301`..`D-305`) inside `studio/tracker.js` and `studio/project.zig`.
-- [x] P70-03 Stage UI and sidekick inspection in Studio: surface `verbset` previews, `HudHidden` toggle testing, `InParty` roster switches, and `Usable(<Actor>)` cues (`D-319`..`D-322`) inside Studio's project/Play panels.
-- [ ] P70-04 Mid-dialogue staging support in `studio/talk.js`: parse, display, and round-trip `wait`, `animate`, `act`, `fire`, and `shake screen` lines inside `dialogue` blocks (`D-323`).
 
 ## Phase 71: Signal 47 Expansion (1.8 and 1.9 Engine Showcase)
 

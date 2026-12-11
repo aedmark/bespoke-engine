@@ -113,11 +113,20 @@ function createTalk(desk, screen, hooks) {
       ctx.fillRect(x, b.y, BOX_W, b.h);
       ctx.strokeStyle = '#1c1b1f';
       ctx.strokeRect(x + 0.5, b.y + 0.5, BOX_W - 1, b.h - 1);
-      ctx.fillStyle = '#1c1b1f';
-      if (!b.says.length) ctx.fillText('(nothing said)', x + PAD, b.y + PAD);
+      if (!b.says.length) {
+        ctx.fillStyle = '#1c1b1f';
+        ctx.fillText('(nothing said)', x + PAD, b.y + PAD);
+      }
       b.says.forEach((s, k) => {
-        ctx.fillText(clip(ctx, `${s.speaker}: "${s.text}"`, BOX_W - PAD * 2), x + PAD, b.y + PAD + k * LINE_H);
-        regions.push({ x, y: b.y + PAD + k * LINE_H, w: BOX_W, h: LINE_H, line: s.line, what: `say ${s.text}` });
+        if (s.stage) {
+          ctx.fillStyle = '#6b3fa0';
+          ctx.fillText(clip(ctx, `[${s.text}]`, BOX_W - PAD * 2), x + PAD, b.y + PAD + k * LINE_H);
+          regions.push({ x, y: b.y + PAD + k * LINE_H, w: BOX_W, h: LINE_H, line: s.line, what: s.text });
+        } else {
+          ctx.fillStyle = '#1c1b1f';
+          ctx.fillText(clip(ctx, `${s.speaker}: "${s.text}"`, BOX_W - PAD * 2), x + PAD, b.y + PAD + k * LINE_H);
+          regions.push({ x, y: b.y + PAD + k * LINE_H, w: BOX_W, h: LINE_H, line: s.line, what: `say ${s.text}` });
+        }
       });
       for (const c of b.choices) {
         const cx = c.child.x + 4 + BOX_W / 2;
@@ -264,6 +273,20 @@ function createTalk(desk, screen, hooks) {
     return el;
   }
 
+  const STAGE_KINDS = [
+    ['wait', '+ Wait', () => 'wait 1 ticks'],
+    ['animate', '+ Animate', (s) => `animate(${s}, Idle)`],
+    ['act', '+ Act', (s) => `act Cue(${s}, Target)`],
+    ['fire', '+ Fire', (s) => `fire Cue(${s})`],
+    ['shake', '+ Shake', () => 'shake screen for 2 ticks'],
+  ];
+
+  function dialogueSpeaker() {
+    const sp = T.edit && T.edit.lines.find((l) => /^speaker\s+\S+/.test(l.text.trim()));
+    if (sp) return sp.text.trim().slice(7).trim();
+    return hooks.firstCast() || 'Hero';
+  }
+
   function editForm() {
     for (const k of Object.keys(fields)) delete fields[k];
     const out = [];
@@ -284,10 +307,13 @@ function createTalk(desk, screen, hooks) {
       scroll.appendChild(r);
     });
     out.push(scroll);
+    const stageRow = document.createElement('div');
+    stageRow.className = 'row';
+    STAGE_KINDS.forEach(([id, label]) => stageRow.appendChild(desk.button(win, `dlg-stage:${id}`, label)));
     const r = document.createElement('div');
     r.className = 'row';
     r.append(desk.button(win, 'dlg-add', 'Add line'), desk.button(win, 'dlg-apply', 'Apply'), desk.button(win, 'dlg-cancel', 'Close editor'));
-    out.push(r);
+    out.push(stageRow, r);
     // The class lets redrawMap replace this line in place instead of adding a second one.
     if (T.error) out.push(line(fit(T.error, cols()), 'err dlg-error'));
     return out;
@@ -357,8 +383,21 @@ function createTalk(desk, screen, hooks) {
     T.edit.lines = readLines();
     T.edit.name = fields['dlg-name'] ? fields['dlg-name'].value.trim() : T.edit.name;
     const at = (prefix) => Number(id.slice(prefix.length));
+    function appendEditLine(text) {
+      const depth = T.edit.lines.length ? T.edit.lines[T.edit.lines.length - 1].depth : 0;
+      T.edit.lines.push({ depth, text });
+      runPreview();
+      render();
+      const el = fields[`dlg-l${T.edit.lines.length - 1}`];
+      if (el) el.focus();
+    }
     if (id === 'dlg-cancel') { T.edit = null; T.preview = null; T.error = ''; render(); return; }
-    if (id === 'dlg-add') { T.edit.lines.push({ depth: T.edit.lines.length ? T.edit.lines[T.edit.lines.length - 1].depth : 0, text: '' }); render(); const el = fields[`dlg-l${T.edit.lines.length - 1}`]; if (el) el.focus(); return; }
+    if (id === 'dlg-add') { appendEditLine(''); return; }
+    if (id.startsWith('dlg-stage:')) {
+      const kind = STAGE_KINDS.find((k) => k[0] === id.slice(10));
+      if (kind) appendEditLine(kind[2](dialogueSpeaker()));
+      return;
+    }
     if (id.startsWith('dlg-del:')) { T.edit.lines.splice(at('dlg-del:'), 1); runPreview(); render(); return; }
     if (id.startsWith('dlg-in:')) { const i = at('dlg-in:'); const max = i === 0 ? 0 : T.edit.lines[i - 1].depth + 1; T.edit.lines[i].depth = Math.min(max, T.edit.lines[i].depth + 1); runPreview(); render(); return; }
     if (id.startsWith('dlg-out:')) { const i = at('dlg-out:'); T.edit.lines[i].depth = Math.max(0, T.edit.lines[i].depth - 1); runPreview(); render(); return; }

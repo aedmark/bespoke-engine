@@ -2965,6 +2965,50 @@ async function run(pageUrl) {
     await noRequester();
     const dlgAfter = await evaluate(SNAPSHOT);
 
+    // 15b. Mid-dialogue staging support (P70-04, D-323).
+    const STAGED_DLG_SRC = [
+      'scene Quay:', '  cast: Hero, Guide', '  marks: Steps', '',
+      'on cue Chime(who):', '  say Hero: "Ding."', '',
+      'on cue Greets(a, b):', '  say Guide: "Well met."', '',
+      'dialogue AskGuide:', '  speaker Guide', '  say "Watch."', '  choice "Goodbye.":', '    say "Bye."', '',
+      'on cue TalksTo(Hero, Guide):', '  talk AskGuide', '',
+    ].join('\n');
+    await evaluate(WRITE_FIXTURE({ 'main.bespoke': b64(STAGED_DLG_SRC) }));
+    await evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d)).then(() => true)`);
+    await evaluate('window.bespokeStudio.openDialogue()');
+    await evaluate("window.bespokeStudio.dialogueGadget('dlg-edit')");
+    await waitFor('staged dialogue form open', async () => ((await dlg()).edit ? true : null));
+    await evaluate("window.bespokeStudio.dialogueGadget('dlg-stage:wait')");
+    await evaluate("window.bespokeStudio.dialogueGadget('dlg-stage:animate')");
+    await evaluate("window.bespokeStudio.dialogueGadget('dlg-stage:shake')");
+    await evaluate("window.bespokeStudio.dialogueGadget('dlg-stage:fire')");
+    await evaluate("window.bespokeStudio.dialogueGadget('dlg-stage:act')");
+    await waitFor('five staging templates inserted', async () => ((await dlg()).edit.lines.length === 9 ? true : null));
+    const idxFire = (await dlg()).edit.lines.length - 2;
+    const idxAct = (await dlg()).edit.lines.length - 1;
+    await evaluate(`window.bespokeStudio.dialogueField('dlg-l' + ${idxFire}, 'fire Chime(Guide)')`);
+    await evaluate(`window.bespokeStudio.dialogueField('dlg-l' + ${idxAct}, 'act Greets(Hero, Guide)')`);
+    await waitFor('staging nodes previewed', async () => {
+      const nodes = ((await dlg()).preview || { nodes: [] }).nodes;
+      return ['wait 1 ticks', 'animate(Guide, Idle)', 'shake screen for 2 ticks', 'fire Chime(Guide)', 'act Greets(Hero, Guide)'].every((t) => nodes.some((n) => n.stage && n.text === t)) ? true : null;
+    });
+    await evaluate("window.bespokeStudio.dialogueGadget('dlg-apply')");
+    await waitFor('staged dialogue applied', async () => {
+      const conv = (await dlg()).conversations[0];
+      return conv && conv.nodes.some((n) => n.stage && n.text === 'wait 1 ticks') ? true : null;
+    });
+    if ((await dlg()).error) throw new Error(`staged dialogue apply error: ${(await dlg()).error}`);
+    await evaluate("window.bespokeStudio.dialogueGadget('dlg-cancel')");
+    await evaluate("window.bespokeStudio.dialogueClick('wait 1 ticks')");
+    await waitFor('script opened on wait staging line', async () => ((await state()).windows.includes('script:main.bespoke') ? true : null));
+    const stageLineMark = await evaluate("document.querySelector('[data-window=\"script:main.bespoke\"] .mark .sr').textContent");
+    if (!/^16\b/.test(stageLineMark.trim())) throw new Error(`clicking wait staging node opened line ${JSON.stringify(stageLineMark)} instead of 16`);
+    await evaluate('window.__save = window.bespokeStudio.save(); true');
+    await requester('Save');
+    await click('.req-buttons .gad');
+    await noRequester();
+    console.log('ok  P70-04 mid-dialogue staging: +Wait/+Animate/+Shake/+Fire/+Act preview, round-trip, pass check, and open exact script line on click');
+
     // P55-02: Music Tracker enters notes across channels, copies a bar, undoes, saves, and checks valid.
     const TRK_SRC = 'scene Quay:\n  cast: Hero\n  marks: Pier\n\nscore Theme:\n  lead "t120 o4 l16 @0 c4 r4"\n  bass "o3 l16 @f4 c4 r4"\n  drums "l16 k4 r4"\n  scene Quay\n';
     await evaluate(WRITE_FIXTURE({ 'main.bespoke': b64(TRK_SRC) }));

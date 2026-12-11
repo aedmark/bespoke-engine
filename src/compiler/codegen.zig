@@ -3004,8 +3004,8 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 try self.chunk.emit_u16(1); // cue 1 = face
                 try self.chunk.emit_u8(2); // 2 args
             },
-            .wait_ticks => |ticks| {
-                try self.chunk.emit_wait_ticks(ticks);
+            .wait_ticks => |w| {
+                try self.chunk.emit_wait_ticks(w.ticks);
             },
             .wait_until => |expr| {
                 // Emit condition block inline, with a jump over it

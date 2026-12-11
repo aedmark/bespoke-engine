@@ -1,6 +1,6 @@
 # Roadmap Archive: December 2026
 
-Completed phases and finished items moved from `ROADMAP.md` on 2026-12-02 (Phases 42 completed releases, 51, 52, and core items of 53 through 55), with Phases 56 and 57 on 2026-12-04, Phases 58 through 60 on 2026-12-05, Phase 61 on 2026-12-06, Phases 62 through 64 on 2026-12-08, and Phases 65 through 68 on 2026-12-09. Their item IDs stay reserved.
+Completed phases and finished items moved from `ROADMAP.md` on 2026-12-02 (Phases 42 completed releases, 51, 52, and core items of 53 through 55), with Phases 56 and 57 on 2026-12-04, Phases 58 through 60 on 2026-12-05, Phase 61 on 2026-12-06, Phases 62 through 64 on 2026-12-08, Phases 65 through 68 on 2026-12-09, and Phases 69 and 70 on 2026-12-11. Their item IDs stay reserved.
 
 ## Phase 51: Studio window management
 
@@ -212,3 +212,21 @@ Goal (maintainer, 2026-12-09): add script-driven stage UI control, dynamic sidek
 - [x] P68-03 Dynamic party membership (D-321): allow adding and removing characters from the active `party` portrait bar via `InParty(<Character>)` so sidekicks can join and leave mid-game.
 - [x] P68-04 Actor-as-tool `USE` (`Use Max on X`, D-322): allow a standing character marked `Usable(<Actor>)` to be selected as the first operand of a two-object point-and-click `USE <Actor> ON <Target>`, matching parser mode.
 - [x] P68-05 Mid-dialogue staging statements in `dialogue` blocks (D-323): allow a bounded set of staging actions (`wait`, `animate`, `act`, `fire`, `shake screen`) inside `dialogue <Name>:` blocks while keeping Studio's Dialogue editor round-trippable.
+
+## Phase 69: Musical Draft Extensions and Loom Ergonomics
+
+Goal (maintainer, 2026-12-10): close the remaining engine and presentation gaps needed to build a full *Loom*-grade musical-draft adventure natively inside `.bespoke` scripts without breaking 1.x `.bspk` or `.sav` compatibility.
+
+- [x] P69-01 Eight-note octave distaff (`C`..`c'`): extend `draft.Note`, `DistaffReach` (cap 7 to 8), staff HUD geometry (`src/display/renderer.zig`), compiler note parsing (`C5`), desktop runner (`src/runner.zig`), browser (`src/wasm.zig`), audio (`DISTAFF_MIDI`), and `.bspk` `DRFT` validation cleanly while preserving existing 7-note scripts and goldens (`D-327`).
+- [x] P69-02 By-ear distaff modes and world motif playback: let scripts toggle labelled vs. unlabelled/staff-hidden distaff feedback (`DistaffMode(Practice | Standard | Expert)`) and trigger echoed 4-note draft audio cues (`echo <Draft>` and literal notes) directly from world interactions (`D-328`).
+- [x] P69-03 Seeded runtime-randomized drafts: allow scripts to mark constrained `random` drafts (`palindrome`, `up to <Note>`, `needs <Note>`, `reverse`) resolved deterministically from `VM.dice.seed` into `#DraftNotes` world facts (preserved across saves, rewinds, and branches) with compile/load pool validation and required `DRND` packaging (`D-329`).
+- [x] P69-04 Dialogue close-up portrait insets: add an optional portrait frame/look attachment (`Portrait(<Speaker>, <LookOrImage>)`) during `Beats` and `SpeechBalloon` dialogue panels without distorting the `1280x720` frame or message-band clearance rules (`D-124`, `D-133`, `D-330`).
+
+## Phase 70: Studio Authoring Ergonomics for 1.8 and 1.9 Forms
+
+Goal (maintainer, 2026-12-10): bring BeSpoke Studio's visual editors up to parity with the script language features added in Phases 62 through 68.
+
+- [x] P70-01 Room editor depth, rules, and palette previews: preview and edit `walk area` `height` (`D-309`), `AreaShut` testing, and `shade`/`palette` lighting previews (`D-299`) inside `studio/room.js`.
+- [x] P70-02 Interactive Music Tracker forms: author and round-trip `!Name` marks, `jump ... while`, layer guards (`while ... fade`), `leave at mark`, and `fade` score lines (`D-301`..`D-305`) inside `studio/tracker.js` and `studio/project.zig`.
+- [x] P70-03 Stage UI and sidekick inspection in Studio: surface `verbset` previews, `HudHidden` toggle testing, `InParty` roster switches, and `Usable(<Actor>)` cues (`D-319`..`D-322`) inside Studio's project/Play panels.
+- [x] P70-04 Mid-dialogue staging support in `studio/talk.js`: parse, display, and round-trip `wait`, `animate`, `act`, `fire`, and `shake screen` lines inside `dialogue` blocks (`D-323`).

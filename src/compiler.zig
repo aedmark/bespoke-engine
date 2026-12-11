@@ -732,11 +732,13 @@ pub fn instrument_sources(arena: std.mem.Allocator, source: []const u8, files: ?
     return out;
 }
 
-/// One line of a conversation for the dialogue map (P47-04, D-204): a `say` (`choice` false,
-/// `speaker` set) or a `choice` (its guard as written and whether it can hold). `depth` is how
-/// many choices it sits under; a node's children follow it at `depth + 1`.
+/// One line of a conversation for the dialogue map (P47-04, D-204, P70-04): a `say` (`choice`
+/// false, `speaker` set), a mid-dialogue staging line (`stage` true: `wait`, `animate`, `act`,
+/// `fire`, `shake screen`), or a `choice` (`choice` true, with its guard and whether it can hold).
+/// `depth` is how many choices it sits under; a node's children follow it at `depth + 1`.
 pub const DialogueNode = struct {
     choice: bool,
+    stage: bool = false,
     depth: u16,
     speaker: []const u8 = "",
     text: []const u8,
@@ -788,25 +790,29 @@ pub fn dialogue_sources(arena: std.mem.Allocator, source: []const u8, files: ?Fi
             try out.append(b.a, ')');
         }
 
-        fn guard_text(b: *@This(), c: parser.DialogueChoice) ![]const u8 {
-            var out: std.ArrayList(u8) = .empty;
-            if (c.guard) |g| switch (g) {
-                .has_fact => |p| try b.pattern(&out, p),
+        fn append_expr(b: *@This(), out: *std.ArrayList(u8), g: parser.Expr) !void {
+            switch (g) {
+                .has_fact => |p| try b.pattern(out, p),
                 .not_fact => |p| {
                     try out.appendSlice(b.a, "not ");
-                    try b.pattern(&out, p);
+                    try b.pattern(out, p);
                 },
                 .count_at_least => |x| {
                     try out.print(b.a, "{d} of ", .{x.threshold});
-                    try b.pattern(&out, x.pattern);
+                    try b.pattern(out, x.pattern);
                 },
                 .points_at_least => |x| {
                     try out.print(b.a, "{d} points of ", .{x.threshold});
-                    try b.pattern(&out, x.pattern);
+                    try b.pattern(out, x.pattern);
                 },
                 .roll_gte => |r| try out.print(b.a, "roll {d}d{d} at least {d}", .{ r.count, r.sides, r.threshold }),
                 .near => |n| try out.print(b.a, "{s} is {s}near {s}", .{ n.a, if (n.negated) "not " else "", n.b }),
-            };
+            }
+        }
+
+        fn guard_text(b: *@This(), c: parser.DialogueChoice) ![]const u8 {
+            var out: std.ArrayList(u8) = .empty;
+            if (c.guard) |g| try b.append_expr(&out, g);
             for (c.where_patterns, 0..) |p, i| {
                 try out.appendSlice(b.a, if (i == 0) (if (out.items.len > 0) " where " else "where ") else " and ");
                 try b.pattern(&out, p);
@@ -814,15 +820,56 @@ pub fn dialogue_sources(arena: std.mem.Allocator, source: []const u8, files: ?Fi
             return out.items;
         }
 
-        fn walk(b: *@This(), stmts: []const parser.Stmt, depth: u16) !void {
+        fn call_text(b: *@This(), verb: []const u8, name: []const u8, args: []const []const u8) ![]const u8 {
+            var out: std.ArrayList(u8) = .empty;
+            try out.print(b.a, "{s} {s}(", .{ verb, name });
+            for (args, 0..) |arg, i| {
+                if (i > 0) try out.appendSlice(b.a, ", ");
+                try out.appendSlice(b.a, arg);
+            }
+            try out.append(b.a, ')');
+            return out.items;
+        }
+
+        fn stage_node(b: *@This(), depth: u16, text: []const u8, raw_line: u32, fallback_line: u32) !void {
+            const line = b.e.locate(if (raw_line > 0) raw_line else fallback_line).line;
+            try b.nodes.append(b.a, .{ .choice = false, .stage = true, .depth = depth, .text = text, .line = line });
+        }
+
+        fn walk(b: *@This(), stmts: []const parser.Stmt, depth: u16, fallback_line: u32) !void {
             for (stmts) |st| switch (st) {
                 .say => |x| try b.nodes.append(b.a, .{ .choice = false, .depth = depth, .speaker = x.speaker, .text = x.text, .line = b.e.locate(x.line).line }),
-                .loop_stmt => |body| try b.walk(body, depth),
-                .if_stmt => |x| {
-                    try b.walk(x.body, depth);
-                    try b.walk(x.else_body, depth);
+                .wait_ticks => |w| try b.stage_node(depth, try std.fmt.allocPrint(b.a, "wait {d} ticks", .{w.ticks}), w.line, fallback_line),
+                .wait_until => |expr| {
+                    var out: std.ArrayList(u8) = .empty;
+                    try out.appendSlice(b.a, "wait until ");
+                    try b.append_expr(&out, expr);
+                    try b.stage_node(depth, out.items, 0, fallback_line);
                 },
-                .interrupt_with => |x| try b.walk(x.body, depth),
+                .animate => |a| {
+                    const label = if (a.is_stop)
+                        try std.fmt.allocPrint(b.a, "stop animate {s}", .{a.clip})
+                    else if (std.mem.eql(u8, a.target, "Scene"))
+                        try std.fmt.allocPrint(b.a, "animate {s}", .{a.clip})
+                    else
+                        try std.fmt.allocPrint(b.a, "animate({s}, {s})", .{ a.target, a.clip });
+                    try b.stage_node(depth, label, a.line, fallback_line);
+                },
+                .act => |a| try b.stage_node(depth, try b.call_text("act", a.cue, a.args), a.line, fallback_line),
+                .fire => |f| try b.stage_node(depth, try b.call_text("fire", f.cue, f.args), f.line, fallback_line),
+                .shake => |sh| {
+                    const label = if (sh.strength == 2)
+                        try std.fmt.allocPrint(b.a, "shake screen for {d} ticks", .{sh.ticks})
+                    else
+                        try std.fmt.allocPrint(b.a, "shake screen for {d} ticks strength {d}", .{ sh.ticks, sh.strength });
+                    try b.stage_node(depth, label, sh.line, fallback_line);
+                },
+                .loop_stmt => |body| try b.walk(body, depth, fallback_line),
+                .if_stmt => |x| {
+                    try b.walk(x.body, depth, fallback_line);
+                    try b.walk(x.else_body, depth, fallback_line);
+                },
+                .interrupt_with => |x| try b.walk(x.body, depth, fallback_line),
                 .choice_block => |cs| {
                     b.any = true;
                     for (cs) |c| {
@@ -837,7 +884,7 @@ pub fn dialogue_sources(arena: std.mem.Allocator, source: []const u8, files: ?Fi
                             }
                         }
                         try b.nodes.append(b.a, .{ .choice = true, .depth = depth, .text = c.text, .guard = try b.guard_text(c), .never = never, .line = b.e.locate(c.line).line });
-                        try b.walk(c.body, depth + 1);
+                        try b.walk(c.body, depth + 1, c.line);
                     }
                 },
                 else => {},
@@ -849,7 +896,7 @@ pub fn dialogue_sources(arena: std.mem.Allocator, source: []const u8, files: ?Fi
         fn one(list: *std.ArrayList(Conversation), b: *Build, title: []const u8, line: u32, stmts: []const parser.Stmt) !void {
             b.nodes = .empty;
             b.any = false;
-            try b.walk(stmts, 0);
+            try b.walk(stmts, 0, line);
             if (!b.any) return;
             const at = b.e.locate(line);
             try list.append(b.a, .{ .title = title, .at = .{ .script = at.file, .line = at.line, .end_line = at.line }, .nodes = b.nodes.items });
@@ -862,7 +909,7 @@ pub fn dialogue_sources(arena: std.mem.Allocator, source: []const u8, files: ?Fi
         // A dialogue is listed even without choices, so the editor can open every one.
         b.nodes = .empty;
         b.any = false;
-        try b.walk(d.body, 0);
+        try b.walk(d.body, 0, d.line);
         const from = expanded.locate(d.line);
         const to = expanded.locate(d.end_line);
         try out.append(arena, .{
@@ -2778,6 +2825,42 @@ test "D-204: dialogue_sources gives each conversation's tree with guards, lines,
     try testing.expectEqual(@as(u16, 2), n[4].depth);
     try testing.expectEqual(@as(u8, 1), n[5].never);
     try testing.expectEqual(@as(u32, 14), n[5].line);
+}
+
+test "P70-04 / D-323: dialogue_sources preserves mid-dialogue staging lines and source lines" {
+    const testing = std.testing;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const src =
+        \\scene Quay:
+        \\  cast: Hero, Guide
+        \\
+        \\dialogue Staged:
+        \\  speaker Guide
+        \\  say "Watch."
+        \\  animate(Guide, Nod)
+        \\  shake screen for 3 ticks strength 4
+        \\  fire Chime(Guide)
+        \\  act Greets(Hero, Guide)
+        \\  wait 2 ticks
+        \\  choice "Continue":
+        \\    wait 1 ticks
+        \\    say "Done."
+        \\
+    ;
+    const conv = try dialogue_sources(arena.allocator(), src, null);
+    try testing.expectEqual(@as(usize, 1), conv.len);
+    const n = conv[0].nodes;
+    try testing.expectEqual(@as(usize, 9), n.len);
+    try testing.expect(!n[0].stage and n[0].line == 6);
+    try testing.expect(n[1].stage and std.mem.eql(u8, n[1].text, "animate(Guide, Nod)") and n[1].line == 7);
+    try testing.expect(n[2].stage and std.mem.eql(u8, n[2].text, "shake screen for 3 ticks strength 4") and n[2].line == 8);
+    try testing.expect(n[3].stage and std.mem.eql(u8, n[3].text, "fire Chime(Guide)") and n[3].line == 9);
+    try testing.expect(n[4].stage and std.mem.eql(u8, n[4].text, "act Greets(Hero, Guide)") and n[4].line == 10);
+    try testing.expect(n[5].stage and std.mem.eql(u8, n[5].text, "wait 2 ticks") and n[5].line == 11);
+    try testing.expect(n[6].choice and n[6].depth == 0 and n[6].line == 12);
+    try testing.expect(n[7].stage and n[7].depth == 1 and std.mem.eql(u8, n[7].text, "wait 1 ticks") and n[7].line == 13);
+    try testing.expect(!n[8].stage and n[8].depth == 1 and n[8].line == 14);
 }
 
 test "D-204: a choice whose guard nothing remembers warns, at the choice, and a remembered one does not" {

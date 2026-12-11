@@ -160,7 +160,7 @@ pub const Stmt = union(enum) {
         entity: []const u8,
         target: []const u8,
     },
-    wait_ticks: u32,
+    wait_ticks: struct { ticks: u32, line: u32 = 0 },
     wait_until: Expr,
     loop_stmt: []const Stmt,
     if_stmt: struct {
@@ -183,6 +183,7 @@ pub const Stmt = union(enum) {
         target: []const u8,
         clip: []const u8,
         is_stop: bool = false,
+        line: u32 = 0,
     },
     transition_scene: struct {
         target_scene: []const u8,
@@ -215,7 +216,7 @@ pub const Stmt = union(enum) {
     /// (P64-02, D-308).
     camera: CameraOrder,
     /// `shake screen for <N> ticks [strength <S>]` (P64-04, D-310): ticks, then strength.
-    shake: struct { ticks: u32, strength: u32 },
+    shake: struct { ticks: u32, strength: u32, line: u32 = 0 },
     /// `talk <Dialogue>` (P47-15, D-206): replaced by the dialogue's lines once the script is
     /// read (`expand_talks`), so code generation never meets one.
     talk: struct { name: []const u8, line: u32 },
@@ -6321,9 +6322,10 @@ pub const Parser = struct {
                         try list.append(.{ .mover = .{ .kind = .stop, .entity = who, .line = @intCast(at.line), .col = @intCast(at.col) } });
                         continue;
                     }
+                    const anim_line: u32 = @intCast(self.current.line);
                     _ = try self.expect(.kw_animate);
                     const clip = try self.parse_name();
-                    try list.append(.{ .animate = .{ .target = "Scene", .clip = clip, .is_stop = true } });
+                    try list.append(.{ .animate = .{ .target = "Scene", .clip = clip, .is_stop = true, .line = anim_line } });
                 },
                 .kw_resume => {
                     try self.advance();
@@ -6588,6 +6590,7 @@ pub const Parser = struct {
     }
 
     fn parse_wait_stmt(self: *Parser) !Stmt {
+        const wait_line: u32 = @intCast(self.current.line);
         try self.advance();
         if (self.current.tag == .number) {
             const num_tok = self.current;
@@ -6598,7 +6601,7 @@ pub const Parser = struct {
                 _ = try self.expect(.kw_ticks);
             }
             const ticks = try self.parse_number(u32, num_tok, "tick count", num_tok.slice);
-            return .{ .wait_ticks = ticks };
+            return .{ .wait_ticks = .{ .ticks = ticks, .line = wait_line } };
         }
         if (self.current.tag == .kw_until) {
             try self.advance();
@@ -6610,6 +6613,7 @@ pub const Parser = struct {
     }
 
     fn parse_animate_stmt(self: *Parser) !Stmt {
+        const anim_line: u32 = @intCast(self.current.line);
         try self.advance();
         if (self.current.tag == .lparen) {
             try self.advance();
@@ -6617,10 +6621,10 @@ pub const Parser = struct {
             _ = try self.expect(.comma);
             const clip = try self.parse_name();
             _ = try self.expect(.rparen);
-            return .{ .animate = .{ .target = target, .clip = clip, .is_stop = false } };
+            return .{ .animate = .{ .target = target, .clip = clip, .is_stop = false, .line = anim_line } };
         }
         const clip = try self.parse_name();
-        return .{ .animate = .{ .target = "Scene", .clip = clip, .is_stop = false } };
+        return .{ .animate = .{ .target = "Scene", .clip = clip, .is_stop = false, .line = anim_line } };
     }
 
     fn parse_shake_stmt(self: *Parser, start: Token) !Stmt {
@@ -6644,7 +6648,7 @@ pub const Parser = struct {
             if (strength == 0 or strength > shake_mod.MAX_STRENGTH)
                 return self.error_at(at, "a screen shake's strength is 1 to {d} art pixels", .{shake_mod.MAX_STRENGTH});
         }
-        return .{ .shake = .{ .ticks = ticks, .strength = strength } };
+        return .{ .shake = .{ .ticks = ticks, .strength = strength, .line = @intCast(start.line) } };
     }
 
     fn parse_act_cue_stmt(self: *Parser, start: Token) !Stmt {
