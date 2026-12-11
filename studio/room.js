@@ -259,6 +259,12 @@ function createRooms(desk, screen, hooks) {
       paint: 'flammable', // the Grid tool's attribute, 'erase', or 'place'
       zoom: 2,
       selected: null, // { name, prop }
+      selectedWalk: null, // index into E.model.walk_areas
+      previewShut: new Set(), // named walk areas toggled shut for testing (D-297)
+      previewPalette: null, // active D-299 palette preview name
+      previewShades: new Set(), // active D-299 shade preview names
+      artEffects: { shades: [], palettes: [] },
+      rawPixels: null,
       drag: null,
       undo: [], // { path, bytes } script states to go back to
       redo: [],
@@ -282,19 +288,145 @@ function createRooms(desk, screen, hooks) {
     back.height = ART_H;
     const bctx = back.getContext('2d');
 
+    function prunePreviews() {
+      const n = (E.model.walk_areas || []).length;
+      if (E.selectedWalk !== null && (E.selectedWalk < 0 || E.selectedWalk >= n)) E.selectedWalk = null;
+      const names = new Set((E.model.walk_rules || []).map((r) => r.name).filter(Boolean));
+      for (const s of [...E.previewShut]) if (!names.has(s)) E.previewShut.delete(s);
+    }
+
+    function applyLighting() {
+      if (!E.rawPixels) return;
+      const src = E.rawPixels.rgba;
+      const pal = E.previewPalette ? E.artEffects.palettes.find((p) => p.name === E.previewPalette) : null;
+      const shades = E.artEffects.shades.filter((s) => E.previewShades.has(s.name));
+      if (!pal && !shades.length) {
+        bctx.putImageData(new ImageData(src, E.w, ART_H), 0, 0);
+        return;
+      }
+      const palMap = new Map();
+      if (pal) for (const rc of pal.recolours) palMap.set(`${rc.from[0]},${rc.from[1]},${rc.from[2]}`, rc.to);
+      const shadeMaps = shades.map((s) => ({
+        percent: s.percent,
+        keys: new Set(s.colours.map((c) => `${c[0]},${c[1]},${c[2]}`)),
+      }));
+      const out = new Uint8ClampedArray(src.length);
+      for (let i = 0; i < src.length; i += 4) {
+        const r = src[i];
+        const g = src[i + 1];
+        const b = src[i + 2];
+        const key = `${r},${g},${b}`;
+        const rc = palMap.get(key);
+        let or = rc ? rc[0] : r;
+        let og = rc ? rc[1] : g;
+        let ob = rc ? rc[2] : b;
+        for (const sh of shadeMaps) {
+          if (sh.keys.has(key)) {
+            or = Math.trunc(or * sh.percent / 100);
+            og = Math.trunc(og * sh.percent / 100);
+            ob = Math.trunc(ob * sh.percent / 100);
+          }
+        }
+        out[i] = or;
+        out[i + 1] = og;
+        out[i + 2] = ob;
+        out[i + 3] = src[i + 3];
+      }
+      bctx.putImageData(new ImageData(out, E.w, ART_H), 0, 0);
+    }
+
     function loadBackdrop() {
       E.backdrop = null;
+      E.rawPixels = null;
+      E.artEffects = { shades: [], palettes: [] };
       E.w = ART_W;
+      back.width = ART_W;
+      const art = hooks.listArt && hooks.listArt();
+      if (art && art.valid) {
+        E.artEffects = { shades: art.shades || [], palettes: art.palettes || [] };
+        if (E.previewPalette && !E.artEffects.palettes.some((p) => p.name === E.previewPalette)) E.previewPalette = null;
+        for (const s of [...E.previewShades]) if (!E.artEffects.shades.some((x) => x.name === s)) E.previewShades.delete(s);
+      }
       if (!E.scene.backdrop) return;
-      const art = hooks.listArt();
       const img = art && art.valid && art.images.find((i) => i.name === E.scene.backdrop);
       if (!img || !img.file) return;
       const px = hooks.readPixels(img.file);
       if (!px || px.width < ART_W || px.width > MAX_W || px.height !== ART_H) return;
       E.w = px.width;
       back.width = E.w;
-      bctx.putImageData(new ImageData(px.rgba, E.w, ART_H), 0, 0);
+      E.rawPixels = px;
       E.backdrop = true;
+      applyLighting();
+    }
+
+    function walkPoly(raw) {
+      const pts = [];
+      for (let i = 0; i + 1 < raw.length; i += 2) pts.push({ x: raw[i], y: raw[i + 1] });
+      return pts;
+    }
+
+    function pointInPoly(pt, poly) {
+      if (poly.length < 3) return false;
+      const px = pt.x + 0.5;
+      const py = pt.y + 0.5;
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+        const xi = poly[i].x;
+        const yi = poly[i].y;
+        const xj = poly[j].x;
+        const yj = poly[j].y;
+        if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) inside = !inside;
+      }
+      return inside;
+    }
+
+    function polyArea2(poly) {
+      let s = 0;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+        s += poly[j].x * poly[i].y - poly[i].x * poly[j].y;
+      }
+      return Math.abs(s);
+    }
+
+    function walkRule(i) {
+      return (E.model.walk_rules && E.model.walk_rules[i]) || { name: '', facing: '', scale: null, height: 0 };
+    }
+
+    function walkLabel(i) {
+      const r = walkRule(i);
+      return r.name || `Area ${i + 1}`;
+    }
+
+    function walkAt(pt) {
+      let best = null;
+      let bestArea = Infinity;
+      (E.model.walk_areas || []).forEach((raw, i) => {
+        const poly = walkPoly(raw);
+        if (!pointInPoly(pt, poly)) return;
+        const a = polyArea2(poly);
+        if (a < bestArea) { best = i; bestArea = a; }
+      });
+      return best;
+    }
+
+    function walkHeightAt(pt) {
+      const areas = E.model.walk_areas || [];
+      for (let i = 0; i < areas.length; i += 1) {
+        const r = walkRule(i);
+        if (r.height && pointInPoly(pt, walkPoly(areas[i]))) return r.height;
+      }
+      return 0;
+    }
+
+    function placeShut(p) {
+      if (!p || p.prop || !E.previewShut.size) return false;
+      const pt = drawnOf(p);
+      const areas = E.model.walk_areas || [];
+      for (let i = 0; i < areas.length; i += 1) {
+        const r = walkRule(i);
+        if (r.name && E.previewShut.has(r.name) && pointInPoly(pt, walkPoly(areas[i]))) return true;
+      }
+      return false;
     }
 
     function placeOf(name, prop) {
@@ -352,6 +484,53 @@ function createRooms(desk, screen, hooks) {
         ctx.lineWidth = Math.max(1, z);
         ctx.strokeRect(a0.x * z, a0.y * z, (b0.x - a0.x) * z, (b0.y - a0.y) * z);
       }
+      // Walk areas (D-282, D-297, D-309): show polygons in Floor mode, when selected, shut, or elevated.
+      ctx.font = `${Math.max(8, 5 * z)}px monospace`;
+      ctx.textBaseline = 'top';
+      (E.model.walk_areas || []).forEach((raw, i) => {
+        const poly = walkPoly(raw);
+        if (poly.length < 3) return;
+        const rule = walkRule(i);
+        const shut = Boolean(rule.name && E.previewShut.has(rule.name));
+        const sel = E.selectedWalk === i;
+        const h = rule.height || 0;
+        if (E.tool !== 'walk' && !sel && !shut && !h) return;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo((poly[0].x + 0.5) * z, (poly[0].y + 0.5) * z);
+        for (let k = 1; k < poly.length; k += 1) ctx.lineTo((poly[k].x + 0.5) * z, (poly[k].y + 0.5) * z);
+        ctx.closePath();
+        ctx.fillStyle = shut ? 'rgba(180, 56, 56, 0.30)' : sel ? 'rgba(208, 96, 42, 0.22)' : 'rgba(90, 145, 110, 0.14)';
+        ctx.fill();
+        if (shut) {
+          ctx.save();
+          ctx.clip();
+          ctx.strokeStyle = 'rgba(224, 82, 82, 0.55)';
+          ctx.lineWidth = 1;
+          const step = Math.max(6, 4 * z);
+          for (let d = -ART_H * z; d < (E.w + ART_H) * z; d += step) {
+            ctx.beginPath();
+            ctx.moveTo(d, 0);
+            ctx.lineTo(d + ART_H * z, ART_H * z);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        ctx.strokeStyle = sel ? '#d0602a' : shut ? '#e05252' : 'rgba(130, 210, 160, 0.78)';
+        ctx.lineWidth = sel ? Math.max(2, z) : 1;
+        ctx.setLineDash(shut ? [4, 3] : []);
+        ctx.stroke();
+        ctx.restore();
+        const tag = [walkLabel(i), h ? `h:${h > 0 ? '+' : ''}${h}` : '', shut ? 'SHUT' : ''].filter(Boolean).join(' ');
+        if (tag) {
+          const cx = poly.reduce((acc, q) => acc + q.x, 0) / poly.length;
+          const cy = poly.reduce((acc, q) => acc + q.y, 0) / poly.length;
+          ctx.fillStyle = '#1c1b1f';
+          ctx.fillText(tag, (cx + 0.5) * z + 1, (cy + 0.5) * z + 1);
+          ctx.fillStyle = shut ? '#ffb4b4' : sel ? '#f7b277' : '#a7e8be';
+          ctx.fillText(tag, (cx + 0.5) * z, (cy + 0.5) * z);
+        }
+      });
       // Areas: in the block solid, at top level dashed (edited where they are written).
       for (const a of E.model.areas) {
         ctx.strokeStyle = '#f4f0e4';
@@ -362,26 +541,54 @@ function createRooms(desk, screen, hooks) {
       ctx.setLineDash([]);
       // Walkways.
       const links = E.model.chained ? chainOf(E.model) : E.model.walkways;
-      ctx.strokeStyle = E.model.chained ? 'rgba(244,240,228,0.45)' : '#f4f0e4';
       ctx.lineWidth = Math.max(1, z);
       for (const [a, b] of links) {
         const pa = placeOf(a, false);
         const pb = placeOf(b, false);
         if (!pa || !pb) continue;
+        const blocked = placeShut(pa) || placeShut(pb);
         const da = drawnOf(pa);
         const db = drawnOf(pb);
+        ctx.strokeStyle = blocked ? 'rgba(224,82,82,0.45)' : E.model.chained ? 'rgba(244,240,228,0.45)' : '#f4f0e4';
+        ctx.setLineDash(blocked ? [3, 3] : []);
         ctx.beginPath();
         ctx.moveTo((da.x + 0.5) * z, (da.y + 0.5) * z);
         ctx.lineTo((db.x + 0.5) * z, (db.y + 0.5) * z);
         ctx.stroke();
       }
-      // Marks, props, and exits, with names.
+      ctx.setLineDash([]);
+      // Marks, props, and exits, with names and height lift preview (D-309).
       ctx.font = `${Math.max(8, 5 * z)}px monospace`;
       ctx.textBaseline = 'top';
       for (const p of E.model.places) {
         const d = drawnOf(p);
         const sel = E.selected && E.selected.name === p.name && E.selected.prop === p.prop;
-        ctx.fillStyle = sel ? '#d0602a' : p.prop ? '#3a6690' : '#f4f0e4';
+        const shut = placeShut(p);
+        const lift = walkHeightAt(d);
+        if (lift !== 0) {
+          const lx = (d.x + 0.5) * z;
+          const fy = (d.y + 0.5) * z;
+          const ly = (d.y - lift + 0.5) * z;
+          ctx.strokeStyle = '#f7b277';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 2]);
+          ctx.beginPath();
+          ctx.moveTo(lx, fy);
+          ctx.lineTo(lx, ly);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const dr = Math.max(2, 2 * z);
+          ctx.beginPath();
+          ctx.moveTo(lx, ly - dr);
+          ctx.lineTo(lx + dr, ly);
+          ctx.lineTo(lx, ly + dr);
+          ctx.lineTo(lx - dr, ly);
+          ctx.closePath();
+          ctx.fillStyle = lift > 0 ? '#f7b277' : '#93c5fd';
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.fillStyle = sel ? '#d0602a' : shut ? '#e05252' : p.prop ? '#3a6690' : '#f4f0e4';
         ctx.strokeStyle = '#1c1b1f';
         ctx.lineWidth = 1;
         const r = 3 * z;
@@ -394,7 +601,7 @@ function createRooms(desk, screen, hooks) {
         const text = exit ? `${p.name} > ${exit.to_scene}: ${exit.to_mark}` : p.name;
         ctx.fillStyle = '#1c1b1f';
         ctx.fillText(text, (d.x + 0.5) * z + r + 2 + 1, (d.y + 0.5) * z - r + 1);
-        ctx.fillStyle = exit ? '#d0602a' : '#f4f0e4';
+        ctx.fillStyle = shut ? '#ffb4b4' : exit ? '#d0602a' : '#f4f0e4';
         ctx.fillText(text, (d.x + 0.5) * z + r + 2, (d.y + 0.5) * z - r);
       }
       if (E.drag && E.drag.rect) {
@@ -463,6 +670,8 @@ function createRooms(desk, screen, hooks) {
       if (!sc) { close(); return; }
       E.scene = sc;
       E.model = modelOf(sc);
+      prunePreviews();
+      loadBackdrop();
       renderList();
       render();
     }
@@ -483,6 +692,11 @@ function createRooms(desk, screen, hooks) {
       const p = at(e);
       if (E.tool === 'grid') {
         await gridDown(p, e);
+        return;
+      }
+      if (E.tool === 'walk') {
+        E.selectedWalk = walkAt(p);
+        render();
         return;
       }
       if (E.tool === 'move') {
@@ -724,7 +938,7 @@ function createRooms(desk, screen, hooks) {
       const n = cols(E.win);
       const tools = document.createElement('div');
       tools.className = 'row';
-      for (const [id, text] of [['move', 'Move'], ['walkway', 'Walkway'], ['exit', 'Exit'], ['area', 'Area'], ['grid', 'Grid']]) {
+      for (const [id, text] of [['move', 'Move'], ['walkway', 'Walkway'], ['exit', 'Exit'], ['area', 'Area'], ['walk', 'Floor'], ['grid', 'Grid']]) {
         const b = desk.button(E.win, `tool:${id}`, text);
         if (E.tool === id) b.classList.add('selected');
         b.setAttribute('aria-pressed', String(E.tool === id));
@@ -742,11 +956,96 @@ function createRooms(desk, screen, hooks) {
         walkway: E.selected ? `Pick the mark to join to ${E.selected.name}, or ${E.selected.name} again to cancel.` : 'Pick two marks to join or part them.',
         exit: E.selected ? `Where does ${E.selected.name} lead?` : 'Pick a mark to give it an exit.',
         area: E.selected && E.selected.prop ? `Drag ${E.selected.name}'s area.` : 'Pick a prop, then drag its area.',
+        walk: !(E.model.walk_areas || []).length
+          ? 'This scene has no walk area polygons in its room block.'
+          : E.selectedWalk !== null ? `Set height (-64..120) or toggle AreaShut on ${walkLabel(E.selectedWalk)}.` : 'Pick a walk area to edit height or test AreaShut.',
         grid: !E.model.grid ? 'This scene has no grid. Grid settings adds one.'
           : E.paint === 'place' ? (E.selected ? `Pick a cell for ${E.selected.name}.` : 'Pick a mark, then a cell.')
             : E.paint === 'erase' ? 'Drag over cells to clear them.' : `Drag over cells to make them ${E.paint}.`,
       }[E.tool];
       const out = [tools, actions];
+      if (E.tool === 'walk') {
+        const areas = E.model.walk_areas || [];
+        if (areas.length) {
+          const areaRow = document.createElement('div');
+          areaRow.className = 'row';
+          areas.forEach((_, i) => {
+            const rule = walkRule(i);
+            const hTag = rule.height ? ` (${rule.height > 0 ? '+' : ''}${rule.height})` : '';
+            const b = desk.button(E.win, `walk-area:${i}`, `${walkLabel(i)}${hTag}`);
+            if (E.selectedWalk === i) b.classList.add('selected');
+            b.setAttribute('aria-pressed', String(E.selectedWalk === i));
+            areaRow.appendChild(b);
+          });
+          out.push(areaRow);
+          if (E.selectedWalk !== null && E.selectedWalk < areas.length) {
+            const rule = walkRule(E.selectedWalk);
+            const hRow = document.createElement('div');
+            hRow.className = 'row';
+            hRow.appendChild(desk.label(`Height (${walkLabel(E.selectedWalk)}):`));
+            const inp = document.createElement('input');
+            inp.className = 'strgad room-height-in';
+            inp.name = 'walk-height';
+            inp.type = 'number';
+            inp.min = '-64';
+            inp.max = '120';
+            inp.value = String(rule.height || 0);
+            inp.setAttribute('aria-label', 'Walk area height');
+            inp.addEventListener('keydown', (ev) => {
+              ev.stopPropagation();
+              if (ev.key === 'Enter') E.win.port.post({ kind: 'gadget', id: 'walk-height-apply' });
+            });
+            hRow.appendChild(inp);
+            hRow.append(
+              desk.button(E.win, 'walk-height-apply', 'Set'),
+              desk.button(E.win, 'walk-height-step:-4', '-4'),
+              desk.button(E.win, 'walk-height-step:4', '+4'),
+              desk.button(E.win, 'walk-height-zero', 'Floor'),
+            );
+            out.push(hRow);
+          }
+          const shutNames = [...new Set((E.model.walk_rules || []).map((r) => r.name).filter(Boolean))];
+          if (shutNames.length) {
+            const shutRow = document.createElement('div');
+            shutRow.className = 'row';
+            shutRow.appendChild(desk.label('Test AreaShut:'));
+            for (const name of shutNames) {
+              const on = E.previewShut.has(name);
+              const b = desk.button(E.win, `shut:${name}`, name);
+              if (on) b.classList.add('selected');
+              b.setAttribute('aria-pressed', String(on));
+              shutRow.appendChild(b);
+            }
+            out.push(shutRow);
+          }
+        }
+      }
+      if (E.artEffects.palettes.length || E.artEffects.shades.length) {
+        const lRow = document.createElement('div');
+        lRow.className = 'row';
+        lRow.appendChild(desk.label('Lighting:'));
+        if (E.artEffects.palettes.length) {
+          const base = desk.button(E.win, 'pal:', 'Base');
+          if (!E.previewPalette) base.classList.add('selected');
+          base.setAttribute('aria-pressed', String(!E.previewPalette));
+          lRow.appendChild(base);
+          for (const p of E.artEffects.palettes) {
+            const on = E.previewPalette === p.name;
+            const b = desk.button(E.win, `pal:${p.name}`, p.name);
+            if (on) b.classList.add('selected');
+            b.setAttribute('aria-pressed', String(on));
+            lRow.appendChild(b);
+          }
+        }
+        for (const s of E.artEffects.shades) {
+          const on = E.previewShades.has(s.name);
+          const b = desk.button(E.win, `shade:${s.name}`, `${s.name} ${s.percent}%`);
+          if (on) b.classList.add('selected');
+          b.setAttribute('aria-pressed', String(on));
+          lRow.appendChild(b);
+        }
+        out.push(lRow);
+      }
       if (E.tool === 'grid') {
         const row = document.createElement('div');
         row.className = 'row';
@@ -800,6 +1099,50 @@ function createRooms(desk, screen, hooks) {
         const id = msg.id;
         if (id.startsWith('tool:')) { E.tool = id.slice(5); E.selected = null; render(); return; }
         if (id.startsWith('paint:')) { E.paint = id.slice(6); E.selected = null; render(); return; }
+        if (id.startsWith('walk-area:')) {
+          const idx = Number(id.slice(10));
+          if (Number.isInteger(idx) && idx >= 0 && idx < (E.model.walk_areas || []).length) { E.selectedWalk = idx; render(); }
+          return;
+        }
+        if (id === 'walk-height-apply' || id === 'walk-height-zero' || id.startsWith('walk-height-step:')) {
+          if (E.selectedWalk === null || E.selectedWalk >= (E.model.walk_areas || []).length) return;
+          const cur = walkRule(E.selectedWalk).height || 0;
+          const next = id === 'walk-height-zero' ? 0
+            : id.startsWith('walk-height-step:') ? Math.max(-64, Math.min(120, cur + Number(id.slice(17))))
+              : Number((E.win.body.querySelector('input[name="walk-height"]') || {}).value);
+          if (!Number.isInteger(next) || next < -64 || next > 120) {
+            await desk.requester(E.win, { title: 'Room', lines: ['A walk area height is a whole number from -64 to 120.'] });
+            return;
+          }
+          if (next === cur) { render(); return; }
+          const model = cloneModel(E.model);
+          while ((model.walk_rules || []).length <= E.selectedWalk) model.walk_rules.push({ name: '', facing: '', scale: null, height: 0 });
+          model.walk_rules[E.selectedWalk].height = next;
+          await commit(model);
+          return;
+        }
+        if (id.startsWith('shut:')) {
+          const name = id.slice(5);
+          if (E.previewShut.has(name)) E.previewShut.delete(name);
+          else E.previewShut.add(name);
+          render();
+          return;
+        }
+        if (id.startsWith('pal:')) {
+          const name = id.slice(4) || null;
+          E.previewPalette = E.previewPalette === name ? null : name;
+          applyLighting();
+          render();
+          return;
+        }
+        if (id.startsWith('shade:')) {
+          const name = id.slice(6);
+          if (E.previewShades.has(name)) E.previewShades.delete(name);
+          else E.previewShades.add(name);
+          applyLighting();
+          render();
+          return;
+        }
         if (id === 'grid-settings') { await openGridForm(); return; }
         if (id === 'grid-unplace') { await unplace(); return; }
         if (id === 'undo') { await stepUndo(E.undo, E.redo); return; }
@@ -838,14 +1181,25 @@ function createRooms(desk, screen, hooks) {
       E.scene = sc;
       E.model = modelOf(sc);
       E.selected = keep ? (E.model.places.find((p) => p.name === keep) || null) : null;
+      prunePreviews();
       loadBackdrop();
       render();
     };
+    E.previewPixel = (x, y) => {
+      if (!E.backdrop || x < 0 || y < 0 || x >= E.w || y >= ART_H) return null;
+      const d = bctx.getImageData(x, y, 1, 1).data;
+      return [d[0], d[1], d[2], d[3]];
+    };
     E.state = () => ({
       name: E.name, tool: E.tool, zoom: E.zoom, width: E.w, undo: E.undo.length, redo: E.redo.length, error: E.error,
-      selected: E.selected, block: E.scene.block, chained: E.model.chained,
+      selected: E.selected, selectedWalk: E.selectedWalk, block: E.scene.block, chained: E.model.chained,
       places: E.model.places.map((p) => ({ ...p, drawn: drawnOf(p) })),
       walkways: E.model.walkways, exits: E.model.exits, areas: E.model.areas,
+      walkRules: (E.model.walk_rules || []).map((r) => ({ ...r })),
+      previewShut: [...E.previewShut].sort(),
+      previewPalette: E.previewPalette,
+      previewShades: [...E.previewShades].sort(),
+      artEffects: { shades: E.artEffects.shades.map((s) => s.name), palettes: E.artEffects.palettes.map((p) => p.name) },
       grid: E.model.grid && { ...E.model.grid, cells: Object.fromEntries(ATTRIBUTES.map((a) => [a, [...E.model.grid.cells[a]].sort()])) },
       paint: E.paint,
       listed: E.scene.places.map((p) => ({ name: p.name, prop: p.prop, drawn_x: p.drawn_x, drawn_y: p.drawn_y })),

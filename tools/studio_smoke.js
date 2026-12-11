@@ -63,6 +63,7 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const zlib = require('zlib');
 const { spawn, spawnSync } = require('child_process');
 const { observeAudio } = require('./showcase_parity');
 
@@ -2498,6 +2499,130 @@ async function run(pageUrl) {
     const kept = await evaluate(`document.querySelector('[data-window="room:Quay"] .paint-view').scrollLeft`);
     if (kept !== scrolled) throw new Error(`the view scrolled from ${scrolled} to ${kept} as the editor redrew`);
     console.log(`ok  wide room: the editor is 640 wide, scrolls to ${scrolled}, and a drag there lands on art x 560 with the view kept`);
+
+    // 9c. Room Floor tool & D-299 lighting preview (P70-01): walk-area selection, height edits,
+    // AreaShut preview toggle, and non-destructive palette/shade recoloring on backdrop pixels.
+    const makeSplitPng = (w, h, leftRgba, rightRgba) => {
+      const crcTable = (() => {
+        const t = new Uint32Array(256);
+        for (let i = 0; i < 256; i += 1) {
+          let c = i;
+          for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+          t[i] = c >>> 0;
+        }
+        return t;
+      })();
+      const crc32 = (buf) => {
+        let c = 0xffffffff;
+        for (let i = 0; i < buf.length; i += 1) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+        return (c ^ 0xffffffff) >>> 0;
+      };
+      const chunk = (type, data) => {
+        const len = Buffer.alloc(4);
+        len.writeUInt32BE(data.length, 0);
+        const body = Buffer.concat([Buffer.from(type), data]);
+        const crc = Buffer.alloc(4);
+        crc.writeUInt32BE(crc32(body), 0);
+        return Buffer.concat([len, body, crc]);
+      };
+      const raw = Buffer.alloc((w * 4 + 1) * h);
+      for (let y = 0; y < h; y += 1) {
+        const row = y * (w * 4 + 1);
+        raw[row] = 0;
+        for (let x = 0; x < w; x += 1) {
+          const rgba = x < w / 2 ? leftRgba : rightRgba;
+          rgba.forEach((v, k) => { raw[row + 1 + x * 4 + k] = v; });
+        }
+      }
+      const ihdr = Buffer.alloc(13);
+      ihdr.writeUInt32BE(w, 0);
+      ihdr.writeUInt32BE(h, 4);
+      ihdr[8] = 8;
+      ihdr[9] = 6;
+      return Buffer.concat([
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        chunk('IHDR', ihdr),
+        chunk('IDAT', zlib.deflateSync(raw)),
+        chunk('IEND', Buffer.alloc(0)),
+      ]).toString('base64');
+    };
+    const DEPTH_SRC = [
+      'scene Yard:',
+      '  cast: Hero',
+      '  marks: Gate, Dock',
+      '  backdrop: Bg',
+      '',
+      'palette:',
+      '  "." transparent',
+      '  "a" 100 120 140',
+      '  "b" 200 180 80',
+      '',
+      'shade LanternDim: "b" to 40',
+      '',
+      'palette Dusk over 30:',
+      '  "a" 20 30 60',
+      '',
+      'image Bg from "art/bg.png"',
+      '',
+      'room Yard:',
+      '  mark Gate at 60 130',
+      '  mark Dock at 240 130',
+      '  walk area Lawn: 10 100, 150 100, 150 170',
+      '  walk area Pond: 160 100, 300 100, 300 170 facing Up height -12',
+      '',
+    ].join('\n');
+    await evaluate(WRITE_FIXTURE({ 'main.bespoke': b64(DEPTH_SRC), 'art/bg.png': makeSplitPng(320, 180, [100, 120, 140, 255], [200, 180, 80, 255]) }));
+    await evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d)).then(() => true)`);
+    await evaluate('window.bespokeStudio.openRooms()');
+    await evaluate("window.bespokeStudio.openScene('Yard')");
+    await waitFor('room depth editor', async () => ((await yard()) ? true : null));
+    // Floor tool: click inside Lawn polygon, edit height, verify commit preserves Pond's rules, and test AreaShut toggle.
+    await evaluate("window.bespokeStudio.roomGadget('Yard', 'tool:walk')");
+    await evaluate("window.bespokeStudio.roomGesture('Yard', [[80, 130]])");
+    await waitFor('Lawn selected', async () => ((await yard()).selectedWalk === 0 ? true : null));
+    await evaluate(`(() => {
+      const inp = document.querySelector('[data-window="room:Yard"] input[name="walk-height"]');
+      inp.value = '24';
+      window.bespokeStudio.roomGadget('Yard', 'walk-height-apply');
+      return true;
+    })()`);
+    ed = await waitFor('Lawn height saved', async () => {
+      const e = await yard();
+      return e && e.walkRules[0].height === 24 ? e : null;
+    });
+    if (ed.walkRules[1].name !== 'Pond' || ed.walkRules[1].facing !== 'Up' || ed.walkRules[1].height !== -12) {
+      throw new Error(`walk area edit disturbed Pond rule: ${JSON.stringify(ed.walkRules)}`);
+    }
+    await evaluate("window.bespokeStudio.roomGadget('Yard', 'shut:Pond')");
+    ed = await waitFor('AreaShut toggled', async () => {
+      const e = await yard();
+      return e && e.previewShut.includes('Pond') ? e : null;
+    });
+    // Palette & shade preview recolors backdrop pixels cleanly without mutating the script.
+    const leftBase = await evaluate("window.bespokeStudio.roomPixel('Yard', 40, 90)");
+    const rightBase = await evaluate("window.bespokeStudio.roomPixel('Yard', 240, 90)");
+    if (JSON.stringify(leftBase) !== '[100,120,140,255]' || JSON.stringify(rightBase) !== '[200,180,80,255]') {
+      throw new Error(`unexpected base backdrop pixels: ${leftBase} ${rightBase}`);
+    }
+    await evaluate("window.bespokeStudio.roomGadget('Yard', 'pal:Dusk')");
+    await evaluate("window.bespokeStudio.roomGadget('Yard', 'shade:LanternDim')");
+    ed = await waitFor('lighting previews active', async () => {
+      const e = await yard();
+      return e && e.previewPalette === 'Dusk' && e.previewShades.includes('LanternDim') ? e : null;
+    });
+    const leftDusk = await evaluate("window.bespokeStudio.roomPixel('Yard', 40, 90)");
+    const rightDim = await evaluate("window.bespokeStudio.roomPixel('Yard', 240, 90)");
+    if (JSON.stringify(leftDusk) !== '[20,30,60,255]' || JSON.stringify(rightDim) !== '[80,72,32,255]') {
+      throw new Error(`D-299 lighting preview mismatch: left=${leftDusk} right=${rightDim}`);
+    }
+    await evaluate("window.bespokeStudio.roomGadget('Yard', 'pal:')");
+    await evaluate("window.bespokeStudio.roomGadget('Yard', 'shade:LanternDim')");
+    const leftRestored = await evaluate("window.bespokeStudio.roomPixel('Yard', 40, 90)");
+    const rightRestored = await evaluate("window.bespokeStudio.roomPixel('Yard', 240, 90)");
+    if (JSON.stringify(leftRestored) !== '[100,120,140,255]' || JSON.stringify(rightRestored) !== '[200,180,80,255]') {
+      throw new Error(`lighting reset mismatch: left=${leftRestored} right=${rightRestored}`);
+    }
+    console.log('ok  room depth, AreaShut & lighting (P70-01): walk area height 24 written while keeping Pond rules, AreaShut toggled, and Dusk/LanternDim lighting preview verified');
 
     // 10. The Grid tool.
     const GRID_SRC = 'scene Yard:\n  cast: Hero\n  marks: Gate, Well\n\nroom Yard:\n  mark Gate at 40 120\n  mark Well at 200 132\n\nroutine Stroll(Hero):\n  wait 1 ticks\n';

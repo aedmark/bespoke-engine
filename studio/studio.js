@@ -2419,6 +2419,7 @@
     // For tests: a pointer gesture at art pixels on a scene's room canvas, and its tool.
     roomGesture: (name, points, tool) => { const e = roomer.editor(name); if (!e) return false; if (tool) e.win.port.post({ kind: 'gadget', id: `tool:${tool}` }); setTimeout(() => e.gesture(points), 0); return true; },
     roomGadget: (name, id) => { const e = roomer.editor(name); if (!e) return false; e.win.port.post({ kind: 'gadget', id }); return true; },
+    roomPixel: (name, x, y) => { const e = roomer.editor(name); return e ? e.previewPixel(x, y) : null; },
     roomSnap: (x, y) => roomer.snap(x, y),
     openCast: () => caster.open().then(() => true),
     castGadget: (id) => caster.gadget(id),

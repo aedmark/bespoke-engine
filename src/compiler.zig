@@ -221,12 +221,15 @@ pub const ArtAnimation = struct {
     mirror: bool = false,
 };
 
-/// What a tool needs to edit a script's art: its images, their animations, and the colours a
-/// declared `palette:` allows (empty when the script declares none, so any colour is allowed).
+/// What a tool needs to edit a script's art: its images, their animations, the colours a
+/// declared `palette:` allows (empty when the script declares none, so any colour is allowed),
+/// and any declared `shade` and `palette` effects (`D-299`).
 pub const ArtSources = struct {
     images: []const ArtImage,
     animations: []const ArtAnimation,
     palette: []const image_mod.Colour,
+    shades: []const parser.ShadeBinding = &.{},
+    palettes: []const parser.PaletteBinding = &.{},
 };
 
 /// Parses `source` far enough to list its art, as `script_palette` does: everything lives in
@@ -263,7 +266,13 @@ pub fn art_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSou
     // The declared colours follow the transparent first code; a script with no `palette:`
     // block declares none and allows every colour (D-166).
     const declared = ast.art.palette_codes.len;
-    return .{ .images = images, .animations = anims.items, .palette = if (declared > 1) ast.art.palette[1..declared] else &.{} };
+    return .{
+        .images = images,
+        .animations = anims.items,
+        .palette = if (declared > 1) ast.art.palette[1..declared] else &.{},
+        .shades = ast.art.shades,
+        .palettes = ast.art.palettes,
+    };
 }
 
 /// Where something in a scene stands, for a room editor (P47-03, D-200): the art pixel a

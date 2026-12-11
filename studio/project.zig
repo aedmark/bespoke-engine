@@ -186,13 +186,39 @@ pub const Project = struct {
         try w.raw("],\"palette\":[");
         for (found.palette, 0..) |c, i| {
             if (i > 0) try w.raw(",");
-            try w.raw("[");
-            try w.number(c.r);
-            try w.raw(",");
-            try w.number(c.g);
-            try w.raw(",");
-            try w.number(c.b);
-            try w.raw("]");
+            try w.rgb(c);
+        }
+        try w.raw("],\"shades\":[");
+        for (found.shades, 0..) |sh, i| {
+            if (i > 0) try w.raw(",");
+            try w.raw("{\"name\":");
+            try w.string(sh.name);
+            try w.raw(",\"percent\":");
+            try w.number(sh.percent);
+            try w.raw(",\"colours\":[");
+            for (sh.colours, 0..) |c, j| {
+                if (j > 0) try w.raw(",");
+                try w.rgb(c);
+            }
+            try w.raw("]}");
+        }
+        try w.raw("],\"palettes\":[");
+        for (found.palettes, 0..) |pal, i| {
+            if (i > 0) try w.raw(",");
+            try w.raw("{\"name\":");
+            try w.string(pal.name);
+            try w.raw(",\"over\":");
+            try w.number(pal.over);
+            try w.raw(",\"recolours\":[");
+            for (pal.recolours, 0..) |rc, j| {
+                if (j > 0) try w.raw(",");
+                try w.raw("{\"from\":");
+                try w.rgb(rc.from);
+                try w.raw(",\"to\":");
+                try w.rgb(rc.to);
+                try w.raw("}");
+            }
+            try w.raw("]}");
         }
         try w.raw("]}");
         return true;
@@ -3530,6 +3556,16 @@ const Json = struct {
         try self.raw(try std.fmt.bufPrint(&buf, "{d}", .{n}));
     }
 
+    fn rgb(self: *Json, c: bespoke.image.Colour) !void {
+        try self.raw("[");
+        try self.number(c.r);
+        try self.raw(",");
+        try self.number(c.g);
+        try self.raw(",");
+        try self.number(c.b);
+        try self.raw("]");
+    }
+
     /// A JSON string. Control bytes are escaped; other bytes pass through, and the page decodes
     /// the whole result as UTF-8 with replacement, so a stray byte from a script shows as one
     /// replacement mark instead of breaking the parse.
@@ -3715,6 +3751,29 @@ test "the art listing names each PNG by its table path, and an edit round-trips 
     try std.testing.expect(try p.build("game/main.bespoke"));
     try std.testing.expect(try p.pixels("art/lamp.png"));
     try std.testing.expectEqualSlices(u8, &.{ 1, 2, 3, 255 }, p.blob.items[4..8]);
+}
+
+test "P70-01 / D-299: art lists declared shades and palettes for room lighting preview" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+    try p.add("main.bespoke",
+        \\scene Yard:
+        \\  marks: Gate
+        \\
+        \\palette:
+        \\  "." transparent
+        \\  "a" 100 120 140
+        \\  "b" 200 180 80
+        \\
+        \\shade LanternDim: "b" to 40
+        \\
+        \\palette Dusk over 30:
+        \\  "a" 20 30 60
+        \\
+    );
+    try std.testing.expect(try p.art("main.bespoke"));
+    try std.testing.expect(result_has(&p, "\"shades\":[{\"name\":\"LanternDim\",\"percent\":40,\"colours\":[[200,180,80]]}]"));
+    try std.testing.expect(result_has(&p, "\"palettes\":[{\"name\":\"Dusk\",\"over\":30,\"recolours\":[{\"from\":[100,120,140],\"to\":[20,30,60]}]}]"));
 }
 
 test "a script that does not parse lists no art and reports the check" {
