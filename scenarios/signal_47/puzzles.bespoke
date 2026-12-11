@@ -1099,14 +1099,12 @@ when PowerStable(RelayHall):
   shake screen for 5 ticks strength 3
   remember InParty(Maren)
   remember Usable(Maren)
-  start MarenBusCheck
   say Maren: "My station key is synced. Click my portrait to run my side of the floor, or Use me on hardware."
 
 when CalibrationCleared(Spine47):
   shake screen for 4 ticks strength 2
   remember InParty(Toby)
   remember Usable(Toby)
-  start TobyReelCheck
   say Toby: "I'm wired into the crew bar now too. Switch to me by the reels, or point me at SPINE-47."
 
 on cue Switches(Operator):
@@ -1417,11 +1415,13 @@ when BroadcastSent(Operator):
   shake screen for 6 ticks strength 4
 
 routine MarenBusCheck(Maren):
+  wait until PowerStable(RelayHall)
   wait 1 ticks
   act Uses(Maren, DieselGen)
   act LooksAt(Maren, BreakerPanel)
 
 routine TobyReelCheck(Toby):
+  wait until CalibrationCleared(Spine47)
   wait 1 ticks
   act Uses(Toby, Logbook)
   act LooksAt(Toby, SpineTerminal)

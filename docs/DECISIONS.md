@@ -4178,6 +4178,18 @@ A broadcaster seeking to report unarrested crimes selects the nearest unaware en
 **Alternatives considered.**
 - Adding a static portrait keyword limited to top-level `dialogue` declarations: rejected because `Portrait` facts handle both `say` beats and choice dialogues dynamically, support animated `look` talking poses, and ride cleanly in `BSV1` saves with zero package or save format changes.
 
+## D-331 Widening Browser Rewinding Slots to 128 KiB for Multi-Act Games (`SNAPSHOT_SLOT_BYTES`) (2026-12-11, status: accepted; extends D-238)
+
+**Context.** Expanding `scenarios/signal_47/` in Phase 71 grew its interned entity/string count to 665, pushing per-tick `World` + `Spatial` + `VM` snapshot serialization past `D-238`'s 32 KiB `SNAPSHOT_SLOT_BYTES` ceiling (`"This moment is too large to keep for rewinding."` in the browser banner on every tick), with an active Act IV `branch TapeLoop` doubling serialized world state.
+
+**Decision.**
+1. Widen `SNAPSHOT_SLOT_BYTES` in `src/wasm.zig` from `32 * 1024` to `128 * 1024` (`128 KiB`), keeping the 32-slot fixed `.bss` ring (`~4.13 MiB`, zero `.wasm` download byte overhead) and `16 MiB` `WASM_HEAP_LIMIT` (`D-071`) unchanged, and preserving the explicit `snapshot_overflowed` banner invariant if any future game still exceeds `128 KiB`.
+2. Enforce Signal 47 rewind functionality in `tools/showcase_parity.js` (`R` key must decrement `wasm_get_tick()`) alongside the 19-deck `D-238` check in `proofs/wasm_deck.zig`.
+
+**Alternatives considered.**
+- Leaving slots at 32 KiB or raising to 64 KiB: rejected because 32 KiB already failed on Tick 1 of Signal 47 and 64 KiB would still fail once `branch TapeLoop` doubles `World.save_state` in Act IV.
+- Dynamic per-slot heap allocation or splitting immutable string tables out of `World.save_state`: rejected for now to preserve `D-238`'s fixed-slot guarantee and avoid save-format changes (`BSP1`/`BSV1` unchanged).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

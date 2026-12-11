@@ -128,11 +128,19 @@ pub const CappedAllocator = struct {
 
 /// The most stereo frames one `wasm_audio_render` call fills (D-071).
 pub const AUDIO_MAX_FRAMES: usize = 4096;
-/// The most bytes one rewinding slot holds. The slot was 8,192 for 1.0, and the largest of the
-/// nineteen proof decks (the Copper Weathercock, with its branch) already recorded 8,185, so the
-/// next fact a game added silently cost every rewind. 32 KiB keeps four times that headroom; a
-/// runtime that still overflows says so instead of dropping the moment (D-238).
-pub const SNAPSHOT_SLOT_BYTES: usize = 32 * 1024;
+/// Backing storage for the browser's snapshot ring and staging buffer (D-238, D-331).
+/// Kept out of `WasmRuntime` by value (like the framebuffer) so `WasmRuntime.init` never
+/// puts a multi-megabyte temporary on the stack, while browser builds back it in static `.bss`.
+pub const SnapshotStorage = struct {
+    bufs: [MAX_WASM_SNAPSHOTS][SNAPSHOT_SLOT_BYTES]u8,
+    scratch: [SNAPSHOT_SLOT_BYTES]u8,
+};
+
+/// The most bytes one rewinding slot holds. The slot was 8,192 for 1.0, raised to 32 KiB when the
+/// largest proof deck reached 8,185 bytes (D-238), and widened to 128 KiB once full multi-act
+/// scripts with open branch worlds (Signal 47 with 665 interned names and TapeLoop) exceeded
+/// 32 KiB; a runtime that still overflows says so instead of dropping the moment (D-331).
+pub const SNAPSHOT_SLOT_BYTES: usize = 128 * 1024;
 
 /// The shared canvas colour (P36-02); the browser's former names live on it.
 pub const RgbaColor = canvas_mod.Color;
@@ -467,8 +475,10 @@ pub const WasmRuntime = struct {
     max_history_tick: u64 = 0,
 
     // Fixed ring buffer of binary World snapshots for instant browser timeline scrubbing
-    snapshot_bufs: [MAX_WASM_SNAPSHOTS][SNAPSHOT_SLOT_BYTES]u8 = undefined,
-    snapshot_scratch: [SNAPSHOT_SLOT_BYTES]u8 = undefined,
+    snapshot_storage: *SnapshotStorage = undefined,
+    snapshot_bufs: *[MAX_WASM_SNAPSHOTS][SNAPSHOT_SLOT_BYTES]u8 = undefined,
+    snapshot_scratch: *[SNAPSHOT_SLOT_BYTES]u8 = undefined,
+    owns_snapshots: bool = false,
     snapshot_lens: [MAX_WASM_SNAPSHOTS]usize = @as([MAX_WASM_SNAPSHOTS]usize, @splat(0)),
     snapshot_ticks: [MAX_WASM_SNAPSHOTS]u64 = @as([MAX_WASM_SNAPSHOTS]u64, @splat(0)),
     /// Set when a moment did not fit its slot (D-238). The banner carries it to the player, and
@@ -528,8 +538,28 @@ pub const WasmRuntime = struct {
         return rt;
     }
 
-    /// Initializes `self` directly in place so large runtimes avoid a stack temporary and value copy.
+    /// Initializes `self` directly in place using heap-allocated snapshot storage.
     pub fn init_in_place(self: *WasmRuntime, allocator: std.mem.Allocator, decks: []const Deck, initial: u8, pixels: []u8, seed: u64) !void {
+        const snapshots = try allocator.create(SnapshotStorage);
+        var snapshots_owned = true;
+        errdefer if (snapshots_owned) allocator.destroy(snapshots);
+        try self.init_in_place_with_snapshots(allocator, decks, initial, pixels, seed, snapshots, false);
+        // Transfer ownership after init succeeds so errdefer paths cannot double-free `snapshots`.
+        self.owns_snapshots = true;
+        snapshots_owned = false;
+    }
+
+    /// Initializes `self` directly in place with caller-provided or owned snapshot ring storage.
+    pub fn init_in_place_with_snapshots(
+        self: *WasmRuntime,
+        allocator: std.mem.Allocator,
+        decks: []const Deck,
+        initial: u8,
+        pixels: []u8,
+        seed: u64,
+        snapshots: *SnapshotStorage,
+        owns_snapshots: bool,
+    ) !void {
         const bridge = try allocator.create(display_mod.DisplayBridge);
         var bridge_owned = true;
         errdefer if (bridge_owned) allocator.destroy(bridge);
@@ -551,6 +581,10 @@ pub const WasmRuntime = struct {
             .chunk = bytecode_mod.BytecodeChunk.init(allocator),
             .vm = undefined,
             .decks = decks,
+            .snapshot_storage = snapshots,
+            .snapshot_bufs = &snapshots.bufs,
+            .snapshot_scratch = &snapshots.scratch,
+            .owns_snapshots = owns_snapshots,
             .framebuffer = pixels[0..FRAMEBUFFER_BYTES],
             .frame_bridge = bridge,
             .saves = saves,
@@ -582,6 +616,7 @@ pub const WasmRuntime = struct {
         self.chunk.deinit();
         self.spatial.deinit();
         self.world.deinit();
+        if (self.owns_snapshots) self.allocator.destroy(self.snapshot_storage);
     }
 
     /// Shows a line: the newest in the window's message log under the stage (D-099), and the
@@ -1672,7 +1707,7 @@ pub const WasmRuntime = struct {
     /// VM with its dice in the save's own form, then the branch (D-184), so a scrub restores
     /// routines and rolls as they were.
     pub fn record_snapshot(self: *WasmRuntime) void {
-        var writer: std.Io.Writer = .fixed(&self.snapshot_scratch);
+        var writer: std.Io.Writer = .fixed(self.snapshot_scratch);
         const recorded = blk: {
             self.world.save_state(&writer) catch break :blk false;
             save_mod.write_spatial_state(&writer, &self.spatial, save_mod.SAVE_VERSION) catch break :blk false;
@@ -2319,6 +2354,10 @@ pub const WasmRuntime = struct {
         dialogue_panel.use_display_names(self.active_world());
         const w = self.window;
         w.audio_bridge = &self.audio;
+        if (self.program) |*p| {
+            if (!p.art.is_empty()) w.set_art(&p.art);
+            if (p.verbsets.items.len > 0) w.verbsets = p.verbsets.items;
+        }
         w.canvas = renderer.Canvas.init(self.framebuffer, CANVAS_WIDTH, CANVAS_HEIGHT);
         w.theme = if (self.decks.len > 0) self.decks[self.deck_index].theme else null;
         w.backdrop_color = if (self.decks.len > 0) self.decks[self.deck_index].background else NO_DECK_BACKGROUND;
@@ -2417,8 +2456,10 @@ pub fn export_runtime(comptime decks: []const Deck) void {
         // D-067).
         var global_runtime: WasmRuntime = undefined;
         var runtime_ready: bool = false;
-        // The 1280x720 frame (D-097), uninitialised like the runtime so it costs no download.
+        // The 1280x720 frame (D-097) and rewinding ring (D-331), uninitialised in static `.bss`
+        // so they cost zero download bytes and leave the capped heap intact.
         var framebuffer: [FRAMEBUFFER_BYTES]u8 = undefined;
+        var snapshot_storage: SnapshotStorage = undefined;
 
         fn runtime() ?*WasmRuntime {
             return if (runtime_ready) &global_runtime else null;
@@ -2431,7 +2472,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
             runtime_ready = false;
             const given = @as(u64, seed_high) << 32 | seed_low;
             const seed = if (given == 0) dice_mod.DEFAULT_SEED else given;
-            global_runtime.init_in_place(global_heap.allocator(), decks, scenario_id, &framebuffer, seed) catch return;
+            global_runtime.init_in_place_with_snapshots(global_heap.allocator(), decks, scenario_id, &framebuffer, seed, &snapshot_storage, false) catch return;
             runtime_ready = true;
         }
 

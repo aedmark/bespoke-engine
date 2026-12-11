@@ -224,7 +224,22 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
         assert(await evaluate(`(${stageHasPixels})('#stage')`), 'Signal 47 stage is blank');
         assert.deepEqual(await evaluate(`(${signalResult})()`), { focused: true, facts: -1 },
           'the typed parser did not open the emergency locker');
-        console.log('ok  signal_47: open the emergency locker through the stage command bar');
+        await waitFor('two rewindable Signal 47 ticks', () => evaluate('window.parityWasm?.wasm_get_tick() >= 2'));
+        // The command bar keeps the keyboard after a typed command, so Escape hands it back
+        // before R; otherwise R is typed into the bar and the rewind is never asked for.
+        const rewound = await evaluate(`(() => {
+          const key = key => window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+          key('Escape');
+          const barFocused = Boolean(window.parityWasm.wasm_command_bar_focused());
+          const before = window.parityWasm.wasm_get_tick();
+          key('r');
+          const after = window.parityWasm.wasm_get_tick();
+          return { barFocused, before, after };
+        })()`);
+        assert(!rewound.barFocused, 'Escape did not release the Signal 47 command bar');
+        assert(rewound.after < rewound.before,
+          `Signal 47 rewind failed (tick ${rewound.before} -> ${rewound.after}; snapshot may have overflowed)`);
+        console.log('ok  signal_47: open the emergency locker through the stage command bar and rewind with R');
       } else {
         await waitFor('synth engine', () => evaluate('window.parityWasm?.wasm_get_tick() > 0'));
         for (const audition of synthChecks[id]) {
