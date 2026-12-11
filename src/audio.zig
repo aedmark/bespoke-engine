@@ -107,6 +107,8 @@ pub const SoundEffectKind = enum(u8) {
 /// Audio takes the raw degree (0 to 7) so the synthesizer stays free of simulation imports.
 pub const DISTAFF_MIDI = [8]u8{ 60, 62, 64, 65, 67, 69, 71, 72 };
 pub const DISTAFF_NOTE_COUNT: u8 = DISTAFF_MIDI.len;
+/// Samples between consecutive notes of an echoed 4-note world motif (0.25s at 44.1 kHz, D-328).
+pub const MOTIF_STEP_SAMPLES: u32 = SAMPLE_RATE / 4;
 
 /// A sound to play: one of the engine's, or an index into the host soundtrack's `sfx`.
 pub const Sound = union(enum) {
@@ -254,8 +256,10 @@ pub const STOCK_SFX = blk: {
 pub const AudioEvent = union(enum) {
     play_sfx: SoundEffectKind,
     play_host_sfx: u8,
-    /// A distaff note by diatonic degree (0 = C .. 6 = B). Out-of-range degrees are dropped.
+    /// A distaff note by diatonic degree (0 = C .. 7 = C5). Out-of-range degrees are dropped.
     play_note: u8,
+    /// A 4-note draft motif echoed sequentially through time (P69-02, D-328).
+    play_motif: [4]u8,
     set_bgm: ?u8,
     set_soundtrack: ?*const Soundtrack,
     stop_bgm: void,
@@ -1068,6 +1072,10 @@ pub const ChiptuneSynth = struct {
 
     // SFX Voice Pool
     sfx_voices: [MAX_SFX_VOICES]SfxVoice = @as([MAX_SFX_VOICES]SfxVoice, @splat(.{})),
+    /// Active 4-note world motif echoed step-by-step on top of scene audio (P69-02, D-328).
+    motif_notes: [4]u8 = @splat(0),
+    motif_pos: u8 = 4,
+    motif_wait: u32 = 0,
 
     // BGM Sequencer State
     /// Read by the audio thread; replaced only through `AudioEvent.set_soundtrack`.
@@ -1884,6 +1892,19 @@ pub const ChiptuneSynth = struct {
         v.phase_inc2 = midi_to_phase_inc(midi + 12);
     }
 
+    /// Starts a 4-note world motif (P69-02, D-328), playing note 0 immediately and queuing
+    /// notes 1..3 at `MOTIF_STEP_SAMPLES` intervals. Replaces any unfinished prior motif.
+    /// Rejects the whole motif if any degree is outside 0..7.
+    pub fn trigger_motif(self: *ChiptuneSynth, notes: [4]u8) void {
+        for (notes) |d| {
+            if (d >= DISTAFF_NOTE_COUNT) return;
+        }
+        self.motif_notes = notes;
+        self.motif_pos = 1;
+        self.motif_wait = MOTIF_STEP_SAMPLES;
+        self.trigger_note(notes[0]);
+    }
+
     /// Triggers one of the engine's sound effects in an available voice slot (P16-02).
     pub fn trigger_sfx(self: *ChiptuneSynth, kind: SoundEffectKind) void {
         _ = self.trigger_sfx_voice(kind);
@@ -1981,6 +2002,18 @@ pub const ChiptuneSynth = struct {
         const frame_count = buffer.len / 2;
 
         for (0..frame_count) |f| {
+            // 0. Step any active 4-note echoed motif (P69-02, D-328).
+            if (self.motif_pos < self.motif_notes.len) {
+                if (self.motif_wait == 0) {
+                    self.trigger_note(self.motif_notes[self.motif_pos]);
+                    self.motif_pos += 1;
+                    self.motif_wait = MOTIF_STEP_SAMPLES;
+                }
+                if (self.motif_pos < self.motif_notes.len and self.motif_wait > 0) {
+                    self.motif_wait -= 1;
+                }
+            }
+
             // 1. Advance BGM Step Sequencer (an MML track runs its own clock instead)
             if (self.current_track != null and self.mml.score == null) {
                 const step_count = @min(@as(usize, self.active_pattern.step_count), BGM_STEPS);
@@ -2238,10 +2271,15 @@ pub const AudioBridge = struct {
         self.push(.{ .play_sfx = kind });
     }
 
-    /// Enqueues a distaff note by degree (0 = C .. 6 = B) for the audio thread (P22-02, D-019).
+    /// Enqueues a distaff note by degree (0 = C .. 7 = C5) for the audio thread (P22-02, D-019).
     /// Shares the ring buffer and drop-when-full policy with SFX: input never blocks a tick.
     pub fn enqueue_note(self: *AudioBridge, degree: u8) void {
         self.push(.{ .play_note = degree });
+    }
+
+    /// Enqueues a 4-note world motif for sequential playback in the audio thread (P69-02, D-328).
+    pub fn enqueue_motif(self: *AudioBridge, notes: [4]u8) void {
+        self.push(.{ .play_motif = notes });
     }
 
     /// Enqueues a background music change: a soundtrack track index, or null for silence.
@@ -2426,6 +2464,7 @@ pub const AudioBridge = struct {
                 .play_host_sfx => |index| self.synth.trigger_host_sfx(index),
                 .set_soundtrack => |st| self.synth.set_soundtrack(st),
                 .play_note => |degree| self.synth.trigger_note(degree),
+                .play_motif => |notes| self.synth.trigger_motif(notes),
                 .set_bgm => |track| self.synth.set_track(track),
                 .world_clock => |report| self.synth.follow_clock(report),
                 .stop_bgm => self.synth.set_track(null),
@@ -2688,6 +2727,53 @@ test "P22-02: out-of-range note degrees are dropped and weave stingers synthesiz
         for (out) |smp| peak = @max(peak, @as(i32, @intCast(@abs(smp))));
         try testing.expect(peak > 500);
     }
+}
+
+test "P69-02: play_motif steps all four notes on MOTIF_STEP_SAMPLES boundaries and replaces prior motifs" {
+    var bridge = AudioBridge.init();
+    bridge.enqueue_motif(.{ 0, 2, 4, 7 }); // C, E, G, C5
+
+    var chunk: [256 * 2]i16 = undefined;
+    // Note 0 fires right when events drain at the start of chunk 0.
+    bridge.render_samples(&chunk);
+    try testing.expectEqual(midi_to_phase_inc(DISTAFF_MIDI[0]), bridge.synth.sfx_voices[0].phase_inc1);
+    try testing.expectEqual(@as(u8, 1), bridge.synth.motif_pos);
+
+    // Advance chunk-by-chunk across MOTIF_STEP_SAMPLES per note and verify pitch steps in order.
+    const expected_notes = [_]u8{ 0, 2, 4, 7 };
+    var step_samples: usize = 256;
+    while (step_samples < MOTIF_STEP_SAMPLES * 4) {
+        bridge.render_samples(&chunk);
+        const note_idx = @min((step_samples + 255) / MOTIF_STEP_SAMPLES, 3);
+        const latest_voice = blk: {
+            var best: usize = 0;
+            var best_left: u32 = 0;
+            for (bridge.synth.sfx_voices, 0..) |v, vi| {
+                if (v.active and v.samples_left >= best_left) {
+                    best_left = v.samples_left;
+                    best = vi;
+                }
+            }
+            break :blk bridge.synth.sfx_voices[best];
+        };
+        try testing.expectEqual(midi_to_phase_inc(DISTAFF_MIDI[expected_notes[note_idx]]), latest_voice.phase_inc1);
+        step_samples += 256;
+    }
+    try testing.expectEqual(@as(u8, 4), bridge.synth.motif_pos);
+
+    // A new motif interrupts and replaces an unfinished prior motif, and invalid notes are ignored.
+    bridge.enqueue_motif(.{ 1, 3, 5, 6 });
+    var half_step: [MOTIF_STEP_SAMPLES]i16 = undefined;
+    bridge.render_samples(&half_step);
+    bridge.enqueue_motif(.{ 6, 4, 2, 0 });
+    bridge.render_samples(&chunk);
+    try testing.expectEqual(@as(u8, 1), bridge.synth.motif_pos);
+    try testing.expectEqual([4]u8{ 6, 4, 2, 0 }, bridge.synth.motif_notes);
+
+    bridge.enqueue_motif(.{ 0, 1, 8, 2 });
+    bridge.render_samples(&chunk);
+    // Out-of-range motif does not overwrite active motif state.
+    try testing.expectEqual([4]u8{ 6, 4, 2, 0 }, bridge.synth.motif_notes);
 }
 
 

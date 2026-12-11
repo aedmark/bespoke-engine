@@ -4136,8 +4136,21 @@ A broadcaster seeking to report unarrested crimes selects the nearest unaware en
 4. `DRFT` keeps one `u8` per note byte: `1.0` to `1.9` packages load unchanged, while eight-note packages emit byte `7`, which older readers refuse with `InvalidDraftNote`.
 
 **Alternatives considered.**
-- Using lowercase `c` or `c'`: rejected because lowercase `c` conflicts with `D-161` casing expectations and apostrophes require special-casing `.identifier` scanning.
+- Calling for a lowercase `c` or `c'` or apostrophe syntax in scripts, which was rejected to keep `D-161` case rules simple and avoid altering `.identifier` lexing.
 - Always drawing 8 buttons or widening the HUD panel: rejected because shrinking the message band moves all existing Bell Tower render and browser goldens unnecessarily.
+
+## D-328 By-Ear Distaff Modes and World Motif Playback (`DistaffMode`, `echo`) (2026-12-10, status: accepted; P69-02, extends D-029, D-180, D-327)
+
+**Context.** Musical-draft adventures need two ear-training capabilities beyond pitch labels: hiding visual staff and letter clues as players progress from practice to by-ear play, and letting scripts play 4-note motifs in world audio when inspecting resonant props or talking to NPCs.
+
+**Decision.**
+1. Express distaff presentation as the author-facing unary fact `DistaffMode(<Mode>)` (`Practice`, `Standard`, or `Expert`), governed by `reserved.engine_may_use` (`D-180`, `.since = 1.10`) so any script declaring its own `DistaffMode` relation keeps ownership. Default `.practice` (`0`) leaves zeroed frames and all existing proofs/goldens untouched, showing the five-line staff, pitch-height noteheads with note letters, and labelled buttons. `Standard` keeps staff lines and pitch heights while replacing letters with neutral dots. `Expert` omits staff lines and pitch contours, showing a flat 4-step progress row and unlabelled pads.
+2. Add the contextual `echo` statement (allowed in routine, cue, rule, choice, `during`, and `dialogue` bodies, while `echo is <State>` keeps its state-phrase reading): `echo <Draft>` (`echo_draft = 0x64` with `EntityId` operand) targets a declared forward or reverse draft, and `echo(n1, n2, n3, n4)` or `echo n1, n2, n3, n4` (`echo_notes = 0x65` with four note bytes validated `< 8`) plays four explicit notes (`C..C5`).
+3. Both opcodes queue transient `PendingEcho` entries on `VM` (cleared at tick start and on restore/snapshot load; never saved). Hosts drain them immediately after `host.tick` via `host.flush_echoes` (`Session.advance_once`, `WasmRuntime.sync_audio`, and desktop `runner.zig`) into `AudioEvent.play_motif: [4]u8`. `ChiptuneSynth.trigger_motif` plays note 0 immediately and steps notes 1..3 inside `render_stereo` every `MOTIF_STEP_SAMPLES` (`SAMPLE_RATE / 4`, 0.25 s), replacing any unfinished prior motif when a new one arrives.
+
+**Alternatives considered.**
+- Adding static compiler settings or package headers for distaff visibility: rejected because difficulty switching or progression unlocks work naturally as world facts that participate in saves and rewinds.
+- Suspending a script fiber across ticks while a motif plays: rejected so chimes layer freely over simulation and music without stalling turns or dialogue.
 
 ## Open questions
 

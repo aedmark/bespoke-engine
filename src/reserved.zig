@@ -52,6 +52,8 @@ pub const AUTHOR_FACING = [_]AuthorRelation{
     // How far a person or prop is drawn above or below the floor (D-309).
     .{ .name = "Raised", .since = .{ .major = 1, .minor = 8 } },
     .{ .name = "Lowered", .since = .{ .major = 1, .minor = 8 } },
+    // Distaff presentation mode: Practice, Standard, or Expert (D-328).
+    .{ .name = "DistaffMode", .since = .{ .major = 1, .minor = 10 } },
 };
 
 /// The entry for `name` when it is newer than the language a script is written against.

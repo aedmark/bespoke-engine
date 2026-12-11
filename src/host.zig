@@ -37,6 +37,7 @@ const camera_mod = @import("camera.zig");
 const shake_mod = @import("shake.zig");
 const society_mod = @import("society.zig");
 const bout_mod = @import("bout.zig");
+const draft_mod = @import("draft.zig");
 const parser_mod = @import("compiler/parser.zig");
 const reserved_mod = @import("reserved.zig");
 
@@ -220,6 +221,23 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     try step_branches(vm, compiled);
     vm.queued_handlers = @intCast(vm.cue_spawns - spawns_after_step);
     return woven;
+}
+
+/// Drains `vm.pending_echoes` into `audio` as `.play_motif` events (P69-02, D-328).
+/// Hosts call this right after `tick`; once drained, `vm.pending_echoes` is empty.
+pub fn flush_echoes(vm: *VM, compiled: *const CompiledProgram, audio: *audio_mod.AudioBridge) void {
+    for (vm.pending_echoes.items) |item| {
+        switch (item) {
+            .draft => |draft_ent| {
+                const decl = compiled.find_draft(draft_ent) orelse continue;
+                var raw: [draft_mod.DRAFT_LEN]u8 = undefined;
+                for (decl.notes, 0..) |n, i| raw[i] = @intFromEnum(n);
+                audio.enqueue_motif(raw);
+            },
+            .notes => |raw| audio.enqueue_motif(raw),
+        }
+    }
+    vm.pending_echoes.clearRetainingCapacity();
 }
 
 /// The camera over a wide room (P64-02, D-308), stepped after the walkers so it follows where
@@ -3141,6 +3159,7 @@ pub const Session = struct {
         self.sync_active_world();
         const walking_before = if (self.player) |p| self.spatial.is_moving(p) else false;
         const dispatched = try tick(self.vm, self.compiled);
+        if (self.bridge.audio_bridge) |ab| flush_echoes(self.vm, self.compiled, ab);
         if (self.compiled.turn_clock) {
             if (self.player) |p| if (self.spatial.is_moving(p)) {
                 self.is_paused = false;
@@ -8553,4 +8572,42 @@ test "D-305: a fade line steers its value from the next mark while its fact hold
     f = music_clock.fades_of(&world, theme).?[drums];
     try testing.expectEqual(@as(i32, 100_000), f.to);
     try testing.expectEqual(@as(u8, 0), f.line);
+}
+
+test "P69-02 / D-328: host.flush_echoes resolves draft and literal motifs into AudioBridge" {
+    const compiler = @import("compiler.zig");
+    const script =
+        \\scene Choir:
+        \\  cast: Cantor
+        \\  props: TuningFork
+        \\draft Ascend(C, E, G, C5) reverse Descend
+        \\on cue Uses(Cantor, TuningFork):
+        \\  echo Descend
+        \\  echo(D, F, A, C5)
+    ;
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+
+    var audio = audio_mod.AudioBridge.init();
+    const cantor = world.lookup_entity("Cantor").?;
+    const fork = world.lookup_entity("TuningFork").?;
+    _ = (try vm.fire_cue(&compiled, "Uses", cantor, fork, null)).?;
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(usize, 2), vm.pending_echoes.items.len);
+
+    flush_echoes(&vm, &compiled, &audio);
+    try testing.expectEqual(@as(usize, 0), vm.pending_echoes.items.len);
+
+    var pcm: [64]i16 = undefined;
+    audio.render_samples(&pcm);
+    // The second echo replaced the first inside audio processing, leaving [1, 3, 5, 7].
+    try testing.expectEqual([4]u8{ 1, 3, 5, 7 }, audio.synth.motif_notes);
+    try testing.expectEqual(@as(u8, 1), audio.synth.motif_pos);
 }

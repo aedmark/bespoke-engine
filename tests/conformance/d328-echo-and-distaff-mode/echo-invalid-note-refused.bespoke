@@ -1,0 +1,7 @@
+# echo with an invalid note name outside C..C5 is refused.
+# pins: D-328
+# expect error: UnexpectedToken 7:15
+
+entity Hero
+routine Listen(Hero):
+  echo(C, E, H, C5)

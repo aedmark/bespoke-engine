@@ -3923,34 +3923,46 @@ pub const DisplayWindow = struct {
         };
         self.draw_text(outcome_text, panel.x + panel.w - 10 - font.text_width(outcome_text, 1), panel.y + 6, 1, outcome_col);
 
-        // Five staff lines: E4 G4 B4 D5 F5, two diatonic steps apart.
+        // Five staff lines: E4 G4 B4 D5 F5, two diatonic steps apart (omitted in Expert mode).
         const staff_left = panel.x + 10;
         const staff_right = panel.x + panel.w - 10;
         const bottom = distaff_staff_bottom(panel);
-        var line: i32 = 0;
-        while (line < 5) : (line += 1) {
-            const ly = bottom - line * 2 * DISTAFF_STEP_PX;
-            self.draw_line(staff_left, ly, staff_right, ly, dim);
+        if (d.mode != .expert) {
+            var line: i32 = 0;
+            while (line < 5) : (line += 1) {
+                const ly = bottom - line * 2 * DISTAFF_STEP_PX;
+                self.draw_line(staff_left, ly, staff_right, ly, dim);
+            }
         }
 
-        // Phrase slots: noteheads at their pitch, empty slots as faint markers.
+        // Phrase slots: noteheads at their pitch (with letters in Practice only), or neutral
+        // 4-step progress dots in Expert mode so no pitch contour is revealed.
         const slot_x0 = panel.x + 70;
         const slot_step: i32 = 62;
+        const expert_y = bottom - 3 * DISTAFF_STEP_PX;
         for (0..4) |slot| {
             const sx = slot_x0 + @as(i32, @intCast(slot)) * slot_step;
-            if (slot < d.played_len) {
+            if (d.mode == .expert) {
+                if (slot < d.played_len) {
+                    self.fill_circle(sx, expert_y, 5, gold);
+                } else {
+                    self.draw_circle_outline(sx, expert_y, 4, dim);
+                }
+            } else if (slot < d.played_len) {
                 const deg = d.played[slot];
                 const ny = get_distaff_note_y(deg, panel);
                 // C4 needs its own ledger line below the staff
                 if (deg == 0) self.draw_line(sx - 9, ny, sx + 9, ny, ink);
                 self.fill_circle(sx, ny, 5, gold);
-                self.draw_text(DISTAFF_NOTE_NAMES[deg], sx + 9, ny - 4, 1, gold);
+                if (d.mode == .practice) {
+                    self.draw_text(DISTAFF_NOTE_NAMES[deg], sx + 9, ny - 4, 1, gold);
+                }
             } else {
                 self.draw_circle_outline(sx, bottom + 2 * DISTAFF_STEP_PX + 4, 3, dim);
             }
         }
 
-        // Note buttons
+        // Note buttons: labelled with note letters in Practice, neutral dots in Standard/Expert.
         const slots = d.effective_slots();
         for (0..slots) |i| {
             const deg: u8 = @intCast(i);
@@ -3958,11 +3970,17 @@ pub const DisplayWindow = struct {
             const reachable = deg < d.reach;
             self.fill_rect(r.x, r.y, r.w, r.h, if (reachable) Color{ .r = 30, .g = 41, .b = 59 } else Color.hud_bg);
             self.draw_rect_outline(r.x, r.y, r.w, r.h, if (reachable) ink else dim);
-            const label = DISTAFF_NOTE_NAMES[i];
-            const scale: i32 = if (label.len > 1) 1 else 2;
-            const lx = r.x + @divTrunc(r.w - font.text_width(label, scale), 2);
-            const ly = r.y + if (scale == 1) @as(i32, 7) else @as(i32, 4);
-            self.draw_text(label, lx, ly, scale, if (reachable) Color.hud_text else dim);
+            if (d.mode == .practice) {
+                const label = DISTAFF_NOTE_NAMES[i];
+                const scale: i32 = if (label.len > 1) 1 else 2;
+                const lx = r.x + @divTrunc(r.w - font.text_width(label, scale), 2);
+                const ly = r.y + if (scale == 1) @as(i32, 7) else @as(i32, 4);
+                self.draw_text(label, lx, ly, scale, if (reachable) Color.hud_text else dim);
+            } else {
+                const cx = r.x + @divTrunc(r.w, 2);
+                const cy = r.y + @divTrunc(r.h, 2);
+                self.fill_circle(cx, cy, 4, if (reachable) Color.hud_text else dim);
+            }
         }
     }
 
@@ -7420,4 +7438,68 @@ test "P68-04 / D-322: Usable actor selection renders, takes non-walk hover prior
     frame.entities[0].usable = false;
     try testing.expect(win.sync_verbset(&frame) == null);
     try testing.expect(win.selected_tool_actor == null);
+}
+
+test "P69-02 / D-328: DistaffMode renders Standard without letters and Expert without staff lines or contour" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+
+    const panel = get_distaff_panel_rect(1280, 720);
+    const staff_x = panel.x + 24;
+    const bottom = distaff_staff_bottom(panel);
+    const gold_note = Color{ .r = 250, .g = 204, .b = 21 };
+
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.distaff = .{
+        .enabled = true,
+        .mode = .practice,
+        .played = .{ 0, 7, 0, 0 },
+        .played_len = 2,
+        .reach = 8,
+        .slots = 8,
+    };
+
+    const count_gold = struct {
+        fn in_rect(cv: anytype, x0: i32, y0: i32, w: i32, h: i32, col: Color) usize {
+            var hits: usize = 0;
+            var yy: i32 = y0;
+            while (yy < y0 + h) : (yy += 1) {
+                var xx: i32 = x0;
+                while (xx < x0 + w) : (xx += 1) {
+                    const idx: usize = (@as(usize, @intCast(yy)) * @as(usize, @intCast(cv.width)) + @as(usize, @intCast(xx))) * 4;
+                    if (cv.pixels[idx] == col.r and cv.pixels[idx + 1] == col.g and cv.pixels[idx + 2] == col.b) {
+                        hits += 1;
+                    }
+                }
+            }
+            return hits;
+        }
+    }.in_rect;
+
+    // Practice shows staff lines and notehead letter next to slot 0's notehead.
+    win.render_frame(&frame, false);
+    const cv = win.canvas.?;
+    const staff_px_idx = (@as(usize, @intCast(bottom)) * 1280 + @as(usize, @intCast(staff_x))) * 4;
+    try testing.expectEqual(@as(u8, 71), cv.pixels[staff_px_idx]); // dim staff line present
+    const slot0_x = panel.x + 70;
+    const slot0_y = get_distaff_note_y(0, panel);
+    try testing.expect(count_gold(cv, slot0_x + 9, slot0_y - 4, 8, 8, gold_note) > 0);
+
+    // Standard keeps staff lines and pitch-height noteheads, drops notehead letters.
+    frame.distaff.mode = .standard;
+    win.render_frame(&frame, false);
+    try testing.expectEqual(@as(u8, 71), cv.pixels[staff_px_idx]); // staff line still present
+    try testing.expectEqual(@as(usize, 0), count_gold(cv, slot0_x + 9, slot0_y - 4, 8, 8, gold_note));
+    const slot1_x = panel.x + 70 + 62;
+    const slot1_y = get_distaff_note_y(7, panel);
+    try testing.expect(count_gold(cv, slot1_x - 2, slot1_y - 2, 5, 5, gold_note) > 0);
+
+    // Expert drops staff lines and moves both played noteheads to the neutral progress row.
+    frame.distaff.mode = .expert;
+    win.render_frame(&frame, false);
+    try testing.expectEqual(Color.hud_bg.r, cv.pixels[staff_px_idx]);
+    try testing.expectEqual(@as(usize, 0), count_gold(cv, slot1_x - 2, slot1_y - 2, 5, 5, gold_note));
+    const expert_y = bottom - 3 * DISTAFF_STEP_PX;
+    try testing.expect(count_gold(cv, slot1_x - 2, expert_y - 2, 5, 5, gold_note) > 0);
 }

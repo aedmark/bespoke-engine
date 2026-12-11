@@ -203,6 +203,10 @@ pub const Stmt = union(enum) {
         draft: []const u8,
         target: []const u8,
     },
+    /// `echo <Draft>` (P69-02, D-328): queues a declared draft's motif for world audio playback.
+    echo_draft: []const u8,
+    /// `echo(n1, n2, n3, n4)` or `echo n1, n2, n3, n4` (P69-02, D-328): queues literal notes.
+    echo_notes: Notes,
     /// `play score <Name>`, or `stop score` when null (P28-03, D-062).
     play_score: ?[]const u8,
     /// `fade music <what> to <N> [over <beats>]` (P63-06, D-305).
@@ -245,6 +249,7 @@ const RunRef = struct {
 };
 
 const WeaveRef = struct {
+    kind: enum { weave, echo } = .weave,
     draft: []const u8,
     line: u32,
     column: u32,
@@ -2007,7 +2012,13 @@ pub const Parser = struct {
                     if (decl.reverse_name) |name| hints.consider(ref.draft, name);
                 }
                 self.suggestion = hints.result();
-                const msg = std.fmt.bufPrint(&self.diag_buf, "weave of undeclared draft '{s}'", .{ref.draft}) catch "weave of undeclared draft";
+                const msg = std.fmt.bufPrint(&self.diag_buf, "{s} of undeclared draft '{s}'", .{
+                    switch (ref.kind) {
+                        .weave => "weave",
+                        .echo => "echo",
+                    },
+                    ref.draft,
+                }) catch "undeclared draft";
                 self.diagnostic = .{ .line = ref.line, .column = ref.column, .message = msg };
                 return error.UnexpectedToken;
             }
@@ -3072,6 +3083,11 @@ pub const Parser = struct {
                             continue;
                         }
                         return self.error_at(at, "fire expects a cue, such as 'fire Answers(Keeper, Hero)'", .{});
+                    }
+                    if (std.mem.eql(u8, at.slice, "echo")) {
+                        try self.advance();
+                        try list.append(try self.parse_echo_payload(at));
+                        continue;
                     }
                     if (std.mem.eql(u8, at.slice, "speaker")) return self.error_at(at, "dialogue '{s}' names its speaker once, on its first line", .{dialogue});
                     return self.error_at(at, "a dialogue holds 'say', 'choice', 'remember', 'forget', 'talk', and staging lines ('wait', 'animate', 'act', 'fire', 'shake screen'); '{s}' belongs in a handler or routine", .{at.slice});
@@ -5763,6 +5779,66 @@ pub const Parser = struct {
         return null;
     }
 
+    fn parse_echo_payload(self: *Parser, start: Token) !Stmt {
+        if (self.current.line == start.line and self.current.tag == .lparen) {
+            try self.advance();
+            var notes: Notes = undefined;
+            var count: usize = 0;
+            while (self.current.tag != .rparen and self.current.tag != .eof) {
+                if (count == notes.len) {
+                    return self.set_error("echo has more than {d} notes", .{notes.len});
+                }
+                const tok = try self.expect(.identifier);
+                notes[count] = Note.from_name(tok.slice) orelse {
+                    return self.set_error("unknown note '{s}' in echo; expected one of C D E F G A B C5", .{tok.slice});
+                };
+                count += 1;
+                if (self.current.tag == .comma) try self.advance();
+            }
+            if (count != notes.len) {
+                return self.set_error("echo has {d} notes; expected {d}", .{ count, notes.len });
+            }
+            _ = try self.expect(.rparen);
+            return .{ .echo_notes = notes };
+        }
+        if (self.current.line != start.line or self.current.tag != .identifier) {
+            return self.error_at(start, "echo expects a declared draft or four notes, such as 'echo Ascend' or 'echo(C, E, G, C5)'", .{});
+        }
+        const first_tok = try self.expect(.identifier);
+        if (self.current.line == start.line and self.current.tag == .comma) {
+            var notes: Notes = undefined;
+            notes[0] = Note.from_name(first_tok.slice) orelse {
+                return self.set_error("unknown note '{s}' in echo; expected one of C D E F G A B C5", .{first_tok.slice});
+            };
+            var count: usize = 1;
+            while (self.current.line == start.line and self.current.tag == .comma) {
+                try self.advance();
+                if (self.current.line != start.line or self.current.tag != .identifier) {
+                    return self.error_at(start, "echo expects four notes on one line, such as 'echo C, E, G, C5'", .{});
+                }
+                if (count == notes.len) {
+                    return self.set_error("echo has more than {d} notes", .{notes.len});
+                }
+                const tok = try self.expect(.identifier);
+                notes[count] = Note.from_name(tok.slice) orelse {
+                    return self.set_error("unknown note '{s}' in echo; expected one of C D E F G A B C5", .{tok.slice});
+                };
+                count += 1;
+            }
+            if (count != notes.len) {
+                return self.set_error("echo has {d} notes; expected {d}", .{ count, notes.len });
+            }
+            return .{ .echo_notes = notes };
+        }
+        try self.weave_refs.append(.{
+            .kind = .echo,
+            .draft = first_tok.slice,
+            .line = first_tok.opening_line(),
+            .column = first_tok.col,
+        });
+        return .{ .echo_draft = first_tok.slice };
+    }
+
     /// Parses `draft <Name>(n1, n2, n3, n4) [reverse <Inverse>]` and rejects any sequence that
     /// would make note lookup ambiguous: a played sequence must name exactly one draft, read in
     /// either direction, so `VM.weave_notes` never needs a tie-break (D-029).
@@ -6103,6 +6179,16 @@ pub const Parser = struct {
                     const start = self.current;
                     if (try self.take_talk(start)) |talk| {
                         try list.append(talk);
+                        continue;
+                    }
+                    if (std.mem.eql(u8, start.slice, "echo")) {
+                        try self.advance();
+                        if (self.current.tag == .kw_is or self.current.tag == .kw_are) {
+                            try self.advance();
+                            try list.append(try self.finish_state_stmt(start.slice));
+                            continue;
+                        }
+                        try list.append(try self.parse_echo_payload(start));
                         continue;
                     }
                     if (std.mem.eql(u8, start.slice, "pour")) {
@@ -7075,6 +7161,58 @@ test "P22-01: parser rejects weaving undeclared drafts and top-level weaves" {
         \\draft Kindle(C, E, G, E)
         \\weave Kindle on Brazier
     , "inside a routine", 2);
+}
+
+test "P69-02: parser parses echo draft, literal notes, dialogue echo, and rejects invalid echo forms" {
+    const testing = std.testing;
+    const source =
+        \\entity Hero, Bell
+        \\draft Chime(C, E, G, C5) reverse Unchime
+        \\dialogue BellNote:
+        \\  speaker Bell
+        \\  say "Listen closely."
+        \\  echo Unchime
+        \\routine Listen(Hero):
+        \\  echo Chime
+        \\  echo(D, F, A, C5)
+        \\  echo C, D, E, G
+        \\  echo is faint
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var lexer = Lexer.init(alloc, source);
+    defer lexer.deinit();
+    var parser = try Parser.init(alloc, &lexer);
+    const ast = try parser.parse_program();
+
+    const body = ast.routines.items[0].body;
+    try testing.expectEqual(@as(usize, 4), body.len);
+    try testing.expectEqualStrings("Chime", body[0].echo_draft);
+    try testing.expect(std.mem.eql(Note, &body[1].echo_notes, &[_]Note{ .D, .F, .A, .C5 }));
+    try testing.expect(std.mem.eql(Note, &body[2].echo_notes, &[_]Note{ .C, .D, .E, .G }));
+    try testing.expectEqualStrings("echo", body[3].remember.args[0]);
+
+    try expect_draft_error(
+        \\entity Hero
+        \\routine Listen(Hero):
+        \\  echo Missing
+    , "echo of undeclared draft 'Missing'", 3);
+    try expect_draft_error(
+        \\entity Hero
+        \\routine Listen(Hero):
+        \\  echo(C, E, H, C5)
+    , "unknown note 'H' in echo", 3);
+    try expect_draft_error(
+        \\entity Hero
+        \\routine Listen(Hero):
+        \\  echo(C, E, G)
+    , "echo has 3 notes; expected 4", 3);
+    try expect_draft_error(
+        \\entity Hero
+        \\routine Listen(Hero):
+        \\  echo C, E, G
+    , "echo has 3 notes; expected 4", 3);
 }
 
 test "P24-01: parser parses path declarations with locked facts and path-owned routines" {

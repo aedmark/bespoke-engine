@@ -440,6 +440,7 @@ pub const RenderVectorConduit = struct {
 /// so the renderer never reads input state the host is mutating. Zeroed frames are disabled.
 pub const RenderDistaff = struct {
     enabled: bool = false,
+    mode: draft_mod.DistaffMode = .practice,
     played: [draft_mod.DRAFT_LEN]u8 = @as([draft_mod.DRAFT_LEN]u8, @splat(0)),
     played_len: u8 = 0,
     reach: u8 = 0,
@@ -655,6 +656,7 @@ fn capture_distaff(world: *const World, maybe_input: ?*const DistaffInput) Rende
     const input = maybe_input orelse return .{};
     var out = RenderDistaff{
         .enabled = true,
+        .mode = draft_mod.distaff_mode_from(world),
         .played_len = input.len,
         .reach = input.reach,
         .slots = input.slot_count(),
@@ -1643,4 +1645,38 @@ test "P68-02 / D-320: HudHidden(Scene) sets hud_hidden only while that scene is 
     bridge.capture_frame(&world, &spatial, &vm);
     bridge.swap();
     try testing.expect(!bridge.get_frame().hud_hidden);
+}
+
+test "P69-02 / D-328: DisplayBridge captures DistaffMode facts into RenderDistaff" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var chunk = vm_mod.BytecodeChunk.init(testing.allocator);
+    defer chunk.deinit();
+    var vm = VM.init(testing.allocator, &world, &chunk);
+    defer vm.deinit();
+
+    var distaff = DistaffInput{};
+    var bridge = DisplayBridge.init();
+    bridge.attach_distaff(&distaff);
+
+    bridge.capture_frame(&world, &spatial, &vm);
+    bridge.swap();
+    try testing.expectEqual(draft_mod.DistaffMode.practice, bridge.get_frame().distaff.mode);
+
+    const mode_rel = try world.intern_relation(draft_mod.DISTAFF_MODE_RELATION, .set);
+    const std_ent = try world.intern_entity("Standard");
+    const exp_ent = try world.intern_entity("Expert");
+    try world.remember(std_ent, mode_rel, 0, 0);
+    bridge.capture_frame(&world, &spatial, &vm);
+    bridge.swap();
+    try testing.expectEqual(draft_mod.DistaffMode.standard, bridge.get_frame().distaff.mode);
+
+    _ = world.forget(std_ent, mode_rel, null);
+    try world.remember(exp_ent, mode_rel, 0, 0);
+    bridge.capture_frame(&world, &spatial, &vm);
+    bridge.swap();
+    try testing.expectEqual(draft_mod.DistaffMode.expert, bridge.get_frame().distaff.mode);
 }

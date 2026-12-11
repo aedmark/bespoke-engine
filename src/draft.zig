@@ -1,6 +1,27 @@
 const std = @import("std");
 const world_mod = @import("world.zig");
+const reserved = @import("reserved.zig");
 const EntityId = world_mod.EntityId;
+
+pub const DISTAFF_MODE_RELATION = "DistaffMode";
+
+/// Distaff staff HUD presentation mode (P69-02, D-328).
+/// Default `.practice` (0) preserves zeroed-frame defaults and existing behavior.
+pub const DistaffMode = enum(u8) {
+    practice = 0,
+    standard = 1,
+    expert = 2,
+};
+
+/// Reads the active `DistaffMode(<Mode>)` fact from `world`, falling back to `.practice`
+/// if unset or if the script owns its own `DistaffMode` relation (D-180, D-328).
+pub fn distaff_mode_from(world: *const world_mod.World) DistaffMode {
+    if (!reserved.engine_may_use(world, DISTAFF_MODE_RELATION)) return .practice;
+    const rel = world.lookup_relation(DISTAFF_MODE_RELATION) orelse return .practice;
+    if (world.lookup_entity("Expert")) |e| if (world.has_fact(e, rel, null)) return .expert;
+    if (world.lookup_entity("Standard")) |e| if (world.has_fact(e, rel, null)) return .standard;
+    return .practice;
+}
 
 /// Musical draft primitives for pitch-based spellcraft (P22-01, D-029).
 ///
@@ -275,4 +296,32 @@ test "P69-01: C5 extends the octave to 8 notes while 7-note scripts keep 7 slots
     const phrase = input.press(.C5).?;
     try testing.expect(notes_eql(phrase, .{ .C, .E, .G, .C5 }));
     try testing.expect(notes_eql(reversed(phrase), .{ .C5, .G, .E, .C }));
+}
+
+test "P69-02: distaff_mode_from reads DistaffMode facts and honors D-180 ownership" {
+    const testing = std.testing;
+    var world = try world_mod.World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    try testing.expectEqual(DistaffMode.practice, distaff_mode_from(&world));
+
+    const mode_rel = try world.intern_relation(DISTAFF_MODE_RELATION, .set);
+    const std_ent = try world.intern_entity("Standard");
+    const exp_ent = try world.intern_entity("Expert");
+    try world.remember(std_ent, mode_rel, 0, 0);
+    try testing.expectEqual(DistaffMode.standard, distaff_mode_from(&world));
+
+    try world.remember(exp_ent, mode_rel, 0, 0);
+    try testing.expectEqual(DistaffMode.expert, distaff_mode_from(&world));
+
+    _ = world.forget(exp_ent, mode_rel, null);
+    _ = world.forget(std_ent, mode_rel, null);
+    try testing.expectEqual(DistaffMode.practice, distaff_mode_from(&world));
+
+    var owned_world = try world_mod.World.init(testing.allocator, 256 * 1024);
+    defer owned_world.deinit();
+    const owned_rel = try owned_world.intern_relation(DISTAFF_MODE_RELATION, .set);
+    owned_world.claim_relation(owned_rel);
+    const owned_exp = try owned_world.intern_entity("Expert");
+    try owned_world.remember(owned_exp, owned_rel, 0, 0);
+    try testing.expectEqual(DistaffMode.practice, distaff_mode_from(&owned_world));
 }

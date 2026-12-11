@@ -3296,6 +3296,15 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 const target_ent = try self.resolve_entity(wv.target);
                 try self.chunk.emit_weave(draft_ent, target_ent);
             },
+            .echo_draft => |draft_name| {
+                const draft_ent = try self.resolve_entity(draft_name);
+                try self.chunk.emit_echo_draft(draft_ent);
+            },
+            .echo_notes => |notes| {
+                var raw: [draft_mod.DRAFT_LEN]u8 = undefined;
+                for (notes, 0..) |n, i| raw[i] = @intFromEnum(n);
+                try self.chunk.emit_echo_notes(raw);
+            },
         }
     }
 
@@ -4271,6 +4280,47 @@ test "P69-01: C5 octave notes compile, reverse, and weave end to end" {
     try testing.expect((try vm.weave_notes(&compiled, player, .{ .C5, .G, .E, .C }, prism)) != null);
     _ = try vm.step_tick();
     try testing.expect(!world.has_fact(prism, glowing, null));
+}
+
+test "P69-02: echo draft and literal notes compile and queue pending echoes on VM" {
+    const testing = std.testing;
+    const vm_mod = @import("../vm.zig");
+    const compiler = @import("../compiler.zig");
+    const script =
+        \\scene Nave:
+        \\  cast: Maren
+        \\  props: Bell
+        \\draft Ascend(C, E, G, C5) reverse Descend
+        \\on cue Uses(Maren, Bell):
+        \\  echo Ascend
+        \\  echo Descend
+        \\  echo(D, F, A, C5)
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var world = try World.init(alloc, 1024 * 1024);
+    defer world.deinit();
+    var compiled = try compiler.compile_source(alloc, &world, null, script);
+    defer compiled.deinit();
+
+    var vm = vm_mod.VM.init(alloc, &world, &compiled.chunk);
+    defer vm.deinit();
+    const player = world.lookup_entity("Maren").?;
+    const bell = world.lookup_entity("Bell").?;
+    const ascend = world.lookup_entity("Ascend").?;
+    const descend = world.lookup_entity("Descend").?;
+
+    _ = (try vm.fire_cue(&compiled, "Uses", player, bell, null)).?;
+    _ = try vm.step_tick();
+    try testing.expectEqual(@as(usize, 3), vm.pending_echoes.items.len);
+    try testing.expectEqual(vm_mod.PendingEcho{ .draft = ascend }, vm.pending_echoes.items[0]);
+    try testing.expectEqual(vm_mod.PendingEcho{ .draft = descend }, vm.pending_echoes.items[1]);
+    try testing.expectEqual(vm_mod.PendingEcho{ .notes = .{ 1, 3, 5, 7 } }, vm.pending_echoes.items[2]);
+
+    // Unconsumed echoes do not accumulate into the following tick.
+    _ = try vm.step_tick();
+    try testing.expectEqual(@as(usize, 0), vm.pending_echoes.items.len);
 }
 
 test "P22-01: saving with undispatched weaves is refused" {

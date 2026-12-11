@@ -21,6 +21,12 @@ pub const DuelSlot = struct {
 };
 pub const PendingWeave = draft_mod.PendingWeave;
 
+/// A 4-note motif queued by `echo` for the host to flush into `AudioBridge` (P69-02, D-328).
+pub const PendingEcho = union(enum) {
+    draft: EntityId,
+    notes: [draft_mod.DRAFT_LEN]u8,
+};
+
 /// A cue a script's `fire` statement queued for the host to fire after the tick (D-223). The
 /// name is an interned entity, as choice text is; `count` is how many of `args` are set.
 /// The fact a script's `watch` writes: the scene the player watches (D-228).
@@ -317,6 +323,9 @@ pub const VM = struct {
     /// Transient between `step_tick` and the host's dispatch call; `save.zig` refuses to
     /// snapshot while non-empty so a weave can never be silently dropped by save/restore.
     pending_weaves: std.array_list.Managed(PendingWeave),
+    /// Motifs queued by `echo` during a tick, drained by the host into `AudioBridge` (D-328).
+    /// Transient audio only; never stored in saves.
+    pending_echoes: std.ArrayListUnmanaged(PendingEcho) = .empty,
     /// Cues queued by the `fire` opcode, awaiting `dispatch_pending_fires` (D-223).
     pending_fires: std.ArrayListUnmanaged(PendingFire) = .empty,
     /// Cue handlers started since the VM was made, counted so `host.tick` can tell how many it
@@ -383,6 +392,7 @@ pub const VM = struct {
         self.fibers.deinit();
         self.emitted_cues.deinit();
         self.pending_weaves.deinit();
+        self.pending_echoes.deinit(self.allocator);
         self.pending_fires.deinit(self.allocator);
         self.pending_runs.deinit(self.allocator);
         self.duels.deinit(self.allocator);
@@ -1457,8 +1467,9 @@ pub const VM = struct {
             sp.step_tick_in(self.world);
         }
 
-        // 3. Clear peripheral cue buffer from prior tick
+        // 3. Clear peripheral cue and audio-echo buffers from prior tick
         self.emitted_cues.clearRetainingCapacity();
+        self.pending_echoes.clearRetainingCapacity();
 
         // 4. Evaluate reactive 'when' simulation rules (P8-02, P8-03, D-010)
         _ = try self.evaluate_reactive_rules();
@@ -2000,7 +2011,7 @@ pub const VM = struct {
                     try self.emitted_cues.append(cue);
                 },
 
-                // --- Musical Drafts (P22-01, D-029) ---
+                // --- Musical Drafts (P22-01, D-029; P69-02, D-328) ---
                 .weave => {
                     const target_raw = try f.pop();
                     const draft_raw = try f.pop();
@@ -2009,6 +2020,21 @@ pub const VM = struct {
                         .draft = EntityId.from_int(draft_raw),
                         .target = EntityId.from_int(target_raw),
                     });
+                },
+                .echo_draft => {
+                    const draft_raw = try read_u32(code, &f.pc);
+                    try self.pending_echoes.append(self.allocator, .{ .draft = EntityId.from_int(draft_raw) });
+                },
+                .echo_notes => {
+                    if (code.len - f.pc < draft_mod.DRAFT_LEN) return error.TruncatedBytecode;
+                    var notes: [draft_mod.DRAFT_LEN]u8 = undefined;
+                    for (&notes) |*b| {
+                        const raw = code[f.pc];
+                        f.pc += 1;
+                        if (raw >= draft_mod.MAX_NOTES) return error.InvalidOperand;
+                        b.* = raw;
+                    }
+                    try self.pending_echoes.append(self.allocator, .{ .notes = notes });
                 },
 
                 // --- Executable Dialogue Lifecycle (P32-30, D-046) ---

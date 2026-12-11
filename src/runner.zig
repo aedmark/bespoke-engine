@@ -1291,6 +1291,7 @@ fn run_bytes_with_presenter(
             if (should_step_now) {
                 const walking_before = player_entity != .none and spatial.is_moving(player_entity);
                 _ = try bespoke.host.tick(&vm, &compiled);
+                bespoke.host.flush_echoes(&vm, &compiled, window.audio_bridge);
                 // A walk that ended on a room-block exit mark leaves the scene (D-199).
                 if (walking_before and !spatial.is_moving(player_entity)) {
                     if (try bespoke.host.take_any_exit_here(&world, &spatial, &vm, &.{}, &compiled, player_entity)) |exit| announce_scene(&world, &window, exit.to_scene);

@@ -1,0 +1,25 @@
+# echo plays a declared draft or four literal notes and DistaffMode facts persist across ticks.
+# pins: D-328
+# ticks: 4
+# expect fact: DistaffMode(Expert)
+# expect fact: ChimeHeard(Hero)
+
+scene Nave:
+  cast: Hero
+  props: Bell
+  marks: Pew
+
+draft Chime(C, E, G, C5) reverse Quench
+
+relation ChimeHeard(who)
+
+remember DistaffMode(Standard)
+
+routine Listen(Hero):
+  echo Chime
+  echo Quench
+  echo(D, F, A, C5)
+  echo C, D, E, G
+  forget DistaffMode(Standard)
+  remember DistaffMode(Expert)
+  remember ChimeHeard(Hero)

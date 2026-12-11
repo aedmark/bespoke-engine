@@ -1,6 +1,7 @@
 const std = @import("std");
 const ListWriter = @import("list_writer.zig").ListWriter;
 const world = @import("world.zig");
+const draft_mod = @import("draft.zig");
 const EntityId = world.EntityId;
 const RelationKind = world.RelationKind;
 
@@ -153,6 +154,12 @@ pub const Opcode = enum(u8) {
     arrived_to_act = 0x62,
     /// Transfers liquid between declared vessels. Pops target, then source (EntityIds).
     pour = 0x63,
+    /// Queues a declared draft's 4-note motif for world audio playback (P69-02, D-328).
+    /// Operand: draft: u32 (EntityId).
+    echo_draft = 0x64,
+    /// Queues a 4-note literal motif for world audio playback (P69-02, D-328).
+    /// Operands: 4 note degree bytes (0..7 = C..C5).
+    echo_notes = 0x65,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -235,7 +242,14 @@ pub fn validate(code: []const u8) ValidationError!void {
             => {},
             .push_local, .forget, .query_has => try skip_bytes(code, &pc, 1),
             .push_relation => try skip_bytes(code, &pc, 2),
-            .push_const, .push_entity, .remember, .transition_scene, .choose_path, .start_routine, .watch, .open_branch => try skip_bytes(code, &pc, 4),
+            .push_const, .push_entity, .remember, .transition_scene, .choose_path, .start_routine, .watch, .open_branch, .echo_draft => try skip_bytes(code, &pc, 4),
+            .echo_notes => {
+                if (code.len - pc < draft_mod.DRAFT_LEN) return error.TruncatedBytecode;
+                for (code[pc .. pc + draft_mod.DRAFT_LEN]) |b| {
+                    if (b >= draft_mod.MAX_NOTES) return error.InvalidOperand;
+                }
+                pc += draft_mod.DRAFT_LEN;
+            },
             .place => try skip_bytes(code, &pc, 12),
             .transition_scene_at => try skip_bytes(code, &pc, 8),
             .fire_cue => {
@@ -429,6 +443,16 @@ pub const BytecodeChunk = struct {
         _ = try self.emit_op(.weave);
     }
 
+    pub fn emit_echo_draft(self: *BytecodeChunk, draft: EntityId) !void {
+        _ = try self.emit_op(.echo_draft);
+        try self.emit_u32(draft.to_int());
+    }
+
+    pub fn emit_echo_notes(self: *BytecodeChunk, notes: [draft_mod.DRAFT_LEN]u8) !void {
+        _ = try self.emit_op(.echo_notes);
+        for (notes) |b| try self.emit_u8(b);
+    }
+
     pub fn emit_transition_scene(self: *BytecodeChunk, scene_id: EntityId) !void {
         _ = try self.emit_op(.transition_scene);
         try self.emit_u32(scene_id.to_int());
@@ -530,4 +554,17 @@ test "bytecode validate rejects malformed opcodes, operands, jumps, and oversize
     defer testing.allocator.free(huge);
     @memset(huge, @intFromEnum(Opcode.nop));
     try testing.expectError(error.BytecodeTooLarge, validate(huge));
+}
+
+test "P69-02: validate accepts echo_draft/echo_notes and rejects out-of-range notes or truncated payloads" {
+    const testing = std.testing;
+    var chunk = BytecodeChunk.init(testing.allocator);
+    defer chunk.deinit();
+    try chunk.emit_echo_draft(EntityId.from_int(7));
+    try chunk.emit_echo_notes(.{ 0, 2, 4, 7 });
+    try validate(chunk.code.items);
+
+    try testing.expectError(error.TruncatedBytecode, validate(&.{ @intFromEnum(Opcode.echo_draft), 1, 2 }));
+    try testing.expectError(error.TruncatedBytecode, validate(&.{ @intFromEnum(Opcode.echo_notes), 0, 2, 4 }));
+    try testing.expectError(error.InvalidOperand, validate(&.{ @intFromEnum(Opcode.echo_notes), 0, 2, 8, 7 }));
 }

@@ -797,8 +797,11 @@ pub const WasmRuntime = struct {
     }
 
     /// Tells the synthesizer the scene and the script's chosen score, as the desktop frame does
-    /// (D-062); it changes track only when either changes.
+    /// (D-062); it changes track only when either changes. Also drains pending `echo` motifs.
     pub fn sync_audio(self: *WasmRuntime) void {
+        if (self.program) |*program| {
+            host_mod.flush_echoes(&self.vm, program, &self.audio);
+        }
         const world = self.active_world();
         const scene_name = if (self.vm.current_scene) |s| world.get_entity_name(s) orelse "" else "";
         const score = display_mod.current_score_entity(world, self.vm.current_scene);
@@ -4490,4 +4493,57 @@ test "P69-01: browser runtime supports 8-note C5 drafts via key 8 and panel clic
     try testing.expectEqual(BrowserActionTag.note_played, try rt.dispatch_event(.{ .kind = .key_down, .key_code = '8' }));
     try testing.expectEqual(@as(u8, 1), rt.distaff.len);
     try testing.expectEqual(draft_mod.Note.C5, rt.distaff.played[0]);
+}
+
+test "P69-02 / D-328: DistaffMode hides clues in browser render and echo plays draft and literal motifs" {
+    const testing = std.testing;
+    const script =
+        \\scene BellTower:
+        \\  cast: Lyra
+        \\  props: BronzeBell
+        \\  marks: Nave
+        \\  player Lyra
+        \\room BellTower:
+        \\  mark Nave at 80 120
+        \\  prop BronzeBell at 120 120
+        \\relation Distaff(actor)
+        \\relation Reach(actor, number)
+        \\remember Distaff(Lyra)
+        \\remember Reach(Lyra, 8)
+        \\remember DistaffMode(Standard)
+        \\draft Chime(C, E, G, C5) reverse Quench
+        \\on cue LooksAt(Lyra, BronzeBell):
+        \\  echo Chime
+        \\on cue Uses(Lyra, BronzeBell):
+        \\  remember DistaffMode(Expert)
+        \\  echo(D, F, A, B)
+    ;
+    const decks = [_]Deck{script_deck_with("EAR", script, .{ .player = "Lyra" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+
+    // Standard mode reaches RenderDistaff, and render_frame draws cleanly.
+    try testing.expectEqual(draft_mod.DistaffMode.standard, rt.capture().distaff.mode);
+    rt.render_frame();
+
+    const lyra = rt.world.lookup_entity("Lyra").?;
+    const bell = rt.world.lookup_entity("BronzeBell").?;
+    _ = try rt.vm.fire_cue(&rt.program.?, "LooksAt", lyra, bell, null);
+    try rt.step_tick();
+
+    var pcm: [64]i16 = undefined;
+    rt.audio.render_samples(&pcm);
+    try testing.expectEqual([4]u8{ 0, 2, 4, 7 }, rt.audio.synth.motif_notes);
+    try testing.expectEqual(@as(u8, 1), rt.audio.synth.motif_pos);
+
+    // Switching to Expert via cue and echoing literal notes updates HUD mode and audio motif.
+    _ = try rt.vm.fire_cue(&rt.program.?, "Uses", lyra, bell, null);
+    try rt.step_tick();
+    try testing.expectEqual(draft_mod.DistaffMode.expert, rt.capture().distaff.mode);
+    rt.render_frame();
+    rt.audio.render_samples(&pcm);
+    try testing.expectEqual([4]u8{ 1, 3, 5, 6 }, rt.audio.synth.motif_notes);
 }

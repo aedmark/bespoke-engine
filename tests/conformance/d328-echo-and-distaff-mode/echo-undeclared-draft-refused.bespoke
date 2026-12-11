@@ -1,0 +1,7 @@
+# echo of an undeclared draft is refused at the draft name's line and column.
+# pins: D-328
+# expect error: UnexpectedToken 7:8
+
+entity Hero
+routine Listen(Hero):
+  echo MissingDraft

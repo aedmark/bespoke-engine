@@ -912,6 +912,7 @@ pub fn read_vm_state(pr: anytype, vm: ?*VM, version: u32) !void {
             v.next_fiber_id = next_fib_id;
             v.emitted_cues.clearRetainingCapacity();
             v.pending_weaves.clearRetainingCapacity();
+            v.pending_echoes.clearRetainingCapacity();
             // A tick's queues belong to the state that built them (D-236): they would act on a
             // world and a scene that are no longer there, so a load drops them.
             v.pending_fires.clearRetainingCapacity();
@@ -1714,6 +1715,7 @@ fn load_from_other_build(
         v.fibers.clearRetainingCapacity();
         v.emitted_cues.clearRetainingCapacity();
         v.pending_weaves.clearRetainingCapacity();
+        v.pending_echoes.clearRetainingCapacity();
         v.current_scene = if (saved_vm.current_scene) |scene|
             (if (saved.get_entity_name(scene)) |name| try world.intern_entity(name) else null)
         else

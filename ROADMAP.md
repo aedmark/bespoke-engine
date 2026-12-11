@@ -45,7 +45,7 @@ Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with m
 Goal (maintainer, 2026-12-10): close the remaining engine and presentation gaps needed to build a full *Loom*-grade musical-draft adventure natively inside `.bespoke` scripts without breaking 1.x `.bspk` or `.sav` compatibility.
 
 - [x] P69-01 Eight-note octave distaff (`C`..`c'`): extend `draft.Note`, `DistaffReach` (cap 7 to 8), staff HUD geometry (`src/display/renderer.zig`), compiler note parsing (`C5`), desktop runner (`src/runner.zig`), browser (`src/wasm.zig`), audio (`DISTAFF_MIDI`), and `.bspk` `DRFT` validation cleanly while preserving existing 7-note scripts and goldens (`D-327`).
-- [ ] P69-02 By-ear distaff modes and world motif playback: let scripts toggle labelled vs. unlabelled/staff-hidden distaff feedback ("Practice" vs. "Expert") and trigger echoed 4-note draft audio cues directly from world interactions.
+- [x] P69-02 By-ear distaff modes and world motif playback: let scripts toggle labelled vs. unlabelled/staff-hidden distaff feedback (`DistaffMode(Practice | Standard | Expert)`) and trigger echoed 4-note draft audio cues (`echo <Draft>` and literal notes) directly from world interactions (`D-328`).
 - [ ] P69-03 Seeded runtime-randomized drafts: allow scripts to mark non-fixed drafts whose 4-note melodies derive deterministically from `VM.dice` / run seed (preserved across saves and rewinds) alongside compile-time fixed `draft` declarations.
 - [ ] P69-04 Dialogue close-up portrait insets: add an optional portrait frame/look attachment during dialogue balloons without distorting the `1280x720` frame or message-band clearance rules (`D-124`, `D-133`).
 
