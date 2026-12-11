@@ -987,6 +987,8 @@ pub fn hit_test_party_portrait(mouse_x: i32, mouse_y: i32, party_count: usize, s
     return null;
 }
 
+pub const DIALOGUE_PORTRAIT_PX: i32 = 96;
+
 /// Active speech balloon or branching dialogue tree (P7-04, P13-03, D-009, D-015).
 pub const SpeechBalloon = struct {
     speaker: EntityId,
@@ -1001,6 +1003,22 @@ pub const SpeechBalloon = struct {
     choice_lens: [9]u8,
     choice_count: u8,
     scroll_offset: u8 = 0,
+    portrait: [64]u8 = @splat(0),
+    portrait_len: u8 = 0,
+
+    pub fn set_portrait(self: *SpeechBalloon, maybe_name: ?[]const u8) void {
+        const name = maybe_name orelse {
+            self.portrait_len = 0;
+            return;
+        };
+        const len = @min(name.len, self.portrait.len);
+        @memcpy(self.portrait[0..len], name[0..len]);
+        self.portrait_len = @intCast(len);
+    }
+
+    pub fn get_portrait(self: *const SpeechBalloon) []const u8 {
+        return self.portrait[0..self.portrait_len];
+    }
 
     pub fn get_speaker_name(self: *const SpeechBalloon) []const u8 {
         return self.speaker_name[0..self.speaker_name_len];
@@ -1073,23 +1091,28 @@ fn centred_panel(l: dialogue_panel.Layout, scrollbar_w: i32, screen_w: i32, scre
 pub fn get_dialogue_panel(balloon: *const SpeechBalloon, screen_w: i32, screen_h: i32, command_bar: bool) DialoguePanel {
     var metrics = dialogue_panel.Metrics.desktop;
     metrics.width = screen_w - 40;
+    const inset: i32 = if (balloon.portrait_len > 0) DIALOGUE_PORTRAIT_PX else 0;
     var visible: [dialogue_panel.MAX_CHOICES][]const u8 = undefined;
     const count = balloon.visible_choice_count();
     for (0..count) |i| visible[i] = balloon.get_choice(balloon.scroll_offset + i);
-    var l = dialogue_panel.layout(metrics, balloon.get_speaker_name(), balloon.get_text(), visible[0..count]);
+    var l = dialogue_panel.layout_inset(metrics, balloon.get_speaker_name(), balloon.get_text(), visible[0..count], inset, inset);
     // Width from every choice, not only those in view, so scrolling never resizes the panel.
     var all: [dialogue_panel.MAX_CHOICES][]const u8 = undefined;
     for (0..balloon.choice_count) |i| all[i] = balloon.get_choice(i);
-    l.width = dialogue_panel.layout(metrics, balloon.get_speaker_name(), balloon.get_text(), all[0..balloon.choice_count]).width;
+    l.width = dialogue_panel.layout_inset(metrics, balloon.get_speaker_name(), balloon.get_text(), all[0..balloon.choice_count], inset, inset).width;
     return centred_panel(l, if (balloon.choice_count > 6) SCROLLBAR_W else 0, screen_w, screen_h, command_bar);
 }
 
 /// Where a click-through message sits (D-080): centred like the dialogue panel, holding the
 /// speaker, the text, and the continue hint.
 pub fn get_message_panel(beat: *const beats_mod.Beat, screen_w: i32, screen_h: i32, command_bar: bool) DialoguePanel {
+    return get_message_panel_inset(beat, screen_w, screen_h, command_bar, 0);
+}
+
+pub fn get_message_panel_inset(beat: *const beats_mod.Beat, screen_w: i32, screen_h: i32, command_bar: bool, inset_px: i32) DialoguePanel {
     var metrics = dialogue_panel.Metrics.desktop;
     metrics.width = screen_w - 40;
-    const l = dialogue_panel.layout_message(metrics, beat.speaker(), beat.text(), beats_mod.HINT);
+    const l = dialogue_panel.layout_message_inset(metrics, beat.speaker(), beat.text(), beats_mod.HINT, inset_px, inset_px);
     return centred_panel(l, 0, screen_w, screen_h, command_bar);
 }
 
@@ -2475,6 +2498,10 @@ pub const DisplayWindow = struct {
                 );
                 self.balloon_revision = frame.dialogue.revision;
                 self.balloon_from_frame = true;
+            }
+            if (self.active_balloon) |*b| {
+                const pname = display_mod.portrait_of(frame, frame.dialogue.speaker);
+                b.set_portrait(if (pname != null and has_portrait_art(self.art, pname.?)) pname else null);
             }
         } else if (self.balloon_from_frame) {
             self.dismiss_dialogue();
@@ -4774,20 +4801,30 @@ pub const DisplayWindow = struct {
         // it is drawn as the window's chrome, so the band check skips its rows while a stage
         // prompt under it stays measured (D-127).
         if (self.messages.front()) |beat| {
-            const panel = lift_panel(get_message_panel(beat, self.width, self.height, self.command_bar_enabled and !self.show_console), self.log_reserve());
+            const pname = display_mod.portrait_named(frame, beat.who());
+            const inset_px: i32 = if (pname != null and has_portrait_art(self.art, pname.?)) DIALOGUE_PORTRAIT_PX else 0;
+            const panel = lift_panel(get_message_panel_inset(beat, self.width, self.height, self.command_bar_enabled and !self.show_console, inset_px), self.log_reserve());
             const r = panel.rect;
+            const ink = Color{ .r = 28, .g = 25, .b = 23 };
+            const accent = Color{ .r = 180, .g = 83, .b = 9 };
             self.fill_rect(r.x, r.y, r.w, r.h, Color{ .r = 254, .g = 243, .b = 199 });
             self.draw_rect_outline(r.x, r.y, r.w, r.h, Color{ .r = 146, .g = 64, .b = 14 });
-            self.draw_rect_outline(r.x + 2, r.y + 2, r.w - 4, r.h - 4, Color{ .r = 180, .g = 83, .b = 9 });
+            self.draw_rect_outline(r.x + 2, r.y + 2, r.w - 4, r.h - 4, accent);
+            if (inset_px > 0) {
+                const box = Rect{ .x = r.x + 12, .y = r.y + 12, .w = inset_px, .h = inset_px };
+                draw_dialogue_portrait(self, box, pname.?, beat.who().len > 0, accent);
+            }
             for (panel.layout.slice()) |row| {
                 const col = switch (row.kind) {
-                    .speaker => Color{ .r = 180, .g = 83, .b = 9 },
+                    .speaker => accent,
                     .hint => Color{ .r = 120, .g = 53, .b = 15 },
-                    else => Color{ .r = 28, .g = 25, .b = 23 },
+                    else => ink,
                 };
                 self.draw_text(row.text, r.x + row.x, r.y + row.y, 2, col);
             }
         } else if (self.active_balloon) |*b| {
+            const live_p = display_mod.portrait_of(frame, b.speaker);
+            b.set_portrait(if (live_p != null and has_portrait_art(self.art, live_p.?)) live_p else null);
             const panel = self.dialogue_panel_for(b);
             const r = panel.rect;
             const ink = Color{ .r = 28, .g = 25, .b = 23 };
@@ -4796,20 +4833,26 @@ pub const DisplayWindow = struct {
             self.fill_rect(r.x, r.y, r.w, r.h, Color{ .r = 254, .g = 243, .b = 199 });
             self.draw_rect_outline(r.x, r.y, r.w, r.h, Color{ .r = 146, .g = 64, .b = 14 });
             self.draw_rect_outline(r.x + 2, r.y + 2, r.w - 4, r.h - 4, accent);
+            if (panel.layout.inset_w > 0) {
+                const box = Rect{ .x = r.x + 12, .y = r.y + 12, .w = panel.layout.inset_w, .h = panel.layout.inset_h };
+                const talking = self.talk.talking(b.speaker, self.animation_clock);
+                draw_dialogue_portrait(self, box, b.get_portrait(), talking, accent);
+            }
 
             // Choice backgrounds first, so the rows draw over them.
+            const box_x = if (panel.layout.inset_w > 0) r.x + panel.layout.text_x - 4 else r.x + 8;
+            const row_w = r.w - (box_x - r.x) - 8 - panel.scrollbar_w;
             for (0..panel.layout.choice_count) |slot| {
                 const actual_idx = b.scroll_offset + slot;
                 const is_hovered = self.hovered_choice != null and self.hovered_choice.? == actual_idx;
                 const top = r.y + panel.layout.choice_top[slot];
                 const height = panel.layout.choice_bottom[slot] - panel.layout.choice_top[slot];
-                const row_w = r.w - 16 - panel.scrollbar_w;
                 if (is_hovered) {
-                    self.fill_rect(r.x + 8, top, row_w, height, Color.wp_hover);
-                    self.draw_rect_outline(r.x + 8, top, row_w, height, Color.white);
+                    self.fill_rect(box_x, top, row_w, height, Color.wp_hover);
+                    self.draw_rect_outline(box_x, top, row_w, height, Color.white);
                 } else {
-                    self.fill_rect(r.x + 8, top, row_w, height, Color{ .r = 253, .g = 230, .b = 138 });
-                    self.draw_rect_outline(r.x + 8, top, r.w - 16, height, Color{ .r = 217, .g = 119, .b = 6 });
+                    self.fill_rect(box_x, top, row_w, height, Color{ .r = 253, .g = 230, .b = 138 });
+                    self.draw_rect_outline(box_x, top, row_w, height, Color{ .r = 217, .g = 119, .b = 6 });
                 }
             }
 
@@ -7502,4 +7545,118 @@ test "P69-02 / D-328: DistaffMode renders Standard without letters and Expert wi
     try testing.expectEqual(@as(usize, 0), count_gold(cv, slot1_x - 2, slot1_y - 2, 5, 5, gold_note));
     const expert_y = bottom - 3 * DISTAFF_STEP_PX;
     try testing.expect(count_gold(cv, slot1_x - 2, expert_y - 2, 5, 5, gold_note) > 0);
+}
+
+fn has_portrait_art(art: ?*const image_mod.Art, name: []const u8) bool {
+    const a = art orelse return false;
+    if (a.look_named(name) != null) return true;
+    for (a.images) |img| {
+        if (std.mem.eql(u8, img.name, name)) return true;
+    }
+    return false;
+}
+
+fn draw_dialogue_portrait(self: *DisplayWindow, box: Rect, name: []const u8, talking: bool, border: Color) void {
+    self.fill_rect(box.x, box.y, box.w, box.h, Color{ .r = 30, .g = 27, .b = 24 });
+    self.draw_rect_outline(box.x, box.y, box.w, box.h, border);
+    const art = self.art orelse return;
+    var img_opt: ?*const image_mod.Image = null;
+    var frame_idx: u32 = 0;
+    var mirror = false;
+    if (art.look_named(name)) |look| {
+        img_opt = &art.images[look.image];
+        const shown = Shown{ .image = look.image, .animations = look.animations, .mirror = look.mirror };
+        const res = shown.posed(.{ .talk = talking }, self.animation_clock);
+        frame_idx = res.frame;
+        mirror = res.mirror;
+    } else {
+        for (art.images) |*img| {
+            if (std.mem.eql(u8, img.name, name)) {
+                img_opt = img;
+                break;
+            }
+        }
+    }
+    const img = img_opt orelse return;
+    const fw: i32 = @intCast(img.frame_width);
+    const fh: i32 = @intCast(img.frame_height);
+    const avail_w = @max(1, box.w - 4);
+    const avail_h = @max(1, box.h - 4);
+    const dw = if (fw * avail_h >= fh * avail_w) avail_w else @max(1, @divTrunc(avail_h * fw, fh));
+    const dh = if (fw * avail_h >= fh * avail_w) @max(1, @divTrunc(avail_w * fh, fw)) else avail_h;
+    const dx = box.x + @divTrunc(box.w - dw, 2);
+    const dy = box.y + @divTrunc(box.h - dh, 2);
+    if (self.canvas) |*cv| {
+        cv.draw_image_scaled(img, frame_idx, dx, dy, dw, dh, mirror, null);
+    }
+}
+
+test "P69-04 / D-330: Portrait renders close-up inset in dialogue and beat panels without affecting message band checks" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+
+    const teal = image_mod.Pixel{ .r = 20, .g = 180, .b = 170, .a = 255 };
+    const coral = image_mod.Pixel{ .r = 220, .g = 90, .b = 70, .a = 255 };
+    const px = [_]image_mod.Pixel{
+        teal,  teal,  teal,  teal,  teal,  teal,  teal,  teal,
+        teal,  coral, coral, coral, coral, coral, coral, teal,
+        teal,  coral, coral, coral, coral, coral, coral, teal,
+        teal,  coral, coral, coral, coral, coral, coral, teal,
+        teal,  coral, coral, coral, coral, coral, coral, teal,
+        teal,  coral, coral, coral, coral, coral, coral, teal,
+        teal,  coral, coral, coral, coral, coral, coral, teal,
+        teal,  teal,  teal,  teal,  teal,  teal,  teal,  teal,
+    };
+    const img = image_mod.Image{
+        .name = "ElderFace",
+        .width = 8,
+        .height = 8,
+        .frame_width = 8,
+        .frame_height = 8,
+        .pixels = &px,
+    };
+    const art = image_mod.Art{ .images = &.{img} };
+    win.set_art(&art);
+
+    const elder = EntityId.from_int(42);
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.portrait_count = 1;
+    frame.portraits[0] = .{ .entity = elder, .speaker_len = 5, .len = 9 };
+    @memcpy(frame.portraits[0].speaker[0..5], "Elder");
+    @memcpy(frame.portraits[0].name[0..9], "ElderFace");
+
+    // 1. Click-through beat panel renders portrait pixel art on the left inside the box.
+    win.queue_message("Elder", "Listen to the notes.");
+    win.render_frame(&frame, false);
+    const cv = win.canvas.?;
+    const beat_panel = lift_panel(get_message_panel_inset(win.messages.front().?, 1280, 720, false, DIALOGUE_PORTRAIT_PX), win.log_reserve());
+    const cx = beat_panel.rect.x + 12 + @divTrunc(DIALOGUE_PORTRAIT_PX, 2);
+    const cy = beat_panel.rect.y + 12 + @divTrunc(DIALOGUE_PORTRAIT_PX, 2);
+    const mid = cv.get_pixel(cx, cy);
+    try testing.expectEqual(@as(u8, coral.r), mid.r);
+    try testing.expectEqual(@as(u8, coral.g), mid.g);
+    _ = win.messages.advance();
+
+    // 2. Branching choice balloon syncs Portrait, renders inset, and keeps choice hit-tests aligned.
+    frame.dialogue.active = true;
+    frame.dialogue.revision = 1;
+    frame.dialogue.speaker = elder;
+    frame.dialogue.speaker_name_len = 5;
+    @memcpy(frame.dialogue.speaker_name[0..5], "Elder");
+    frame.dialogue.prompt_len = 5;
+    @memcpy(frame.dialogue.prompt[0..5], "Well?");
+    frame.dialogue.choice_count = 1;
+    frame.dialogue.choice_lens[0] = 4;
+    @memcpy(frame.dialogue.choices[0][0..4], "Ask.");
+
+    win.sync_dialogue_balloon(&frame);
+    win.render_frame(&frame, false);
+    const dpanel = win.dialogue_panel_for(&win.active_balloon.?);
+    try testing.expectEqual(DIALOGUE_PORTRAIT_PX, dpanel.layout.inset_w);
+    const dc_x = dpanel.rect.x + 12 + @divTrunc(DIALOGUE_PORTRAIT_PX, 2);
+    const dc_y = dpanel.rect.y + 12 + @divTrunc(DIALOGUE_PORTRAIT_PX, 2);
+    try testing.expectEqual(@as(u8, coral.r), cv.get_pixel(dc_x, dc_y).r);
+    try testing.expectEqual(@as(?u8, null), hit_test_dialogue_panel(dc_x, dpanel.rect.y + dpanel.layout.choice_top[0] + 4, &win.active_balloon.?, &dpanel));
+    try testing.expectEqual(@as(?u8, 0), hit_test_dialogue_panel(dpanel.rect.x + dpanel.layout.text_x + 4, dpanel.rect.y + dpanel.layout.choice_top[0] + 4, &win.active_balloon.?, &dpanel));
 }

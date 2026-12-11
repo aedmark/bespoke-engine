@@ -76,9 +76,14 @@ pub const Layout = struct {
     /// Pixels a choice's text sits right of the panel padding, leaving room for `[n] `.
     indent: i32 = 0,
 
+    /// Width of any left-hand portrait inset plus gap (`row.x` starts at `text_x`).
+    text_x: i32 = 0,
+    inset_w: i32 = 0,
+    inset_h: i32 = 0,
+
     /// Sets `width` from the widest row.
     fn fit(self: *Layout, m: Metrics) void {
-        var widest: i32 = 0;
+        var widest: i32 = self.text_x;
         for (self.slice()) |row| widest = @max(widest, row.x + font.text_width(row.text, m.scale));
         self.width = @min(m.width, widest + m.pad);
     }
@@ -89,7 +94,8 @@ pub const Layout = struct {
 
     /// The choice under a point given relative to the panel's top-left corner.
     pub fn hit(self: *const Layout, x: i32, y: i32, width: i32) ?u8 {
-        if (x < 0 or x >= width) return null;
+        const min_x: i32 = if (self.inset_w > 0) self.text_x - 4 else 0;
+        if (x < min_x or x >= width) return null;
         for (0..self.choice_count) |i| {
             if (y >= self.choice_top[i] and y < self.choice_bottom[i]) return @intCast(i);
         }
@@ -242,21 +248,33 @@ pub fn display_name(name: []const u8, buf: []u8) []const u8 {
 /// wrapped with its continuation rows indented under its text. `speaker` should already be a
 /// display name. The caller draws each choice's number, so a scrolled set can start above 1.
 pub fn layout(m: Metrics, speaker: []const u8, prompt: []const u8, choices: []const []const u8) Layout {
+    return layout_inset(m, speaker, prompt, choices, 0, 0);
+}
+
+/// Variant of `layout` reserving a `(inset_w, inset_h)` portrait frame on the left inside the
+/// panel padding (P69-04, D-330).
+pub fn layout_inset(m: Metrics, speaker: []const u8, prompt: []const u8, choices: []const []const u8, inset_w: i32, inset_h: i32) Layout {
     var out = Layout{};
     const cw = font.char_width(m.scale);
     // "[9] " is four characters; numbers never exceed one digit (MAX_CHOICES is 9).
     out.indent = 4 * cw;
+    const has_inset = inset_w > 0 and inset_h > 0;
+    const extra = if (has_inset) inset_w + m.pad else 0;
+    const text_x = m.pad + extra;
+    out.text_x = text_x;
+    out.inset_w = if (has_inset) inset_w else 0;
+    out.inset_h = if (has_inset) inset_h else 0;
     var y: i32 = m.pad;
 
     if (speaker.len > 0) {
-        out.push(.{ .kind = .speaker, .text = speaker, .x = m.pad, .y = y });
+        out.push(.{ .kind = .speaker, .text = speaker, .x = text_x, .y = y });
         y += m.line_h;
     }
 
     var parts: [8][]const u8 = undefined;
-    const prompt_rows = wrap(prompt, m.columns(0), &parts);
+    const prompt_rows = wrap(prompt, m.columns(extra), &parts);
     for (parts[0..prompt_rows]) |part| {
-        out.push(.{ .kind = .prompt, .text = part, .x = m.pad, .y = y });
+        out.push(.{ .kind = .prompt, .text = part, .x = text_x, .y = y });
         y += m.line_h;
     }
 
@@ -264,12 +282,12 @@ pub fn layout(m: Metrics, speaker: []const u8, prompt: []const u8, choices: []co
     if (count > 0 and (speaker.len > 0 or prompt_rows > 0)) y += m.gap;
     for (choices[0..count], 0..) |text, i| {
         out.choice_top[i] = y - @divTrunc(m.gap, 2);
-        const rows = wrap(text, m.columns(out.indent), &parts);
+        const rows = wrap(text, m.columns(extra + out.indent), &parts);
         for (parts[0..@max(rows, 1)], 0..) |part, r| {
             out.push(.{
                 .kind = .choice,
                 .text = if (rows == 0) "" else part,
-                .x = m.pad + out.indent,
+                .x = text_x + out.indent,
                 .y = y,
                 .choice = @intCast(i),
                 .numbered = r == 0,
@@ -280,7 +298,8 @@ pub fn layout(m: Metrics, speaker: []const u8, prompt: []const u8, choices: []co
         y += m.gap;
     }
     out.choice_count = count;
-    out.height = y + m.pad - (if (count > 0) m.gap else 0);
+    const text_h = y + m.pad - (if (count > 0) m.gap else 0);
+    out.height = @max(text_h, if (has_inset) inset_h + 2 * m.pad else 0);
     out.fit(m);
     return out;
 }
@@ -289,10 +308,17 @@ pub fn layout(m: Metrics, speaker: []const u8, prompt: []const u8, choices: []co
 /// panel's last row, set off by a gap. A message has no choices, so `hit` finds none; the host
 /// treats any click as "continue".
 pub fn layout_message(m: Metrics, speaker: []const u8, text: []const u8, hint: []const u8) Layout {
-    var out = layout(m, speaker, text, &.{});
-    const y = out.height - m.pad + m.gap;
-    out.push(.{ .kind = .hint, .text = hint, .x = m.pad, .y = y });
-    out.height = y + m.line_h + m.pad;
+    return layout_message_inset(m, speaker, text, hint, 0, 0);
+}
+
+pub fn layout_message_inset(m: Metrics, speaker: []const u8, text: []const u8, hint: []const u8, inset_w: i32, inset_h: i32) Layout {
+    var out = layout_inset(m, speaker, text, &.{}, inset_w, inset_h);
+    const content_bottom = if (out.row_count > 0) out.rows[out.row_count - 1].y + m.line_h else m.pad;
+    const y = content_bottom + m.gap;
+    out.push(.{ .kind = .hint, .text = hint, .x = out.text_x, .y = y });
+    const text_h = y + m.line_h + m.pad;
+    const has_inset = inset_w > 0 and inset_h > 0;
+    out.height = @max(text_h, if (has_inset) inset_h + 2 * m.pad else 0);
     out.fit(m);
     return out;
 }
@@ -434,4 +460,23 @@ test "entity_name, named, and clear_display_names_for isolate display names per 
     try testing.expectEqualStrings("Old Mara", display_name("Pilot", &buf));
     clear_display_names_for(&world_a);
     try testing.expectEqualStrings("Pilot", display_name("Pilot", &buf));
+}
+
+test "P69-04 / D-330: layout_inset shifts text right, grows height to frame portrait, and excludes portrait box from hits" {
+    const testing = std.testing;
+    const m = Metrics.desktop;
+    const plain = layout(m, "Elder", "Welcome.", &.{ "Ask.", "Leave." });
+    const inset = layout_inset(m, "Elder", "Welcome.", &.{ "Ask.", "Leave." }, 96, 96);
+
+    try testing.expectEqual(m.pad, plain.text_x);
+    try testing.expectEqual(m.pad + 96 + m.pad, inset.text_x);
+    try testing.expect(inset.width > plain.width);
+    try testing.expectEqual(@as(i32, 96 + 2 * m.pad), inset.height);
+    // Clicking the portrait square does not pick a choice; clicking text to its right does.
+    try testing.expectEqual(@as(?u8, null), inset.hit(24, inset.choice_top[0] + 4, inset.width));
+    try testing.expectEqual(@as(?u8, 0), inset.hit(inset.text_x + 4, inset.choice_top[0] + 4, inset.width));
+
+    const msg = layout_message_inset(m, "Elder", "Look closely.", "Click or press Enter to continue", 96, 96);
+    try testing.expectEqual(@as(i32, 96 + 2 * m.pad), msg.height);
+    try testing.expectEqual(msg.text_x, msg.slice()[msg.slice().len - 1].x);
 }

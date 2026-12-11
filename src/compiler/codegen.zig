@@ -694,6 +694,7 @@ pub fn program_fingerprint(code: []const u8, world: *const World) u64 {
 
 /// The reserved property that picks a thing's look (P48-11, D-181).
 pub const LOOKS_RELATION = "Looks";
+pub const PORTRAIT_RELATION = "Portrait";
 
 /// A lowercase first letter marks a variable wherever a name of a thing can stand (D-037,
 /// D-161). `true` and `false` are values, not names.
@@ -818,6 +819,8 @@ pub const Codegen = struct {
     error_related: []const u8 = "",
     /// Looks named in `remember Looks(...)` lines, checked against the declared looks (D-181).
     look_uses: std.ArrayListUnmanaged([]const u8) = .empty,
+    /// Portrait looks or images named in `remember Portrait(...)` lines (D-330).
+    portrait_uses: std.ArrayListUnmanaged([]const u8) = .empty,
     /// Things worth an author's attention that do not stop the compile (P48-10, D-180). Each
     /// names the source text it is about, mapped to a line by the checker.
     warnings: std.ArrayListUnmanaged(Warning) = .empty,
@@ -1071,6 +1074,7 @@ pub const Codegen = struct {
         // The look names borrow AST text and are checked before compile returns, so the list
         // lives only for this call.
         defer mut_self.look_uses.deinit(mut_self.allocator);
+        defer mut_self.portrait_uses.deinit(mut_self.allocator);
         defer mut_self.seen_names.deinit(mut_self.allocator);
         errdefer mut_self.deinit_owned();
         // 1. Intern declared entities, scenes, cast, props, marks
@@ -1823,6 +1827,24 @@ pub const Codegen = struct {
                 mut_self.error_context = name;
                 mut_self.error_suggestion = hints.result();
                 return error.UnknownLook;
+            }
+        }
+        if (ast.art.images.len > 0 or ast.art.looks.len > 0) {
+            for (mut_self.portrait_uses.items) |name| {
+                const known_look = for (ast.art.looks) |look| {
+                    if (std.mem.eql(u8, look.name, name)) break true;
+                } else false;
+                const known_img = for (ast.art.images) |img| {
+                    if (std.mem.eql(u8, img.name, name)) break true;
+                } else false;
+                if (!known_look and !known_img) {
+                    var hints = Suggestions{};
+                    for (ast.art.looks) |look| hints.consider(name, look.name);
+                    for (ast.art.images) |img| hints.consider(name, img.name);
+                    mut_self.error_context = name;
+                    mut_self.error_suggestion = hints.result();
+                    return error.UnknownLook;
+                }
             }
         }
 
@@ -2893,6 +2915,8 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 // A look named outright must exist; checked once the art is read (D-181).
                 if (std.mem.eql(u8, rem.relation, LOOKS_RELATION) and rem.args.len > 1 and self.local_index(rem.args[1]) == null)
                     try self.look_uses.append(self.allocator, rem.args[1]);
+                if (std.mem.eql(u8, rem.relation, PORTRAIT_RELATION) and reserved_mod.engine_may_use(self.world, PORTRAIT_RELATION) and rem.args.len > 1 and self.local_index(rem.args[1]) == null)
+                    try self.portrait_uses.append(self.allocator, rem.args[1]);
                 if (rem.args.len > 1) try self.note_object_kind(rem.relation, rem.args[1]);
                 const obj_local = if (rem.args.len > 1) self.local_index(rem.args[1]) else null;
                 const obj = if (obj_local == null) try self.fact_object(rem.relation, rem.args) else 0;
@@ -3663,6 +3687,9 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         try self.check_case_twin(name);
         // `Looks(Thing, Look)` is a reserved property: a thing shows one look (D-181).
         if (std.mem.eql(u8, name, LOOKS_RELATION)) return try self.world.intern_relation_kind(name, .property, .entity);
+        // `Portrait(Speaker, Art)` holds one close-up look or image unless claimed by the script (D-330).
+        if (std.mem.eql(u8, name, PORTRAIT_RELATION) and reserved_mod.engine_may_use(self.world, name))
+            return try self.world.intern_relation_kind(name, .property, .entity);
         // `Raised` and `Lowered` each hold one height in art pixels (D-309), unless the script
         // declared its own (D-180).
         if (height_mod.is_height_relation(name) and reserved_mod.engine_may_use(self.world, name))

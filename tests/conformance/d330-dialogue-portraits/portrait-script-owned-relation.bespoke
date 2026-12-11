@@ -1,0 +1,13 @@
+# A script that declares its own Portrait relation keeps its own set semantics (D-180).
+# pins: D-330
+# ticks: 2
+# expect fact: Portrait(Elder, CardA)
+# expect fact: Portrait(Elder, CardB)
+
+scene Atrium:
+  cast: Elder
+  marks: Pew
+
+relation Portrait(who, item)
+remember Portrait(Elder, CardA)
+remember Portrait(Elder, CardB)

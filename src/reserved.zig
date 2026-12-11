@@ -54,6 +54,8 @@ pub const AUTHOR_FACING = [_]AuthorRelation{
     .{ .name = "Lowered", .since = .{ .major = 1, .minor = 8 } },
     // Distaff presentation mode: Practice, Standard, or Expert (D-328).
     .{ .name = "DistaffMode", .since = .{ .major = 1, .minor = 10 } },
+    // Speaker close-up portrait look or image during dialogue (D-330).
+    .{ .name = "Portrait", .since = .{ .major = 1, .minor = 10 } },
 };
 
 /// The entry for `name` when it is newer than the language a script is written against.

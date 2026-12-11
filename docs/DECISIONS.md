@@ -4166,6 +4166,18 @@ A broadcaster seeking to report unarrested crimes selects the nearest unaware en
 - Rejection sampling per draft in declaration order: rejected because wide constraints claimed before tight progression pools (`up to E` or `palindrome up to D`) can exhaust valid assignments on unfortunate seeds.
 - Storing resolved melodies in `.sav` headers or `VM` runtime state: rejected because `#DraftNotes` world facts integrate directly with snapshots, branches, and `BSV1` version 6 with no save-format bump.
 
+## D-330 Dialogue Close-Up Portrait Insets (`Portrait`) (2026-12-10, status: accepted; P69-04, extends D-077, D-080, D-180, D-181)
+
+**Context.** Dialogue scenes often pair spoken lines or branching choices with a close-up character portrait while preserving the `1280x720` frame, `MAX_COLUMNS = 60` text wrap, and message-band clearance rules (`D-124`, `D-133`).
+
+**Decision.**
+1. Introduce the author-facing property relation `Portrait(<Speaker>, <LookOrImage>)` in `src/reserved.zig` (`.since = 1.10`, guarded by `D-180`), interned as `.property` / `.entity` so scripts can assign or swap speaker expressions with ordinary facts (`remember Portrait(Elder, ElderShocked)`, `forget Portrait(Elder, _)`) while scripts declaring their own `relation Portrait` keep set semantics and disable portrait rendering. When `image` or `look` declarations exist, compile-time validation checks literal portrait names against both `art.looks` and `art.images`.
+2. Snapshot active `Portrait` facts into `RenderFrame.portraits` (`DisplayBridge.capture_frame`) and resolve them for both click-through `Beats` (`portrait_named`) and branching `SpeechBalloon` panels (`portrait_of`). Speakers without a live `Portrait` fact render unchanged, leaving all existing goldens untouched.
+3. Draw a `96x96 px` framed close-up box inside the left edge of `DialoguePanel` (`dialogue_panel.layout_inset` and `layout_message_inset`), shifting speaker/prompt/choice columns rightward past the portrait (`text_x = pad + 96 + pad`), growing panel height to at least `96 + 2 * pad`, keeping choice boxes and hit-testing aligned to the right of the portrait frame, and drawing inside `.chrome` (`D-127`) with nearest-neighbor aspect-fit scaling and talk-pose animation when the portrait names a `look`.
+
+**Alternatives considered.**
+- Adding a static portrait keyword limited to top-level `dialogue` declarations: rejected because `Portrait` facts handle both `say` beats and choice dialogues dynamically, support animated `look` talking poses, and ride cleanly in `BSV1` saves with zero package or save format changes.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

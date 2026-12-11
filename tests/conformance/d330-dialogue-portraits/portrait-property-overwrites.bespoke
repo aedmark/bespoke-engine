@@ -1,0 +1,12 @@
+# Portrait acts as a single-value entity property unless claimed by the script.
+# pins: D-330
+# ticks: 2
+# expect fact: Portrait(Elder, ElderHappy)
+# expect absent: Portrait(Elder, ElderSad)
+
+scene Atrium:
+  cast: Elder
+  marks: Pew
+
+remember Portrait(Elder, ElderSad)
+remember Portrait(Elder, ElderHappy)

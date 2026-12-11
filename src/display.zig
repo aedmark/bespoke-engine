@@ -22,6 +22,7 @@ const camera_mod = @import("camera.zig");
 const shake_mod = @import("shake.zig");
 const height_mod = @import("height.zig");
 const MotorAgent = spatial_mod.MotorAgent;
+const reserved = @import("reserved.zig");
 pub const WeaveOutcome = draft_mod.WeaveOutcome;
 
 pub const font = @import("display/font.zig");
@@ -137,12 +138,31 @@ pub const RenderInventoryItem = struct {
 /// A party member in a multi-protagonist scenario (P21-01, D-025).
 pub const MAX_PARTY_MEMBERS = 4;
 /// `Looks` facts copied into each frame (P48-11); a scene with more draws the rest as sprites.
+/// `Looks` and `Portrait` facts a frame carries (D-181, D-330).
 pub const MAX_FRAME_LOOKS = 64;
+pub const PORTRAIT_RELATION = "Portrait";
+pub const MAX_FRAME_PORTRAITS = 32;
 
 pub const RenderLook = struct {
     entity: EntityId,
     name: [64]u8 = undefined,
     len: u8 = 0,
+};
+
+pub const RenderPortrait = struct {
+    entity: EntityId,
+    speaker: [32]u8 = undefined,
+    speaker_len: u8 = 0,
+    name: [64]u8 = undefined,
+    len: u8 = 0,
+
+    pub fn get_speaker(self: *const RenderPortrait) []const u8 {
+        return self.speaker[0..self.speaker_len];
+    }
+
+    pub fn get_name(self: *const RenderPortrait) []const u8 {
+        return self.name[0..self.len];
+    }
 };
 
 /// The look `entity` shows in `frame`, by name, or null (D-181).
@@ -151,6 +171,47 @@ pub fn look_of(frame: *const RenderFrame, entity: EntityId) ?[]const u8 {
         if (look.entity == entity) return look.name[0..look.len];
     }
     return null;
+}
+
+/// The dialogue portrait `look` or `image` name for `entity`, or null (P69-04, D-330).
+pub fn portrait_of(frame: *const RenderFrame, entity: EntityId) ?[]const u8 {
+    for (frame.portraits[0..frame.portrait_count]) |*p| {
+        if (p.entity == entity) return p.get_name();
+    }
+    return null;
+}
+
+/// The dialogue portrait `look` or `image` name for `speaker_name` (including off-screen speakers), or null.
+pub fn portrait_named(frame: *const RenderFrame, speaker_name: []const u8) ?[]const u8 {
+    if (speaker_name.len == 0) return null;
+    for (frame.portraits[0..frame.portrait_count]) |*p| {
+        if (std.mem.eql(u8, p.get_speaker(), speaker_name)) return p.get_name();
+    }
+    return null;
+}
+
+/// Fills `out` with the World's `Portrait(Speaker, Art)` facts when owned by the engine (D-180, D-330).
+pub fn capture_portraits(world: *const World, out: []RenderPortrait) usize {
+    if (!reserved.engine_may_use(world, PORTRAIT_RELATION)) return 0;
+    const relation = world.lookup_relation(PORTRAIT_RELATION) orelse return 0;
+    var count: usize = 0;
+    const slice = world.facts.slice();
+    for (0..world.facts.len) |i| {
+        if (count == out.len) break;
+        if (slice.items(.relation)[i] != relation) continue;
+        const art_name = world.get_entity_name(EntityId.from_int(slice.items(.object_or_value)[i])) orelse continue;
+        if (art_name.len > out[count].name.len) continue;
+        const speaker_id = slice.items(.subject)[i];
+        const sp_name = world.get_entity_name(speaker_id) orelse "";
+        out[count] = .{ .entity = speaker_id };
+        const slen = @min(sp_name.len, out[count].speaker.len);
+        if (slen > 0) @memcpy(out[count].speaker[0..slen], sp_name[0..slen]);
+        out[count].speaker_len = @intCast(slen);
+        @memcpy(out[count].name[0..art_name.len], art_name);
+        out[count].len = @intCast(art_name.len);
+        count += 1;
+    }
+    return count;
 }
 
 /// Fills `out` with the World's `Looks(Thing, Look)` facts (D-181). Returns the count.
@@ -548,6 +609,9 @@ pub const RenderFrame = struct {
     /// script picked; a thing with none shows its sprite.
     looks: [MAX_FRAME_LOOKS]RenderLook = undefined,
     look_count: usize = 0,
+    /// Speaker close-up `Portrait` facts this frame (P69-04, D-330).
+    portraits: [MAX_FRAME_PORTRAITS]RenderPortrait = undefined,
+    portrait_count: usize = 0,
     /// Things a `Raised` or `Lowered` fact draws off the floor (D-309).
     heights: [MAX_FRAME_HEIGHTS]RenderHeight = undefined,
     height_count: usize = 0,
@@ -1117,6 +1181,7 @@ pub const DisplayBridge = struct {
         // then the ones that expired this tick, up to MAX_DEBUG_FACTS.
         self.back_buffer.debug_fact_count = capture_debug_facts(world, &self.back_buffer.debug_facts);
         self.back_buffer.look_count = capture_looks(world, &self.back_buffer.looks);
+        self.back_buffer.portrait_count = capture_portraits(world, &self.back_buffer.portraits);
         self.back_buffer.height_count = capture_heights(world, &self.back_buffer.heights);
         self.back_buffer.shut_area_count = @intCast(capture_shut_areas(world, &self.back_buffer.shut_areas));
         // The camera's facts are the player's room's; a watched room is drawn from its left edge.
@@ -1679,4 +1744,29 @@ test "P69-02 / D-328: DisplayBridge captures DistaffMode facts into RenderDistaf
     bridge.capture_frame(&world, &spatial, &vm);
     bridge.swap();
     try testing.expectEqual(draft_mod.DistaffMode.expert, bridge.get_frame().distaff.mode);
+}
+
+test "P69-04 / D-330: capture_portraits reads Portrait facts, overwrites property, and respects D-180 ownership" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var out: [MAX_FRAME_PORTRAITS]RenderPortrait = undefined;
+    try testing.expectEqual(@as(usize, 0), capture_portraits(&world, &out));
+
+    const rel = try world.intern_relation_kind(PORTRAIT_RELATION, .property, .entity);
+    const elder = try world.intern_entity("Elder");
+    const calm = try world.intern_entity("ElderCalm");
+    const shocked = try world.intern_entity("ElderShocked");
+    try world.remember(elder, rel, calm.to_int(), 0);
+    try testing.expectEqual(@as(usize, 1), capture_portraits(&world, &out));
+    try testing.expectEqualStrings("Elder", out[0].get_speaker());
+    try testing.expectEqualStrings("ElderCalm", out[0].get_name());
+
+    try world.remember(elder, rel, shocked.to_int(), 0);
+    try testing.expectEqual(@as(usize, 1), capture_portraits(&world, &out));
+    try testing.expectEqualStrings("ElderShocked", out[0].get_name());
+
+    // Script claiming `Portrait` turns off engine capture cleanly under D-180.
+    world.claim_relation(rel);
+    try testing.expectEqual(@as(usize, 0), capture_portraits(&world, &out));
 }

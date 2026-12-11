@@ -47,7 +47,7 @@ Goal (maintainer, 2026-12-10): close the remaining engine and presentation gaps 
 - [x] P69-01 Eight-note octave distaff (`C`..`c'`): extend `draft.Note`, `DistaffReach` (cap 7 to 8), staff HUD geometry (`src/display/renderer.zig`), compiler note parsing (`C5`), desktop runner (`src/runner.zig`), browser (`src/wasm.zig`), audio (`DISTAFF_MIDI`), and `.bspk` `DRFT` validation cleanly while preserving existing 7-note scripts and goldens (`D-327`).
 - [x] P69-02 By-ear distaff modes and world motif playback: let scripts toggle labelled vs. unlabelled/staff-hidden distaff feedback (`DistaffMode(Practice | Standard | Expert)`) and trigger echoed 4-note draft audio cues (`echo <Draft>` and literal notes) directly from world interactions (`D-328`).
 - [x] P69-03 Seeded runtime-randomized drafts: allow scripts to mark constrained `random` drafts (`palindrome`, `up to <Note>`, `needs <Note>`, `reverse`) resolved deterministically from `VM.dice.seed` into `#DraftNotes` world facts (preserved across saves, rewinds, and branches) with compile/load pool validation and required `DRND` packaging (`D-329`).
-- [ ] P69-04 Dialogue close-up portrait insets: add an optional portrait frame/look attachment during dialogue balloons without distorting the `1280x720` frame or message-band clearance rules (`D-124`, `D-133`).
+- [x] P69-04 Dialogue close-up portrait insets: add an optional portrait frame/look attachment (`Portrait(<Speaker>, <LookOrImage>)`) during `Beats` and `SpeechBalloon` dialogue panels without distorting the `1280x720` frame or message-band clearance rules (`D-124`, `D-133`, `D-330`).
 
 ## Phase 70: Studio Authoring Ergonomics for 1.8 and 1.9 Forms
 

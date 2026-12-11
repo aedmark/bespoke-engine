@@ -4602,3 +4602,74 @@ test "P69-03 / D-329: browser runtime resolves constrained random drafts, echoes
     }
     try testing.expect(rt.world.has_fact(prism, rt.world.lookup_relation("Glowing").?, null));
 }
+
+test "P69-04 / D-330: browser runtime captures Portrait facts and renders dialogue close-up inset" {
+    const testing = std.testing;
+    const image_mod = @import("image.zig");
+    const script =
+        \\scene Cloister:
+        \\  cast: Lyra, Elder
+        \\  marks: Porch
+        \\  player Lyra
+        \\room Cloister:
+        \\  mark Porch at 60 120
+        \\  start Elder at Porch
+        \\relation Greeted(who)
+        \\remember Portrait(Elder, ElderFace)
+        \\on cue TalksTo(Lyra, Elder):
+        \\  say Elder: "Seek the four notes."
+        \\  choice "Ask about the bell.":
+        \\    remember Greeted(Elder)
+    ;
+    const decks = [_]Deck{script_deck_with("PORT", script, .{ .player = "Lyra" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+
+    const teal = image_mod.Pixel{ .r = 20, .g = 180, .b = 170, .a = 255 };
+    const amber = image_mod.Pixel{ .r = 230, .g = 140, .b = 40, .a = 255 };
+    const px = [_]image_mod.Pixel{
+        teal, teal,  teal,  teal,  teal,  teal,  teal,  teal,
+        teal, amber, amber, amber, amber, amber, amber, teal,
+        teal, amber, amber, amber, amber, amber, amber, teal,
+        teal, amber, amber, amber, amber, amber, amber, teal,
+        teal, amber, amber, amber, amber, amber, amber, teal,
+        teal, amber, amber, amber, amber, amber, amber, teal,
+        teal, amber, amber, amber, amber, amber, amber, teal,
+        teal, teal,  teal,  teal,  teal,  teal,  teal,  teal,
+    };
+    const portrait_img = image_mod.Image{
+        .name = "ElderFace",
+        .width = 8,
+        .height = 8,
+        .frame_width = 8,
+        .frame_height = 8,
+        .pixels = &px,
+    };
+    const art = image_mod.Art{ .images = &.{portrait_img} };
+    rt.window.set_art(&art);
+    rt.bind();
+
+    const lyra = rt.world.lookup_entity("Lyra").?;
+    const elder = rt.world.lookup_entity("Elder").?;
+    try rt.vm.set_dialogue_speaker(lyra, elder);
+    _ = try rt.vm.fire_cue(&rt.program.?, "TalksTo", lyra, elder, null);
+    try rt.step_tick();
+
+    const frame = rt.capture();
+    try testing.expectEqualStrings("ElderFace", display_mod.portrait_of(frame, elder).?);
+    rt.render_frame();
+    const dpanel = rt.window.dialogue_panel_for(&rt.window.active_balloon.?);
+    try testing.expectEqual(renderer.DIALOGUE_PORTRAIT_PX, dpanel.layout.inset_w);
+    const cv = rt.window.canvas.?;
+    const px_mid = cv.get_pixel(dpanel.rect.x + 12 + @divTrunc(renderer.DIALOGUE_PORTRAIT_PX, 2), dpanel.rect.y + 12 + @divTrunc(renderer.DIALOGUE_PORTRAIT_PX, 2));
+    try testing.expectEqual(@as(u8, amber.r), px_mid.r);
+    try testing.expectEqual(@as(u8, amber.g), px_mid.g);
+
+    // Clicking the choice text triggers option 0 cleanly.
+    const click_x = dpanel.rect.x + dpanel.layout.text_x + 4;
+    const click_y = dpanel.rect.y + dpanel.layout.choice_top[0] + 4;
+    try testing.expectEqual(BrowserActionTag.dialogue_answered, try rt.dispatch_event(.{ .kind = .pointer_down, .x = click_x, .y = click_y }));
+    try testing.expect(rt.world.has_fact(elder, rt.world.lookup_relation("Greeted").?, null));
+}
