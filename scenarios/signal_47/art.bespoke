@@ -1,4 +1,4 @@
-# Signal 47: shared palette, 60 Hz colour cycles, room PNG backdrops, sprites, and stage hitboxes
+# Signal 47: shared palette, 60 Hz colour cycles, room PNG backdrops, layer masks, sprites, and stage hitboxes
 
 palette:
   ".." transparent
@@ -35,6 +35,9 @@ palette:
   "r2" 162 42 52
   "r3" 228 78 74
   "r4" 252 152 132
+  "lb" 0 0 255
+  "lr" 255 0 0
+  "lg" 0 255 0
 
 cycle "g1" "g2" "g3" "g4" "g5" every 5
 cycle "a1" "a2" "a3" "a4" "a5" every 4
@@ -47,93 +50,85 @@ image BoothArt from "art/radio_booth.png"
 image GenArt from "art/gen_room.png"
 image BayArt from "art/battery_bay.png"
 
-image OperatorSprite:
-  "........w1w1w1w1........"
-  "......w1mhsnmhsnw1......"
-  "......w1s4whwhs4w1......"
-  "......w1w3whwhw3w1......"
-  "........w1s4s4w1........"
-  "......w2s2s2s2s2w2......"
-  "....w2s3s3a3a3s3s3w2...."
-  "....w2s2s2s3s3s2s2w2...."
-  "....w2s2s2s2s2s2s2w2...."
-  "....mh..w1s2s2w1..mh...."
-  "........w1w1w1w1........"
-  "........w1w2w2w1........"
-  "........w1w0w0w1........"
-  "........w1w0w0w1........"
-  "........w1w0w0w1........"
-  "........w0w0w0w0........"
-  "........bgbgbgbg........"
-  "......w0mt....mtw0......"
-  "........................"
+image ObsLayers from "art/obs_deck_layers.png"
+image RelayLayers from "art/relay_hall_layers.png"
+image BoothLayers from "art/radio_booth_layers.png"
+image GenLayers from "art/gen_room_layers.png"
+image BayLayers from "art/battery_bay_layers.png"
 
-image MarenSprite:
-  "........a2a3a3a2........"
-  "......w1a4a4a4a4w1......"
-  "......w1whw3w3whw1......"
-  "......w1a3whwha3w1......"
-  "........w1a5a5w1........"
-  "......w2wlwlwlwlw2......"
-  "....a2a3a2wlwla2a3a2...."
-  "....a2a2wlwlwlwla2a2...."
-  "....mh..a1wdwda1..mh...."
-  "........wdwdwdwd........"
-  "........w1w2w2w1........"
-  "........w1w0w0w1........"
-  "........w1w0w0w1........"
-  "........w1w0w0w1........"
-  "........w0w0w0w0........"
-  "........bgbgbgbg........"
-  "......w0a1....a1w0......"
-  "........................"
+image OperatorSheet from "art/operator_sheet.png" frames 24x20
+image MarenSheet from "art/maren_sheet.png" frames 24x20
+image TobySheet from "art/toby_sheet.png" frames 24x20
 
-image TobySprite:
-  "........wdwlwlwd........"
-  "......wdwls4s4wlwd......"
-  "......w0whmhwhmhw0......"
-  "......w0s3whwhs3w0......"
-  "........w0g3g3w0........"
-  "......w2w3w2w2w3w2......"
-  "....w2w3g2w3w3g2w3w2...."
-  "....w2w2w3w3w3w3w2w2...."
-  "....mh..w1w2w2w1..mh...."
-  "........w1w1w1w1........"
-  "........w0w1w1w0........"
-  "........w0bgbgw0........"
-  "........w0bgbgw0........"
-  "........w0bgbgw0........"
-  "........bgbgbgbg........"
-  "......w0mh....mhw0......"
-  "........................"
+sprite Operator: OperatorSheet
+  idle: 0 for 40, 1 for 24
+  walk right: 2 for 8, 3 for 8
+  walk left: mirror walk right
+  walk down: 0 for 8, 1 for 8
+  walk up: 4 for 8, 5 for 8
+  stand right: 2
+  stand left: mirror stand right
+  stand up: 4
+  talk: 6 for 10, 0 for 10
+  talk down: 6 for 10, 0 for 10
+  talk right: 7 for 10, 2 for 10
+  talk left: mirror talk right
+  talk up: 4 for 12, 5 for 12
 
-sprite Operator: OperatorSprite
-sprite Maren: MarenSprite
-sprite Toby: TobySprite
+sprite Maren: MarenSheet
+  idle: 0 for 40, 1 for 24
+  walk right: 2 for 8, 3 for 8
+  walk left: mirror walk right
+  walk down: 0 for 8, 1 for 8
+  walk up: 4 for 8, 5 for 8
+  stand right: 2
+  stand left: mirror stand right
+  stand up: 4
+  talk: 6 for 10, 0 for 10
+  talk down: 6 for 10, 0 for 10
+  talk right: 7 for 10, 2 for 10
+  talk left: mirror talk right
+  talk up: 4 for 12, 5 for 12
 
-# Interactive hitboxes in art pixels (320x180)
-area StormWindow: 24 18 196 72
-area WeatherScope: 38 92 56 22
-area SteelLocker: 148 88 30 26
-area ObsEastDoor: 246 28 48 86
+sprite Toby: TobySheet
+  idle: 0 for 40, 1 for 24
+  walk right: 2 for 8, 3 for 8
+  walk left: mirror walk right
+  walk down: 0 for 8, 1 for 8
+  walk up: 4 for 8, 5 for 8
+  stand right: 2
+  stand left: mirror stand right
+  stand up: 4
+  talk: 6 for 10, 0 for 10
+  talk down: 6 for 10, 0 for 10
+  talk right: 7 for 10, 2 for 10
+  talk left: mirror talk right
+  talk up: 4 for 12, 5 for 12
 
-area RelayWestDoor: 10 32 30 82
-area RelayNorthDoor: 62 26 38 88
-area SpineTerminal: 118 20 100 94
-area Logbook: 228 72 48 42
-area RelaySouthStair: 282 34 30 80
+# Interactive hitboxes in art pixels (RelayHall is 640x180; all others 320x180)
+area StormWindow: 24 14 196 68
+area WeatherScope: 40 94 44 24
+area FrostVent: 110 118 36 6
+area SteelLocker: 152 74 30 30
+area ObsEastDoor: 256 20 44 86
 
-area BoothSouthDoor: 16 32 34 82
-area StormScope: 72 72 56 34
-area Transceiver: 134 68 114 46
+area RelayWestDoor: 16 24 30 82
+area RelayNorthDoor: 84 18 38 88
+area SpineTerminal: 184 14 100 91
+area Logbook: 472 62 52 43
+area RelaySouthStair: 580 26 32 80
 
-area GenNorthStair: 16 28 34 86
-area DieselGen: 84 52 118 62
-area BreakerPanel: 228 42 56 62
-area GenEastDoor: 288 32 26 82
+area BoothSouthDoor: 16 24 34 82
+area StormScope: 74 62 54 42
+area Transceiver: 134 58 114 46
 
-area BayWestDoor: 16 30 32 84
-area CoolantValve: 64 58 28 54
-area ThermalBus: 106 46 120 66
-area ResetSwitch: 236 56 24 36
-area ShuntLever: 272 44 32 68
+area GenNorthStair: 14 20 34 86
+area DieselGen: 84 52 102 66
+area BreakerPanel: 218 30 56 64
+area GenEastDoor: 286 24 26 82
+
+area BayWestDoor: 16 24 30 82
+area CoolantValve: 60 48 28 56
+area ThermalBus: 104 40 120 64
+area ResetSwitch: 234 48 24 38
+area ShuntLever: 272 38 32 68

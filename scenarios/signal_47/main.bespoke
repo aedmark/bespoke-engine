@@ -8,94 +8,162 @@ player Operator
 
 scene ObsDeck: "Observation Deck"
   cast: Operator
-  props: StormWindow, WeatherScope, SteelLocker, ObsEastDoor
+  props: StormWindow, WeatherScope, FrostVent, SteelLocker, ObsEastDoor
   marks: ObsWest, ObsMiddle, ObsEastDoor
   backdrop: ObsArt
+  layers: ObsLayers
 
 scene RelayHall: "Relay Hall"
   props: RelayWestDoor, RelayNorthDoor, SpineTerminal, Logbook, RelaySouthStair
   cast: Toby
   marks: RelayWestDoor, RelayNorthDoor, RelayMid, RelayRackSpot, RelayTableSpot, RelaySouthStair
   backdrop: RelayArt
+  layers: RelayLayers
 
 scene RadioBooth: "Radio Booth"
   props: BoothSouthDoor, StormScope, Transceiver
   marks: BoothSouthDoor, BoothMid, BoothDesk
   backdrop: BoothArt
+  layers: BoothLayers
 
 scene GenRoom: "Generator Room"
   cast: Maren
   props: GenNorthStair, DieselGen, BreakerPanel, GenEastDoor
   marks: GenNorthStair, GenBay, GenEastCorner, GenEastDoor
   backdrop: GenArt
+  layers: GenLayers
 
 scene BatteryBay: "Battery Bay"
   props: BayWestDoor, CoolantValve, ThermalBus, ResetSwitch, ShuntLever
   marks: BayWestDoor, CryoPost, BayCellTwo, BayCellThree, BayCellFour, BayEastEnd
   backdrop: BayArt
+  layers: BayLayers
 
 room ObsDeck:
-  mark ObsWest at 72 126
-  mark ObsMiddle at 164 126
-  mark ObsEastDoor at 270 126
-  prop StormWindow at 120 124
-  prop WeatherScope at 66 124
-  prop SteelLocker at 164 124
-  prop ObsEastDoor at 270 126
+  mark ObsWest at 28 121
+  mark ObsMiddle at 167 121
+  mark ObsEastDoor at 278 112
+  prop StormWindow at 122 48
+  prop WeatherScope at 62 106
+  prop FrostVent at 128 121
+  prop SteelLocker at 167 89
+  prop ObsEastDoor at 278 63
+  walk to StormWindow at 122 109 facing Up
+  walk to WeatherScope at 62 121 facing Up
+  walk to FrostVent at 128 121 facing Down
+  walk to SteelLocker at 167 110 facing Up
+  walk to ObsEastDoor at 278 112 facing Right
   start Operator at ObsWest
   exit ObsEastDoor to RelayHall at RelayWestDoor
+  scale 100 at 124 to 76 at 106
+  behind 0 0 255 at 118
+  no-go 255 0 0
+  trigger 0 255 0: FrostVent
+  walk area 4 106, 316 106, 316 112, 4 112
+  walk area 4 112, 40 112, 40 118, 4 118
+  walk area 84 112, 316 112, 316 118, 84 118
+  walk area 4 118, 316 118, 316 124, 4 124
 
 room RelayHall:
-  mark RelayWestDoor at 26 126
-  mark RelayNorthDoor at 82 126
-  mark RelayMid at 112 126
-  mark RelayRackSpot at 168 126
-  mark RelayTableSpot at 252 126
-  mark RelaySouthStair at 296 126
-  prop RelayWestDoor at 26 126
-  prop RelayNorthDoor at 82 126
-  prop SpineTerminal at 168 126
-  prop Logbook at 252 126
-  prop RelaySouthStair at 296 126
+  mark RelayWestDoor at 31 114
+  mark RelayNorthDoor at 103 111
+  mark RelayRackSpot at 234 111
+  mark RelayMid at 298 121
+  mark RelayTableSpot at 498 121
+  mark RelaySouthStair at 596 114
+  prop RelayWestDoor at 31 65
+  prop RelayNorthDoor at 103 62
+  prop SpineTerminal at 234 59
+  prop Logbook at 498 83
+  prop RelaySouthStair at 596 66
+  walk to RelayWestDoor at 31 114 facing Left
+  walk to RelayNorthDoor at 103 111 facing Up
+  walk to SpineTerminal at 234 111 facing Up
+  walk to Logbook at 498 111 facing Up
+  walk to RelaySouthStair at 596 114 facing Right
   start Toby at RelayMid
   exit RelayWestDoor to ObsDeck at ObsEastDoor
   exit RelayNorthDoor to RadioBooth at BoothSouthDoor
   exit RelaySouthStair to GenRoom at GenNorthStair
+  scale 100 at 124 to 74 at 106
+  behind 0 0 255 at 118
+  no-go 255 0 0
+  walk area 4 106, 636 106, 636 112, 4 112
+  walk area 4 112, 372 112, 372 118, 4 118
+  walk area 424 112, 636 112, 636 118, 424 118
+  walk area 4 118, 636 118, 636 124, 4 124
 
 room RadioBooth:
-  mark BoothSouthDoor at 34 126
-  mark BoothMid at 100 126
-  mark BoothDesk at 184 126
-  prop BoothSouthDoor at 34 126
-  prop StormScope at 100 124
-  prop Transceiver at 190 126
+  mark BoothSouthDoor at 33 114
+  mark BoothMid at 101 120
+  mark BoothDesk at 191 114
+  prop BoothSouthDoor at 33 65
+  prop StormScope at 101 83
+  prop Transceiver at 191 81
+  walk to BoothSouthDoor at 33 114 facing Left
+  walk to StormScope at 101 111 facing Up
+  walk to Transceiver at 191 111 facing Up
   exit BoothSouthDoor to RelayHall at RelayNorthDoor
+  scale 100 at 124 to 76 at 106
+  behind 0 0 255 at 118
+  no-go 255 0 0
+  walk area 4 106, 316 106, 316 112, 4 112
+  walk area 4 112, 250 112, 250 118, 4 118
+  walk area 288 112, 316 112, 316 118, 288 118
+  walk area 4 118, 316 118, 316 124, 4 124
 
 room GenRoom:
-  mark GenNorthStair at 34 126
-  mark GenBay at 150 126
-  mark GenEastCorner at 256 126
-  mark GenEastDoor at 296 126
-  prop GenNorthStair at 34 126
-  prop DieselGen at 142 124
-  prop BreakerPanel at 256 126
-  prop GenEastDoor at 296 126
+  mark GenNorthStair at 31 120
+  mark GenBay at 135 121
+  mark GenEastCorner at 246 121
+  mark GenEastDoor at 299 114
+  prop GenNorthStair at 31 63
+  prop DieselGen at 135 85
+  prop BreakerPanel at 246 62
+  prop GenEastDoor at 299 65
+  walk to GenNorthStair at 31 114 facing Left
+  walk to DieselGen at 135 121 facing Up
+  walk to BreakerPanel at 246 111 facing Up
+  walk to GenEastDoor at 299 114 facing Right
   start Maren at GenBay
   exit GenNorthStair to RelayHall at RelaySouthStair
   exit GenEastDoor to BatteryBay at BayWestDoor
+  scale 100 at 124 to 76 at 106
+  behind 0 0 255 at 118
+  no-go 255 0 0
+  walk area 4 106, 204 106, 204 112, 4 112
+  walk area 4 112, 84 112, 84 118, 4 118
+  walk area 186 112, 204 112, 204 118, 186 118
+  walk area 4 118, 204 118, 204 124, 4 124
+  walk area Catwalk: 204 106, 282 106, 282 124, 204 124 height 8
+  walk area 282 106, 316 106, 316 124, 282 124
 
 room BatteryBay:
-  prop BayWestDoor at 32 126
-  prop CoolantValve at 78 124
-  prop ThermalBus at 166 124
-  prop ResetSwitch at 248 124
-  prop ShuntLever at 286 126
+  prop BayWestDoor at 31 65
+  prop CoolantValve at 74 76
+  prop ThermalBus at 164 72
+  prop ResetSwitch at 246 67
+  prop ShuntLever at 288 72
+  walk to BayWestDoor at 31 114 facing Left
+  walk to CoolantValve at 74 111 facing Up
+  walk to ThermalBus at 164 111 facing Up
+  walk to ResetSwitch at 246 111 facing Up
+  walk to ShuntLever at 288 114 facing Right
   exit BayWestDoor to GenRoom at GenEastDoor
+  scale 100 at 124 to 76 at 106
+  behind 0 0 255 at 118
+  no-go 255 0 0
+  walk area 4 106, 96 106, 96 124, 4 124
+  walk area TrenchTop: 96 106, 230 106, 230 112, 96 112 height -6
+  walk area TrenchLeft: 96 112, 198 112, 198 118, 96 118 height -6
+  walk area TrenchRight: 224 112, 230 112, 230 118, 224 118 height -6
+  walk area TrenchFront: 96 118, 230 118, 230 124, 96 124 height -6
+  walk area 230 106, 316 106, 316 124, 230 124
 
 grid ThermalRack in BatteryBay:
   size 6 1
-  cell 44
-  origin 0 62
+  cell 10
+  origin -14 3
   flammable 2 0 3 1
   place BayWestDoor 0 0
   place CryoPost 1 0
@@ -114,6 +182,7 @@ name SteelLocker: "Emergency Locker"
 name SpareFuse: "Spare Fuse"
 name StormWindow: "Aurora Window"
 name WeatherScope: "Barometer Scope"
+name FrostVent: "Frost Grate"
 name ObsEastDoor: "Relay Hall Door"
 name RelayWestDoor: "Observation Door"
 name RelayNorthDoor: "Booth Door"
@@ -137,7 +206,7 @@ name AmpKey: "Amplifier Key"
 name Tape46: "Station 46 Tape"
 name Dispatch: "Central Dispatch"
 
-entity SpareFuse, BrineCan, AmpKey, Tape46, Dispatch
+entity SpareFuse, BrineCan, AmpKey, Tape46, Dispatch, FrostVent
 
 alias ObsDeck: "obs", "deck", "observation", "observation deck"
 alias RelayHall: "relay", "hall", "relay hall"
@@ -180,6 +249,8 @@ relation CoolantChilled(can)
 relation ThermalCooled(bay)
 relation ActTwoComplete(who)
 relation WaypointBlocked(mark)
+relation FeltFrost(who)
+relation RelayCameraPanned(who)
 relation BandBriefing(who)
 relation TapeBriefing(who)
 relation AppealedMaren(who)

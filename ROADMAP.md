@@ -46,7 +46,7 @@ Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with m
 
 Goal (maintainer, 2026-12-10): expand `scenarios/signal_47/` so the flagship game exercises the 1.8 and 1.9 spatial, UI, staging, dialogue portrait, sidekick, and interactive music features while staying pure `.bespoke` scripts under the standalone page budget (`D-306`).
 
-- [ ] P71-01 Scene depth and camera upgrade: upgrade Signal 47's rooms with `walk area` floors, layer images (`behind`/`trigger`/`no-go`), scalers, `talk:` loops, `height` (`Raised`/`Lowered`), and at least one wide scrolling room with camera panning (`D-279`..`D-309`).
+- [x] P71-01 Scene depth and camera upgrade: upgrade Signal 47's rooms with `walk area` floors, layer images (`behind`/`trigger`/`no-go`), scalers, `talk:` loops, `height` (`Raised`/`Lowered`), and at least one wide scrolling room with camera panning (`D-279`..`D-309`).
 - [ ] P71-02 Stage UI, modal terminal, and companion mechanics: add at least one context-specific `verbset`, a `HudHidden` modal terminal/calibration screen (`D-320`), and dynamic `InParty` / `Usable(<Actor>)` team puzzle beats (`D-321`, `D-322`).
 - [ ] P71-03 Cutscene choreography, portraits, and atmosphere: upgrade station crisis beats with `act` sequences (`D-311`), `shake screen` bursts (`D-310`), `shade`/`palette` lighting shifts (`D-299`), mid-dialogue staging (`D-323`), and close-up `Portrait` dialogue insets (`D-330`).
 - [ ] P71-04 Interactive station score: wire Signal 47's existing custom FM/SID soundtrack to world-clock `!Name` marks, jumps, layers, and fades reacting to storm intensity and relay power (`D-301`..`D-305`).

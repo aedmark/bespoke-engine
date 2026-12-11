@@ -5,6 +5,21 @@ routine Opening(Operator):
   say Operator: "Relay Station 47. The aurora is humming through the steel ribs."
   say Spine47: "BOOT COMPLETE. PRESS ENTER FOR COMMANDS, [I] FOR FACTS, OR CLICK TO ACT."
 
+on enter RelayHall:
+  if not RelayCameraPanned(Operator):
+    remember RelayCameraPanned(Operator)
+    pan camera to RelayTableSpot over 3 ticks
+    wait 3 ticks
+    camera follows Operator
+
+on cue Steps(Operator, FrostVent):
+  if not FeltFrost(Operator):
+    remember FeltFrost(Operator)
+    say Operator: "Alpine wind whistles up through the floor frost grate beneath the window."
+
+on cue LooksAt(Operator, FrostVent):
+  say Operator: "A steel floor intake grate caked in fine alpine rime."
+
 on cue Surveys(Operator):
   if Here(ObsDeck):
     if ActOneComplete(Operator):
