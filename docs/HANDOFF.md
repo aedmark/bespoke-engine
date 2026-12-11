@@ -12,9 +12,9 @@ Changes: [CHANGELOG.md](CHANGELOG.md). Older sessions: [archive/](archive/README
 
 ## Current state
 
-**Next team, start here (2026-12-10, session 157).** BeSpoke 1.9.0 (`v1.9.0`) is released on `main`; Phase 69 (`P69-01`..`P69-04`, `D-327`..`D-330`) and `P70-01` are complete (`P70-02`..`P70-04` and Phases 71 to 72 open in [ROADMAP.md](../ROADMAP.md)). `P70-01` adds `Floor` mode (`walk area` selection, `height` edits via `walkh` and lift previews, `AreaShut` hatch testing) and non-destructive `shade`/`palette` lighting previews (`D-299`) to [studio/room.js](../studio/room.js), backed by `shades`/`palettes` metadata in `compiler.art_sources` and `studio/project.zig`. Packages stay `BSP1` format 1 and saves stay `BSV1` version 6.
+**Next team, start here (2026-12-10, session 158).** BeSpoke 1.9.0 (`v1.9.0`) is released on `main`; Phase 69 (`P69-01`..`P69-04`, `D-327`..`D-330`), `P70-01`, and `P70-02` are complete (`P70-03`, `P70-04`, and Phases 71 to 72 open in [ROADMAP.md](../ROADMAP.md)). `P70-02` (`D-301`..`D-305`) adds the Tracker's `Int` drawer and grid `!Mark` indicators in [studio/tracker.js](../studio/tracker.js), backed by `compiler.score_sources` and `studio/project.zig` to round-trip `!Name` marks (without repeat folding), `jump ... while` (same and cross-score), `while ... fade` layer guards, `fade` score lines, and `leave at mark`. Packages stay `BSP1` format 1 and saves stay `BSV1` version 6.
 
-_Last updated: 2026-12-10 (P70-01 complete)._
+_Last updated: 2026-12-10 (P70-02 complete)._
 
 **What shipped in 1.9.0 (Phases 66 to 68):**
 - **Demo parity (`P66-01`..`P66-06`, `D-313`..`D-318`):** 27 Studio examples with CI-checked showcase counterparts, Music Showcase hub (`fm-concert`, `sid-concert`, `custom-synth`), Lantern Watch standalone parser page, `pour` opcode `0x63`, and [demo playtest record](runbooks/demo-playtest.md).
@@ -27,7 +27,8 @@ _Last updated: 2026-12-10 (P70-01 complete)._
 
 | Suite | Result |
 | --- | --- |
-| `P70-01` (`2026-12-10`, HEAD) | `zig build test` (all goldens unchanged), `zig build test-studio` (`43/43`), `zig build test-conformance` (`210/210`), `rebuild_site.py`, `studio_smoke.js` (Chrome `Floor`/`AreaShut`/lighting), `browser_smoke.js --touch-targets`, `wasm_smoke.js`, `studio/check_wasm.js`, `check_web_budgets.py`, `build_site.py --check`, `build_studio.py --check`, `check_docs.py` (`0` errors) pass. |
+| `P70-02` (`2026-12-10`, HEAD) | `zig build test` (all goldens unchanged), `zig build test-studio` (`44/44`), `zig build test-conformance` (`210/210`), `rebuild_site.py`, `studio_smoke.js` (`P70-02` interactive tracker round-trip), `browser_smoke.js --touch-targets`, `wasm_smoke.js`, `studio/check_wasm.js`, `check_web_budgets.py`, `build_site.py --check`, `build_studio.py --check`, `check_docs.py` (`0` errors) pass. |
+| `P70-01` (`2026-12-10`, `5c7eb86`) | `zig build test` (all goldens unchanged), `zig build test-studio` (`43/43`), `zig build test-conformance` (`210/210`), `rebuild_site.py`, `studio_smoke.js` (Chrome `Floor`/`AreaShut`/lighting), `browser_smoke.js --touch-targets`, `wasm_smoke.js`, `studio/check_wasm.js`, `check_web_budgets.py`, `build_site.py --check`, `build_studio.py --check`, `check_docs.py` (`0` errors) pass. |
 | `P69-04` (`2026-12-10`, `1af2ec2`) | `zig build test` (all goldens unchanged), `zig build test-conformance` (`210/210`), `rebuild_site.py`, `wasm_smoke.js`, `studio/check_wasm.js`, `check_web_budgets.py`, `build_site.py --check`, `build_studio.py --check`, `check_docs.py` (`0` errors) pass. |
 | `P69-03` (`2026-12-10`, `3e8641c`) | `zig build test` (all goldens unchanged), `zig build test-conformance` (`208/208`), `rebuild_site.py`, `wasm_smoke.js`, `studio/check_wasm.js`, `check_web_budgets.py`, `build_site.py --check`, `build_studio.py --check`, `check_docs.py` (`0` errors) pass. |
 | `P69-02` (`2026-12-10`, `fe6111a`) | `zig build test` (all goldens unchanged), `zig build test-conformance` (`204/204`), `rebuild_site.py`, `wasm_smoke.js`, `studio/check_wasm.js`, `check_web_budgets.py`, `build_site.py --check`, `build_studio.py --check`, `check_docs.py` (`0` errors) pass. |

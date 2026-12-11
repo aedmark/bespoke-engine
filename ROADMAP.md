@@ -54,7 +54,7 @@ Goal (maintainer, 2026-12-10): close the remaining engine and presentation gaps 
 Goal (maintainer, 2026-12-10): bring BeSpoke Studio's visual editors up to parity with the script language features added in Phases 62 through 68.
 
 - [x] P70-01 Room editor depth, rules, and palette previews: preview and edit `walk area` `height` (`D-309`), `AreaShut` testing, and `shade`/`palette` lighting previews (`D-299`) inside `studio/room.js`.
-- [ ] P70-02 Interactive Music Tracker forms: author and round-trip `!Name` marks, `jump ... while`, layer guards (`while ... fade`), `leave at mark`, and `fade` score lines (`D-301`..`D-305`) inside `studio/tracker.js` and `studio/project.zig`.
+- [x] P70-02 Interactive Music Tracker forms: author and round-trip `!Name` marks, `jump ... while`, layer guards (`while ... fade`), `leave at mark`, and `fade` score lines (`D-301`..`D-305`) inside `studio/tracker.js` and `studio/project.zig`.
 - [ ] P70-03 Stage UI and sidekick inspection in Studio: surface `verbset` previews, `HudHidden` toggle testing, `InParty` roster switches, and `Usable(<Actor>)` cues (`D-319`..`D-322`) inside Studio's project/Play panels.
 - [ ] P70-04 Mid-dialogue staging support in `studio/talk.js`: parse, display, and round-trip `wait`, `animate`, `act`, `fire`, and `shake screen` lines inside `dialogue` blocks (`D-323`).
 

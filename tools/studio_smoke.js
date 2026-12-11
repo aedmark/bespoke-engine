@@ -3073,6 +3073,91 @@ async function run(pageUrl) {
     }
     await click('[data-window="tracker"] .g-close');
     console.log('ok  P55-05 tracker instrument drawer creates, auditions, and writes FM/SID patches and @(Name) notes');
+
+    // P70-02: Interactive Music Tracker forms (D-301..D-305): !Name marks, jump while,
+    // layer guard + fade, leave at mark, and fade lines round-trip through Apply and bespoke check.
+    const TRK70_SRC = [
+      'scene Quay:',
+      '  cast: Hero, Guide',
+      '  marks: Pier',
+      '',
+      'relation Danger(who)',
+      'relation Calm(who)',
+      '',
+      'score Theme:',
+      '  lead "t120 c1 c1"',
+      '  bass "o3 c1 c1"',
+      '  scene Quay',
+      '',
+      'score Outro:',
+      '  lead "t120 !Done c1"',
+      '',
+    ].join('\n');
+    await evaluate(WRITE_FIXTURE({ 'main.bespoke': b64(TRK70_SRC) }));
+    await evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d)).then(() => true)`);
+    await evaluate('window.bespokeStudio.openTracker()');
+    await waitFor('P70-02 tracker open', async () => ((await trk()).open && (await trk()).score === 'Theme' ? true : null));
+    await evaluate('window.bespokeStudio.trackerGadget("int-drawer")');
+    await waitFor('P70-02 int drawer open', async () => ((await trk()).intDrawerOpen ? true : null));
+    await evaluate('window.bespokeStudio.trackerSelect(0, 0)');
+    await evaluate(`(() => {
+      const m = document.querySelector('[data-window="tracker"] input[aria-label="Mark Name"]');
+      m.value = 'Top';
+      m.dispatchEvent(new Event('input', { bubbles: true }));
+      window.bespokeStudio.trackerGadget('mark-add');
+      return true;
+    })()`);
+    await waitFor('P70-02 !Top added', async () => ((await trk()).marks.some((m) => m.name === 'Top') ? true : null));
+    await evaluate('window.bespokeStudio.trackerGadget("ord:1");');
+    await waitFor('P70-02 order 1 active', async () => ((await trk()).curOrder === 1 ? true : null));
+    await evaluate('window.bespokeStudio.trackerSelect(0, 0);');
+    await evaluate(`(() => {
+      const setIn = (sel, val, ev = 'input') => {
+        const el = document.querySelector('[data-window="tracker"] ' + sel);
+        el.value = val;
+        el.dispatchEvent(new Event(ev, { bubbles: true }));
+      };
+      setIn('input[aria-label="Mark Name"]', 'Turn');
+      setIn('input[aria-label="Layer Guard bass"]', 'Danger(Guide)');
+      setIn('input[aria-label="Layer Fade bass"]', '4');
+      setIn('input[aria-label="Jump From"]', 'Turn');
+      setIn('select[aria-label="Jump Score"]', 'Outro', 'change');
+      setIn('input[aria-label="Jump To"]', 'Done');
+      setIn('input[aria-label="Jump Guard"]', '!Calm(Guide)');
+      setIn('select[aria-label="Fade Param"]', 'tempo', 'change');
+      setIn('input[aria-label="Fade Target"]', '140');
+      setIn('input[aria-label="Fade Beats"]', '2');
+      setIn('input[aria-label="Fade Guard"]', 'Danger(Guide)');
+      window.bespokeStudio.trackerGadget('mark-add');
+      window.bespokeStudio.trackerGadget('leave-at-mark');
+      window.bespokeStudio.trackerGadget('layer-set:1');
+      window.bespokeStudio.trackerGadget('jump-add');
+      window.bespokeStudio.trackerGadget('fade-add');
+      return true;
+    })()`);
+    const trk70State = await waitFor('P70-02 interactive state ready', async () => {
+      const t = await trk();
+      return (t.marks.length === 2 && t.leaveAtMark && t.layers[1] && t.jumps.length === 1 && t.fades.length === 1) ? t : null;
+    });
+    await evaluate('window.bespokeStudio.trackerGadget("apply")');
+    await waitFor('P70-02 interactive score saved', async () => (!(await trk()).dirty ? true : null));
+    await evaluate('window.bespokeStudio.check()');
+    await waitFor('P70-02 script valid', async () => ((await state()).result && (await state()).result.valid ? true : null));
+    const trk70Reload = await trk();
+    if (trk70Reload.marks.length !== 2 || !trk70Reload.leaveAtMark || trk70Reload.jumps[0].score !== 'Outro' || trk70Reload.fades[0].target !== 140) {
+      throw new Error(`P70-02 round-trip reload mismatch: ${JSON.stringify(trk70Reload)}`);
+    }
+    await evaluate('window.__save = window.bespokeStudio.save(); true');
+    await requester('Save');
+    await click('.req-buttons .gad');
+    await noRequester();
+    const trk70Snap = await evaluate(SNAPSHOT);
+    const trk70Text = Buffer.from(trk70Snap['main.bespoke'].b64, 'base64').toString('latin1');
+    for (const want of ['!Top', '!Turn', 'while Danger(Guide) fade 4', 'jump Turn to Outro Done while !Calm(Guide)', 'fade tempo to 140 over 2 while Danger(Guide)', 'leave at mark']) {
+      if (!trk70Text.includes(want)) throw new Error(`P70-02 saved script missing ${want}:\n${trk70Text}`);
+    }
+    await click('[data-window="tracker"] .g-close');
+    console.log('ok  P70-02 interactive tracker forms (!Mark, jump while, layer guard/fade, fade line, leave at mark) round-trip cleanly');
     const dlgText = Buffer.from(dlgAfter['main.bespoke'].b64, 'base64').toString('latin1');
     const dlgWant = DLG_SRC.replace('say "Well, traveller?"', 'say "Well met, traveller."').replace('    say "Come back soon."\n\n', '    say "Come back soon."\n\ndialogue Farewell:\n  speaker Guide\n  say "Off you go."\n  choice "Wait.":\n    say "No."\n\n');
     if (dlgText !== dlgWant) throw new Error(`dialogue save:\n${JSON.stringify(dlgText)}\nwanted:\n${JSON.stringify(dlgWant)}`);

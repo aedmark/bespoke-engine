@@ -24,7 +24,21 @@ function createTracker(desk, screen, hooks) {
   let selectedName = null;
   let doc = null; // { name, scenes, rows, tempo, loop_row, parts: [Map<row, cell>, ...], editable, reason, block }
   let instDrawerOpen = false;
+  let intDrawerOpen = false;
   let instDraft = null; // { name, kind: 'fm'|'sid', create: bool, fm?: {...}, sid?: {...} }
+  let intDrafts = {
+    mark: '',
+    jumpFrom: '',
+    jumpScore: '',
+    jumpTo: '',
+    jumpGuard: '',
+    fadeParam: 'tempo',
+    fadeTarget: '100',
+    fadeBeats: '1',
+    fadeGuard: '',
+    layers: ['', '', '', ''],
+    layerFades: ['1', '1', '1', '1'],
+  };
   let cursor = { row: 0, ch: 0 };
   let markAnchor = null; // { row, ch } or null
   let blockSel = null; // { r0, r1, c0, c1 }
@@ -298,6 +312,40 @@ function createTracker(desk, screen, hooks) {
     return parts.map((arr) => arr.map((c) => (c ? { ...c, arp: c.arp ? c.arp.slice() : null } : undefined)));
   }
 
+  function parseGuardText(raw) {
+    let s = String(raw || '').trim();
+    if (!s) return { error: 'Enter a fact guard such as Danger(Harbour) or !Calm(Harbour).' };
+    let negated = false;
+    if (s.startsWith('!')) { negated = true; s = s.slice(1).trim(); }
+    else if (/^not\s+/i.test(s)) { negated = true; s = s.slice(3).trim(); }
+    const m = /^([A-Z][A-Za-z0-9_]*)\(\s*([^)]+)\s*\)$/.exec(s);
+    if (!m) return { error: 'Guard must look like Relation(Arg) or !Relation(Arg, Arg2).' };
+    const args = m[2].split(',').map((a) => a.trim()).filter(Boolean);
+    if (args.length < 1 || args.length > 2) return { error: 'Guard takes 1 or 2 arguments.' };
+    for (const arg of args) {
+      if (!/^([A-Z][A-Za-z0-9_]*|[0-9]+)$/.test(arg)) return { error: `Guard argument "${arg}" must start with a capital letter or be a whole number.` };
+    }
+    return { negated, relation: m[1], args };
+  }
+
+  function formatGuard(g) {
+    if (!g) return '';
+    return `${g.negated ? '!' : ''}${g.relation}(${(g.args || []).join(', ')})`;
+  }
+
+  function syncIntDraftsFromDoc(d) {
+    for (let i = 0; i < 4; i++) {
+      const l = d && d.layers ? d.layers[i] : null;
+      intDrafts.layers[i] = l ? formatGuard(l) : '';
+      intDrafts.layerFades[i] = String(l ? l.fade : 1);
+    }
+  }
+
+  function hasInteractiveConfig(d) {
+    if (!d) return false;
+    return Boolean((d.marks && d.marks.length) || d.leaveAtMark || (d.jumps && d.jumps.length) || (d.fades && d.fades.length) || (d.layers && d.layers.some(Boolean)));
+  }
+
   function cloneDoc(d) {
     if (!d) return null;
     const patterns = d.patterns.map((p) => ({ parts: cloneParts(p.parts) }));
@@ -314,6 +362,11 @@ function createTracker(desk, screen, hooks) {
       curOrder,
       order,
       patterns,
+      marks: (d.marks || []).map((m) => ({ row: m.row, name: m.name })),
+      leaveAtMark: Boolean(d.leaveAtMark),
+      layers: (d.layers || [null, null, null, null]).slice(0, 4).map((l) => (l ? { ...l, args: l.args.slice() } : null)),
+      jumps: (d.jumps || []).map((j) => ({ ...j, args: j.args.slice() })),
+      fades: (d.fades || []).map((f) => ({ ...f, args: f.args.slice() })),
       editable: d.editable,
       reason: d.reason,
       block: d.block ? { ...d.block } : null,
@@ -394,6 +447,11 @@ function createTracker(desk, screen, hooks) {
       curOrder: 0,
       order,
       patterns,
+      marks: (raw.marks || []).map((m) => ({ row: m.row, name: m.name })),
+      leaveAtMark: Boolean(raw.leave_at_mark),
+      layers: (raw.layers || [null, null, null, null]).slice(0, 4).map((l) => (l ? { negated: !!l.negated, relation: l.relation, args: (l.args || []).slice(), fade: l.fade ?? 1 } : null)),
+      jumps: (raw.jumps || []).map((j) => ({ from: j.from, to: j.to, score: j.score || null, negated: !!j.negated, relation: j.relation, args: (j.args || []).slice() })),
+      fades: (raw.fades || []).map((f) => ({ param: f.param, target: f.target, beats: f.beats ?? 1, negated: !!f.negated, relation: f.relation, args: (f.args || []).slice() })),
       editable: !!raw.editable,
       reason: raw.reason || '',
       block: raw.block ? { ...raw.block } : null,
@@ -418,11 +476,13 @@ function createTracker(desk, screen, hooks) {
       undoStack = [];
       redoStack = [];
       dirty = false;
+      syncIntDraftsFromDoc(null);
       return;
     }
     const picked = scores.find((s) => s.name === selectedName) || scores[0];
     selectedName = picked.name;
     doc = makeGridDoc(picked);
+    syncIntDraftsFromDoc(doc);
     cursor = { row: Math.min(cursor.row, doc.rows - 1), ch: cursor.ch };
     markAnchor = null;
     blockSel = null;
@@ -628,11 +688,18 @@ function createTracker(desk, screen, hooks) {
     if (changed) render();
   }
 
+  function clampDocMarks() {
+    if (!doc) return;
+    const total = doc.order.length * doc.patRows;
+    doc.marks = (doc.marks || []).filter((m) => m.row >= 0 && m.row < total);
+  }
+
   function stepUndo() {
     if (!undoStack.length) return;
     redoStack.push(cloneDoc(doc));
     doc = undoStack.pop();
     cursor.row = Math.min(cursor.row, doc.rows - 1);
+    syncIntDraftsFromDoc(doc);
     render();
   }
 
@@ -641,6 +708,7 @@ function createTracker(desk, screen, hooks) {
     undoStack.push(cloneDoc(doc));
     doc = redoStack.pop();
     cursor.row = Math.min(cursor.row, doc.rows - 1);
+    syncIntDraftsFromDoc(doc);
     render();
   }
 
@@ -656,6 +724,7 @@ function createTracker(desk, screen, hooks) {
         pat.parts[c].length = Math.min(pat.parts[c].length, nextPatRows);
       }
     }
+    clampDocMarks();
     cursor.row = Math.min(cursor.row, doc.rows - 1);
     render();
   }
@@ -685,6 +754,11 @@ function createTracker(desk, screen, hooks) {
       tempo: doc.tempo,
       loop_row: loopRow != null && loopRow < totalRows ? loopRow : null,
       parts,
+      marks: (doc.marks || []).filter((m) => m.row >= 0 && m.row < totalRows),
+      layers: (doc.layers || [null, null, null, null]).slice(0, 4),
+      jumps: doc.jumps || [],
+      fades: doc.fades || [],
+      leave_at_mark: Boolean(doc.leaveAtMark),
     });
   }
 
@@ -904,12 +978,22 @@ function createTracker(desk, screen, hooks) {
       else if (r % 4 === 0) rowEl.classList.add('trk-beat');
       const isLoopRow = doc.loopOrder === doc.curOrder && (doc.loop_row ?? 0) === r;
       if (isLoopRow) rowEl.classList.add('trk-loop');
+      const globalRow = doc.curOrder * doc.patRows + r;
+      const rowMarks = (doc.marks || []).filter((m) => m.row === globalRow);
+      if (rowMarks.length) rowEl.classList.add('trk-marked');
       const isPlayRow = playing && playOrder === doc.curOrder && playRow === r;
       if (isPlayRow) { rowEl.classList.add('is-playing'); if (follow) scrollTarget = rowEl; }
 
       const num = document.createElement('span');
       num.className = 'trk-rnum';
-      num.textContent = `${isLoopRow ? 'L' : ' '}${String(r).padStart(2, '0')}`;
+      num.textContent = `${isLoopRow ? 'L' : rowMarks.length ? '!' : ' '}${String(r).padStart(2, '0')}`;
+      if (rowMarks.length) {
+        num.title = rowMarks.map((m) => `!${m.name}`).join(', ');
+        const tag = document.createElement('span');
+        tag.className = 'trk-rmark';
+        tag.textContent = rowMarks[0].name.slice(0, 4);
+        num.appendChild(tag);
+      }
       rowEl.appendChild(num);
 
       for (let c = 0; c < 4; c++) {
@@ -1189,6 +1273,177 @@ function createTracker(desk, screen, hooks) {
     win.body.appendChild(box);
   }
 
+  function renderIntDrawer() {
+    if (!intDrawerOpen || !doc || !doc.editable) return;
+    const box = document.createElement('div');
+    box.className = 'trk-inst-drawer';
+    const curGlobalRow = doc.curOrder * doc.patRows + cursor.row;
+
+    const mRow = document.createElement('div');
+    mRow.className = 'trk-inst-row';
+    mRow.appendChild(desk.label(`Mark O${String(doc.curOrder).padStart(2, '0')}:R${String(cursor.row).padStart(2, '0')}:`));
+    const mInp = document.createElement('input');
+    mInp.type = 'text';
+    mInp.className = 'trk-txt';
+    mInp.placeholder = 'Top';
+    mInp.value = intDrafts.mark;
+    mInp.setAttribute('aria-label', 'Mark Name');
+    mInp.addEventListener('input', () => { intDrafts.mark = mInp.value; });
+    mInp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') onMessage({ kind: 'gadget', id: 'mark-add' }); });
+    mRow.appendChild(mInp);
+    mRow.appendChild(desk.button(win, 'mark-add', '+!Mark'));
+    mRow.appendChild(toggleBtn('leave-at-mark', 'Leave at mark', Boolean(doc.leaveAtMark), 'Switch score only on a mark (D-304)'));
+    mRow.appendChild(desk.button(win, 'int-drawer', 'Close'));
+    box.appendChild(mRow);
+
+    if (doc.marks && doc.marks.length) {
+      const pills = document.createElement('div');
+      pills.className = 'trk-inst-row';
+      pills.appendChild(desk.label('Marks:'));
+      doc.marks.forEach((mk, mi) => {
+        const oi = Math.floor(mk.row / doc.patRows);
+        const rr = mk.row % doc.patRows;
+        pills.appendChild(desk.button(win, `mark-go:${mi}`, `!${mk.name}@${oi}:${String(rr).padStart(2, '0')}`));
+        pills.appendChild(desk.button(win, `mark-del:${mi}`, `x!${mk.name}`));
+      });
+      box.appendChild(pills);
+    }
+
+    const lGrid = document.createElement('div');
+    lGrid.className = 'trk-inst-grid';
+    for (let pi = 0; pi < 4; pi++) {
+      const partName = PARTS[pi].toLowerCase();
+      const row = document.createElement('div');
+      row.className = 'trk-inst-row';
+      row.appendChild(desk.label(`${PARTS[pi]}:`));
+      const gInp = document.createElement('input');
+      gInp.type = 'text';
+      gInp.className = 'trk-txt';
+      gInp.placeholder = 'Always on';
+      gInp.value = intDrafts.layers[pi] ?? '';
+      gInp.setAttribute('aria-label', `Layer Guard ${partName}`);
+      gInp.addEventListener('input', () => { intDrafts.layers[pi] = gInp.value; });
+      const fInp = document.createElement('input');
+      fInp.type = 'number';
+      fInp.className = 'trk-num';
+      fInp.min = '0';
+      fInp.max = '64';
+      fInp.value = intDrafts.layerFades[pi] ?? '1';
+      fInp.setAttribute('aria-label', `Layer Fade ${partName}`);
+      fInp.addEventListener('input', () => { intDrafts.layerFades[pi] = fInp.value; });
+      row.appendChild(gInp);
+      row.appendChild(desk.label('fade'));
+      row.appendChild(fInp);
+      row.appendChild(desk.button(win, `layer-set:${pi}`, 'Set'));
+      if (doc.layers[pi]) row.appendChild(desk.button(win, `layer-clear:${pi}`, 'Clear'));
+      lGrid.appendChild(row);
+    }
+    box.appendChild(lGrid);
+
+    const jRow = document.createElement('div');
+    jRow.className = 'trk-inst-row';
+    jRow.appendChild(desk.label('Jump:'));
+    const jFrom = document.createElement('input');
+    jFrom.type = 'text';
+    jFrom.className = 'trk-txt';
+    jFrom.placeholder = 'FromMark';
+    jFrom.value = intDrafts.jumpFrom || ((doc.marks.find((m) => m.row === curGlobalRow) || doc.marks[0] || {}).name || '');
+    jFrom.setAttribute('aria-label', 'Jump From');
+    jFrom.addEventListener('input', () => { intDrafts.jumpFrom = jFrom.value; });
+    const jSc = document.createElement('select');
+    jSc.className = 'trk-select';
+    jSc.setAttribute('aria-label', 'Jump Score');
+    const sameOpt = document.createElement('option');
+    sameOpt.value = '';
+    sameOpt.textContent = '(this score)';
+    sameOpt.selected = !intDrafts.jumpScore;
+    jSc.appendChild(sameOpt);
+    for (const sc of scores) {
+      if (sc.name === doc.name) continue;
+      const o = document.createElement('option');
+      o.value = sc.name;
+      o.textContent = sc.name;
+      o.selected = intDrafts.jumpScore === sc.name;
+      jSc.appendChild(o);
+    }
+    jSc.addEventListener('change', () => { intDrafts.jumpScore = jSc.value; });
+    const jTo = document.createElement('input');
+    jTo.type = 'text';
+    jTo.className = 'trk-txt';
+    jTo.placeholder = 'ToMark';
+    jTo.value = intDrafts.jumpTo;
+    jTo.setAttribute('aria-label', 'Jump To');
+    jTo.addEventListener('input', () => { intDrafts.jumpTo = jTo.value; });
+    const jG = document.createElement('input');
+    jG.type = 'text';
+    jG.className = 'trk-txt';
+    jG.placeholder = '!Calm(Harbour)';
+    jG.value = intDrafts.jumpGuard;
+    jG.setAttribute('aria-label', 'Jump Guard');
+    jG.addEventListener('input', () => { intDrafts.jumpGuard = jG.value; });
+    jRow.append(jFrom, jSc, jTo, jG, desk.button(win, 'jump-add', '+Jump'));
+    box.appendChild(jRow);
+
+    if (doc.jumps && doc.jumps.length) {
+      const jList = document.createElement('div');
+      jList.className = 'trk-inst-row';
+      doc.jumps.forEach((jp, ji) => {
+        const dest = jp.score ? `${jp.score} ${jp.to}` : jp.to;
+        jList.appendChild(desk.button(win, `jump-del:${ji}`, `x jump ${jp.from} -> ${dest} while ${formatGuard(jp)}`));
+      });
+      box.appendChild(jList);
+    }
+
+    const fRow = document.createElement('div');
+    fRow.className = 'trk-inst-row';
+    fRow.appendChild(desk.label('Fade:'));
+    const fPar = document.createElement('select');
+    fPar.className = 'trk-select';
+    fPar.setAttribute('aria-label', 'Fade Param');
+    for (const pName of ['lead', 'bass', 'chords', 'drums', 'tempo', 'transpose']) {
+      const o = document.createElement('option');
+      o.value = pName;
+      o.textContent = pName;
+      o.selected = intDrafts.fadeParam === pName;
+      fPar.appendChild(o);
+    }
+    fPar.addEventListener('change', () => { intDrafts.fadeParam = fPar.value; });
+    const fTgt = document.createElement('input');
+    fTgt.type = 'number';
+    fTgt.className = 'trk-num';
+    fTgt.value = intDrafts.fadeTarget;
+    fTgt.setAttribute('aria-label', 'Fade Target');
+    fTgt.addEventListener('input', () => { intDrafts.fadeTarget = fTgt.value; });
+    const fBts = document.createElement('input');
+    fBts.type = 'number';
+    fBts.className = 'trk-num';
+    fBts.min = '0';
+    fBts.max = '64';
+    fBts.value = intDrafts.fadeBeats;
+    fBts.setAttribute('aria-label', 'Fade Beats');
+    fBts.addEventListener('input', () => { intDrafts.fadeBeats = fBts.value; });
+    const fG = document.createElement('input');
+    fG.type = 'text';
+    fG.className = 'trk-txt';
+    fG.placeholder = 'Urgent(Harbour)';
+    fG.value = intDrafts.fadeGuard;
+    fG.setAttribute('aria-label', 'Fade Guard');
+    fG.addEventListener('input', () => { intDrafts.fadeGuard = fG.value; });
+    fRow.append(fPar, desk.label('to'), fTgt, desk.label('over'), fBts, fG, desk.button(win, 'fade-add', '+Fade'));
+    box.appendChild(fRow);
+
+    if (doc.fades && doc.fades.length) {
+      const fList = document.createElement('div');
+      fList.className = 'trk-inst-row';
+      doc.fades.forEach((fd, fi) => {
+        fList.appendChild(desk.button(win, `fade-del:${fi}`, `x fade ${fd.param} to ${fd.target} over ${fd.beats} while ${formatGuard(fd)}`));
+      });
+      box.appendChild(fList);
+    }
+
+    win.body.appendChild(box);
+  }
+
   function sideBox(titleText, extraCls) {
     const box = document.createElement('div');
     box.className = extraCls ? `trk-side-box ${extraCls}` : 'trk-side-box';
@@ -1294,13 +1549,14 @@ function createTracker(desk, screen, hooks) {
     sel.addEventListener('change', () => {
       selectedName = sel.value;
       const picked = scores.find((s) => s.name === selectedName);
-      if (picked) { doc = makeGridDoc(picked); undoStack = []; redoStack = []; dirty = false; }
+      if (picked) { doc = makeGridDoc(picked); undoStack = []; redoStack = []; dirty = false; syncIntDraftsFromDoc(doc); }
       render();
     });
     bar.appendChild(sel);
     bar.appendChild(desk.button(win, 'new-score', 'New'));
     bar.appendChild(toggleBtn('inst-drawer', 'Inst', instDrawerOpen, 'Open custom FM/SID instrument drawer'));
     if (doc.editable) {
+      bar.appendChild(toggleBtn('int-drawer', hasInteractiveConfig(doc) ? 'Int*' : 'Int', intDrawerOpen, 'Open interactive music drawer (marks, jumps, layers, fades)'));
       bar.appendChild(sepEl());
       bar.appendChild(toggleBtn('play-song', playing && playMode === 'song' ? 'Playing' : 'Play', playing && playMode === 'song', 'Play whole song (Space)'));
       bar.appendChild(toggleBtn('play-pat', playing && playMode === 'pat' ? 'Looping' : 'Loop Pat', playing && playMode === 'pat', 'Loop current pattern'));
@@ -1318,6 +1574,7 @@ function createTracker(desk, screen, hooks) {
     win.body.appendChild(bar);
     renderNewScoreBar();
     renderInstDrawer();
+    renderIntDrawer();
 
     if (!doc.editable) {
       const msg = document.createElement('div');
@@ -1569,15 +1826,170 @@ function createTracker(desk, screen, hooks) {
       render();
       return;
     }
+    if (msg.id.startsWith('mark-go:')) {
+      if (!doc || !doc.editable) return;
+      const mi = Number(msg.id.slice(8));
+      const mk = doc.marks && doc.marks[mi];
+      if (!mk) return;
+      doc.curOrder = Math.max(0, Math.min(doc.order.length - 1, Math.floor(mk.row / doc.patRows)));
+      syncDocParts();
+      cursor.row = mk.row % doc.patRows;
+      render();
+      return;
+    }
+    if (msg.id.startsWith('mark-del:')) {
+      if (!doc || !doc.editable) return;
+      const mi = Number(msg.id.slice(9));
+      if (!doc.marks || mi < 0 || mi >= doc.marks.length) return;
+      pushUndo();
+      doc.marks.splice(mi, 1);
+      render();
+      return;
+    }
+    if (msg.id.startsWith('layer-set:')) {
+      if (!doc || !doc.editable) return;
+      const pi = Number(msg.id.slice(10));
+      const rawGuard = (win.body.querySelector(`input[aria-label="Layer Guard ${PARTS[pi].toLowerCase()}"]`) || {}).value ?? intDrafts.layers[pi];
+      const rawFade = (win.body.querySelector(`input[aria-label="Layer Fade ${PARTS[pi].toLowerCase()}"]`) || {}).value ?? intDrafts.layerFades[pi];
+      intDrafts.layers[pi] = rawGuard;
+      intDrafts.layerFades[pi] = String(rawFade);
+      const trimmed = String(rawGuard || '').trim();
+      if (!trimmed) {
+        if (doc.layers[pi]) { pushUndo(); doc.layers[pi] = null; }
+        statusLine = `Cleared layer guard on ${PARTS[pi]}.`;
+        render();
+        return;
+      }
+      const g = parseGuardText(trimmed);
+      if (g.error) { statusLine = g.error; render(); return; }
+      const fade = Number(String(rawFade || '1').trim());
+      if (!Number.isInteger(fade) || fade < 0 || fade > 64) { statusLine = 'Layer fade must be 0 to 64 beats.'; render(); return; }
+      pushUndo();
+      doc.layers[pi] = { ...g, fade };
+      statusLine = `Set ${PARTS[pi]} layer: while ${formatGuard(g)}${fade !== 1 ? ` fade ${fade}` : ''}.`;
+      render();
+      return;
+    }
+    if (msg.id.startsWith('layer-clear:')) {
+      if (!doc || !doc.editable) return;
+      const pi = Number(msg.id.slice(12));
+      if (doc.layers[pi]) { pushUndo(); doc.layers[pi] = null; }
+      intDrafts.layers[pi] = '';
+      intDrafts.layerFades[pi] = '1';
+      render();
+      return;
+    }
+    if (msg.id.startsWith('jump-del:')) {
+      if (!doc || !doc.editable) return;
+      const ji = Number(msg.id.slice(9));
+      if (!doc.jumps || ji < 0 || ji >= doc.jumps.length) return;
+      pushUndo();
+      doc.jumps.splice(ji, 1);
+      render();
+      return;
+    }
+    if (msg.id.startsWith('fade-del:')) {
+      if (!doc || !doc.editable) return;
+      const fi = Number(msg.id.slice(9));
+      if (!doc.fades || fi < 0 || fi >= doc.fades.length) return;
+      pushUndo();
+      doc.fades.splice(fi, 1);
+      render();
+      return;
+    }
     switch (msg.id) {
       case 'new-score': creatingScore = !creatingScore; render(); break;
       case 'create-confirm': await newScore(); break;
       case 'create-cancel': creatingScore = false; render(); break;
       case 'inst-drawer':
         instDrawerOpen = !instDrawerOpen;
-        if (instDrawerOpen && !instDraft && instruments.length) instDraft = cloneInstToDraft(instruments[0]);
+        if (instDrawerOpen) {
+          intDrawerOpen = false;
+          if (!instDraft && instruments.length) instDraft = cloneInstToDraft(instruments[0]);
+        }
         render();
         break;
+      case 'int-drawer':
+        intDrawerOpen = !intDrawerOpen;
+        if (intDrawerOpen) { instDrawerOpen = false; syncIntDraftsFromDoc(doc); }
+        render();
+        break;
+      case 'leave-at-mark':
+        if (doc && doc.editable) {
+          pushUndo();
+          doc.leaveAtMark = !doc.leaveAtMark;
+          render();
+        }
+        break;
+      case 'mark-add': {
+        if (!doc || !doc.editable) break;
+        const name = String((win.body.querySelector('input[aria-label="Mark Name"]') || {}).value ?? intDrafts.mark).trim().replace(/^!/, '');
+        if (!/^[A-Z][A-Za-z0-9_]{0,63}$/.test(name)) {
+          statusLine = 'A mark name must start with a capital letter (e.g. Top).';
+          render();
+          break;
+        }
+        if (doc.marks.some((m) => m.name === name)) {
+          statusLine = `Score already defines mark !${name}.`;
+          render();
+          break;
+        }
+        const row = doc.curOrder * doc.patRows + cursor.row;
+        pushUndo();
+        doc.marks.push({ row, name });
+        doc.marks.sort((a, b) => a.row - b.row || a.name.localeCompare(b.name));
+        intDrafts.mark = '';
+        statusLine = `Added mark !${name} at O${String(doc.curOrder).padStart(2, '0')}:R${String(cursor.row).padStart(2, '0')}.`;
+        render();
+        break;
+      }
+      case 'jump-add': {
+        if (!doc || !doc.editable) break;
+        const from = String((win.body.querySelector('input[aria-label="Jump From"]') || {}).value ?? intDrafts.jumpFrom).trim().replace(/^!/, '');
+        const scoreName = String((win.body.querySelector('select[aria-label="Jump Score"]') || {}).value ?? intDrafts.jumpScore).trim();
+        const to = String((win.body.querySelector('input[aria-label="Jump To"]') || {}).value ?? intDrafts.jumpTo).trim().replace(/^!/, '');
+        const gRaw = (win.body.querySelector('input[aria-label="Jump Guard"]') || {}).value ?? intDrafts.jumpGuard;
+        if (!/^[A-Z][A-Za-z0-9_]{0,63}$/.test(from) || !/^[A-Z][A-Za-z0-9_]{0,63}$/.test(to)) {
+          statusLine = 'Jump From and To mark names must start with a capital letter.';
+          render();
+          break;
+        }
+        const g = parseGuardText(gRaw);
+        if (g.error) { statusLine = g.error; render(); break; }
+        pushUndo();
+        doc.jumps.push({ from, to, score: scoreName || null, ...g });
+        intDrafts.jumpTo = '';
+        intDrafts.jumpGuard = '';
+        statusLine = `Added jump ${from} -> ${scoreName ? `${scoreName} ` : ''}${to}.`;
+        render();
+        break;
+      }
+      case 'fade-add': {
+        if (!doc || !doc.editable) break;
+        const param = String((win.body.querySelector('select[aria-label="Fade Param"]') || {}).value ?? intDrafts.fadeParam);
+        const target = Number(String((win.body.querySelector('input[aria-label="Fade Target"]') || {}).value ?? intDrafts.fadeTarget).trim());
+        const beats = Number(String((win.body.querySelector('input[aria-label="Fade Beats"]') || {}).value ?? intDrafts.fadeBeats).trim());
+        const gRaw = (win.body.querySelector('input[aria-label="Fade Guard"]') || {}).value ?? intDrafts.fadeGuard;
+        const bounds = param === 'tempo' ? [25, 400] : param === 'transpose' ? [-24, 24] : [0, 100];
+        if (!Number.isInteger(target) || target < bounds[0] || target > bounds[1]) {
+          statusLine = `fade ${param} target must be ${bounds[0]} to ${bounds[1]}.`;
+          render();
+          break;
+        }
+        if (!Number.isInteger(beats) || beats < 0 || beats > 64) {
+          statusLine = 'Fade duration must be 0 to 64 beats.';
+          render();
+          break;
+        }
+        const g = parseGuardText(gRaw);
+        if (g.error) { statusLine = g.error; render(); break; }
+        pushUndo();
+        doc.fades.push({ param, target, beats, ...g });
+        intDrafts.fadeGuard = '';
+        statusLine = `Added fade ${param} to ${target} over ${beats}.`;
+        render();
+        break;
+      }
       case 'inst-new-fm': startNewInstrument('fm'); break;
       case 'inst-new-sid': startNewInstrument('sid'); break;
       case 'inst-audition': auditionCustomPatch(instDraft); break;
@@ -1629,6 +2041,8 @@ function createTracker(desk, screen, hooks) {
       case 'ord-add':
         if (doc && doc.editable) {
           pushUndo();
+          const insAt = (doc.curOrder + 1) * doc.patRows;
+          for (const m of doc.marks) if (m.row >= insAt) m.row += doc.patRows;
           doc.order.splice(doc.curOrder + 1, 0, doc.order[doc.curOrder]);
           doc.curOrder++;
           syncDocParts();
@@ -1638,6 +2052,8 @@ function createTracker(desk, screen, hooks) {
       case 'pat-new':
         if (doc && doc.editable) {
           pushUndo();
+          const insAt = (doc.curOrder + 1) * doc.patRows;
+          for (const m of doc.marks) if (m.row >= insAt) m.row += doc.patRows;
           const patIdx = doc.patterns.length;
           doc.patterns.push({ parts: [[], [], [], []] });
           doc.order.splice(doc.curOrder + 1, 0, patIdx);
@@ -1649,6 +2065,11 @@ function createTracker(desk, screen, hooks) {
       case 'ord-del':
         if (doc && doc.editable && doc.order.length > 1) {
           pushUndo();
+          const remStart = doc.curOrder * doc.patRows;
+          const remEnd = remStart + doc.patRows;
+          doc.marks = doc.marks
+            .filter((m) => m.row < remStart || m.row >= remEnd)
+            .map((m) => (m.row >= remEnd ? { ...m, row: m.row - doc.patRows } : m));
           doc.order.splice(doc.curOrder, 1);
           if (doc.loopOrder === doc.curOrder) doc.loopOrder = null;
           else if (doc.loopOrder != null && doc.loopOrder > doc.curOrder) doc.loopOrder--;
@@ -1716,6 +2137,7 @@ function createTracker(desk, screen, hooks) {
     selectedName = null;
     doc = null;
     instDrawerOpen = false;
+    intDrawerOpen = false;
     instDraft = null;
     undoStack = [];
     redoStack = [];
@@ -1737,9 +2159,18 @@ function createTracker(desk, screen, hooks) {
     setPreset,
     toggleInstDrawer: (openFlag) => {
       instDrawerOpen = openFlag === undefined ? !instDrawerOpen : !!openFlag;
-      if (instDrawerOpen && !instDraft && instruments.length) instDraft = cloneInstToDraft(instruments[0]);
+      if (instDrawerOpen) {
+        intDrawerOpen = false;
+        if (!instDraft && instruments.length) instDraft = cloneInstToDraft(instruments[0]);
+      }
       if (win) render();
       return instDrawerOpen;
+    },
+    toggleIntDrawer: (openFlag) => {
+      intDrawerOpen = openFlag === undefined ? !intDrawerOpen : !!openFlag;
+      if (intDrawerOpen) { instDrawerOpen = false; syncIntDraftsFromDoc(doc); }
+      if (win) render();
+      return intDrawerOpen;
     },
     startNewInstrument,
     auditionCustomPatch: () => auditionCustomPatch(instDraft),
@@ -1773,6 +2204,12 @@ function createTracker(desk, screen, hooks) {
       follow,
       activePreset,
       instDrawerOpen,
+      intDrawerOpen,
+      marks: doc ? doc.marks.map((m) => ({ ...m })) : [],
+      leaveAtMark: doc ? doc.leaveAtMark : false,
+      layers: doc ? doc.layers.map((l) => (l ? { ...l, args: l.args.slice() } : null)) : [null, null, null, null],
+      jumps: doc ? doc.jumps.map((j) => ({ ...j, args: j.args.slice() })) : [],
+      fades: doc ? doc.fades.map((f) => ({ ...f, args: f.args.slice() })) : [],
       instruments: instruments.map((i) => ({ name: i.name, kind: i.kind })),
       instDraft,
       audioPeak,

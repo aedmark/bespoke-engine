@@ -1668,6 +1668,54 @@ pub const Project = struct {
             } else {
                 try w.raw("[],[],[],[]");
             }
+            try w.raw("],\"marks\":[");
+            for (dec.marks, 0..) |mk, mi| {
+                if (mi > 0) try w.raw(",");
+                try w.raw("{\"row\":");
+                try w.number(mk.row);
+                try w.raw(",\"name\":");
+                try w.string(mk.name);
+                try w.raw("}");
+            }
+            try w.raw("],\"leave_at_mark\":");
+            try w.raw(if (sc.leave_at_mark) "true" else "false");
+            try w.raw(",\"layers\":[");
+            for (sc.layers, 0..) |maybe_layer, li| {
+                if (li > 0) try w.raw(",");
+                if (maybe_layer) |layer| {
+                    try w.raw("{");
+                    try write_guard_json(&w, layer.negated, layer.relation, layer.args, false);
+                    try w.raw(",\"fade\":");
+                    try w.number(layer.fade);
+                    try w.raw("}");
+                } else {
+                    try w.raw("null");
+                }
+            }
+            try w.raw("],\"jumps\":[");
+            for (sc.jumps, 0..) |jp, ji| {
+                if (ji > 0) try w.raw(",");
+                try w.raw("{\"from\":");
+                try w.string(jp.from);
+                try w.raw(",\"to\":");
+                try w.string(jp.to);
+                try w.raw(",\"score\":");
+                if (jp.score) |js| try w.string(js) else try w.raw("null");
+                try write_guard_json(&w, jp.negated, jp.relation, jp.args, true);
+                try w.raw("}");
+            }
+            try w.raw("],\"fades\":[");
+            for (sc.fades, 0..) |fd, fi| {
+                if (fi > 0) try w.raw(",");
+                try w.raw("{\"param\":");
+                try w.string(@tagName(fd.param));
+                try w.raw(",\"target\":");
+                try w.number(fd.target);
+                try w.raw(",\"beats\":");
+                try w.number(fd.beats);
+                try write_guard_json(&w, fd.negated, fd.relation, fd.args, true);
+                try w.raw("}");
+            }
             try w.raw("]}");
         }
         try w.raw("],\"instruments\":[");
@@ -1730,8 +1778,25 @@ pub const Project = struct {
         try lines.append(a, try std.fmt.allocPrint(a, "score {s}:", .{req.name}));
         var wrote_part = false;
         for (0..bespoke.mml.PART_COUNT) |pi| {
-            if (mml_parts[pi].len > 0) {
-                try lines.append(a, try std.fmt.allocPrint(a, "  {s} \"{s}\"", .{ bespoke.mml.PART_NAMES[pi], mml_parts[pi] }));
+            const has_layer = req.layers[pi] != null;
+            if (mml_parts[pi].len > 0 or has_layer) {
+                var part_line: std.ArrayList(u8) = .empty;
+                try part_line.print(a, "  {s} \"{s}\"", .{ bespoke.mml.PART_NAMES[pi], mml_parts[pi] });
+                if (req.layers[pi]) |layer| {
+                    if (layer.fade > bespoke.mml.MAX_LAYER_FADE) {
+                        return self.refuse_room("layer fade takes at most 64 beats");
+                    }
+                    try part_line.append(a, ' ');
+                    if (try append_music_guard(&part_line, a, .{
+                        .negated = layer.negated,
+                        .relation = layer.relation,
+                        .args = layer.args,
+                    })) |err_msg| return self.refuse_room(err_msg);
+                    if (layer.fade != bespoke.mml.DEFAULT_LAYER_FADE) {
+                        try part_line.print(a, " fade {d}", .{layer.fade});
+                    }
+                }
+                try lines.append(a, try part_line.toOwnedSlice(a));
                 wrote_part = true;
             }
         }
@@ -1740,6 +1805,56 @@ pub const Project = struct {
         }
         for (req.scenes) |scene_name| {
             try lines.append(a, try std.fmt.allocPrint(a, "  scene {s}", .{scene_name}));
+        }
+        if (req.jumps.len > bespoke.mml.MAX_JUMPS) {
+            return self.refuse_room("score has too many jumps");
+        }
+        for (req.jumps) |jp| {
+            if (!valid_cap_ident(jp.from) or !valid_cap_ident(jp.to)) {
+                return self.refuse_room("jump mark names must start with a capital letter");
+            }
+            var jline: std.ArrayList(u8) = .empty;
+            if (jp.score) |js| {
+                if (js.len > 0) {
+                    if (!valid_cap_ident(js)) return self.refuse_room("jump target score must start with a capital letter");
+                    try jline.print(a, "  jump {s} to {s} {s} ", .{ jp.from, js, jp.to });
+                } else {
+                    try jline.print(a, "  jump {s} to {s} ", .{ jp.from, jp.to });
+                }
+            } else {
+                try jline.print(a, "  jump {s} to {s} ", .{ jp.from, jp.to });
+            }
+            if (try append_music_guard(&jline, a, .{
+                .negated = jp.negated,
+                .relation = jp.relation,
+                .args = jp.args,
+            })) |err_msg| return self.refuse_room(err_msg);
+            try lines.append(a, try jline.toOwnedSlice(a));
+        }
+        if (req.fades.len > bespoke.mml.MAX_FADE_LINES) {
+            return self.refuse_room("score has too many fade lines");
+        }
+        for (req.fades) |fd| {
+            const param = bespoke.mml.FadeParam.from_word(fd.param) orelse
+                return self.refuse_room("fade moves lead, bass, chords, drums, tempo, or transpose");
+            const r = param.range();
+            if (fd.target < r.min or fd.target > r.max) {
+                return self.refuse_room("fade target is out of range");
+            }
+            if (fd.beats > bespoke.mml.MAX_LAYER_FADE) {
+                return self.refuse_room("fade takes at most 64 beats");
+            }
+            var fline: std.ArrayList(u8) = .empty;
+            try fline.print(a, "  fade {s} to {d} over {d} ", .{ fd.param, fd.target, fd.beats });
+            if (try append_music_guard(&fline, a, .{
+                .negated = fd.negated,
+                .relation = fd.relation,
+                .args = fd.args,
+            })) |err_msg| return self.refuse_room(err_msg);
+            try lines.append(a, try fline.toOwnedSlice(a));
+        }
+        if (req.leave_at_mark) {
+            try lines.append(a, "  leave at mark");
         }
 
         if (req.create) {
@@ -2434,6 +2549,16 @@ const GridCell = struct {
     tempo: ?u16 = null,
 };
 
+const DecodedMark = struct {
+    row: usize,
+    name: []const u8,
+
+    fn before(_: void, a: DecodedMark, b: DecodedMark) bool {
+        if (a.row != b.row) return a.row < b.row;
+        return std.mem.lessThan(u8, a.name, b.name);
+    }
+};
+
 const DecodedScore = struct {
     editable: bool = true,
     reason: []const u8 = "",
@@ -2441,12 +2566,14 @@ const DecodedScore = struct {
     loop_row: ?usize = null,
     tempo: u16 = bespoke.mml.DEFAULT_TEMPO,
     parts: [bespoke.mml.PART_COUNT][]GridCell = .{ &.{}, &.{}, &.{}, &.{} },
+    marks: []const DecodedMark = &.{},
 };
 
 fn decode_score_grid(a: Allocator, sc: compiler.ScoreInfo, insts: []const compiler.InstrumentInfo) !DecodedScore {
     var out = DecodedScore{};
     var part_lens: [bespoke.mml.PART_COUNT]usize = .{ 0, 0, 0, 0 };
     var part_bufs: [bespoke.mml.PART_COUNT][]GridCell = undefined;
+    var marks_list: std.ArrayList(DecodedMark) = .empty;
     for (0..bespoke.mml.PART_COUNT) |i| {
         part_bufs[i] = try a.alloc(GridCell, MAX_TRACKER_ROWS);
         @memset(part_bufs[i], GridCell{});
@@ -2508,7 +2635,23 @@ fn decode_score_grid(a: Allocator, sc: compiler.ScoreInfo, insts: []const compil
                     pending_voice = .{ .kind = .custom, .name = try a.dupe(u8, sid_names[n]) };
                 },
                 .arp => |arp| pending_arp = arp,
-                .mark => return .{ .editable = false, .reason = "score has music marks the tracker does not keep" },
+                .mark => |mk| {
+                    if (row >= MAX_TRACKER_ROWS) {
+                        return .{ .editable = false, .reason = "score exceeds 1024 tracker rows" };
+                    }
+                    const mname = mk.name(sc.parts[i]);
+                    const seen_row = for (marks_list.items) |existing| {
+                        if (std.mem.eql(u8, existing.name, mname)) break existing.row;
+                    } else null;
+                    if (seen_row) |prior_row| {
+                        if (prior_row != row) return .{ .editable = false, .reason = "parts place the same mark on different rows" };
+                    } else {
+                        if (marks_list.items.len >= bespoke.mml.MAX_MARKS) {
+                            return .{ .editable = false, .reason = "score exceeds 64 marks" };
+                        }
+                        try marks_list.append(a, .{ .row = row, .name = try a.dupe(u8, mname) });
+                    }
+                },
                 .note, .rest, .hit => {
                     const ticks = ev.ticks();
                     if (ticks == 0 or ticks % TRACKER_STEP_TICKS != 0) {
@@ -2562,6 +2705,11 @@ fn decode_score_grid(a: Allocator, sc: compiler.ScoreInfo, insts: []const compil
     }
 
     if (first_tempo) |t| out.tempo = t;
+    for (marks_list.items) |mk| {
+        if (mk.row >= out.rows) return .{ .editable = false, .reason = "score has a mark after its last row" };
+    }
+    std.sort.block(DecodedMark, marks_list.items, {}, DecodedMark.before);
+    out.marks = try marks_list.toOwnedSlice(a);
     for (0..bespoke.mml.PART_COUNT) |i| {
         out.parts[i] = part_bufs[i][0..part_lens[i]];
     }
@@ -2631,8 +2779,14 @@ fn serialize_grid_to_mml(
     loop_row: ?usize,
     is_percussion: bool,
     base_tempo: ?u16,
+    marks: []const DecodedMark,
 ) ![]const u8 {
-    return serialize_grid_to_mml_opts(a, cells, rows, loop_row, is_percussion, base_tempo, false, false);
+    return serialize_grid_to_mml_opts(a, cells, rows, loop_row, is_percussion, base_tempo, false, false, marks);
+}
+
+fn row_has_mark(marks: []const DecodedMark, row: usize) bool {
+    for (marks) |mk| if (mk.row == row) return true;
+    return false;
 }
 
 fn serialize_grid_to_mml_opts(
@@ -2644,8 +2798,9 @@ fn serialize_grid_to_mml_opts(
     base_tempo: ?u16,
     force_first_oct: bool,
     emit_empty_rests: bool,
+    marks: []const DecodedMark,
 ) ![]const u8 {
-    var has_content = emit_empty_rests or loop_row != null or base_tempo != null;
+    var has_content = emit_empty_rests or loop_row != null or base_tempo != null or marks.len > 0;
     if (!has_content) {
         for (cells[0..rows]) |c| {
             if (c.kind != .rest or c.vol != null or c.voice != null or c.arp != null or c.tempo != null) {
@@ -2660,6 +2815,8 @@ fn serialize_grid_to_mml_opts(
     var cur_oct: i32 = @intCast(bespoke.mml.DEFAULT_OCTAVE);
     var first_note = force_first_oct;
     var started_tokens = false;
+    var last_midi: ?u8 = null;
+    var last_drum: ?bespoke.mml.Drum = null;
 
     const note_names = [12][]const u8{ "c", "c+", "d", "d+", "e", "f", "f+", "g", "g+", "a", "a+", "b" };
 
@@ -2669,6 +2826,13 @@ fn serialize_grid_to_mml_opts(
             if (lr == r) {
                 if (started_tokens) try out.append(a, ' ');
                 try out.append(a, 'L');
+                started_tokens = true;
+            }
+        }
+        for (marks) |mk| {
+            if (mk.row == r) {
+                if (started_tokens) try out.append(a, ' ');
+                try out.print(a, "!{s}", .{mk.name});
                 started_tokens = true;
             }
         }
@@ -2706,15 +2870,21 @@ fn serialize_grid_to_mml_opts(
             }
         }
 
-        if (c.kind == .note and !is_percussion) {
+        const effective_note: ?u8 = if (c.kind == .note) c.midi else if (c.kind == .hold) last_midi else null;
+        const effective_drum: ?bespoke.mml.Drum = if (c.kind == .drum) c.drum else if (c.kind == .hold) last_drum else null;
+        if (effective_note != null and !is_percussion) {
+            const midi = effective_note.?;
+            last_midi = midi;
+            last_drum = null;
             var steps: usize = 1;
             while (r + steps < rows and cells[r + steps].kind == .hold) : (steps += 1) {
                 if (loop_row) |lr| {
                     if (r + steps == lr) break;
                 }
+                if (row_has_mark(marks, r + steps)) break;
             }
-            const oct: i32 = @divFloor(@as(i32, c.midi), 12) - 1;
-            const semi: usize = @intCast(@mod(@as(i32, c.midi), 12));
+            const oct: i32 = @divFloor(@as(i32, midi), 12) - 1;
+            const semi: usize = @intCast(@mod(@as(i32, midi), 12));
             if (oct != cur_oct or first_note) {
                 if (started_tokens) try out.append(a, ' ');
                 try out.print(a, "o{d}", .{oct});
@@ -2726,14 +2896,18 @@ fn serialize_grid_to_mml_opts(
             try emit_steps_mml(&out, a, note_names[semi], steps);
             started_tokens = true;
             r += steps;
-        } else if (c.kind == .drum and is_percussion) {
+        } else if (effective_drum != null and is_percussion) {
+            const drm = effective_drum.?;
+            last_drum = drm;
+            last_midi = null;
             var steps: usize = 1;
             while (r + steps < rows and cells[r + steps].kind == .hold) : (steps += 1) {
                 if (loop_row) |lr| {
                     if (r + steps == lr) break;
                 }
+                if (row_has_mark(marks, r + steps)) break;
             }
-            const sym = switch (c.drum) {
+            const sym = switch (drm) {
                 .kick => "k",
                 .snare => "s",
                 .hat => "h",
@@ -2743,11 +2917,14 @@ fn serialize_grid_to_mml_opts(
             started_tokens = true;
             r += steps;
         } else {
+            last_midi = null;
+            last_drum = null;
             var steps: usize = 1;
             while (r + steps < rows) : (steps += 1) {
                 if (loop_row) |lr| {
                     if (r + steps == lr) break;
                 }
+                if (row_has_mark(marks, r + steps)) break;
                 const next = cells[r + steps];
                 if (next.kind != .rest and next.kind != .hold) break;
                 if (next.vol != null or next.voice != null or next.arp != null or next.tempo != null) break;
@@ -2769,8 +2946,9 @@ fn serialize_score_with_patterns(
     loop_row: ?usize,
     is_percussion: bool,
     base_tempo: ?u16,
+    marks: []const DecodedMark,
 ) ![]const u8 {
-    var has_content = loop_row != null or base_tempo != null;
+    var has_content = loop_row != null or base_tempo != null or marks.len > 0;
     if (!has_content) {
         for (cells[0..rows]) |c| {
             if (c.kind != .rest or c.vol != null or c.voice != null or c.arp != null or c.tempo != null) {
@@ -2785,15 +2963,23 @@ fn serialize_score_with_patterns(
     const segs = try a.alloc([]const u8, num_pats);
     const seg_has_inner_loop = try a.alloc(bool, num_pats);
     const seg_loop_before = try a.alloc(bool, num_pats);
+    const seg_has_mark = try a.alloc(bool, num_pats);
 
     for (0..num_pats) |k| {
         const start = k * pat_rows;
         const end = start + pat_rows;
         const loop_before = if (loop_row) |lr| lr == start else false;
         const local_lr: ?usize = if (loop_row) |lr| (if (lr > start and lr < end) lr - start else null) else null;
+        var local_marks: std.ArrayList(DecodedMark) = .empty;
+        for (marks) |mk| {
+            if (mk.row >= start and mk.row < end) {
+                try local_marks.append(a, .{ .row = mk.row - start, .name = mk.name });
+            }
+        }
         seg_loop_before[k] = loop_before;
         seg_has_inner_loop[k] = local_lr != null;
-        segs[k] = try serialize_grid_to_mml_opts(a, cells[start..end], pat_rows, local_lr, is_percussion, null, true, true);
+        seg_has_mark[k] = local_marks.items.len > 0;
+        segs[k] = try serialize_grid_to_mml_opts(a, cells[start..end], pat_rows, local_lr, is_percussion, null, true, true, local_marks.items);
     }
 
     var out: std.ArrayList(u8) = .empty;
@@ -2811,9 +2997,9 @@ fn serialize_score_with_patterns(
             started = true;
         }
         var count: usize = 1;
-        if (!seg_has_inner_loop[k]) {
+        if (!seg_has_inner_loop[k] and !seg_has_mark[k]) {
             while (k + count < num_pats) : (count += 1) {
-                if (seg_loop_before[k + count] or seg_has_inner_loop[k + count]) break;
+                if (seg_loop_before[k + count] or seg_has_inner_loop[k + count] or seg_has_mark[k + count]) break;
                 if (!std.mem.eql(u8, segs[k + count], segs[k])) break;
             }
         }
@@ -2828,6 +3014,42 @@ fn serialize_score_with_patterns(
     }
     return out.toOwnedSlice(a);
 }
+
+const MusicGuardReq = struct {
+    negated: bool = false,
+    relation: []const u8 = "",
+    args: []const []const u8 = &.{},
+};
+
+const ScoreMarkReq = struct {
+    row: usize,
+    name: []const u8,
+};
+
+const ScoreJumpReq = struct {
+    from: []const u8,
+    to: []const u8,
+    score: ?[]const u8 = null,
+    negated: bool = false,
+    relation: []const u8 = "",
+    args: []const []const u8 = &.{},
+};
+
+const ScoreLayerReq = struct {
+    negated: bool = false,
+    relation: []const u8 = "",
+    args: []const []const u8 = &.{},
+    fade: u8 = bespoke.mml.DEFAULT_LAYER_FADE,
+};
+
+const ScoreFadeReq = struct {
+    param: []const u8 = "",
+    target: i32 = 100,
+    beats: u8 = bespoke.mml.DEFAULT_LAYER_FADE,
+    negated: bool = false,
+    relation: []const u8 = "",
+    args: []const []const u8 = &.{},
+};
 
 const ScoreCellReq = struct {
     row: usize,
@@ -2849,9 +3071,76 @@ const ScoreWriteReq = struct {
     tempo: u16 = bespoke.mml.DEFAULT_TEMPO,
     loop_row: ?usize = null,
     parts: [bespoke.mml.PART_COUNT][]const ScoreCellReq = .{ &.{}, &.{}, &.{}, &.{} },
+    marks: []const ScoreMarkReq = &.{},
+    layers: [bespoke.mml.PART_COUNT]?ScoreLayerReq = .{ null, null, null, null },
+    jumps: []const ScoreJumpReq = &.{},
+    fades: []const ScoreFadeReq = &.{},
+    leave_at_mark: bool = false,
 };
 
+fn valid_cap_ident(name: []const u8) bool {
+    if (name.len == 0 or name.len > bespoke.mml.MAX_MARK_NAME) return false;
+    if (name[0] < 'A' or name[0] > 'Z') return false;
+    for (name[1..]) |c| {
+        const ok = (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+fn valid_guard_arg(arg: []const u8) bool {
+    if (arg.len == 0 or arg.len > bespoke.mml.MAX_MARK_NAME) return false;
+    if (arg[0] >= '0' and arg[0] <= '9') {
+        for (arg[1..]) |c| if (c < '0' or c > '9') return false;
+        return true;
+    }
+    return valid_cap_ident(arg);
+}
+
+fn write_guard_json(w: *Json, negated: bool, relation: []const u8, args: []const []const u8, leading_comma: bool) !void {
+    if (leading_comma) try w.raw(",");
+    try w.raw("\"negated\":");
+    try w.raw(if (negated) "true" else "false");
+    try w.raw(",\"relation\":");
+    try w.string(relation);
+    try w.raw(",\"args\":[");
+    for (args, 0..) |arg, ai| {
+        if (ai > 0) try w.raw(",");
+        try w.string(arg);
+    }
+    try w.raw("]");
+}
+
+fn append_music_guard(out: *std.ArrayList(u8), a: Allocator, g: MusicGuardReq) !?[]const u8 {
+    if (!valid_cap_ident(g.relation)) return "music guard relation must start with a capital letter";
+    if (g.args.len == 0 or g.args.len > 2) return "music guard needs 1 or 2 arguments";
+    for (g.args) |arg| {
+        if (!valid_guard_arg(arg)) return "music guard arguments must be capitalized names or numbers";
+    }
+    try out.appendSlice(a, if (g.negated) "while !" else "while ");
+    try out.appendSlice(a, g.relation);
+    try out.append(a, '(');
+    for (g.args, 0..) |arg, i| {
+        if (i > 0) try out.appendSlice(a, ", ");
+        try out.appendSlice(a, arg);
+    }
+    try out.append(a, ')');
+    return null;
+}
+
 fn serialize_score_req_parts(a: Allocator, req: ScoreWriteReq, out_parts: *[bespoke.mml.PART_COUNT][]const u8) !?[]const u8 {
+    if (req.marks.len > bespoke.mml.MAX_MARKS) return "a score holds at most 64 marks";
+    const sorted_marks = try a.alloc(DecodedMark, req.marks.len);
+    for (req.marks, 0..) |mk, i| {
+        if (mk.row >= req.rows) return "mark row out of bounds";
+        if (!valid_cap_ident(mk.name)) return "a mark is ! and a capitalized name";
+        for (req.marks[0..i]) |prior| {
+            if (std.mem.eql(u8, prior.name, mk.name)) return "a score names each mark once";
+        }
+        sorted_marks[i] = .{ .row = mk.row, .name = mk.name };
+    }
+    std.sort.block(DecodedMark, sorted_marks, {}, DecodedMark.before);
+
     var grid: [bespoke.mml.PART_COUNT][]GridCell = undefined;
     for (0..bespoke.mml.PART_COUNT) |pi| {
         grid[pi] = try a.alloc(GridCell, req.rows);
@@ -2887,10 +3176,11 @@ fn serialize_score_req_parts(a: Allocator, req: ScoreWriteReq, out_parts: *[besp
     }
     for (0..bespoke.mml.PART_COUNT) |pi| {
         const base_tempo: ?u16 = if (pi == 0) req.tempo else null;
+        const part_marks: []const DecodedMark = if (pi == 0) sorted_marks else &.{};
         out_parts[pi] = if (req.pat_rows) |pr|
-            try serialize_score_with_patterns(a, grid[pi], req.rows, pr, req.loop_row, pi == 3, base_tempo)
+            try serialize_score_with_patterns(a, grid[pi], req.rows, pr, req.loop_row, pi == 3, base_tempo, part_marks)
         else
-            try serialize_grid_to_mml(a, grid[pi], req.rows, req.loop_row, pi == 3, base_tempo);
+            try serialize_grid_to_mml(a, grid[pi], req.rows, req.loop_row, pi == 3, base_tempo, part_marks);
     }
     return null;
 }
@@ -4501,4 +4791,78 @@ test "P55-05: scores and write_score round-trip @(Name), write_instrument create
         for (ptr[0..2048]) |s| e2 += @abs(@as(i64, s));
     }
     try std.testing.expect(e2 > 0);
+}
+
+test "P70-02 / D-301..D-305: scores and write_score round-trip marks, jumps, layers, fades, and leave at mark" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+
+    const before =
+        \\scene Yard:
+        \\  cast: Hero, Harbour
+        \\
+        \\relation Danger(who)
+        \\relation Calm(who)
+        \\relation Victory(who)
+        \\relation Urgent(who)
+        \\
+        \\score Verse:
+        \\  lead "t120 !Top c4 r2. c4 r2."
+        \\  bass "o3 c4 r2. c4 r2."
+        \\
+        \\score Battle:
+        \\  lead "t120 !Intro c4 r2. !Loop c4 r2. !End c4 r2."
+        \\  bass "o3 c4 r2. !Loop c4 r2. !End c4 r2." while Danger(Harbour) fade 4
+        \\  scene Yard
+        \\  jump Loop to Intro while !Calm(Harbour)
+        \\  jump End to Verse Top while Victory(Hero)
+        \\  fade tempo to 140 over 2 while Urgent(Harbour)
+        \\  leave at mark
+        \\
+    ;
+    try p.add("main.bespoke", before);
+    try std.testing.expect(try p.scores("main.bespoke"));
+    var parsed_json = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, p.result.items, .{});
+    parsed_json.deinit();
+    try std.testing.expect(result_has(&p, "\"name\":\"Battle\""));
+    try std.testing.expect(result_has(&p, "\"editable\":true"));
+    try std.testing.expect(result_has(&p, "\"marks\":[{\"row\":0,\"name\":\"Intro\"},{\"row\":16,\"name\":\"Loop\"},{\"row\":32,\"name\":\"End\"}]"));
+    try std.testing.expect(result_has(&p, "\"leave_at_mark\":true"));
+    try std.testing.expect(result_has(&p, "\"layers\":[null,{\"negated\":false,\"relation\":\"Danger\",\"args\":[\"Harbour\"],\"fade\":4},null,null]"));
+    try std.testing.expect(result_has(&p, "\"jumps\":[{\"from\":\"Loop\",\"to\":\"Intro\",\"score\":null,\"negated\":true,\"relation\":\"Calm\",\"args\":[\"Harbour\"]},{\"from\":\"End\",\"to\":\"Top\",\"score\":\"Verse\",\"negated\":false,\"relation\":\"Victory\",\"args\":[\"Hero\"]}]"));
+    try std.testing.expect(result_has(&p, "\"fades\":[{\"param\":\"tempo\",\"target\":140,\"beats\":2,\"negated\":false,\"relation\":\"Urgent\",\"args\":[\"Harbour\"]}]"));
+
+    // Rewrite Battle with identical pattern bars on rows 0, 16, 32: marks prevent [ ]3 folding.
+    const edit_req =
+        \\{"name":"Battle","scenes":["Yard"],"rows":48,"pat_rows":16,"tempo":120,"loop_row":16,
+        \\"marks":[{"row":0,"name":"Intro"},{"row":16,"name":"Loop"},{"row":32,"name":"End"}],
+        \\"layers":[null,{"negated":false,"relation":"Danger","args":["Harbour"],"fade":6},null,null],
+        \\"jumps":[{"from":"Loop","to":"Intro","score":null,"negated":true,"relation":"Calm","args":["Harbour"]},{"from":"End","to":"Top","score":"Verse","negated":false,"relation":"Victory","args":["Hero"]}],
+        \\"fades":[{"param":"bass","target":50,"beats":3,"negated":false,"relation":"Danger","args":["Harbour"]}],
+        \\"leave_at_mark":true,
+        \\"parts":[
+        \\  [{"row":0,"kind":"note","midi":60},{"row":16,"kind":"note","midi":60},{"row":32,"kind":"note","midi":60}],
+        \\  [{"row":0,"kind":"note","midi":48},{"row":16,"kind":"note","midi":48},{"row":32,"kind":"note","midi":48}],
+        \\  [],[]
+        \\]}
+    ;
+    try std.testing.expect(try p.write_score("main.bespoke", edit_req));
+    try std.testing.expect(result_has(&p, "\"written\":true"));
+    try std.testing.expect(try p.check("main.bespoke"));
+
+    const after = try std.testing.allocator.dupe(u8, p.find("main.bespoke").?);
+    defer std.testing.allocator.free(after);
+    try std.testing.expect(std.mem.indexOf(u8, after, "!Intro") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "!Loop") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "!End") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "while Danger(Harbour) fade 6") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "  jump Loop to Intro while !Calm(Harbour)\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "  jump End to Verse Top while Victory(Hero)\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "  fade bass to 50 over 3 while Danger(Harbour)\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "  leave at mark\n") != null);
+
+    // Invalid interactive combination (`leave at mark` with zero marks) is refused and rolled back.
+    const bad_req = "{\"name\":\"Battle\",\"scenes\":[\"Yard\"],\"rows\":16,\"pat_rows\":16,\"tempo\":120,\"leave_at_mark\":true,\"parts\":[[{\"row\":0,\"kind\":\"note\",\"midi\":60}],[],[],[]]}";
+    try std.testing.expect(!try p.write_score("main.bespoke", bad_req));
+    try std.testing.expectEqualStrings(after, p.find("main.bespoke").?);
 }

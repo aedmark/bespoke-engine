@@ -640,11 +640,15 @@ pub const ScoreInfo = struct {
     name: []const u8,
     scenes: []const []const u8,
     parts: [mml_mod.PART_COUNT][]const u8,
+    jumps: []const mml_mod.JumpDecl = &.{},
+    layers: [mml_mod.PART_COUNT]?mml_mod.LayerDecl = @splat(null),
+    fades: []const mml_mod.FadeLineDecl = &.{},
+    leave_at_mark: bool = false,
     block: ScriptLines,
 };
 
 /// Parses `source` far enough to list its `score` declarations with their source line ranges
-/// for the Studio's music tracker (P55-01).
+/// for the Studio's music tracker (P55-01, P70-02).
 pub fn score_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSource) ![]const ScoreInfo {
     var failure = includes.Failure{};
     const expanded = try includes.expand(arena, source, files, &failure);
@@ -660,6 +664,10 @@ pub fn score_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileS
             .name = sc.name,
             .scenes = sc.scenes,
             .parts = sc.parts,
+            .jumps = sc.jumps,
+            .layers = sc.layers,
+            .fades = sc.fades,
+            .leave_at_mark = sc.leave_at_mark != null,
             .block = .{ .script = a.file, .line = a.line, .end_line = b.line },
         };
     }
