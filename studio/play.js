@@ -49,6 +49,8 @@ function createPlay(desk, screen, hooks) {
     factsOpen: false,
     facts: [],
     filter: '',
+    stageOpen: false,
+    stage: null,
   };
 
   let compiled = null; // WebAssembly.Module, compiled once
@@ -150,8 +152,10 @@ function createPlay(desk, screen, hooks) {
     }
     P.status = 'running';
     P.runs += 1;
+    P.stage = null;
     started = performance.now();
     stepAt = started;
+    if (P.stageOpen) readStage();
     timer = setInterval(() => { stepAt = performance.now(); guard((m) => m.wasm_step_tick()); draw(); }, TICK_MS);
     const anim = () => {
       if (!x) return;
@@ -390,6 +394,7 @@ function createPlay(desk, screen, hooks) {
     add('play-state', 'State', live);
     add('play-sound', P.sound ? 'Sound off' : 'Sound on', live);
     add('play-facts', P.factsOpen ? 'Hide facts' : 'Facts', live);
+    add('play-stage', P.stageOpen ? 'Hide stage' : 'Stage', live);
     statusRow = document.createElement('div');
     statusRow.dataset.text = '';
     const parts = [row];
@@ -406,6 +411,7 @@ function createPlay(desk, screen, hooks) {
       parts.push(own);
     }
     parts.push(canvas, statusRow);
+    if (P.stageOpen) parts.push(...stagePanel());
     if (P.factsOpen) parts.push(...factsPanel());
     win.body.replaceChildren(...parts);
     updateStatus();
@@ -426,6 +432,94 @@ function createPlay(desk, screen, hooks) {
 
   function factText(f) {
     return f.object ? `${f.relation}(${f.subject}, ${f.object})` : `${f.relation}(${f.subject})`;
+  }
+
+  function readStage() {
+    const text = guard((m) => {
+      if (!m.play_stage) return '';
+      const len = m.play_stage();
+      if (!len) return '';
+      return new TextDecoder().decode(new Uint8Array(m.memory.buffer, m.play_stage_ptr(), len));
+    });
+    try { P.stage = text ? JSON.parse(text) : null; } catch { P.stage = null; }
+  }
+
+  function stageToggle(kind, name) {
+    const bytes = new TextEncoder().encode(name || '');
+    const ok = guard((m) => {
+      if (!m.play_stage_toggle || !m.play_toggle_ptr) return 0;
+      const n = Math.min(bytes.length, m.play_toggle_cap());
+      const ptr = m.play_toggle_ptr();
+      new Uint8Array(m.memory.buffer, ptr, n).set(bytes.subarray(0, n));
+      return m.play_stage_toggle(kind, ptr, n);
+    });
+    if (ok) {
+      draw();
+      readStage();
+      if (P.factsOpen) readFacts();
+      render();
+    }
+  }
+
+  function stagePanel() {
+    const s = P.stage;
+    if (!s) return [desk.line('No stage state yet.')];
+    const bar = s.active_verbset || (s.hud_hidden ? 'Hidden' : 'Stock');
+    const summary = `Scene: ${s.scene || 'none'} · Player: ${s.player || 'none'} · Bar: ${bar}${s.selected_tool ? ` · Tool: ${s.selected_tool}` : ''}`;
+    const out = [desk.line(summary)];
+
+    const barRow = document.createElement('div');
+    barRow.className = 'row';
+    const hudBtn = desk.button(win, 'stage-hud', s.hud_hidden ? 'HUD: Hidden' : 'HUD: Shown', { cls: s.hud_hidden ? 'selected' : '' });
+    hudBtn.setAttribute('aria-label', 'Toggle HudHidden for current scene');
+    barRow.appendChild(hudBtn);
+    const stockBtn = desk.button(win, 'stage-verbs:', 'Stock bar', { cls: (!s.active_verbset && !s.hud_hidden) ? 'selected' : '' });
+    stockBtn.setAttribute('aria-label', 'Switch to stock verb bar');
+    barRow.appendChild(stockBtn);
+    s.verbsets.forEach((vs) => {
+      const b = desk.button(win, `stage-verbs:${vs.name}`, `Verbs: ${vs.name}`, { cls: vs.active ? 'selected' : '' });
+      b.setAttribute('aria-label', `Toggle Verbs(${vs.name})`);
+      barRow.appendChild(b);
+    });
+    out.push(barRow);
+
+    if (s.active_verbset) {
+      const activeVs = s.verbsets.find((vs) => vs.name === s.active_verbset);
+      if (activeVs && activeVs.verbs.length) {
+        out.push(desk.line(`Slots: ${activeVs.verbs.map((v) => `${v.label} -> ${v.cue}${v.word ? ` (${v.word})` : ''}${v.at_range ? ' [range]' : ''}`).join(' · ')}`));
+      }
+    }
+
+    const actorsList = document.createElement('div');
+    actorsList.className = 'list cast-list';
+    s.actors.forEach((a) => {
+      const row = document.createElement('div');
+      row.className = 'row';
+      const tags = `${a.active ? ' [Active]' : ''}${a.in_party ? ' [Party]' : ''}${a.usable ? ' [Usable]' : ''}`;
+      row.appendChild(desk.label(`${a.name}${a.scene ? ` (${a.scene})` : ''}${tags}`));
+      const partyBtn = desk.button(win, `stage-party:${a.name}`, 'InParty', { cls: a.in_party ? 'selected' : '' });
+      partyBtn.setAttribute('aria-label', `Toggle InParty(${a.name})`);
+      row.appendChild(partyBtn);
+      const playBtn = desk.button(win, `stage-play:${a.name}`, 'Play', { cls: a.active ? 'selected' : '' });
+      playBtn.setAttribute('aria-label', `Switch control to ${a.name}`);
+      if (!a.in_party) { playBtn.disabled = true; playBtn.classList.add('disabled'); }
+      row.appendChild(playBtn);
+      const usableBtn = desk.button(win, `stage-usable:${a.name}`, 'Usable', { cls: a.usable ? 'selected' : '' });
+      usableBtn.setAttribute('aria-label', `Toggle Usable(${a.name})`);
+      row.appendChild(usableBtn);
+      const toolBtn = desk.button(win, `stage-tool:${a.name}`, 'Use tool', { cls: a.tool ? 'selected' : '' });
+      toolBtn.setAttribute('aria-label', `Select ${a.name} as USE tool`);
+      if (!a.usable || a.active) { toolBtn.disabled = true; toolBtn.classList.add('disabled'); }
+      row.appendChild(toolBtn);
+      actorsList.appendChild(row);
+    });
+    if (s.actors.length) out.push(actorsList);
+
+    const ref = document.createElement('div');
+    ref.className = 'row';
+    ref.appendChild(desk.button(win, 'stage-refresh', 'Refresh stage'));
+    out.push(ref);
+    return out;
   }
 
   function factsPanel() {
@@ -512,8 +606,8 @@ function createPlay(desk, screen, hooks) {
         switch (msg.id) {
           case 'play-run': await hooks.build(); return;
           case 'play-pause': key(KEY.pause); return;
-          case 'play-step': key(KEY.step); return;
-          case 'play-rewind': key(KEY.rewind); return;
+          case 'play-step': key(KEY.step); if (P.stageOpen) { readStage(); render(); } return;
+          case 'play-rewind': key(KEY.rewind); if (P.stageOpen) { readStage(); render(); } return;
           case 'play-hint': key(KEY.hint); return;
           case 'play-state': key(KEY.state); return;
           case 'play-verb': guard((m) => m.wasm_on_right_click(0, 0)); draw(); return;
@@ -524,7 +618,15 @@ function createPlay(desk, screen, hooks) {
             return;
           case 'play-facts': P.factsOpen = !P.factsOpen; if (P.factsOpen) readFacts(); render(); return;
           case 'facts-refresh': readFacts(); render(); return;
+          case 'play-stage': P.stageOpen = !P.stageOpen; if (P.stageOpen) readStage(); render(); return;
+          case 'stage-refresh': readStage(); render(); return;
+          case 'stage-hud': stageToggle(1, ''); return;
           default:
+            if (msg.id.startsWith('stage-verbs:')) { stageToggle(0, msg.id.slice(12)); return; }
+            if (msg.id.startsWith('stage-party:')) { stageToggle(2, msg.id.slice(12)); return; }
+            if (msg.id.startsWith('stage-play:')) { stageToggle(3, msg.id.slice(11)); return; }
+            if (msg.id.startsWith('stage-usable:')) { stageToggle(4, msg.id.slice(13)); return; }
+            if (msg.id.startsWith('stage-tool:')) { stageToggle(5, msg.id.slice(11)); return; }
             if (msg.id.startsWith('button:')) { pressButton(Number(msg.id.slice(7))); return; }
             if (msg.id.startsWith('fact:')) { const f = P.facts[Number(msg.id.slice(5))]; if (f) await showWriter(f); }
         }
@@ -551,7 +653,7 @@ function createPlay(desk, screen, hooks) {
   }
 
   function state() {
-    return { status: P.status, failure: P.failure, tick: P.tick, runs: P.runs, sound: P.sound, open: Boolean(win), title: win ? win.el.getAttribute('aria-label') : null, factsOpen: P.factsOpen, facts: P.facts.map(factText) };
+    return { status: P.status, failure: P.failure, tick: P.tick, runs: P.runs, sound: P.sound, open: Boolean(win), title: win ? win.el.getAttribute('aria-label') : null, factsOpen: P.factsOpen, facts: P.facts.map(factText), stageOpen: P.stageOpen, stage: P.stage };
   }
 
   return { open, run, close, state, key, guard, gadget: (id) => { if (win) win.port.post({ kind: 'gadget', id }); return Boolean(win); } };

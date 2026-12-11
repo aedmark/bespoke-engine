@@ -1064,6 +1064,26 @@ pub const Project = struct {
             try at(self, &w, &buf, main_path, dir, k.at);
             try w.raw("}");
         }
+        try w.raw("],\"party\":");
+        try list(&w, c.party);
+        try w.raw(",\"verbsets\":[");
+        for (c.verbsets, 0..) |vs, vi| {
+            if (vi > 0) try w.raw(",");
+            try w.raw("{\"name\":");
+            try w.string(vs.name);
+            try w.raw(",\"verbs\":[");
+            for (vs.verbs, 0..) |v, j| {
+                if (j > 0) try w.raw(",");
+                try w.raw("{\"cue\":");
+                try w.string(v.cue);
+                try w.raw(",\"label\":");
+                try w.string(v.label);
+                try w.raw(",\"word\":");
+                try w.string(v.word);
+                try w.raw(if (v.at_range) ",\"at_range\":true}" else ",\"at_range\":false}");
+            }
+            try w.raw("]}");
+        }
         try w.raw("]}");
         return true;
     }
@@ -4865,4 +4885,26 @@ test "P70-02 / D-301..D-305: scores and write_score round-trip marks, jumps, lay
     const bad_req = "{\"name\":\"Battle\",\"scenes\":[\"Yard\"],\"rows\":16,\"pat_rows\":16,\"tempo\":120,\"leave_at_mark\":true,\"parts\":[[{\"row\":0,\"kind\":\"note\",\"midi\":60}],[],[],[]]}";
     try std.testing.expect(!try p.write_score("main.bespoke", bad_req));
     try std.testing.expectEqualStrings(after, p.find("main.bespoke").?);
+}
+
+test "P70-03 / D-319..D-321: cast lists party members and declared verbsets for Studio Stage UI" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+    try p.add("main.bespoke",
+        \\scene Pier:
+        \\  cast: Rosa, Joey
+        \\  marks: Steps
+        \\
+        \\party Rosa, Joey
+        \\
+        \\verbset Spirits:
+        \\  verb Attunes: "Attune" word "attune with" at range
+        \\  verb Releases: "Release"
+        \\
+    );
+    try std.testing.expect(try p.cast("main.bespoke"));
+    var parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, p.result.items, .{});
+    parsed.deinit();
+    try std.testing.expect(result_has(&p, "\"party\":[\"Rosa\",\"Joey\"]"));
+    try std.testing.expect(result_has(&p, "\"verbsets\":[{\"name\":\"Spirits\",\"verbs\":[{\"cue\":\"Attunes\",\"label\":\"Attune\",\"word\":\"attune with\",\"at_range\":true},{\"cue\":\"Releases\",\"label\":\"Release\",\"word\":\"Release\",\"at_range\":false}]"));
 }

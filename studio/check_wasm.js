@@ -180,6 +180,57 @@ async function main() {
   }
   if (sidDiffs === 0) fail('SID Wasm audio matched chiptune-only control');
   console.log(`ok  bespoke-play.wasm SID audio deterministic (energy ${sidEnergy}, ${sidDiffs} samples distinct from @1)`);
+
+  // P70-03: verify bespoke-play.wasm Stage UI & sidekick inspection/toggle exports.
+  const stageSource = [
+    'scene Pier:', '  cast: Rosa, Joey, Clerk', '  marks: Steps, Bench', '',
+    'party Rosa, Joey', '',
+    'verbset Spirits:', '  verb Attunes: "Attune" word "attune with" at range', '  verb Releases: "Release"', '',
+    'room Pier:', '  mark Steps at 80 120', '  mark Bench at 180 120', '',
+    'routine Idle(Rosa):', '  wait 1 ticks', '',
+  ].join('\n');
+  const stagePkg = buildPkg(stageSource);
+  const spx = new WebAssembly.Instance(playMod, {}).exports;
+  const sPtr = spx.play_alloc(stagePkg.length);
+  if (!sPtr) fail('play_alloc returned null for stage test');
+  new Uint8Array(spx.memory.buffer, sPtr, stagePkg.length).set(stagePkg);
+  spx.wasm_init(0, 7, 0);
+  spx.wasm_step_tick();
+  function readPlayStage() {
+    const n = spx.play_stage();
+    if (!n) fail('play_stage returned 0');
+    return JSON.parse(new TextDecoder().decode(new Uint8Array(spx.memory.buffer, spx.play_stage_ptr(), n)));
+  }
+  function toggleStage(kind, name) {
+    const b = enc.encode(name || '');
+    const ptr = spx.play_toggle_ptr();
+    new Uint8Array(spx.memory.buffer, ptr, b.length).set(b);
+    if (!spx.play_stage_toggle(kind, ptr, b.length)) fail(`play_stage_toggle(${kind}, ${JSON.stringify(name)}) returned 0`);
+    return readPlayStage();
+  }
+  let st = readPlayStage();
+  if (st.scene !== 'Pier' || st.player !== 'Rosa' || st.hud_hidden || st.active_verbset !== '' || st.verbsets.length !== 1) {
+    fail(`unexpected initial play_stage: ${JSON.stringify(st)}`);
+  }
+  st = toggleStage(0, 'Spirits');
+  if (st.active_verbset !== 'Spirits' || !st.verbsets[0].active) fail(`Verbs toggle on failed: ${JSON.stringify(st)}`);
+  st = toggleStage(0, '');
+  if (st.active_verbset !== '') fail(`Stock bar restore failed: ${JSON.stringify(st)}`);
+  st = toggleStage(1, '');
+  if (!st.hud_hidden) fail(`HudHidden toggle on failed: ${JSON.stringify(st)}`);
+  st = toggleStage(1, '');
+  if (st.hud_hidden) fail(`HudHidden toggle off failed: ${JSON.stringify(st)}`);
+  st = toggleStage(3, 'Joey');
+  if (st.player !== 'Joey') fail(`Switch to Joey failed: ${JSON.stringify(st)}`);
+  st = toggleStage(2, 'Joey');
+  const joey = st.actors.find((a) => a.name === 'Joey');
+  if (st.player !== 'Rosa' || !joey || joey.in_party) fail(`InParty removal + reconcile failed: ${JSON.stringify(st)}`);
+  st = toggleStage(4, 'Joey');
+  st = toggleStage(5, 'Joey');
+  if (st.selected_tool !== 'Joey') fail(`Usable tool selection failed: ${JSON.stringify(st)}`);
+  st = toggleStage(5, 'Joey');
+  if (st.selected_tool !== '') fail(`Usable tool clear failed: ${JSON.stringify(st)}`);
+  console.log('ok  bespoke-play.wasm Stage UI & sidekick toggles (P70-03) passed');
 }
 
 main().catch((err) => fail(err.stack || err.message));

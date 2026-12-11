@@ -16,6 +16,7 @@ const image_mod = @import("image.zig");
 const spatial_mod = @import("spatial.zig");
 const dilemma_mod = @import("dilemma.zig");
 const mml_mod = @import("mml.zig");
+const command_mod = @import("command.zig");
 const World = world_mod.World;
 const SpatialSystem = spatial_mod.SpatialSystem;
 
@@ -512,6 +513,8 @@ pub const CastSources = struct {
     axes: []const CastAxis,
     values: []const CastValue,
     code: []const CastCode,
+    party: []const []const u8 = &.{},
+    verbsets: []const command_mod.VerbSetDecl = &.{},
 };
 
 /// Parses `source` far enough to list what the cast editor edits (P47-05, D-202), as
@@ -561,7 +564,15 @@ pub fn cast_sources(arena: std.mem.Allocator, source: []const u8, files: ?FileSo
     var code: std.ArrayList(CastCode) = .empty;
     for (ast.routines.items) |r| try code.append(arena, .{ .handler = false, .name = r.name, .actor = r.entity, .at = lines(expanded, r.line, r.line) });
     for (ast.cue_handlers.items) |h| try code.append(arena, .{ .handler = true, .name = h.cue_name, .actor = if (h.params.len > 0) h.params[0] else "", .at = lines(expanded, h.line, h.line) });
-    return .{ .scenes = scenes, .names = names, .axes = axes, .values = values.items, .code = code.items };
+    return .{
+        .scenes = scenes,
+        .names = names,
+        .axes = axes,
+        .values = values.items,
+        .code = code.items,
+        .party = ast.party.items,
+        .verbsets = ast.verbsets.items,
+    };
 }
 
 /// One `leans` line as the dilemma editor's preview needs it (P47-13, D-203).

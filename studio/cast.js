@@ -138,7 +138,8 @@ function createCast(desk, screen, hooks) {
       for (const kind of ['cast', 'props', 'marks']) {
         for (const name of sc[kind]) {
           const shown = displayName(name);
-          const label = `${{ cast: 'Cast', props: 'Prop', marks: 'Mark' }[kind]}: ${name}${shown ? ` ("${shown}")` : ''}`;
+          const inParty = kind === 'cast' && (L.party || []).includes(name);
+          const label = `${{ cast: 'Cast', props: 'Prop', marks: 'Mark' }[kind]}: ${name}${inParty ? ' [Party]' : ''}${shown ? ` ("${shown}")` : ''}`;
           members.push(item(`member:${kind}\u0000${name}`, label, C.member && C.member.name === name && C.member.kind === kind));
         }
       }
@@ -194,6 +195,13 @@ function createCast(desk, screen, hooks) {
     parts.push(input('axis-low', 'Fails as', ax ? ax.low : ''));
     parts.push(input('axis-high', 'And as', ax ? ax.high : ''));
     parts.push(row([['axis-set', ax ? 'Set poles' : 'Add axis'], ['axis-new', 'Clear']]));
+    if ((L.verbsets || []).length) {
+      parts.push(line('Verb sets'));
+      for (const vs of L.verbsets) {
+        const preview = vs.verbs.map((v) => `[${v.label}] (${v.cue}${v.at_range ? ' @range' : ''})`).join(' | ');
+        parts.push(line(fit(`${vs.name}: ${preview}`, cols())));
+      }
+    }
     if (C.error) parts.push(line(fit(C.error, cols()), 'err'));
     scroll.append(...parts);
     out.push(scroll);

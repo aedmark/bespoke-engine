@@ -2863,6 +2863,56 @@ async function run(pageUrl) {
     await evaluate("window.bespokeStudio.playGadget('play-pause')");
     console.log(`ok  facts: ${factList.length} live facts listed; Show line opens line 24, offers lines 26 and 30, and names the engine and dilemma StolenBread for Chose`);
 
+    // 14b. Stage UI and sidekick inspection (P70-03).
+    const STAGE_SRC = [
+      'scene Pier:', '  cast: Rosa, Joey, Clerk', '  marks: Steps, Bench', '',
+      'party Rosa, Joey', '',
+      'verbset Spirits:', '  verb Attunes: "Attune" word "attune with" at range', '  verb Releases: "Release"', '',
+      'room Pier:', '  mark Steps at 80 120', '  mark Bench at 180 120', '',
+      'routine Idle(Rosa):', '  wait 1 ticks', '',
+    ].join('\n');
+    await evaluate(WRITE_FIXTURE({ 'main.bespoke': b64(STAGE_SRC) }));
+    await evaluate(`${PROJECT_DIR}.then((d) => window.bespokeStudio.openDirectory(d)).then(() => true)`);
+    await evaluate('window.bespokeStudio.openCast()');
+    await waitFor('Cast party & verbsets preview', () => evaluate(`(() => {
+      const el = document.querySelector('[data-window="cast"]');
+      return el && /Rosa \\[Party\\]/.test(el.textContent) && /Spirits: \\[Attune\\]/.test(el.textContent);
+    })()`));
+    await evaluate('window.bespokeStudio.play().then(() => true)');
+    await waitFor('Stage fixture running', async () => ((await state()).play.tick >= 1 ? true : null));
+    await evaluate("window.bespokeStudio.playGadget('play-stage')");
+    let stage = await waitFor('Stage drawer open', async () => ((await state()).play.stageOpen ? (await state()).play.stage : null));
+    if (stage.scene !== 'Pier' || stage.player !== 'Rosa' || stage.hud_hidden || stage.active_verbset !== '') {
+      throw new Error(`unexpected initial stage state: ${JSON.stringify(stage)}`);
+    }
+    await evaluate("window.bespokeStudio.playGadget('stage-verbs:Spirits')");
+    stage = await waitFor('Spirits verbset active', async () => ((await state()).play.stage.active_verbset === 'Spirits' ? (await state()).play.stage : null));
+    await evaluate("window.bespokeStudio.playGadget('stage-verbs:')");
+    await waitFor('Stock verb bar restored', async () => ((await state()).play.stage.active_verbset === '' ? true : null));
+    await evaluate("window.bespokeStudio.playGadget('stage-hud')");
+    await waitFor('HudHidden toggled on', async () => ((await state()).play.stage.hud_hidden === true ? true : null));
+    await evaluate("window.bespokeStudio.playGadget('stage-hud')");
+    await waitFor('HudHidden toggled off', async () => ((await state()).play.stage.hud_hidden === false ? true : null));
+    await evaluate("window.bespokeStudio.playGadget('stage-play:Joey')");
+    stage = await waitFor('Switched to Joey', async () => ((await state()).play.stage.player === 'Joey' ? (await state()).play.stage : null));
+    await evaluate("window.bespokeStudio.playGadget('stage-party:Clerk')");
+    await waitFor('Clerk added to InParty', async () => {
+      const a = (await state()).play.stage.actors.find((x) => x.name === 'Clerk');
+      return a && a.in_party ? true : null;
+    });
+    await evaluate("window.bespokeStudio.playGadget('stage-usable:Rosa')");
+    await waitFor('Rosa marked Usable', async () => {
+      const a = (await state()).play.stage.actors.find((x) => x.name === 'Rosa');
+      return a && a.usable ? true : null;
+    });
+    await evaluate("window.bespokeStudio.playGadget('stage-tool:Rosa')");
+    await waitFor('Rosa armed as USE tool', async () => ((await state()).play.stage.selected_tool === 'Rosa' ? true : null));
+    await evaluate("window.bespokeStudio.playGadget('stage-tool:Rosa')");
+    await waitFor('Rosa USE tool put away', async () => ((await state()).play.stage.selected_tool === '' ? true : null));
+    await evaluate("window.bespokeStudio.playGadget('play-stage')");
+    await evaluate("window.bespokeStudio.playGadget('play-pause')");
+    console.log('ok  stage & sidekick inspection (P70-03): Cast shows [Party] + Spirits preview; Play Stage toggles Verbs, HudHidden, InParty, party switch, and Usable tool');
+
     // 15. Writing dialogue. First, a script with no conversations at all: New dialogue opens
     // the form beside an empty map without a fault, and Apply writes the first dialogue.
     const faultsBeforeDlg = (await state()).faults.length;
