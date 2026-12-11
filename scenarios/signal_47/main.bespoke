@@ -3,7 +3,7 @@
 save version 1
 limit commands 80
 
-entity Spine47
+entity Spine47, Operator, Maren, Toby
 player Operator
 
 scene ObsDeck: "Observation Deck"
@@ -38,6 +38,11 @@ scene BatteryBay: "Battery Bay"
   marks: BayWestDoor, CryoPost, BayCellTwo, BayCellThree, BayCellFour, BayEastEnd
   backdrop: BayArt
   layers: BayLayers
+
+scene SpineScreen: "SPINE-47 Telemetry Console"
+  props: BusGauge, OverrideLatch, ArchiveSlot, ScreenExit
+  marks: ScreenMark
+  backdrop: SpineArt
 
 room ObsDeck:
   mark ObsWest at 28 121
@@ -160,6 +165,14 @@ room BatteryBay:
   walk area TrenchFront: 96 118, 230 118, 230 124, 96 124 height -6
   walk area 230 106, 316 106, 316 124, 230 124
 
+room SpineScreen:
+  mark ScreenMark at 319 179
+  prop BusGauge at 86 61
+  prop OverrideLatch at 234 61
+  prop ArchiveSlot at 86 120
+  prop ScreenExit at 234 120
+  scale 10 at 179 to 10 at 100
+
 grid ThermalRack in BatteryBay:
   size 6 1
   cell 10
@@ -201,6 +214,10 @@ name CoolantValve: "Cryo Valve"
 name ThermalBus: "Battery Racks"
 name ResetSwitch: "Reset Relay"
 name ShuntLever: "Shunt Lever"
+name BusGauge: "Bus Voltage Meter"
+name OverrideLatch: "Override 4719 Latch"
+name ArchiveSlot: "Tape 46 Reader"
+name ScreenExit: "Exit Console"
 name BrineCan: "Brine Canister"
 name AmpKey: "Amplifier Key"
 name Tape46: "Station 46 Tape"
@@ -243,6 +260,7 @@ relation OverrideCode(comp, code)
 relation KnowsBlackBox(who)
 relation TalkedMaren(who)
 relation TalkedToby(who)
+relation WasRelayBench(comp)
 relation ActOneComplete(who)
 relation BaySurgeStarted(bay)
 relation CoolantChilled(can)
@@ -295,6 +313,15 @@ remember Duty(Maren, 8)
 remember Trust(Maren, 3)
 remember Truth(Toby, 8)
 remember Trust(Toby, 3)
+remember InParty(Operator)
+remember HudHidden(SpineScreen)
+
+verbset RelayVerbs:
+  verb Probes: "PROBE" word "Probe"
+  verb Splices: "SPLICE" word "Splice"
+  verb Calibrates: "CALIBRATE" word "Calibrate"
+  verb Reads: "DECODE" word "Decode"
+  verb NormalVerbs: "STD VERBS" word "Leave bench"
 
 red lines Maren: AbandonValley
 red lines Toby: PurgeTape46
@@ -393,6 +420,11 @@ command Flips: "flip <thing>"
 command Flips: "throw <thing>"
 command UsesOn: "use <thing> on <thing>"
 command Overrides: "override"
+command EntersScreen: "console"
+command EntersScreen: "telemetry screen"
+command ExitsScreen: "exit console"
+command EntersBench: "relay verbs"
+command ExitsBench: "stock verbs"
 command Tunes: "tune <thing>"
 command Fills: "fill <thing>"
 command Cools: "cool <thing>"

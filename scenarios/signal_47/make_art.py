@@ -506,6 +506,60 @@ def draw_character_sheet(
     return sheet
 
 
+def draw_spine_screen() -> list[list[str]]:
+    """Draw the full-screen phosphor CRT SPINE-47 telemetry terminal."""
+    img = new_canvas("w0")
+    # Outer bezel & phosphor CRT frame
+    border(img, 4, 4, WIDTH - 8, HEIGHT - 8, "mh")
+    rect(img, 8, 8, WIDTH - 16, HEIGHT - 16, "ct")
+    border(img, 8, 8, WIDTH - 16, HEIGHT - 16, "g2")
+    # Subtle CRT scanlines
+    for sy in range(12, HEIGHT - 10, 4):
+        hline(img, 10, sy, WIDTH - 20, "bg")
+    # Top telemetry bar
+    rect(img, 12, 12, WIDTH - 24, 14, "g1")
+    border(img, 12, 12, WIDTH - 24, 14, "g3")
+    rect(img, 18, 16, 6, 6, "g4")
+    for idx in range(6):
+        rect(img, 240 + idx * 10, 16, 6, 6, "a3" if idx == 4 else "g3")
+    # Top-left widget: BusGauge (area 22 36 128 50)
+    rect(img, 22, 36, 128, 50, "bg")
+    border(img, 22, 36, 128, 50, "g3")
+    rect(img, 26, 40, 120, 8, "g1")
+    for bx in range(32, 138, 12):
+        bar_h = 16 + ((bx * 7) % 14)
+        rect(img, bx, 78 - bar_h, 7, bar_h, "g3" if bx < 110 else "a3")
+    # Top-right widget: OverrideLatch (area 170 36 128 50)
+    rect(img, 170, 36, 128, 50, "bg")
+    border(img, 170, 36, 128, 50, "a3")
+    rect(img, 174, 40, 120, 8, "a1")
+    rect(img, 186, 54, 96, 22, "w1")
+    border(img, 186, 54, 96, 22, "a4")
+    rect(img, 198, 60, 72, 10, "a3")
+    # Bottom-left widget: ArchiveSlot (area 22 96 128 48)
+    rect(img, 22, 96, 128, 48, "bg")
+    border(img, 22, 96, 128, 48, "s3")
+    rect(img, 26, 100, 120, 8, "s1")
+    circle(img, 58, 124, 11, "w2")
+    circle(img, 58, 124, 5, "s4")
+    circle(img, 114, 124, 11, "w2")
+    circle(img, 114, 124, 5, "s4")
+    hline(img, 58, 114, 56, "r3")
+    # Bottom-right widget: ScreenExit (area 170 96 128 48)
+    rect(img, 170, 96, 128, 48, "bg")
+    border(img, 170, 96, 128, 48, "r3")
+    rect(img, 174, 100, 120, 8, "r1")
+    rect(img, 194, 114, 80, 20, "r2")
+    border(img, 194, 114, 80, 20, "wh")
+    hline(img, 206, 124, 56, "wh")
+    # Bottom schematic status ribbon (below clickable widgets, inside bezel)
+    rect(img, 18, 152, WIDTH - 36, 12, "w1")
+    border(img, 18, 152, WIDTH - 36, 12, "g2")
+    for px in range(26, 286, 18):
+        rect(img, px, 156, 8, 4, "g4" if px % 36 == 26 else "s3")
+    return img
+
+
 def main() -> None:
     validate_palette()
     art_dir = Path(__file__).resolve().parent / "art"
@@ -521,6 +575,10 @@ def main() -> None:
         write_rgba_png(art_dir / layer_name, layer_rgba)
         w = len(pixels[0])
         print(f"wrote art/{name} and art/{layer_name} ({w}x{HEIGHT})")
+
+    spine_screen = draw_spine_screen()
+    write_png(art_dir / "spine_screen.png", spine_screen)
+    print(f"wrote art/spine_screen.png ({WIDTH}x{HEIGHT})")
 
     sheets = {
         "operator_sheet.png": draw_character_sheet("wh", "w1", "s2", "a3", "w0", "mt"),

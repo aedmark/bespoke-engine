@@ -67,6 +67,14 @@ dialogue SpineTalk:
     remember CalibrationCleared(Spine47)
     forget CalibrationLocked(Spine47)
     say Spine47: "OVERRIDE ACCEPTED. BOOTH TRANSCEIVER UNLOCKED."
+  choice "Open SPINE-47 telemetry screen.":
+    fire EntersScreen(Operator)
+  choice "Switch to relay bench verbs." if not Verbs(RelayVerbs):
+    remember Verbs(RelayVerbs)
+    say Spine47: "BENCH VERBS ENGAGED: PROBE, SPLICE, CALIBRATE, DECODE, STD VERBS."
+  choice "Restore standard 5-verb HUD." if Verbs(RelayVerbs):
+    forget Verbs(RelayVerbs)
+    say Spine47: "STANDARD STAGE VERBS RESTORED."
   choice "Print compliance audit log.":
     say Spine47: "STALLS NOTED. COMPLIANCE MARGIN: CHARMINGLY LOW."
   choice "Explain Act IV magnetic tape loop." if ActThreeComplete(Operator):

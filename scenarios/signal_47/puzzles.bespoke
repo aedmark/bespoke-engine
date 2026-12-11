@@ -1088,3 +1088,307 @@ on cue SendsSplit(Operator):
                 say Maren: "Valley sirens locked! Chopper 9 has the landing beacon!"
                 say Toby: "And the 46 black-box burst hopped cleanly between every sideband pulse!"
                 say Spine47: "ENDING 4/4 UNLOCKED: EndingSplit(Operator). NOTE FROM MAINFRAME: NICE EXPLOIT, ENGINE-AS-SPINE."
+
+# Phase 71 (P71-02): Custom RelayVerbs verbset, HudHidden SpineScreen modal terminal,
+# dynamic InParty crew roster (Maren & Toby), and Usable companion tool actions.
+when PowerStable(RelayHall):
+  remember InParty(Maren)
+  remember Usable(Maren)
+  say Maren: "My station key is synced. Click my portrait to run my side of the floor, or Use me on hardware."
+
+when CalibrationCleared(Spine47):
+  remember InParty(Toby)
+  remember Usable(Toby)
+  say Toby: "I'm wired into the crew bar now too. Switch to me by the reels, or point me at SPINE-47."
+
+on cue Switches(Operator):
+  say Operator: "Station watch back on the Operator."
+
+on cue Switches(Maren):
+  say Maren: "Maren stepping in. Keeping Bus B and the thermal manifold honest."
+
+on cue Switches(Toby):
+  say Toby: "Toby on deck. Point me at SPINE-47 or the tape log."
+
+on cue EntersScreen(who):
+  if Here(SpineScreen):
+    say Spine47: "SPINE-47 TELEMETRY CONSOLE ALREADY ON DISPLAY."
+  if not Here(SpineScreen):
+    if Here(RelayHall):
+      if Verbs(RelayVerbs):
+        remember WasRelayBench(Spine47)
+        forget Verbs(RelayVerbs)
+      transition to scene SpineScreen
+    if not Here(RelayHall):
+      say Operator: "SPINE-47's CRT telemetry screen sits inside Relay Hall."
+
+on cue ExitsScreen(who):
+  if Here(SpineScreen):
+    if WasRelayBench(Spine47):
+      forget WasRelayBench(Spine47)
+      remember Verbs(RelayVerbs)
+    transition to scene RelayHall at RelayRackSpot
+  if not Here(SpineScreen):
+    say Operator: "You are not currently inside the full-screen telemetry view."
+
+on cue EntersBench(who):
+  if Here(SpineScreen):
+    say Spine47: "EXIT TELEMETRY CONSOLE BEFORE SWITCHING HUD VERBS."
+  if not Here(SpineScreen):
+    remember Verbs(RelayVerbs)
+    say Spine47: "BENCH VERBS ENGAGED: PROBE, SPLICE, CALIBRATE, DECODE, STD VERBS."
+
+on cue ExitsBench(who):
+  forget Verbs(RelayVerbs)
+  say Spine47: "STANDARD STAGE VERBS RESTORED."
+
+on cue NormalVerbs(who):
+  forget Verbs(RelayVerbs)
+  say Spine47: "STANDARD STAGE VERBS RESTORED."
+
+on cue NormalVerbs(who, target):
+  forget Verbs(RelayVerbs)
+  say Spine47: "STANDARD STAGE VERBS RESTORED."
+
+on cue Uses(who, BusGauge):
+  if PowerStable(RelayHall):
+    if ThermalCooled(BatteryBay):
+      say Spine47: "BUS B: 28.4V NOMINAL. BATTERY RESERVE COOLED & READY."
+    if not ThermalCooled(BatteryBay):
+      say Spine47: "BUS B: 28.4V NOMINAL. BATTERY RACKS REPORT THERMAL SURGE DOWNSTAIRS."
+  if not PowerStable(RelayHall):
+    say Spine47: "BUS B: BROWNOUT AT 11.2V. SLOT B OPEN ON BREAKER PANEL IN GENERATOR ROOM."
+
+on cue Uses(who, OverrideLatch):
+  if CalibrationCleared(Spine47):
+    say Spine47: "LATCH 4719 ENGAGED GREEN. RADIO BOOTH RELAYS ONLINE."
+  if not CalibrationCleared(Spine47):
+    if not PowerStable(RelayHall):
+      say Spine47: "INTERLOCK BROWNOUT: RESTORE BREAKER PANEL B IN GENERATOR ROOM FIRST."
+    if PowerStable(RelayHall):
+      remember KnowsOverride(Operator)
+      remember OverrideCode(Spine47, 4719)
+      remember CalibrationCleared(Spine47)
+      forget CalibrationLocked(Spine47)
+      say Spine47: "LATCH 4719 VERIFIED. CALIBRATION CLEARED. BOOTH TRANSCEIVER ONLINE."
+
+on cue Uses(who, ArchiveSlot):
+  if TapeDecoded(Spine47):
+    say Spine47: "REEL SLOT 46: DECODED & MOUNTED FOR CARRIER INJECTION."
+  if not TapeDecoded(Spine47):
+    remember KnowsBlackBox(Operator)
+    say Spine47: "SLOT 46 HEADER: ARCHIVE SEALED BY DISPATCH. BRIEF TOBY IN RELAY HALL."
+
+on cue Uses(who, ScreenExit):
+  if WasRelayBench(Spine47):
+    forget WasRelayBench(Spine47)
+    remember Verbs(RelayVerbs)
+  transition to scene RelayHall at RelayRackSpot
+  say Operator: "Returning from the telemetry screen to the Relay Hall floor."
+
+on cue Probes(who, SpineTerminal):
+  if CalibrationCleared(Spine47):
+    say Spine47: "PROBE NOMINAL. SELECT CALIBRATE ON SPINE-47 TO OPEN FULL CRT CONSOLE."
+  if not CalibrationCleared(Spine47):
+    if PowerStable(RelayHall):
+      remember KnowsOverride(Operator)
+      remember OverrideCode(Spine47, 4719)
+      say Spine47: "PROBE READOUT: BUS 28.4V READY. CALIBRATE SPINE-47 TO ENGAGE LATCH 4719."
+    if not PowerStable(RelayHall):
+      say Spine47: "PROBE READOUT: 11.2V SAG ON BUS B. CHECK BREAKER PANEL B DOWNSTAIRS."
+
+on cue Probes(who, BreakerPanel):
+  if PowerStable(RelayHall):
+    say Maren: "Probe reads a flat 28.4 volts across slot B."
+  if not PowerStable(RelayHall):
+    say Maren: "Open circuit across slot B. Needs a 30-amp ceramic fuse."
+
+on cue Probes(who, Toby):
+  remember KnowsOverride(Operator)
+  say Toby: "I copied 4719 into the Logbook margin. Tape 46 stays off the purge ledger."
+
+on cue Probes(who, target):
+  say Spine47: "PROBE: LINE CONTINUITY WITHIN STORM TOLERANCE."
+
+on cue Splices(who, BreakerPanel):
+  if PowerStable(RelayHall):
+    say Maren: "Slot B already holds full load; leave the copper splice dry."
+  if not PowerStable(RelayHall):
+    if Carries(Operator, SpareFuse):
+      forget Carries(Operator, SpareFuse)
+      remember PowerStable(RelayHall)
+      say Maren: "Clean bench splice! Breaker Panel B locks green and powers Relay Hall."
+    if not Carries(Operator, SpareFuse):
+      say Maren: "Nothing to bridge slot B with. Fetch the Spare Fuse upstairs."
+
+on cue Splices(who, target):
+  say Operator: "No jumper splice is needed on that unit."
+
+on cue Calibrates(who, SpineTerminal):
+  if Verbs(RelayVerbs):
+    remember WasRelayBench(Spine47)
+    forget Verbs(RelayVerbs)
+  transition to scene SpineScreen
+
+on cue Calibrates(who, Transceiver):
+  if ActThreeComplete(Operator):
+    talk BroadcastTalk
+  if not ActThreeComplete(Operator):
+    if CalibrationCleared(Spine47):
+      if not ActOneComplete(Operator):
+        remember ActOneComplete(Operator)
+        forget WaypointBlocked(GenEastDoor)
+        say Spine47: "ACT I LOCK CONFIRMED AT 47.4 MHZ. BATTERY BAY BULKHEAD UNLOCKED."
+      if ActOneComplete(Operator):
+        say Spine47: "CARRIER CALIBRATION HELD ON 47.4 MHZ."
+    if not CalibrationCleared(Spine47):
+      say Spine47: "CLEAR SPINE-47 CALIBRATION LATCH BEFORE TUNING BOOTH CARRIER."
+
+on cue Calibrates(who, target):
+  say Spine47: "POINT CALIBRATE AT SPINE-47 IN RELAY HALL OR TRANSCEIVER IN RADIO BOOTH."
+
+# Companion-as-tool interactions (Usable(Maren) and Usable(Toby))
+on cue Uses(who, Maren, BreakerPanel):
+  if PowerStable(RelayHall):
+    say Maren: "Tapping the bus bar with a wrench won't improve 28.4 volts, but I respect checking twice."
+  if not PowerStable(RelayHall):
+    if Carries(Operator, SpareFuse):
+      forget Carries(Operator, SpareFuse)
+      remember PowerStable(RelayHall)
+      say Maren: "Maren seats the ceramic fuse cleanly and snaps Breaker B closed."
+    if not Carries(Operator, SpareFuse):
+      say Maren: "I'm good with torque, not teleporting fuses. Grab the 30A fuse upstairs."
+
+on cue Uses(who, Maren, DieselGen):
+  say Maren: "Maren tweaks the governor screw a quarter turn. The station diesel smooths right out."
+
+on cue Uses(who, Maren, ThermalBus):
+  if ThermalCooled(BatteryBay):
+    say Maren: "Maren checks the manifold rivets across the cooled racks. Zero hairline cracks."
+  if not ThermalCooled(BatteryBay):
+    say Maren: "Hot copper bites back. Chill the canister at the Cryo Valve first."
+
+on cue Uses(who, Maren, target):
+  say Maren: "Save me for Breaker Panel B, the Diesel Generator, or the Battery Racks."
+
+on cue Uses(who, Toby, SpineTerminal):
+  if Verbs(RelayVerbs):
+    remember WasRelayBench(Spine47)
+    forget Verbs(RelayVerbs)
+  transition to scene SpineScreen
+  say Toby: "Toby threads his archivist index key into SPINE-47's full telemetry view."
+
+on cue Uses(who, Toby, Logbook):
+  remember KnowsOverride(Operator)
+  say Toby: "Toby taps the circled 4719 note in the margin and nods toward SPINE-47."
+
+on cue Uses(who, Toby, target):
+  say Toby: "Point me at SPINE-47 or the Station Logbook; I know those circuits blindfolded."
+
+# Companion play support (doors & talks when active player is Maren or Toby)
+on cue Uses(Maren, ObsEastDoor):
+  transition to scene RelayHall at RelayWestDoor
+  say Maren: "Maren steps back into Relay Hall."
+
+on cue Uses(Maren, RelayWestDoor):
+  transition to scene ObsDeck at ObsEastDoor
+  say Maren: "Maren climbs up to the Observation Deck."
+
+on cue Uses(Maren, RelayNorthDoor):
+  transition to scene RadioBooth at BoothSouthDoor
+  say Maren: "Maren steps north into the Radio Booth."
+
+on cue Uses(Maren, BoothSouthDoor):
+  transition to scene RelayHall at RelayNorthDoor
+  say Maren: "Maren walks south back into Relay Hall."
+
+on cue Uses(Maren, RelaySouthStair):
+  transition to scene GenRoom at GenNorthStair
+  say Maren: "Maren heads downstairs to the Generator Room."
+
+on cue Uses(Maren, GenNorthStair):
+  transition to scene RelayHall at RelaySouthStair
+  say Maren: "Maren climbs up into Relay Hall."
+
+on cue Uses(Maren, GenEastDoor):
+  if ActOneComplete(Operator):
+    transition to scene BatteryBay at BayWestDoor
+    say Maren: "Maren unbolts the Battery Bay bulkhead and steps east."
+  if not ActOneComplete(Operator):
+    say Maren: "Act I transponder lock keeps that bulkhead bolted shut."
+
+on cue Uses(Maren, BayWestDoor):
+  transition to scene GenRoom at GenEastDoor
+  say Maren: "Maren returns west to the Generator Room."
+
+on cue Uses(Toby, ObsEastDoor):
+  transition to scene RelayHall at RelayWestDoor
+  say Toby: "Toby steps back east into Relay Hall."
+
+on cue Uses(Toby, RelayWestDoor):
+  transition to scene ObsDeck at ObsEastDoor
+  say Toby: "Toby checks the frost grate on the Observation Deck."
+
+on cue Uses(Toby, RelayNorthDoor):
+  transition to scene RadioBooth at BoothSouthDoor
+  say Toby: "Toby climbs north into the Radio Booth."
+
+on cue Uses(Toby, BoothSouthDoor):
+  transition to scene RelayHall at RelayNorthDoor
+  say Toby: "Toby steps back to the SPINE-47 tape racks."
+
+on cue Uses(Toby, RelaySouthStair):
+  transition to scene GenRoom at GenNorthStair
+  say Toby: "Toby heads downstairs into the Generator Room."
+
+on cue Uses(Toby, GenNorthStair):
+  transition to scene RelayHall at RelaySouthStair
+  say Toby: "Toby walks back up to Relay Hall."
+
+on cue Uses(Toby, GenEastDoor):
+  if ActOneComplete(Operator):
+    transition to scene BatteryBay at BayWestDoor
+    say Toby: "Toby crosses east into Battery Bay."
+  if not ActOneComplete(Operator):
+    say Toby: "Bulkhead stays locked until Signal 47 clears Act I."
+
+on cue Uses(Toby, BayWestDoor):
+  transition to scene GenRoom at GenEastDoor
+  say Toby: "Toby steps back west to the Generator Room."
+
+on cue Uses(Maren, DieselGen):
+  say Maren: "Oil pressure and governor frequency look dead level at 60 Hz."
+
+on cue Uses(Maren, BreakerPanel):
+  if PowerStable(RelayHall):
+    say Maren: "Bus B carries full station load without a flicker."
+  if not PowerStable(RelayHall):
+    say Maren: "Slot B still needs the 30-amp fuse from upstairs."
+
+on cue Uses(Toby, SpineTerminal):
+  if Verbs(RelayVerbs):
+    remember WasRelayBench(Spine47)
+    forget Verbs(RelayVerbs)
+  transition to scene SpineScreen
+
+on cue Uses(Toby, Logbook):
+  remember KnowsOverride(Operator)
+  say Toby: "Every relay log matches: code 4719 and Station 46 both sit in the table."
+
+on cue TalksTo(Maren, Operator):
+  say Maren: "Say where you want torque or cooling pressure, Operator."
+
+on cue TalksTo(Toby, Operator):
+  say Toby: "Keeping the reels aligned for your cue, Operator."
+
+on cue TalksTo(Maren, Toby):
+  say Maren: "Watch SPINE-47's rack heat while I balance the turbine, Toby."
+
+on cue TalksTo(Toby, Maren):
+  say Toby: "Bus voltage reads cleaner than it has all winter, Maren."
+
+on cue LooksAt(Maren, target):
+  say Maren: "Built heavy, weathered worse, still holding mountain cold out."
+
+on cue LooksAt(Toby, target):
+  say Toby: "Standard station ledger gear; SPINE-47 tracks every piece of it."

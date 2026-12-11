@@ -49,6 +49,7 @@ image RelayArt from "art/relay_hall.png"
 image BoothArt from "art/radio_booth.png"
 image GenArt from "art/gen_room.png"
 image BayArt from "art/battery_bay.png"
+image SpineArt from "art/spine_screen.png"
 
 image ObsLayers from "art/obs_deck_layers.png"
 image RelayLayers from "art/relay_hall_layers.png"
@@ -132,3 +133,8 @@ area CoolantValve: 60 48 28 56
 area ThermalBus: 104 40 120 64
 area ResetSwitch: 234 48 24 38
 area ShuntLever: 272 38 32 68
+
+area BusGauge: 22 36 128 50
+area OverrideLatch: 170 36 128 50
+area ArchiveSlot: 22 96 128 48
+area ScreenExit: 170 96 128 48
