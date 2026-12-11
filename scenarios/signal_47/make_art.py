@@ -560,6 +560,50 @@ def draw_spine_screen() -> list[list[str]]:
     return img
 
 
+def draw_human_portrait(hood: str, trim: str, face: str, glasses: str, lens: str, badge: str) -> list[list[str]]:
+    """Draw a 48x24 two-frame (24x24) animated close-up human portrait sheet."""
+    sheet = new_canvas("bg", 48, 24)
+    for fi in range(2):
+        ox = fi * 24
+        border(sheet, ox, 0, 24, 24, "w2")
+        rect(sheet, ox + 1, 1, 22, 22, "w0")
+        rect(sheet, ox + 3, 18, 18, 5, hood)
+        hline(sheet, ox + 5, 18, 14, trim)
+        rect(sheet, ox + 17, 20, 3, 2, badge)
+        rect(sheet, ox + 5, 3, 14, 15, hood)
+        rect(sheet, ox + 6, 4, 12, 4, trim)
+        rect(sheet, ox + 7, 8, 10, 9, face)
+        rect(sheet, ox + 7, 9, 4, 3, glasses)
+        rect(sheet, ox + 13, 9, 4, 3, glasses)
+        rect(sheet, ox + 8, 10, 2, 1, lens)
+        rect(sheet, ox + 14, 10, 2, 1, lens)
+        hline(sheet, ox + 11, 10, 2, glasses)
+        if fi == 0:
+            hline(sheet, ox + 10, 14, 4, "bg")
+        else:
+            rect(sheet, ox + 10, 14, 4, 2, "bg")
+            hline(sheet, ox + 11, 15, 2, badge)
+    return sheet
+
+
+def draw_terminal_portrait(bezel: str, bg_c: str, wave_a: str, wave_b: str, led_c: str) -> list[list[str]]:
+    """Draw a 48x24 two-frame (24x24) animated CRT portrait sheet."""
+    sheet = new_canvas("bg", 48, 24)
+    for fi in range(2):
+        ox = fi * 24
+        border(sheet, ox, 0, 24, 24, "mh")
+        rect(sheet, ox + 2, 2, 20, 20, bezel)
+        rect(sheet, ox + 4, 4, 16, 13, bg_c)
+        border(sheet, ox + 4, 4, 16, 13, wave_a)
+        for wx in range(6, 18, 2):
+            phase = ((wx // 2) + fi * 2) % 4
+            wy = 8 + (0 if phase in (0, 3) else 3)
+            rect(sheet, ox + wx, wy, 2, 2, wave_b if fi else wave_a)
+        rect(sheet, ox + 5, 19, 4, 2, led_c if fi else wave_a)
+        rect(sheet, ox + 15, 19, 4, 2, wave_b)
+    return sheet
+
+
 def main() -> None:
     validate_palette()
     art_dir = Path(__file__).resolve().parent / "art"
@@ -584,6 +628,11 @@ def main() -> None:
         "operator_sheet.png": draw_character_sheet("wh", "w1", "s2", "a3", "w0", "mt"),
         "maren_sheet.png": draw_character_sheet("wh", "a3", "wl", "a4", "w0", "a1"),
         "toby_sheet.png": draw_character_sheet("wh", "wd", "w3", "g3", "bg", "mh"),
+        "portrait_operator.png": draw_human_portrait("w1", "sn", "wh", "mh", "s4", "g3"),
+        "portrait_maren.png": draw_human_portrait("a3", "wl", "wh", "mh", "s3", "a4"),
+        "portrait_toby.png": draw_human_portrait("wd", "w3", "wh", "s4", "g4", "g3"),
+        "portrait_spine.png": draw_terminal_portrait("w1", "ct", "g3", "g4", "a3"),
+        "portrait_dispatch.png": draw_terminal_portrait("w0", "r1", "r3", "a4", "r4"),
     }
     for name, pixels in sheets.items():
         write_png(art_dir / name, pixels)

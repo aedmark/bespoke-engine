@@ -15,6 +15,7 @@ on enter RelayHall:
 on cue Steps(Operator, FrostVent):
   if not FeltFrost(Operator):
     remember FeltFrost(Operator)
+    shake screen for 3 ticks strength 2
     say Operator: "Alpine wind whistles up through the floor frost grate beneath the window."
 
 on cue LooksAt(Operator, FrostVent):
@@ -763,9 +764,11 @@ when Operator arrives at BayWestDoor:
       say Spine47: "THERMAL ALERT: CELL RACK 2 EXCEEDING NOMINAL TEMP."
 
 when CellBurning(ThermalRack, 3):
+  shake screen for 4 ticks strength 3
   say Spine47: "WARNING: THERMAL CASCADE SPREADING TO RACK B (CELL 3)."
 
 when CellBurning(ThermalRack, 4):
+  shake screen for 5 ticks strength 4
   say Spine47: "ALERT: RACK C (CELL 4) OVERHEATING. CHILL AND POUR COOLANT."
 
 when BrineCan forgets CoolantChilled:
@@ -1092,13 +1095,18 @@ on cue SendsSplit(Operator):
 # Phase 71 (P71-02): Custom RelayVerbs verbset, HudHidden SpineScreen modal terminal,
 # dynamic InParty crew roster (Maren & Toby), and Usable companion tool actions.
 when PowerStable(RelayHall):
+  forget Shaded(Brownout)
+  shake screen for 5 ticks strength 3
   remember InParty(Maren)
   remember Usable(Maren)
+  start MarenBusCheck
   say Maren: "My station key is synced. Click my portrait to run my side of the floor, or Use me on hardware."
 
 when CalibrationCleared(Spine47):
+  shake screen for 4 ticks strength 2
   remember InParty(Toby)
   remember Usable(Toby)
+  start TobyReelCheck
   say Toby: "I'm wired into the crew bar now too. Switch to me by the reels, or point me at SPINE-47."
 
 on cue Switches(Operator):
@@ -1392,3 +1400,28 @@ on cue LooksAt(Maren, target):
 
 on cue LooksAt(Toby, target):
   say Toby: "Standard station ledger gear; SPINE-47 tracks every piece of it."
+
+# Phase 71 (P71-03): Lighting palette shifts (D-299), screen shake bursts (D-310),
+# and automated companion act choreography (D-311).
+when BaySurgeStarted(BatteryBay):
+  if not ThermalCooled(BatteryBay):
+    remember Palette(ThermalAlert)
+    shake screen for 5 ticks strength 3
+
+when ThermalCooled(BatteryBay):
+  forget Palette(ThermalAlert)
+  shake screen for 4 ticks strength 2
+
+when BroadcastSent(Operator):
+  remember Palette(AuroraPeak)
+  shake screen for 6 ticks strength 4
+
+routine MarenBusCheck(Maren):
+  wait 1 ticks
+  act Uses(Maren, DieselGen)
+  act LooksAt(Maren, BreakerPanel)
+
+routine TobyReelCheck(Toby):
+  wait 1 ticks
+  act Uses(Toby, Logbook)
+  act LooksAt(Toby, SpineTerminal)

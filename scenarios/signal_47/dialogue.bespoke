@@ -4,6 +4,9 @@ dialogue MarenTalk:
   speaker Maren
   say "Panel B feeds Relay Hall and the valley siren line."
   choice "What blew the relay bus?" if not PowerStable(RelayHall):
+    shake screen for 3 ticks strength 2
+    act LooksAt(Maren, BreakerPanel)
+    wait 1 ticks
     say Maren: "Geomagnetic spike fried the 30-amp fuse on panel B."
     say Maren: "Open the emergency locker upstairs for the spare fuse."
   choice "Is Oakhaven Valley still on our line?" if PowerStable(RelayHall):
@@ -51,6 +54,9 @@ dialogue DispatchTalk:
   speaker Spine47
   say "CENTRAL DISPATCH TELEMETRY INTERLOCK STANDING BY."
   choice "Verify crew backing before override." if not ActThreeComplete(Operator):
+    shake screen for 4 ticks strength 3
+    animate StormScope
+    wait 1 ticks
     say Spine47: "CHECK AmpKey, TapeDecoded, THEN TYPE challenge dispatch."
   choice "Log compliance protest.":
     say Spine47: "PROTEST NOTED IN APPENDIX 47-B."
@@ -64,6 +70,9 @@ dialogue SpineTalk:
     say Spine47: "NOTICE: STORED FACT OverrideCode(Spine47, 4719)."
     say Spine47: "PRESS [I] TO INSPECT FACTS OR TYPE override."
   choice "Run calibration override 4719." if PowerStable(RelayHall) where KnowsOverride(Operator):
+    animate SpineTerminal
+    shake screen for 4 ticks strength 2
+    wait 1 ticks
     remember CalibrationCleared(Spine47)
     forget CalibrationLocked(Spine47)
     say Spine47: "OVERRIDE ACCEPTED. BOOTH TRANSCEIVER UNLOCKED."

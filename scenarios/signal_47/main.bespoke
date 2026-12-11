@@ -315,6 +315,12 @@ remember Truth(Toby, 8)
 remember Trust(Toby, 3)
 remember InParty(Operator)
 remember HudHidden(SpineScreen)
+remember Shaded(Brownout)
+remember Portrait(Operator, OperatorPortrait)
+remember Portrait(Maren, MarenPortrait)
+remember Portrait(Toby, TobyPortrait)
+remember Portrait(Spine47, SpinePortrait)
+remember Portrait(Dispatch, DispatchPortrait)
 
 verbset RelayVerbs:
   verb Probes: "PROBE" word "Probe"

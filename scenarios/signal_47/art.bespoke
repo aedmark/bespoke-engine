@@ -44,6 +44,24 @@ cycle "a1" "a2" "a3" "a4" "a5" every 4
 cycle "s1" "s2" "s3" "s4" "s5" every 7
 cycle "r1" "r2" "r3" "r4" every 9
 
+fade 10
+
+shade Brownout: "w1" "w2" "w3" "fl" "f2" "mt" to 55
+
+palette ThermalAlert over 40:
+  "w0" 38 18 22
+  "w1" 56 26 30
+  "w2" 82 38 42
+  "w3" 112 56 58
+  "fl" 42 22 24
+  "f2" 60 32 34
+
+palette AuroraPeak over 60:
+  "w0" 16 26 44
+  "w1" 28 46 72
+  "w2" 44 74 108
+  "w3" 70 112 152
+
 image ObsArt from "art/obs_deck.png"
 image RelayArt from "art/relay_hall.png"
 image BoothArt from "art/radio_booth.png"
@@ -60,6 +78,32 @@ image BayLayers from "art/battery_bay_layers.png"
 image OperatorSheet from "art/operator_sheet.png" frames 24x20
 image MarenSheet from "art/maren_sheet.png" frames 24x20
 image TobySheet from "art/toby_sheet.png" frames 24x20
+
+image OperatorPortraitImg from "art/portrait_operator.png" frames 24x24
+image MarenPortraitImg from "art/portrait_maren.png" frames 24x24
+image TobyPortraitImg from "art/portrait_toby.png" frames 24x24
+image SpinePortraitImg from "art/portrait_spine.png" frames 24x24
+image DispatchPortraitImg from "art/portrait_dispatch.png" frames 24x24
+
+look OperatorPortrait: OperatorPortraitImg
+  idle: 0 for 30
+  talk: 1 for 8, 0 for 8
+
+look MarenPortrait: MarenPortraitImg
+  idle: 0 for 30
+  talk: 1 for 8, 0 for 8
+
+look TobyPortrait: TobyPortraitImg
+  idle: 0 for 30
+  talk: 1 for 8, 0 for 8
+
+look SpinePortrait: SpinePortraitImg
+  idle: 0 for 20
+  talk: 1 for 6, 0 for 6
+
+look DispatchPortrait: DispatchPortraitImg
+  idle: 0 for 16
+  talk: 1 for 5, 0 for 5
 
 sprite Operator: OperatorSheet
   idle: 0 for 40, 1 for 24
