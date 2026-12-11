@@ -43,30 +43,43 @@ instrument BeaconBrass fm:
   carrier mult 1, detune 0, wave sine, level 240, attack 1, decay 3, sustain 205, release 16
 
 score StationHum:
-  lead "t96 o4 l4 v9 L @(AuroraBell) a r > e r < a r e r g r > d r < g r d r"
+  leave at mark
+  lead "t96 o4 l4 v9 L !BarA @(AuroraBell) a r > e r < a r e r !BarB g r > d r < g r d r"
   bass "o2 l8 v9 L @(TapePulse) [a r > e < r a r e r]2 [g r > d < r g r d r]2"
   chords "o3 l1 v6 L @(AlpinePad) a g f e"
-  drums "l8 v6 L [k r h r s r h r]4"
+  drums "l8 v6 L [k r h r s r h r]4" while PowerStable(RelayHall) fade 2
+  fade tempo to 112 over 4 while CalibrationCleared(Spine47)
+  fade transpose to 2 over 2 while ActTwoComplete(Operator)
   scene ObsDeck
   scene RelayHall
   scene GenRoom
+  scene SpineScreen
 
 score StormBand:
-  lead "t116 o4 l8 v10 L @(ShortwaveLead) a4. > c8 e4 g4 e4 d4 c4 < b4 a4 > c4 < b4 g4 a2 r2"
+  leave at mark
+  lead "t116 o4 l8 v10 L !Open @(ShortwaveLead) a4. > c8 e4 g4 e4 d4 c4 < b4 !Carrier a4 > c4 < b4 g4 a2 r2"
   bass "o2 l8 v9 L @(TapePulse) [a r > a < r e r > e < r]2 [f r > f < r g r > g < r]2"
   chords "o3 l1 v6 L @(AlpinePad) a f g e"
-  drums "l8 v7 L [k r h r s r h r]4"
+  drums "l8 v7 L [k r h r s r h r]4" while CalibrationCleared(Spine47) fade 2
+  jump Carrier to Open while !CalibrationCleared(Spine47)
+  fade lead to 65 over 2 while !ActOneComplete(Operator)
+  fade tempo to 124 over 4 while ActThreeComplete(Operator)
   scene RadioBooth
 
 score ThermalSurge:
-  lead "t118 o4 l8 v9 L @(ShortwaveLead) a4 e4 g4 d4 f4 c4 e4 b4"
-  bass "o2 l8 v10 L @(ThermalBass) [a r a r e r a r]2 [f r f r g r e r]2"
-  chords "o3 l1 v6 L @(AlpinePad) a f"
-  drums "l8 v7 L [k r h r s r h r]2"
+  leave at mark
+  lead "t118 o4 l8 v9 L !Rack @(ShortwaveLead) a4 e4 g4 d4 !Spike f4 c4 e4 b4 !Cooldown @(AuroraBell) a2 e2"
+  bass "o2 l8 v10 L @(ThermalBass) [a r a r e r a r]2 [f r f r g r e r]2 [a r e r a r e r]1"
+  chords "o3 l1 v6 L @(AlpinePad) a f e"
+  drums "l8 v7 L [k r h r s r h r]3" while !ThermalCooled(BatteryBay) fade 2
+  jump Spike to Rack while !ThermalCooled(BatteryBay)
+  fade tempo to 90 over 4 while ThermalCooled(BatteryBay)
   scene BatteryBay
 
 score FinalBroadcast:
-  lead "t112 o4 l4 v10 L @(BeaconBrass) a c > e2 d4 c4 < b2 @(AuroraBell) a c e a g e d2"
+  leave at mark
+  lead "t112 o4 l4 v10 L !Intro @(BeaconBrass) a c > e2 d4 c4 < b2 !Chorus @(AuroraBell) a c e a g e d2"
   bass "o2 l8 v9 L @(TapePulse) [a r > a < r e r > e < r]2 [f r > f < r g r > g < r]2"
   chords "o3 l1 v6 L @(AlpinePad) a e f g"
   drums "l8 v7 L [k r h r s r h r]4"
+  fade transpose to 2 over 4 while EndingSplit(Operator)

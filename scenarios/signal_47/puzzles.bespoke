@@ -1425,3 +1425,8 @@ routine TobyReelCheck(Toby):
   wait 1 ticks
   act Uses(Toby, Logbook)
   act LooksAt(Toby, SpineTerminal)
+
+# Phase 71 (P71-04): World-clock musical reaction at ThermalSurge spike mark.
+on cue MusicAt(ThermalSurge, Spike):
+  if not ThermalCooled(BatteryBay):
+    shake screen for 2 ticks strength 1
