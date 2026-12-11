@@ -35,21 +35,30 @@
 ## World Layout (4 Scenes in Act I, Expanding in Acts II–IV)
 
 ```text
-  [ObsDeck: Observation Deck]  <--- East / West --->  [RelayHall: Relay Hall & SPINE-47]
-                                                          |                |
-                                                   South  |          North |
-                                                          v                v
-                                               [GenRoom: Generator]   [RadioBooth: Radio Booth]
+  [ObsDeck: Observation Deck]  <--- East / West --->  [RelayHall: 640x180 Relay Hall]  <-->  [SpineScreen: Modal CRT]
+                                                          |                        |
+                                                   South  |                  North |
+                                                          v                        v
+                                               [GenRoom: Catwalk]          [RadioBooth: Radio Booth]
+                                                          |
+                                                    East  |
+                                                          v
+                                               [BatteryBay: Trench]
 ```
 
-All four scenes link via bidirectional `exit` markers for stage clicks AND standard directional commands (`north`/`south`/`east`/`west`, `n`/`s`/`e`/`w`, `go <place>`).
+Five spatial rooms (`ObsDeck`, `RelayHall`, `RadioBooth`, `GenRoom`, `BatteryBay`) plus one full-screen `HudHidden` telemetry scene (`SpineScreen`) link via bidirectional `exit` markers for stage clicks AND standard directional commands (`north`/`south`/`east`/`west`, `n`/`s`/`e`/`w`, `go <place>`), with `console`/`telemetry screen` opening `SpineScreen`.
 
 ---
 
 ## Visual Art & Palette Architecture (`make_art.py` + `art.bespoke`)
 
-Every backdrop is a hand-authored procedural 320x180 RGBA PNG sharing one unified palette with unique opaque RGB values (`..` reserved transparent) and 4 60 Hz `cycle` animations:
+Every backdrop is a procedural RGBA PNG sharing one unified palette with unique opaque RGB values (`..` reserved transparent) and 4 60 Hz `cycle` animations:
 
+- **`ObsDeck`, `RadioBooth`, `GenRoom`, `BatteryBay`, `SpineScreen`:** `320x180` frames.
+- **`RelayHall` (`640x180`):** Wide scrolling hall panning to follow the player across `SpineTerminal` and `Logbook` (`camera` pan on first entry).
+- **Layer masks & heights:** `*_layers.png` masks (`behind` in blue, `no-go` in red, `trigger` in green) drive depth occlusion, obstacle routing, `FrostVent` arrival triggers, the raised `Catwalk` in `GenRoom` (`height 8`), and the recessed `CoolingTrench` in `BatteryBay` (`height -6`).
+- **Character sheets & close-up portraits:** 8-frame `24x20` sprite sheets (`Operator`, `Maren`, `Toby`) provide directional walks and `talk:` animation loops; five animated `48x24` (`24x24` frames) portrait sheets drive `96x96 px` `Portrait(...)` dialogue insets (`Operator`, `Maren`, `Toby`, `Spine47`, `Dispatch`).
+- **Lighting shifts & fades (`D-299`):** `fade 10` room transitions, `shade Brownout` dimming slate geometry until `PowerStable(RelayHall)` restores Bus B, `palette ThermalAlert` amber-red tinting during active Battery Bay overheating, and `palette AuroraPeak` for Act IV transmission.
 - **`g1..g5` (`every 5`):** Phosphor-green CRT oscilloscope waveforms and terminal traces.
 - **`a1..a5` (`every 4`):** Amber warning beacons, fuse panel glow, and filament warmth.
 - **`s1..s5` (`every 7`):** Geomagnetic aurora curtains and horizontal blowing alpine snow.
@@ -70,11 +79,11 @@ Custom `instrument` patches (all Studio Music Tracker editable, zero audio asset
 - `ThermalBass` (`sid`, `wave saw`, low-pass filter sweep): Pulsing synth bassline for the Battery Bay thermal cascade.
 - `BeaconBrass` (`fm`, `algorithm fm`): Warm brass lead backing the final Act IV transmission broadcast.
 
-Tracked scores (16th-note grid editable in Studio):
-- `StationHum`: Relay Hall, Observation Deck, and Generator Room underscore (`AlpinePad`, `TapePulse`, `AuroraBell`, subtle brush drums).
-- `StormBand`: Radio Booth high-altitude shortwave score (`ShortwaveLead`, `TapePulse`, `AlpinePad`, pulse drums).
-- `ThermalSurge`: Battery Bay cooling crisis theme (`ShortwaveLead`, `ThermalBass`, `AlpinePad`, pulse drums).
-- `FinalBroadcast`: Act IV finale underscore played on broadcast commit (`BeaconBrass`, `AuroraBell`, `TapePulse`, `AlpinePad`, drums).
+Tracked interactive scores (16th-note grid editable in Studio, using `!Name` marks, `leave at mark`, `jump`, dynamic `while` layers, and conditional `fade` targets):
+- `StationHum`: Relay Hall, Observation Deck, Generator Room, and `SpineScreen` underscore (`AlpinePad`, `TapePulse`, `AuroraBell`, with `drums` entering at `!BarA`/`!BarB` once `PowerStable(RelayHall)` holds, rising tempo on `CalibrationCleared`, and transposing on `ActTwoComplete`).
+- `StormBand`: Radio Booth high-altitude shortwave score (`ShortwaveLead`, `TapePulse`, `AlpinePad`, with `!Carrier -> !Open` loop hold and conditional `drums` gated on `CalibrationCleared(Spine47)`).
+- `ThermalSurge`: Battery Bay cooling crisis theme (`ShortwaveLead`, `ThermalBass`, `AlpinePad`, looping `!Spike -> !Rack` with `drums` and world-clock `MusicAt(ThermalSurge, Spike)` screen thumps while `!ThermalCooled(BatteryBay)`, dropping to calm `!Cooldown` tempo once cooled).
+- `FinalBroadcast`: Act IV finale underscore played on broadcast commit (`BeaconBrass`, `AuroraBell`, `TapePulse`, `AlpinePad`, drums, transposing at `!Chorus` on `EndingSplit(Operator)`).
 
 ---
 
@@ -94,3 +103,4 @@ Tracked scores (16th-note grid editable in Studio):
 - **Milestone 2 (Complete, Act II: The Thermal Grid):** Added the 5th room (`BatteryBay`) east of `GenRoom` with `battery_bay.png`, custom SID patch `ThermalBass` and score `ThermalSurge`, 6x1 cellular `grid ThermalRack`, reactive `when` heat cascades, forgiving 35-tick `CoolantChilled` TTL expiry (`when BrineCan forgets CoolantChilled:`), zero-dead-end `ResetSwitch`, and `ShuntLever` completion (`ActTwoComplete(Operator)`).
 - **Milestone 3 (Complete, Act III: Voices on the Band and Adversarial Metric):** Added `Duty` / `Trust` / `Truth` axes, `red lines` and backing `decision` rules (`MarenSirenRule`, `TobyArchiveRule`) governing how adversarial vs. collaborative `Maren` and `Toby` are, live stance `dilemma` evaluations (`MarenStand`, `TobyStand`) with appeal drift and non-destructive re-arming, `AmpKey` and Station 46 `Tape46` decoding, and the `DispatchOverride` `duel` / radio lockout showdown (`ActThreeComplete(Operator)`).
 - **Milestone 4 (Complete, Act IV: Tape Loop Finale, Studio Example, and Standalone Page):** Added native `branch TapeLoop` (120-tick copy-on-write magnetic tape loop with `carry LoopCollapsed(Operator)` and `keep` cross-branch telemetry), `BroadcastTalk` / `CommitTalk` dialogue menus, four endings (`EndingMedevac`, `EndingOakhaven`, `EndingStation46`, and secret `EndingSplit`), sixth custom FM patch `BeaconBrass` + finale score `FinalBroadcast`, `signal_47` in `studio/examples.json`, and packed standalone browser build `site/signal-47.html`.
+- **Milestone 5 (Complete, 1.8 & 1.9 Showcase Expansion, Phase 71):** Upgraded all five rooms with PNG `*_layers.png` (`behind`, `no-go`, `trigger` `FrostVent`), `walk area` floor polygons, `walk to` prop targets, `scale` gradients, raised `GenRoom` `Catwalk` (`height 8`), recessed `BatteryBay` `CoolingTrench` (`height -6`), `640x180` camera-panning `RelayHall`, 8-frame character sprite sheets with `talk:` loops, animated `24x24` `Portrait` close-ups (`96x96 px` dialogue insets), `HudHidden` `SpineScreen` modal CRT console, context-specific `verbset RelayVerbs`, dynamic `InParty` & `Usable` crew teamwork (`Maren`, `Toby`), `Shaded`/`Palette` lighting shifts, `shake screen`, mid-dialogue staging, companion `act` choreography routines (`MarenBusCheck`, `TobyReelCheck`), and interactive `!Mark`/`jump`/`while`/fade scores.

@@ -50,7 +50,7 @@ Goal (maintainer, 2026-12-10): expand `scenarios/signal_47/` so the flagship gam
 - [x] P71-02 Stage UI, modal terminal, and companion mechanics: add at least one context-specific `verbset`, a `HudHidden` modal terminal/calibration screen (`D-320`), and dynamic `InParty` / `Usable(<Actor>)` team puzzle beats (`D-321`, `D-322`).
 - [x] P71-03 Cutscene choreography, portraits, and atmosphere: upgrade station crisis beats with `act` sequences (`D-311`), `shake screen` bursts (`D-310`), `shade`/`palette` lighting shifts (`D-299`), mid-dialogue staging (`D-323`), and close-up `Portrait` dialogue insets (`D-330`).
 - [x] P71-04 Interactive station score: wire Signal 47's existing custom FM/SID soundtrack to world-clock `!Name` marks, jumps, layers, and fades reacting to storm intensity and relay power (`D-301`..`D-305`).
-- [ ] P71-05 Verification and showcase rebuild: keep Signal 47 100% pure `.bespoke` (zero custom Zig hooks), update `scenarios/signal_47/DESIGN.md` and `SCRIPT.md`, pass native/Chrome walkthroughs, and rebuild `site/signal-47.html` via `tools/rebuild_site.py` within the `2.5 MiB` budget.
+- [x] P71-05 Verification and showcase rebuild: keep Signal 47 100% pure `.bespoke` (zero custom Zig hooks), update `scenarios/signal_47/DESIGN.md` and `SCRIPT.md`, pass native/Chrome walkthroughs, and rebuild `site/signal-47.html` via `tools/rebuild_site.py` within the `2.5 MiB` budget.
 
 ## Phase 72: External Jam Game in BeSpoke
 

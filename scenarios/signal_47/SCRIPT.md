@@ -23,7 +23,10 @@ Every player-facing string currently in **Signal 47** (`scenarios/signal_47/`), 
 - `main.bespoke:15`: `scene RelayHall: "Relay Hall"`
 - `main.bespoke:21`: `scene RadioBooth: "Radio Booth"`
 - `main.bespoke:26`: `scene GenRoom: "Generator Room"`
-- `main.bespoke:32`: `scene BatteryBay: "Battery Bay"`
+- `main.bespoke:32`: `scene BatteryBay: "Battery Bay"` (plus `SpineScreen` at `main.bespoke:42`: `scene SpineScreen: "SPINE-47 Telemetry Console"`)
+- `main.bespoke:198`: `name FrostVent: "Frost Grate"`
+- `main.bespoke:217-220`: `name BusGauge: "Bus Voltage Meter"`, `name OverrideLatch: "Override 4719 Latch"`, `name ArchiveSlot: "Tape 46 Reader"`, `name ScreenExit: "Exit Console"`
+- `main.bespoke:325`: `verbset RelayVerbs:` (`Probes: "PROBE"`, `Splices: "SPLICE"`, `Calibrates: "CALIBRATE"`, `Reads: "DECODE"`, `NormalVerbs: "STD VERBS"`)
 - `main.bespoke:111`: `name SpareFuse: "Spare Fuse"`
 - `main.bespoke:112`: `name StormWindow: "Aurora Window"`
 - `main.bespoke:113`: `name WeatherScope: "Barometer Scope"`
@@ -1004,3 +1007,24 @@ Triggered when briefing Maren or Toby in Act III; delta = axis - Trust.
   - [if not BroadcastSent(Operator) & if Here(RadioBooth) & if ActThreeComplete(Operator) & if LoopCollapsed(Operator) & if TestedMedevac(Operator) & if TestedOakhaven(Operator) & if TestedStation46(Operator)] `Maren` (`puzzles.bespoke:1048`): "Valley sirens locked! Chopper 9 has the landing beacon!"
   - [if not BroadcastSent(Operator) & if Here(RadioBooth) & if ActThreeComplete(Operator) & if LoopCollapsed(Operator) & if TestedMedevac(Operator) & if TestedOakhaven(Operator) & if TestedStation46(Operator)] `Toby` (`puzzles.bespoke:1049`): "And the 46 black-box burst hopped cleanly between every sideband pulse!"
   - [if not BroadcastSent(Operator) & if Here(RadioBooth) & if ActThreeComplete(Operator) & if LoopCollapsed(Operator) & if TestedMedevac(Operator) & if TestedOakhaven(Operator) & if TestedStation46(Operator)] `Spine47` (`puzzles.bespoke:1050`): "ENDING 4/4 UNLOCKED: EndingSplit(Operator). NOTE FROM MAINFRAME: NICE EXPLOIT, ENGINE-AS-SPINE."
+
+---
+
+## 5. Phase 71 Expansion (`1.8` & `1.9` Features)
+
+### `SpineTalk` Additions & Mid-Dialogue Staging (`dialogue.bespoke`)
+- `dialogue.bespoke:6`: `MarenTalk` `"What blew the relay bus?"` triggers `shake screen`, `act LooksAt(Maren, BreakerPanel)`, `wait 1 ticks`.
+- `dialogue.bespoke:61`: `DispatchTalk` `"Verify crew backing before override."` triggers `shake screen`, `animate StormScope`, `wait 1 ticks`.
+- `dialogue.bespoke:74`: `SpineTalk` `"Run calibration override 4719."` triggers `animate SpineTerminal`, `shake screen`, `wait 1 ticks`.
+- `dialogue.bespoke:79`: `choice "Open SPINE-47 telemetry screen."` -> `fire EntersScreen(Operator)`.
+- `dialogue.bespoke:81`: `choice "Switch to relay bench verbs."` (`if not Verbs(RelayVerbs)`) -> `remember Verbs(RelayVerbs)`.
+- `dialogue.bespoke:84`: `choice "Restore standard 5-verb HUD."` (`if Verbs(RelayVerbs)`) -> `forget Verbs(RelayVerbs)`.
+
+### Modal Telemetry Screen, `RelayVerbs`, Dynamic Party & Crew Choreography (`puzzles.bespoke:1095-1431`)
+- `when PowerStable(RelayHall):` forgets `Shaded(Brownout)`, remembers `InParty(Maren)` & `Usable(Maren)`, and starts `MarenBusCheck`.
+- `when CalibrationCleared(Spine47):` remembers `InParty(Toby)` & `Usable(Toby)`, and starts `TobyReelCheck`.
+- `Switches(Operator|Maren|Toby)` cues announce the active station crew member.
+- `SpineScreen` modal widget handlers (`BusGauge`, `OverrideLatch`, `ArchiveSlot`, `ScreenExit`) answer direct `Uses` clicks while `HudHidden(SpineScreen)` is active.
+- `RelayVerbs` bench handlers (`Probes`, `Splices`, `Calibrates`, `NormalVerbs`) and typed shortcuts (`console`, `exit console`, `relay verbs`, `stock verbs`).
+- Companion-as-tool `Uses(who, Maren, target)` and `Uses(who, Toby, target)` handlers plus companion navigation & dialogue support (`Uses(Maren|Toby, ...)`, `TalksTo(Maren|Toby, ...)`).
+- Atmosphere triggers (`Palette(ThermalAlert)` on `BaySurgeStarted`, cleared on `ThermalCooled`; `Palette(AuroraPeak)` on `BroadcastSent`) and world-clock beat thump (`on cue MusicAt(ThermalSurge, Spike)`).
