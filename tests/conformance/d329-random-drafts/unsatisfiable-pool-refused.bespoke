@@ -1,0 +1,8 @@
+# Random constraints that leave zero non-colliding sequences are refused at compile time.
+# pins: D-329
+# expect error: UnexpectedToken 8:1
+
+entity Hero
+draft Fix1(C, D, D, C)
+draft Fix2(D, C, C, D)
+draft Clash random palindrome up to D

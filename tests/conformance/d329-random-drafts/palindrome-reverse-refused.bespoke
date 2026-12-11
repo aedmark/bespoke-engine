@@ -1,0 +1,6 @@
+# A random palindrome draft cannot declare a reverse.
+# pins: D-329
+# expect error: UnexpectedToken 6:1
+
+entity Hero
+draft Open random palindrome reverse Unopen

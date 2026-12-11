@@ -4152,6 +4152,20 @@ A broadcaster seeking to report unarrested crimes selects the nearest unaware en
 - Adding static compiler settings or package headers for distaff visibility: rejected because difficulty switching or progression unlocks work naturally as world facts that participate in saves and rewinds.
 - Suspending a script fiber across ticks while a motif plays: rejected so chimes layer freely over simulation and music without stalling turns or dialogue.
 
+## D-329 Seeded Constrained Randomized Drafts (`random`, `DRND`) (2026-12-10, status: accepted; P69-03, extends D-029, D-168, D-184, D-327, D-328)
+
+**Context.** Musical-draft adventures need replayable puzzle variation across runs while preserving three structural and progression invariants: irreversible drafts are designed as palindromes so forward and reverse play match identically, progression-gated drafts require notes unlocked later in the story (`needs G`, `needs C5`) rather than drifting into already-known notes or above early `DistaffReach`, and all drafts in a spellbook must stay disjoint in both forward and reversed directions.
+
+**Decision.**
+1. Extend `draft` declarations with `draft <Name> random [palindrome] [up to <Note>] [needs <Note>...] [reverse <Inverse>]`. `palindrome` enforces `(a, b, b, a)` with `a != b` and refuses `reverse`; non-palindrome rules forbid palindromes and 3+ identical consecutive notes; `up to <Note>` caps every note cleanly (`B` default unless `needs C5` widens the default ceiling to `C5`); `needs <Note>[, ...]` requires those pitches to appear at least once inside the 4-note motif.
+2. Validate the entire combined fixed and random draft pool at compile time and on `.bspk` package load using exact 12-bit MRV constraint propagation and permutation (`src/draft.zig`), refusing unsatisfiable constraints deterministically before execution.
+3. Resolve random drafts once at `host.start_script` from the run seed (`VM.dice.seed`, without drawing from `VM.dice.prng`) and store each resolved 4-note tuple on its draft entity via `#DraftNotes` world property facts. Saves (`BSV1`), timeline rewinds (even under `rewinds reroll`), and branches inherit `#DraftNotes` automatically without changing save versions; `weave_notes`, `echo <Draft>`, and `uses_eighth_note` consult resolved facts and rule ceilings seamlessly.
+4. Encode random constraints in a new required `.bspk` section (`DRND`, written only when a script declares random drafts), so fixed-only packages stay byte-identical and older readers refuse randomized packages instead of running placeholder sequences.
+
+**Alternatives considered.**
+- Rejection sampling per draft in declaration order: rejected because wide constraints claimed before tight progression pools (`up to E` or `palindrome up to D`) can exhaust valid assignments on unfortunate seeds.
+- Storing resolved melodies in `.sav` headers or `VM` runtime state: rejected because `#DraftNotes` world facts integrate directly with snapshots, branches, and `BSV1` version 6 with no save-format bump.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

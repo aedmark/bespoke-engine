@@ -229,9 +229,9 @@ pub fn flush_echoes(vm: *VM, compiled: *const CompiledProgram, audio: *audio_mod
     for (vm.pending_echoes.items) |item| {
         switch (item) {
             .draft => |draft_ent| {
-                const decl = compiled.find_draft(draft_ent) orelse continue;
+                const notes = compiled.draft_notes_for(vm.world, draft_ent) orelse continue;
                 var raw: [draft_mod.DRAFT_LEN]u8 = undefined;
-                for (decl.notes, 0..) |n, i| raw[i] = @intFromEnum(n);
+                for (notes, 0..) |n, i| raw[i] = @intFromEnum(n);
                 audio.enqueue_motif(raw);
             },
             .notes => |raw| audio.enqueue_motif(raw),
@@ -2512,6 +2512,7 @@ pub fn player_actor(compiled: *const CompiledProgram) ?[]const u8 {
 /// actor still unplaced on the script's first mark. Returns the player (`player_actor`, else an
 /// entity named `Player`). Call once, after `vm.load_compiled_rules`.
 pub fn start_script(world: *World, spatial: *SpatialSystem, vm: *VM, compiled: *const CompiledProgram) !EntityId {
+    try draft_mod.resolve_world_drafts(world, compiled.drafts.items, vm.active_dice().seed);
     if (world.lookup_relation(IN_PARTY_RELATION)) |rel| {
         if (compiled.party.items.len > 0) {
             for (compiled.party.items) |member| try world.remember(member, rel, 0, 0);
@@ -8610,4 +8611,94 @@ test "P69-02 / D-328: host.flush_echoes resolves draft and literal motifs into A
     // The second echo replaced the first inside audio processing, leaving [1, 3, 5, 7].
     try testing.expectEqual([4]u8{ 1, 3, 5, 7 }, audio.synth.motif_notes);
     try testing.expectEqual(@as(u8, 1), audio.synth.motif_pos);
+}
+
+test "P69-03 / D-329: random drafts resolve deterministically, echo, weave, and survive save/rewind" {
+    const compiler = @import("compiler.zig");
+    const script =
+        \\rewinds reroll
+        \\scene Spire:
+        \\  cast: Maren
+        \\  props: Gate, Prism
+        \\  marks: Porch
+        \\relation Opened(target)
+        \\relation Cloaked(who)
+        \\draft Anchor(C, E, G, E)
+        \\draft Open random palindrome up to E
+        \\draft Invis random up to G needs G reverse Reveal
+        \\draft Transcendence random palindrome needs C5
+        \\on cue Weave(Maren, Open, Gate):
+        \\  remember Opened(Gate)
+        \\  echo Open
+        \\on cue Weave(Maren, Invis, Maren):
+        \\  remember Cloaked(Maren)
+        \\on cue Weave(Maren, Reveal, Maren):
+        \\  forget Cloaked(Maren)
+    ;
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    vm.set_seed(777);
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+
+    const open = world.lookup_entity("Open").?;
+    const invis = world.lookup_entity("Invis").?;
+    const reveal = world.lookup_entity("Reveal").?;
+    const trans = world.lookup_entity("Transcendence").?;
+    const maren = world.lookup_entity("Maren").?;
+    const gate = world.lookup_entity("Gate").?;
+
+    const open_n = compiled.draft_notes_for(&world, open).?;
+    const invis_n = compiled.draft_notes_for(&world, invis).?;
+    const reveal_n = compiled.draft_notes_for(&world, reveal).?;
+    const trans_n = compiled.draft_notes_for(&world, trans).?;
+
+    try testing.expect(draft_mod.is_palindrome(open_n));
+    try testing.expect(!draft_mod.is_palindrome(invis_n));
+    try testing.expectEqual(draft_mod.reversed(invis_n), reveal_n);
+    try testing.expect(draft_mod.is_palindrome(trans_n));
+
+    // Record timeline before weaving; weave by resolved notes + echo resolved melody.
+    var timeline = Timeline.init(testing.allocator);
+    defer timeline.deinit();
+    try timeline.record_run(&world, &spatial, &vm, null);
+
+    try testing.expect((try vm.weave_notes(&compiled, maren, open_n, gate)) != null);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(gate, world.lookup_relation("Opened").?, null));
+
+    var audio = audio_mod.AudioBridge.init();
+    flush_echoes(&vm, &compiled, &audio);
+    var pcm: [32]i16 = undefined;
+    audio.render_samples(&pcm);
+    var expected_echo: [4]u8 = undefined;
+    for (open_n, 0..) |n, i| expected_echo[i] = @intFromEnum(n);
+    try testing.expectEqual(expected_echo, audio.synth.motif_notes);
+
+    // Rewinding even with `rewinds reroll` keeps the exact same resolved draft notes.
+    _ = try timeline.restore_run(&world, &spatial, &vm, null, 0, compiled.rewinds_reroll);
+    try testing.expectEqual(open_n, compiled.draft_notes_for(&world, open).?);
+    try testing.expectEqual(invis_n, compiled.draft_notes_for(&world, invis).?);
+
+    // Save + restore preserves resolved notes cleanly.
+    var sav_buf = std.array_list.Managed(u8).init(testing.allocator);
+    defer sav_buf.deinit();
+    var lw = ListWriter.init(&sav_buf);
+    _ = try save_mod.write_save_state(testing.allocator, &lw.writer, &world, &spatial, &vm, .{ .program = compiled.identity() });
+
+    var world2 = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world2.deinit();
+    var spatial2 = SpatialSystem.init(testing.allocator);
+    defer spatial2.deinit();
+    var vm2 = try init_vm(testing.allocator, &world2, &spatial2, &compiled);
+    defer vm2.deinit();
+    var sav_stream: std.Io.Reader = .fixed(sav_buf.items);
+    _ = try save_mod.read_save_state_for(testing.allocator, &sav_stream, &world2, &spatial2, &vm2, compiled.identity());
+    try testing.expectEqual(open_n, compiled.draft_notes_for(&world2, open).?);
+    try testing.expectEqual(invis_n, compiled.draft_notes_for(&world2, invis).?);
 }

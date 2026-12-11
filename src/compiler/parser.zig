@@ -231,11 +231,16 @@ pub const DialogueDecl = struct {
     body: []const Stmt,
 };
 
-/// `draft <Name>(n1, n2, n3, n4) [reverse <Inverse>]` (P22-01, D-029).
+/// `draft <Name>(n1, n2, n3, n4) [reverse <Inverse>]` or
+/// `draft <Name> random [palindrome] [up to <Note>] [needs <Note>...] [reverse <Inverse>]` (P22-01, P69-03).
 pub const DraftDecl = struct {
     name: []const u8,
     notes: Notes,
     reverse_name: ?[]const u8 = null,
+    is_random: bool = false,
+    rule: draft_mod.RandomRule = .{},
+    line: u32 = 0,
+    col: u32 = 0,
 };
 
 /// Source position of a `weave` statement, kept so undeclared drafts report where they were used.
@@ -2023,6 +2028,10 @@ pub const Parser = struct {
                 return error.UnexpectedToken;
             }
         }
+
+        // Validate constrained random drafts together with all fixed drafts so unsatisfiable
+        // note pools fail cleanly at compile time (P69-03, D-329).
+        try self.check_draft_pool(ast.drafts.items);
 
         // Score MML parts are validated after all `instrument` declarations are read, so
         // `instrument <Name> fm:|sid:` can appear before or after `score` (P53-04, P54-04).
@@ -5839,12 +5848,121 @@ pub const Parser = struct {
         return .{ .echo_draft = first_tok.slice };
     }
 
-    /// Parses `draft <Name>(n1, n2, n3, n4) [reverse <Inverse>]` and rejects any sequence that
-    /// would make note lookup ambiguous: a played sequence must name exactly one draft, read in
-    /// either direction, so `VM.weave_notes` never needs a tie-break (D-029).
+    /// Parses `draft <Name>(n1, n2, n3, n4) [reverse <Inverse>]` or a constrained seeded
+    /// declaration `draft <Name> random [palindrome] [up to <Note>] [needs <Note>...] [reverse <Inverse>]`
+    /// and rejects ambiguous note sequences or incompatible rules (D-029, D-329).
     fn parse_draft_decl(self: *Parser, prior: []const DraftDecl) !DraftDecl {
+        const draft_tok = self.current;
         try self.advance(); // consume 'draft'
         const name = (try self.expect(.identifier)).slice;
+        const start_line = draft_tok.line;
+
+        if (self.current.line == start_line and self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "random")) {
+            try self.advance();
+            var is_palindrome = false;
+            var has_up_to = false;
+            var max_note: Note = .B;
+            var required_mask: u8 = 0;
+            var reverse_name: ?[]const u8 = null;
+
+            while (self.current.line == start_line and self.current.tag == .identifier) {
+                const kw = self.current.slice;
+                if (std.mem.eql(u8, kw, "palindrome")) {
+                    if (is_palindrome) return self.set_error("draft '{s}' declares 'palindrome' twice", .{name});
+                    is_palindrome = true;
+                    try self.advance();
+                } else if (std.mem.eql(u8, kw, "up")) {
+                    if (has_up_to) return self.set_error("draft '{s}' declares 'up to' twice", .{name});
+                    try self.advance();
+                    if (self.current.line != start_line or self.current.tag != .kw_to) {
+                        return self.set_error("draft '{s}' expects 'up to <Note>', such as 'up to G'", .{name});
+                    }
+                    try self.advance();
+                    if (self.current.line != start_line or self.current.tag != .identifier) {
+                        return self.set_error("draft '{s}' expects a note after 'up to'", .{name});
+                    }
+                    const n_tok = try self.expect(.identifier);
+                    max_note = Note.from_name(n_tok.slice) orelse {
+                        return self.set_error("unknown note '{s}' in draft '{s}'; expected one of C D E F G A B C5", .{ n_tok.slice, name });
+                    };
+                    has_up_to = true;
+                } else if (std.mem.eql(u8, kw, "needs")) {
+                    try self.advance();
+                    while (true) {
+                        if (self.current.line != start_line or self.current.tag != .identifier) {
+                            return self.set_error("draft '{s}' expects a note after 'needs', such as 'needs G'", .{name});
+                        }
+                        const n_tok = try self.expect(.identifier);
+                        const note = Note.from_name(n_tok.slice) orelse {
+                            return self.set_error("unknown note '{s}' in draft '{s}'; expected one of C D E F G A B C5", .{ n_tok.slice, name });
+                        };
+                        required_mask |= (@as(u8, 1) << @intCast(@intFromEnum(note)));
+                        if (self.current.line == start_line and self.current.tag == .comma) {
+                            try self.advance();
+                        } else break;
+                    }
+                } else if (std.mem.eql(u8, kw, "reverse")) {
+                    if (reverse_name != null) return self.set_error("draft '{s}' declares 'reverse' twice", .{name});
+                    try self.advance();
+                    if (self.current.line != start_line or self.current.tag != .identifier) {
+                        return self.set_error("draft '{s}' expects a name after 'reverse'", .{name});
+                    }
+                    reverse_name = (try self.expect(.identifier)).slice;
+                } else {
+                    return self.set_error("unknown option '{s}' in draft '{s}'", .{ kw, name });
+                }
+            }
+            if (self.current.line == start_line and self.current.tag != .eof) {
+                return self.set_error("unexpected token '{s}' in draft '{s}'", .{ self.current.slice, name });
+            }
+
+            if (!has_up_to and (required_mask & (@as(u8, 1) << @intFromEnum(Note.C5))) != 0) {
+                max_note = .C5;
+            }
+            if (has_up_to) {
+                const high_mask: u8 = if (@intFromEnum(max_note) == 7) 0xFF else (@as(u8, 1) << @intCast(@intFromEnum(max_note) + 1)) - 1;
+                if ((required_mask & ~high_mask) != 0) {
+                    return self.error_at(draft_tok, "draft '{s}' requires a note above its 'up to' limit", .{name});
+                }
+            }
+            if (@intFromEnum(max_note) < 1) {
+                return self.error_at(draft_tok, "draft '{s}' needs at least two notes; 'up to C' leaves only one pitch", .{name});
+            }
+            if (is_palindrome) {
+                if (reverse_name) |rn| {
+                    return self.error_at(draft_tok, "draft '{s}' is a palindrome; its reverse '{s}' would play the same notes", .{ name, rn });
+                }
+                if (@popCount(required_mask) > 2) {
+                    return self.error_at(draft_tok, "palindrome draft '{s}' can require at most 2 distinct pitches", .{name});
+                }
+            } else if (@popCount(required_mask) > draft_mod.DRAFT_LEN) {
+                return self.error_at(draft_tok, "draft '{s}' requires {d} distinct notes; drafts have {d}", .{ name, @popCount(required_mask), draft_mod.DRAFT_LEN });
+            }
+            if (reverse_name) |rn| {
+                if (std.mem.eql(u8, rn, name)) {
+                    return self.error_at(draft_tok, "draft '{s}' cannot be its own reverse", .{name});
+                }
+            }
+            for (prior) |p| {
+                const new_names = [_]?[]const u8{ name, reverse_name };
+                for (new_names) |maybe_new| {
+                    const nn = maybe_new orelse continue;
+                    if (std.mem.eql(u8, nn, p.name) or (p.reverse_name != null and std.mem.eql(u8, nn, p.reverse_name.?))) {
+                        return self.error_at(draft_tok, "draft name '{s}' is already declared", .{nn});
+                    }
+                }
+            }
+            return .{
+                .name = name,
+                .notes = .{ .C, .C, .C, .C },
+                .reverse_name = reverse_name,
+                .is_random = true,
+                .rule = .{ .palindrome = is_palindrome, .max_note = max_note, .required_mask = required_mask },
+                .line = draft_tok.opening_line(),
+                .col = draft_tok.col,
+            };
+        }
+
         _ = try self.expect(.lparen);
         var notes: Notes = undefined;
         var count: usize = 0;
@@ -5887,12 +6005,76 @@ pub const Parser = struct {
                     return self.set_error("draft name '{s}' is already declared", .{nn});
                 }
             }
-            if (draft_mod.notes_eql(notes, p.notes) or draft_mod.notes_eql(notes, draft_mod.reversed(p.notes))) {
-                return self.set_error("draft '{s}' plays the same notes as draft '{s}' (forward or reversed)", .{ name, p.name });
+            if (!p.is_random) {
+                if (draft_mod.notes_eql(notes, p.notes) or draft_mod.notes_eql(notes, draft_mod.reversed(p.notes))) {
+                    return self.set_error("draft '{s}' plays the same notes as draft '{s}' (forward or reversed)", .{ name, p.name });
+                }
             }
         }
 
-        return .{ .name = name, .notes = notes, .reverse_name = reverse_name };
+        return .{
+            .name = name,
+            .notes = notes,
+            .reverse_name = reverse_name,
+            .line = draft_tok.opening_line(),
+            .col = draft_tok.col,
+        };
+    }
+
+    fn check_draft_pool(self: *Parser, decls: []const DraftDecl) !void {
+        var has_random = false;
+        var total: usize = 0;
+        var last_line: u32 = 1;
+        var last_col: u32 = 1;
+        for (decls) |d| {
+            total += if (d.reverse_name != null) 2 else 1;
+            if (d.is_random) {
+                has_random = true;
+                last_line = d.line;
+                last_col = d.col;
+            }
+        }
+        if (!has_random) return;
+
+        const table = try self.allocator.alloc(draft_mod.CompiledDraft, total);
+        defer self.allocator.free(table);
+        var next_id: u32 = 1;
+        var pos: usize = 0;
+        for (decls) |d| {
+            const ent = @import("../world.zig").EntityId.from_int(next_id);
+            next_id += 1;
+            const inv: ?@import("../world.zig").EntityId = if (d.reverse_name != null) blk: {
+                const e = @import("../world.zig").EntityId.from_int(next_id);
+                next_id += 1;
+                break :blk e;
+            } else null;
+            table[pos] = .{
+                .entity = ent,
+                .notes = d.notes,
+                .inverse = inv,
+                .kind = if (d.is_random) .random else .fixed,
+                .rule = d.rule,
+            };
+            pos += 1;
+            if (inv) |ie| {
+                table[pos] = .{
+                    .entity = ie,
+                    .notes = draft_mod.reversed(d.notes),
+                    .inverse = ent,
+                    .kind = if (d.is_random) .random_reverse else .fixed,
+                };
+                pos += 1;
+            }
+        }
+
+        draft_mod.validate_pool(table) catch |err| {
+            const msg = switch (err) {
+                error.TooManyRandomDrafts => "too many random drafts declared",
+                else => "random draft constraints cannot be satisfied without colliding with existing drafts",
+            };
+            self.diagnostic = .{ .line = last_line, .column = last_col, .message = msg };
+            return error.UnexpectedToken;
+        };
     }
 
     fn draft_declared(drafts: []const DraftDecl, name: []const u8) bool {
@@ -7602,4 +7784,48 @@ test "D-193: only an opted-in root reads image files on a freestanding build" {
     try std.testing.expect(reads_image_files(.freestanding, true));
     // The test runner's root declares nothing, so native tests keep the command line's rule.
     try std.testing.expect(!root_reads_image_files());
+}
+
+test "P69-03: parser parses constrained random drafts and rejects conflicting rules" {
+    const testing = std.testing;
+    const source =
+        \\draft Open random palindrome up to E
+        \\draft Invis random up to G needs G reverse Reveal
+        \\draft Transcend random palindrome needs C5
+    ;
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var lexer = Lexer.init(alloc, source);
+    defer lexer.deinit();
+    var parser = try Parser.init(alloc, &lexer);
+    const ast = try parser.parse_program();
+
+    try testing.expectEqual(@as(usize, 3), ast.drafts.items.len);
+    const open = ast.drafts.items[0];
+    try testing.expect(open.is_random);
+    try testing.expect(open.rule.palindrome);
+    try testing.expectEqual(Note.E, open.rule.max_note);
+    try testing.expectEqual(@as(u8, 0), open.rule.required_mask);
+
+    const invis = ast.drafts.items[1];
+    try testing.expect(invis.is_random);
+    try testing.expect(!invis.rule.palindrome);
+    try testing.expectEqual(Note.G, invis.rule.max_note);
+    try testing.expectEqual(@as(u8, 1) << @intFromEnum(Note.G), invis.rule.required_mask);
+    try testing.expectEqualStrings("Reveal", invis.reverse_name.?);
+
+    const trans = ast.drafts.items[2];
+    try testing.expect(trans.rule.palindrome);
+    try testing.expectEqual(Note.C5, trans.rule.max_note);
+
+    try expect_draft_error("draft Bad random palindrome reverse Unbad", "palindrome", 1);
+    try expect_draft_error("draft Bad random up to E needs G", "above its 'up to' limit", 1);
+    try expect_draft_error("draft Bad random up to C", "at least two notes", 1);
+    try expect_draft_error("draft Bad random palindrome needs C, D, E", "at most 2 distinct pitches", 1);
+    try expect_draft_error(
+        \\draft Fix1(C, D, D, C)
+        \\draft Fix2(D, C, C, D)
+        \\draft Impossible random palindrome up to D
+    , "cannot be satisfied", 3);
 }

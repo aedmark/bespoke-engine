@@ -213,6 +213,11 @@ pub const Section = enum(u8) {
     /// entity id (u32), name, u8 verb count, and per verb its cue, label, word, and flags
     /// (`bit 0 = at_range`). Optional: a reader that skips it keeps the stock 5-verb bar.
     verbsets,
+    /// Constrained random draft rules (`DRND`, P69-03, D-329): a u32 rule count, then per
+    /// random draft its `DRFT` index (u32), flags byte (`bit 0 = palindrome`), max note byte
+    /// (`0..7`), and required note bitmask byte. Required: written only when random drafts
+    /// exist so older readers refuse randomized packages instead of running placeholders.
+    draft_rules,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -240,7 +245,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
     "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
-    "WKHT".*, "VRBS".*,
+    "WKHT".*, "VRBS".*, "DRND".*,
 };
 
 comptime {
@@ -2743,6 +2748,22 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .draft_rules => {
+            var rand_count: u32 = 0;
+            for (compiled.drafts.items) |d| {
+                if (d.kind == .random) rand_count += 1;
+            }
+            if (rand_count == 0) return false;
+            try w.writeInt(u32, rand_count, .little);
+            for (compiled.drafts.items, 0..) |d, idx| {
+                if (d.kind != .random) continue;
+                try w.writeInt(u32, @intCast(idx), .little);
+                try w.writeByte(if (d.rule.palindrome) 1 else 0);
+                try w.writeByte(@intFromEnum(d.rule.max_note));
+                try w.writeByte(d.rule.required_mask);
+            }
+            return true;
+        },
         .fm_patches => return used(compiled.fm_patches.items.len) and try done(write_fm_patches(w, compiled.fm_patches.items)),
         .sid_patches => return used(compiled.sid_patches.items.len) and try done(write_sid_patches(w, compiled.sid_patches.items)),
         .regions => {
@@ -3139,6 +3160,45 @@ pub fn load_package_linked(
             try drafts.append(.{ .entity = EntityId.from_int(ent_raw), .notes = notes, .inverse = if (has_inverse == 1) EntityId.from_int(inv_raw) else null });
         }
         try finish(pr);
+    };
+    if (comptime linked.contains(.draft_rules)) if (table.get(.draft_rules)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        const pr = &stream;
+        const rule_count = try pr.takeInt(u32, .little);
+        if (rule_count == 0 or rule_count > drafts.items.len) return error.InvalidDraftRule;
+        for (0..rule_count) |_| {
+            const idx = try pr.takeInt(u32, .little);
+            const r_flags = try pr.takeByte();
+            const max_raw = try pr.takeByte();
+            const req_mask = try pr.takeByte();
+            if (idx >= drafts.items.len) return error.InvalidDraftRule;
+            if ((r_flags & ~@as(u8, 1)) != 0) return error.InvalidDraftRule;
+            const max_note = draft_mod.Note.from_int(max_raw) orelse return error.InvalidDraftRule;
+            const d = &drafts.items[idx];
+            if (d.kind != .fixed) return error.InvalidDraftRule;
+            const is_pal = (r_flags & 1) != 0;
+            if (is_pal and d.inverse != null) return error.InvalidDraftRule;
+            d.kind = .random;
+            d.rule = .{
+                .palindrome = is_pal,
+                .max_note = max_note,
+                .required_mask = req_mask,
+            };
+            if (d.inverse) |inv_ent| {
+                var found_inv = false;
+                for (drafts.items) |*other| {
+                    if (other.entity == inv_ent) {
+                        if (other.kind != .fixed or other.inverse != d.entity) return error.InvalidDraftRule;
+                        other.kind = .random_reverse;
+                        found_inv = true;
+                        break;
+                    }
+                }
+                if (!found_inv) return error.InvalidDraftRule;
+            }
+        }
+        try finish(pr);
+        draft_mod.validate_pool(drafts.items) catch return error.InvalidDraftRule;
     };
 
     var societies = std.array_list.Managed(society_mod.Declaration).init(allocator);
@@ -6768,4 +6828,66 @@ test "P69-01: 8-note C5 drafts round-trip through DRFT and degree 8 is refused" 
     defer spatial3.deinit();
     var bad_stream: std.Io.Reader = .fixed(bad);
     try testing.expectError(error.InvalidDraftNote, load_package(testing.allocator, &bad_stream, &world3, &spatial3));
+}
+
+test "P69-03 / D-329: random draft rules round-trip through required DRND section and invalid rules are refused" {
+    const testing = std.testing;
+    const source =
+        \\scene Choir:
+        \\  cast: Maren
+        \\  props: Bell
+        \\  marks: Nave
+        \\draft Open random palindrome up to E
+        \\draft Invisibility random up to G needs G reverse Reveal
+        \\draft Transcendence random palindrome needs C5
+        \\on cue Weave(Maren, Open, Bell):
+        \\  say Maren: "Open!"
+    ;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, source, &bytes);
+
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const drnd = table.get(.draft_rules).?;
+    const drnd_header_at = @intFromPtr(drnd.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqual(SECTION_REQUIRED, bytes.items[drnd_header_at + 4]);
+
+    var world2 = try World.init(testing.allocator, 256 * 1024);
+    defer world2.deinit();
+    var spatial2 = SpatialSystem.init(testing.allocator);
+    defer spatial2.deinit();
+    var stream: std.Io.Reader = .fixed(bytes.items);
+    var loaded = try load_package(testing.allocator, &stream, &world2, &spatial2);
+    defer loaded.deinit();
+
+    try testing.expectEqual(@as(usize, 4), loaded.drafts.items.len);
+    try testing.expectEqual(draft_mod.DraftKind.random, loaded.drafts.items[0].kind);
+    try testing.expect(loaded.drafts.items[0].rule.palindrome);
+    try testing.expectEqual(draft_mod.Note.E, loaded.drafts.items[0].rule.max_note);
+    try testing.expectEqual(draft_mod.DraftKind.random, loaded.drafts.items[1].kind);
+    try testing.expectEqual(draft_mod.DraftKind.random_reverse, loaded.drafts.items[2].kind);
+    try testing.expectEqual(draft_mod.Note.C5, loaded.drafts.items[3].rule.max_note);
+    try testing.expect(draft_mod.uses_eighth_note(loaded.drafts.items));
+
+    // Re-saving reproduces byte-for-byte identity.
+    var again = std.array_list.Managed(u8).init(testing.allocator);
+    defer again.deinit();
+    var lw = ListWriter.init(&again);
+    try save_package(testing.allocator, &lw.writer, &loaded, &world2, &spatial2);
+    try testing.expectEqualSlices(u8, bytes.items, again.items);
+
+    // Corrupting max_note past C5 in DRND fails with InvalidDraftRule.
+    const bad = try testing.allocator.dupe(u8, bytes.items);
+    defer testing.allocator.free(bad);
+    // DRND: count(4) + idx(4) + flags(1) + max_note(1)
+    const max_at = @intFromPtr(drnd.ptr) - @intFromPtr(bytes.items.ptr) + 9;
+    bad[max_at] = 9;
+    reseal_for_test(bad);
+
+    var world3 = try World.init(testing.allocator, 256 * 1024);
+    defer world3.deinit();
+    var spatial3 = SpatialSystem.init(testing.allocator);
+    defer spatial3.deinit();
+    var bad_stream: std.Io.Reader = .fixed(bad);
+    try testing.expectError(error.InvalidDraftRule, load_package(testing.allocator, &bad_stream, &world3, &spatial3));
 }

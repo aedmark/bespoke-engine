@@ -4547,3 +4547,58 @@ test "P69-02 / D-328: DistaffMode hides clues in browser render and echo plays d
     rt.audio.render_samples(&pcm);
     try testing.expectEqual([4]u8{ 1, 3, 5, 6 }, rt.audio.synth.motif_notes);
 }
+
+test "P69-03 / D-329: browser runtime resolves constrained random drafts, echoes them, and weaves resolved notes" {
+    const testing = std.testing;
+    const script =
+        \\scene Nave:
+        \\  cast: Maren
+        \\  props: Prism, Organ
+        \\  marks: Porch
+        \\  player Maren
+        \\room Nave:
+        \\  mark Porch at 60 120
+        \\  prop Prism at 120 120
+        \\  prop Organ at 160 120
+        \\relation Distaff(actor)
+        \\relation Reach(actor, number)
+        \\relation Glowing(target)
+        \\remember Distaff(Maren)
+        \\remember Reach(Maren, 8)
+        \\draft Ascend random palindrome needs C5
+        \\on cue LooksAt(Maren, Organ):
+        \\  echo Ascend
+        \\on cue Weave(Maren, Ascend, Prism):
+        \\  remember Glowing(Prism)
+    ;
+    const decks = [_]Deck{script_deck_with("RAND", script, .{ .player = "Maren" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+
+    try testing.expectEqual(@as(u8, 8), rt.capture().distaff.effective_slots());
+    const ascend = rt.world.lookup_entity("Ascend").?;
+    const resolved = rt.program.?.draft_notes_for(&rt.world, ascend).?;
+    try testing.expect(draft_mod.is_palindrome(resolved));
+
+    const maren = rt.world.lookup_entity("Maren").?;
+    const organ = rt.world.lookup_entity("Organ").?;
+    const prism = rt.world.lookup_entity("Prism").?;
+    _ = try rt.vm.fire_cue(&rt.program.?, "LooksAt", maren, organ, null);
+    try rt.step_tick();
+
+    var pcm: [64]i16 = undefined;
+    rt.audio.render_samples(&pcm);
+    var expected_echo: [4]u8 = undefined;
+    for (resolved, 0..) |n, i| expected_echo[i] = @intFromEnum(n);
+    try testing.expectEqual(expected_echo, rt.audio.synth.motif_notes);
+
+    rt.distaff.target = prism;
+    const key_chars = "CDEFGAB8";
+    for (resolved) |n| {
+        try testing.expectEqual(BrowserActionTag.note_played, try rt.dispatch_event(.{ .kind = .key_down, .key_code = key_chars[@intFromEnum(n)] }));
+    }
+    try testing.expect(rt.world.has_fact(prism, rt.world.lookup_relation("Glowing").?, null));
+}

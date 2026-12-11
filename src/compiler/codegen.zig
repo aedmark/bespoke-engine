@@ -353,6 +353,14 @@ pub const CompiledProgram = struct {
         return draft_mod.find_by_notes(self.drafts.items, notes);
     }
 
+    pub fn find_draft_by_notes_in(self: *const CompiledProgram, world: *const World, notes: draft_mod.Notes) ?CompiledDraft {
+        return draft_mod.find_by_notes_in(world, self.drafts.items, notes);
+    }
+
+    pub fn draft_notes_for(self: *const CompiledProgram, world: *const World, entity: EntityId) ?draft_mod.Notes {
+        return draft_mod.notes_for(world, self.drafts.items, entity);
+    }
+
     pub fn find_draft(self: *const CompiledProgram, entity: EntityId) ?CompiledDraft {
         return draft_mod.find_by_entity(self.drafts.items, entity);
     }
@@ -1478,9 +1486,27 @@ pub const Codegen = struct {
             mut_self.error_context = d.name;
             const ent = try mut_self.intern_entity_checked(d.name);
             const inv: ?EntityId = if (d.reverse_name) |rn| try mut_self.intern_entity_checked(rn) else null;
-            try drafts.append(.{ .entity = ent, .notes = d.notes, .inverse = inv });
-            if (inv) |ie| {
-                try drafts.append(.{ .entity = ie, .notes = draft_mod.reversed(d.notes), .inverse = ent });
+            if (d.is_random) {
+                try drafts.append(.{
+                    .entity = ent,
+                    .notes = .{ .C, .C, .C, .C },
+                    .inverse = inv,
+                    .kind = .random,
+                    .rule = d.rule,
+                });
+                if (inv) |ie| {
+                    try drafts.append(.{
+                        .entity = ie,
+                        .notes = .{ .C, .C, .C, .C },
+                        .inverse = ent,
+                        .kind = .random_reverse,
+                    });
+                }
+            } else {
+                try drafts.append(.{ .entity = ent, .notes = d.notes, .inverse = inv });
+                if (inv) |ie| {
+                    try drafts.append(.{ .entity = ie, .notes = draft_mod.reversed(d.notes), .inverse = ent });
+                }
             }
         }
 

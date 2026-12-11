@@ -1044,7 +1044,7 @@ pub const VM = struct {
         notes: draft_mod.Notes,
         target: EntityId,
     ) !?FiberId {
-        if (compiled.find_draft_by_notes(notes)) |d| {
+        if (compiled.find_draft_by_notes_in(self.world, notes)) |d| {
             return self.weave_draft(compiled, caster, d.entity, target);
         }
         try self.emitted_cues.append(.{

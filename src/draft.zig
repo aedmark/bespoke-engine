@@ -1,9 +1,13 @@
 const std = @import("std");
 const world_mod = @import("world.zig");
 const reserved = @import("reserved.zig");
+const dice_mod = @import("dice.zig");
 const EntityId = world_mod.EntityId;
 
 pub const DISTAFF_MODE_RELATION = "DistaffMode";
+pub const DRAFT_NOTES_RELATION = "#DraftNotes";
+pub const MAX_RANDOM_DRAFTS: usize = 64;
+const SOLVE_STEP_BUDGET: usize = 4096;
 
 /// Distaff staff HUD presentation mode (P69-02, D-328).
 /// Default `.practice` (0) preserves zeroed-frame defaults and existing behavior.
@@ -82,20 +86,280 @@ pub fn notes_eql(a: Notes, b: Notes) bool {
     return std.mem.eql(Note, &a, &b);
 }
 
+pub const DraftKind = enum(u8) {
+    fixed = 0,
+    random = 1,
+    random_reverse = 2,
+};
+
+pub const RandomRule = struct {
+    palindrome: bool = false,
+    max_note: Note = .B,
+    required_mask: u8 = 0,
+};
+
 /// One playable draft in a compiled program. A declared `reverse` produces a second entry
 /// whose notes are the reversal and whose `inverse` points back, so lookup by notes needs
-/// no direction flag.
+/// no direction flag. Random drafts keep their generation constraints (`kind`, `rule`) here
+/// and resolve once per run into `#DraftNotes` world facts (P69-03, D-329).
 pub const CompiledDraft = struct {
     entity: EntityId,
     notes: Notes,
     inverse: ?EntityId = null,
+    kind: DraftKind = .fixed,
+    rule: RandomRule = .{},
 };
 
-/// Finds the draft whose notes exactly match `notes`. The compiler guarantees that no two
-/// entries share a sequence (forward or reversed), so the first match is the only match.
+pub fn pack_notes(notes: Notes) u32 {
+    var out: u32 = 0x10000;
+    for (notes, 0..) |n, i| {
+        out |= (@as(u32, @intFromEnum(n)) << @intCast(i * 4));
+    }
+    return out;
+}
+
+pub fn unpack_notes(raw: u32) ?Notes {
+    if ((raw & 0x10000) == 0) return null;
+    var notes: Notes = undefined;
+    for (&notes, 0..) |*n, i| {
+        n.* = Note.from_int(@intCast((raw >> @intCast(i * 4)) & 0xF)) orelse return null;
+    }
+    return notes;
+}
+
+fn pack_code(notes: Notes) u12 {
+    return (@as(u12, @intFromEnum(notes[0])) << 9) |
+        (@as(u12, @intFromEnum(notes[1])) << 6) |
+        (@as(u12, @intFromEnum(notes[2])) << 3) |
+        @as(u12, @intFromEnum(notes[3]));
+}
+
+fn unpack_code(code: u12) Notes {
+    return .{
+        @enumFromInt((code >> 9) & 7),
+        @enumFromInt((code >> 6) & 7),
+        @enumFromInt((code >> 3) & 7),
+        @enumFromInt(code & 7),
+    };
+}
+
+/// Evaluates whether `notes` satisfies all structural and progression bounds of `rule` (D-329).
+pub fn rule_matches(rule: RandomRule, notes: Notes) bool {
+    var present: u8 = 0;
+    const max_deg = @intFromEnum(rule.max_note);
+    for (notes) |n| {
+        const deg = @intFromEnum(n);
+        if (deg > max_deg) return false;
+        present |= (@as(u8, 1) << @intCast(deg));
+    }
+    if ((present & rule.required_mask) != rule.required_mask) return false;
+    if (@popCount(present) < 2) return false;
+    if (rule.palindrome) {
+        return notes[0] == notes[3] and notes[1] == notes[2];
+    }
+    if (is_palindrome(notes)) return false;
+    if ((notes[0] == notes[1] and notes[1] == notes[2]) or
+        (notes[1] == notes[2] and notes[2] == notes[3]))
+    {
+        return false;
+    }
+    return true;
+}
+
+fn permute12(x: u12, seed: u64) u12 {
+    var v: u32 = x;
+    const k1: u32 = @truncate(seed | 1);
+    const k2: u32 = @truncate((seed >> 16) ^ 0x5A5);
+    v = ((v ^ k2) *% k1) & 0xFFF;
+    v ^= v >> 6;
+    const k3: u32 = @truncate((seed >> 32) | 1);
+    const k4: u32 = @truncate((seed >> 48) ^ 0xA3C);
+    v = ((v ^ k4) *% k3) & 0xFFF;
+    v ^= v >> 5;
+    return @intCast(v & 0xFFF);
+}
+
+fn solve_random_step(
+    drafts: []const CompiledDraft,
+    slots: []const usize,
+    assigned: *[MAX_RANDOM_DRAFTS]bool,
+    assigned_count: usize,
+    used: *std.StaticBitSet(4096),
+    run_seed: u64,
+    steps_left: *usize,
+    out_notes: []Notes,
+) bool {
+    if (assigned_count == slots.len) return true;
+    if (steps_left.* == 0) return false;
+
+    // Select the remaining random draft with the fewest valid candidates (MRV).
+    var best_k: ?usize = null;
+    var best_count: usize = std.math.maxInt(usize);
+    for (slots, 0..) |idx, k| {
+        if (assigned[k]) continue;
+        const rule = drafts[idx].rule;
+        var count: usize = 0;
+        var c: u12 = 0;
+        while (true) {
+            if (!used.isSet(c) and rule_matches(rule, unpack_code(c))) {
+                count += 1;
+            }
+            if (c == 4095) break;
+            c += 1;
+        }
+        if (count == 0) return false;
+        if (count < best_count) {
+            best_count = count;
+            best_k = k;
+        }
+    }
+
+    const k = best_k orelse return true;
+    const idx = slots[k];
+    const rule = drafts[idx].rule;
+    const slot_seed = dice_mod.branch_seed(run_seed, @intCast(idx + 1));
+    assigned[k] = true;
+    defer assigned[k] = false;
+
+    var raw_idx: u12 = 0;
+    while (true) {
+        const code = permute12(raw_idx, slot_seed);
+        if (!used.isSet(code)) {
+            const cand = unpack_code(code);
+            if (rule_matches(rule, cand)) {
+                steps_left.* -= 1;
+                const rev_code = pack_code(reversed(cand));
+                const had_rev = used.isSet(rev_code);
+                used.set(code);
+                used.set(rev_code);
+                out_notes[idx] = cand;
+                if (solve_random_step(drafts, slots, assigned, assigned_count + 1, used, run_seed, steps_left, out_notes)) {
+                    return true;
+                }
+                used.unset(code);
+                if (!had_rev) used.unset(rev_code);
+                if (steps_left.* == 0) return false;
+            }
+        }
+        if (raw_idx == 4095) break;
+        raw_idx += 1;
+    }
+    return false;
+}
+
+/// Validates and solves all fixed and random drafts in `drafts` deterministically from `run_seed`.
+/// Writes each resolved forward sequence (and inverse sequence, when present) into `out_notes` if non-null.
+pub fn solve_drafts(drafts: []const CompiledDraft, run_seed: u64, maybe_out: ?[]Notes) !void {
+    var used = std.StaticBitSet(4096).empty;
+    var random_slots: [MAX_RANDOM_DRAFTS]usize = undefined;
+    var random_count: usize = 0;
+
+    for (drafts, 0..) |d, idx| {
+        if (d.kind == .fixed) {
+            if (maybe_out) |out| out[idx] = d.notes;
+            used.set(pack_code(d.notes));
+            used.set(pack_code(reversed(d.notes)));
+        } else if (d.kind == .random) {
+            if (@intFromEnum(d.rule.max_note) < 1) return error.UnsatisfiableDraftRules;
+            if (d.inverse != null and d.rule.palindrome) return error.UnsatisfiableDraftRules;
+            const high_mask: u8 = if (@intFromEnum(d.rule.max_note) == 7) 0xFF else (@as(u8, 1) << @intCast(@intFromEnum(d.rule.max_note) + 1)) - 1;
+            if ((d.rule.required_mask & ~high_mask) != 0) return error.UnsatisfiableDraftRules;
+            if (d.rule.palindrome and @popCount(d.rule.required_mask) > 2) return error.UnsatisfiableDraftRules;
+            if (@popCount(d.rule.required_mask) > DRAFT_LEN) return error.UnsatisfiableDraftRules;
+            if (random_count >= MAX_RANDOM_DRAFTS) return error.TooManyRandomDrafts;
+            random_slots[random_count] = idx;
+            random_count += 1;
+        }
+    }
+
+    if (random_count == 0) return;
+
+    var scratch_buf: [512]Notes = undefined;
+    const out: []Notes = if (maybe_out) |given| given else blk: {
+        if (drafts.len > scratch_buf.len) return error.TooManyRandomDrafts;
+        break :blk scratch_buf[0..drafts.len];
+    };
+
+    var assigned: [MAX_RANDOM_DRAFTS]bool = @splat(false);
+    var steps_left: usize = SOLVE_STEP_BUDGET;
+    if (!solve_random_step(drafts, random_slots[0..random_count], &assigned, 0, &used, run_seed, &steps_left, out)) {
+        return error.UnsatisfiableDraftRules;
+    }
+
+    if (maybe_out != null) {
+        for (drafts, 0..) |d, idx| {
+            if (d.kind == .random) if (d.inverse) |inv| {
+                for (drafts, 0..) |other, oi| {
+                    if (other.entity == inv) out[oi] = reversed(out[idx]);
+                }
+            };
+        }
+    }
+}
+
+/// Compile-time and package-load feasibility check for `drafts` (D-329).
+pub fn validate_pool(drafts: []const CompiledDraft) !void {
+    try solve_drafts(drafts, 0, null);
+}
+
+/// Resolves randomized drafts once per run into `#DraftNotes` world facts without advancing
+/// `VM.dice.prng` (D-168, D-329). Fixed-only scripts leave `world` untouched.
+pub fn resolve_world_drafts(world: *world_mod.World, drafts: []const CompiledDraft, run_seed: u64) !void {
+    var has_random = false;
+    for (drafts) |d| {
+        if (d.kind != .fixed) {
+            has_random = true;
+            break;
+        }
+    }
+    if (!has_random) return;
+
+    var resolved_buf: [512]Notes = undefined;
+    if (drafts.len > resolved_buf.len) return error.TooManyRandomDrafts;
+    const resolved = resolved_buf[0..drafts.len];
+    try solve_drafts(drafts, run_seed, resolved);
+
+    const rel = try world.intern_relation_kind(DRAFT_NOTES_RELATION, .property, .number);
+    for (drafts, 0..) |d, idx| {
+        if (d.kind != .fixed) {
+            try world.remember(d.entity, rel, pack_notes(resolved[idx]), 0);
+        }
+    }
+}
+
+/// Returns the active 4 notes for `entity` in `world` (reading `#DraftNotes` for random
+/// drafts, else fixed table notes), or null if `entity` is unknown or unresolved.
+pub fn notes_for(world: *const world_mod.World, drafts: []const CompiledDraft, entity: EntityId) ?Notes {
+    const d = find_by_entity(drafts, entity) orelse return null;
+    if (d.kind == .fixed) return d.notes;
+    const rel = world.lookup_relation(DRAFT_NOTES_RELATION) orelse return null;
+    const raw = world.get_property(entity, rel) orelse return null;
+    return unpack_notes(raw);
+}
+
+/// Finds the draft matching `notes` cleanly in `world`, resolving random drafts through
+/// `#DraftNotes` and ignoring unresolved random placeholders (D-329).
+pub fn find_by_notes_in(world: *const world_mod.World, drafts: []const CompiledDraft, notes: Notes) ?CompiledDraft {
+    const rel = world.lookup_relation(DRAFT_NOTES_RELATION);
+    for (drafts) |d| {
+        if (d.kind == .fixed) {
+            if (notes_eql(d.notes, notes)) return d;
+        } else if (rel) |r| {
+            if (world.get_property(d.entity, r)) |raw| {
+                if (unpack_notes(raw)) |n| {
+                    if (notes_eql(n, notes)) return d;
+                }
+            }
+        }
+    }
+    return null;
+}
+
+/// Finds the draft whose notes exactly match `notes`. Ignores unresolved random entries so
+/// placeholder tuples can never match player input (D-029, D-329).
 pub fn find_by_notes(drafts: []const CompiledDraft, notes: Notes) ?CompiledDraft {
     for (drafts) |d| {
-        if (notes_eql(d.notes, notes)) return d;
+        if (d.kind == .fixed and notes_eql(d.notes, notes)) return d;
     }
     return null;
 }
@@ -107,12 +371,18 @@ pub fn find_by_entity(drafts: []const CompiledDraft, entity: EntityId) ?Compiled
     return null;
 }
 
-/// True when any declared draft uses the octave note `C5` (P69-01). Hosts keep the classic
-/// 7-button layout for 7-note scripts and expand to 8 buttons when `C5` is present or reached.
+/// True when any declared draft uses or allows the octave note `C5` (P69-01, P69-03). Hosts keep
+/// the classic 7-button layout for 7-note scripts and expand to 8 buttons when `C5` is present or allowed.
 pub fn uses_eighth_note(drafts: []const CompiledDraft) bool {
     for (drafts) |d| {
-        for (d.notes) |n| {
-            if (n == .C5) return true;
+        if (d.kind == .random) {
+            if (d.rule.max_note == .C5 or (d.rule.required_mask & (@as(u8, 1) << @intFromEnum(Note.C5))) != 0) {
+                return true;
+            }
+        } else if (d.kind == .fixed) {
+            for (d.notes) |n| {
+                if (n == .C5) return true;
+            }
         }
     }
     return false;
@@ -324,4 +594,64 @@ test "P69-02: distaff_mode_from reads DistaffMode facts and honors D-180 ownersh
     const owned_exp = try owned_world.intern_entity("Expert");
     try owned_world.remember(owned_exp, owned_rel, 0, 0);
     try testing.expectEqual(DistaffMode.practice, distaff_mode_from(&owned_world));
+}
+
+test "P69-03: random drafts honor palindrome, progression gates, seed determinism, and uniqueness" {
+    const testing = std.testing;
+    const open = EntityId.from_int(1);
+    const invis = EntityId.from_int(2);
+    const reveal = EntityId.from_int(3);
+    const trans = EntityId.from_int(4);
+    const fixed = EntityId.from_int(5);
+
+    const table = [_]CompiledDraft{
+        .{ .entity = fixed, .notes = .{ .C, .D, .E, .D }, .kind = .fixed },
+        .{ .entity = open, .notes = .{ .C, .C, .C, .C }, .kind = .random, .rule = .{ .palindrome = true, .max_note = .E } },
+        .{ .entity = invis, .notes = .{ .C, .C, .C, .C }, .inverse = reveal, .kind = .random, .rule = .{ .palindrome = false, .max_note = .G, .required_mask = @as(u8, 1) << @intFromEnum(Note.G) } },
+        .{ .entity = reveal, .notes = .{ .C, .C, .C, .C }, .inverse = invis, .kind = .random_reverse },
+        .{ .entity = trans, .notes = .{ .C, .C, .C, .C }, .kind = .random, .rule = .{ .palindrome = true, .max_note = .C5, .required_mask = @as(u8, 1) << @intFromEnum(Note.C5) } },
+    };
+
+    try testing.expect(uses_eighth_note(&table));
+    try validate_pool(&table);
+
+    var w1 = try world_mod.World.init(testing.allocator, 256 * 1024);
+    defer w1.deinit();
+    try resolve_world_drafts(&w1, &table, 12345);
+
+    var w2 = try world_mod.World.init(testing.allocator, 256 * 1024);
+    defer w2.deinit();
+    try resolve_world_drafts(&w2, &table, 12345);
+
+    const open_n = notes_for(&w1, &table, open).?;
+    try testing.expectEqual(open_n, notes_for(&w2, &table, open).?);
+    try testing.expect(is_palindrome(open_n));
+    try testing.expect(open_n[0] != open_n[1]);
+    for (open_n) |n| try testing.expect(@intFromEnum(n) <= @intFromEnum(Note.E));
+
+    const inv_n = notes_for(&w1, &table, invis).?;
+    const rev_n = notes_for(&w1, &table, reveal).?;
+    try testing.expect(!is_palindrome(inv_n));
+    try testing.expectEqual(reversed(inv_n), rev_n);
+    var has_g = false;
+    for (inv_n) |n| {
+        try testing.expect(@intFromEnum(n) <= @intFromEnum(Note.G));
+        if (n == .G) has_g = true;
+    }
+    try testing.expect(has_g);
+    try testing.expectEqual(invis, find_by_notes_in(&w1, &table, inv_n).?.entity);
+    try testing.expectEqual(reveal, find_by_notes_in(&w1, &table, rev_n).?.entity);
+
+    const tr_n = notes_for(&w1, &table, trans).?;
+    try testing.expect(is_palindrome(tr_n));
+    try testing.expect(tr_n[0] == .C5 or tr_n[1] == .C5);
+
+    // Colliding constrained pool where fixed drafts took both (C, D) palindromes fails validation.
+    const fixed2 = EntityId.from_int(6);
+    const impossible = [_]CompiledDraft{
+        .{ .entity = fixed, .notes = .{ .C, .D, .D, .C }, .kind = .fixed },
+        .{ .entity = fixed2, .notes = .{ .D, .C, .C, .D }, .kind = .fixed },
+        .{ .entity = open, .notes = .{ .C, .C, .C, .C }, .kind = .random, .rule = .{ .palindrome = true, .max_note = .D } },
+    };
+    try testing.expectError(error.UnsatisfiableDraftRules, validate_pool(&impossible));
 }

@@ -1,0 +1,22 @@
+# Seeded constrained random drafts honor palindrome, progression gates, and echo playback cleanly.
+# pins: D-329
+# ticks: 4
+# expect fact: Ready(Hero)
+
+scene Spire:
+  cast: Hero
+  props: Bell
+  marks: Nave
+
+relation Ready(who)
+
+draft Open random palindrome up to E
+draft Invis random up to G needs G reverse Reveal
+draft Transcend random palindrome needs C5
+
+routine Play(Hero):
+  echo Open
+  echo Invis
+  echo Reveal
+  echo Transcend
+  remember Ready(Hero)

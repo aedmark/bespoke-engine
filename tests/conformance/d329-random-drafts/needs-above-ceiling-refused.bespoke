@@ -1,0 +1,6 @@
+# Requiring a note above the draft's 'up to' limit is refused cleanly at compile time.
+# pins: D-329
+# expect error: UnexpectedToken 6:1
+
+entity Hero
+draft Bad random up to E needs G
