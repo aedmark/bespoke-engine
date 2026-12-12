@@ -35,6 +35,8 @@ pub const Color = struct {
     pub const hud_bg = Color{ .r = 15, .g = 23, .b = 42, .a = 230 };
     pub const hud_text = Color{ .r = 248, .g = 250, .b = 252 };
     pub const hud_subtext = Color{ .r = 148, .g = 163, .b = 184 };
+    /// Placeholder text in an empty entry box (D-334): the subtext colour at half strength.
+    pub const placeholder = Color{ .r = 148, .g = 163, .b = 184, .a = 120 };
     pub const status_running = Color{ .r = 34, .g = 197, .b = 94 };
     pub const status_paused = Color{ .r = 245, .g = 158, .b = 11 };
     pub const cue_alert = Color{ .r = 244, .g = 63, .b = 94 };

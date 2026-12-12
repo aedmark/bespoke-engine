@@ -757,12 +757,17 @@ pub fn on_timeline(screen_x: i32, screen_y: i32, screen_w: i32) bool {
     return screen_y >= 50 and screen_y <= 74 and screen_x >= 20 and screen_x <= screen_w - 20;
 }
 
-/// Where the typed-command bar (P26-03, D-057) is drawn: above the verb bar, inside the band a
-/// WALK click reads as ground, so a click on it must be tested before the ground (D-296).
+/// Where the typed-command bar (P26-03, D-057) is drawn: in the bottom strip under the verb bar
+/// (D-334), the strip the developer HUD's key help uses when no bar shows. A click on it is
+/// tested before the ground (D-296).
+pub const COMMAND_STRIP_H: i32 = 44;
 pub fn get_command_bar_rect(screen_w: i32, screen_h: i32) Rect {
-    const h: i32 = 26;
-    return .{ .x = 20, .y = screen_h - 92 - h, .w = screen_w - 40, .h = h };
+    const h: i32 = 28;
+    return .{ .x = 20, .y = screen_h - COMMAND_STRIP_H + @divTrunc(COMMAND_STRIP_H - h, 2), .w = screen_w - 40, .h = h };
 }
+
+/// What the empty command bar shows, dimmed, until the player types (D-334).
+pub const COMMAND_PLACEHOLDER = "Type a command and press Enter   (Esc leaves, Up/Down history, Tab completes)";
 
 /// The tick a click on the timeline bar scrubs to, or null off the bar or with no history.
 /// Integer arithmetic: the tick is the click's share of the bar, rounded down.
@@ -836,14 +841,15 @@ pub fn inventory_layout(screen_w: i32, inventory: []const RenderInventoryItem, o
     return out[0..n];
 }
 
-/// The top of the message band at its tallest (D-099, D-124): four rows over the command bar,
+/// The top of the message band at its tallest (D-099, D-124): four rows over the old command bar row (D-334),
 /// 504 pixels at 1280x720. Proof art, marks, people, and labels stay above it, which both
 /// golden tests check (P43-05).
 pub fn message_band_top(screen_h: i32) i32 {
     return band.top(screen_h);
 }
 
-/// The bottom of that band: where the command bar starts, 582 pixels at 1280x720.
+/// The bottom of that band, 582 pixels at 1280x720: where the command bar started before it moved
+/// under the verb bar (D-334). The rule keeps it, so where art may go did not change.
 pub fn message_band_bottom(screen_h: i32) i32 {
     return band.bottom(screen_h);
 }
@@ -1080,7 +1086,9 @@ fn lift_panel(panel: DialoguePanel, reserve: i32) DialoguePanel {
 
 fn centred_panel(l: dialogue_panel.Layout, scrollbar_w: i32, screen_w: i32, screen_h: i32, command_bar: bool) DialoguePanel {
     const w = l.width + scrollbar_w;
-    const bottom = screen_h - 110 - (if (command_bar) @as(i32, 28) else 0);
+    // The command bar sits under the verb bar (D-334), so it no longer lifts the panel.
+    _ = command_bar;
+    const bottom = screen_h - 110;
     return .{
         .rect = .{ .x = @divTrunc(screen_w - w, 2), .y = @max(76, bottom - l.height), .w = w, .h = l.height },
         .layout = l,
@@ -2348,11 +2356,10 @@ pub const DisplayWindow = struct {
         self.cue_banner_len = 0;
     }
 
-    /// The bottom edge of the message log: above the action sentence, and above the typed
-    /// command bar when it shows.
+    /// The bottom edge of the message log: above the action sentence. The typed command bar
+    /// sits under the verb bar (D-334), so it does not lift the log.
     fn log_bottom(self: *const DisplayWindow) i32 {
-        const command_bar = self.command_bar_enabled and !self.show_console;
-        return self.height - 80 - 30 - (if (command_bar) @as(i32, 28) else 0);
+        return self.height - 80 - 30;
     }
 
     /// True when a label of `height` under a mark at `y` would reach into the message band at
@@ -2883,6 +2890,11 @@ pub const DisplayWindow = struct {
 
     /// A click on the drawn command bar focuses it (D-296), as Enter does; true when it did.
     /// Hosts test it before the world, so the click is not also a WALK to the ground beneath.
+    /// True when the typed-command bar is drawn this frame (D-334).
+    pub fn command_bar_shown(self: *const DisplayWindow, frame: *const RenderFrame) bool {
+        return self.chrome_visible(frame) and self.command_bar_enabled and !self.show_console;
+    }
+
     pub fn command_bar_click(self: *DisplayWindow, x: i32, y: i32) bool {
         if (!self.command_bar_enabled or self.show_console) return false;
         if (!get_command_bar_rect(self.width, self.height).contains(x, y)) return false;
@@ -4813,7 +4825,8 @@ pub const DisplayWindow = struct {
 
         // 8. Bottom Controls HUD Bar: key help is the developer HUD (D-333), except the
         // distaff's note keys, which a player needs to play.
-        if (self.dev_hud or frame.distaff.enabled) {
+        // The command bar owns this strip when it shows (D-334).
+        if ((self.dev_hud or frame.distaff.enabled) and !self.command_bar_shown(frame)) {
         self.fill_rect(0, self.height - 44, self.width, 44, Color.hud_bg);
         self.draw_line(0, self.height - 44, self.width, self.height - 44, Color.panel_border);
         const theme_footer: ?FooterHint = if (self.theme) |t| (if (t.footer) |ask| ask(frame) else null) else null;
@@ -5019,22 +5032,27 @@ pub const DisplayWindow = struct {
             }
         }
 
-        // 10b. Typed-command bar (P26-03, D-057), above the verb bar.
-        if (self.chrome_visible(frame) and self.command_bar_enabled and !self.show_console) {
+        // 10b. Typed-command bar (P26-03, D-057): one entry box in the strip under the verb bar
+        // (D-334). Empty, it shows its help as dimmed placeholder text.
+        if (self.command_bar_shown(frame)) {
             const bar = get_command_bar_rect(self.width, self.height);
-            const cmd_x = bar.x;
-            const cmd_w = bar.w;
-            const cmd_h = bar.h;
-            const cmd_y = bar.y;
             const focused = self.command_bar_focused;
-            self.fill_rect(cmd_x, cmd_y, cmd_w, cmd_h, Color{ .r = 15, .g = 23, .b = 42, .a = 235 });
-            self.draw_rect_outline(cmd_x, cmd_y, cmd_w, cmd_h, if (focused) Color.wp_hover else Color{ .r = 51, .g = 65, .b = 85 });
-            var line_buf: [160]u8 = undefined;
-            const line = if (focused)
-                std.fmt.bufPrint(&line_buf, "> {s}_", .{self.command_input[0..self.command_len]}) catch "> _"
-            else
-                "[Enter] type a command   (Esc leaves, Up/Down history, Tab completes)";
-            self.draw_text(line, cmd_x + 10, cmd_y + 6, if (focused) 2 else 1, if (focused) Color.white else Color.hud_subtext);
+            self.fill_rect(0, self.height - COMMAND_STRIP_H, self.width, COMMAND_STRIP_H, Color.hud_bg);
+            self.draw_line(0, self.height - COMMAND_STRIP_H, self.width, self.height - COMMAND_STRIP_H, Color.panel_border);
+            self.fill_rect(bar.x, bar.y, bar.w, bar.h, Color{ .r = 15, .g = 23, .b = 42, .a = 235 });
+            self.draw_rect_outline(bar.x, bar.y, bar.w, bar.h, if (focused) Color.wp_hover else Color{ .r = 51, .g = 65, .b = 85 });
+            const text_y = bar.y + @divTrunc(bar.h - font.FONT_HEIGHT * 2, 2);
+            const typed = self.command_input[0..self.command_len];
+            if (typed.len > 0) {
+                var line_buf: [160]u8 = undefined;
+                const line = std.fmt.bufPrint(&line_buf, "> {s}{s}", .{ typed, if (focused) "_" else "" }) catch "> _";
+                self.draw_text_fit(line, bar.x + 10, text_y, bar.w - 20, 2, Color.white);
+            } else {
+                self.draw_text("> ", bar.x + 10, text_y, 2, if (focused) Color.white else Color.hud_subtext);
+                const ph_x = bar.x + 10 + font.text_width("> ", 2);
+                if (focused) self.draw_text("_", ph_x, text_y, 2, Color.white);
+                self.draw_text_fit(COMMAND_PLACEHOLDER, ph_x + (if (focused) font.text_width("_", 2) + 4 else 0), text_y, bar.x + bar.w - 10 - ph_x - 20, 2, Color.placeholder);
+            }
         }
 
         // 11. Live Interactive REPL Console Drawer (P9-03, D-011)
@@ -6205,9 +6223,10 @@ test "D-296: a click on the command bar focuses it instead of walking to the gro
     const bar = get_command_bar_rect(window.width, window.height);
     const x = bar.x + @divTrunc(bar.w, 2);
     const y = bar.y + @divTrunc(bar.h, 2);
-    // Without a bar the same spot is ground.
-    try testing.expectEqual(UserAction{ .walk_player = 1 }, Press.click(&window, &frame, x, y));
+    // Ground above the verb bar still walks with the bar on.
     window.enable_command_bar(true);
+    try testing.expectEqual(UserAction{ .walk_player = 1 }, Press.click(&window, &frame, x, bar_band_top(window.height) - 20));
+    try testing.expect(!window.command_bar_focused);
     try testing.expectEqual(UserAction.none, Press.click(&window, &frame, x, y));
     try testing.expect(window.command_bar_focused);
 }
@@ -7731,6 +7750,42 @@ fn drew_text_starting(probe: *const canvas_mod.TextProbe, prefix: []const u8) bo
         if (std.mem.startsWith(u8, d.get_text(), prefix)) return true;
     }
     return false;
+}
+
+test "D-334: the command bar sits under the verb bar and shows its help as placeholder text" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(std.testing.io, 1280, 720);
+    defer win.deinit();
+    var probe = canvas_mod.TextProbe{};
+    win.canvas.?.text_probe = &probe;
+    defer win.canvas.?.text_probe = null;
+    var frame = std.mem.zeroes(RenderFrame);
+    win.enable_command_bar(true);
+    const bar = get_command_bar_rect(win.width, win.height);
+    try testing.expect(bar.y > bar_band_top(win.height) + BAR_BAND_H);
+    try testing.expect(bar.y + bar.h <= win.height);
+
+    // Empty: the help shows dimmed inside the box, and no separate help line is drawn.
+    win.render_frame(&frame, false);
+    try testing.expect(drew_text_starting(&probe, COMMAND_PLACEHOLDER[0..20]));
+    try testing.expect(!drew_text_starting(&probe, "[Enter]"));
+    for (probe.draws[0..probe.count]) |d| {
+        if (std.mem.startsWith(u8, d.get_text(), COMMAND_PLACEHOLDER[0..20])) try testing.expect(d.y >= bar.y and d.y + d.h <= bar.y + bar.h);
+    }
+
+    // Typing replaces the placeholder with the command.
+    win.command_bar_focused = true;
+    win.command_bar_text("look");
+    probe.count = 0;
+    win.render_frame(&frame, false);
+    try testing.expect(drew_text_starting(&probe, "> look_"));
+    try testing.expect(!drew_text_starting(&probe, COMMAND_PLACEHOLDER[0..20]));
+
+    // The developer HUD's key help gives the strip to the bar.
+    win.set_dev_hud(true, true);
+    probe.count = 0;
+    win.render_frame(&frame, false);
+    try testing.expect(!drew_text_starting(&probe, "[Click]"));
 }
 
 test "D-333: the player HUD hides the status line, timeline, help footer, and log; F8 shows them" {

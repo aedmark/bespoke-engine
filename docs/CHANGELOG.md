@@ -4,6 +4,9 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+
+- **The command bar sits under the verb bar** (P72-03, D-334): a game's typed-command bar is now one entry box in the bottom strip, below the verbs. Empty, it shows its help as dim placeholder text; typing replaces it. The log and message boxes no longer move up to make room for it.
+
 ## 1.11.0 - 2026-12-11
 
 The player HUD by default (`D-333`), timed speech boxes without a click hint, and a starter smoke check that closes message boxes (`D-332`). Packages stay `BSP1` format 1 with no new section; saves stay `BSV1` version 6. Two browser exports join the supported list: `wasm_toggle_dev_hud` and `wasm_message_pending`. Projects made by `bespoke init` build against `v1.11.0`.

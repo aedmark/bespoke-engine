@@ -4224,6 +4224,22 @@ A broadcaster seeking to report unarrested crimes selects the nearest unaware en
 - A script line such as `hud: player`: rejected as the default way; the player HUD is what a game wants unless it says otherwise.
 - A slim fading line for replies: rejected for boxes, which already follow the game's speech style.
 
+## D-334 The Command Bar Under the Verb Bar, Its Help as Placeholder Text (2026-12-11, status: accepted; P72-03, extends D-057, D-296, D-333)
+
+**Context.** With the player HUD (D-333), the jam's typed-command bar sat between the stage and the verb bar and showed a separate help line ("[Enter] type a command ...") until focused. The maintainer asked for the bar below the verb bar, as one entry box, with the help shown inside it while empty.
+
+**Decision.**
+1. The command bar is drawn in the bottom strip under the verb bar (`COMMAND_STRIP_H`, 44 pixels), the strip the developer HUD's key-help footer uses. `get_command_bar_rect` names it; hit tests and clicks follow it.
+2. The bar is one entry box. Empty, it shows `COMMAND_PLACEHOLDER` dimmed (`Color.placeholder`, the subtext colour at alpha 120) after the prompt, with the caret before it when focused. Typed text replaces the placeholder.
+3. When the bar shows, it owns the strip: the developer HUD's key-help footer and the distaff's note-key footer are not drawn. The status line, timeline, and log still show under F8.
+4. The bar no longer lifts the message log or the dialogue panel, since it no longer sits above the verb bar. The message band rule (`band.zig`) keeps its old bottom, so where art may go does not change.
+
+**Alternatives considered.**
+- Stack the footer above the bar under F8: rejected; it would push the verb bar up only in developer view and move every hit test with it.
+- Keep the bar above the verb bar and move only its help: rejected by the maintainer.
+
+**Consequences.** The three proof decks with a command bar (The Larkspur Observatory, Valerius and the Bread, The Word Foundry) draw new frames, so their `proofs/golden/wasm.txt` hashes changed; banners and fact counts did not. Those proof pages lose their key-help footer while the bar shows.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

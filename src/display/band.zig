@@ -11,8 +11,8 @@
 const std = @import("std");
 const canvas = @import("canvas.zig");
 
-/// The log's rows (D-099): four scale-2 rows over the command bar, which the rule counts whether
-/// or not a window shows one.
+/// The log's rows (D-099): four scale-2 rows over the 28-pixel row the command bar used before it
+/// moved under the verb bar (D-334). The rule keeps that row, so the band did not move.
 pub const LOG_ROWS: usize = 4;
 pub const LOG_ROW: i32 = 18;
 
@@ -21,7 +21,7 @@ pub fn top(screen_h: i32) i32 {
     return screen_h - 80 - 30 - 28 - (@as(i32, LOG_ROWS) * LOG_ROW + 6);
 }
 
-/// The band's bottom row: where the command bar starts, 582 pixels at 1280x720.
+/// The band's bottom row, 582 pixels at 1280x720 (the old command bar row's top, D-334).
 pub fn bottom(screen_h: i32) i32 {
     return screen_h - 80 - 30 - 28;
 }
