@@ -140,6 +140,25 @@ function signalResult() {
   return { focused, facts: wasm.wasm_get_fact_count() - before };
 }
 
+// A mouse press on the stage canvas at a canvas pixel, through the page's own mousedown handler.
+function canvasClick(x, y) {
+  const canvas = document.querySelector('#stage');
+  const r = canvas.getBoundingClientRect();
+  canvas.dispatchEvent(new MouseEvent('mousedown', {
+    button: 0, bubbles: true,
+    clientX: r.left + (x + 0.5) * r.width / canvas.width,
+    clientY: r.top + (y + 0.5) * r.height / canvas.height,
+  }));
+}
+
+// A hash of a canvas region's pixels, to tell whether what is drawn there changed.
+function regionHash(selector, x0, y0, x1, y1) {
+  const data = document.querySelector(selector).getContext('2d').getImageData(x0, y0, x1 - x0, y1 - y0).data;
+  let hash = 0;
+  for (let i = 0; i < data.length; i++) hash = (hash * 31 + data[i]) | 0;
+  return hash;
+}
+
 function stageHasPixels(selector) {
   const canvas = document.querySelector(selector);
   const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
@@ -240,6 +259,25 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
         assert(rewound.after < rewound.before,
           `Signal 47 rewind failed (tick ${rewound.before} -> ${rewound.after}; snapshot may have overflowed)`);
         console.log('ok  signal_47: open the emergency locker through the stage command bar and rewind with R');
+
+        // Clicks on the stage itself, as a player plays: USE on the canvas verb bar, then the
+        // Emergency Locker twice. The first click walks over and opens it; the second takes
+        // the Spare Fuse, which the item tray then draws. The native stage tests in
+        // scenarios/signal_47/game_test.zig pin these canvas points and the replies.
+        await cdp.send('Page.navigate', { url });
+        await waitFor('a fresh Signal 47', () => evaluate('window.parityWasm?.wasm_get_tick() >= 3'));
+        const click = (x, y) => evaluate(`(${canvasClick})(${x}, ${y})`);
+        const tray = () => evaluate(`(${regionHash})('#stage', 480, 642, 1280, 720)`);
+        const emptyTray = await tray();
+        await click(350, 652);
+        assert.equal(await evaluate('window.parityWasm.wasm_active_verb()'), 4, 'a click on USE in the canvas verb bar did not select it');
+        await click(676, 356);
+        const opened = (await evaluate('window.parityWasm.wasm_get_tick()')) + 10;
+        await waitFor('the walk to the locker', () => evaluate(`window.parityWasm.wasm_get_tick() >= ${opened}`), 20000);
+        assert.equal(await tray(), emptyTray, 'the first USE click on the locker filled the item tray');
+        await click(676, 356);
+        await waitFor('the Spare Fuse in the item tray', async () => (await tray()) !== emptyTray, 20000);
+        console.log('ok  signal_47: canvas clicks select USE, open the locker, and take the fuse into the tray');
       } else {
         await waitFor('synth engine', () => evaluate('window.parityWasm?.wasm_get_tick() > 0'));
         for (const audition of synthChecks[id]) {

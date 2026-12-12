@@ -22,6 +22,6 @@ zig-out/bin/bespoke run scenarios/signal_47/main.bespoke
 zig build test-signal-47
 ```
 
-`zig build test-signal-47` plays `walkthrough.txt` to the harmonic split ending and compares everything said with `golden.txt` (a mismatch writes `golden.actual.txt`); `-Dupdate-goldens` rewrites it, for an intended change only.
+`zig build test-signal-47` plays `walkthrough.txt` to the harmonic split ending and compares everything said with `golden.txt`, and plays each other ending against `golden_medevac.txt`, `golden_oakhaven.txt`, and `golden_station46.txt` (a mismatch writes `<golden>.actual.txt`); `-Dupdate-goldens` rewrites them, for an intended change only. Its stage tests click the browser runtime's canvas as a player does; `tools/showcase_parity.js` clicks the built page in Chrome at the same points.
 
 Press Enter in the graphical window, Studio, or the showcase to focus the on-canvas command bar, `I` to open the State Inspector, `H` for hints, `R` to rewind, or click props, exits, and cast members directly on stage.

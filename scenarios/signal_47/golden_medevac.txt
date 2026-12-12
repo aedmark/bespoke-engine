@@ -1,0 +1,9 @@
+> broadcast medevac
+Operator: You throw every remaining coulomb onto the Medevac carrier. Clean Morse guides Chopper 9 clear above the ridge.
+Maren: Chopper's down safe on the pad, sirens held barely long enough on backup trickle. Fair trade tonight.
+Toby: I am hiding Tape 46 in my boot lining for dawn. Someone else can read it tomorrow.
+Spine47: ENDING 1/4 RECORDED: EndingMedevac(Operator). COMPLIANCE FILE SEALED UNDER PROTEST.
+> broadcast split
+Operator: Signal 47 already carried your final word out over the mountains.
+> loop tape
+Operator: The final broadcast is already away; the battery reserve is spent.

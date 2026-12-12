@@ -10,6 +10,8 @@ const ROOT = "scenarios/signal_47";
 const SCRIPT_PATH = ROOT ++ "/main.bespoke";
 const WALKTHROUGH_PATH = ROOT ++ "/walkthrough.txt";
 const GOLDEN_NAME = "golden.txt";
+/// Each single-channel ending, from the walkthrough's state at `loop tape`.
+const ENDING_TICKS = 40;
 /// The walkthrough's ending says its last line by then; the clock runs on to show nothing follows.
 const LAST_TICK = 340;
 
@@ -134,20 +136,27 @@ test "Signal 47: the walkthrough reaches the harmonic split and says what golden
     try testing.expect(game.holds("EndingSplit", "Operator", null));
     try testing.expect(!game.heard("< I don't know"));
 
+    try expect_golden(&game, GOLDEN_NAME);
+}
+
+/// Compares everything said with a golden in the game's folder. A mismatch writes the run beside
+/// it as `<name>.actual.txt`; `-Dupdate-goldens` rewrites the golden instead.
+fn expect_golden(game: *const Game, comptime name: []const u8) !void {
     var dir = try std.Io.Dir.cwd().openDir(testing.io, ROOT, .{});
     defer dir.close(testing.io);
     if (options.update_goldens) {
-        try dir.writeFile(testing.io, .{ .sub_path = GOLDEN_NAME, .data = game.said.items });
+        try dir.writeFile(testing.io, .{ .sub_path = name, .data = game.said.items });
         return;
     }
-    const want = dir.readFileAlloc(testing.io, GOLDEN_NAME, testing.allocator, .limited(1 << 20)) catch |err| {
-        std.debug.print("{s}/{s} unreadable ({s}); run `zig build test-signal-47 -Dupdate-goldens`\n", .{ ROOT, GOLDEN_NAME, @errorName(err) });
+    const actual = comptime name[0 .. name.len - ".txt".len] ++ ".actual.txt";
+    const want = dir.readFileAlloc(testing.io, name, testing.allocator, .limited(1 << 20)) catch |err| {
+        std.debug.print("{s}/{s} unreadable ({s}); run `zig build test-signal-47 -Dupdate-goldens`\n", .{ ROOT, name, @errorName(err) });
         return err;
     };
     defer testing.allocator.free(want);
     if (!std.mem.eql(u8, want, game.said.items)) {
-        try dir.writeFile(testing.io, .{ .sub_path = "golden.actual.txt", .data = game.said.items });
-        std.debug.print("Signal 47's walkthrough transcript differs from {s}/{s}; this run is in {s}/golden.actual.txt. Rewrite with -Dupdate-goldens only for an intended change.\n", .{ ROOT, GOLDEN_NAME, ROOT });
+        try dir.writeFile(testing.io, .{ .sub_path = actual, .data = game.said.items });
+        std.debug.print("Signal 47's transcript differs from {s}/{s}; this run is in {s}/{s}. Rewrite with -Dupdate-goldens only for an intended change.\n", .{ ROOT, name, ROOT, actual });
         return error.TestUnexpectedResult;
     }
 }
@@ -241,4 +250,375 @@ test "D-336: the first calibration locks the band without also calling it held" 
     game.clear();
     try game.act("Calibrates", "Transceiver", null);
     try testing.expect(game.heard("CALIBRATION HELD"));
+}
+
+/// Plays to the end of Act III, broadcasts one channel, and checks what follows against its golden.
+fn single_ending(comptime channel: []const u8, comptime ending: []const u8, comptime golden: []const u8) !void {
+    var game: Game = undefined;
+    try game.init();
+    defer game.deinit();
+    try play_until(&game, "loop tape");
+    try game.run(10);
+    try testing.expect(game.holds("ActThreeComplete", "Operator", null));
+    game.clear();
+    try game.command("broadcast " ++ channel);
+    try game.run(ENDING_TICKS);
+    try testing.expect(game.holds(ending, "Operator", null));
+    try testing.expect(game.holds("BroadcastSent", "Operator", null));
+    inline for (.{ "EndingMedevac", "EndingOakhaven", "EndingStation46", "EndingSplit" }) |other| {
+        if (!std.mem.eql(u8, other, ending)) try testing.expect(!game.holds(other, "Operator", null));
+    }
+    // The battery is spent: a second broadcast and the tape loop both refuse.
+    try game.command("broadcast split");
+    try game.run(4);
+    try game.command("loop tape");
+    try game.run(4);
+    try expect_golden(&game, golden);
+}
+
+test "Signal 47: broadcasting Medevac ends the game on ending 1 and says what golden_medevac.txt holds" {
+    try single_ending("medevac", "EndingMedevac", "golden_medevac.txt");
+}
+
+test "Signal 47: broadcasting Oakhaven ends the game on ending 2 and says what golden_oakhaven.txt holds" {
+    try single_ending("oakhaven", "EndingOakhaven", "golden_oakhaven.txt");
+}
+
+test "Signal 47: broadcasting Station 46 ends the game on ending 3 and says what golden_station46.txt holds" {
+    try single_ending("station 46", "EndingStation46", "golden_station46.txt");
+}
+
+test "Signal 47: the harmonic split refuses without the collapsed loop and every channel's telemetry" {
+    var game: Game = undefined;
+    try game.init();
+    defer game.deinit();
+    try play_until(&game, "loop tape");
+    try game.run(10);
+    game.clear();
+    try game.command("broadcast split");
+    try game.run(4);
+    try testing.expect(game.heard("HARMONIC SPLIT REFUSED"));
+    try testing.expect(!game.holds("BroadcastSent", "Operator", null));
+
+    // Test one channel only, collapse the loop, and the split names the first one missing.
+    try game.command("loop tape");
+    try game.run(10);
+    try game.command("test medevac");
+    try game.run(10);
+    try game.command("close loop");
+    try game.run(20);
+    try testing.expect(game.holds("LoopCollapsed", "Operator", null));
+    game.clear();
+    try game.command("broadcast split");
+    try game.run(4);
+    try testing.expect(game.heard("MISSING Oakhaven PHASE TELEMETRY"));
+    try testing.expect(!game.holds("BroadcastSent", "Operator", null));
+    // A single channel still goes out after the failed split.
+    try game.command("broadcast oakhaven");
+    try game.run(10);
+    try testing.expect(game.holds("EndingOakhaven", "Operator", null));
+}
+
+test "Signal 47: a tape loop left open tears at 120 ticks and can be threaded again" {
+    var game: Game = undefined;
+    try game.init();
+    defer game.deinit();
+    try play_until(&game, "loop tape");
+    try game.run(10);
+    try game.command("loop tape");
+    try game.run(10);
+    try testing.expect(game.holds("TapeLoopActive", "Operator", null));
+    game.clear();
+    try game.run(130);
+    try testing.expect(game.heard("TORE AT 120 TICKS"));
+    try testing.expect(!game.holds("TapeLoopActive", "Operator", null));
+    try testing.expect(!game.holds("LoopCollapsed", "Operator", null));
+    game.clear();
+    try game.command("loop tape");
+    try game.run(10);
+    try testing.expect(game.heard("BRANCH WORLD TapeLoop OPENED"));
+}
+
+// Stage clicks (P73-02): the browser runtime the page runs, driven through its own pointer
+// handler. The page embeds a package built from these scripts with `--root .`; this test builds
+// the same package at run time and loads it as the Studio's play window does.
+
+const wasm = bespoke.wasm;
+
+/// The package the stage deck loads. Built once per stage test before the runtime starts.
+var stage_package: []const u8 = &.{};
+
+fn load_stage(rt: *wasm.WasmRuntime) anyerror!void {
+    try rt.load_package_bytes(stage_package);
+}
+
+/// The deck the page builds: `bespoke init`'s web root, a script deck with the command bar.
+const stage_decks = [_]wasm.Deck{.{ .title = "signal_47", .load = load_stage, .command_bar = true }};
+
+const Stage = struct {
+    rt: *wasm.WasmRuntime,
+    package: std.ArrayListUnmanaged(u8) = .empty,
+    /// Everything said, and every banner the stage showed, since the last `clear`.
+    said: std.ArrayListUnmanaged(u8) = .empty,
+
+    fn init(self: *Stage) !void {
+        self.* = .{ .rt = undefined };
+        const source = try std.Io.Dir.cwd().readFileAlloc(testing.io, SCRIPT_PATH, testing.allocator, .limited(1 << 20));
+        defer testing.allocator.free(source);
+        var world = try bespoke.World.init(testing.allocator, bespoke.world.DEFAULT_ARENA_SIZE);
+        defer world.deinit();
+        var spatial = bespoke.SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var files = bespoke.runner.ScriptFiles.for_root(testing.io, ROOT);
+        var compiled = try bespoke.compiler.compile_source_with(testing.allocator, &world, &spatial, source, files.source());
+        defer compiled.deinit();
+        var bytes = std.array_list.Managed(u8).init(testing.allocator);
+        defer bytes.deinit();
+        var lw = bespoke.ListWriter.init(&bytes);
+        try bespoke.save_package(testing.allocator, &lw.writer, &compiled, &world, &spatial);
+        try self.package.appendSlice(testing.allocator, bytes.items);
+        stage_package = self.package.items;
+
+        self.rt = try testing.allocator.create(wasm.WasmRuntime);
+        errdefer testing.allocator.destroy(self.rt);
+        self.rt.* = try wasm.WasmRuntime.init(testing.allocator, &stage_decks, 0);
+    }
+
+    fn deinit(self: *Stage) void {
+        self.rt.deinit();
+        testing.allocator.destroy(self.rt);
+        self.package.deinit(testing.allocator);
+        self.said.deinit(testing.allocator);
+        stage_package = &.{};
+    }
+
+    /// Notes this tick's speech and the banner. The stage's own log keeps only three lines, so
+    /// the test reads speech from the world after each step, as the native harness does.
+    fn listen(self: *Stage) !void {
+        var lines: [32]bespoke.host.SpeechLine = undefined;
+        const n = bespoke.host.speech_lines(&self.rt.world, &self.rt.vm, &lines);
+        for (lines[0..n]) |line| try self.said.print(testing.allocator, "{s}: {s}\n", .{ line.speaker, line.text });
+        try self.said.print(testing.allocator, "| {s}\n", .{self.rt.get_banner()});
+    }
+
+    fn run(self: *Stage, ticks: usize) !void {
+        for (0..ticks) |_| {
+            try self.rt.step_tick();
+            // The page draws 60 frames a second with the animation clock at the frames shown
+            // (D-152); fades and the camera's glide run on those draws, so a test draws too,
+            // three times a tick to keep a debug build quick.
+            for (0..3) |_| {
+                self.rt.window.animation_clock += 20;
+                self.rt.render_frame();
+            }
+            try self.listen();
+        }
+    }
+
+    /// A click where a player can: on the canvas, so a prop off the camera's view must be
+    /// scrolled to first.
+    fn click(self: *Stage, x: i32, y: i32) !wasm.BrowserActionTag {
+        if (x < 0 or x >= wasm.CANVAS_WIDTH or y < 0 or y >= wasm.CANVAS_HEIGHT) return error.OffCanvas;
+        const tag = try self.rt.dispatch_event(.{ .kind = .pointer_down, .x = x, .y = y });
+        try self.listen();
+        return tag;
+    }
+
+    /// Clicks a verb on the verb bar, stock or custom, where the window draws it.
+    fn verb(self: *Stage, slot: i32) !void {
+        const y = bespoke.display.renderer.bar_band_top(wasm.CANVAS_HEIGHT) + 10;
+        const tag = try self.click(20 + slot * (68 + 6) + 34, y);
+        try testing.expectEqual(wasm.BrowserActionTag.verb_changed, tag);
+    }
+
+    /// Clicks a person or prop where the stage draws it, then lets the walk to it and its
+    /// answer play out.
+    fn at(self: *Stage, name: []const u8, ticks: usize) !wasm.BrowserActionTag {
+        const id = self.rt.world.lookup_entity(name).?;
+        const proj = self.rt.projection();
+        const pt = blk: {
+            for (self.rt.spatial.hotspots.items) |hs| {
+                if (hs.entity != id) continue;
+                try testing.expect(proj.shows(hs.room));
+                break :blk proj.point(hs.pos.x, hs.pos.y);
+            }
+            var slots: [wasm.WasmRuntime.MAX_ACTOR_SLOTS]wasm.WasmRuntime.ActorSlot = undefined;
+            for (slots[0..self.rt.actor_slots(proj, &slots)]) |slot| {
+                if (slot.entity == id) break :blk wasm.CanvasPoint{ .x = slot.x, .y = slot.y - 20 };
+            }
+            return error.NotOnStage;
+        };
+        const tag = try self.click(pt.x, pt.y);
+        try self.run(ticks);
+        return tag;
+    }
+
+    /// Clicks a floor mark where the stage draws it, then lets the walk play out.
+    fn mark(self: *Stage, name: []const u8, ticks: usize) !wasm.BrowserActionTag {
+        const proj = self.rt.projection();
+        for (self.rt.spatial.graph.waypoints.items) |wp| {
+            if (!std.mem.eql(u8, wp.name, name) or !proj.shows(wp.room)) continue;
+            const pt = proj.point(wp.pos.x, wp.pos.y);
+            const tag = try self.click(pt.x, pt.y);
+            try self.run(ticks);
+            return tag;
+        }
+        return error.NotOnStage;
+    }
+
+    /// WALKs along the floor toward a mark the camera does not show yet, as a player does, until
+    /// it is on the canvas.
+    fn scroll_to(self: *Stage, name: []const u8) !void {
+        for (0..8) |_| {
+            const proj = self.rt.projection();
+            const wp = for (self.rt.spatial.graph.waypoints.items) |wp| {
+                if (std.mem.eql(u8, wp.name, name) and proj.shows(wp.room)) break wp;
+            } else return error.NotOnStage;
+            const pt = proj.point(wp.pos.x, wp.pos.y);
+            if (pt.x >= 0 and pt.x < wasm.CANVAS_WIDTH) return;
+            _ = try self.click(if (pt.x < 0) 60 else wasm.CANVAS_WIDTH - 60, pt.y);
+            try self.run(15);
+        }
+        return error.CameraDidNotFollow;
+    }
+
+    /// Clicks the open dialogue's choice `index` (0 for the first one offered).
+    fn choose(self: *Stage, index: usize, ticks: usize) !void {
+        const panel = self.rt.dialogue_panel_now() orelse return error.NoDialogueOpen;
+        const y = panel.rect.y + panel.layout.choice_top[index] + 2;
+        // Right of any portrait inset, where the choice's text is drawn.
+        const x = panel.rect.x + panel.layout.text_x + 20;
+        try testing.expectEqual(wasm.BrowserActionTag.dialogue_answered, try self.click(x, y));
+        try self.run(ticks);
+    }
+
+    fn typed(self: *Stage, line: []const u8, ticks: usize) !void {
+        try self.rt.submit_command(line);
+        try self.listen();
+        try self.run(ticks);
+    }
+
+    fn clear(self: *Stage) void {
+        self.said.clearRetainingCapacity();
+    }
+
+    fn heard(self: *const Stage, needle: []const u8) bool {
+        return std.mem.indexOf(u8, self.said.items, needle) != null;
+    }
+
+    fn holds(self: *const Stage, relation: []const u8, subject: []const u8, object: ?[]const u8) bool {
+        const world = &self.rt.world;
+        const rel = world.lookup_relation(relation) orelse return false;
+        const subj = world.lookup_entity(subject) orelse return false;
+        const obj: ?u32 = if (object) |o| (world.lookup_entity(o) orelse return false).to_int() else null;
+        return world.find_first(subj, rel, obj) != null;
+    }
+
+    fn in_scene(self: *const Stage, name: []const u8) bool {
+        return self.rt.vm.current_scene == self.rt.world.lookup_entity(name);
+    }
+
+    /// On a failed expectation, shows what the stage said, so the failure names the line.
+    fn expect(self: *const Stage, ok: bool) !void {
+        if (!ok) std.debug.print("Signal 47 stage said:\n{s}\n", .{self.said.items});
+        try testing.expect(ok);
+    }
+};
+
+const WALK = 0;
+const LOOK = 1;
+const TALK = 2;
+const USE = 4;
+
+test "Signal 47 stage: clicks open the locker, take the fuse, look at the vent, and walk out the door" {
+    var stage: Stage = undefined;
+    try stage.init();
+    defer stage.deinit();
+    try stage.run(3);
+    try stage.expect(stage.in_scene("ObsDeck"));
+    // tools/showcase_parity.js clicks the page's canvas at these points; keep them in step.
+    try testing.expectEqual(@as(i32, 652), bespoke.display.renderer.bar_band_top(wasm.CANVAS_HEIGHT) + 10);
+    try testing.expectEqual(@as(i32, 350), 20 + USE * (68 + 6) + 34);
+    const locker = stage.rt.spatial.hotspots.items[for (stage.rt.spatial.hotspots.items, 0..) |hs, i| {
+        if (hs.entity == stage.rt.world.lookup_entity("SteelLocker").?) break i;
+    } else unreachable];
+    try testing.expectEqual(wasm.CanvasPoint{ .x = 676, .y = 356 }, stage.rt.projection().point(locker.pos.x, locker.pos.y));
+
+    try stage.verb(USE);
+    stage.clear();
+    _ = try stage.at("SteelLocker", 20);
+    try stage.expect(stage.heard("You open the Emergency Locker"));
+    try stage.expect(!stage.holds("Closed", "SteelLocker", null));
+    stage.clear();
+    _ = try stage.at("SteelLocker", 10);
+    try stage.expect(stage.heard("You take the 30-amp Spare Fuse"));
+    try stage.expect(!stage.heard("open and empty"));
+    try stage.expect(stage.holds("Carries", "Operator", "SpareFuse"));
+
+    try stage.verb(LOOK);
+    stage.clear();
+    _ = try stage.at("FrostVent", 20);
+    try stage.expect(stage.heard("caked in fine alpine rime"));
+
+    // A plain WALK that ends on the door's floor mark leaves the room (D-094).
+    try stage.verb(WALK);
+    try testing.expectEqual(wasm.BrowserActionTag.walk_issued, try stage.mark("ObsEastDoor", 40));
+    try stage.expect(stage.in_scene("RelayHall"));
+}
+
+test "Signal 47 stage: a dialogue choice clicked on SPINE-47 swaps in the relay bench verbs, and STD VERBS puts them back" {
+    var stage: Stage = undefined;
+    try stage.init();
+    defer stage.deinit();
+    try stage.run(3);
+    try stage.typed("east", 40);
+    try stage.expect(stage.in_scene("RelayHall"));
+
+    try stage.verb(TALK);
+    _ = try stage.at("SpineTerminal", 40);
+    // Before the breaker is fixed SPINE-47 offers: override code, telemetry screen, bench verbs, audit log.
+    stage.clear();
+    try stage.choose(2, 6);
+    try stage.expect(stage.heard("BENCH VERBS ENGAGED"));
+    try stage.expect(stage.holds("Verbs", "RelayVerbs", null));
+
+    // PROBE (slot 0) on SPINE-47.
+    try stage.verb(0);
+    stage.clear();
+    _ = try stage.at("SpineTerminal", 10);
+    try stage.expect(stage.heard("PROBE READOUT: 11.2V SAG"));
+
+    // STD VERBS (slot 4) on anything leaves the bench.
+    try stage.verb(4);
+    stage.clear();
+    _ = try stage.at("SpineTerminal", 10);
+    try stage.expect(stage.heard("STANDARD STAGE VERBS RESTORED"));
+    try stage.expect(!stage.holds("Verbs", "RelayVerbs", null));
+
+    // The Logbook sits past the camera's view: WALK along the floor until it shows, then DECODE
+    // (slot 3) it from the bench verbs.
+    try stage.verb(WALK);
+    try stage.scroll_to("RelayTableSpot");
+    try stage.typed("relay verbs", 4);
+    try stage.verb(3);
+    stage.clear();
+    _ = try stage.at("Logbook", 20);
+    try stage.expect(stage.heard("Logbook entry 02:14"));
+    try stage.expect(stage.holds("KnowsOverride", "Operator", null));
+}
+
+test "Signal 47 stage: on the telemetry screen a click uses a gauge with no verb bar, and the exit returns to the hall" {
+    var stage: Stage = undefined;
+    try stage.init();
+    defer stage.deinit();
+    try stage.run(3);
+    try stage.typed("east", 40);
+    try stage.typed("console", 10);
+    try stage.expect(stage.in_scene("SpineScreen"));
+    stage.clear();
+    _ = try stage.at("BusGauge", 6);
+    try stage.expect(stage.heard("BROWNOUT AT 11.2V"));
+    stage.clear();
+    _ = try stage.at("ScreenExit", 10);
+    try stage.expect(stage.in_scene("RelayHall"));
 }
