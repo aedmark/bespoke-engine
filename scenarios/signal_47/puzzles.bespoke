@@ -21,25 +21,22 @@ on cue Steps(Operator, FrostVent):
 on cue LooksAt(Operator, FrostVent):
   say Operator: "A steel floor intake grate caked in fine alpine rime."
 
+# What the Observation Deck's look says of the deck and its locker (D-338).
+text ObsDeckView:
+  if ActOneComplete(Operator): "Through the frost glass, Signal 47 holds a narrow aurora lock."
+  if Closed(SteelLocker): "Snow scratches the frost glass beside a glowing barometer scope and a latched steel Emergency Locker."
+  if Contains(SteelLocker, SpareFuse): "Aurora curtains sweep past the barometer scope, and the open locker reveals a Spare Fuse."
+  else: "Aurora curtains sweep past the barometer scope; the steel Emergency Locker stands open and empty."
+
+text LockerHotspot:
+  if Closed(SteelLocker): "closed"
+  if Contains(SteelLocker, SpareFuse): "open: Spare Fuse"
+  else: "open, empty"
+
 on cue Surveys(Operator):
   if Here(ObsDeck):
-    if ActOneComplete(Operator):
-      say Operator: "Observation Deck. Through the frost glass, Signal 47 holds a narrow aurora lock. East leads to Relay Hall."
-    if not ActOneComplete(Operator):
-      if not Closed(SteelLocker):
-        if Contains(SteelLocker, SpareFuse):
-          say Operator: "Observation Deck. Aurora curtains sweep past the barometer scope, and the open locker reveals a Spare Fuse. East leads to Relay Hall."
-        if not Contains(SteelLocker, SpareFuse):
-          say Operator: "Observation Deck. Aurora curtains sweep past the barometer scope; the steel Emergency Locker stands open and empty. East leads to Relay Hall."
-      if Closed(SteelLocker):
-        say Operator: "Observation Deck. Snow scratches the frost glass beside a glowing barometer scope and a latched steel Emergency Locker. East leads to Relay Hall."
-    if not Closed(SteelLocker):
-      if Contains(SteelLocker, SpareFuse):
-        say Operator: "Hotspots here: Aurora Window, Barometer Scope, Emergency Locker (open: Spare Fuse), Relay Hall Door."
-      if not Contains(SteelLocker, SpareFuse):
-        say Operator: "Hotspots here: Aurora Window, Barometer Scope, Emergency Locker (open, empty), Relay Hall Door."
-    if Closed(SteelLocker):
-      say Operator: "Hotspots here: Aurora Window, Barometer Scope, Emergency Locker (closed), Relay Hall Door."
+    say Operator: "Observation Deck. {ObsDeckView} East leads to Relay Hall."
+    say Operator: "Hotspots here: Aurora Window, Barometer Scope, Emergency Locker ({LockerHotspot}), Relay Hall Door."
   if Here(RelayHall):
     if CalibrationCleared(Spine47):
       say Operator: "Relay Hall. SPINE-47's twin tape reels click calmly beside Toby and a stained Logbook. Doors lead west, north, and south."

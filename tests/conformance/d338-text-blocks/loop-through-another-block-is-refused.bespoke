@@ -1,0 +1,17 @@
+# A text block that reaches itself through another block's rows is refused at the loop's first block, in declaration order.
+# pins: D-338
+# expect error: TextNamesItself 11:6
+
+scene: Yard
+cast: Scout
+marks: Gate
+
+text Start:
+  else: "start {Ping}"
+text Pong:
+  else: "pong {Ping}"
+text Ping:
+  else: "ping {Pong}"
+
+on cue Uses(Scout, Scout):
+  say Scout: "{Start}"

@@ -1,0 +1,31 @@
+# A `text` block's first row that holds is written where a line names it, read as the line is said.
+# pins: D-338; script_spec.md "Text blocks"
+# ticks: 4
+# input: 0 use lamp
+# input: 2 use lamp
+# expect line: Scout: "The lamp is cold, and the cask is dry."
+# expect line: Scout: "The lamp is lit, and the cask is dry."
+
+scene: Yard
+cast: Scout
+props: Lamp, Cask
+marks: Gate
+
+relation Lit(thing)
+relation Damp(thing)
+
+text LampState:
+  if Lit(Lamp): "lit"
+  if Damp(Lamp): "too damp to light"
+  else: "cold"
+
+text CaskState:
+  if Damp(Cask): "damp"
+  else: "dry"
+
+on cue Uses(Scout, Lamp):
+  say Scout: "The lamp is {LampState}, and the cask is {CaskState}."
+  remember Lit(Lamp)
+
+routine Idle(Scout):
+  wait 20 ticks

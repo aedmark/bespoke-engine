@@ -339,6 +339,47 @@ test "Signal 47: a tape loop left open tears at 120 ticks and can be threaded ag
     try testing.expect(game.heard("BRANCH WORLD TapeLoop OPENED"));
 }
 
+test "D-338: the Observation Deck's look reads the locker and Act I, word for word" {
+    const Want = struct {
+        fn look(game: *Game, view: []const u8, locker: []const u8) !void {
+            game.clear();
+            try game.command("look");
+            try game.run(4);
+            var line1: [256]u8 = undefined;
+            var line2: [160]u8 = undefined;
+            const a = try std.fmt.bufPrint(&line1, "Operator: Observation Deck. {s} East leads to Relay Hall.\n", .{view});
+            const b = try std.fmt.bufPrint(&line2, "Operator: Hotspots here: Aurora Window, Barometer Scope, Emergency Locker ({s}), Relay Hall Door.\n", .{locker});
+            if (!game.heard(a) or !game.heard(b)) std.debug.print("said:\n{s}\n", .{game.said.items});
+            try testing.expect(game.heard(a));
+            try testing.expect(game.heard(b));
+        }
+    };
+    var game: Game = undefined;
+    try game.init();
+    defer game.deinit();
+    try game.run(4);
+    try Want.look(&game, "Snow scratches the frost glass beside a glowing barometer scope and a latched steel Emergency Locker.", "closed");
+    try game.act("Uses", "SteelLocker", null);
+    try game.run(10);
+    try Want.look(&game, "Aurora curtains sweep past the barometer scope, and the open locker reveals a Spare Fuse.", "open: Spare Fuse");
+    try game.act("Uses", "SteelLocker", null);
+    try game.run(10);
+    try Want.look(&game, "Aurora curtains sweep past the barometer scope; the steel Emergency Locker stands open and empty.", "open, empty");
+
+    // After Act I, back on the deck.
+    var later: Game = undefined;
+    try later.init();
+    defer later.deinit();
+    try play_until(&later, "fill valve");
+    try later.run(10);
+    try testing.expect(later.holds("ActOneComplete", "Operator", null));
+    for ([_][]const u8{ "west", "north", "west" }) |way| {
+        try later.command(way);
+        try later.run(12);
+    }
+    try Want.look(&later, "Through the frost glass, Signal 47 holds a narrow aurora lock.", "open, empty");
+}
+
 // Stage clicks (P73-02): the browser runtime the page runs, driven through its own pointer
 // handler. The page embeds a package built from these scripts with `--root .`; this test builds
 // the same package at run time and loads it as the Studio's play window does.

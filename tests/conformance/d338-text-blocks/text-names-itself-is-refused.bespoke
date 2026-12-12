@@ -1,0 +1,13 @@
+# A text block that names itself would never end, so it is refused.
+# pins: D-338
+# expect error: TextNamesItself 9:6
+
+scene: Yard
+cast: Scout
+marks: Gate
+
+text Echo:
+  else: "echo {Echo}"
+
+on cue Uses(Scout, Scout):
+  say Scout: "{Echo}"

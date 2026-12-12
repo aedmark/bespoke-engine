@@ -76,7 +76,7 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | `if condition:`, then optionally `else:` | Run its indented body when true; an `else:` block at the same indentation runs when it is false (D-271). For more than two cases, chain `else if condition:` lines before the `else:`; the first condition that holds runs its block and no other runs (D-336). `bespoke check` warns when `if P:` is followed by `if not P:` (or the reverse) and the first block can change P, since both blocks then run; write `else:` there. |
 | `stop` | End the routine or handler running it, at once (D-271). `stop` followed by `animate`, `score`, or `watching` is one of those statements instead. |
 | `interrupt Actor with:` | Push its indented body over the actor's current routine. |
-| `say Speaker: "text"`, `say Speaker to Listener: "text"` | Emit speech; the listener phrase is narrative and does not change dispatch. Parenthesized or unquoted text is also accepted. The text may name values, read as the line is said (D-227): `{who}`, a handler's or a `when each` row's parameter, said by its display name; and `{count Rel(a, b)}`, how many facts match, `_` matching anything and a parameter its value. At most eight per line; any other `{...}` is refused. |
+| `say Speaker: "text"`, `say Speaker to Listener: "text"` | Emit speech; the listener phrase is narrative and does not change dispatch. Parenthesized or unquoted text is also accepted. The text may name values, read as the line is said (D-227): `{who}`, a handler's or a `when each` row's parameter, said by its display name; and `{count Rel(a, b)}`, how many facts match, `_` matching anything and a parameter its value; and `{Name}`, a `text` block's chosen words (D-338, see Text blocks). At most eight values per line; any other `{...}` is refused. |
 | `animate Clip`, `animate(Target, Clip)`, `stop animate Clip` | Emit animation cues. The one-name forms target `Scene`. |
 | `transition to scene Name` | Change the active scene. A colon after `scene` is optional. After the tick, the host places a player who stands in another room on the scene's first mark (D-208); a top-level `transition` only picks the opening room. `transition to scene Name at Mark` places the player on that mark instead, even within the room (D-214); a name holding " at " is split there only when the whole is not a scene. |
 | `choice ...` | Open the consecutive choice set described below. |
@@ -164,6 +164,27 @@ when each Holds(who, Sword):
 Scripts can also play 4-note melodies in world audio and adjust distaff visual feedback (`D-328`):
 - `echo Draft` plays a declared forward or reverse draft sequentially at 0.25 s per note; `echo(n1, n2, n3, n4)` and `echo n1, n2, n3, n4` play four explicit note names (`C..C5`). `echo` works in routine, handler, rule, choice, `during`, and `dialogue` bodies.
 - `remember DistaffMode(Practice | Standard | Expert)` selects HUD hints: `Practice` (default) shows staff lines, pitch heights, and note letters; `Standard` hides note letters on both noteheads and buttons; `Expert` hides staff lines and pitch contours, leaving a 4-step progress row and unlabelled pads. Do not declare `relation DistaffMode` if you want the engine to read it (`D-180`).
+
+## Text blocks (P73-03, D-338)
+
+A `text` block names words that depend on the world, so one `say` line covers every case instead of a tree of `if`s, each saying the whole line:
+
+```bespoke
+text LockerState:
+  if Closed(SteelLocker): "a latched locker"
+  if Contains(SteelLocker, SpareFuse): "the open locker, a fuse inside"
+  else: "the open, empty locker"
+
+on cue Surveys(Operator):
+  say Operator: "Snow scratches the glass beside {LockerState}."
+```
+
+- A `say` line, in a handler, routine, rule, or dialogue, writes `{Name}` where the words go. As the line is said, the first row whose condition holds gives the words; with none holding, the `else:` row's words, or nothing when there is no `else:`.
+- A row is `if <condition>: "words"`, with any condition an `if` takes (`and`, `or`, `not`, `N of`, D-335), or `else: "words"`, which comes last. A block has at least one row and a capitalised name, declared once.
+- Conditions and words are read where the line is said: a handler's parameters work in both, and a row's words may hold `{who}`, `{count ...}`, and other blocks' names.
+- A block that names itself, directly or through other blocks, is refused (`TextNamesItself`). A line whose blocks could be said more than 64 ways is refused (`TooManyTextLines`); split it into two lines.
+- Blocks are written into the line as it compiles, one branch per row: no new opcode or package section, so a compiled game loads in every 1.x reader. `text` stays usable as a name.
+- Only `say` lines read blocks; `look` lines, `respond` tables, and phrases do not.
 
 ## Speech boxes (P72-03, D-332)
 

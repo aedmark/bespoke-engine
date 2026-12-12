@@ -4285,6 +4285,15 @@ A broadcaster seeking to report unarrested crimes selects the nearest unaware en
 
 **Alternatives:** any WALK on a prop leaving through the nearest exit mark, rejected because a prop beside a doorway would leave the room; clearing the banner only, rejected by the maintainer; a `GoesTo` handler in each script, rejected because the stage fires no cue for WALK.
 
+## D-338 Text Blocks Choose Words by Condition (2026-12-12, status: accepted; P73-03, extends D-227)
+**Context.** A `say` line could name only a parameter and a count (D-227), so words that depend on the world were written out whole for every combination: Signal 47's Observation Deck look was a 19-line tree of `if` and `if not`, the locker's state spelled out twice. The maintainer chose among three forms on 2026-12-12: named blocks, guarded parts of a `say`, and conditions inside the string.
+
+**Decision.** `text <Name>:` declares rows of `if <condition>: "words"` and an optional last `else: "words"`; a `say` line writes `{Name}`. As the line is said, the first row that holds gives the words, else the `else:` row's, else nothing. Conditions are any an `if` takes. Codegen writes each row into the line as it compiles (`Codegen.emit_line`), one branch per row, each ending in a plain line or a D-227 template, so a row may name parameters, counts, and other blocks, and conditions read the handler's parameters. A block's name is capitalised and a parameter's is not (D-161), so they never collide. Refused: a block that reaches itself (`TextNamesItself`), and a line its blocks would expand past 64 lines (`TooManyTextLines`). Only `say` lines read blocks.
+
+**Consequences.** No opcode, section, or save version: a package with blocks loads in every 1.x reader. Choosing in code, rather than pushing the words as a value, keeps them out of `format_text`'s display-name reading and 64-byte name buffer, which would re-space or cut them. A line's code grows with the product of its blocks' rows, hence the cap. Signal 47's look is two blocks and a four-line handler; a native test pins its words in all four states and the walkthrough golden is unchanged. Pinned by `tests/conformance/d338-text-blocks/` (six cases).
+
+**Alternatives:** guarded parts in a multi-line `say` (good for lists, but alternatives need opposite conditions on every part); conditions inside the string (hard to read past two cases); a new opcode pushing the chosen words as a value, rejected for the reasons above and because older readers would refuse it. `look` lines, `respond` tables, and phrases reading blocks are left for later, by the maintainer's choice.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

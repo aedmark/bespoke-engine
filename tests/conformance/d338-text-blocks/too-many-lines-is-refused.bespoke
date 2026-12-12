@@ -1,0 +1,27 @@
+# A line whose text blocks could be said more than 64 ways is refused, so a line's code stays small.
+# pins: D-338
+# expect error: TooManyTextLines 27:15
+
+scene: Yard
+cast: Scout
+marks: Gate
+
+relation On(thing)
+
+text A:
+  if On(Scout): "a"
+text B:
+  if On(Scout): "b"
+text C:
+  if On(Scout): "c"
+text D:
+  if On(Scout): "d"
+text E:
+  if On(Scout): "e"
+text F:
+  if On(Scout): "f"
+text G:
+  if On(Scout): "g"
+
+on cue Uses(Scout, Scout):
+  say Scout: "{A}{B}{C}{D}{E}{F}{G}"

@@ -1,0 +1,14 @@
+# `else:` is a text block's last row.
+# pins: D-338
+# expect error: UnexpectedToken 14:3
+
+scene: Yard
+cast: Scout
+props: Lamp
+marks: Gate
+
+relation Lit(thing)
+
+text LampState:
+  else: "cold"
+  if Lit(Lamp): "lit"

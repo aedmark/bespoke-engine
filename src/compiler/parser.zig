@@ -925,6 +925,13 @@ pub const RegionDecl = struct { name: []const u8, rooms: []const []const u8, lin
 /// codegen leaves it out of the reply table.
 pub const ResponseDecl = struct { entity: []const u8, cue: []const u8, text: []const u8, line: u32, speaker: []const u8 = "" };
 
+/// One row of a `text <Name>:` block (P73-03, D-338): its condition, or none for the `else:`
+/// row, and the words said when it is the first row that holds.
+pub const TextRow = struct { cond: ?Expr, text: []const u8 };
+/// `text <Name>:` (P73-03, D-338): words a `say` line writes as `{Name}`, chosen as the line is
+/// said from the first row whose condition holds. Codegen writes the chosen row into the line.
+pub const TextDecl = struct { name: []const u8, rows: []const TextRow, line: u32 };
+
 /// Where a game shows its `say` lines (P72-03, D-332). `log` is the message log under the stage,
 /// as every game before 1.10 did. `click` also shows each line in a message box that waits for a
 /// click, holding a realtime clock while it waits. `timed` shows the box for the line's talk
@@ -967,6 +974,8 @@ pub const AST = struct {
     verbsets: std.ArrayListUnmanaged(command_mod.VerbSetDecl) = .empty,
     /// `phrase <Key>: "<text>"` lines (P48-09, D-179), already checked against the phrase table.
     phrases: std.ArrayListUnmanaged(PhraseDecl) = .empty,
+    /// `text <Name>:` blocks (P73-03, D-338), in declaration order.
+    texts: std.ArrayListUnmanaged(TextDecl) = .empty,
     entities: std.array_list.Managed([]const u8),
     relations: std.array_list.Managed(RelationDecl),
     initial_stmts: std.array_list.Managed(Stmt),
@@ -1048,6 +1057,7 @@ pub const AST = struct {
         self.verbsets.deinit(self.allocator);
         self.party.deinit(self.allocator);
         self.phrases.deinit(self.allocator);
+        self.texts.deinit(self.allocator);
         self.entities.deinit();
         self.relations.deinit();
         self.initial_stmts.deinit();
@@ -1850,6 +1860,9 @@ pub const Parser = struct {
                     // `verbset <Name>:` (P68-01, D-319), matched by the colon after the name, so
                     // `verbset` stays a usable name.
                     if (try self.take_verbset_decl(&ast, start)) continue;
+                    // `text <Name>:` (P73-03, D-338), matched by the colon after the name, so
+                    // `text` stays a usable name.
+                    if (try self.take_text_decl(&ast, start)) continue;
                     // `instrument <Name> fm:` (P53-04, D-257), matched contextually so `instrument`
                     // stays a usable identifier.
                     if (try self.take_instrument_decl(&ast, start)) continue;
@@ -2338,6 +2351,61 @@ pub const Parser = struct {
         decl.carry = try carry.toOwnedSlice(self.allocator);
         decl.keep = try keep.toOwnedSlice(self.allocator);
         try ast.branches.append(self.allocator, decl);
+        return true;
+    }
+
+    /// `text <Name>:` and its rows, with `start` the consumed `text` (P73-03, D-338): `if
+    /// <condition>: "words"` rows, any number, then at most one `else: "words"`, last. Returns
+    /// false, leaving the tokens alone, when no name and colon follow on its line.
+    fn take_text_decl(self: *Parser, ast: *AST, start: Token) !bool {
+        if (!std.mem.eql(u8, start.slice, "text") or self.current.tag != .identifier or self.current.line != start.line) return false;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        const name_tok = self.current;
+        const name = name_tok.slice;
+        try self.advance();
+        if (self.current.tag != .colon) {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            return false;
+        }
+        if (name.len == 0 or std.ascii.isLower(name[0])) {
+            return self.error_at(name_tok, "text '{s}' needs a capitalised name (D-161)", .{name});
+        }
+        for (ast.texts.items) |prior| {
+            if (std.mem.eql(u8, prior.name, name)) return self.error_at(start, "text '{s}' is declared twice", .{name});
+        }
+        try self.advance();
+        if (self.current.tag != .indent) {
+            return self.error_at(start, "text '{s}' needs indented rows below it, such as 'if Lit(Lamp): \"a lit lamp\"'", .{name});
+        }
+        try self.advance();
+        var rows: std.ArrayListUnmanaged(TextRow) = .empty;
+        var has_else = false;
+        while (self.current.tag != .dedent and self.current.tag != .eof) {
+            const at = self.current;
+            if (has_else) return self.error_at(at, "text '{s}' has a row after its 'else:'; 'else:' comes last", .{name});
+            var cond: ?Expr = null;
+            if (at.tag == .kw_if) {
+                try self.advance();
+                cond = try self.parse_expr();
+            } else if (at.tag == .kw_else) {
+                try self.advance();
+                has_else = true;
+            } else {
+                return self.error_at(at, "text '{s}' expects 'if <condition>: \"words\"' or 'else: \"words\"'", .{name});
+            }
+            if (self.current.tag != .colon) return self.error_at(at, "this row of text '{s}' needs a ':' before its words", .{name});
+            try self.advance();
+            if (self.current.tag != .string_literal) return self.error_at(at, "this row of text '{s}' needs its words in quotes", .{name});
+            const words = (try self.expect(.string_literal)).slice;
+            try rows.append(self.allocator, .{ .cond = cond, .text = words });
+        }
+        if (self.current.tag == .dedent) try self.advance();
+        if (rows.items.len == 0) return self.error_at(start, "text '{s}' has no rows", .{name});
+        try ast.texts.append(self.allocator, .{ .name = name, .rows = try rows.toOwnedSlice(self.allocator), .line = @intCast(start.line) });
         return true;
     }
 

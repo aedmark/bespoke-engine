@@ -932,6 +932,10 @@ pub const Codegen = struct {
     /// The scenes being compiled, so `transition to scene X at Mark` can tell a scene from a
     /// scene and its mark (D-214).
     scene_defs: []const parser_mod.SceneDef = &.{},
+    /// The script's `text <Name>:` blocks (P73-03, D-338), borrowed from the AST for one compile.
+    texts: []const parser_mod.TextDecl = &.{},
+    /// The `say` text being expanded (D-338), in the source, for an error to point at.
+    say_origin: []const u8 = "",
 
     pub fn init(allocator: std.mem.Allocator, world: *World, spatial: ?*SpatialSystem) Codegen {
         return Codegen{
@@ -1111,6 +1115,8 @@ pub const Codegen = struct {
 
     pub fn compile(mut_self: *Codegen, ast: *const AST) !CompiledProgram {
         mut_self.scene_defs = ast.scene_defs.items;
+        mut_self.texts = ast.texts.items;
+        try mut_self.check_text_cycles();
         // The look names borrow AST text and are checked before compile returns, so the list
         // lives only for this call.
         defer mut_self.look_uses.deinit(mut_self.allocator);
@@ -3207,12 +3213,11 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             .say => |s| {
                 const speaker = try self.entity_arg(s.speaker);
                 try self.emit_entity_arg(s.speaker, speaker);
-                // A line with `{count ...}` or `{param}` is rendered as it is said (D-227).
-                if (std.mem.indexOfScalar(u8, s.text, '{') != null) {
-                    try self.emit_text_template(s.text);
-                } else {
-                    try self.chunk.emit_push_entity(try self.world.intern_entity(s.text));
-                }
+                // A line with `{count ...}` or `{param}` is rendered as it is said (D-227);
+                // one naming a `text` block branches on its rows first (D-338).
+                var leaves: usize = 0;
+                self.say_origin = s.text;
+                try self.emit_line(s.text, &leaves);
                 _ = try self.chunk.emit_op(.emit_cue);
                 try self.chunk.emit_u16(2); // cue 2 = say
                 try self.chunk.emit_u8(2); // 2 args (speaker, text_entity)
@@ -3639,6 +3644,113 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             },
             .roll_gte => |r| try out.print("roll {d}d{d} >= {d}", .{ r.count, r.sides, r.threshold }),
             .near => |n| try out.print("{s} is {s}near {s}", .{ n.a, if (n.negated) "not " else "", n.b }),
+        }
+    }
+
+    /// The most lines one `say` may expand to through its `text` blocks (D-338), which bounds
+    /// the code a line compiles to. `check_text_cycles` makes sure the expansion ends.
+    const MAX_TEXT_LEAVES: usize = 64;
+
+    /// Refuses a `text` block that names itself, directly or through other blocks' rows (D-338),
+    /// so writing rows into a line always ends.
+    fn check_text_cycles(self: *Codegen) !void {
+        const Walk = struct {
+            fn reaches(cg: *const Codegen, from: parser_mod.TextDecl, goal: []const u8, depth: usize) bool {
+                // A loop that does not pass through `goal` is reported at a block inside it, when
+                // the outer loop reaches that block; here the walk just stops.
+                if (depth > cg.texts.len) return false;
+                for (from.rows) |row| {
+                    var i: usize = 0;
+                    while (std.mem.indexOfScalarPos(u8, row.text, i, '{')) |open| {
+                        const close = std.mem.indexOfScalarPos(u8, row.text, open, '}') orelse break;
+                        i = close + 1;
+                        const inner = std.mem.trim(u8, row.text[open + 1 .. close], " ");
+                        const next = cg.text_block(inner) orelse continue;
+                        if (std.mem.eql(u8, next.name, goal) or reaches(cg, next, goal, depth + 1)) return true;
+                    }
+                }
+                return false;
+            }
+        };
+        for (self.texts) |t| {
+            if (Walk.reaches(self, t, t.name, 0)) {
+                self.error_context = t.name;
+                return error.TextNamesItself;
+            }
+        }
+    }
+
+    /// The `text` block a `{...}` names (D-338). A block's name is capitalised and a handler's
+    /// parameter is not (D-161), so the two never collide.
+    fn text_block(self: *const Codegen, inner: []const u8) ?parser_mod.TextDecl {
+        for (self.texts) |t| if (std.mem.eql(u8, t.name, inner)) return t;
+        return null;
+    }
+
+    /// Pushes a `say` line as it will be said (D-338). The first `{Name}` naming a `text` block
+    /// branches on the block's rows, in order: each condition that holds writes its row's words
+    /// into the line, and with none, the `else:` row's, or nothing. Each written line goes on
+    /// through this function, so a row may name values or another block. A line naming no
+    /// block is a plain line or a D-227 template. Choosing in code keeps the text out of the
+    /// value slots, whose display-name reading and length would change the words, and needs no
+    /// new opcode, so an older 1.x engine runs the program.
+    /// The errors a function can return, so `emit_line`, which calls itself, names a concrete
+    /// set: an `anyerror` would widen `compile`'s, which the P40-01 message test reads.
+    fn ErrorsOf(comptime f: anytype) type {
+        return @typeInfo(@typeInfo(@TypeOf(f)).@"fn".return_type.?).error_union.error_set;
+    }
+    const EmitLineError = ErrorsOf(compile_expr) || ErrorsOf(emit_text_template) || std.mem.Allocator.Error || error{TooManyTextLines};
+
+    fn emit_line(self: *Codegen, text: []const u8, leaves: *usize) EmitLineError!void {
+        var i: usize = 0;
+        while (std.mem.indexOfScalarPos(u8, text, i, '{')) |open| {
+            const close = std.mem.indexOfScalarPos(u8, text, open, '}') orelse break;
+            const inner = std.mem.trim(u8, text[open + 1 .. close], " ");
+            const block = self.text_block(inner) orelse {
+                i = close + 1;
+                continue;
+            };
+            var ends = std.array_list.Managed(usize).init(self.allocator);
+            defer ends.deinit();
+            var has_else = false;
+            for (block.rows) |row| {
+                const line = try std.mem.concat(self.allocator, u8, &.{ text[0..open], row.text, text[close + 1 ..] });
+                defer self.allocator.free(line);
+                const cond = row.cond orelse {
+                    has_else = true;
+                    try self.emit_line(line, leaves);
+                    break;
+                };
+                try self.compile_expr(cond);
+                const skip = try self.chunk.emit_op(.jump_if_false);
+                try self.chunk.emit_i16(0);
+                try self.emit_line(line, leaves);
+                try ends.append(try self.chunk.emit_op(.jump));
+                try self.chunk.emit_i16(0);
+                const offset = try check_jump_i16(skip + 3, self.chunk.count());
+                std.mem.writeInt(i16, self.chunk.code.items[skip + 1 ..][0..2], offset, .little);
+            }
+            if (!has_else) {
+                const line = try std.mem.concat(self.allocator, u8, &.{ text[0..open], text[close + 1 ..] });
+                defer self.allocator.free(line);
+                try self.emit_line(line, leaves);
+            }
+            const end = self.chunk.count();
+            for (ends.items) |pc| {
+                const offset = try check_jump_i16(pc + 3, end);
+                std.mem.writeInt(i16, self.chunk.code.items[pc + 1 ..][0..2], offset, .little);
+            }
+            return;
+        }
+        leaves.* += 1;
+        if (leaves.* > MAX_TEXT_LEAVES) {
+            self.error_context = self.say_origin;
+            return error.TooManyTextLines;
+        }
+        if (std.mem.indexOfScalar(u8, text, '{') != null) {
+            try self.emit_text_template(text);
+        } else {
+            try self.chunk.emit_push_entity(try self.world.intern_entity(text));
         }
     }
 
