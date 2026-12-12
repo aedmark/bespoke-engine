@@ -305,7 +305,7 @@ pub fn layout_inset(m: Metrics, speaker: []const u8, prompt: []const u8, choices
 }
 
 /// Lays out a click-through message (D-080): the speaker, the wrapped text, and `hint` on the
-/// panel's last row, set off by a gap. A message has no choices, so `hit` finds none; the host
+/// panel's last row, set off by a gap. An empty `hint` adds no row (`speech: timed`, D-332). A message has no choices, so `hit` finds none; the host
 /// treats any click as "continue".
 pub fn layout_message(m: Metrics, speaker: []const u8, text: []const u8, hint: []const u8) Layout {
     return layout_message_inset(m, speaker, text, hint, 0, 0);
@@ -313,6 +313,7 @@ pub fn layout_message(m: Metrics, speaker: []const u8, text: []const u8, hint: [
 
 pub fn layout_message_inset(m: Metrics, speaker: []const u8, text: []const u8, hint: []const u8, inset_w: i32, inset_h: i32) Layout {
     var out = layout_inset(m, speaker, text, &.{}, inset_w, inset_h);
+    if (hint.len == 0) return out;
     const content_bottom = if (out.row_count > 0) out.rows[out.row_count - 1].y + m.line_h else m.pad;
     const y = content_bottom + m.gap;
     out.push(.{ .kind = .hint, .text = hint, .x = out.text_x, .y = y });
@@ -479,4 +480,13 @@ test "P69-04 / D-330: layout_inset shifts text right, grows height to frame port
     const msg = layout_message_inset(m, "Elder", "Look closely.", "Click or press Enter to continue", 96, 96);
     try testing.expectEqual(@as(i32, 96 + 2 * m.pad), msg.height);
     try testing.expectEqual(msg.text_x, msg.slice()[msg.slice().len - 1].x);
+}
+
+test "D-332: a message with an empty hint lays out no hint row" {
+    const testing = std.testing;
+    const with = layout_message(Metrics.desktop, "Elder", "Look closely.", "Click or press Enter to continue");
+    const without = layout_message(Metrics.desktop, "Elder", "Look closely.", "");
+    try testing.expectEqual(with.row_count - 1, without.row_count);
+    for (without.slice()) |row| try testing.expect(row.kind != .hint);
+    try testing.expect(without.height < with.height);
 }

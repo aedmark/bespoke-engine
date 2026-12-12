@@ -1285,6 +1285,7 @@ fn run_bytes_with_presenter(
             const clock_runs = !compiled.turn_clock or (player_entity != .none and spatial.is_moving(player_entity));
             // Under `speech: click` a waiting message holds the clock while the player reads (D-332).
             const reading = compiled.speech == .click and window.has_messages();
+            window.messages.timed = compiled.speech == .timed;
             if (!is_paused and clock_runs and !reading and (now - last_tick_time >= window.current_tick_interval_ms)) {
                 should_step_now = true;
                 last_tick_time = now;

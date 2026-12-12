@@ -2413,6 +2413,8 @@ pub const WasmRuntime = struct {
             }
         }
         w.messages = self.messages;
+        // A timed box closes on its own, so it shows no click hint (D-332).
+        w.messages.timed = self.speech() == .timed;
         w.sync_dialogue_balloon(frame);
 
         if (self.inspector_open or self.watching_other_scene()) {
@@ -4790,6 +4792,11 @@ test "D-332: speech: click boxes each line and holds the clock; timed closes the
         rt.window.animation_clock = 1000;
         rt.render_frame();
         try testing.expect(rt.messages.pending());
+        // The box closes on its own, so it asks for no click (D-332).
+        const w = rt.screen(rt.capture());
+        try testing.expect(w.messages.timed);
+        const panel = renderer.get_message_panel_inset(w.messages.front().?, w.messages.hint(), CANVAS_WIDTH, CANVAS_HEIGHT, false, 0);
+        for (panel.layout.slice()) |row| try testing.expect(row.kind != .hint);
         rt.window.animation_clock = 1000 + talk_mod.frames_for("Mind the gap.".len);
         rt.render_frame();
         try testing.expectEqualStrings("Over the water.", rt.messages.front().?.text());

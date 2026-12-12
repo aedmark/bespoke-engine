@@ -4206,6 +4206,8 @@ A broadcaster seeking to report unarrested crimes selects the nearest unaware en
 - Text over the speaker's head: deferred; it needs placement, wrapping, and overlap rules the box already solves. A later roadmap item.
 - Holding the clock under `timed` too: rejected; a timed box exists so that the world keeps moving while a line shows.
 
+**Update, 2026-12-11 (after 1.10.0):** a desktop check showed timed boxes still asking the player to "Click or press Enter to continue". A timed box now lays out no hint row (`Beats.timed`, `Beats.hint`, set by both hosts from the script); a click still closes it early.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

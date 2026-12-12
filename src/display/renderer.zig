@@ -1106,13 +1106,14 @@ pub fn get_dialogue_panel(balloon: *const SpeechBalloon, screen_w: i32, screen_h
 /// Where a click-through message sits (D-080): centred like the dialogue panel, holding the
 /// speaker, the text, and the continue hint.
 pub fn get_message_panel(beat: *const beats_mod.Beat, screen_w: i32, screen_h: i32, command_bar: bool) DialoguePanel {
-    return get_message_panel_inset(beat, screen_w, screen_h, command_bar, 0);
+    return get_message_panel_inset(beat, beats_mod.HINT, screen_w, screen_h, command_bar, 0);
 }
 
-pub fn get_message_panel_inset(beat: *const beats_mod.Beat, screen_w: i32, screen_h: i32, command_bar: bool, inset_px: i32) DialoguePanel {
+/// `hint` is the queue's (`Beats.hint`): empty for `speech: timed` boxes (D-332).
+pub fn get_message_panel_inset(beat: *const beats_mod.Beat, hint: []const u8, screen_w: i32, screen_h: i32, command_bar: bool, inset_px: i32) DialoguePanel {
     var metrics = dialogue_panel.Metrics.desktop;
     metrics.width = screen_w - 40;
-    const l = dialogue_panel.layout_message_inset(metrics, beat.speaker(), beat.text(), beats_mod.HINT, inset_px, inset_px);
+    const l = dialogue_panel.layout_message_inset(metrics, beat.speaker(), beat.text(), hint, inset_px, inset_px);
     return centred_panel(l, 0, screen_w, screen_h, command_bar);
 }
 
@@ -4811,7 +4812,7 @@ pub const DisplayWindow = struct {
         if (self.messages.front()) |beat| {
             const pname = display_mod.portrait_named(frame, beat.who());
             const inset_px: i32 = if (pname != null and has_portrait_art(self.art, pname.?)) DIALOGUE_PORTRAIT_PX else 0;
-            const panel = lift_panel(get_message_panel_inset(beat, self.width, self.height, self.command_bar_enabled and !self.show_console, inset_px), self.log_reserve());
+            const panel = lift_panel(get_message_panel_inset(beat, self.messages.hint(), self.width, self.height, self.command_bar_enabled and !self.show_console, inset_px), self.log_reserve());
             const r = panel.rect;
             const ink = Color{ .r = 28, .g = 25, .b = 23 };
             const accent = Color{ .r = 180, .g = 83, .b = 9 };
@@ -7638,7 +7639,7 @@ test "P69-04 / D-330: Portrait renders close-up inset in dialogue and beat panel
     win.queue_message("Elder", "Listen to the notes.");
     win.render_frame(&frame, false);
     const cv = win.canvas.?;
-    const beat_panel = lift_panel(get_message_panel_inset(win.messages.front().?, 1280, 720, false, DIALOGUE_PORTRAIT_PX), win.log_reserve());
+    const beat_panel = lift_panel(get_message_panel_inset(win.messages.front().?, win.messages.hint(), 1280, 720, false, DIALOGUE_PORTRAIT_PX), win.log_reserve());
     const cx = beat_panel.rect.x + 12 + @divTrunc(DIALOGUE_PORTRAIT_PX, 2);
     const cy = beat_panel.rect.y + 12 + @divTrunc(DIALOGUE_PORTRAIT_PX, 2);
     const mid = cv.get_pixel(cx, cy);

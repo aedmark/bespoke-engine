@@ -50,6 +50,9 @@ pub const Beats = struct {
     /// (D-332); null until `expire` sees it. Kept per queue, not per beat, since only the front
     /// one is on screen.
     shown_since: ?u64 = null,
+    /// `speech: timed` (D-332): boxes close on their own, so they show no "click to continue"
+    /// hint. Set by the host from the script; `clear` keeps it, since it belongs to the game.
+    timed: bool = false,
 
     /// Queues one message. `speaker` is an entity name or empty; it is stored as a display name
     /// (`HarbourWarden` reads `Harbour Warden`, D-077). Text longer than `TEXT_LEN` is cut; empty text
@@ -108,6 +111,11 @@ pub const Beats = struct {
         }
         if (clock - since < frames) return false;
         return self.advance();
+    }
+
+    /// The continue hint under the message showing now: none when boxes close on their own.
+    pub fn hint(self: *const Beats) []const u8 {
+        return if (self.timed) "" else HINT;
     }
 
     pub fn pending(self: *const Beats) bool {
@@ -183,4 +191,13 @@ test "D-332: a timed message closes after its frames, counted from when it was f
     try testing.expect(!q.expire(64, 60));
     try testing.expect(q.expire(65, 60));
     try testing.expect(!q.pending());
+}
+
+test "D-332: timed boxes show no continue hint" {
+    const testing = std.testing;
+    var q = Beats{};
+    try testing.expectEqualStrings(HINT, q.hint());
+    q.timed = true;
+    q.clear();
+    try testing.expectEqualStrings("", q.hint());
 }
