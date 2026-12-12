@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Starter smoke check closes message boxes** (P72-03, D-332): `bespoke init` now writes a `web/smoke.js` that presses Enter while a message box waits, so a game with `speech: click` still reaches tick 40. Projects made with 1.10.0 can copy the loop from the template.
+
 ## 1.10.0 - 2026-12-11
 
 Speech boxes for adventure dialogue, from the Phase 72 jam playtest (`D-332`), and wider browser rewinding slots (`D-331`). Packages stay `BSP1` format 1 with one new optional section (`SPCH`); saves stay `BSV1` version 6, reading versions 1 through 6. Projects made by `bespoke init` build against `v1.10.0`.

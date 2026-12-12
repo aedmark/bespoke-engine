@@ -210,6 +210,10 @@ test "P29-01: generate writes every file once and never overwrites a project" {
     try testing.expect(std.mem.indexOf(u8, workflow, "setup-zig") == null);
     // Windows is deferred until a Windows contributor maintains it (D-143).
     try testing.expect(std.mem.indexOf(u8, workflow, "windows") == null);
+    // The smoke check closes message boxes, so a `speech: click` game still reaches tick 40 (D-332).
+    const smoke = try tmp.dir.readFileAlloc(testing.io, "tide/web/smoke.js", testing.allocator, .limited(1 << 16));
+    defer testing.allocator.free(smoke);
+    try testing.expect(std.mem.indexOf(u8, smoke, "if (w.wasm_message_pending()) w.wasm_on_key_down(13);") != null);
     // The fingerprint's high half is the name's CRC-32, as Zig checks it.
     var expect_buf: [32]u8 = undefined;
     const checksum = try std.fmt.bufPrint(&expect_buf, ".fingerprint = 0x{x:0>8}", .{std.hash.Crc32.hash("tide")});
