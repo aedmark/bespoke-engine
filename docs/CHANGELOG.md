@@ -4,6 +4,10 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.11.0 - 2026-12-11
+
+The player HUD by default (`D-333`), timed speech boxes without a click hint, and a starter smoke check that closes message boxes (`D-332`). Packages stay `BSP1` format 1 with no new section; saves stay `BSV1` version 6. Two browser exports join the supported list: `wasm_toggle_dev_hud` and `wasm_message_pending`. Projects made by `bespoke init` build against `v1.11.0`.
+
 - **The player HUD by default** (P72-03, D-333): games open without the engine's status line, timeline, key-help footer, and message log; the verb bar and inventory stay. F8 shows them while playing, and `bespoke run --dev-hud` starts with them. With the log hidden, replies open message boxes; a game on `speech: log` keeps its log. Proof pages and Studio keep the developer HUD. Generated pages map F8 (`wasm_toggle_dev_hud`).
 
 - **Timed boxes drop the click hint** (D-332): under `speech: timed` a message box no longer says "Click or press Enter to continue", since it closes on its own. A click still closes it early.
