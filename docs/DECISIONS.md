@@ -4294,6 +4294,20 @@ A broadcaster seeking to report unarrested crimes selects the nearest unaware en
 
 **Alternatives:** guarded parts in a multi-line `say` (good for lists, but alternatives need opposite conditions on every part); conditions inside the string (hard to read past two cases); a new opcode pushing the chosen words as a value, rejected for the reasons above and because older readers would refuse it. `look` lines, `respond` tables, and phrases reading blocks are left for later, by the maintainer's choice.
 
+## D-339 Warn About Names That Do Nothing (2026-12-12, status: accepted; P73-04, amends D-111)
+**Context.** `bespoke check` passed a misspelled thing (`Lit(Lmap)`), relation (`if Lt(Lamp)`), cue (`on cue Usse(...)`), speaker (`say Haro:`), and mark (`walk Hero to Nowhere`). D-111 keeps implicit names legal and undiagnosed. A first rule, "a name used once, one edit from a name used twice", gave 10 warnings across the 266 shipped scripts, all false (`Bakery` the room beside `Baker` the cast member, cues `Wakes` and `Takes`, `Room4` and `Room7`), and caught 2 of the 5 cases. The maintainer chose warnings about names that do nothing, per kind, on 2026-12-12.
+
+**Decision.** `Codegen.warn_names` warns, and never refuses, about:
+- a relation a condition reads (`if`, `if not`, `N of`) that no `remember` in the script writes, that the script does not declare, and that the engine does not use (`engine_relation`): the condition never changes. Skipped for scripts with a society or degradation, which write relations at run time;
+- a `walk` to a name that is no scene's mark, which the compiler sends to the first mark;
+- a thing or speaker declared nowhere (`entity`, `cast`, `props`, `marks`, scenes, party), used in one place, with exactly one declared name one edit away;
+- a cue handler whose cue no built-in frame, `command`, `button`, `verbset`, `fire`, or `act` names, with exactly one such cue one edit away.
+The first two always warn, being wrong whatever was meant; the last two need the near name, since an off-stage voice (`Narrator`) and engine-fired cues (`EntersScene`, `WinsDuel`, and others with no single list) are meant. Each adds "did you mean" when D-111's rule finds one name of the same kind.
+
+**Consequences.** No syntax, bytecode, package, or save change. D-111's "do not diagnose implicit names" now reads: never refuse them. All five cases warn; the shipped scripts raise one warning, a true one: the Pip-Spitting Green's judge walked to `Fairgoers`, a cast member, and reached them only because `Crowd` is the first mark; the script now names `Crowd`, compiling to the same walk. An included file checked on its own may warn about relations its main script writes. `engine_relation` lists the engine's relations; a test reads every module's `*_RELATION` constant at compile time and fails on one missing. D-111 hints skip names under three letters, so `Lt` warns without "did you mean 'Lit'".
+
+**Alternatives:** spelling alone, per kind (quiet, but misses a typo with no near name, such as `walk to Nowhere`); revisiting D-111 to refuse undeclared names (breaks 1.x scripts); warning on every unfired handler (needs a list of every cue the engine fires, which lives in many hosts and modules).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -54,21 +54,21 @@ remember: Carries(Tamsin, TreacleCider)
 
 routine EggingCrowd(JudgeMarrow):
   loop:
-    walk JudgeMarrow to Fairgoers
+    walk JudgeMarrow to Crowd
     say JudgeMarrow to Fairgoers: "Mind your shoes, front row."
     wait 30 ticks
     walk JudgeMarrow to Chalk Line
     wait 20 ticks
     say JudgeMarrow to Scene: "Next spitter, step up!"
     wait 20 ticks
-    walk JudgeMarrow to Fairgoers
+    walk JudgeMarrow to Crowd
     say JudgeMarrow to Fairgoers: "Last year's winner is still finding pits in his hat."
     wait 30 ticks
     walk JudgeMarrow to Chalk Line
     wait 20 ticks
     say JudgeMarrow to Scene: "Toe the chalk and mind the wind!"
     wait 20 ticks
-    walk JudgeMarrow to Fairgoers
+    walk JudgeMarrow to Crowd
     say JudgeMarrow to Fairgoers: "No refunds on splashed bonnets!"
     wait 30 ticks
     walk JudgeMarrow to Chalk Line

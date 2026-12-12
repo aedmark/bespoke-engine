@@ -691,7 +691,7 @@ A `score` block declares up to four MML tracks (`lead`, `bass`, `chords`, `drums
 
 ### The engine's relations
 
-The engine's bookkeeping lives under `#` names a script cannot type, and the State drawer hides it until its `E` key. A few engine relations are reserved words a script may test, such as `Knows`, `Chose`, `PathActive`, and `AgendaState`; the script spec lists them (D-180). `bespoke check` prints a warning when a script declares a relation a later release of the engine also uses; the game keeps its own.
+The engine's bookkeeping lives under `#` names a script cannot type, and the State drawer hides it until its `E` key. A few engine relations are reserved words a script may test, such as `Knows`, `Chose`, `PathActive`, and `AgendaState`; the script spec lists them (D-180). `bespoke check` prints a warning when a script declares a relation a later release of the engine also uses; the game keeps its own. It also warns about names that look like slips (D-339): a relation tested and never written, a walk to a name that is no mark, and a thing, speaker, or cue handler one letter from a declared or fired name.
 
 ### What players read
 

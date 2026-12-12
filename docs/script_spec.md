@@ -239,7 +239,14 @@ include "acts/one.bespoke"
 1. **`remember` / `forget`:** Declarative database mutations. `remember ... for N ticks` automatically attaches an expiration tick to the relation row, handling temporary buffs and debuffs natively.
 2. **`interrupt ... with`:** Pauses an active routine (like `Patrol`), executes the interruption behavior, and automatically restores the instruction pointer once the condition resolves.
 3. **Cues & Commands:** External inputs arrive as events (`on cue`), and physical actions (`walk`, `face`) emit lightweight bytecode instructions back to the host display layer.
-4. **Names:** A name in `scene:`, `cast:`, `props:`, `marks:`, or `transition to scene:` is one or more words joined by single spaces (`scene: Charter Yard`). A name that needs a character a word cannot hold, such as an apostrophe, is written in double quotes and taken whole: `scene: "Brine's Boarding House"`, `transition to scene: "Brine's Boarding House"` (D-101).
+4. **Names that do nothing (P73-04, D-339):** an undeclared name is legal (D-111), so `bespoke check` warns, without refusing, where a name looks like a slip:
+   - a relation a condition reads that neither the script nor the engine writes (`if Lt(Lamp):` when only `Lit` is written), since the condition never changes;
+   - `walk <Actor> to <Name>` where no scene has the mark `<Name>`; such a walk goes to the first mark;
+   - a thing or speaker declared nowhere, used in one place, and one letter from a declared name (`say Haro:` beside `cast: Hero`); an off-stage voice with a name of its own does not warn;
+   - a handler for a cue nothing in the script fires, one letter from a cue that is fired (`on cue Usse(...)` beside the built-in `Uses`). Cues the engine fires on its own, such as `EntersScene`, do not warn.
+
+   Each ends in "did you mean ...?" when one name of the same kind is within one edit (D-111). A file included by another is checked with the main script; checked on its own, it may warn about relations the main script writes.
+5. **Name spelling:** A name in `scene:`, `cast:`, `props:`, `marks:`, or `transition to scene:` is one or more words joined by single spaces (`scene: Charter Yard`). A name that needs a character a word cannot hold, such as an apostrophe, is written in double quotes and taken whole: `scene: "Brine's Boarding House"`, `transition to scene: "Brine's Boarding House"` (D-101).
 
 ## Dialogue Choices
 

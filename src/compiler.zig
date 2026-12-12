@@ -3026,6 +3026,91 @@ test "D-336: 'if P' then 'if not P' warns only when the first branch can change 
     try testing.expect(std.mem.indexOf(u8, res.warnings[1].message(), "remembers Lit(Match)") != null);
 }
 
+test "D-339: a name that does nothing warns, with the near name when there is one" {
+    const testing = std.testing;
+    const src =
+        \\scene: Yard
+        \\cast: Hero
+        \\marks: Gate, Well
+        \\entity Lamp
+        \\relation Lit(thing)
+        \\
+        \\on cue Uses(Hero, Lamp):
+        \\  remember Lit(Lmap)
+        \\  if Lt(Lamp):
+        \\    say Haro: "Bright."
+        \\  say Narrator: "An off-stage voice is no typo."
+        \\on cue Usse(Hero, Lamp):
+        \\  say Hero: "Never runs."
+        \\on cue Ponders(Hero):
+        \\  say Hero: "An engine cue, or one fired from outside, with no near name."
+        \\
+        \\routine Idle(Hero):
+        \\  walk Hero to Nowhere
+        \\  walk Hero to Wel
+        \\  wait 20 ticks
+        \\
+    ;
+    const res = check_source(testing.allocator, src);
+    try testing.expect(res.is_valid);
+    const Want = struct { line: u32, column: u32, text: []const u8 };
+    const want = [_]Want{
+        .{ .line = 9, .column = 6, .text = "nothing in the script or the engine writes 'Lt', so this condition never changes" },
+        .{ .line = 18, .column = 16, .text = "no scene has a mark 'Nowhere', so this walk goes to the first mark" },
+        .{ .line = 19, .column = 16, .text = "no scene has a mark 'Wel', so this walk goes to the first mark; did you mean 'Well'?" },
+        .{ .line = 8, .column = 16, .text = "'Lmap' is declared nowhere and used only here; did you mean 'Lamp'?" },
+    };
+    try testing.expectEqual(want.len, res.warning_count);
+    for (want, res.warnings[0..res.warning_count]) |w, got| {
+        try testing.expectEqualStrings(w.text, got.message());
+        try testing.expectEqual(w.line, got.line);
+        try testing.expectEqual(w.column, got.column);
+    }
+
+    // The speaker and the cue, past the four warnings a check keeps, in a script of their own.
+    const rest =
+        \\scene: Yard
+        \\cast: Hero
+        \\entity Lamp
+        \\on cue Uses(Hero, Lamp):
+        \\  say Haro: "Bright."
+        \\on cue Usse(Hero, Lamp):
+        \\  say Hero: "Never runs."
+        \\
+    ;
+    const more = check_source(testing.allocator, rest);
+    try testing.expectEqual(@as(usize, 2), more.warning_count);
+    try testing.expectEqualStrings("'Haro' is declared nowhere and used only here; did you mean 'Hero'?", more.warnings[0].message());
+    try testing.expectEqual(@as(u32, 5), more.warnings[0].line);
+    try testing.expectEqualStrings("nothing fires 'Usse', so this handler never runs; did you mean 'Uses'?", more.warnings[1].message());
+    try testing.expectEqual(@as(u32, 6), more.warnings[1].line);
+}
+
+test "D-339: a relation the engine writes, or one the script writes anywhere, does not warn" {
+    const testing = std.testing;
+    const src =
+        \\scene: Yard
+        \\cast: Hero
+        \\marks: Gate
+        \\entity Lamp, Box
+        \\
+        \\on cue Uses(Hero, Lamp):
+        \\  if Closed(Box) and Carries(Hero, Lamp) and not Here(Yard):
+        \\    say Hero: "Engine relations."
+        \\  if 2 of Spark(_):
+        \\    say Hero: "Written below."
+        \\on cue Uses(Hero, Box):
+        \\  remember Spark(Box)
+        \\  fire Ponders(Hero)
+        \\on cue Ponders(Hero):
+        \\  say Hero: "Fired above."
+        \\
+    ;
+    const res = check_source(testing.allocator, src);
+    try testing.expect(res.is_valid);
+    try testing.expectEqual(@as(usize, 0), res.warning_count);
+}
+
 test "D-203: dilemma_sources lists dilemmas, decisions, and red lines with their line ranges" {
     const testing = std.testing;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);

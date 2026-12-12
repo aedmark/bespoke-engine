@@ -840,6 +840,31 @@ const CaseTable = struct {
     }
 };
 
+/// Where a name is used (P73-04): its first place in the source, and whether it appears in a
+/// second. Codegen may compile one place twice (a dialogue run from two handlers), so places
+/// are told apart by their address in the source rather than counted. Insertion order keeps
+/// the warnings in source order.
+const NameCensus = struct {
+    const Use = struct { first: []const u8, many: bool = false };
+    map: std.StringArrayHashMapUnmanaged(Use) = .empty,
+
+    fn note(self: *NameCensus, allocator: std.mem.Allocator, name: []const u8) !void {
+        if (name.len == 0) return;
+        const slot = try self.map.getOrPut(allocator, name);
+        if (!slot.found_existing) {
+            slot.value_ptr.* = .{ .first = name };
+        } else if (slot.value_ptr.first.ptr != name.ptr) slot.value_ptr.many = true;
+    }
+
+    fn contains(self: *const NameCensus, name: []const u8) bool {
+        return self.map.contains(name);
+    }
+
+    fn deinit(self: *NameCensus, allocator: std.mem.Allocator) void {
+        self.map.deinit(allocator);
+    }
+};
+
 pub const Warning = struct {
     context: []const u8,
     message: []const u8,
@@ -872,6 +897,14 @@ pub const Codegen = struct {
     suggestion_buf: [64]u8 = undefined,
     /// Tracks seen script names by ASCII lowercase to refuse case-only twins (P48-20, D-177).
     seen_names: CaseTable = .{},
+    /// What `warn_names` reads (P73-04): things named where a thing goes, relations a
+    /// condition reads and a `remember` writes, cues a `fire` or `act` line names, and walks
+    /// to a name no scene has as a mark.
+    thing_uses: NameCensus = .{},
+    relation_reads: NameCensus = .{},
+    relation_writes: NameCensus = .{},
+    cues_fired: NameCensus = .{},
+    unknown_marks: NameCensus = .{},
     /// While a cue handler body compiles: each name its body may read, with the stack index
     /// `bind_cue_args` puts it at (D-161). Null in every other body.
     locals: ?*const std.StringHashMap(u8) = null,
@@ -1122,6 +1155,11 @@ pub const Codegen = struct {
         defer mut_self.look_uses.deinit(mut_self.allocator);
         defer mut_self.portrait_uses.deinit(mut_self.allocator);
         defer mut_self.seen_names.deinit(mut_self.allocator);
+        defer mut_self.thing_uses.deinit(mut_self.allocator);
+        defer mut_self.relation_reads.deinit(mut_self.allocator);
+        defer mut_self.relation_writes.deinit(mut_self.allocator);
+        defer mut_self.cues_fired.deinit(mut_self.allocator);
+        defer mut_self.unknown_marks.deinit(mut_self.allocator);
         errdefer mut_self.deinit_owned();
         // 1. Intern declared entities, scenes, cast, props, marks
         for (ast.entities.items) |name| {
@@ -1898,6 +1936,7 @@ pub const Codegen = struct {
 
         try mut_self.warn_unwritten_guards(ast);
         try mut_self.warn_branch_traps(ast);
+        try mut_self.warn_names(ast);
         // Art last: nothing after it can fail, so the owned copy never needs an errdefer here
         // (P46-03, D-155). Bindings name their scene or entity by text; interning finds the
         // entity the scene, cast, or props line already made.
@@ -2061,6 +2100,111 @@ pub const Codegen = struct {
             .exits = mut_self.exits,
             .art = art,
         };
+    }
+
+    /// Relations the engine reads or writes itself, so a script may test one it never writes
+    /// (P73-04): the author-facing table (D-180), the world model's (D-057), the hand's, and the
+    /// art's and party's. A test keeps this in step with the modules' constants.
+    pub fn engine_relation(name: []const u8) bool {
+        for (reserved_mod.AUTHOR_FACING) |entry| if (std.mem.eql(u8, entry.name, name)) return true;
+        for (command_mod.HOLD_RELATIONS) |r| if (std.mem.eql(u8, r, name)) return true;
+        const others = [_][]const u8{
+            command_mod.CLOSED_RELATION,       command_mod.CONTAINS_RELATION,    command_mod.DARK_RELATION,
+            command_mod.HUD_HIDDEN_RELATION,   command_mod.LIGHT_SOURCE_RELATION, command_mod.LIT_RELATION,
+            command_mod.LOCATION_RELATION,     command_mod.LOCKED_RELATION,      command_mod.ON_RELATION,
+            command_mod.OPENABLE_RELATION,     command_mod.SUPPORTER_RELATION,   command_mod.SUPPORTS_RELATION,
+            command_mod.SWITCHABLE_RELATION,   command_mod.TRANSPARENT_RELATION, command_mod.USABLE_RELATION,
+            command_mod.VERBS_RELATION,        command_mod.VISIBLE_FROM_RELATION, command_mod.WEARABLE_RELATION,
+            command_mod.WORN_RELATION,         image_mod.SHADED_RELATION,        image_mod.PALETTE_RELATION,
+            walk_area_mod.AREA_SHUT_RELATION,  parser_mod.ARRIVES_RELATION,      "InParty",
+        };
+        for (others) |r| if (std.mem.eql(u8, r, name)) return true;
+        return false;
+    }
+
+    /// Warns about a name that does nothing (P73-04). D-111 keeps implicit names legal, so these
+    /// warn and never refuse. Two kinds always warn, being wrong whatever was meant: a relation a
+    /// condition reads that neither the script nor the engine writes, and a walk to a name no
+    /// scene has as a mark. Two warn only beside a name one edit away, because an unknown one may
+    /// be meant: an undeclared thing (an off-stage speaker is one), and a handler for a cue
+    /// nothing in the script fires (the engine fires cues of its own from many places).
+    fn warn_names(self: *Codegen, ast: *const parser_mod.AST) !void {
+        // Relations read and never written. A society or degradation writes relations its
+        // declaration names at run time, so `written_relations` gives up on those scripts.
+        if (try written_relations(self.allocator, ast)) |w| {
+            var written = w;
+            defer written.deinit();
+            var reads = self.relation_reads.map.iterator();
+            reads: while (reads.next()) |kv| {
+                const name = kv.key_ptr.*;
+                if (written.contains(name) or self.relation_writes.contains(name) or engine_relation(name)) continue;
+                for (ast.relations.items) |r| if (std.mem.eql(u8, r.name, name)) continue :reads;
+                var hints = Suggestions{};
+                for (ast.relations.items) |r| hints.consider(name, r.name);
+                var it = self.relation_writes.map.iterator();
+                while (it.next()) |o| hints.consider(name, o.key_ptr.*);
+                try self.warn_name(kv.value_ptr.first, hints.result(), "nothing in the script or the engine writes '{s}', so this condition never changes", .{name});
+            }
+        }
+
+        // Walks to a name that is no mark.
+        var marks = self.unknown_marks.map.iterator();
+        while (marks.next()) |kv| {
+            var hints = Suggestions{};
+            if (self.spatial) |sp| for (sp.graph.waypoints.items) |wp| hints.consider(kv.key_ptr.*, wp.name);
+            try self.warn_name(kv.value_ptr.first, hints.result(), "no scene has a mark '{s}', so this walk goes to the first mark", .{kv.key_ptr.*});
+        }
+
+        // Undeclared things one edit from a declared one.
+        var declared = std.StringHashMap(void).init(self.allocator);
+        defer declared.deinit();
+        for ([_][]const []const u8{ ast.entities.items, ast.cast.items, ast.props.items, ast.marks.items, ast.scenes.items, ast.party.items }) |names| {
+            for (names) |n| try declared.put(n, {});
+        }
+        for (self.scene_defs) |sc| {
+            try declared.put(sc.name, {});
+            for ([_][]const []const u8{ sc.cast.items, sc.props.items, sc.marks.items }) |names| for (names) |n| try declared.put(n, {});
+        }
+        var things = self.thing_uses.map.iterator();
+        while (things.next()) |kv| {
+            const name = kv.key_ptr.*;
+            if (kv.value_ptr.many or declared.contains(name) or self.unknown_marks.contains(name)) continue;
+            var hints = Suggestions{};
+            var it = declared.keyIterator();
+            while (it.next()) |d| hints.consider(name, d.*);
+            const near = hints.result() orelse continue;
+            try self.warn_name(kv.value_ptr.first, near, "'{s}' is declared nowhere and used only here", .{name});
+        }
+
+        // Handlers for a cue nothing fires, one edit from a cue something does.
+        handlers: for (ast.cue_handlers.items) |h| {
+            const cue = h.cue_name;
+            if (self.cues_fired.contains(cue)) continue;
+            for (command_mod.DEFAULT_FRAMES) |f| if (std.mem.eql(u8, f.cue, cue)) continue :handlers;
+            for (ast.commands.items) |c| if (std.mem.eql(u8, c.cue, cue)) continue :handlers;
+            for (ast.buttons.items) |b| if (std.mem.eql(u8, b.cue, cue)) continue :handlers;
+            for (ast.verbsets.items) |vs| for (vs.verbs) |v| if (std.mem.eql(u8, v.cue, cue)) continue :handlers;
+            var hints = Suggestions{};
+            for (command_mod.DEFAULT_FRAMES) |f| hints.consider(cue, f.cue);
+            for (ast.commands.items) |c| hints.consider(cue, c.cue);
+            for (ast.buttons.items) |b| hints.consider(cue, b.cue);
+            for (ast.verbsets.items) |vs| for (vs.verbs) |v| hints.consider(cue, v.cue);
+            var fired = self.cues_fired.map.iterator();
+            while (fired.next()) |k| hints.consider(cue, k.key_ptr.*);
+            const near = hints.result() orelse continue;
+            try self.warn_name(cue, near, "nothing fires '{s}', so this handler never runs", .{cue});
+        }
+    }
+
+    /// Adds a `warn_names` warning, ending in "did you mean" when a near name was found.
+    fn warn_name(self: *Codegen, context: []const u8, near: ?[]const u8, comptime fmt: []const u8, args: anytype) !void {
+        const what = try std.fmt.allocPrint(self.allocator, fmt, args);
+        defer self.allocator.free(what);
+        const message = if (near) |n|
+            try std.fmt.allocPrint(self.allocator, "{s}; did you mean '{s}'?", .{ what, n })
+        else
+            try self.allocator.dupe(u8, what);
+        try self.warnings.append(self.allocator, .{ .context = context, .message = message });
     }
 
     /// Warns about `if P:` directly followed by `if not P:` when the first branch can make P
@@ -3025,6 +3169,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             // would be a parser bug, refused rather than compiled to nothing.
             .talk => return error.UnexpandedTalk,
             .remember => |rem| {
+                try self.relation_writes.note(self.allocator, rem.relation);
                 const subj = try self.entity_arg(rem.args[0]);
                 const rel = try self.resolve_relation(rem.relation);
                 // A look named outright must exist; checked once the art is read (D-181).
@@ -3426,6 +3571,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 _ = try self.chunk.emit_op(.pour);
             },
             .fire => |fr| {
+                try self.cues_fired.note(self.allocator, fr.cue);
                 // The cue's name travels as an interned entity, as choice text does (D-223).
                 var ents: [3]?EntityId = .{ null, null, null };
                 for (fr.args, 0..) |arg, i| ents[i] = try self.entity_arg(arg);
@@ -3434,6 +3580,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 try self.chunk.emit_fire_cue(cue, @intCast(fr.args.len));
             },
             .act => |ac| {
+                try self.cues_fired.note(self.allocator, ac.cue);
                 // Walk over as a click does (D-092), then fire and wait for the cue's tick
                 // (P64-05, D-311). LOOK acts from where the actor stands.
                 var ents: [3]?EntityId = .{ null, null, null };
@@ -3555,17 +3702,20 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 _ = try self.chunk.emit_op(.gte);
             },
             .has_fact => |pat| {
+                try self.relation_reads.note(self.allocator, pat.relation);
                 const mask = try self.emit_pattern_args(pat, false);
                 _ = try self.chunk.emit_op(.query_has);
                 try self.chunk.emit_u8(mask);
             },
             .not_fact => |pat| {
+                try self.relation_reads.note(self.allocator, pat.relation);
                 const mask = try self.emit_pattern_args(pat, false);
                 _ = try self.chunk.emit_op(.query_has);
                 try self.chunk.emit_u8(mask);
                 _ = try self.chunk.emit_op(.not);
             },
             .count_at_least => |c| {
+                try self.relation_reads.note(self.allocator, c.pattern.relation);
                 const mask = try self.emit_pattern_args(c.pattern, true);
                 try self.chunk.emit_query_aggregate(.query_count, mask, c.threshold);
             },
@@ -3864,7 +4014,10 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             self.suggest_capitalised(name);
             return error.UnboundVariable;
         }
-        if (!reserved_mod.is_bookkeeping(name)) try self.check_case_twin(name);
+        if (!reserved_mod.is_bookkeeping(name)) {
+            try self.check_case_twin(name);
+            try self.thing_uses.note(self.allocator, name);
+        }
         return try self.world.intern_entity(name);
     }
 
@@ -3910,7 +4063,10 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     }
 
     fn intern_entity_checked(self: *Codegen, name: []const u8) !EntityId {
-        if (!reserved_mod.is_bookkeeping(name)) try self.check_case_twin(name);
+        if (!reserved_mod.is_bookkeeping(name)) {
+            try self.check_case_twin(name);
+            try self.thing_uses.note(self.allocator, name);
+        }
         return try self.world.intern_entity(name);
     }
 
@@ -4239,6 +4395,8 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 }
             }
         }
+        // No scene has the mark, so the walk goes to the first one; `warn_names` says so.
+        if (self.spatial != null) try self.unknown_marks.note(self.allocator, name);
         return 1; // default to first waypoint if spatial not configured
     }
 };
@@ -6591,4 +6749,30 @@ fn has_stand_loop(animations: [image_mod.ANIM_COUNT][]const image_mod.Step) bool
     for (animations[@intFromEnum(image_mod.Anim.stand_up)..image_mod.DIRS_ANIM_END]) |steps| if (steps.len > 0) return true;
     for (animations[@intFromEnum(image_mod.Anim.talk_up)..]) |steps| if (steps.len > 0) return true;
     return false;
+}
+
+test "P73-04: every relation an engine module names is one a script may read unwritten" {
+    // The modules' own constants, read at compile time, so a relation added to one of them
+    // cannot slip past `engine_relation` and make a script that reads it warn.
+    const modules = .{
+        @import("../command.zig"),  @import("../image.zig"),    @import("../walk_area.zig"),
+        @import("parser.zig"),      @import("../host.zig"),     @import("../vm.zig"),
+        @import("../facing.zig"),   @import("../height.zig"),   @import("../draft.zig"),
+        @import("../display.zig"),  @import("../agency.zig"),   @import("../decision.zig"),
+        @import("../dilemma.zig"),  @import("../hint.zig"),     @import("../spell.zig"),
+    };
+    @setEvalBranchQuota(100_000);
+    var checked: usize = 0;
+    inline for (modules) |module| {
+        inline for (comptime std.meta.declarations(module)) |name| {
+            if (comptime !std.mem.endsWith(u8, name, "_RELATION")) continue;
+            const value = @field(module, name);
+            if (comptime @TypeOf(value) != *const [value.len:0]u8) continue;
+            if (value[0] == '#') continue;
+            if (!Codegen.engine_relation(value)) std.debug.print("engine_relation misses {s}\n", .{value});
+            try std.testing.expect(Codegen.engine_relation(value));
+            checked += 1;
+        }
+    }
+    try std.testing.expect(checked >= 30);
 }
