@@ -4,7 +4,12 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.10.0 - 2026-12-11
+
+Speech boxes for adventure dialogue, from the Phase 72 jam playtest (`D-332`), and wider browser rewinding slots (`D-331`). Packages stay `BSP1` format 1 with one new optional section (`SPCH`); saves stay `BSV1` version 6, reading versions 1 through 6. Projects made by `bespoke init` build against `v1.10.0`.
+
 - **Speech boxes** (P72-03, D-332): `speech: click` shows each `say` line in a message box with the speaker's portrait and holds a realtime clock until the player clicks; `speech: timed` closes the box after the line's talk time and lets the clock run. The default, `speech: log`, is unchanged. Packages gain one optional section, `SPCH`; saves are unchanged.
+- **Rewinding in larger games** (D-331): the browser keeps 128 KiB per rewinding moment, up from 32 KiB, so multi-act games such as Signal 47 rewind on every tick.
 
 ## 1.9.0 - 2026-12-09
 
