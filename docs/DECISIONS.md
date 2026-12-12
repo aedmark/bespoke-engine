@@ -4240,6 +4240,26 @@ A broadcaster seeking to report unarrested crimes selects the nearest unaware en
 
 **Consequences.** The three proof decks with a command bar (The Larkspur Observatory, Valerius and the Bread, The Word Foundry) draw new frames, so their `proofs/golden/wasm.txt` hashes changed; banners and fact counts did not. Those proof pages lose their key-help footer while the bar shows.
 
+## D-335 Compound Conditions: `and` and `or` in `if`, `wait until`, and Choice Guards (2026-12-12, status: accepted; P73-01, extends D-271, D-204)
+
+**Context.** `if`, `wait until`, and a choice's `if` guard took one condition, while `when` rules and `where` guards took `and`. Scripts nested `if`s instead (Signal 47 has 83 `if` lines three levels deep or more; the jam's ending nests four, jam F6), and `docs/AUTHORING.md` said choice conditions take `and` and `or`, which was untrue. Testing found that `wait until` conditions run in a separate evaluator (`VM.eval_condition`) that knew a fixed list of opcodes and read any other as false, so a wait it could not read never ended; `wait until roll 2d6 >= 8` was such a wait in 1.11 and earlier.
+
+**Decision.** The maintainer chose (2026-12-12):
+1. `if`, `wait until`, and choice `if` guards take conditions joined all by `and` or all by `or`, with parentheses to group and `not (...)` to negate a group. Mixing `and` and `or` without parentheses is a compile error naming both groupings. A comma does not join conditions in these three; `when` and `where` keep their comma.
+2. Parts are read left to right and reading stops at the deciding part, on the fiber and in `VM.eval_expr` alike, so a `roll` past it draws no dice.
+3. `and` and `or` lower to `jump_if_false`, `jump`, `not`, and `push_const`, opcodes every 1.x reader runs, so `if` and choice guards need no new opcode or section.
+4. The wait evaluator follows those jumps and reads `roll_dice` and `gte`, under an instruction budget. A `wait until` whose condition has an `and` or `or` emits a new opcode, `wait_until_jumps` (0x66), with `wait_until`'s operand, so a reader from 1.11 or earlier refuses the package (`InvalidOpcode`) instead of loading a wait it would never end (the `NGRD` principle, D-271). A `wait until` without one still emits `wait_until`.
+5. The evaluator's catch-all is an error (`UnsupportedConditionOpcode`) instead of false.
+6. The D-204 "never offered" warning reads only what a compound guard requires: the positive parts of an `and`. A never-written relation inside an `or`, under `not (...)`, or negated within an `and` decides nothing alone, so warning there would be untrue. A pruned compound choice's inspector text is the whole condition ("failed ..."), since which part failed is not recorded.
+
+**Alternatives considered.**
+- `and` binds tighter than `or`, parentheses optional: rejected by the maintainer as a hidden rule.
+- A comma for `and` in `if`: rejected, as one more synonym (P73-09).
+- Lowering a compound `wait until` to a poll loop on existing opcodes: rejected; it checks during the routine's turn rather than before every routine runs, so it can resume a tick earlier than a single-condition wait.
+- `or` in `when` and `where` (P73-11) and number comparison (P73-12): split into their own items.
+
+**Consequences.** `wait until roll ...` now resumes in packages built by any 1.x compiler, on readers with this change; a reader from 1.11 or earlier still never ends it. No golden changed, since no script used compound conditions.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

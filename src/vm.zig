@@ -1353,6 +1353,17 @@ pub const VM = struct {
                 const b = self.world.lookup_entity(n.b) orelse return n.negated;
                 return self.near(a, b) != n.negated;
             },
+            // Left to right, stopping at the deciding part, as the compiled form does (D-335),
+            // so a `roll` past it draws no dice on either path.
+            .all_of => |parts| {
+                for (parts) |part| if (!self.eval_expr(part)) return false;
+                return true;
+            },
+            .any_of => |parts| {
+                for (parts) |part| if (self.eval_expr(part)) return true;
+                return false;
+            },
+            .not_group => |inner| return !self.eval_expr(inner.*),
         }
     }
 
@@ -1528,8 +1539,12 @@ pub const VM = struct {
         var temp_sp: usize = 0;
         var pc: usize = cond_pc;
         const code = self.chunk.code.items;
+        // Jumps can point backwards in a hand-made package; a budget keeps one from hanging.
+        var budget: usize = MAX_INSTRUCTIONS_PER_TICK;
 
         while (pc < code.len) {
+            if (budget == 0) return error.ConditionTooLong;
+            budget -= 1;
             const op = bytecode_mod.decode_opcode(code[pc]) orelse return error.InvalidOpcode;
             pc += 1;
 
@@ -1583,12 +1598,36 @@ pub const VM = struct {
                     if (temp_sp == 0) return error.StackUnderflow;
                     temp_stack[temp_sp - 1] = if (temp_stack[temp_sp - 1] == 0) 1 else 0;
                 },
+                // `and` and `or` (D-335) lower to these, as on the fiber.
+                .jump => {
+                    const offset = try read_i16(code, &pc);
+                    try apply_jump(&pc, code.len, offset);
+                },
+                .jump_if_false => {
+                    const offset = try read_i16(code, &pc);
+                    if (try cond_pop(&temp_stack, &temp_sp) == 0) try apply_jump(&pc, code.len, offset);
+                },
+                // `wait until roll 2d6 >= 8` (D-335): through 1.11 these fell to the catch-all
+                // below, which returned false, so such a wait never ended.
+                .roll_dice => {
+                    const count_val = try read_u8(code, &pc);
+                    const sides = try read_u8(code, &pc);
+                    if (count_val > 0 and sides == 0) return error.InvalidOpcode;
+                    var total: u32 = 0;
+                    for (0..count_val) |_| total += self.active_dice().roll(sides);
+                    try cond_push(&temp_stack, &temp_sp, total);
+                },
+                .gte => {
+                    const b = try cond_pop(&temp_stack, &temp_sp);
+                    const a = try cond_pop(&temp_stack, &temp_sp);
+                    try cond_push(&temp_stack, &temp_sp, @intFromBool(a >= b));
+                },
                 .ret, .halt => {
                     break;
                 },
-                else => {
-                    return false;
-                },
+                // Anything else is a gap in this evaluator, named rather than read as a false
+                // condition, which waited forever without a word (D-335).
+                else => return error.UnsupportedConditionOpcode,
             }
         }
 
@@ -1808,7 +1847,7 @@ pub const VM = struct {
                     f.state = .{ .waiting_ticks = self.world.current_tick + duration };
                     return;
                 },
-                .wait_until => {
+                .wait_until, .wait_until_jumps => {
                     const cond_pc = try read_u16(code, &f.pc);
                     if (cond_pc >= code.len) return error.InvalidJumpTarget;
                     f.state = .{ .waiting_cond = cond_pc };
@@ -3062,6 +3101,58 @@ fn aggregate_holds(allocator: std.mem.Allocator, world: *World, actor: EntityId,
     defer vm.deinit();
     _ = try vm.spawn_routine(actor, 0);
     return vm.eval_condition(&vm.fibers.items[0], 0);
+}
+
+test "D-335: eval_expr reads and, or, and not (...) left to right, stopping at the deciding part" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    const lit = try world.intern_relation("Lit", .set);
+    const lamp = try world.intern_entity("Lamp");
+    _ = try world.intern_entity("Door");
+    try world.remember(lamp, lit, 0, 0);
+    var chunk = BytecodeChunk.init(testing.allocator);
+    defer chunk.deinit();
+    var vm = VM.init(testing.allocator, &world, &chunk);
+    defer vm.deinit();
+
+    const lamp_arg = [_][]const u8{"Lamp"};
+    const door_arg = [_][]const u8{"Door"};
+    const lamp_lit: parser_mod.Expr = .{ .has_fact = .{ .relation = "Lit", .args = &lamp_arg } };
+    const door_lit: parser_mod.Expr = .{ .has_fact = .{ .relation = "Lit", .args = &door_arg } };
+    const roll: parser_mod.Expr = .{ .roll_gte = .{ .count = 1, .sides = 6, .threshold = 1 } };
+    const either = [_]parser_mod.Expr{ door_lit, lamp_lit };
+    try testing.expect(!vm.eval_expr(.{ .all_of = &.{ lamp_lit, door_lit } }));
+    try testing.expect(vm.eval_expr(.{ .any_of = &either }));
+    const grouped: parser_mod.Expr = .{ .any_of = &either };
+    try testing.expect(!vm.eval_expr(.{ .not_group = &grouped }));
+
+    // A deciding part skips a `roll` after it, so the dice do not move; a reached one does.
+    const before = vm.active_dice().prng;
+    try testing.expect(!vm.eval_expr(.{ .all_of = &.{ door_lit, roll } }));
+    try testing.expect(vm.eval_expr(.{ .any_of = &.{ lamp_lit, roll } }));
+    try testing.expect(std.mem.eql(u8, std.mem.asBytes(&before), std.mem.asBytes(&vm.active_dice().prng)));
+    try testing.expect(vm.eval_expr(.{ .all_of = &.{ lamp_lit, roll } }));
+    try testing.expect(!std.mem.eql(u8, std.mem.asBytes(&before), std.mem.asBytes(&vm.active_dice().prng)));
+}
+
+test "D-335: a wait-until condition with an opcode its evaluator lacks is an error, not a false" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var chunk = BytecodeChunk.init(testing.allocator);
+    defer chunk.deinit();
+    // 0: wait_until 4; 3: halt; 4: pour (not a condition opcode); 5: ret.
+    _ = try chunk.emit_op(.wait_until);
+    try chunk.emit_u16(4);
+    _ = try chunk.emit_op(.halt);
+    _ = try chunk.emit_op(.pour);
+    _ = try chunk.emit_op(.ret);
+    var vm = VM.init(testing.allocator, &world, &chunk);
+    defer vm.deinit();
+    _ = try vm.spawn_routine(.none, 0);
+    try vm.step_tick();
+    try testing.expectError(error.UnsupportedConditionOpcode, vm.step_tick());
 }
 
 test "P44-02: a wait-until aggregate counts facts and sums their third slots" {

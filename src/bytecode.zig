@@ -160,6 +160,10 @@ pub const Opcode = enum(u8) {
     /// Queues a 4-note literal motif for world audio playback (P69-02, D-328).
     /// Operands: 4 note degree bytes (0..7 = C..C5).
     echo_notes = 0x65,
+    /// `wait until` whose condition block uses jumps: `and` or `or` (P73-01, D-335).
+    /// Operand: cond_pc: u16, as `wait_until`. A reader from 1.11 or earlier refuses it rather than load
+    /// a wait its condition evaluator would never end.
+    wait_until_jumps = 0x66,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -284,7 +288,7 @@ pub fn validate(code: []const u8) ValidationError!void {
                 const offset = try take_u16(code, &pc);
                 if (offset > pc) return error.InvalidJumpTarget;
             },
-            .call, .wait_until, .interrupt => {
+            .call, .wait_until, .wait_until_jumps, .interrupt => {
                 const target = try take_u16(code, &pc);
                 if (target >= code.len) return error.InvalidJumpTarget;
             },
@@ -554,6 +558,14 @@ test "bytecode validate rejects malformed opcodes, operands, jumps, and oversize
     defer testing.allocator.free(huge);
     @memset(huge, @intFromEnum(Opcode.nop));
     try testing.expectError(error.BytecodeTooLarge, validate(huge));
+}
+
+test "D-335: validate reads wait_until_jumps as wait_until: a u16 operand" {
+    const testing = std.testing;
+    const op = @intFromEnum(Opcode.wait_until_jumps);
+    try testing.expectEqual(@as(u8, 0x66), op);
+    try validate(&.{ op, 3, 0, @intFromEnum(Opcode.ret) });
+    try testing.expectError(error.TruncatedBytecode, validate(&.{ op, 3 }));
 }
 
 test "P69-02: validate accepts echo_draft/echo_notes and rejects out-of-range notes or truncated payloads" {

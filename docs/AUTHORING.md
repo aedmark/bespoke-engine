@@ -202,7 +202,7 @@ Things to know:
 
 - A handler runs for the exact names in its signature. `TalksTo(Hero, Pilot)` and `TalksTo(Hero, Pilot, Ticket)` are two handlers; the engine tries the most specific match first.
 - `remember Refused(Hero) for 20 ticks` is a short memory: the Pilot forgets the refusal after 20 ticks.
-- An option's `if` condition is read when the set is offered. Conditions may use `not`, `and`, and `or`.
+- An option's `if` condition is read when the set is offered. Conditions may use `not`, `and`, and `or`; a condition that mixes `and` with `or` needs parentheses, such as `(A and B) or C` (D-335). Through 1.11 this line was untrue: a choice guard took one condition.
 - The open set of choices is World state, so a save or rewind in the middle of a conversation restores it.
 - A headless run prints the offered options but cannot answer them; tests answer with `VM.choose` (section 7).
 

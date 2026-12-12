@@ -1,0 +1,26 @@
+# A choice's `if` guard takes `and`: the option is offered only while every part holds.
+# pins: D-335
+# ticks: 4
+# expect line: Choices for Hero: 1. Show the sigil. 2. Goodbye.
+
+scene Quay:
+  cast: Hero, Guide
+
+relation Carries(who, thing)
+relation Paid(who)
+
+remember Carries(Hero, Guide)
+
+dialogue AskGuide:
+  speaker Guide
+  say "Well?"
+  choice "Show the sigil." if Carries(Hero, Guide) and not Paid(Hero):
+    say "Pass."
+  choice "Pay the toll." if Carries(Hero, Guide) and Paid(Hero):
+    say "Thank you."
+  choice "Goodbye.":
+    say "Farewell."
+
+routine Greet(Hero):
+  wait 1 ticks
+  talk AskGuide

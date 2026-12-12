@@ -1,0 +1,12 @@
+# `and` and `or` in one condition need parentheses, so no precedence rule decides it unseen.
+# pins: D-335
+# expect error: UnexpectedToken 11:30
+
+scene: Yard
+cast: Scout
+props: Lamp, Door
+
+relation Lit(thing)
+on cue Uses(Scout, Lamp):
+  if Lit(Lamp) and Lit(Door) or Lit(Scout):
+    remember Lit(Yard)

@@ -807,7 +807,25 @@ pub fn dialogue_sources(arena: std.mem.Allocator, source: []const u8, files: ?Fi
                 },
                 .roll_gte => |r| try out.print(b.a, "roll {d}d{d} at least {d}", .{ r.count, r.sides, r.threshold }),
                 .near => |n| try out.print(b.a, "{s} is {s}near {s}", .{ n.a, if (n.negated) "not " else "", n.b }),
+                .all_of, .any_of => |parts| for (parts, 0..) |part, i| {
+                    if (i > 0) try out.appendSlice(b.a, if (g == .all_of) " and " else " or ");
+                    try b.append_part(out, part);
+                },
+                .not_group => |inner| {
+                    try out.appendSlice(b.a, "not (");
+                    try b.append_expr(out, inner.*);
+                    try out.append(b.a, ')');
+                },
             }
+        }
+
+        /// A part of a compound condition, parenthesised when it is compound itself, as the
+        /// script must write it (D-335).
+        fn append_part(b: *@This(), out: *std.ArrayList(u8), g: parser.Expr) error{OutOfMemory}!void {
+            const group = g == .all_of or g == .any_of;
+            if (group) try out.append(b.a, '(');
+            try b.append_expr(out, g);
+            if (group) try out.append(b.a, ')');
         }
 
         fn guard_text(b: *@This(), c: parser.DialogueChoice) ![]const u8 {
@@ -2891,6 +2909,76 @@ test "D-204: a choice whose guard nothing remembers warns, at the choice, and a 
     const fixed = head ++ "routine Find(Hero):\n  remember Carries(Hero, Sigil)\n";
     const ok = check_source(testing.allocator, fixed);
     try testing.expectEqual(@as(usize, 0), ok.warning_count);
+}
+
+test "D-335: compound choice guards warn only when an 'and' requires what nothing remembers" {
+    const testing = std.testing;
+    const src =
+        \\scene Quay:
+        \\  cast: Hero, Guide
+        \\
+        \\relation Carries(who, thing)
+        \\relation Sigil(thing)
+        \\relation Lit(thing)
+        \\
+        \\on cue TalksTo(Hero, Guide):
+        \\  remember Lit(Guide)
+        \\  choice "Both." if Carries(Hero, Sigil) and Lit(Guide):
+        \\    say Guide: "a"
+        \\  choice "Either." if Carries(Hero, Sigil) or Lit(Guide):
+        \\    say Guide: "b"
+        \\  choice "Unless." if not Carries(Hero, Sigil) and Lit(Guide):
+        \\    say Guide: "c"
+        \\
+    ;
+    // Only "Both." can never be offered; the `or` and the negated part decide nothing alone.
+    const res = check_source(testing.allocator, src);
+    try testing.expect(res.is_valid);
+    try testing.expectEqual(@as(usize, 1), res.warning_count);
+    try testing.expectEqual(@as(u32, 10), res.warnings[0].line);
+    try testing.expect(std.mem.indexOf(u8, res.warnings[0].message(), "never offered") != null);
+
+    // The dialogue map shows a compound guard as the script writes it, parentheses included.
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const grouped =
+        \\scene Quay:
+        \\  cast: Hero, Guide
+        \\relation Lit(thing)
+        \\on cue TalksTo(Hero, Guide):
+        \\  choice "Go." if (Lit(Hero) and Lit(Guide)) or not (Lit(Quay)):
+        \\    say Guide: "a"
+        \\
+    ;
+    const conv = try dialogue_sources(arena.allocator(), grouped, null);
+    try testing.expectEqualStrings("(Lit(Hero) and Lit(Guide)) or not (Lit(Quay))", conv[0].nodes[0].guard);
+}
+
+test "D-335: a wait until whose condition lowers to jumps takes its own opcode" {
+    const testing = std.testing;
+    const Probe = struct {
+        /// The opcode that ends the routine's opening `wait until`: codegen jumps over the
+        /// condition block, and the wait follows it.
+        fn wait_op(source: []const u8) !bytecode_mod.Opcode {
+            var world = try World.init(testing.allocator, 256 * 1024);
+            defer world.deinit();
+            var spatial = SpatialSystem.init(testing.allocator);
+            defer spatial.deinit();
+            var compiled = try compile_source(testing.allocator, &world, &spatial, source);
+            defer compiled.deinit();
+            const code = compiled.chunk.code.items;
+            const entry = compiled.routine_entries.get("Watch").?;
+            try testing.expectEqual(bytecode_mod.Opcode.jump, bytecode_mod.decode_opcode(code[entry]).?);
+            const offset = std.mem.readInt(i16, code[entry + 1 ..][0..2], .little);
+            const at: usize = @intCast(@as(isize, @intCast(entry + 3)) + offset);
+            return bytecode_mod.decode_opcode(code[at]).?;
+        }
+    };
+    const head = "scene: Yard\ncast: Scout\nmarks: Gate\nrelation Lit(thing)\nroutine Watch(Scout):\n  wait until ";
+    try testing.expectEqual(bytecode_mod.Opcode.wait_until, try Probe.wait_op(head ++ "Lit(Gate)\n"));
+    try testing.expectEqual(bytecode_mod.Opcode.wait_until, try Probe.wait_op(head ++ "not (Lit(Gate))\n"));
+    try testing.expectEqual(bytecode_mod.Opcode.wait_until_jumps, try Probe.wait_op(head ++ "Lit(Gate) or Lit(Scout)\n"));
+    try testing.expectEqual(bytecode_mod.Opcode.wait_until_jumps, try Probe.wait_op(head ++ "not (Lit(Gate) and Lit(Scout))\n"));
 }
 
 test "D-203: dilemma_sources lists dilemmas, decisions, and red lines with their line ranges" {

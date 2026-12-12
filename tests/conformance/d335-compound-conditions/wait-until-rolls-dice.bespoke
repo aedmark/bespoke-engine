@@ -1,0 +1,13 @@
+# `wait until` takes a dice threshold: a roll that always meets it resumes on the next check.
+# Through 1.11 the wait's evaluator did not know the dice and the wait never ended.
+# pins: D-335; script_spec.md "Statements and Conditions"
+# ticks: 4
+# expect fact: Rolled(Scout)
+
+scene: Yard
+cast: Scout
+marks: Gate
+
+routine Gamble(Scout):
+  wait until roll 1d6 >= 1
+  remember Rolled(Scout)

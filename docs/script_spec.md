@@ -71,7 +71,7 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | --- | --- |
 | `remember`, `forget`, `now X is Y`, `X is Y` | Mutate facts as described above. |
 | `walk Actor to Mark`, `face Actor toward Target` | Emit spatial actions for the host; `face` writes the actor's `Faces` fact (D-281). `towards` is also accepted. `walk Actor to <Scene> at <Mark>` names a mark in another scene (D-218): with no walkway to it, the actor is set down there and arrives, so `when Actor arrives at Mark` runs; marks joined by walkways are walked, and a walk whose only walkway is blocked is refused. The mark must be one of that scene's. |
-| `wait N ticks`, `wait N`, `wait until condition` | Suspend for time or until a condition holds. `wait 3` is `wait 3 ticks` (D-271). |
+| `wait N ticks`, `wait N`, `wait until condition` | Suspend for time or until a condition holds. `wait 3` is `wait 3 ticks` (D-271). The condition may be compound (D-335) or a dice threshold. |
 | `loop:` | Repeat its indented body. |
 | `if condition:`, then optionally `else:` | Run its indented body when true; an `else:` block at the same indentation runs when it is false (D-271). For more than two cases, nest an `if` inside the `else:`. |
 | `stop` | End the routine or handler running it, at once (D-271). `stop` followed by `animate`, `score`, or `watching` is one of those statements instead. |
@@ -91,6 +91,29 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | `play score Name`, `stop score` | Override or clear script music. |
 
 A condition is a fact (`Carries(Hero, Key)` or `Carries[Hero, Key]`), its negation (`not Carries(Hero, Key)` or `!Carries(Hero, Key)`; a lone `!` is always `not`, D-271), a unary state phrase (`Hero is Ready`, `Hero is not Ready`), a speech fact (`Hero says "Ready"`), a dice threshold (`roll 2d6 >= 8`), or an evidence threshold (P44-02).
+
+Compound conditions (P73-01, D-335). In `if`, `wait until`, and a choice's `if` guard, conditions join with `and` or with `or`, and parentheses group them:
+
+```bespoke
+if Carries(Hero, Key) and Door is shut:
+  say Hero: "Let's try it."
+if Lit(Lamp) or Lit(Torch):
+  say Hero: "I can see."
+if (Lit(Lamp) and Lit(Door)) or Hero is Ready:
+  say Hero: "Now."
+if not (Lit(Lamp) or Lit(Torch)):
+  say Hero: "Too dark."
+choice "Pay the toll." if Carries(Hero, Coin) and not Paid(Hero):
+  remember Paid(Hero)
+wait until Arrived(Ferry) or Docked(Ferry)
+```
+
+- One condition joins its parts all with `and` or all with `or`. Mixing them needs parentheses: `if A and B or C:` is a compile error that asks for `(A and B) or C` or `A and (B or C)`, so no precedence rule decides a line's meaning unseen.
+- `not (...)` negates a group; `not Fact(...)` and `!Fact(...)` work as before.
+- Parts are read left to right, and reading stops at the first part that decides the result: in `if Lit(Lamp) and roll 2d6 >= 8:` the dice are not rolled while the lamp is unlit.
+- A comma does not join conditions here; it does only in `when` rules and `where` guards, which take `and` and a comma but not `or` (P73-11).
+- `bespoke check` warns that a choice is never offered when its guard is an `and` that requires a relation nothing remembers. A never-remembered relation inside an `or`, under `not (...)`, or negated within an `and` decides nothing alone, so it gives no warning there.
+- A `wait until` whose condition has an `and` or `or` compiles to the opcode `wait_until_jumps` (0x66), which a reader from 1.11 or earlier refuses (`InvalidOpcode`); `if` and choice guards use existing opcodes and load in every 1.x reader.
 
 Dice (P48-14, D-168, D-184). Every `roll` in a run draws from one generator. A script never seeds it: a headless run starts from seed 42, `bespoke run --seed N` or a host chooses another, and a new game in the desktop window or a browser page takes one from the clock. A save keeps the seed and the generator's state, and so does each rewind snapshot, together with every routine where it stood, so a load or a rewind followed by the same action rolls the same. A script whose dice are for variety rather than risk declares `rewinds reroll` once, at the top level: a rewind then restores everything but the generator, which keeps going, so the same action may roll differently. Loads still restore it. A branch world rolls from dice of its own, seeded from the run's seed and the tick the branch opened, so nothing in a branch changes what the present rolls. `rewinds` and `reroll` stay usable as names.
 
@@ -1343,7 +1366,7 @@ P38-01 audits the accepted grammar against this document. Exact Zig test names a
 | Handlers sharing a signature (P48-01) | `P48-01: a handler after an unguarded one of the same signature is refused, naming both lines` (`src/compiler.zig`) | `P48-01: handlers that share a signature run in source order, each failed guard falling through` (`src/compiler.zig`); `P48-17: every part of a program round-trips through its own section, byte for byte` (`src/package.zig`) |
 | Declarations and Facts | `P4-02: parser parses complete tavern heist AST`; `P10-01: parser parses stageplay taxonomy, state declarations, and falling-edge/expiration rules` | `P4-03: end-to-end compilation from source text to bytecode chunk`; `P38-01: documented core statements parse and compile` |
 | Scenes and Execution Blocks | `P12-02: parser groups multiple scenes with scoped cast, props, and marks`; `D-101: a quoted name keeps characters a word cannot, in scene, cast, props, marks, and transitions` | `P12-01: codegen compiles multi-scene transitions and registers scoped marks`; `P38-01: documented core statements parse and compile` |
-| Statements and Conditions | `P4-02: parser parses complete tavern heist AST`; `P10-01: parser parses stageplay taxonomy, state declarations, and falling-edge/expiration rules`; `P38-01: parser rejects undocumented top-level text and body statements`; `P44-02: parser recognizes count and points conditions` | `P38-01: documented core statements parse and compile`; `P44-02: count and points conditions compile and read the fact table`; `P44-02: a wait-until aggregate counts facts and sums their third slots` (`src/vm.zig`) |
+| Statements and Conditions | `P4-02: parser parses complete tavern heist AST`; `P10-01: parser parses stageplay taxonomy, state declarations, and falling-edge/expiration rules`; `P38-01: parser rejects undocumented top-level text and body statements`; `P44-02: parser recognizes count and points conditions` | `P38-01: documented core statements parse and compile`; `P44-02: count and points conditions compile and read the fact table`; `P44-02: a wait-until aggregate counts facts and sums their third slots` (`src/vm.zig`); `D-335: and, or, parentheses, and not (...) in if; parts read left to right and stop early` (`src/host.zig`); `D-335: eval_expr reads and, or, and not (...)` and `D-335: a wait-until condition with an opcode its evaluator lacks is an error` (`src/vm.zig`); `tests/conformance/d335-compound-conditions/` |
 | Reactive Rules | `P8-01: multi-clause when rule parsing`; `P10-01: parser parses stageplay taxonomy, state declarations, and falling-edge/expiration rules` | `P8-02: codegen compiles multi-clause when rules into reactive rules executed on VM`; `P32-18: an arrival rule fires once per completed walk, not while resting or when placed` (`src/compiler.zig`) |
 | Musical Drafts | `P22-01: parser parses draft declarations with reverse and weave statements`; `P69-02: parser parses echo draft, literal notes, dialogue echo, and rejects invalid echo forms`; `P69-03: parser parses constrained random drafts and rejects conflicting rules` | `P22-01: weaving by notes, reversed notes, in-script weaves, and fizzles end to end`; `P69-01: C5 octave notes compile, reverse, and weave end to end`; `P69-02: echo draft and literal notes compile and queue pending echoes on VM`; `P69-03 / D-329: random drafts resolve deterministically, echo, weave, and survive save/rewind` |
 | Key Grammar Notes | `P4-02: parser parses complete tavern heist AST`; `D-101: a quoted name keeps characters a word cannot, in scene, cast, props, marks, and transitions` | `P7-02: codegen compiles verb declarations and say statements into cue emitters`; `P38-01: documented core statements parse and compile` |

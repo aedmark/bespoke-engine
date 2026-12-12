@@ -7670,6 +7670,79 @@ test "D-271: a negated guard holds when no fact matches, commas join clauses, an
     try testing.expect(!world.has_fact(hall, rel.of(&world, "Dim"), null));
 }
 
+test "D-335: and, or, parentheses, and not (...) in if; parts read left to right and stop early" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Hall
+        \\cast: Hero, Lamp, Door
+        \\marks: Gate
+        \\relation Lit(x)
+        \\relation Both(x)
+        \\relation Either(x)
+        \\relation Grouped(x)
+        \\relation Neither(x)
+        \\relation Rolled(x)
+        \\on cue Checks(Hero):
+        \\  if Lit(Lamp) and Lit(Door):
+        \\    remember Both(Hall)
+        \\  if Lit(Lamp) or Lit(Door):
+        \\    remember Either(Hall)
+        \\  if (Lit(Lamp) and Lit(Door)) or Lit(Hero):
+        \\    remember Grouped(Hall)
+        \\  if not (Lit(Lamp) or Lit(Door)):
+        \\    remember Neither(Hall)
+        \\on cue Gambles(Hero):
+        \\  if Lit(Hero) and roll 1d6 >= 1:
+        \\    remember Rolled(Hall)
+        \\  if Lit(Lamp) or roll 1d6 >= 1:
+        \\    remember Rolled(Lamp)
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    const hall = world.lookup_entity("Hall").?;
+    const lamp = world.lookup_entity("Lamp").?;
+    const door = world.lookup_entity("Door").?;
+    const lit = world.lookup_relation("Lit").?;
+    const names = [_][]const u8{ "Both", "Either", "Grouped", "Neither" };
+
+    // Every combination of the two lamps, with the Hero unlit: each rule against its expectation.
+    for ([_][2]bool{ .{ false, false }, .{ true, false }, .{ false, true }, .{ true, true } }) |case| {
+        _ = world.forget(lamp, lit, null);
+        _ = world.forget(door, lit, null);
+        for (names) |name| _ = world.forget(hall, world.lookup_relation(name).?, null);
+        if (case[0]) try world.remember(lamp, lit, 0, 0);
+        if (case[1]) try world.remember(door, lit, 0, 0);
+        _ = (try vm.fire_cue(&compiled, "Checks", hero, null, null)).?;
+        _ = try tick(&vm, &compiled);
+        const want = [_]bool{ case[0] and case[1], case[0] or case[1], case[0] and case[1], !(case[0] or case[1]) };
+        for (names, want) |name, expected| {
+            try testing.expectEqual(expected, world.has_fact(hall, world.lookup_relation(name).?, null));
+        }
+    }
+
+    // A part that decides the result skips the rest: neither `roll` here draws a die.
+    try world.remember(lamp, lit, 0, 0);
+    const before = vm.active_dice().prng;
+    _ = (try vm.fire_cue(&compiled, "Gambles", hero, null, null)).?;
+    _ = try tick(&vm, &compiled);
+    try testing.expect(std.mem.eql(u8, std.mem.asBytes(&before), std.mem.asBytes(&vm.active_dice().prng)));
+    try testing.expect(!world.has_fact(hall, world.lookup_relation("Rolled").?, null));
+    try testing.expect(world.has_fact(lamp, world.lookup_relation("Rolled").?, null));
+    // With the Hero lit the first `roll` is reached, and the dice move.
+    try world.remember(hero, lit, 0, 0);
+    _ = (try vm.fire_cue(&compiled, "Gambles", hero, null, null)).?;
+    _ = try tick(&vm, &compiled);
+    try testing.expect(!std.mem.eql(u8, std.mem.asBytes(&before), std.mem.asBytes(&vm.active_dice().prng)));
+    try testing.expect(world.has_fact(hall, world.lookup_relation("Rolled").?, null));
+}
+
 test "D-271: a routine needs no actor, wait takes a bare count, stop ends it, and when rules negate" {
     const compiler = @import("compiler.zig");
     var world = try World.init(testing.allocator, 256 * 1024);

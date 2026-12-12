@@ -1,0 +1,12 @@
+# An `if` joins conditions with `and`; a comma joins them only in `when` rules and `where` guards.
+# pins: D-335
+# expect error: UnexpectedToken 11:15
+
+scene: Yard
+cast: Scout
+props: Lamp, Door
+
+relation Lit(thing)
+on cue Uses(Scout, Lamp):
+  if Lit(Lamp), Lit(Door):
+    remember Lit(Yard)

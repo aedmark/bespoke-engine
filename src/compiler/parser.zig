@@ -82,6 +82,15 @@ pub const Expr = union(enum) {
     points_at_least: struct { pattern: FactPattern, threshold: u32 },
     /// `A is near B` (P50-16, D-229): on the same mark, or on marks a walkway joins.
     near: struct { a: []const u8, b: []const u8, negated: bool = false },
+    /// `A and B and ...` (P73-01, D-335): holds when every part holds. Parts are read left to
+    /// right and reading stops at the first that fails, so a `roll` after it draws no dice.
+    all_of: []const Expr,
+    /// `A or B or ...` (P73-01, D-335): holds when any part holds, read left to right until
+    /// one does.
+    any_of: []const Expr,
+    /// `not (...)` (P73-01, D-335): a parenthesised condition, negated. `not Fact(...)` stays
+    /// `not_fact`.
+    not_group: *const Expr,
 };
 
 pub const MoverKind = enum { wander, follow, chase, stop };
@@ -6816,7 +6825,48 @@ pub const Parser = struct {
         };
     }
 
+    /// A condition (P73-01, D-335): one term, or terms joined all by `and` or all by `or`.
+    /// Mixing the two needs parentheses, so no precedence rule hides what a line means.
     fn parse_expr(self: *Parser) !Expr {
+        const first = try self.parse_condition_term();
+        if (self.current.tag == .comma)
+            return self.set_error("join conditions with 'and' (a comma joins them only in 'when' rules and 'where' guards)", .{});
+        const op = self.current.tag;
+        if (op != .kw_and and op != .kw_or) return first;
+        var parts = std.array_list.Managed(Expr).init(self.allocator);
+        try parts.append(first);
+        while (self.current.tag == op) {
+            try self.advance();
+            try parts.append(try self.parse_condition_term());
+        }
+        if (self.current.tag == .kw_and or self.current.tag == .kw_or)
+            return self.set_error("'and' and 'or' in one condition need parentheses: write '(A and B) or C' or 'A and (B or C)'", .{});
+        const slice = try parts.toOwnedSlice();
+        return if (op == .kw_and) Expr{ .all_of = slice } else Expr{ .any_of = slice };
+    }
+
+    /// One term of a condition: a parenthesised condition, `not (...)`, or a single condition.
+    // An explicit error set breaks the inferred-set loop with parse_expr, which nests in it.
+    fn parse_condition_term(self: *Parser) anyerror!Expr {
+        if (self.current.tag == .lparen) {
+            try self.advance();
+            const inner = try self.parse_expr();
+            _ = try self.expect(.rparen);
+            return inner;
+        }
+        if (self.current.tag == .kw_not) {
+            try self.advance();
+            if (self.current.tag == .lparen) {
+                const inner = try self.allocator.create(Expr);
+                inner.* = try self.parse_condition_term();
+                return Expr{ .not_group = inner };
+            }
+            return Expr{ .not_fact = try self.parse_fact_pattern() };
+        }
+        return self.parse_condition_atom();
+    }
+
+    fn parse_condition_atom(self: *Parser) !Expr {
         if (self.current.tag == .kw_roll) {
             try self.advance();
             const dice_tok = try self.expect(.dice); // e.g. "2d6"
@@ -6831,10 +6881,6 @@ pub const Parser = struct {
             const num_tok = try self.expect(.number);
             const thresh = try self.parse_number(u32, num_tok, "roll threshold", num_tok.slice);
             return Expr{ .roll_gte = .{ .count = count, .sides = sides, .threshold = thresh } };
-        } else if (self.current.tag == .kw_not) {
-            try self.advance();
-            const pat = try self.parse_fact_pattern();
-            return Expr{ .not_fact = pat };
         } else if (self.current.tag == .number) {
             const threshold_tok = self.current;
             try self.advance();

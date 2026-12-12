@@ -1,0 +1,29 @@
+# `if` takes `and` and `or`; a mix needs parentheses, and `not (...)` negates a group.
+# pins: D-335; script_spec.md "Statements and Conditions"
+# input: 0 use lamp
+# expect fact: Either(Yard)
+# expect fact: Grouped(Yard)
+# expect no fact: Both(Yard)
+# expect no fact: Neither(Yard)
+
+scene: Yard
+cast: Scout
+props: Lamp, Door
+marks: Gate
+
+relation Lit(thing)
+
+remember Lit(Lamp)
+
+on cue Uses(Scout, Lamp):
+  if Lit(Lamp) and Lit(Door):
+    remember Both(Yard)
+  if Lit(Door) or Lit(Lamp):
+    remember Either(Yard)
+  if (Lit(Door) and Lit(Scout)) or Lit(Lamp):
+    remember Grouped(Yard)
+  if not (Lit(Lamp) or Lit(Door)):
+    remember Neither(Yard)
+
+routine Idle(Scout):
+  wait 20 ticks

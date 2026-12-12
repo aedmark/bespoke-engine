@@ -656,6 +656,10 @@ pub fn written_relations(allocator: std.mem.Allocator, ast: *const parser_mod.AS
 }
 
 /// The fact patterns a choice is guarded by: its `if` condition's, then its `where` lines.
+/// Of a compound condition (D-335), only the positive parts an `and` requires: a relation
+/// nothing writes makes such a part fail, so the choice is never offered. Inside an `or` or a
+/// `not (...)`, or negated within an `and`, a never-written relation decides nothing alone,
+/// and the D-204 warning would be untrue.
 pub fn guard_patterns(choice: parser_mod.DialogueChoice, out: *[9]parser_mod.FactPattern) []const parser_mod.FactPattern {
     var n: usize = 0;
     if (choice.guard) |g| switch (g) {
@@ -671,13 +675,45 @@ pub fn guard_patterns(choice: parser_mod.DialogueChoice, out: *[9]parser_mod.Fac
             out[n] = x.pattern;
             n += 1;
         },
-        .roll_gte, .near => {},
+        .all_of => |parts| required_patterns(parts, out, &n),
+        .roll_gte, .near, .any_of, .not_group => {},
     };
     for (choice.where_patterns) |p| if (n < out.len) {
         out[n] = p;
         n += 1;
     };
     return out[0..n];
+}
+
+/// True when a condition lowers to jumps: an `and` or `or` anywhere in it (D-335).
+fn needs_jumps(expr: parser_mod.Expr) bool {
+    return switch (expr) {
+        .all_of, .any_of => true,
+        .not_group => |inner| needs_jumps(inner.*),
+        else => false,
+    };
+}
+
+fn required_patterns(parts: []const parser_mod.Expr, out: *[9]parser_mod.FactPattern, n: *usize) void {
+    for (parts) |part| {
+        if (n.* == out.len) return;
+        switch (part) {
+            .has_fact => |p| {
+                out[n.*] = p;
+                n.* += 1;
+            },
+            .count_at_least => |x| {
+                out[n.*] = x.pattern;
+                n.* += 1;
+            },
+            .points_at_least => |x| {
+                out[n.*] = x.pattern;
+                n.* += 1;
+            },
+            .all_of => |inner| required_patterns(inner, out, n),
+            .not_fact, .roll_gte, .near, .any_of, .not_group => {},
+        }
+    }
 }
 
 pub fn program_fingerprint(code: []const u8, world: *const World) u64 {
@@ -3026,8 +3062,10 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 const offset = try check_jump_i16(jump_over_pc + 3, jump_dest);
                 std.mem.writeInt(i16, self.chunk.code.items[jump_over_pc + 1 ..][0..2], offset, .little);
 
-                // Emit wait_until pointing to cond_start_pc
-                _ = try self.chunk.emit_op(.wait_until);
+                // Emit wait_until pointing to cond_start_pc. A condition that lowers to jumps
+                // takes its own opcode, which a reader whose evaluator cannot follow them
+                // refuses instead of waiting forever (D-335).
+                _ = try self.chunk.emit_op(if (needs_jumps(expr)) .wait_until_jumps else .wait_until);
                 try self.chunk.emit_u16(cond_start_pc);
             },
             .loop_stmt => |stmts| {
@@ -3386,6 +3424,14 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 defer self.allocator.free(label);
                 break :blk try std.fmt.allocPrint(self.allocator, "needs {d} points of {s}", .{ c.threshold, label });
             },
+            // A compound guard names itself whole: which part failed is not recorded (D-335).
+            .all_of, .any_of, .not_group => blk: {
+                var buf = std.array_list.Managed(u8).init(self.allocator);
+                defer buf.deinit();
+                try buf.appendSlice("failed ");
+                try self.condition_text(&buf, expr);
+                break :blk try self.allocator.dupe(u8, buf.items);
+            },
         };
         defer self.allocator.free(text);
         return self.world.intern_entity(text);
@@ -3459,6 +3505,72 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 const mask = try self.emit_pattern_args(c.pattern, true);
                 try self.chunk.emit_query_aggregate(.query_points, mask, c.threshold);
             },
+            // Compound conditions (P73-01, D-335) lower to jumps over opcodes every 1.x engine
+            // reads, so a package that uses them loads in an older 1.x engine. Parts run left
+            // to right; the first that decides the result skips the rest and pushes it.
+            .all_of, .any_of => |parts| {
+                const any = expr == .any_of;
+                var exits = std.array_list.Managed(usize).init(self.allocator);
+                defer exits.deinit();
+                for (parts[0 .. parts.len - 1]) |part| {
+                    try self.compile_expr(part);
+                    // `jump_if_false` pops the value: for `or`, negate first so a true part jumps.
+                    if (any) _ = try self.chunk.emit_op(.not);
+                    try exits.append(try self.chunk.emit_op(.jump_if_false));
+                    try self.chunk.emit_i16(0);
+                }
+                try self.compile_expr(parts[parts.len - 1]);
+                const done_pc = try self.chunk.emit_op(.jump);
+                try self.chunk.emit_i16(0);
+                const decided_pc = self.chunk.count();
+                for (exits.items) |pc| {
+                    const offset = try check_jump_i16(pc + 3, decided_pc);
+                    std.mem.writeInt(i16, self.chunk.code.items[pc + 1 ..][0..2], offset, .little);
+                }
+                try self.chunk.emit_push_const(@intFromBool(any));
+                const end_offset = try check_jump_i16(done_pc + 3, self.chunk.count());
+                std.mem.writeInt(i16, self.chunk.code.items[done_pc + 1 ..][0..2], end_offset, .little);
+            },
+            .not_group => |inner| {
+                try self.compile_expr(inner.*);
+                _ = try self.chunk.emit_op(.not);
+            },
+        }
+    }
+
+    /// A condition as the script writes it, for a pruned choice's explanation (D-335).
+    fn condition_text(self: *Codegen, out: *std.array_list.Managed(u8), expr: Expr) !void {
+        switch (expr) {
+            .all_of, .any_of => |parts| for (parts, 0..) |part, i| {
+                if (i > 0) try out.appendSlice(if (expr == .all_of) " and " else " or ");
+                const group = part == .all_of or part == .any_of;
+                if (group) try out.append('(');
+                try self.condition_text(out, part);
+                if (group) try out.append(')');
+            },
+            .not_group => |inner| {
+                try out.appendSlice("not (");
+                try self.condition_text(out, inner.*);
+                try out.append(')');
+            },
+            .has_fact, .not_fact => |pat| {
+                if (expr == .not_fact) try out.appendSlice("not ");
+                const label = try self.pattern_text(pat);
+                defer self.allocator.free(label);
+                try out.appendSlice(label);
+            },
+            .count_at_least => |c| {
+                const label = try self.pattern_text(c.pattern);
+                defer self.allocator.free(label);
+                try out.print("{d} of {s}", .{ c.threshold, label });
+            },
+            .points_at_least => |c| {
+                const label = try self.pattern_text(c.pattern);
+                defer self.allocator.free(label);
+                try out.print("{d} points of {s}", .{ c.threshold, label });
+            },
+            .roll_gte => |r| try out.print("roll {d}d{d} >= {d}", .{ r.count, r.sides, r.threshold }),
+            .near => |n| try out.print("{s} is {s}near {s}", .{ n.a, if (n.negated) "not " else "", n.b }),
         }
     }
 

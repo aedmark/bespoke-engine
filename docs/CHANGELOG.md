@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **`and` and `or` in conditions** (P73-01, D-335): `if`, `wait until`, and a choice's `if` guard join conditions with `and` or `or`, group them with parentheses, and negate a group with `not (...)`. Mixing `and` and `or` needs parentheses. A package with a compound `wait until` needs a reader from this release.
+- **`wait until roll ...` resumes** (D-335): such a wait never ended through 1.11; a `wait until` condition the engine cannot read is now an error instead of a silent wait.
 
 - **The command bar sits under the verb bar** (P72-03, D-334): a game's typed-command bar is now one entry box in the bottom strip, below the verbs. Empty, it shows its help as dim placeholder text; typing replaces it. The log and message boxes no longer move up to make room for it.
 

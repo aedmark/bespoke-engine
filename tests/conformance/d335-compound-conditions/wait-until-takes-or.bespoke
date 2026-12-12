@@ -1,0 +1,18 @@
+# `wait until` takes a compound condition and resumes once it holds.
+# pins: D-335
+# ticks: 8
+# expect fact: Opened(Gate)
+
+scene: Yard
+cast: Scout, Keeper
+marks: Gate
+
+relation Lit(thing)
+
+routine Watch(Scout):
+  wait until Lit(Gate) or Lit(Scout)
+  remember Opened(Gate)
+
+routine Light(Keeper):
+  wait 3 ticks
+  remember Lit(Scout)
