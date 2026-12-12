@@ -19,6 +19,9 @@ Also playable directly inside [BeSpoke Studio](../../site/studio.html) (`Project
 python3 scenarios/signal_47/make_art.py
 zig-out/bin/bespoke check scenarios/signal_47/main.bespoke
 zig-out/bin/bespoke run scenarios/signal_47/main.bespoke
+zig build test-signal-47
 ```
+
+`zig build test-signal-47` plays `walkthrough.txt` to the harmonic split ending and compares everything said with `golden.txt` (a mismatch writes `golden.actual.txt`); `-Dupdate-goldens` rewrites it, for an intended change only.
 
 Press Enter in the graphical window, Studio, or the showcase to focus the on-canvas command bar, `I` to open the State Inspector, `H` for hints, `R` to rewind, or click props, exits, and cast members directly on stage.

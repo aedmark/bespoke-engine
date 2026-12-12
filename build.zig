@@ -473,13 +473,34 @@ pub fn build(b: *std.Build) void {
     // Characterization goldens (P32-07): proofs/golden_test.zig compares each proof's headless
     // transcript with proofs/golden/<proof>.txt. `-Dupdate-goldens` rewrites them deliberately.
     const golden_opts = b.addOptions();
-    golden_opts.addOption(bool, "update_goldens", b.option(bool, "update-goldens", "Rewrite proofs/golden/*.txt from current proof output (P32-07)") orelse false);
+    const update_goldens = b.option(bool, "update-goldens", "Rewrite proofs/golden/*.txt and scenarios/signal_47/golden.txt from current output (P32-07, D-336)") orelse false;
+    golden_opts.addOption(bool, "update_goldens", update_goldens);
     golden_opts.addOption([]const u8, "golden_dir", b.root.joinString(b.allocator, "proofs/golden") catch @panic("OOM"));
     // P50-02: `-Dsnapshot-backdrops=<dir>` also writes each code-drawn scene's backdrop there as
     // raw 320x180 RGBA, for `tools/build_examples.py` to turn into PNGs. Empty: no snapshots.
     golden_opts.addOption([]const u8, "snapshot_art_dir", b.root.joinString(b.allocator, "proofs/scripts/art") catch @panic("OOM"));
     golden_opts.addOption([]const u8, "snapshot_dir", b.option([]const u8, "snapshot-backdrops", "Write each proof scene's code-drawn backdrop as 320x180 RGBA into this folder (P50-02)") orelse "");
     proofs_unit_tests.root_module.addOptions("golden_options", golden_opts);
+
+    // D-336: Signal 47's walkthrough golden and the branches that once ran twice, so
+    // `zig build test` plays the showcase game rather than only packing it.
+    const signal_47_opts = b.addOptions();
+    signal_47_opts.addOption(bool, "update_goldens", update_goldens);
+    const signal_47_tests = b.addTest(.{
+        .use_llvm = true,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("scenarios/signal_47/game_test.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    signal_47_tests.root_module.addImport("bespoke", bespoke_mod);
+    signal_47_tests.root_module.addOptions("signal_47_options", signal_47_opts);
+    signal_47_tests.root_module.link_libc = true;
+    signal_47_tests.root_module.linkSystemLibrary("SDL2", .{});
+    const run_signal_47_tests = b.addRunArtifact(signal_47_tests);
+    // The script, art, walkthrough, and golden are read at run time, not build inputs.
+    run_signal_47_tests.has_side_effects = true;
     proofs_unit_tests.root_module.link_libc = true;
     proofs_unit_tests.root_module.linkSystemLibrary("SDL2", .{});
     const run_proofs_unit_tests = b.addRunArtifact(proofs_unit_tests);
@@ -508,6 +529,7 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_proofs_unit_tests.step);
     test_step.dependOn(&run_studio_tests.step);
     test_step.dependOn(&run_harbour_tests.step);
+    test_step.dependOn(&run_signal_47_tests.step);
     test_step.dependOn(&check_version.step);
 
     b.step("test-studio", "Run the Studio's project tests only (studio/)").dependOn(&run_studio_tests.step);
@@ -521,6 +543,7 @@ pub fn build(b: *std.Build) void {
     test_proofs_step.dependOn(&run_proofs_unit_tests.step);
 
     b.step("test-harbour", "Run Harbour's in-depth test only (scenarios/harbour/)").dependOn(&run_harbour_tests.step);
+    b.step("test-signal-47", "Run Signal 47's walkthrough golden and branch tests only (scenarios/signal_47/)").dependOn(&run_signal_47_tests.step);
 
     // P29-03 (D-066): the reference template is what `bespoke init` writes. This step generates
     // a project into the cache, then runs its tests, its bundled release build, and its browser

@@ -2981,6 +2981,49 @@ test "D-335: a wait until whose condition lowers to jumps takes its own opcode" 
     try testing.expectEqual(bytecode_mod.Opcode.wait_until_jumps, try Probe.wait_op(head ++ "not (Lit(Gate) and Lit(Scout))\n"));
 }
 
+test "D-336: 'if P' then 'if not P' warns only when the first branch can change P" {
+    const testing = std.testing;
+    const src =
+        \\scene: Yard
+        \\cast: Hero
+        \\props: Match
+        \\relation Lit(thing)
+        \\relation Seen(thing)
+        \\on cue Uses(Hero, Match):
+        \\  if Lit(Match):
+        \\    forget Lit(Match)
+        \\  if not Lit(Match):
+        \\    remember Seen(Match)
+        \\on cue LooksAt(Hero, Match):
+        \\  if Lit(Match):
+        \\    remember Seen(Match)
+        \\  if not Lit(Match):
+        \\    remember Seen(Hero)
+        \\on cue Strikes(Hero, Match):
+        \\  if not Lit(Match):
+        \\    if Seen(Hero):
+        \\      remember Lit(Match)
+        \\  if Lit(Match):
+        \\    remember Seen(Hero)
+        \\on cue Drops(Hero, Match):
+        \\  if Lit(Match):
+        \\    forget Lit(Match)
+        \\  else:
+        \\    remember Seen(Match)
+        \\
+    ;
+    // The trap (line 9) and its reverse, reached through a nested `if` (line 20), warn at the
+    // second `if`; a pair that leaves the fact alone, and an `else:`, do not.
+    const res = check_source(testing.allocator, src);
+    try testing.expect(res.is_valid);
+    try testing.expectEqual(@as(usize, 2), res.warning_count);
+    try testing.expectEqual(@as(u32, 9), res.warnings[0].line);
+    try testing.expectEqual(@as(u32, 3), res.warnings[0].column);
+    try testing.expect(std.mem.indexOf(u8, res.warnings[0].message(), "forgets Lit(Match)") != null);
+    try testing.expectEqual(@as(u32, 20), res.warnings[1].line);
+    try testing.expect(std.mem.indexOf(u8, res.warnings[1].message(), "remembers Lit(Match)") != null);
+}
+
 test "D-203: dilemma_sources lists dilemmas, decisions, and red lines with their line ranges" {
     const testing = std.testing;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);

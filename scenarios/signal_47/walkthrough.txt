@@ -1,0 +1,34 @@
+# Signal 47 walkthrough to the harmonic split ending: <tick> <command>, typed when the clock reaches <tick>.
+# game_test.zig plays it and compares what is said with golden.txt.
+2 look
+4 use locker
+14 use locker
+20 east
+32 south
+44 use fuse on breaker
+56 north
+68 read logbook
+76 override
+86 north
+98 tune transceiver
+108 tune transceiver
+118 south
+130 south
+142 east
+154 fill valve
+164 cool rack
+174 lock shunt
+184 west
+196 appeal maren
+206 brief maren
+216 north
+228 appeal toby
+238 brief toby
+248 north
+260 challenge dispatch
+270 loop tape
+280 test medevac
+290 test oakhaven
+300 test station46
+310 close loop
+320 broadcast split

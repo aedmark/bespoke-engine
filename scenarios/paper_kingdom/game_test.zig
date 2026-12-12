@@ -226,3 +226,18 @@ test "a save restores the story where it stood" {
     try testing.expect(!game.holds("Carries", "Hero", "Dabber"));
     try testing.expectEqual(@as(usize, 1), game.score());
 }
+
+test "D-336: putting out a lit match does not also say it isn't lit" {
+    var game: Game = undefined;
+    try game.init();
+    defer game.deinit();
+    for ([_][]const u8{ "down", "open matchbox", "take match", "strike match" }) |line| {
+        try testing.expect((try game.command(line)).turn);
+    }
+    try testing.expect(game.holds("Lit", "Match", null));
+    _ = try game.command("extinguish match");
+    try testing.expect(game.heard("You shake out the match."));
+    try testing.expect(!game.heard("It isn't lit."));
+    _ = try game.command("extinguish match");
+    try testing.expect(game.heard("It isn't lit."));
+}

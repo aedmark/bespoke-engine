@@ -1,0 +1,97 @@
+Operator: Relay Station 47. The aurora is humming through the steel ribs.
+Spine47: BOOT COMPLETE. PRESS ENTER FOR COMMANDS, [I] FOR FACTS, OR CLICK TO ACT.
+> look
+Operator: Observation Deck. Snow scratches the frost glass beside a glowing barometer scope and a latched steel Emergency Locker. East leads to Relay Hall.
+Operator: Hotspots here: Aurora Window, Barometer Scope, Emergency Locker (closed), Relay Hall Door.
+> use locker
+Operator: Alpine wind whistles up through the floor frost grate beneath the window.
+Operator: You open the Emergency Locker. Inside sits a 30-amp Spare Fuse.
+> use locker
+Operator: You take the 30-amp Spare Fuse from the open Emergency Locker.
+> east
+Operator: You push east through the airlock into Relay Hall. SPINE-47 whirrs ahead.
+> south
+Operator: You head down the south stairwell into the warm rumble of the Generator Room.
+> use fuse on breaker
+Operator: You slot the Spare Fuse into Breaker Panel B and close the circuit.
+Maren: Power bus green. Now make Toby's computer cooperate.
+Maren: My station key is synced. Click my portrait to run my side of the floor, or Use me on hardware.
+Maren: Oil pressure and governor frequency look dead level at 60 Hz.
+Maren: Built heavy, weathered worse, still holding mountain cold out.
+> north
+Operator: You climb the steel stairs north back to Relay Hall.
+> read logbook
+Operator: Logbook entry 02:14: 'SPINE-47 calibration override 4719. Watch live rows with [I].'
+> override
+Spine47: OVERRIDE 4719 COMMITTED. ACT I TRANSMISSION PERMISSION GRANTED.
+Toby: I'm wired into the crew bar now too. Switch to me by the reels, or point me at SPINE-47.
+Toby: Every relay log matches: code 4719 and Station 46 both sit in the table.
+> north
+Toby: Standard station ledger gear; SPINE-47 tracks every piece of it.
+Operator: You climb north into the acoustic hush of the Radio Booth.
+> tune transceiver
+Operator: You lock the dial on 47.4 MHz. Medevac 9, Oakhaven Siren, and Station 46 break through at once!
+Toby: Power load just surged in the battery bay! Head east from GenRoom into Battery Bay.
+> tune transceiver
+Operator: Signal 47 is already locked across all three storm bands.
+> south
+Operator: You step south back down to Relay Hall.
+> south
+Operator: You head down the south stairwell into the warm rumble of the Generator Room.
+> east
+Operator: You unbolt the east bulkhead and step into the Battery Bay.
+Spine47: THERMAL ALERT: CELL RACK 2 EXCEEDING NOMINAL TEMP.
+Spine47: WARNING: THERMAL CASCADE SPREADING TO RACK B (CELL 3).
+Spine47: ALERT: RACK C (CELL 4) OVERHEATING. CHILL AND POUR COOLANT.
+> fill valve
+Operator: You crank the valve; frost coats the Coolant Canister for 35 ticks before it warms.
+> cool rack
+Operator: Cryogenic brine floods all three Battery Racks, quenching the thermal arc in thick steam.
+Spine47: THERMAL GRID NOMINAL. SHUNT LEVER CLEARED FOR ENGAGEMENT.
+> lock shunt
+Operator: You throw the heavy copper Shunt Lever. Backup capacitor banks hum to full reserve charge.
+Maren: Battery reserve holds! Now upstairs to deal with the three voices waiting on Signal 47. (Act II Complete)
+> west
+Operator: You step west back out into the Generator Room.
+> appeal maren
+Operator: Oakhaven Valley stays wired on priority. No siren line gets pulled tonight.
+Maren: That changes the math between protocol and trust. Try briefing me again.
+> brief maren
+Maren: Here is the Amp Key. Keep Oakhaven in the loop.
+Maren: Trust carries the weight. Take the Amplifier Key, and watch Oakhaven.
+> north
+Operator: You climb the steel stairs north back to Relay Hall.
+> appeal toby
+Operator: Telemetry cannot erase lived truth. Station 46 stays in the archive, unpurged.
+Toby: Solidarity over coverup. Ask me for Tape 46 now.
+> brief toby
+Toby: Load Station 46 into SPINE-47. Let everyone hear.
+Toby: Trust tips the balance. Station 46 Tape loaded: Central cut their relay power deliberately.
+> north
+Operator: You climb north into the acoustic hush of the Radio Booth.
+> challenge dispatch
+Dispatch: Station 47: suspend 47.4 MHz immediately under Compliance Clause 9!
+Operator: Telemetry cannot purge what is logged in relational facts. Override 4719, Amp Key, and Tape 46 engaged!
+Spine47: CENTRAL LOCKOUT SHATTERED. ACT III COMPLETE: THREE FINAL CARRIERS AWAIT IN ACT IV.
+> loop tape
+Spine47: BRANCH WORLD TapeLoop OPENED (120 TICKS). REAL BATTERY STANDS BY.
+Toby: Test all three carriers inside the tape loop (test medevac, oakhaven, station46), then close loop.
+> test medevac
+Operator: BRANCH TEST 1: Medevac Chopper 9 drops through clouds on 47.4 MHz and clears the ridge.
+Spine47: SIMULATED SIDE EFFECT: OAKHAVEN SIREN RELAY SILENT (-14 MIN WARNING); TAPE 46 UNSENT.
+> test oakhaven
+Operator: BRANCH TEST 2: Oakhaven Valley's alpine sirens wail clear; forty-two families hike above the slide chute.
+Spine47: SIMULATED SIDE EFFECT: MEDEVAC 9 LOSES BEACON FIX; TAPE 46 STAYS LOCAL.
+> test station46
+Operator: BRANCH TEST 3: Station 46's black-box burst hits international rescue desks, naming who pulled their breakers.
+Spine47: SIMULATED SIDE EFFECT: VALLEY SIREN AND MEDEVAC BEACON FADE ON LOCAL BATTERY.
+> close loop
+Spine47: KEYSTONE Transceiver CONVERGING ON BoothDesk. COLLAPSING TapeLoop...
+Spine47: BRANCH TapeLoop COLLAPSED CLEANLY BACK TO MAIN TIMELINE.
+Operator: SPINE-47 splices the magnetic loop back into present fact storage without draining a volt.
+Spine47: THREE-BAND PHASE HARMONICS LOCKED IN REAL WORLD. HARMONIC SPLIT READY.
+> broadcast split
+Operator: Using cross-branch phase data from the collapsed tape loop, you pulse Station 47 across the ridge harmonics!
+Maren: Valley sirens locked! Chopper 9 has the landing beacon!
+Toby: And the 46 black-box burst hopped cleanly between every sideband pulse!
+Spine47: ENDING 4/4 UNLOCKED: EndingSplit(Operator). NOTE FROM MAINFRAME: NICE EXPLOIT, ENGINE-AS-SPINE.

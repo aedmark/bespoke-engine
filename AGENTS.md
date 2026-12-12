@@ -144,7 +144,7 @@ Engine and language terms (fact, routine, expiry tick, branch world, proof, deck
 - Documentation check: `python3 tools/check_docs.py`.
 - Touch targets: `CHROME=/path/to/chrome node tools/browser_smoke.js --touch-targets` fails when any control on any showcase page measures under 44 px tall at 375 CSS pixels (P42-06).
 - Unit tests: `zig test src/world.zig`.
-- Full build and test: `zig build test` (engine, proofs, the Studio, and Harbour); `zig build test-engine`, `zig build test-proofs`, `zig build test-studio`, and `zig build test-harbour` run each side alone.
+- Full build and test: `zig build test` (engine, proofs, the Studio, Harbour, and Signal 47); `zig build test-engine`, `zig build test-proofs`, `zig build test-studio`, `zig build test-harbour`, and `zig build test-signal-47` run each side alone.
 - Proofs of concept: `zig build run-proof -- --<proof> [--headless]` (see `bespoke-proofs --help`).
 - Studio (P47-01, P47-06): `zig build studio` builds `bespoke-studio.wasm` and `bespoke-play.wasm`; `python3 tools/build_studio.py` then writes `site/studio.html` (`--check` fails when stale); `zig build test-studio`; `node studio/check_wasm.js zig-out/bin/bespoke-studio.wasm`; `CHROME=/path/to/chrome node tools/studio_smoke.js`. Edit `studio/`, never the built page.
 - Hosts drive the engine through `src/host.zig`: tick with `host.tick` or `Session.advance` (never bare `step_tick`), and read speech after the tick with `SpeechLog`. Do not copy loop or speech plumbing into a proof (D-033).

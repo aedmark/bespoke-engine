@@ -1252,7 +1252,7 @@ on cue Extinguishes(Hero, Match):
   if Lit(Match):
     forget Lit(Match)
     say Scene: "You shake out the match."
-  if not Lit(Match):
+  else:
     say Scene: "It isn't lit."
 
 on cue Extinguishes(Hero, thing):

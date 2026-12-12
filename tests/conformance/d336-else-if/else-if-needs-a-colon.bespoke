@@ -1,0 +1,15 @@
+# An `else if` line ends with a colon, as `if` does.
+# pins: D-336
+# expect error: UnexpectedToken 15:5
+
+scene: Yard
+cast: Scout
+props: Lamp
+marks: Gate
+
+relation Lit(thing)
+on cue Uses(Scout, Lamp):
+  if Lit(Lamp):
+    remember Lit(Yard)
+  else if Lit(Gate)
+    remember Lit(Scout)

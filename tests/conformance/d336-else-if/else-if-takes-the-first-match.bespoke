@@ -1,0 +1,31 @@
+# `else if` chains cases: the first condition that holds runs its block, and no other.
+# pins: D-336; script_spec.md "Statements and Conditions"
+# input: 0 use lamp
+# expect fact: Wet(Yard)
+# expect no fact: Bright(Yard)
+# expect no fact: Second(Yard)
+# expect no fact: Plain(Yard)
+
+scene: Yard
+cast: Scout
+props: Lamp, Cask
+marks: Gate
+
+relation Lit(thing)
+relation Damp(thing)
+
+remember Damp(Lamp)
+remember Damp(Cask)
+
+on cue Uses(Scout, Lamp):
+  if Lit(Lamp):
+    remember Bright(Yard)
+  else if Damp(Lamp):
+    remember Wet(Yard)
+  else if Damp(Cask):
+    remember Second(Yard)
+  else:
+    remember Plain(Yard)
+
+routine Idle(Scout):
+  wait 20 ticks

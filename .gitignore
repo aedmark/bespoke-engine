@@ -19,3 +19,4 @@ dist/
 
 # The maintainer's own scratch projects.
 tools/scratch/
+scenarios/signal_47/golden.actual.txt

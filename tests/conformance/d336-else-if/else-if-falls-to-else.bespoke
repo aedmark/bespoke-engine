@@ -1,0 +1,28 @@
+# When no condition in an `else if` chain holds, its `else:` runs; a chain may end without one.
+# pins: D-336
+# input: 0 use lamp
+# expect fact: Plain(Yard)
+# expect no fact: Wet(Yard)
+
+scene: Yard
+cast: Scout
+props: Lamp
+marks: Gate
+
+relation Lit(thing)
+relation Damp(thing)
+
+on cue Uses(Scout, Lamp):
+  if Lit(Lamp):
+    remember Bright(Yard)
+  else if Damp(Lamp):
+    remember Wet(Yard)
+  else:
+    remember Plain(Yard)
+  if Lit(Lamp):
+    remember Bright(Scout)
+  else if Damp(Lamp):
+    remember Wet(Scout)
+
+routine Idle(Scout):
+  wait 20 ticks

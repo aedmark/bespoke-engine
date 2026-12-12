@@ -1891,6 +1891,7 @@ pub const Codegen = struct {
         if (mut_self.chunk.count() > bytecode_mod.MAX_BYTECODE_LEN) return error.BytecodeTooLarge;
 
         try mut_self.warn_unwritten_guards(ast);
+        try mut_self.warn_branch_traps(ast);
         // Art last: nothing after it can fail, so the owned copy never needs an errdefer here
         // (P46-03, D-155). Bindings name their scene or entity by text; interning finds the
         // entity the scene, cast, or props line already made.
@@ -2054,6 +2055,73 @@ pub const Codegen = struct {
             .exits = mut_self.exits,
             .art = art,
         };
+    }
+
+    /// Warns about `if P:` directly followed by `if not P:` when the first branch can make P
+    /// false (P73-02, D-336), or `if not P:` then `if P:` when it can make P true. Both branches
+    /// then run, as in "You shake out the match." followed by "It isn't lit." Pairs whose first
+    /// branch leaves P alone are harmless and do not warn.
+    fn warn_branch_traps(self: *Codegen, ast: *const parser_mod.AST) !void {
+        const Trap = struct {
+            fn same(a: parser_mod.FactPattern, b: parser_mod.FactPattern) bool {
+                if (!std.mem.eql(u8, a.relation, b.relation) or a.args.len != b.args.len) return false;
+                for (a.args, b.args) |x, y| {
+                    if (!std.mem.eql(u8, x, "_") and !std.mem.eql(u8, y, "_") and !std.mem.eql(u8, x, y)) return false;
+                }
+                return true;
+            }
+            /// True when `stmts`, at any depth, forgets (`forgets`) or remembers the fact.
+            fn writes(stmts: []const parser_mod.Stmt, pat: parser_mod.FactPattern, forgets: bool) bool {
+                for (stmts) |st| switch (st) {
+                    .forget => |f| if (forgets and same(.{ .relation = f.relation, .args = f.args }, pat)) return true,
+                    .remember => |r| if (!forgets and same(.{ .relation = r.relation, .args = r.args }, pat)) return true,
+                    .loop_stmt => |b| if (writes(b, pat, forgets)) return true,
+                    .if_stmt => |x| if (writes(x.body, pat, forgets) or writes(x.else_body, pat, forgets)) return true,
+                    .interrupt_with => |x| if (writes(x.body, pat, forgets)) return true,
+                    .choice_block => |cs| for (cs) |c| if (writes(c.body, pat, forgets)) return true,
+                    else => {},
+                };
+                return false;
+            }
+            fn walk(cg: *Codegen, stmts: []const parser_mod.Stmt) !void {
+                for (stmts, 0..) |st, i| {
+                    switch (st) {
+                        .loop_stmt => |b| try walk(cg, b),
+                        .if_stmt => |x| {
+                            try walk(cg, x.body);
+                            try walk(cg, x.else_body);
+                        },
+                        .interrupt_with => |x| try walk(cg, x.body),
+                        .choice_block => |cs| for (cs) |c| try walk(cg, c.body),
+                        else => {},
+                    }
+                    if (st != .if_stmt or st.if_stmt.else_body.len > 0 or i + 1 == stmts.len) continue;
+                    const next = stmts[i + 1];
+                    if (next != .if_stmt) continue;
+                    const first = st.if_stmt;
+                    const pat, const negated = switch (first.cond) {
+                        .has_fact => |p| .{ p, false },
+                        .not_fact => |p| .{ p, true },
+                        else => continue,
+                    };
+                    const opposite = switch (next.if_stmt.cond) {
+                        .has_fact => |p| negated and same(p, pat),
+                        .not_fact => |p| !negated and same(p, pat),
+                        else => false,
+                    };
+                    if (!opposite or !writes(first.body, pat, !negated)) continue;
+                    const label = try cg.pattern_text(pat);
+                    defer cg.allocator.free(label);
+                    const message = try std.fmt.allocPrint(cg.allocator, "this 'if' also runs when the 'if' above it {s} {s}, so both branches run; write 'else:' instead", .{ if (negated) "remembers" else "forgets", label });
+                    try cg.warnings.append(cg.allocator, .{ .context = next.if_stmt.at, .message = message });
+                }
+            }
+        };
+        try Trap.walk(self, ast.initial_stmts.items);
+        for (ast.routines.items) |r| try Trap.walk(self, r.body);
+        for (ast.cue_handlers.items) |h| try Trap.walk(self, h.body);
+        for (ast.when_rules.items) |r| try Trap.walk(self, r.body);
+        for (ast.paths.items) |pd| for (pd.routines) |r| try Trap.walk(self, r.body);
     }
 
     /// Warns about a choice whose guard can never hold (P47-04, D-204): its relation is one the

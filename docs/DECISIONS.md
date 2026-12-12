@@ -4260,6 +4260,22 @@ A broadcaster seeking to report unarrested crimes selects the nearest unaware en
 
 **Consequences.** `wait until roll ...` now resumes in packages built by any 1.x compiler, on readers with this change; a reader from 1.11 or earlier still never ends it. No golden changed, since no script used compound conditions.
 
+## D-336 `else if` Chains and the `if P` / `if not P` Warning (2026-12-12, status: accepted; P73-02, extends D-271)
+
+**Context.** An `if` took one `else:` (D-271), so a third case nested an `if` inside it. Scripts wrote `if P:` then `if not P:` instead: 195 such pairs across the proofs, scenarios, and scripts. When the first block forgets P (or the reverse), the second runs too: The Paper Kingdom answered "extinguish match" with "You shake out the match." and then "It isn't lit." (jam F11 found the same in its own game).
+
+**Decision.** The maintainer chose (2026-12-12):
+1. `else if condition:` chains cases before an optional `else:`. The parser stores it as an `else:` block holding one `if`, so it compiles to the jumps nesting made: no opcode, section, or save change.
+2. `bespoke check` warns at an `if` directly after its opposite (`if P:` then `if not P:`, or the reverse, same fact pattern, the first with no `else:`) when the first block, at any depth, forgets P (or remembers it). The other pairs are harmless and do not warn.
+3. The seven pairs the warning finds in the shipped games are fixed with `else:` (six in Signal 47's `puzzles.bespoke`, one in The Paper Kingdom). The other pairs stay until P73-10 updates the reference scripts.
+
+**Alternatives considered.**
+- `otherwise if` / `otherwise`: two words for one thing beside `else:` (P73-09). `elif`: not English.
+- Warning on every adjacent pair: 195 warnings across our own scripts for mostly harmless code.
+- Converting every pair now: a large diff of its own, left to P73-10.
+
+**Consequences.** The warning reads `forget` and `remember` in the first block, which covers state phrases (`now Match is not lit` is a `forget`); a `when` rule, a `fire`d handler, or a routine that changes P goes unseen. `bespoke check` shows the first four warnings (`CheckResult.warnings`), so the trap count was confirmed with every script checking clean afterwards; a script with four other warnings can hide one. No existing test reached the seven branches, so no golden changed. Signal 47 now has native tests and a walkthrough golden in `zig build test` (`scenarios/signal_47/game_test.zig`, `golden.txt`), and The Paper Kingdom a test for the match; each fails against the scripts as they were.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

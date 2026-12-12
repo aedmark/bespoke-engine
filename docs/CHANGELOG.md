@@ -5,6 +5,10 @@ User-visible changes to the BeSpoke Engine, newest first.
 ## Unreleased
 
 - **`and` and `or` in conditions** (P73-01, D-335): `if`, `wait until`, and a choice's `if` guard join conditions with `and` or `or`, group them with parentheses, and negate a group with `not (...)`. Mixing `and` and `or` needs parentheses. A package with a compound `wait until` needs a reader from this release.
+- **`else if`** (P73-02, D-336): an `if` takes any number of `else if condition:` blocks before its `else:`; the first that holds runs.
+- **A warning for `if P` then `if not P`** (D-336): `bespoke check` warns when the first block can change P, since both blocks then run.
+- **Seven double replies fixed** (D-336): Signal 47 (six places, such as "ACT I LOCK CONFIRMED" followed by "CARRIER CALIBRATION HELD") and The Paper Kingdom ("You shake out the match." followed by "It isn't lit.") printed both branches of an `if`/`if not` pair; they now use `else:`.
+- **Signal 47 is tested** (D-336): `zig build test` plays a walkthrough to the harmonic split ending against a transcript golden, and checks each fixed branch.
 - **`wait until roll ...` resumes** (D-335): such a wait never ended through 1.11; a `wait until` condition the engine cannot read is now an error instead of a silent wait.
 
 - **The command bar sits under the verb bar** (P72-03, D-334): a game's typed-command bar is now one entry box in the bottom strip, below the verbs. Empty, it shows its help as dim placeholder text; typing replaces it. The log and message boxes no longer move up to make room for it.

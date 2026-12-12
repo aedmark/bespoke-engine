@@ -385,7 +385,7 @@ on cue Uses(Operator, SteelLocker):
         forget Contains(SteelLocker, SpareFuse)
         remember Carries(Operator, SpareFuse)
         say Operator: "You take the 30-amp Spare Fuse from the open Emergency Locker."
-      if not Contains(SteelLocker, SpareFuse):
+      else:
         say Operator: "The Emergency Locker is open and empty."
     if Closed(SteelLocker):
       forget Closed(SteelLocker)
@@ -486,7 +486,7 @@ on cue UsesOn(Operator, SpareFuse, BreakerPanel):
       remember PowerStable(RelayHall)
       say Operator: "You slot the Spare Fuse into Breaker Panel B and close the circuit."
       say Maren: "Power bus green. Now make Toby's computer cooperate."
-    if not Carries(Operator, SpareFuse):
+    else:
       say Operator: "You need to pick up the Spare Fuse from the Observation Deck first."
   if not Here(GenRoom):
     say Operator: "Head to the Generator Room where Breaker Panel B is mounted."
@@ -540,7 +540,7 @@ on cue Uses(Operator, SpineTerminal):
         remember OverrideCode(Spine47, 4719)
         say Spine47: "HANDSHAKE MISSING. DIAGNOSTIC ROW: OverrideCode(Spine47, 4719)."
         say Operator: "SPINE-47 practically spilled its own password into row storage. Use terminal again or type override."
-      if KnowsOverride(Operator):
+      else:
         if not CalibrationCleared(Spine47):
           remember CalibrationCleared(Spine47)
           forget CalibrationLocked(Spine47)
@@ -1224,7 +1224,7 @@ on cue Splices(who, BreakerPanel):
       forget Carries(Operator, SpareFuse)
       remember PowerStable(RelayHall)
       say Maren: "Clean bench splice! Breaker Panel B locks green and powers Relay Hall."
-    if not Carries(Operator, SpareFuse):
+    else:
       say Maren: "Nothing to bridge slot B with. Fetch the Spare Fuse upstairs."
 
 on cue Splices(who, target):
@@ -1245,7 +1245,7 @@ on cue Calibrates(who, Transceiver):
         remember ActOneComplete(Operator)
         forget WaypointBlocked(GenEastDoor)
         say Spine47: "ACT I LOCK CONFIRMED AT 47.4 MHZ. BATTERY BAY BULKHEAD UNLOCKED."
-      if ActOneComplete(Operator):
+      else:
         say Spine47: "CARRIER CALIBRATION HELD ON 47.4 MHZ."
     if not CalibrationCleared(Spine47):
       say Spine47: "CLEAR SPINE-47 CALIBRATION LATCH BEFORE TUNING BOOTH CARRIER."
@@ -1262,7 +1262,7 @@ on cue Uses(who, Maren, BreakerPanel):
       forget Carries(Operator, SpareFuse)
       remember PowerStable(RelayHall)
       say Maren: "Maren seats the ceramic fuse cleanly and snaps Breaker B closed."
-    if not Carries(Operator, SpareFuse):
+    else:
       say Maren: "I'm good with torque, not teleporting fuses. Grab the 30A fuse upstairs."
 
 on cue Uses(who, Maren, DieselGen):

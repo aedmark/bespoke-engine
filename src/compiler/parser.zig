@@ -176,7 +176,10 @@ pub const Stmt = union(enum) {
         cond: Expr,
         body: []const Stmt,
         /// The `else:` block, run when the condition fails (D-271); empty when there is none.
+        /// An `else if` is this block holding one `if` (D-336).
         else_body: []const Stmt = &.{},
+        /// The `if` keyword in the source, so a warning can point at the statement (D-336).
+        at: []const u8 = "",
     },
     interrupt_with: struct {
         entity: []const u8,
@@ -3197,7 +3200,7 @@ pub const Parser = struct {
                 }
                 try out.append(.{ .choice_block = copy });
             },
-            .if_stmt => |x| try out.append(.{ .if_stmt = .{ .cond = x.cond, .body = try self.expand_body(dialogues, stack, x.body), .else_body = try self.expand_body(dialogues, stack, x.else_body) } }),
+            .if_stmt => |x| try out.append(.{ .if_stmt = .{ .cond = x.cond, .body = try self.expand_body(dialogues, stack, x.body), .else_body = try self.expand_body(dialogues, stack, x.else_body), .at = x.at } }),
             .loop_stmt => |b| try out.append(.{ .loop_stmt = try self.expand_body(dialogues, stack, b) }),
             .interrupt_with => |x| try out.append(.{ .interrupt_with = .{ .entity = x.entity, .body = try self.expand_body(dialogues, stack, x.body) } }),
             else => try out.append(st),
@@ -6272,23 +6275,7 @@ pub const Parser = struct {
                     _ = try self.expect(.dedent);
                     try list.append(.{ .loop_stmt = loop_body });
                 },
-                .kw_if => {
-                    try self.advance();
-                    const cond = try self.parse_expr();
-                    _ = try self.expect(.colon);
-                    _ = try self.expect(.indent);
-                    const if_body = try self.parse_stmt_list();
-                    _ = try self.expect(.dedent);
-                    var else_body: []const Stmt = &.{};
-                    if (self.current.tag == .kw_else) {
-                        try self.advance();
-                        _ = try self.expect(.colon);
-                        _ = try self.expect(.indent);
-                        else_body = try self.parse_stmt_list();
-                        _ = try self.expect(.dedent);
-                    }
-                    try list.append(.{ .if_stmt = .{ .cond = cond, .body = if_body, .else_body = else_body } });
-                },
+                .kw_if => try list.append(try self.parse_if_stmt()),
                 .kw_interrupt => {
                     try self.advance();
                     const ent = try self.parse_name();
@@ -6616,6 +6603,35 @@ pub const Parser = struct {
         }
 
         return try list.toOwnedSlice();
+    }
+
+    /// `if <condition>:` with an optional `else:` (D-271), or `else if <condition>:` chains
+    /// (P73-02, D-336): an `else if` is an `else:` holding one `if`, so it compiles to the
+    /// jumps nesting already made. An explicit error set breaks the inferred-set loop with
+    /// parse_stmt_list.
+    fn parse_if_stmt(self: *Parser) anyerror!Stmt {
+        const at = self.current.slice;
+        try self.advance();
+        const cond = try self.parse_expr();
+        _ = try self.expect(.colon);
+        _ = try self.expect(.indent);
+        const if_body = try self.parse_stmt_list();
+        _ = try self.expect(.dedent);
+        var else_body: []const Stmt = &.{};
+        if (self.current.tag == .kw_else) {
+            try self.advance();
+            if (self.current.tag == .kw_if) {
+                const chained = try self.allocator.alloc(Stmt, 1);
+                chained[0] = try self.parse_if_stmt();
+                else_body = chained;
+            } else {
+                _ = try self.expect(.colon);
+                _ = try self.expect(.indent);
+                else_body = try self.parse_stmt_list();
+                _ = try self.expect(.dedent);
+            }
+        }
+        return .{ .if_stmt = .{ .cond = cond, .body = if_body, .else_body = else_body, .at = at } };
     }
 
     fn parse_wait_stmt(self: *Parser) !Stmt {
