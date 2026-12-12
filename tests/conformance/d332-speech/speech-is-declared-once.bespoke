@@ -1,0 +1,8 @@
+# A game has one speech style.
+# pins: D-332
+# expect error: UnexpectedToken 6:1
+
+speech: click
+speech: timed
+
+entity Hero

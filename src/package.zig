@@ -218,6 +218,10 @@ pub const Section = enum(u8) {
     /// (`0..7`), and required note bitmask byte. Required: written only when random drafts
     /// exist so older readers refuse randomized packages instead of running placeholders.
     draft_rules,
+    /// Where `say` lines are shown (`speech:`, P72-03, D-332): one byte, 1 for `click` and 2
+    /// for `timed`. Optional: a reader that skips it shows every line in the message log, as
+    /// before, which changes no fact. Written only when a script declares `click` or `timed`.
+    speech,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -227,7 +231,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets, .speech => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -245,7 +249,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
     "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
-    "WKHT".*, "VRBS".*, "DRND".*,
+    "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*,
 };
 
 comptime {
@@ -2671,6 +2675,7 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         },
         .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
+        .speech => return compiled.speech != .log and try done(w.writeByte(@intFromEnum(compiled.speech))),
         .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
         .branches => {
             if (compiled.branches.items.len == 0) return false;
@@ -2919,6 +2924,10 @@ pub fn load_package_linked(
     world: *World,
     spatial: ?*SpatialSystem,
 ) !CompiledProgram {
+    // Each section's `comptime linked.contains` check is evaluated at compile time, and the
+    // checks together pass Zig's default 1000 backward branches once there are more than 52
+    // sections (SPCH, D-332). Raising the quota changes no code the reader runs.
+    @setEvalBranchQuota(10_000);
     var raw_header: [16]u8 = undefined;
     const bytes_read = try reader.readSliceShort(&raw_header);
     if (bytes_read < raw_header.len) return error.EndOfStream;
@@ -3761,6 +3770,14 @@ pub fn load_package_linked(
         if (world.get_entity_name(player) == null) return error.InvalidPlayer;
         try finish(&stream);
     };
+    var speech: codegen_mod.SpeechMode = .log;
+    if (comptime linked.contains(.speech)) if (table.get(.speech)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        // Untrusted: only the modes this reader knows.
+        speech = std.enums.fromInt(codegen_mod.SpeechMode, try stream.takeByte()) orelse return error.InvalidSpeech;
+        if (speech == .log) return error.InvalidSpeech;
+        try finish(&stream);
+    };
     var spell_prop: EntityId = .none;
     if (comptime linked.contains(.spell_prop)) if (table.get(.spell_prop)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
@@ -4023,6 +4040,7 @@ pub fn load_package_linked(
         .save_version = save_version,
         .rewinds_reroll = rewinds_reroll,
         .turn_clock = turn_clock,
+        .speech = speech,
         .fingerprint = fingerprint,
         .art = art,
         .exits = exits,
@@ -6890,4 +6908,77 @@ test "P69-03 / D-329: random draft rules round-trip through required DRND sectio
     defer spatial3.deinit();
     var bad_stream: std.Io.Reader = .fixed(bad);
     try testing.expectError(error.InvalidDraftRule, load_package(testing.allocator, &bad_stream, &world3, &spatial3));
+}
+
+test "D-332: the speech style rides in an optional SPCH section that an older reader skips" {
+    const testing = std.testing;
+    {
+        // The default writes no section, so packages from before 1.10 are unchanged.
+        var plain = std.array_list.Managed(u8).init(testing.allocator);
+        defer plain.deinit();
+        try package_of(testing.allocator, "entity Hero\n", &plain);
+        const table = try read_section_table(plain.items[@sizeOf(PackageHeader)..]);
+        try testing.expect(table.get(.speech) == null);
+    }
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, "speech: timed\nentity Hero\n", &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const spch = table.get(.speech).?;
+    const header_at = @intFromPtr(spch.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("SPCH", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(codegen_mod.SpeechMode.timed, loaded.speech);
+    }
+    {
+        // A reader that does not know the tag skips it and shows speech in the log.
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "SPC9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(codegen_mod.SpeechMode.log, loaded.speech);
+    }
+    {
+        // A mode byte this reader does not know is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        bad[header_at + SECTION_HEADER_LEN] = 9;
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidSpeech, load_package(testing.allocator, &stream, &world, &spatial));
+    }
+}
+
+test "D-332: compatibility fixture format-1-speech.bspk loads its speech style" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-speech.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.speech));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    try testing.expectEqual(codegen_mod.SpeechMode.click, loaded.speech);
 }

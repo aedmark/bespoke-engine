@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Speech boxes** (P72-03, D-332): `speech: click` shows each `say` line in a message box with the speaker's portrait and holds a realtime clock until the player clicks; `speech: timed` closes the box after the line's talk time and lets the clock run. The default, `speech: log`, is unchanged. Packages gain one optional section, `SPCH`; saves are unchanged.
+
 ## 1.9.0 - 2026-12-09
 
 Demo parity, breaking long-standing engine/proof/Studio limits, and script-driven stage UI, sidekicks, and dialogue staging (Phases 66 to 68, `D-313` through `D-326`). Packages stay `BSP1` format 1 with one new optional section (`VRBS`) and opcode `0x63` (`pour`); saves stay `BSV1` version 6, reading versions 1 through 6. Projects made by `bespoke init` build against `v1.9.0`.

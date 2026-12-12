@@ -2536,6 +2536,14 @@ pub const DisplayWindow = struct {
         return self.messages.pending();
     }
 
+    /// `speech: timed` (D-332): closes the message showing now once its speaker would stop
+    /// talking (`talk.frames_for`, D-298), on this window's display clock. A host calls it each
+    /// frame; true when a message closed.
+    pub fn expire_message(self: *DisplayWindow) bool {
+        const frames = if (self.messages.front()) |beat| talk_mod.frames_for(beat.text().len) else 0;
+        return self.messages.expire(self.animation_clock, frames);
+    }
+
     /// Dismisses active speech balloon.
     pub fn dismiss_dialogue(self: *DisplayWindow) void {
         self.active_balloon = null;

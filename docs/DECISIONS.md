@@ -4190,6 +4190,22 @@ A broadcaster seeking to report unarrested crimes selects the nearest unaware en
 - Leaving slots at 32 KiB or raising to 64 KiB: rejected because 32 KiB already failed on Tick 1 of Signal 47 and 64 KiB would still fail once `branch TapeLoop` doubles `World.save_state` in Act IV.
 - Dynamic per-slot heap allocation or splitting immutable string tables out of `World.save_state`: rejected for now to preserve `D-238`'s fixed-slot guarantee and avoid save-format changes (`BSP1`/`BSV1` unchanged).
 
+## D-332 Speech Boxes by Script Declaration (`speech: click | timed | log`) (2026-12-11, status: accepted; P72-03, extends D-080, D-298, D-330)
+
+**Context.** Playtesting the Phase 72 jam game showed that `say` lines and important announcements scroll away in the message log under the stage: the player misses dialogue while the clock runs on. The engine already has a click-through message box (`Beats`, D-080) with speaker names, portraits (D-330), and talk loops (D-298), but only duels queue to it, and a script has no way to send its lines there.
+
+**Decision.**
+1. A top-level line `speech: click`, `speech: timed`, or `speech: log` chooses where `say` lines are shown. `log` is the default and today's behaviour. A game has one speech style; `speech` stays usable as a name.
+2. Under `click` and `timed`, both hosts (`WasmRuntime.show_story` in the browser, the runner's tick in the desktop window) queue each line to the message box as well as the log, so the log keeps the history.
+3. Under `click`, a waiting box holds a realtime clock (`WasmRuntime.reading`, `timer_ticks`; the runner's `reading` gate). Click, Enter, Space, or S closes it, as for every D-080 box.
+4. Under `timed`, the clock keeps running and the box closes once its line's talk time (`talk.frames_for`, D-298) has passed on the display clock (`Beats.expire`), counted from the frame the box was first seen. A click still closes it early.
+5. The style is presentation. It rides in a new optional package section, `SPCH` (one byte, written only for `click` or `timed`); an older reader skips it and shows speech in the log. It is not part of the program fingerprint, so a save loads across a change of it, and headless runs ignore it.
+
+**Alternatives considered.**
+- Exporting speech text so a page draws its own boxes: rejected; every game page would reimplement the box, and the desktop window would still log.
+- Text over the speaker's head: deferred; it needs placement, wrapping, and overlap rules the box already solves. A later roadmap item.
+- Holding the clock under `timed` too: rejected; a timed box exists so that the world keeps moving while a line shows.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

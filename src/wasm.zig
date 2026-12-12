@@ -56,6 +56,7 @@ const ListWriter = @import("list_writer.zig").ListWriter;
 const renderer = @import("display/renderer.zig");
 const save_mod = @import("save.zig");
 const beats_mod = @import("display/beats.zig");
+const talk_mod = @import("display/talk.zig");
 
 pub const World = world_mod.World;
 pub const EntityId = world_mod.EntityId;
@@ -1688,14 +1689,46 @@ pub const WasmRuntime = struct {
     }
 
     /// Puts each `say` line from this tick into the banner log. Offered choices are drawn in the
-    /// dialogue panel (D-077), so each line adds cleanly to the message log.
+    /// dialogue panel (D-077), so each line adds cleanly to the message log. Under `speech:
+    /// click` or `timed` (D-332) each line also opens a message box, with the speaker's portrait
+    /// when the script gives one (D-330); the log keeps the history either way.
     fn show_story(self: *WasmRuntime) void {
         var lines: [16]host_mod.SpeechLine = undefined;
         const count = host_mod.speech_lines(self.active_world(), &self.vm, &lines);
+        const boxed = self.speech() != .log;
         for (lines[0..count]) |line| {
             var buf: [512]u8 = undefined;
             self.set_banner(host_mod.format_speech_line(self.active_world(), line, &buf));
+            if (boxed) self.queue_message(line.speaker, line.text);
         }
+    }
+
+    /// Where the script shows its `say` lines (`speech:`, D-332); `log` without a script.
+    pub fn speech(self: *const WasmRuntime) compiler_mod.codegen.SpeechMode {
+        return if (self.program) |*p| p.speech else .log;
+    }
+
+    /// Under `speech: click` a waiting message holds the clock, so a line cannot scroll away
+    /// while the player reads it and nothing happens behind the box (D-332).
+    pub fn reading(self: *const WasmRuntime) bool {
+        return self.speech() == .click and self.messages.pending();
+    }
+
+    /// Whether the page's timer advances the clock now: not paused, the clock runs (D-188), and
+    /// no `speech: click` box waits to be read (D-332).
+    pub fn timer_ticks(self: *WasmRuntime) bool {
+        return !self.is_paused and self.clock_runs() and !self.reading();
+    }
+
+    /// Under `speech: timed` the box showing now closes once its speaker would stop talking
+    /// (`talk.frames_for`, D-298), on the page's display clock (D-332).
+    fn expire_message(self: *WasmRuntime) void {
+        if (self.speech() != .timed) return;
+        const front = self.messages.front() orelse {
+            _ = self.messages.expire(self.window.animation_clock, 0);
+            return;
+        };
+        _ = self.messages.expire(self.window.animation_clock, talk_mod.frames_for(front.text().len));
     }
 
     /// Queues a click-through message (D-080). `speaker` is an entity name or empty.
@@ -2410,6 +2443,7 @@ pub const WasmRuntime = struct {
     /// the canvas, so the probes are set after it and before the window draws.
     pub fn render_frame_probed(self: *WasmRuntime, probes: ?CanvasProbes) void {
         self.sync_distaff();
+        self.expire_message();
         const frame = self.capture();
         const w = self.screen(frame);
         if (probes) |p| if (w.canvas) |*cv| {
@@ -2485,7 +2519,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
             if (runtime()) |rt| {
                 // The page calls this on its own timer; a turn clock ignores it unless the
                 // player is walking (D-188).
-                if (!rt.is_paused and rt.clock_runs()) {
+                if (rt.timer_ticks()) {
                     rt.step_tick() catch {};
                     rt.render_frame();
                 }
@@ -4713,4 +4747,61 @@ test "P69-04 / D-330: browser runtime captures Portrait facts and renders dialog
     const click_y = dpanel.rect.y + dpanel.layout.choice_top[0] + 4;
     try testing.expectEqual(BrowserActionTag.dialogue_answered, try rt.dispatch_event(.{ .kind = .pointer_down, .x = click_x, .y = click_y }));
     try testing.expect(rt.world.has_fact(elder, rt.world.lookup_relation("Greeted").?, null));
+}
+
+test "D-332: speech: click boxes each line and holds the clock; timed closes the box on its own" {
+    const testing = std.testing;
+    const body =
+        \\scene Quay:
+        \\  cast: Hero, Pilot
+        \\  marks: Steps
+        \\
+        \\routine Talk(Pilot):
+        \\  say Pilot: "Mind the gap."
+        \\  say Pilot: "Over the water."
+    ;
+    {
+        const decks = [_]Deck{script_deck("QUAY", "speech: click\n" ++ body)};
+        const rt = try testing.allocator.create(WasmRuntime);
+        defer testing.allocator.destroy(rt);
+        rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+        defer rt.deinit();
+        try testing.expectEqual(compiler_mod.codegen.SpeechMode.click, rt.speech());
+        while (!rt.messages.pending() and rt.clock() < 6) try rt.step_tick();
+        try testing.expect(rt.messages.pending());
+        try testing.expectEqualStrings("Mind the gap.", rt.messages.front().?.text());
+        try testing.expect(std.mem.indexOf(u8, rt.get_banner(), "Over the water.") != null);
+        // The page's timer does nothing while the player reads.
+        try testing.expect(rt.reading());
+        try testing.expect(!rt.timer_ticks());
+        // A click shows the next line, and the last one released lets the clock run.
+        while (rt.messages.pending()) _ = try rt.dispatch_event(.{ .kind = .key_down, .key_code = 13 });
+        try testing.expect(!rt.reading() and rt.timer_ticks());
+    }
+    {
+        const decks = [_]Deck{script_deck("QUAY", "speech: timed\n" ++ body)};
+        const rt = try testing.allocator.create(WasmRuntime);
+        defer testing.allocator.destroy(rt);
+        rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+        defer rt.deinit();
+        while (!rt.messages.pending() and rt.clock() < 6) try rt.step_tick();
+        try testing.expect(rt.messages.pending());
+        try testing.expect(!rt.reading());
+        rt.window.animation_clock = 1000;
+        rt.render_frame();
+        try testing.expect(rt.messages.pending());
+        rt.window.animation_clock = 1000 + talk_mod.frames_for("Mind the gap.".len);
+        rt.render_frame();
+        try testing.expectEqualStrings("Over the water.", rt.messages.front().?.text());
+    }
+    {
+        // The default keeps the log alone, as before 1.10.
+        const decks = [_]Deck{script_deck("QUAY", body)};
+        const rt = try testing.allocator.create(WasmRuntime);
+        defer testing.allocator.destroy(rt);
+        rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+        defer rt.deinit();
+        for (0..4) |_| try rt.step_tick();
+        try testing.expect(!rt.messages.pending());
+    }
 }

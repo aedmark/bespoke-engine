@@ -59,6 +59,8 @@ Goal (maintainer, 2026-12-10): build and ship a standalone jam-scale game strict
 - [ ] P72-01 External project bootstrap: scaffold a fresh repository with `bespoke init` pinned to the published engine release tag (`v1.9.0`+), exercising multi-file `include` layout, PNG asset imports, and Studio disk folder editing.
 - [ ] P72-02 Complete jam game build and release: scope, implement, playtest, and publish a complete playable single-file HTML jam entry outside the engine tree, logging language, Studio, and diagnostic friction found during real production.
 - [ ] P72-03 Fold learnings back upstream: turn confirmed authoring, compiler diagnostic, Studio, and onboarding (`FIRST_GAME.md`, `AUTHORING.md`) improvements from the jam postmortem into scoped fixes or roadmap items.
+  - Done in this item: speech boxes, `speech: click | timed | log` (D-332), from the first playtest.
+- [ ] P72-04 Speech over the speaker's head: draw a `say` line above its speaker on the stage, with placement at room edges, wrapping, and overlap between speakers, as a further `speech:` style (deferred from D-332).
 
 ## Phase 42: Release Preparation (Deferred Item)
 

@@ -1,0 +1,7 @@
+# `speech:` takes click, timed, or log.
+# pins: D-332
+# expect error: UnexpectedToken 5:9
+
+speech: balloon
+
+entity Hero

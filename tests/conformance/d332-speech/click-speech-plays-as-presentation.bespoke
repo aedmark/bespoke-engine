@@ -1,0 +1,14 @@
+# Speech boxes are presentation: a game with `speech: click` plays headless as it would without.
+# pins: D-332
+# ticks: 4
+# expect fact: Spoke(Hero)
+
+speech: click
+
+scene Yard:
+  cast: Hero
+  marks: Gate
+
+routine Talk(Hero):
+  say Hero: "Hello, yard."
+  remember Spoke(Hero)

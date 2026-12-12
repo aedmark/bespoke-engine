@@ -1,0 +1,10 @@
+# Compatibility fixture for the optional SPCH section (P72-03, D-332): a game that shows its
+# `say` lines in message boxes that wait for a click.
+speech: click
+
+scene Yard:
+  cast: Hero
+  marks: Gate
+
+routine Greet(Hero):
+  say Hero: "Hello, yard."

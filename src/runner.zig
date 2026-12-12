@@ -1283,7 +1283,9 @@ fn run_bytes_with_presenter(
             // A turn clock runs on its own only while the player walks, so a walk passes time
             // and stops with the player (D-188).
             const clock_runs = !compiled.turn_clock or (player_entity != .none and spatial.is_moving(player_entity));
-            if (!is_paused and clock_runs and (now - last_tick_time >= window.current_tick_interval_ms)) {
+            // Under `speech: click` a waiting message holds the clock while the player reads (D-332).
+            const reading = compiled.speech == .click and window.has_messages();
+            if (!is_paused and clock_runs and !reading and (now - last_tick_time >= window.current_tick_interval_ms)) {
                 should_step_now = true;
                 last_tick_time = now;
             }
@@ -1311,6 +1313,8 @@ fn run_bytes_with_presenter(
                     var speech_buf: [512]u8 = undefined;
                     for (lines[0..count]) |line| {
                         window.set_cue_banner(bespoke.host.format_speech_line(&world, line, &speech_buf), 160);
+                        // `speech: click` or `timed` also opens a message box per line (D-332).
+                        if (compiled.speech != .log) window.queue_message(line.speaker, line.text);
                     }
                 } else if (pending_narration_len > 0) {
                     window.set_cue_banner(pending_narration_buf[0..pending_narration_len], 120);
@@ -1330,6 +1334,7 @@ fn run_bytes_with_presenter(
 
             // The window glides people and the camera between the last two ticks (D-312).
             window.set_tick_elapsed(std.Io.Timestamp.now(io, .awake).toMilliseconds() - last_tick_time, is_paused);
+            if (compiled.speech == .timed) _ = window.expire_message();
             window.render_frame(display_bridge.get_frame(), is_paused);
             io.sleep(.fromMilliseconds(16), .awake) catch {};
         }

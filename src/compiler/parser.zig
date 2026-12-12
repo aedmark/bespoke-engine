@@ -913,6 +913,12 @@ pub const RegionDecl = struct { name: []const u8, rooms: []const []const u8, lin
 /// codegen leaves it out of the reply table.
 pub const ResponseDecl = struct { entity: []const u8, cue: []const u8, text: []const u8, line: u32, speaker: []const u8 = "" };
 
+/// Where a game shows its `say` lines (P72-03, D-332). `log` is the message log under the stage,
+/// as every game before 1.10 did. `click` also shows each line in a message box that waits for a
+/// click, holding a realtime clock while it waits. `timed` shows the box for the line's talk
+/// time and lets the clock run. Presentation only: the world and saves never see it.
+pub const SpeechMode = enum(u8) { log = 0, click = 1, timed = 2 };
+
 pub const AST = struct {
     /// Pixel art and what it is attached to (P46-03, D-155).
     art: ArtDecl = .{},
@@ -926,6 +932,8 @@ pub const AST = struct {
     rewinds_reroll: bool = false,
     /// `clock: turns` (P48-22, D-188): the clock moves only when the player acts.
     turn_clock: ?bool = null,
+    /// `speech: click`, `timed`, or `log` (P72-03, D-332): where `say` lines are shown.
+    speech: ?SpeechMode = null,
     /// `name <Thing>: "<text>"` lines (P48-09, D-179).
     display_names: std.ArrayListUnmanaged(NameDecl) = .empty,
     /// `look <Thing>: "text"` (P50-14, D-214): what LOOK says of a prop no handler answers.
@@ -1903,6 +1911,18 @@ pub const Parser = struct {
                         try self.advance();
                         if (ast.turn_clock != null) return self.error_at(start, "a game has one clock; 'clock:' is declared twice", .{});
                         ast.turn_clock = std.mem.eql(u8, which.slice, "turns");
+                        continue;
+                    }
+                    // `speech: click`, `speech: timed`, or `speech: log` (P72-03, D-332). A plain
+                    // word before a colon, so `speech` stays usable as a name elsewhere.
+                    if (std.mem.eql(u8, start.slice, "speech") and self.current.tag == .colon and self.current.line == start.line) {
+                        try self.advance();
+                        const which = self.current;
+                        const mode: ?SpeechMode = if (which.tag != .identifier or which.line != start.line) null else std.meta.stringToEnum(SpeechMode, which.slice);
+                        if (mode == null) return self.error_at(which, "'speech:' is 'click', 'timed', or 'log'", .{});
+                        try self.advance();
+                        if (ast.speech != null) return self.error_at(start, "a game has one speech style; 'speech:' is declared twice", .{});
+                        ast.speech = mode;
                         continue;
                     }
                     // `rewinds reroll` (P48-14, D-184): the dice are for variety, so a rewind

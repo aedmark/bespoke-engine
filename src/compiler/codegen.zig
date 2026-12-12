@@ -11,6 +11,7 @@ const reserved_mod = @import("../reserved.zig");
 const spatial_mod = @import("../spatial.zig");
 
 pub const AST = parser_mod.AST;
+pub const SpeechMode = parser_mod.SpeechMode;
 pub const Stmt = parser_mod.Stmt;
 pub const Expr = parser_mod.Expr;
 pub const FactPattern = parser_mod.FactPattern;
@@ -206,6 +207,9 @@ pub const CompiledProgram = struct {
     rewinds_reroll: bool = false,
     /// `clock: turns` (D-188): hosts advance the clock only when the player acts.
     turn_clock: bool = false,
+    /// `speech:` (P72-03, D-332): where hosts show `say` lines. Presentation only, so it is not
+    /// part of the fingerprint and a save loads across a change of it.
+    speech: SpeechMode = .log,
     /// Identifies this build for saves (D-162): see `program_fingerprint`. Never 0 once compiled
     /// or loaded, since 0 marks a save whose program is unknown.
     fingerprint: u64 = 0,
@@ -2009,6 +2013,7 @@ pub const Codegen = struct {
             .save_version = ast.save_version orelse 1,
             .rewinds_reroll = ast.rewinds_reroll,
             .turn_clock = ast.turn_clock orelse false,
+            .speech = ast.speech orelse .log,
             .fingerprint = fold_exits(program_fingerprint(mut_self.chunk.code.items, mut_self.world), mut_self.exits.items),
             .exits = mut_self.exits,
             .art = art,

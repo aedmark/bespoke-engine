@@ -142,6 +142,19 @@ Scripts can also play 4-note melodies in world audio and adjust distaff visual f
 - `echo Draft` plays a declared forward or reverse draft sequentially at 0.25 s per note; `echo(n1, n2, n3, n4)` and `echo n1, n2, n3, n4` play four explicit note names (`C..C5`). `echo` works in routine, handler, rule, choice, `during`, and `dialogue` bodies.
 - `remember DistaffMode(Practice | Standard | Expert)` selects HUD hints: `Practice` (default) shows staff lines, pitch heights, and note letters; `Standard` hides note letters on both noteheads and buttons; `Expert` hides staff lines and pitch contours, leaving a 4-step progress row and unlabelled pads. Do not declare `relation DistaffMode` if you want the engine to read it (`D-180`).
 
+## Speech boxes (P72-03, D-332)
+
+A game's `say` lines go to the message log under the stage by default. One line chooses message boxes instead:
+
+```bespoke
+speech: click
+```
+
+- `click`: each line also opens a box with the speaker's name and portrait (D-330), one at a time in order. While a box waits, a realtime clock holds, so nothing happens behind it; a click, Enter, Space, or S closes it.
+- `timed`: the same box closes on its own after the line's talk time (about three display frames a byte, from one to six seconds), and the clock keeps running. A click closes it early.
+- `log`: the default; lines appear in the log only.
+- The log keeps every line in every style. Headless runs ignore the style. A game has one speech style; a second `speech:` line is a compile error. `speech` stays usable as a name.
+
 ## The clock (P48-22, D-188)
 
 A game's clock is realtime by default: it ticks once a second (adjustable while playing) whether or not the player acts. A turn game ticks only when the player acts:

@@ -46,6 +46,10 @@ pub const Beats = struct {
     items: [CAPACITY]Beat = undefined,
     head: usize = 0,
     count: usize = 0,
+    /// The display frame the message showing now was first seen on, for `speech: timed`
+    /// (D-332); null until `expire` sees it. Kept per queue, not per beat, since only the front
+    /// one is on screen.
+    shown_since: ?u64 = null,
 
     /// Queues one message. `speaker` is an entity name or empty; it is stored as a display name
     /// (`HarbourWarden` reads `Harbour Warden`, D-077). Text longer than `TEXT_LEN` is cut; empty text
@@ -80,7 +84,30 @@ pub const Beats = struct {
         if (self.count == 0) return false;
         self.head = (self.head + 1) % CAPACITY;
         self.count -= 1;
+        self.shown_since = null;
         return true;
+    }
+
+    /// `speech: timed` (D-332): dismisses the message showing now once it has been on screen for
+    /// `frames` display frames, counted from the first call that saw it at `clock`. The caller
+    /// passes the line's talk time (`talk.frames_for`), so a box closes as its speaker stops
+    /// talking. True when a message was dismissed. A click still dismisses early.
+    pub fn expire(self: *Beats, clock: u64, frames: u64) bool {
+        if (self.count == 0) {
+            self.shown_since = null;
+            return false;
+        }
+        const since = self.shown_since orelse {
+            self.shown_since = clock;
+            return false;
+        };
+        // A clock set back (a page reload of the frame counter) restarts the wait, never wraps.
+        if (clock < since) {
+            self.shown_since = clock;
+            return false;
+        }
+        if (clock - since < frames) return false;
+        return self.advance();
     }
 
     pub fn pending(self: *const Beats) bool {
@@ -90,6 +117,7 @@ pub const Beats = struct {
     pub fn clear(self: *Beats) void {
         self.head = 0;
         self.count = 0;
+        self.shown_since = null;
     }
 };
 
@@ -134,4 +162,25 @@ test "D-080: a full queue drops further messages and wraps after advancing" {
     q.push("", &scratch);
     scratch[0] = 'z';
     try testing.expectEqualStrings("ab", q.front().?.text());
+}
+
+test "D-332: a timed message closes after its frames, counted from when it was first seen" {
+    const testing = std.testing;
+    var q = Beats{};
+    try testing.expect(!q.expire(10, 60));
+    q.push("Osgood", "Docking in ten.");
+    q.push("", "Second.");
+    // First sight starts the wait; it is not dismissed on the same frame.
+    try testing.expect(!q.expire(100, 60));
+    try testing.expect(!q.expire(159, 60));
+    try testing.expect(q.expire(160, 60));
+    try testing.expectEqualStrings("Second.", q.front().?.text());
+    // The next message waits its own full time from when it is first seen.
+    try testing.expect(!q.expire(200, 60));
+    try testing.expect(!q.expire(259, 60));
+    // A clock set back restarts the wait instead of wrapping.
+    try testing.expect(!q.expire(5, 60));
+    try testing.expect(!q.expire(64, 60));
+    try testing.expect(q.expire(65, 60));
+    try testing.expect(!q.pending());
 }
