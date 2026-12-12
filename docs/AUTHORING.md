@@ -682,7 +682,7 @@ routine Trot(Dog):
 - Talk loops (D-298): `talk:` and `talk <direction>:` loops play while a person talks, for a time set by each `say` line's length and while their click-through message waits; a walking speaker keeps walking. A sprite with no talk loop shows its stand loop.
 - Walk areas (D-282): `walk area` corner lines mark the floor, so a WALK click anywhere on it walks the player there by the shortest way over the floor, round its corners and other people's feet (D-285); a click off it walks to the nearest point on it. Scripts still name marks, and their walks route over the floor too (D-287). A mark shut with `WaypointBlocked` takes room on the floor, so routes go round it (D-289).
 - Shut and ruled walk areas (D-297): `walk area Gangway: <corners>` names an area, and `remember AreaShut(Gangway)` takes it off the floor until the fact is forgotten; walks find a new way at once. `facing Up` after the corners turns everyone on the area that way (stairs, a ladder), and `scale P at y to P at y` sizes them by the area's own ramp.
-- Walk-to points (D-295): `walk to <Prop> at <x> <y> facing <Direction>` in the room block says where a walk to the prop ends, on the floor or at the mark nearest it, and which way the walker then faces; without `facing` they face the prop.
+- Walk-to points (D-295): `walk to <Prop> at <x> <y> facing <Direction>` in the room block says where a walk to the prop ends, on the floor or at the mark nearest it, and which way the walker then faces; without `facing` they face the prop. Put a door's point on its exit mark and a WALK click on the door's picture goes through it (D-337).
 
 ### Music and synth voices
 

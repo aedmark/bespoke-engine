@@ -530,7 +530,7 @@ const LOOK = 1;
 const TALK = 2;
 const USE = 4;
 
-test "Signal 47 stage: clicks open the locker, take the fuse, look at the vent, and walk out the door" {
+test "Signal 47 stage: clicks open the locker, take the fuse, look at the vent, and walk through the door and back" {
     var stage: Stage = undefined;
     try stage.init();
     defer stage.deinit();
@@ -560,10 +560,12 @@ test "Signal 47 stage: clicks open the locker, take the fuse, look at the vent, 
     _ = try stage.at("FrostVent", 20);
     try stage.expect(stage.heard("caked in fine alpine rime"));
 
-    // A plain WALK that ends on the door's floor mark leaves the room (D-094).
+    // A WALK on the door's picture goes through it (D-337); back again by its floor mark (D-094).
     try stage.verb(WALK);
-    try testing.expectEqual(wasm.BrowserActionTag.walk_issued, try stage.mark("ObsEastDoor", 40));
+    _ = try stage.at("ObsEastDoor", 40);
     try stage.expect(stage.in_scene("RelayHall"));
+    try testing.expectEqual(wasm.BrowserActionTag.walk_issued, try stage.mark("RelayWestDoor", 40));
+    try stage.expect(stage.in_scene("ObsDeck"));
 }
 
 test "Signal 47 stage: a dialogue choice clicked on SPINE-47 swaps in the relay bench verbs, and STD VERBS puts them back" {

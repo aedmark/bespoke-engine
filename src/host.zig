@@ -2878,6 +2878,32 @@ pub fn take_any_exit_here(world: *const World, spatial: *SpatialSystem, vm: *VM,
     return take_exit_here(world, spatial, vm, compiled.exits.items, player);
 }
 
+/// The doorway a WALK on `prop` leaves through (D-337), taken: when the prop's `walk to` point
+/// stands on an exit's own mark in the scene on stage, and the player has stopped there, the
+/// click meant "go through", as a WALK on that mark does (D-094). A prop with no `walk to` line,
+/// or one whose point is off the mark, leads nowhere, so a WALK on a prop beside a doorway
+/// never leaves by accident. The host's exits come first, then the script's (D-199).
+pub fn take_prop_exit(world: *const World, spatial: *SpatialSystem, vm: *VM, exits: []const Exit, compiled: *const CompiledProgram, player: EntityId, prop: EntityId) !?Exit {
+    if (player == .none) return null;
+    const scene = vm.current_scene orelse return null;
+    const reach = spatial.prop_reach(scene, prop) orelse return null;
+    if (!reach.walk_to) return null;
+    const mark = spatial.graph.get_waypoint(reach.mark) orelse return null;
+    if (reach.stand.x != mark.pos.x or reach.stand.y != mark.pos.y) return null;
+    if (spatial.is_moving(player)) return null;
+    const here = spatial.get_position(player) orelse return null;
+    if (here.x != reach.stand.x or here.y != reach.stand.y) return null;
+    const scene_name = world.get_entity_name(scene) orelse return null;
+    for ([_][]const Exit{ exits, compiled.exits.items }) |list| for (list) |exit| {
+        if (!std.mem.eql(u8, exit.scene, scene_name) or !std.mem.eql(u8, exit.mark, mark.name)) continue;
+        const to = world.lookup_entity(exit.to_scene) orelse return null;
+        try vm.transition_to_scene(to);
+        _ = try spatial.transition_actor(player, to, spatial.graph.find_waypoint_in_room(to, exit.to_mark));
+        return exit;
+    };
+    return null;
+}
+
 pub const Session = struct {
     world: *World,
     spatial: *SpatialSystem,

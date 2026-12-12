@@ -8,6 +8,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 - **`else if`** (P73-02, D-336): an `if` takes any number of `else if condition:` blocks before its `else:`; the first that holds runs.
 - **A warning for `if P` then `if not P`** (D-336): `bespoke check` warns when the first block can change P, since both blocks then run.
 - **Seven double replies fixed** (D-336): Signal 47 (six places, such as "ACT I LOCK CONFIRMED" followed by "CARRIER CALIBRATION HELD") and The Paper Kingdom ("You shake out the match." followed by "It isn't lit.") printed both branches of an `if`/`if not` pair; they now use `else:`.
+- **A WALK on a door's picture goes through it** (D-337): when a prop's `walk to` point is an exit's own mark, a WALK click on the prop leaves by that exit once the player gets there, as a click on the mark does. Signal 47's doors work this way now.
 - **Signal 47 is tested** (D-336): `zig build test` plays all four endings against transcript goldens, checks each fixed branch and the split's refusals, and clicks the page's own runtime on stage; the showcase parity check clicks the built page in Chrome.
 - **`wait until roll ...` resumes** (D-335): such a wait never ended through 1.11; a `wait until` condition the engine cannot read is now an error instead of a silent wait.
 

@@ -1261,6 +1261,17 @@ pub const WasmRuntime = struct {
     fn act_now_verb(self: *WasmRuntime, target: EntityId, examine: ?[]const u8, item: EntityId, custom_verb_index: ?u8, run_tick: bool) anyerror!?BrowserActionTag {
         const program = if (self.program) |*p| p else return null;
         const world = self.active_world();
+        // A WALK on a door's picture goes through it once the player stands on its mark (D-337).
+        if (item == .none and custom_verb_index == null and self.active_verb == .walk) {
+            const deck_exits = if (self.decks.len > 0) self.decks[self.deck_index].exits else &.{};
+            if (try host_mod.take_prop_exit(world, &self.spatial, &self.vm, deck_exits, program, self.player_entity, target)) |exit| {
+                self.approach = null;
+                var name_buf: [48]u8 = undefined;
+                var buf: [80]u8 = undefined;
+                self.notice(phrase_mod.render(world, .arrive_scene, &.{.{ .slot = "scene", .value = dialogue_panel.named(world, exit.to_scene, &name_buf) }}, &buf) catch exit.to_scene);
+                return .walk_issued;
+            }
+        }
         if (item == .none) if (custom_verb_index) |ci| {
             if (self.player_entity == .none) return null;
             const frame = self.capture();
@@ -3471,6 +3482,67 @@ test "D-199: a script deck takes a room-block exit when the player's walk ends o
     // The player walks to the exit mark, as a WALK click asks; the deck itself lists no exits.
     try testing.expect(try rt.spatial.walk_to(rt.player_entity, well));
     for (0..12) |_| try rt.step_tick();
+    try testing.expectEqual(hall, rt.vm.current_scene.?);
+    const here = rt.spatial.graph.get_waypoint(rt.spatial.agents.get(rt.player_entity).?.current_wp).?;
+    try testing.expectEqualStrings("Door", here.name);
+}
+
+test "D-337: a WALK on a door's picture goes through, and a WALK on a prop beside it stays" {
+    const testing = std.testing;
+    const script =
+        \\scene Yard:
+        \\  cast: Hero
+        \\  props: HallDoor, Bucket
+        \\  marks: Gate, Well
+        \\
+        \\scene Hall:
+        \\  marks: Door, Hearth
+        \\
+        \\room Yard:
+        \\  mark Gate at 40 140
+        \\  mark Well at 200 140
+        \\  prop HallDoor at 200 90
+        \\  prop Bucket at 150 100
+        \\  walk area 10 120, 300 120, 300 170, 10 170
+        \\  walk to HallDoor at 200 140
+        \\  walk to Bucket at 150 140
+        \\  exit Well to Hall at Door
+        \\
+        \\room Hall:
+        \\  mark Door at 30 140
+        \\  mark Hearth at 250 140
+        \\
+        \\routine Stroll(Hero):
+        \\  wait 1 ticks
+    ;
+    const decks = [_]Deck{script_deck("ROOMS", script)};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    const yard = rt.world.lookup_entity("Yard").?;
+    const hall = rt.world.lookup_entity("Hall").?;
+    try rt.step_tick();
+    try testing.expectEqual(WasmVerb.walk, rt.active_verb);
+    const Click = struct {
+        fn prop(r: *WasmRuntime, name: []const u8) !void {
+            const id = r.world.lookup_entity(name).?;
+            for (r.spatial.hotspots.items) |hs| {
+                if (hs.entity != id) continue;
+                const pt = r.projection().point(hs.pos.x, hs.pos.y);
+                _ = try r.dispatch_event(.{ .kind = .pointer_down, .x = pt.x, .y = pt.y });
+                for (0..20) |_| try r.step_tick();
+                return;
+            }
+            return error.NoSuchProp;
+        }
+    };
+    // The bucket's point is off the doorway's mark: the player walks over and stays.
+    try Click.prop(rt, "Bucket");
+    try testing.expectEqual(yard, rt.vm.current_scene.?);
+    try testing.expect(!rt.spatial.is_moving(rt.player_entity));
+    // The door's point is the exit's own mark: the walk there goes through.
+    try Click.prop(rt, "HallDoor");
     try testing.expectEqual(hall, rt.vm.current_scene.?);
     const here = rt.spatial.graph.get_waypoint(rt.spatial.agents.get(rt.player_entity).?.current_wp).?;
     try testing.expectEqualStrings("Door", here.name);

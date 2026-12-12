@@ -1039,6 +1039,19 @@ fn run_bytes_with_presenter(
                     const frame = display_bridge.get_frame();
                     if (act.hotspot_index < frame.hotspot_count) {
                         const hs = frame.hotspots[act.hotspot_index];
+                        // A WALK on a door's picture goes through it once the player stands on
+                        // its mark (D-337), as a WALK on the mark itself does (D-094).
+                        if (act.verb == .walk) {
+                            if (try bespoke.host.take_prop_exit(&world, &spatial, &vm, &.{}, &compiled, player_entity, hs.entity)) |exit| {
+                                announce_scene(&world, &window, exit.to_scene);
+                                timeline.discard_after(cursor);
+                                try timeline.record_run(&world, &spatial, &vm, null);
+                                cursor = timeline.last_index();
+                                display_bridge.capture_frame(&world, &spatial, &vm);
+                                display_bridge.swap();
+                                continue;
+                            }
+                        }
                         if (has_drafts) distaff.target = hs.entity;
                         var fallback_buf: [256]u8 = undefined;
                         const res = try runner_act(&world, &vm, &compiled, player_entity, act.verb, hs.entity, hs.get_examine_text(), bespoke.EntityId.none, &pending_narration_buf, &fallback_buf);

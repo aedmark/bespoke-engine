@@ -772,6 +772,7 @@ room WatchOffice:
 
 - `walk to <Prop> at <x> <y> [facing <Direction>]`: the point in art pixels, and a direction a `Faces` fact names (`Up`, `Down`, `Left`, `Right`, `UpLeft`, `UpRight`, `DownLeft`, `DownRight`). The prop is one the scene lists, and a prop has one `walk to` line. In a room with walk areas the point must be on their floor.
 - A walk to the prop, by a click with any verb or a typed command, ends on the point when the room has walk areas, and on the mark nearest it when it has none. Without a `walk to` line it ends on the mark nearest the foot of the prop's area, or nearest the prop, as before.
+- A door's picture: when the point stands on an exit's own mark, a WALK click on the prop goes through the exit once the player gets there, as a WALK on the mark does (D-337). Other verbs walk over and fire their cue, and do not leave.
 - Whoever stops there, the player or anyone a script walks, faces the direction, or toward the prop when the line names none, in a game that keeps `Faces` (D-281).
 - Stored in the optional `WKTO` package section; a reader that skips it walks to the nearest mark.
 
