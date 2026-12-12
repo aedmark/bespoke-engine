@@ -174,6 +174,9 @@ pub const RunConfig = struct {
     seed: ?u64 = null,
     /// Explicit root directory for `include` and `image ... from` paths (D-256).
     root: ?[]const u8 = null,
+    /// The developer HUD in the window (D-333): status line, timeline, help footer, and log.
+    /// Off for a player; `--dev-hud` turns it on, and F8 toggles it while playing.
+    dev_hud: bool = false,
 };
 
 pub const CheckOptions = struct {
@@ -798,6 +801,8 @@ fn run_bytes_with_presenter(
         var window = try bespoke.display.DisplayWindow.init_with_audio(io, "BeSpoke Engine - Standalone Scenario Runner", 1280, 720, !config.no_audio);
         defer window.deinit();
 
+        // The player HUD unless asked; a `speech: log` game keeps its log (D-333).
+        window.set_dev_hud(config.dev_hud, compiled.speech == .log);
         display_bridge.attach_audio_bridge(window.audio_bridge);
         if (script_music.has_scores()) window.audio_bridge.set_soundtrack(&script_music.soundtrack);
 
@@ -807,6 +812,7 @@ fn run_bytes_with_presenter(
         try stdout.print("   - [Space]:               Pause / Resume Simulation\n", .{});
         try stdout.print("   - [N]:                   Single-step Simulation Tick\n", .{});
         try stdout.print("   - [F1 / D]:              Toggle Debug Inspector\n", .{});
+        try stdout.print("   - [F8]:                  Toggle Developer HUD (status, timeline, help, log)\n", .{});
         try stdout.print("   - [Tab / ` / C]:         Toggle Live REPL Console Drawer\n", .{});
         try stdout.print("   - [Esc / Close]:         Exit\n\n", .{});
 
@@ -861,7 +867,7 @@ fn run_bytes_with_presenter(
             const sname = bespoke.display.dialogue_panel.entity_name(&world, sc, &sname_buf) orelse "";
             if (sname.len > 0) {
                 const msg = bespoke.phrase.render(&world, .arrive_scene, &.{.{ .slot = "scene", .value = sname }}, &arrive_buf) catch sname;
-                window.set_cue_banner(msg, 90);
+                window.notice_log(msg, 90);
             }
         }
 
@@ -938,10 +944,10 @@ fn run_bytes_with_presenter(
                             var nbuf: [48]u8 = undefined;
                             const mname = bespoke.display.dialogue_panel.named(&world, wp.name, &nbuf);
                             const msg = bespoke.phrase.render(&world, .walking_to, &.{.{ .slot = "mark", .value = mname }}, &msg_buf) catch "Walking...";
-                            window.set_cue_banner(msg, 60);
+                            window.notice_log(msg, 60);
                         }
                     } else {
-                        window.set_cue_banner(bespoke.phrase.text(&world, .cannot_get_there), 90);
+                        window.notice_log(bespoke.phrase.text(&world, .cannot_get_there), 90);
                     }
                 },
                 // A click or number key answers the open dialogue. A scripted choice resumes its
@@ -1197,7 +1203,7 @@ fn run_bytes_with_presenter(
                         display_bridge.set_max_history_tick(timeline.last_index());
                         display_bridge.swap();
                         bespoke.host.command_words(&vm, &compiled, player_entity, &window.command_words);
-                        window.set_cue_banner("Rewound to tick 2 (paused).", 90);
+                        window.notice_log("Rewound to tick 2 (paused).", 90);
                     }
                 },
                 .scrub_to_tick => |target_tick| {
@@ -1218,7 +1224,7 @@ fn run_bytes_with_presenter(
 
                         var banner_buf: [96]u8 = undefined;
                         const text = std.fmt.bufPrint(&banner_buf, "Scrubbed to tick {d} (paused).", .{world.current_tick}) catch "Scrubbed";
-                        window.set_cue_banner(text, 90);
+                        window.notice_log(text, 90);
                     }
                 },
                 .play_note => |deg| {
@@ -1313,9 +1319,13 @@ fn run_bytes_with_presenter(
                 if (count > 0) {
                     var speech_buf: [512]u8 = undefined;
                     for (lines[0..count]) |line| {
-                        window.set_cue_banner(bespoke.host.format_speech_line(&world, line, &speech_buf), 160);
-                        // `speech: click` or `timed` also opens a message box per line (D-332).
-                        if (compiled.speech != .log) window.queue_message(line.speaker, line.text);
+                        const shown = bespoke.host.format_speech_line(&world, line, &speech_buf);
+                        // `speech: click` or `timed` opens a message box per line (D-332); the log
+                        // keeps the line either way.
+                        if (compiled.speech != .log) {
+                            window.log_only(shown);
+                            window.queue_message(line.speaker, line.text);
+                        } else window.set_cue_banner(shown, 160);
                     }
                 } else if (pending_narration_len > 0) {
                     window.set_cue_banner(pending_narration_buf[0..pending_narration_len], 120);
@@ -1370,7 +1380,7 @@ fn announce_scene(world: *const World, window: anytype, scene: []const u8) void 
     var name_buf: [48]u8 = undefined;
     var buf: [96]u8 = undefined;
     const name = bespoke.display.dialogue_panel.named(world, scene, &name_buf);
-    window.set_cue_banner(bespoke.phrase.render(world, .arrive_scene, &.{.{ .slot = "scene", .value = name }}, &buf) catch scene, 90);
+    window.notice_log(bespoke.phrase.render(world, .arrive_scene, &.{.{ .slot = "scene", .value = name }}, &buf) catch scene, 90);
 }
 
 /// Prints what a headless run's story did on the most recent tick: each `say` line, a change of

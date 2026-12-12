@@ -71,6 +71,9 @@ fn package_deck_with(comptime title: []const u8, comptime program: []const u8, c
         .status_hook = options.status_hook,
         .command_bar = options.command_bar,
         .on_typed = options.on_typed,
+        // The proofs demonstrate the engine itself, rewinding and the timeline among it, so
+        // they keep the developer HUD (D-333).
+        .dev_hud = true,
     };
 }
 

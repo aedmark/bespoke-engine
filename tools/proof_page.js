@@ -205,6 +205,12 @@
 
   window.addEventListener('keydown', (event) => {
     if (!exp) return;
+    // F8 shows or hides the developer HUD (D-333), even while the command bar has the keyboard.
+    if (event.key === 'F8' && exp.wasm_toggle_dev_hud) {
+      event.preventDefault();
+      exp.wasm_toggle_dev_hud();
+      return;
+    }
     // The typed-command bar (P34-04): while it has the keyboard every key goes to it, editing
     // keys by code and the rest as characters, and none of this page's shortcuts fire.
     if (exp.wasm_command_bar_focused && exp.wasm_command_bar_focused()) {

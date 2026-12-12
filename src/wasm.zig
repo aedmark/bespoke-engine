@@ -185,6 +185,9 @@ pub const Deck = struct {
     /// When false, hides the stage HUD (timeline scrubber, verb bar, status/controls bars, and
     /// canvas log) for text-first parser pages.
     stage_chrome: bool = true,
+    /// The developer HUD (D-333): status line, timeline, help footer, and log. Off for games; a
+    /// proof deck that demonstrates rewinding asks for it. F8 toggles it while playing.
+    dev_hud: bool = false,
     /// False keeps the `[1]` to `[9]` keys from loading this deck, so a host can hold a deck
     /// that only `wasm_init` names, such as a second page kind sharing one module (D-207).
     keyed: bool = true,
@@ -241,6 +244,7 @@ pub const ScriptDeckOptions = struct {
     command_bar: bool = false,
     on_typed: ?*const fn (rt: *WasmRuntime, line: []const u8) anyerror!void = null,
     stage_chrome: bool = true,
+    dev_hud: bool = false,
     /// Music for a script that declares no scores, such as a proof's desktop soundtrack (D-071).
     soundtrack: ?*const audio_mod.Soundtrack = null,
 };
@@ -278,6 +282,7 @@ pub fn script_deck_with(comptime title: []const u8, comptime program: []const u8
         .command_bar = options.command_bar,
         .on_typed = options.on_typed,
         .stage_chrome = options.stage_chrome,
+        .dev_hud = options.dev_hud,
     };
 }
 
@@ -623,10 +628,23 @@ pub const WasmRuntime = struct {
     /// Shows a line: the newest in the window's message log under the stage (D-099), and the
     /// runtime's own copy, which tests and the golden read.
     pub fn set_banner(self: *WasmRuntime, msg: []const u8) void {
+        self.log_banner(msg);
+        // With the log hidden (D-333), a reply opens a message box instead, so it is read.
+        if (!self.window.log_visible and msg.len > 0) self.queue_message("", msg);
+    }
+
+    /// Status chatter (walking, the verb, cancelled actions, rewinds): the banner and log only,
+    /// so it never opens a box when the log is hidden (D-333).
+    fn notice(self: *WasmRuntime, msg: []const u8) void {
+        self.log_banner(msg);
+    }
+
+    /// The banner and log alone, for a line that opens its own box (`say`, D-332).
+    fn log_banner(self: *WasmRuntime, msg: []const u8) void {
         const len = @min(msg.len, self.banner_buf.len);
         @memcpy(self.banner_buf[0..len], msg[0..len]);
         self.banner_len = len;
-        self.window.set_cue_banner(msg[0..len], 0);
+        self.window.log_only(msg[0..len]);
     }
 
     pub fn get_banner(self: *const WasmRuntime) []const u8 {
@@ -700,6 +718,8 @@ pub const WasmRuntime = struct {
         self.deck_index = if (index < self.decks.len) index else 0;
         self.window.enable_command_bar(self.decks.len > 0 and self.decks[self.deck_index].command_bar);
         self.window.show_stage_chrome = if (self.decks.len > 0) self.decks[self.deck_index].stage_chrome else true;
+        // A deck without a script keeps its log; `start_program` reads the script's speech style.
+        self.window.set_dev_hud(self.decks.len == 0 or self.decks[self.deck_index].dev_hud, true);
         self.window.command_len = 0;
         self.command_interp = .{};
         self.inspector_open = false;
@@ -895,6 +915,9 @@ pub const WasmRuntime = struct {
         self.saves.program = program.identity();
         // Names on screen read the script's `name` lines (P48-09, D-179).
         dialogue_panel.use_display_names(&self.world);
+        // A `speech: log` game keeps its log with the player HUD; otherwise replies open boxes
+        // (D-333).
+        self.window.set_dev_hud(self.window.dev_hud, program.speech == .log);
         self.vm.deinit();
         self.vm = VM.init(self.allocator, &self.world, &program.chunk);
         self.vm.spatial = &self.spatial;
@@ -1029,7 +1052,7 @@ pub const WasmRuntime = struct {
                     var name_buf: [48]u8 = undefined;
                     const name = dialogue_panel.entity_name(world, target, &name_buf) orelse phrase_mod.text(world, .thing_fallback);
                     var buf: [80]u8 = undefined;
-                    self.set_banner(phrase_mod.render(world, .walking_to, &.{.{ .slot = "mark", .value = name }}, &buf) catch "Walking...");
+                    self.notice(phrase_mod.render(world, .walking_to, &.{.{ .slot = "mark", .value = name }}, &buf) catch "Walking...");
                     return .walk_issued;
                 }
             }
@@ -1165,7 +1188,7 @@ pub const WasmRuntime = struct {
         var name_buf: [48]u8 = undefined;
         const name = dialogue_panel.entity_name(world, target, &name_buf) orelse phrase_mod.text(world, .thing_fallback);
         var buf: [80]u8 = undefined;
-        self.set_banner(phrase_mod.render(world, .walking_to, &.{.{ .slot = "mark", .value = name }}, &buf) catch "Walking...");
+        self.notice(phrase_mod.render(world, .walking_to, &.{.{ .slot = "mark", .value = name }}, &buf) catch "Walking...");
         return .walk_issued;
     }
 
@@ -1188,7 +1211,7 @@ pub const WasmRuntime = struct {
         var name_buf: [48]u8 = undefined;
         const name = dialogue_panel.entity_name(world, target, &name_buf) orelse phrase_mod.text(world, .thing_fallback);
         var buf: [80]u8 = undefined;
-        self.set_banner(phrase_mod.render(world, .walking_to, &.{.{ .slot = "mark", .value = name }}, &buf) catch "Walking...");
+        self.notice(phrase_mod.render(world, .walking_to, &.{.{ .slot = "mark", .value = name }}, &buf) catch "Walking...");
         return .walk_issued;
     }
 
@@ -1225,7 +1248,7 @@ pub const WasmRuntime = struct {
             _ = try self.act_now_verb(held.target, held.examine, held.item, held.custom_verb_index, false);
         } else if (a.seen_moving) {
             self.approach = null;
-            self.set_banner("You can't get there from here.");
+            self.notice("You can't get there from here.");
         }
     }
 
@@ -1253,7 +1276,7 @@ pub const WasmRuntime = struct {
                         var name_buf: [48]u8 = undefined;
                         const tname = dialogue_panel.entity_name(world, target, &name_buf) orelse phrase_mod.text(world, .thing_fallback);
                         var bbuf: [96]u8 = undefined;
-                        self.set_banner(std.fmt.bufPrint(&bbuf, "{s} {s}.", .{ v.word, tname }) catch v.label);
+                        self.notice(std.fmt.bufPrint(&bbuf, "{s} {s}.", .{ v.word, tname }) catch v.label);
                         self.audio.enqueue_sfx(.click);
                         if (run_tick) try self.step_tick();
                         return .cue_fired;
@@ -1409,7 +1432,7 @@ pub const WasmRuntime = struct {
             phrase_mod.render(w, .narrate_use_on, &.{ .{ .slot = "actor", .value = who }, .{ .slot = "thing", .value = what }, .{ .slot = "target", .value = on } }, &buf)
         else
             phrase_mod.render(w, key, &.{ .{ .slot = "actor", .value = who }, .{ .slot = "target", .value = if (item != .none) what else on } }, &buf);
-        self.set_banner(line catch return);
+        self.notice(line catch return);
     }
 
     /// A click on a carried item (D-094). LOOK fires the look cue on it, or reads its name.
@@ -1439,7 +1462,7 @@ pub const WasmRuntime = struct {
         const held = self.selected_item;
         if (held == item) {
             self.selected_item = .none;
-            self.set_banner(std.fmt.bufPrint(&buf, "Put the {s} away.", .{name}) catch "Put away.");
+            self.notice(std.fmt.bufPrint(&buf, "Put the {s} away.", .{name}) catch "Put away.");
             return .item_selected;
         }
         if (held != .none) {
@@ -1464,7 +1487,7 @@ pub const WasmRuntime = struct {
         }
         self.selected_item = item;
         self.active_verb = .use_with;
-        self.set_banner(std.fmt.bufPrint(&buf, "Use the {s} on what? Right-click to put it away.", .{name}) catch "Use it on what?");
+        self.notice(std.fmt.bufPrint(&buf, "Use the {s} on what? Right-click to put it away.", .{name}) catch "Use it on what?");
         return .item_selected;
     }
 
@@ -1490,7 +1513,7 @@ pub const WasmRuntime = struct {
         self.approach = null;
         var name_buf: [48]u8 = undefined;
         var buf: [80]u8 = undefined;
-        self.set_banner(phrase_mod.render(&self.world, .arrive_scene, &.{.{ .slot = "scene", .value = dialogue_panel.named(&self.world, exit.to_scene, &name_buf) }}, &buf) catch exit.to_scene);
+        self.notice(phrase_mod.render(&self.world, .arrive_scene, &.{.{ .slot = "scene", .value = dialogue_panel.named(&self.world, exit.to_scene, &name_buf) }}, &buf) catch exit.to_scene);
         return true;
     }
 
@@ -1698,8 +1721,12 @@ pub const WasmRuntime = struct {
         const boxed = self.speech() != .log;
         for (lines[0..count]) |line| {
             var buf: [512]u8 = undefined;
-            self.set_banner(host_mod.format_speech_line(self.active_world(), line, &buf));
-            if (boxed) self.queue_message(line.speaker, line.text);
+            const shown = host_mod.format_speech_line(self.active_world(), line, &buf);
+            // A boxed line opens its own box; the log keeps it either way (D-332, D-333).
+            if (boxed) {
+                self.log_banner(shown);
+                self.queue_message(line.speaker, line.text);
+            } else self.set_banner(shown);
         }
     }
 
@@ -1752,7 +1779,7 @@ pub const WasmRuntime = struct {
             // A moment too large for its slot is not kept, and the player is told, so the
             // timeline never looks complete when it has a gap (D-238).
             self.snapshot_overflowed = true;
-            self.set_banner("This moment is too large to keep for rewinding.");
+            self.notice("This moment is too large to keep for rewinding.");
             return;
         }
         const slot = self.snapshot_head;
@@ -1826,7 +1853,7 @@ pub const WasmRuntime = struct {
             if (reroll) self.vm.dice = dice;
             if (self.hypervisor) |hv| {
                 self.read_temporal(hv, &fbs) catch {
-                    self.set_banner("Could not restore the tangent world here.");
+                    self.notice("Could not restore the tangent world here.");
                     return;
                 };
                 if (reroll and hv.branch_world != null) {
@@ -1836,7 +1863,7 @@ pub const WasmRuntime = struct {
             self.is_paused = true;
             var buf: [64]u8 = undefined;
             const msg = std.fmt.bufPrint(&buf, "Scrubbed timeline to Tick {d}.", .{self.clock()}) catch "Scrubbed timeline.";
-            self.set_banner(msg);
+            self.notice(msg);
         }
     }
 
@@ -1955,7 +1982,7 @@ pub const WasmRuntime = struct {
         var name_buf: [48]u8 = undefined;
         var buf: [80]u8 = undefined;
         const name = dialogue_panel.entity_name(&self.world, member, &name_buf) orelse "them";
-        self.set_banner(std.fmt.bufPrint(&buf, "Playing {s}.", .{name}) catch name);
+        self.notice(std.fmt.bufPrint(&buf, "Playing {s}.", .{name}) catch name);
         self.record_snapshot();
         return true;
     }
@@ -2014,7 +2041,7 @@ pub const WasmRuntime = struct {
                 // A right-click puts an item in hand away before it cycles the verb (D-094).
                 if (self.selected_item != .none) {
                     self.selected_item = .none;
-                    self.set_banner("Put it away.");
+                    self.notice("Put it away.");
                     return .item_selected;
                 }
                 const frame = self.capture();
@@ -2023,14 +2050,14 @@ pub const WasmRuntime = struct {
                     self.active_custom_verb = @intCast((@as(usize, self.active_custom_verb) + 1) % vs.verbs.len);
                     var buf: [48]u8 = undefined;
                     const msg = std.fmt.bufPrint(&buf, "Active verb: {s}", .{vs.verbs[self.active_custom_verb].label}) catch "Verb changed";
-                    self.set_banner(msg);
+                    self.notice(msg);
                     return .verb_changed;
                 }
                 if (!chrome) return .none;
                 self.active_verb = self.active_verb.next();
                 var buf: [48]u8 = undefined;
                 const msg = std.fmt.bufPrint(&buf, "Active verb: {s}", .{self.active_verb.label()}) catch "Verb changed";
-                self.set_banner(msg);
+                self.notice(msg);
                 return .verb_changed;
             },
             .touch_start, .pointer_down => {
@@ -2043,7 +2070,7 @@ pub const WasmRuntime = struct {
                 const active_vs = self.sync_verbset(frame);
 
                 // While the inspector is open, the stage belongs to it; the timeline still scrubs.
-                const on_timeline = chrome and renderer.on_timeline(ev.x, ev.y, CANVAS_WIDTH);
+                const on_timeline = chrome and w.dev_hud and renderer.on_timeline(ev.x, ev.y, CANVAS_WIDTH);
                 if (self.inspector_open and !on_timeline) {
                     return if (w.inspector_click(frame, ev.x, ev.y)) .inspector_navigated else .none;
                 }
@@ -2061,7 +2088,7 @@ pub const WasmRuntime = struct {
                 }
 
                 // 1. The timeline bar scrubs.
-                if (chrome) if (renderer.hit_test_timeline(ev.x, ev.y, CANVAS_WIDTH, self.max_history_tick)) |target_tick| {
+                if (chrome and w.dev_hud) if (renderer.hit_test_timeline(ev.x, ev.y, CANVAS_WIDTH, self.max_history_tick)) |target_tick| {
                     self.scrub_to_tick(target_tick);
                     return .timeline_scrubbed;
                 };
@@ -2122,7 +2149,7 @@ pub const WasmRuntime = struct {
                 }
 
                 if (self.watching_other_scene()) {
-                    self.set_banner("Watching another room (read-only). Toggle View to return.");
+                    self.notice("Watching another room (read-only). Toggle View to return.");
                     return .none;
                 }
 
@@ -2139,7 +2166,7 @@ pub const WasmRuntime = struct {
                                 self.record_snapshot();
                                 return .walk_issued;
                             }
-                            if (planned or !self.spatial.waypoint_blocked(self.active_world(), wp_id)) self.walk_banner(wp_id) else self.set_banner("That way is blocked.");
+                            if (planned or !self.spatial.waypoint_blocked(self.active_world(), wp_id)) self.walk_banner(wp_id) else self.notice("That way is blocked.");
                             return .walk_issued;
                         }
                     }
@@ -2154,7 +2181,7 @@ pub const WasmRuntime = struct {
                     const who = people[i].entity;
                     if (self.selected_item != .none and who == self.selected_item) {
                         self.selected_item = .none;
-                        self.set_banner("Action cancelled.");
+                        self.notice("Action cancelled.");
                         return .item_selected;
                     }
                     if (self.selected_item == .none and active_vs == null and (self.active_verb == .use_with or frame.hud_hidden) and people[i].usable and who != self.player_entity) {
@@ -2162,7 +2189,7 @@ pub const WasmRuntime = struct {
                         var name_buf: [48]u8 = undefined;
                         const name = dialogue_panel.entity_name(world, who, &name_buf) orelse phrase_mod.text(world, .someone);
                         var buf: [80]u8 = undefined;
-                        self.set_banner(std.fmt.bufPrint(&buf, "Use {s} on what? Right-click to cancel.", .{name}) catch "Use on what?");
+                        self.notice(std.fmt.bufPrint(&buf, "Use {s} on what? Right-click to cancel.", .{name}) catch "Use on what?");
                         return .item_selected;
                     }
                     // The player can be clicked to use an item in hand on themself (D-094), or
@@ -2176,7 +2203,7 @@ pub const WasmRuntime = struct {
                     var buf: [80]u8 = undefined;
                     const vlabel = if (active_vs) |vs| vs.verbs[self.active_custom_verb].label else if (frame.hud_hidden) "USE" else self.active_verb.label();
                     const msg = std.fmt.bufPrint(&buf, "[{s}] {s}", .{ vlabel, name }) catch name;
-                    self.set_banner(msg);
+                    self.notice(msg);
                     return .actor_interacted;
                 }
 
@@ -2196,7 +2223,7 @@ pub const WasmRuntime = struct {
                 // 6. Marks with any other stock verb: a walk.
                 if (active_vs == null and !frame.hud_hidden) if (renderer.hit_test_waypoint(self.window.stage_point(ev.x, ev.y).x, self.window.stage_point(ev.x, ev.y).y, marks, CANVAS_WIDTH, CANVAS_HEIGHT)) |wp_id| {
                     if (self.player_entity != .none) {
-                        if ((try self.plan_walk(wp_id)) or !self.spatial.waypoint_blocked(self.active_world(), wp_id)) self.walk_banner(wp_id) else self.set_banner("That way is blocked.");
+                        if ((try self.plan_walk(wp_id)) or !self.spatial.waypoint_blocked(self.active_world(), wp_id)) self.walk_banner(wp_id) else self.notice("That way is blocked.");
                         return .walk_issued;
                     }
                 };
@@ -2215,8 +2242,8 @@ pub const WasmRuntime = struct {
                         // The mark's ring marks a walk that ends on it; a spot has none.
                         if (planned) {
                             self.window.target_wp = if (t.spot == null) t.mark else null;
-                            self.set_banner("Walking...");
-                        } else self.set_banner("That way is blocked.");
+                            self.notice("Walking...");
+                        } else self.notice("That way is blocked.");
                         return .walk_issued;
                     }
                 }
@@ -2342,7 +2369,7 @@ pub const WasmRuntime = struct {
         var buf: [64]u8 = undefined;
         var name_buf: [48]u8 = undefined;
         const msg = phrase_mod.render(world, .walking_to, &.{.{ .slot = "mark", .value = dialogue_panel.named(world, wp.name, &name_buf) }}, &buf) catch "Walking...";
-        self.set_banner(msg);
+        self.notice(msg);
     }
 
     /// The desktop frame for the current state (D-097), captured as the desktop hosts capture
@@ -2537,6 +2564,14 @@ pub fn export_runtime(comptime decks: []const Deck) void {
         /// Sets the animation clock to the 60 Hz display frames shown since the page started
         /// (P46-03, D-152). The page derives it from elapsed time, so a fast monitor or a
         /// redraw on input does not speed animations up.
+        /// F8 on a page (D-333): shows or hides the developer HUD.
+        fn wasm_toggle_dev_hud() callconv(.c) void {
+            if (runtime()) |rt| {
+                rt.window.toggle_dev_hud();
+                rt.render_frame();
+            }
+        }
+
         fn wasm_set_animation_clock(frames: u32) callconv(.c) void {
             if (runtime()) |rt| rt.window.animation_clock = frames;
         }
@@ -2879,6 +2914,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
     @export(&Exports.wasm_set_tick_progress, .{ .name = "wasm_set_tick_progress" });
     @export(&Exports.wasm_render_frame, .{ .name = "wasm_render_frame" });
     @export(&Exports.wasm_set_animation_clock, .{ .name = "wasm_set_animation_clock" });
+    @export(&Exports.wasm_toggle_dev_hud, .{ .name = "wasm_toggle_dev_hud" });
     @export(&Exports.wasm_framebuffer_ptr, .{ .name = "wasm_framebuffer_ptr" });
     @export(&Exports.wasm_framebuffer_len, .{ .name = "wasm_framebuffer_len" });
     @export(&Exports.wasm_on_pointer_down, .{ .name = "wasm_on_pointer_down" });
@@ -3030,6 +3066,12 @@ test "P19-02: Browser event bridge maps mouse, keyboard, and touch events to BeS
     const cat_res = try rt.dispatch_event(.{ .kind = .key_down, .key_code = 's' });
     try testing.expectEqual(BrowserActionTag.catalyst_triggered, cat_res);
 
+    // A game shows no timeline, so its place takes no scrub (D-333); with the developer HUD
+    // the bar scrubs.
+    try testing.expect(!rt.window.dev_hud);
+    try testing.expect(try rt.dispatch_event(.{ .kind = .pointer_down, .x = 22, .y = 60 }) != BrowserActionTag.timeline_scrubbed);
+    try testing.expectEqual(@as(u64, 1), rt.world.current_tick);
+    rt.window.toggle_dev_hud();
     const scrub_res = try rt.dispatch_event(.{ .kind = .pointer_down, .x = 22, .y = 60 });
     try testing.expectEqual(BrowserActionTag.timeline_scrubbed, scrub_res);
     try testing.expectEqual(@as(u64, 0), rt.world.current_tick);
@@ -4194,6 +4236,8 @@ test "P49-01: desktop and browser draw identical cycled frames and leave world a
         desktop.command_bar_focused = shown.command_bar_focused;
         desktop.command_input = shown.command_input;
         desktop.command_len = shown.command_len;
+        desktop.dev_hud = shown.dev_hud;
+        desktop.log_visible = shown.log_visible;
         desktop.render_frame(frame, rt.is_paused);
         try testing.expectEqual(browser_hash, desktop.frame_hash().?);
         try testing.expectEqualSlices(u8, desktop.canvas.?.pixels, rt.framebuffer);
@@ -4810,5 +4854,48 @@ test "D-332: speech: click boxes each line and holds the clock; timed closes the
         defer rt.deinit();
         for (0..4) |_| try rt.step_tick();
         try testing.expect(!rt.messages.pending());
+    }
+}
+
+test "D-333: a game starts with the player HUD; replies open boxes unless it uses speech: log" {
+    const testing = std.testing;
+    const body =
+        \\scene Quay:
+        \\  cast: Hero, Pilot
+        \\  marks: Steps
+        \\
+        \\routine Wait(Hero):
+        \\  wait 1 ticks
+    ;
+    {
+        const decks = [_]Deck{script_deck("QUAY", "speech: click\n" ++ body)};
+        const rt = try testing.allocator.create(WasmRuntime);
+        defer testing.allocator.destroy(rt);
+        rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+        defer rt.deinit();
+        try testing.expect(!rt.window.dev_hud and !rt.window.log_visible);
+        rt.set_banner("Nothing happens.");
+        try testing.expectEqualStrings("Nothing happens.", rt.messages.front().?.text());
+        _ = rt.messages.advance();
+        rt.notice("Walking to Steps...");
+        try testing.expect(!rt.messages.pending());
+    }
+    {
+        const decks = [_]Deck{script_deck("QUAY", body)};
+        const rt = try testing.allocator.create(WasmRuntime);
+        defer testing.allocator.destroy(rt);
+        rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+        defer rt.deinit();
+        try testing.expect(!rt.window.dev_hud and rt.window.log_visible);
+        rt.set_banner("Nothing happens.");
+        try testing.expect(!rt.messages.pending());
+    }
+    {
+        const decks = [_]Deck{script_deck_with("QUAY", "speech: click\n" ++ body, .{ .dev_hud = true })};
+        const rt = try testing.allocator.create(WasmRuntime);
+        defer testing.allocator.destroy(rt);
+        rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+        defer rt.deinit();
+        try testing.expect(rt.window.dev_hud and rt.window.log_visible);
     }
 }

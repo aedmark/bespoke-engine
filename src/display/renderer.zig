@@ -1647,6 +1647,15 @@ pub const DisplayWindow = struct {
     /// bottom controls bar, and canvas message log) for text-first parser pages that provide
     /// their own transcript and prompt UI.
     show_stage_chrome: bool = true,
+    /// The developer HUD (D-333): the status line, the timeline scrubber, and the help footer.
+    /// On here so offscreen windows and render goldens keep drawing it; a host turns it off
+    /// unless the game or proof asks for it, and F8 toggles it while playing.
+    dev_hud: bool = true,
+    /// Whether the message log under the stage is drawn (D-333). A host shows it with the
+    /// developer HUD or for a `speech: log` game; otherwise replies open message boxes.
+    log_visible: bool = true,
+    /// A `speech: log` game shows its log with or without the developer HUD (D-333).
+    log_always: bool = true,
 
     pub fn init(io: std.Io, title: [:0]const u8, width: i32, height: i32) !DisplayWindow {
         return init_with_audio(io, title, width, height, true);
@@ -2174,11 +2183,11 @@ pub const DisplayWindow = struct {
                 if (saved) |meta| {
                     var buf: [128]u8 = undefined;
                     const msg = std.fmt.bufPrint(&buf, "★ Quick-Saved state ({s}, Tick {d}) ★", .{ meta.get_scene_name(), meta.current_tick }) catch "Quick-Saved!";
-                    self.set_cue_banner(msg, 120);
+                    self.notice(msg, 120);
                     self.play_sfx(.combine);
                     self.show_save_drawer = false;
                 } else |_| {
-                    self.set_cue_banner("Failed to Quick-Save state.", 90);
+                    self.notice("Failed to Quick-Save state.", 90);
                     self.play_sfx(.click);
                 }
                 return true;
@@ -2197,12 +2206,12 @@ pub const DisplayWindow = struct {
                         std.fmt.bufPrint(&buf, "⚠ Primary corrupted! Recovered Quick-Save (.bak) at Tick {d}!", .{res.metadata.current_tick}) catch "Recovered Quick-Save!"
                     else
                         std.fmt.bufPrint(&buf, "<<< Quick-Loaded ({s}, Tick {d}) [PAUSED] <<<", .{ res.metadata.get_scene_name(), res.metadata.current_tick }) catch "Quick-Loaded!";
-                    self.set_cue_banner(msg, 120);
+                    self.notice(msg, 120);
                     self.play_sfx(.alert);
                     self.show_save_drawer = false;
                 } else |err| {
                     // A save from another build is intact but refused (D-162); say so.
-                    self.set_cue_banner(if (err == save_mod.SaveError.SaveFromOtherBuild or err == save_mod.SaveError.SaveNotTranslatable) "That Quick-Save is from another version of the game." else "No valid Quick-Save found to load.", 90);
+                    self.notice(if (err == save_mod.SaveError.SaveFromOtherBuild or err == save_mod.SaveError.SaveNotTranslatable) "That Quick-Save is from another version of the game." else "No valid Quick-Save found to load.", 90);
                     self.play_sfx(.click);
                 }
                 return true;
@@ -2219,11 +2228,11 @@ pub const DisplayWindow = struct {
                         std.fmt.bufPrint(&buf, "★ Saved Quick-Save Slot ({s}, Tick {d}) ★", .{ meta.get_scene_name(), meta.current_tick }) catch "Saved!"
                     else
                         std.fmt.bufPrint(&buf, "★ Saved Slot #{d} ({s}, Tick {d}) ★", .{ slot_id, meta.get_scene_name(), meta.current_tick }) catch "Saved Slot!";
-                    self.set_cue_banner(msg, 120);
+                    self.notice(msg, 120);
                     self.play_sfx(.combine);
                     self.show_save_drawer = false;
                 } else |_| {
-                    self.set_cue_banner("Failed to save slot.", 90);
+                    self.notice("Failed to save slot.", 90);
                     self.play_sfx(.click);
                 }
                 return true;
@@ -2244,7 +2253,7 @@ pub const DisplayWindow = struct {
                         std.fmt.bufPrint(&buf, "<<< Loaded Quick-Save ({s}, Tick {d}) [PAUSED] <<<", .{ res.metadata.get_scene_name(), res.metadata.current_tick }) catch "Loaded!"
                     else
                         std.fmt.bufPrint(&buf, "<<< Loaded Slot #{d} ({s}, Tick {d}) [PAUSED] <<<", .{ slot_id, res.metadata.get_scene_name(), res.metadata.current_tick }) catch "Loaded Slot!";
-                    self.set_cue_banner(msg, 120);
+                    self.notice(msg, 120);
                     self.play_sfx(.alert);
                     self.show_save_drawer = false;
                 } else |err| {
@@ -2253,7 +2262,7 @@ pub const DisplayWindow = struct {
                         std.fmt.bufPrint(&buf, "Slot #{d} is from another version of the game.", .{slot_id}) catch "That save is from another version."
                     else
                         std.fmt.bufPrint(&buf, "Slot #{d} is empty or unrecoverable.", .{slot_id}) catch "Empty slot.";
-                    self.set_cue_banner(msg, 90);
+                    self.notice(msg, 90);
                     self.play_sfx(.click);
                 }
                 return true;
@@ -2290,8 +2299,26 @@ pub const DisplayWindow = struct {
     /// Shows `text` as the newest line of the message log (D-099). `duration_frames` is kept
     /// for callers but no longer used: lines stay until newer ones push them off. A line equal
     /// to the newest is not repeated, so a host may set the same banner every frame.
+    /// A reply or narration line: the log, or a message box when the log is hidden (D-333).
     pub fn set_cue_banner(self: *DisplayWindow, text: []const u8, duration_frames: u32) void {
         _ = duration_frames;
+        self.log_only(text);
+        if (!self.log_visible and text.len > 0) self.queue_message("", text);
+    }
+
+    /// The window's own status chatter (walking, speed, cancelled actions, saves): the log only,
+    /// so it never opens a box when the log is hidden (D-333).
+    pub fn notice_log(self: *DisplayWindow, text: []const u8, duration_frames: u32) void {
+        self.notice(text, duration_frames);
+    }
+
+    fn notice(self: *DisplayWindow, text: []const u8, duration_frames: u32) void {
+        _ = duration_frames;
+        self.log_only(text);
+    }
+
+    /// The log alone, for a line that opens its own box (`say` under `speech:`, D-332).
+    pub fn log_only(self: *DisplayWindow, text: []const u8) void {
         const slice = font.truncate_utf8(text, self.cue_banner_text.len);
         const len = slice.len;
         @memcpy(self.cue_banner_text[0..len], slice);
@@ -2350,6 +2377,8 @@ pub const DisplayWindow = struct {
     }
 
     fn log_reserve_for(self: *const DisplayWindow, text_width: i32) i32 {
+        // A hidden log reserves nothing, so message boxes sit as low as the panel rule allows.
+        if (!self.log_visible) return 0;
         var rows: [LOG_ROWS]LogRow = undefined;
         const n = self.log_rows_for(&rows, text_width);
         if (n == 0) return 0;
@@ -2413,7 +2442,7 @@ pub const DisplayWindow = struct {
                 self.current_tick_interval_ms,
                 1000.0 / @as(f32, @floatFromInt(self.current_tick_interval_ms)),
             }) catch "Speed slowed";
-        self.set_cue_banner(msg, 60);
+        self.notice(msg, 60);
     }
 
     /// Increases simulation clock speed (decreases milliseconds per tick) (D-028).
@@ -2431,7 +2460,7 @@ pub const DisplayWindow = struct {
                 self.current_tick_interval_ms,
                 1000.0 / @as(f32, @floatFromInt(self.current_tick_interval_ms)),
             }) catch "Speed increased";
-        self.set_cue_banner(msg, 60);
+        self.notice(msg, 60);
     }
 
     /// Displays an active speech balloon or branching dialogue choice tree (P7-04, P13-03, D-009, D-015).
@@ -2530,6 +2559,20 @@ pub const DisplayWindow = struct {
     pub fn queue_message(self: *DisplayWindow, speaker: []const u8, text: []const u8) void {
         self.messages.push(speaker, text);
         if (self.messages.pending()) self.hovered_choice = null;
+    }
+
+    /// F8 (D-333): shows or hides the developer HUD. The log follows it, except in a
+    /// `speech: log` game, whose log always shows (`log_always`).
+    pub fn toggle_dev_hud(self: *DisplayWindow) void {
+        self.dev_hud = !self.dev_hud;
+        self.log_visible = self.dev_hud or self.log_always;
+    }
+
+    /// The player HUD or the developer HUD (D-333), from the host's start.
+    pub fn set_dev_hud(self: *DisplayWindow, on: bool, log_always: bool) void {
+        self.dev_hud = on;
+        self.log_always = log_always;
+        self.log_visible = on or log_always;
     }
 
     /// True while a click-through message waits to be dismissed.
@@ -3071,7 +3114,7 @@ pub const DisplayWindow = struct {
         self.target_wp = wp;
         var buf: [64]u8 = undefined;
         const banner = std.fmt.bufPrint(&buf, "Walking to {s}...", .{target_name}) catch "Walking...";
-        self.set_cue_banner(banner, 60);
+        self.notice(banner, 60);
         return .{ .walk_player = wp };
     }
 
@@ -3094,7 +3137,7 @@ pub const DisplayWindow = struct {
         if (action) |act| self.approach = .{ .action = act, .wp = t.mark, .asked_tick = frame.tick, .fresh = true, .to_spot = t.spot != null };
         var buf: [64]u8 = undefined;
         const banner = std.fmt.bufPrint(&buf, "Walking to {s}...", .{name}) catch "Walking...";
-        self.set_cue_banner(banner, 60);
+        self.notice(banner, 60);
         return .{ .walk_player = t.mark };
     }
 
@@ -3112,7 +3155,7 @@ pub const DisplayWindow = struct {
         if (action) |act| self.approach = .{ .action = act, .wp = t.mark, .asked_tick = frame.tick, .fresh = true, .to_spot = t.spot != null };
         var buf: [64]u8 = undefined;
         const banner = std.fmt.bufPrint(&buf, "Walking to {s}...", .{name}) catch "Walking...";
-        self.set_cue_banner(banner, 60);
+        self.notice(banner, 60);
         return .{ .walk_player = t.mark };
     }
 
@@ -3138,7 +3181,7 @@ pub const DisplayWindow = struct {
         }
         if (a.seen_moving) {
             self.approach = null;
-            self.set_cue_banner("You can't get there from here.", 0);
+            self.notice("You can't get there from here.", 0);
         }
         return null;
     }
@@ -3256,7 +3299,7 @@ pub const DisplayWindow = struct {
                         if (self.selected_inventory_item != null or self.selected_tool_actor != null) {
                             self.selected_inventory_item = null;
                             self.selected_tool_actor = null;
-                            self.set_cue_banner("Action cancelled.", 60);
+                            self.notice("Action cancelled.", 60);
                             self.play_sfx(.click);
                             return .none;
                         }
@@ -3271,7 +3314,7 @@ pub const DisplayWindow = struct {
                     } else if (event.button.button == c.SDL_BUTTON_LEFT) {
                         if (chrome) {
                             // 1. Check Timeline Scrubber (P9-02, D-011)
-                            if (hit_test_timeline(event.button.x, event.button.y, self.width, frame.max_history_tick)) |target_tick| {
+                            if (if (self.dev_hud) hit_test_timeline(event.button.x, event.button.y, self.width, frame.max_history_tick) else null) |target_tick| {
                                 self.play_sfx(.click);
                                 return .{ .scrub_to_tick = target_tick };
                             }
@@ -3288,7 +3331,7 @@ pub const DisplayWindow = struct {
                                     if (self.selected_inventory_item != null or self.selected_tool_actor != null) {
                                         self.selected_inventory_item = null;
                                         self.selected_tool_actor = null;
-                                        self.set_cue_banner("Action cancelled.", 60);
+                                        self.notice("Action cancelled.", 60);
                                     }
                                     self.active_custom_verb = slot;
                                     self.play_sfx(.click);
@@ -3300,7 +3343,7 @@ pub const DisplayWindow = struct {
                                     if (self.selected_inventory_item != null or self.selected_tool_actor != null) {
                                         self.selected_inventory_item = null;
                                         self.selected_tool_actor = null;
-                                        self.set_cue_banner("Action cancelled.", 60);
+                                        self.notice("Action cancelled.", 60);
                                     }
                                     self.active_verb = verb;
                                     self.play_sfx(.click);
@@ -3320,7 +3363,7 @@ pub const DisplayWindow = struct {
                                         const iname = if (sel_idx < frame.inventory_count) words(frame.inventory[sel_idx].get_name()) else "item";
                                         const pname = if (p_idx < frame.party_count) words(frame.party[p_idx].get_name()) else "member";
                                         const banner = std.fmt.bufPrint(&buf, "Giving {s} to {s}...", .{ iname, pname }) catch "Transferring item...";
-                                        self.set_cue_banner(banner, 90);
+                                        self.notice(banner, 90);
                                         return UserAction{
                                             .transfer_inventory_item = .{
                                                 .item_index = sel_idx,
@@ -3363,7 +3406,7 @@ pub const DisplayWindow = struct {
                                     if (primary_idx == idx) {
                                         // Clicking same selected item deselects it
                                         self.selected_inventory_item = null;
-                                        self.set_cue_banner("Item unselected.", 60);
+                                        self.notice("Item unselected.", 60);
                                         self.play_sfx(.click);
                                         return .none;
                                     } else {
@@ -3373,7 +3416,7 @@ pub const DisplayWindow = struct {
                                         const p_name = if (primary_idx < frame.inventory_count) words(frame.inventory[primary_idx].get_name()) else "item";
                                         const s_name = if (idx < frame.inventory_count) words(frame.inventory[idx].get_name()) else "item";
                                         const banner = std.fmt.bufPrint(&buf, "Using {s} on {s}...", .{ p_name, s_name }) catch "Combining items...";
-                                        self.set_cue_banner(banner, 90);
+                                        self.notice(banner, 90);
                                         self.play_sfx(.combine);
                                         return .{
                                             .combine_inventory_items = .{
@@ -3389,7 +3432,7 @@ pub const DisplayWindow = struct {
                                     var buf: [64]u8 = undefined;
                                     const iname = if (idx < frame.inventory_count) words(frame.inventory[idx].get_name()) else "item";
                                     const banner = std.fmt.bufPrint(&buf, "Use {s} with...", .{iname}) catch "Use item with...";
-                                    self.set_cue_banner(banner, 180);
+                                    self.notice(banner, 180);
                                     self.play_sfx(.click);
                                     return .none;
                                 }
@@ -3401,7 +3444,7 @@ pub const DisplayWindow = struct {
                             if (self.selected_inventory_item != null or self.selected_tool_actor != null) {
                                 self.selected_inventory_item = null;
                                 self.selected_tool_actor = null;
-                                self.set_cue_banner("Action cancelled.", 60);
+                                self.notice("Action cancelled.", 60);
                             }
 
                             // 4a. Check direct Waypoint hit (P3-02, P7-02)
@@ -3440,7 +3483,7 @@ pub const DisplayWindow = struct {
                                     self.play_sfx(.footstep);
                                     var buf: [64]u8 = undefined;
                                     const banner = std.fmt.bufPrint(&buf, "Walking to {s}...", .{words(hs.get_name())}) catch "Walking...";
-                                    self.set_cue_banner(banner, 60);
+                                    self.notice(banner, 60);
                                     return UserAction{ .walk_player = wp_id };
                                 }
                             }
@@ -3471,7 +3514,7 @@ pub const DisplayWindow = struct {
                                     self.play_sfx(.footstep);
                                     var buf: [64]u8 = undefined;
                                     const banner = std.fmt.bufPrint(&buf, "Approaching {s}...", .{words(act_ent.get_name())}) catch "Walking...";
-                                    self.set_cue_banner(banner, 60);
+                                    self.notice(banner, 60);
                                     return UserAction{ .walk_player = wp_id };
                                 }
                             }
@@ -3486,13 +3529,13 @@ pub const DisplayWindow = struct {
                                     self.target_wp = if (t.spot == null) t.mark else null;
                                     self.walk_spot = if (t.spot) |spot| .{ .spot = spot, .direct = t.direct } else null;
                                     self.play_sfx(.footstep);
-                                    self.set_cue_banner("Walking...", 45);
+                                    self.notice("Walking...", 45);
                                     return UserAction{ .walk_player = t.mark };
                                 }
                                 if (find_nearest_waypoint(ground.x, ground.y, frame.waypoints[0..frame.waypoint_count], self.width, self.height)) |wp_id| {
                                     self.target_wp = wp_id;
                                     self.play_sfx(.footstep);
-                                    self.set_cue_banner("Walking...", 45);
+                                    self.notice("Walking...", 45);
                                     return UserAction{ .walk_player = wp_id };
                                 }
                             }
@@ -3527,7 +3570,7 @@ pub const DisplayWindow = struct {
                                 } else if (self.selected_tool_actor) |tool| {
                                     self.selected_tool_actor = null;
                                     if (target.entity == tool) {
-                                        self.set_cue_banner("Action cancelled.", 60);
+                                        self.notice("Action cancelled.", 60);
                                         self.play_sfx(.click);
                                         return .none;
                                     }
@@ -3544,7 +3587,7 @@ pub const DisplayWindow = struct {
                                     self.selected_tool_actor = target.entity;
                                     var buf: [64]u8 = undefined;
                                     const banner = std.fmt.bufPrint(&buf, "Use {s} with...", .{words(target.get_name())}) catch "Use with...";
-                                    self.set_cue_banner(banner, 180);
+                                    self.notice(banner, 180);
                                     self.play_sfx(.click);
                                     return .none;
                                 } else if (frame.hud_hidden) {
@@ -3622,7 +3665,7 @@ pub const DisplayWindow = struct {
                                     if (clicked_wp) |wp_id| {
                                         if (self.selected_inventory_item != null) {
                                             self.selected_inventory_item = null;
-                                            self.set_cue_banner("Action cancelled.", 60);
+                                            self.notice("Action cancelled.", 60);
                                         }
                                         self.active_verb = .walk;
                                         self.target_wp = wp_id;
@@ -3884,6 +3927,10 @@ pub const DisplayWindow = struct {
                         },
                         c.SDLK_F1, c.SDLK_d => {
                             self.show_debug_overlay = !self.show_debug_overlay;
+                            return .toggle_debug;
+                        },
+                        c.SDLK_F8 => {
+                            self.toggle_dev_hud();
                             return .toggle_debug;
                         },
                         c.SDLK_F2 => {
@@ -4498,6 +4545,8 @@ pub const DisplayWindow = struct {
             cv.origin_x = 0;
         }
         if (self.chrome_visible(frame)) {
+        // The status line and timeline are the developer HUD (D-333); a player sees the stage.
+        if (self.dev_hud) {
         self.fill_rect(0, 0, self.width, 48, Color.hud_bg);
         self.draw_line(0, 48, self.width, 48, Color.panel_border);
 
@@ -4530,6 +4579,7 @@ pub const DisplayWindow = struct {
             ) catch "BeSpoke Engine";
         const status_col = if (is_paused) Color.status_paused else Color.status_running;
         self.draw_text(top_text, 20, 16, 2, status_col);
+        }
 
         // 6-host. The theme's own HUD elements, above the status bar (D-041)
         if (self.theme) |t| if (t.hud) |draw| draw(&self.canvas.?, frame);
@@ -4572,7 +4622,8 @@ pub const DisplayWindow = struct {
             }
         }
 
-        // 6b. Interactive Time-Travel Timeline Scrubber Bar (P9-02, D-011)
+        // 6b. Interactive Time-Travel Timeline Scrubber Bar (P9-02, D-011), developer HUD only.
+        if (self.dev_hud) {
         const tb_x: i32 = 20;
         const tb_y: i32 = 50;
         const tb_w: i32 = self.width - 40;
@@ -4604,6 +4655,7 @@ pub const DisplayWindow = struct {
         const tb_scale: i32 = if (font.text_width(tb_text, 2) <= tb_w - 16) 2 else 1;
         const tb_text_y = tb_y + @divTrunc(tb_h - font.FONT_HEIGHT * tb_scale, 2);
         self.draw_text_fit(tb_text, tb_x + 8, tb_text_y, tb_w - 16, tb_scale, Color.hud_text);
+        }
 
         const bar_y = self.height - 80;
 
@@ -4759,7 +4811,9 @@ pub const DisplayWindow = struct {
             self.render_distaff(&frame.distaff);
         }
 
-        // 8. Bottom Controls HUD Bar
+        // 8. Bottom Controls HUD Bar: key help is the developer HUD (D-333), except the
+        // distaff's note keys, which a player needs to play.
+        if (self.dev_hud or frame.distaff.enabled) {
         self.fill_rect(0, self.height - 44, self.width, 44, Color.hud_bg);
         self.draw_line(0, self.height - 44, self.width, self.height - 44, Color.panel_border);
         const theme_footer: ?FooterHint = if (self.theme) |t| (if (t.footer) |ask| ask(frame) else null) else null;
@@ -4783,6 +4837,7 @@ pub const DisplayWindow = struct {
                 Color.hud_subtext,
             );
         }
+        }
 
         // 8. The message log under the stage (D-099): the newest line brightest at the bottom,
         // older lines dimmer above it, each wrapped to the band, on a dark band so they read
@@ -4790,7 +4845,7 @@ pub const DisplayWindow = struct {
         const log_edge = self.log_right(frame.distaff.enabled);
         const log_text_width = log_edge - 24;
         var log: [LOG_ROWS]LogRow = undefined;
-        const log_n = self.log_rows_for(&log, log_text_width);
+        const log_n = if (self.log_visible) self.log_rows_for(&log, log_text_width) else 0;
         if (log_n > 0) {
             const bottom = self.log_bottom();
             const top = bottom - self.log_reserve_for(log_text_width);
@@ -7668,4 +7723,57 @@ test "P69-04 / D-330: Portrait renders close-up inset in dialogue and beat panel
     try testing.expectEqual(@as(u8, coral.r), cv.get_pixel(dc_x, dc_y).r);
     try testing.expectEqual(@as(?u8, null), hit_test_dialogue_panel(dc_x, dpanel.rect.y + dpanel.layout.choice_top[0] + 4, &win.active_balloon.?, &dpanel));
     try testing.expectEqual(@as(?u8, 0), hit_test_dialogue_panel(dpanel.rect.x + dpanel.layout.text_x + 4, dpanel.rect.y + dpanel.layout.choice_top[0] + 4, &win.active_balloon.?, &dpanel));
+}
+
+/// Whether a frame drew any string starting with `prefix` (D-333).
+fn drew_text_starting(probe: *const canvas_mod.TextProbe, prefix: []const u8) bool {
+    for (probe.draws[0..probe.count]) |d| {
+        if (std.mem.startsWith(u8, d.get_text(), prefix)) return true;
+    }
+    return false;
+}
+
+test "D-333: the player HUD hides the status line, timeline, help footer, and log; F8 shows them" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(std.testing.io, 1280, 720);
+    defer win.deinit();
+    var probe = canvas_mod.TextProbe{};
+    win.canvas.?.text_probe = &probe;
+    defer win.canvas.?.text_probe = null;
+    var frame = std.mem.zeroes(RenderFrame);
+    frame.max_history_tick = 3;
+
+    win.set_dev_hud(false, false);
+    win.set_cue_banner("The valve hisses.", 0);
+    // A reply opens a box when the log is hidden; the window's own chatter never does.
+    try testing.expect(win.messages.pending());
+    _ = win.messages.advance();
+    win.notice_log("Walking to Rail...", 0);
+    try testing.expect(!win.messages.pending());
+    win.render_frame(&frame, false);
+    try testing.expect(!drew_text_starting(&probe, "BeSpoke Engine"));
+    try testing.expect(!drew_text_starting(&probe, "TIMELINE"));
+    try testing.expect(!drew_text_starting(&probe, "[Click]"));
+    try testing.expect(!drew_text_starting(&probe, "The valve hisses."));
+    // The log still keeps every line for when it is shown.
+    try testing.expectEqualStrings("Walking to Rail...", win.log_line(win.log_count - 1));
+
+    win.toggle_dev_hud();
+    try testing.expect(win.dev_hud and win.log_visible);
+    probe.count = 0;
+    win.render_frame(&frame, false);
+    try testing.expect(drew_text_starting(&probe, "BeSpoke Engine"));
+    try testing.expect(drew_text_starting(&probe, "TIMELINE"));
+    try testing.expect(drew_text_starting(&probe, "[Click]"));
+    try testing.expect(drew_text_starting(&probe, "The valve hisses."));
+    // With the log shown, a reply goes to the log and opens no box.
+    win.set_cue_banner("Nothing happens.", 0);
+    try testing.expect(!win.messages.pending());
+
+    // A `speech: log` game keeps its log under the player HUD.
+    win.set_dev_hud(false, true);
+    try testing.expect(!win.dev_hud and win.log_visible);
+    win.toggle_dev_hud();
+    win.toggle_dev_hud();
+    try testing.expect(win.log_visible);
 }

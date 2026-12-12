@@ -417,7 +417,7 @@ comptime {
     wasm.export_runtime(&[_]wasm.Deck{
         // Deck 0, the Play window and the stage page: the command bar as `bespoke init` games
         // have it (D-057), so a typed game plays here too.
-        .{ .title = "STUDIO PLAY", .load = load, .command_bar = true },
+        .{ .title = "STUDIO PLAY", .load = load, .command_bar = true, .dev_hud = true },
         // Deck 1, the text page (D-207).
         .{ .title = "STUDIO TEXT", .load = load_text, .after_tick = after_text_tick, .on_typed = typed_text, .keyed = false },
     });

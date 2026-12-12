@@ -35,6 +35,8 @@ const image_decks = [_]wasm.Deck{
     wasm.script_deck_with("IMAGE STAGE", image_stage.SCRIPT, .{
         .player = "Lamplighter",
         .intro = "Image stage: a room drawn from indexed pixel art.",
+        // A proof demo, recorded with the developer HUD (D-333).
+        .dev_hud = true,
     }),
 };
 

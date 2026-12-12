@@ -153,7 +153,8 @@ speech: click
 - `click`: each line also opens a box with the speaker's name and portrait (D-330), one at a time in order. While a box waits, a realtime clock holds, so nothing happens behind it; a click, Enter, Space, or S closes it.
 - `timed`: the same box closes on its own after the line's talk time (about three display frames a byte, from one to six seconds), and the clock keeps running. It shows no "click to continue" hint; a click still closes it early.
 - `log`: the default; lines appear in the log only.
-- The log keeps every line in every style. Headless runs ignore the style. A game has one speech style; a second `speech:` line is a compile error. `speech` stays usable as a name.
+- The log keeps every line in every style. Headless runs ignore the style.
+- Games start with the player HUD (D-333): the log under the stage shows only with the developer HUD (F8) or in a `speech: log` game. Under `click` or `timed`, replies such as LOOK text and "Nothing happens." open boxes too, with no speaker. A game has one speech style; a second `speech:` line is a compile error. `speech` stays usable as a name.
 
 ## The clock (P48-22, D-188)
 

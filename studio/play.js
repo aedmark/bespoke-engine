@@ -239,6 +239,12 @@ function createPlay(desk, screen, hooks) {
     if (!win || desk.activeWindow !== win || !x || P.status !== 'running') return;
     if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.veil')) return;
     wakeAudio();
+    // F8 shows or hides the developer HUD (D-333).
+    if (e.key === 'F8' && guard((m) => m.wasm_toggle_dev_hud)) {
+      e.preventDefault();
+      guard((m) => m.wasm_toggle_dev_hud());
+      return;
+    }
     // A typed-command bar, if the game has one, takes every key while it has the keyboard.
     if (guard((m) => m.wasm_command_bar_focused())) {
       e.preventDefault();

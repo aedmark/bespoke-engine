@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **The player HUD by default** (P72-03, D-333): games open without the engine's status line, timeline, key-help footer, and message log; the verb bar and inventory stay. F8 shows them while playing, and `bespoke run --dev-hud` starts with them. With the log hidden, replies open message boxes; a game on `speech: log` keeps its log. Proof pages and Studio keep the developer HUD. Generated pages map F8 (`wasm_toggle_dev_hud`).
+
 - **Timed boxes drop the click hint** (D-332): under `speech: timed` a message box no longer says "Click or press Enter to continue", since it closes on its own. A click still closes it early.
 
 - **Starter smoke check closes message boxes** (P72-03, D-332): `bespoke init` now writes a `web/smoke.js` that presses Enter while a message box waits, so a game with `speech: click` still reaches tick 40. Projects made with 1.10.0 can copy the loop from the template.

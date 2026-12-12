@@ -8,12 +8,14 @@
   body { margin: 0; background: #12161d; color: #c8d0dc; font: 14px system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; }
   canvas { margin-top: 16px; width: min(96vw, 1280px); image-rendering: pixelated; border: 1px solid #2c3442; }
   p { max-width: 640px; text-align: center; }
+  p.dev { color: #7c8698; font-size: 12px; }
 </style>
 </head>
 <body>
 <canvas id="stage" width="1280" height="720"></canvas>
 <p id="controls"><button id="sound" type="button">Sound: off</button></p>
-<p>Click a mark to walk. Right-click changes the verb. H asks for a hint, Space pauses, N steps, R rewinds, and the number keys answer a dialogue. I opens the state inspector: arrows select, Enter centres, Backspace goes back, Home resets, F filters.</p>
+<p>Click a mark to walk. Right-click changes the verb. H asks for a hint, and the number keys answer a dialogue.</p>
+<p class="dev">For the developer: F8 shows the engine's HUD (status, timeline, key help, and log). Space pauses, N steps, R rewinds, and I opens the state inspector: arrows select, Enter centres, Backspace goes back, Home resets, F filters.</p>
 <script>
 // Loads {{name}}.wasm (the engine's browser runtime with the game's compiled script) and drives it:
 // One tick a second (D-028), 60 Hz display redraw, pointer and key events in, the RGBA framebuffer out.
@@ -96,6 +98,13 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   // Named keys reach the state inspector as their DOM keyCodes; other keys as characters.
   const NAMED = { ArrowLeft: 37, ArrowRight: 39, Enter: 13, Backspace: 8, Home: 36 };
   window.addEventListener('keydown', (e) => {
+    // F8 shows or hides the engine's developer HUD: status line, timeline, key help, and log.
+    if (e.key === 'F8' && w.wasm_toggle_dev_hud) {
+      e.preventDefault();
+      w.wasm_toggle_dev_hud();
+      draw();
+      return;
+    }
     // A typed-command bar, if the game has one, takes every key while it has the keyboard:
     // editing keys by code, the rest as characters.
     if (w.wasm_command_bar_focused && w.wasm_command_bar_focused()) {

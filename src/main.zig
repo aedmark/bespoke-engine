@@ -13,7 +13,7 @@ const usage = (if (build_options.desktop) "" else "Static CLI: runs scripts head
     \\BeSpoke Engine - Standalone Simulation Spine & Narrative Game DSL
     \\
     \\Usage:
-    \\  bespoke run <script.bespoke | game.bspk> [--headless] [--no-audio] [--ticks N] [--input <file>] [--facts] [--seed N] [--root <dir>]
+    \\  bespoke run <script.bespoke | game.bspk> [--headless] [--no-audio] [--dev-hud] [--ticks N] [--input <file>] [--facts] [--seed N] [--root <dir>]
     \\  bespoke compile <script.bespoke> -o <game.bspk> [--deps <file.d>] [--root <dir>]
     \\  bespoke check <script.bespoke> [--kind] [--root <dir>]
     \\  bespoke import <art.png> --name <Image> [--frames WxH] [--script <script.bespoke>] [--root <dir>] [-o <file>]
@@ -40,6 +40,7 @@ pub fn main(init: std.process.Init) !void {
 
     var headless = !build_options.desktop;
     var no_audio = false;
+    var dev_hud = false;
     var ticks: usize = 20;
     var subcommand: Subcommand = .help;
     var target_file: ?[]const u8 = null;
@@ -84,6 +85,8 @@ pub fn main(init: std.process.Init) !void {
             headless = true;
         } else if (std.mem.eql(u8, arg, "--no-audio")) {
             no_audio = true;
+        } else if (std.mem.eql(u8, arg, "--dev-hud")) {
+            dev_hud = true;
         } else if (std.mem.eql(u8, arg, "--input")) {
             input_file = args.next() orelse return fail(stdout, "'--input' needs a file of '<tick> <command>' lines");
         } else if (std.mem.eql(u8, arg, "--seed")) {
@@ -175,6 +178,7 @@ pub fn main(init: std.process.Init) !void {
                 .ticks = ticks,
                 .is_headless = headless,
                 .no_audio = no_audio,
+                .dev_hud = dev_hud,
                 .verbose = true,
                 .input = input,
                 .print_facts = print_facts,

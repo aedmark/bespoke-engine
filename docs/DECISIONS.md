@@ -4208,6 +4208,22 @@ A broadcaster seeking to report unarrested crimes selects the nearest unaware en
 
 **Update, 2026-12-11 (after 1.10.0):** a desktop check showed timed boxes still asking the player to "Click or press Enter to continue". A timed box now lays out no hint row (`Beats.timed`, `Beats.hint`, set by both hosts from the script); a click still closes it early.
 
+## D-333 The Player HUD by Default, the Developer HUD on F8 (`dev_hud`) (2026-12-11, status: accepted; P72-03, extends D-011, D-099, D-332)
+
+**Context.** The jam playtest showed that a game in the browser or the desktop window opens with the engine's own furniture: a status line with the tick and fact count, the timeline scrubber, a footer of engine keys, and the message log above the verb bar. A player of a finished game would not see these. The one existing switch, `show_stage_chrome`, hides the verb bar and inventory too, which players need.
+
+**Decision.**
+1. The developer HUD is the status line, the timeline scrubber, and the key-help footer. `DisplayWindow.dev_hud` gates their drawing, and the timeline takes no click while hidden. The verb bar, inventory, party portraits, command bar, theme HUD, and the distaff's note-key footer stay.
+2. Hosts start games with the player HUD: `Deck.dev_hud` and `ScriptDeckOptions.dev_hud` default to false in the browser, and `RunConfig.dev_hud` (`bespoke run --dev-hud`) in the desktop runner. The window's own field defaults to true, so offscreen windows and render goldens are unchanged.
+3. Proofs opt in, since they demonstrate rewinding and the timeline: every proof deck, the golden test's image deck, Studio's play window, and the desktop proofs (which keep the window default).
+4. F8 toggles the developer HUD on desktop (`DisplayWindow.toggle_dev_hud`) and on pages (`wasm_toggle_dev_hud`, a supported export, mapped on the generated page, the proof pages, and Studio).
+5. The message log shows with the developer HUD, and always in a `speech: log` game. While it is hidden, replies (script responses, "Nothing happens.", hints, inventory looks) open a message box with no speaker, following the game's `speech:` style. Status chatter (walking, the verb, cancelled actions, rewinds, scene arrivals, saves) goes to the log only (`DisplayWindow.notice`, `WasmRuntime.notice`), so it never opens a box. The log keeps every line for when F8 shows it.
+
+**Alternatives considered.**
+- Only new projects get the player HUD: rejected by the maintainer; existing games would keep showing engine furniture to players.
+- A script line such as `hud: player`: rejected as the default way; the player HUD is what a game wants unless it says otherwise.
+- A slim fading line for replies: rejected for boxes, which already follow the game's speech style.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
