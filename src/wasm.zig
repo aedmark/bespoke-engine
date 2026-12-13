@@ -57,6 +57,7 @@ const renderer = @import("display/renderer.zig");
 const save_mod = @import("save.zig");
 const beats_mod = @import("display/beats.zig");
 const talk_mod = @import("display/talk.zig");
+const balloons_mod = @import("display/balloons.zig");
 
 pub const World = world_mod.World;
 pub const EntityId = world_mod.EntityId;
@@ -1739,7 +1740,7 @@ pub const WasmRuntime = struct {
             // A boxed line opens its own box; the log keeps it either way (D-332, D-333).
             if (boxed) {
                 self.log_banner(shown);
-                self.queue_message(line.speaker, line.text);
+                if (self.speech() == .above and line.speaker.len > 0) self.window.say_above(line.speaker, line.text) else self.queue_message(line.speaker, line.text);
             } else self.set_banner(shown);
         }
     }
@@ -1764,7 +1765,7 @@ pub const WasmRuntime = struct {
     /// Under `speech: timed` the box showing now closes once its speaker would stop talking
     /// (`talk.frames_for`, D-298), on the page's display clock (D-332).
     fn expire_message(self: *WasmRuntime) void {
-        if (self.speech() != .timed) return;
+        if (self.speech() != .timed and self.speech() != .above) return;
         const front = self.messages.front() orelse {
             _ = self.messages.expire(self.window.animation_clock, 0);
             return;
@@ -2460,7 +2461,7 @@ pub const WasmRuntime = struct {
         }
         w.messages = self.messages;
         // A timed box closes on its own, so it shows no click hint (D-332).
-        w.messages.timed = self.speech() == .timed;
+        w.messages.timed = self.speech() == .timed or self.speech() == .above;
         w.sync_dialogue_balloon(frame);
 
         if (self.inspector_open or self.watching_other_scene()) {
@@ -2502,6 +2503,8 @@ pub const WasmRuntime = struct {
         w.talk_messages = &self.messages;
         defer w.talk_messages = null;
         w.render_frame(frame, self.is_paused);
+        // A `speech: above` line whose speaker was not on the stage opens a box (D-352).
+        for (w.take_spilled()) |b| self.queue_message(b.who(), b.text());
         if (self.inspector_open) w.render_state_overlay(frame);
     }
 
@@ -4939,6 +4942,55 @@ test "D-332: speech: click boxes each line and holds the clock; timed closes the
         for (0..4) |_| try rt.step_tick();
         try testing.expect(!rt.messages.pending());
     }
+}
+
+test "D-352: speech: above draws each line over its speaker, and a speaker off the stage gets a box" {
+    const testing = std.testing;
+    const body =
+        \\speech: above
+        \\scene Quay:
+        \\  cast: Hero, Pilot
+        \\  marks: Steps
+        \\
+        \\routine Talk(Pilot):
+        \\  say Pilot: "Mind the gap."
+        \\  say Scene: "The tide turns."
+    ;
+    const decks = [_]Deck{script_deck("QUAY", body)};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    try testing.expectEqual(compiler_mod.codegen.SpeechMode.above, rt.speech());
+    while (rt.window.balloons.count == 0 and rt.clock() < 6) try rt.step_tick();
+    // The speaker's line is a balloon, not a box. Narration is the Scene's, who is not on the
+    // stage, so it spills into a box when drawn.
+    try testing.expectEqual(@as(usize, 2), rt.window.balloons.count);
+    try testing.expectEqualStrings("Pilot", rt.window.balloons.items[0].who());
+    try testing.expectEqualStrings("Mind the gap.", rt.window.balloons.items[0].text());
+    try testing.expect(!rt.messages.pending());
+    // A balloon neither holds the clock nor waits for a click.
+    try testing.expect(!rt.reading());
+    rt.window.animation_clock = 500;
+    rt.render_frame();
+    try testing.expect(!rt.window.balloons.items[0].boxed);
+    try testing.expect(rt.window.balloons.items[1].boxed);
+    try testing.expectEqualStrings("The tide turns.", rt.messages.front().?.text());
+    // After its talk time and the linger, the balloon is gone.
+    rt.window.animation_clock = 500 + talk_mod.frames_for("Mind the gap.".len) + balloons_mod.LINGER_FRAMES;
+    rt.render_frame();
+    try testing.expectEqual(@as(usize, 0), rt.window.balloons.count);
+
+    // A line said by someone who is not on the stage opens a box instead of vanishing.
+    rt.window.say_above("Nobody", "Is anyone there?");
+    rt.render_frame();
+    try testing.expectEqual(@as(usize, 0), rt.window.spilled.count);
+    var found = false;
+    var k: usize = 0;
+    while (k < rt.messages.count) : (k += 1) {
+        if (std.mem.eql(u8, rt.messages.items[(rt.messages.head + k) % beats_mod.CAPACITY].text(), "Is anyone there?")) found = true;
+    }
+    try testing.expect(found);
 }
 
 test "D-333: a game starts with the player HUD; replies open boxes unless it uses speech: log" {

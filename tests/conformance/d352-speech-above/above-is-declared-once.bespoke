@@ -1,0 +1,8 @@
+# `above` is a speech style, so a second `speech:` line is still refused.
+# pins: D-352
+# expect error: UnexpectedToken 6:1
+
+speech: above
+speech: log
+
+entity Hero

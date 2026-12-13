@@ -142,7 +142,7 @@ on cue Uses(Hero, Door):
 | Say different words for each state | `text Name:` with `if` rows and an `else:` row, then `{Name}` in a `say` | [Text blocks](script_spec.md#text-blocks-p73-03-d-338) |
 | Answer a verb on a prop in one line | `respond Door:` with `Takes: "..."` rows, and `look Door: "..."` | [Verb responses](script_spec.md#verb-responses-p59-02-d-272) |
 | Reuse one conversation for several people | `dialogue Ask(who):` and `talk Ask(Ines)` | [Dialogue blocks](script_spec.md#dialogue-blocks-p47-15-d-206) |
-| Show lines in click-through boxes | `speech: click` or `speech: timed` | [Speech boxes](script_spec.md#speech-boxes-p72-03-d-332) |
+| Show lines in click-through boxes, or over the speaker's head | `speech: click`, `speech: timed`, or `speech: above` | [Speech boxes and balloons](script_spec.md#speech-boxes-and-balloons-p72-03-d-332-p72-04-d-352) |
 | Give a speaker a close-up | `portrait Operator: OperatorPortrait` | [Pixel art](script_spec.md#pixel-art-p46-03-d-152-d-155-d-166) |
 
 ```bespoke

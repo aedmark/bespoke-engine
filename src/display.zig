@@ -33,6 +33,8 @@ pub const dialogue_panel = @import("display/dialogue_panel.zig");
 pub const beats = @import("display/beats.zig");
 /// Who is talking, timed by each line's length (P62-04, D-298).
 pub const talk = @import("display/talk.zig");
+/// Speech drawn over the speaker's head under `speech: above` (P72-04, D-352).
+pub const balloons = @import("display/balloons.zig");
 /// Palette blends and room fades as the window draws them (P62-05, D-299).
 pub const effects = @import("display/effects.zig");
 pub const TextLayoutResolver = text_layout.TextLayoutResolver;

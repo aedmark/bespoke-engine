@@ -7232,6 +7232,21 @@ test "D-332: the speech style rides in an optional SPCH section that an older re
     }
 }
 
+test "D-352: compatibility fixture format-1-speech-above.bspk loads speech: above" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-speech-above.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.speech));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    try testing.expectEqual(codegen_mod.SpeechMode.above, loaded.speech);
+}
+
 test "D-332: compatibility fixture format-1-speech.bspk loads its speech style" {
     const testing = std.testing;
     const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-speech.bspk", testing.allocator, .limited(1024 * 1024));

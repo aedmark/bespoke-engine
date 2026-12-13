@@ -1,0 +1,14 @@
+# `speech: above` draws speech over the speaker; a game plays headless as it would without.
+# pins: D-352
+# ticks: 4
+# expect fact: Spoke(Hero)
+
+speech: above
+
+scene Yard:
+  cast: Hero
+  marks: Gate
+
+routine Talk(Hero):
+  say Hero: "Hello, yard."
+  remember Spoke(Hero)

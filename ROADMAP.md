@@ -53,7 +53,7 @@ Goal (maintainer, 2026-12-10): build and ship a standalone jam-scale game strict
 - [x] P72-03 Fold learnings back upstream (done through Phase 73 and P72-05; F1 to F15 are all answered): turn confirmed authoring, compiler diagnostic, Studio, and onboarding (`FIRST_GAME.md`, `AUTHORING.md`) improvements from the jam postmortem into scoped fixes or roadmap items.
   - Done in this item: speech boxes, `speech: click | timed | log` (D-332), from the first playtest; the player HUD by default with F8 for the developer HUD (D-333); the command bar under the verb bar with placeholder help (D-334).
 - [x] P72-05 Starter and page friction left from the jam (F1 to F4, F8 to F10), carved from P72-03. Done 2026-12-13 as the maintainer chose (D-351): `bespoke init` names the engine path it looked for, the starter's `zig build test` reruns when a script or image changes, the headless rewind footer is gone, the starter ignores `dist/` and the packer takes `--force`, a browser game that is over stops its clock and shows the RESTART prompt, and the browser HUD no longer advertises speed keys it does not have (F9 stays a desktop feature).
-- [ ] P72-04 Speech over the speaker's head: draw a `say` line above its speaker on the stage, with placement at room edges, wrapping, and overlap between speakers, as a further `speech:` style (deferred from D-332).
+- [x] P72-04 Speech over the speaker's head. Done 2026-12-13 as the maintainer chose (D-352): `speech: above`, a further `speech:` style that draws each `say` line over its speaker (wrapped, clamped to the room, stacked where two overlap, off-stage and narration lines in a timed box), in the browser and desktop hosts; the Studio play window follows later.
 
 ## Phase 42: Release Preparation (Deferred Item)
 

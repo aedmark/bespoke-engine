@@ -81,6 +81,9 @@ _Last updated: 2026-12-13 (release 1.13.0)._
 
 ## Session log
 
+### Session 168 (2026-12-13)
+- **`D-352` speech balloons (P72-04; `src/display/balloons.zig`, `src/display/renderer.zig`, `src/wasm.zig`, `src/runner.zig`, `src/compiler/parser.zig`, `proofs/scripts/lamplighter/lamplighter.bespoke`).** `speech: above` works in the browser and desktop hosts; uncommitted, unreleased. Gotchas: the browser copies its message queue into the window every frame, so an off-stage line goes back through `take_spilled` and the host queues the box; the Scene's narration has the speaker name `Scene`, which is never on the stage, so it also spills; the P36-05 parity test copies balloons to its desktop window (`proofs/wasm_deck.zig`); the Lamplighter's wasm golden changed on deck/14 lines only. Not done: the desktop window by hand, Studio's play window.
+
 ### Session 167 (2026-12-13)
 - **Consolidation and release `1.13.0`.** Phases 71 and 73 archived with one lesson each; `P72-01` to `P72-03` marked done; no held tensions existed. Version bumped in the 13 places the 1.12.0 release used. The hand tests were not run (maintainer's choice), and the starter's CI pin now names `v1.13.0`, which exists once the tag is pushed.
 
@@ -128,8 +131,5 @@ _Last updated: 2026-12-13 (release 1.13.0)._
 ### Session 156 (2026-12-10)
 - **`P69-04` / `D-330` dialogue close-up portrait insets (`src/reserved.zig`, `src/compiler/codegen.zig`, `src/display.zig`, `src/display/dialogue_panel.zig`, `src/display/renderer.zig`, `src/wasm.zig`, `tests/conformance/d330-dialogue-portraits/`).** Registered `Portrait(<Speaker>, <LookOrImage>)` under `D-180` (interned `.property`/`.entity`, checked against `art.looks` and `art.images` when art exists), added `RenderFrame.portraits` capture (`capture_portraits`, `portrait_of`, `portrait_named`), updated `dialogue_panel` (`layout_inset`, `layout_message_inset`, portrait-clear hit testing), and drew framed `96x96 px` close-ups inside `Beats` and `SpeechBalloon` chrome panels with animated `look` talking poses. Updated `docs/DECISIONS.md` (`D-330`), `docs/script_spec.md`, `docs/COMPATIBILITY.md`, and `ROADMAP.md`. Break-tested `capture_portraits` / `draw_dialogue_portrait`, verified `zig build test`, `zig build test-conformance` (`210/210`), showcase rebuild, WASM/budget checks, `--check`s, and `check_docs.py`.
 
-### Session 155 (2026-12-10)
-- **`P69-03` / `D-329` constrained seeded randomized drafts (`src/draft.zig`, `src/compiler/parser.zig`, `src/compiler/codegen.zig`, `src/package.zig`, `src/vm.zig`, `src/host.zig`, `src/wasm.zig`, `tests/conformance/d329-random-drafts/`).** Added `draft <Name> random [palindrome] [up to <Note>] [needs <Note>...] [reverse <Inverse>]` with exact 12-bit MRV constraint solver (`src/draft.zig`) validating non-colliding pools at compile time and package load (`DRND` required section in `src/package.zig`), enforcing `(a, b, b, a)` mirror motifs when `palindrome` is set, non-palindrome + non-monotone sequences when reversed, note ceilings (`up to`), and required progression notes (`needs`). Resolved once at `host.start_script` from `VM.dice.seed` into `#DraftNotes` world facts without advancing `VM.dice.prng`, read transparently by `weave_notes`, `flush_echoes`, `uses_eighth_note`, saves, branches, and `rewinds reroll` rewinds. Updated `docs/DECISIONS.md` (`D-329`), `docs/script_spec.md`, `docs/COMPATIBILITY.md`, and `ROADMAP.md`. Break-tested `rule_matches` / `solve_drafts` in `src/draft.zig`; verified `zig build test`, `zig build test-conformance` (`208/208`), showcase rebuild, WASM/budget checks, `--check`s, and `check_docs.py`.
-
-Sessions 139 to 154: [SESSION_LOG_2026_12.md](archive/SESSION_LOG_2026_12.md).
+Sessions 139 to 155: [SESSION_LOG_2026_12.md](archive/SESSION_LOG_2026_12.md).
 Sessions 138 and earlier: [SESSION_LOG_2026_11.md](archive/SESSION_LOG_2026_11.md).

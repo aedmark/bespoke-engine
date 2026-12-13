@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Speech over the speaker's head** (P72-04, D-352): `speech: above` draws each `say` line in a balloon over its speaker, wrapped, kept on the stage, and stacked where two overlap; a line with no speaker on the stage opens a timed box. The Lamplighter's Round uses it. A package that uses it needs a 1.14 reader (older readers refuse it as `InvalidSpeech`); the Studio play window shows these lines in the log for now.
+
 ## 1.13.0 - 2026-12-13
 
 - **Starter and page friction from the jam game** (P72-05, D-351): `bespoke init --engine` names the path it looked for and where it looked from; the starter's `zig build test` reruns when a script or image changes, so a broken script fails it; the headless run no longer ends with a rewind self-test; the starter ignores `dist/` and its README shows the pack command; `pack_game_page.py --force` replaces an existing page; a browser game that ends with `game over` stops its clock and shows the RESTART, RESTORE, UNDO prompt; the browser HUD no longer lists the speed keys, which only the desktop window has.

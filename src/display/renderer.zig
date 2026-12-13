@@ -19,6 +19,7 @@ const text_layout = @import("text_layout.zig");
 const dialogue_panel = @import("dialogue_panel.zig");
 const beats_mod = @import("beats.zig");
 const talk_mod = @import("talk.zig");
+const balloons_mod = @import("balloons.zig");
 const effects_mod = @import("effects.zig");
 const motion_mod = @import("motion.zig");
 
@@ -1548,6 +1549,12 @@ pub const DisplayWindow = struct {
     messages: beats_mod.Beats = .{},
     /// Who is talking (P62-04, D-298), counted in shown frames on `animation_clock`.
     talk: talk_mod.Talk = .{},
+    /// Lines drawn over their speakers under `speech: above` (P72-04, D-352), counted in shown
+    /// frames on `animation_clock`.
+    balloons: balloons_mod.Balloons = .{},
+    /// Lines whose speaker was not on the stage when drawn; the host takes them into its own
+    /// message queue after the draw (`take_spilled`), since a browser keeps that queue itself.
+    spilled: balloons_mod.Balloons = .{},
     /// The click-through queue a host keeps outside this window (the browser's), lent for one
     /// draw so the speaker of its waiting message keeps talking; null reads `messages`.
     talk_messages: ?*const beats_mod.Beats = null,
@@ -2580,6 +2587,22 @@ pub const DisplayWindow = struct {
         self.dev_hud = on;
         self.log_always = log_always;
         self.log_visible = on or log_always;
+    }
+
+    /// `speech: above` (P72-04, D-352): draws `text` over the entity named `who` for its talk
+    /// time. A speaker not on the stage when it draws is handed back through `take_spilled`, so
+    /// the host can open a timed message box and the line is still read. The host sends
+    /// narration (no speaker) straight to a box.
+    pub fn say_above(self: *DisplayWindow, who: []const u8, text: []const u8) void {
+        self.balloons.push(who, text);
+    }
+
+    /// The lines `say_above` could not draw, oldest first; the caller queues each as a message
+    /// and the list is emptied.
+    pub fn take_spilled(self: *DisplayWindow) []const balloons_mod.Balloon {
+        const n = self.spilled.count;
+        self.spilled.count = 0;
+        return self.spilled.items[0..n];
     }
 
     /// True while a click-through message waits to be dismissed.
@@ -4122,6 +4145,46 @@ pub const DisplayWindow = struct {
         self.draw_text_fit(text[split + 3 ..], 20, self.height - 21, max_w, 2, col);
     }
 
+    /// Draws each live balloon over its speaker (P72-04, D-352), the newest highest where two
+    /// overlap, and hands a line whose speaker is not on the stage to a message box.
+    fn draw_balloons(self: *DisplayWindow, frame: *const RenderFrame, order: []const usize) void {
+        self.balloons.expire(self.animation_clock);
+        var placed: [balloons_mod.CAPACITY]balloons_mod.Rect = undefined;
+        var n: usize = 0;
+        for (self.balloons.items[0..self.balloons.count]) |*b| {
+            if (b.boxed) continue;
+            const idx = for (order) |i| {
+                const e = frame.entities[i];
+                if (!is_part(self.art, e.entity) and std.mem.eql(u8, e.get_name(), b.who())) break i;
+            } else {
+                b.boxed = true;
+                self.spilled.push(b.who(), b.text());
+                continue;
+            };
+            const e = frame.entities[idx];
+            const pt = get_entity_screen_layout(idx, frame.entities[0..frame.entity_count], self.width, self.height).pos;
+            const head_y = if (actor_box(self.art, frame, e.entity, pt)) |box| box.y else pt.y - ACTOR_SCREEN_RADIUS;
+            var ell: [balloons_mod.TEXT_LEN + 3]u8 = undefined;
+            const wrapped = balloons_mod.wrap(b.text(), &ell);
+            const line_h = font.FONT_HEIGHT * balloons_mod.SCALE + 2;
+            const w = wrapped.width + balloons_mod.PAD * 2;
+            const h = @as(i32, @intCast(wrapped.count)) * line_h - 2 + balloons_mod.PAD * 2;
+            // Over the name label, which sits just above the head. Placement works in screen
+            // pixels, so a wide room's camera edge comes off and goes back on (D-308).
+            const gap = font.FONT_HEIGHT * 2 + 8;
+            var r = balloons_mod.place(pt.x - self.camera_px, head_y, w, h, gap, self.width, placed[0..n]);
+            placed[n] = r;
+            n += 1;
+            r.x += self.camera_px;
+            self.fill_rect(r.x, r.y, r.w, r.h, Color{ .r = 18, .g = 22, .b = 38 });
+            self.draw_rect_outline(r.x, r.y, r.w, r.h, Color.white);
+            self.fill_rect(std.math.clamp(pt.x, r.x + 4, r.x + r.w - 7), r.y + r.h, 3, 3, Color.white);
+            for (wrapped.lines[0..wrapped.count], 0..) |line, k| {
+                self.draw_text(line, r.x + balloons_mod.PAD, r.y + balloons_mod.PAD + @as(i32, @intCast(k)) * line_h, balloons_mod.SCALE, Color.hud_text);
+            }
+        }
+    }
+
     fn draw_text(self: *DisplayWindow, text: []const u8, start_x: i32, start_y: i32, scale: i32, col: Color) void {
         if (self.canvas) |*cv| cv.draw_text(text, start_x, start_y, scale, col);
     }
@@ -4543,6 +4606,8 @@ pub const DisplayWindow = struct {
                 );
             }
         }
+
+        self.draw_balloons(frame, actor_order[0..actor_count]);
 
         // 5c. A screen shake moves the stage drawn so far, labels and all, and nothing after it
         // (D-310): the pattern is the display clock's, so every host draws the same frames.

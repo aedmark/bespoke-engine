@@ -4424,6 +4424,15 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** `has_side_effects = true` on the test run (reruns when nothing changed); a `--rewind-check` flag for the footer; wiring `-` and `+` in the browser; buttons on the page instead of a prompt line; overwriting the packer's output by default.
 
+## D-352 Speech Balloons (`speech: above`) (2026-12-13, status: accepted; P72-04, extends D-298, D-332, D-333)
+**Context.** D-332 put `say` lines in the log or in boxes and deferred drawing a line over its speaker (P72-04), with placement at room edges, wrapping, and overlap between speakers open. The Purser's Ledger jam game asked for it.
+
+**Decision.** (Maintainer's choices, 2026-12-13.) `speech: above` is a fourth value of the `speech:` declaration (byte 3 in the optional `SPCH` section), so a game opts in with one line and the default stays `log`. The window keeps up to four balloons (`display/balloons.zig`), each for its line's talk time (`talk.frames_for`, D-298) plus 30 display frames, counted on `animation_clock`; they live in the window, never in the world or a save. A balloon wraps to 360 pixels and three lines (then "..."), sits over the speaker's head and name label, slides inward at the stage's edges (a wide room's camera edge is taken off and put back), and is raised until it clears the balloons placed before it, so the newest is highest. A line whose speaker is not drawn on the stage when the balloon would appear (narration from the Scene, or a person in another room) is handed back to the host (`take_spilled`) and opens a timed message box, which is what the log would have shown if it were visible (D-333); the log keeps every line. The clock never waits for a balloon. Browser and desktop hosts only; Studio's play window shows these lines in the log.
+
+**Consequences.** No bytecode, save, or world change; the `SPCH` section gains a value, so a 1.10 to 1.13 reader refuses an `above` package with `InvalidSpeech` instead of running it wrongly, and a package without `above` is byte-identical. The Lamplighter's Round uses it, so its wasm golden changed on the Lamplighter's deck lines only (headless transcripts unchanged). Not changed: the balloon draws only a small stub for a tail, a walking speaker's balloon follows them each frame, and there are no per-speaker colours; the Studio play window is not covered. A box drawn later covers a balloon.
+
+**Alternatives:** a `speech: above` that also boxes every line (rejected as noisy); a queue showing one balloon at a time (rejected: it delays lines); drawing balloons in the Studio play window now (its play module is separate, left for a later item).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

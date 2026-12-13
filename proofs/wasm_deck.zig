@@ -1799,6 +1799,8 @@ test "P36-05: every browser deck draws the frame the desktop window draws for th
         desk.backdrop_color = shown.backdrop_color;
         desk.active_verb = shown.active_verb;
         desk.messages = shown.messages;
+        // Balloons (D-352) are window state the browser lends the same way as messages.
+        desk.balloons = shown.balloons;
         desk.cue_banner_text = shown.cue_banner_text;
         desk.cue_banner_len = shown.cue_banner_len;
         desk.log_text = shown.log_text;

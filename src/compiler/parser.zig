@@ -969,7 +969,7 @@ pub const TextDecl = struct { name: []const u8, rows: []const TextRow, line: u32
 /// as every game before 1.10 did. `click` also shows each line in a message box that waits for a
 /// click, holding a realtime clock while it waits. `timed` shows the box for the line's talk
 /// time and lets the clock run. Presentation only: the world and saves never see it.
-pub const SpeechMode = enum(u8) { log = 0, click = 1, timed = 2 };
+pub const SpeechMode = enum(u8) { log = 0, click = 1, timed = 2, above = 3 };
 
 pub const AST = struct {
     /// Pixel art and what it is attached to (P46-03, D-155).
@@ -984,7 +984,7 @@ pub const AST = struct {
     rewinds_reroll: bool = false,
     /// `clock: turns` (P48-22, D-188): the clock moves only when the player acts.
     turn_clock: ?bool = null,
-    /// `speech: click`, `timed`, or `log` (P72-03, D-332): where `say` lines are shown.
+    /// `speech: click`, `timed`, `above`, or `log` (P72-03, D-332, P72-04, D-352): where `say` lines are shown.
     speech: ?SpeechMode = null,
     /// `hearing: room` (P73-06, D-343): a person's line is heard only in the room on stage.
     hearing_room: ?bool = null,
@@ -2006,7 +2006,7 @@ pub const Parser = struct {
                         try self.advance();
                         const which = self.current;
                         const mode: ?SpeechMode = if (which.tag != .identifier or which.line != start.line) null else std.meta.stringToEnum(SpeechMode, which.slice);
-                        if (mode == null) return self.error_at(which, "'speech:' is 'click', 'timed', or 'log'", .{});
+                        if (mode == null) return self.error_at(which, "'speech:' is 'click', 'timed', 'above', or 'log'", .{});
                         try self.advance();
                         if (ast.speech != null) return self.error_at(start, "a game has one speech style; 'speech:' is declared twice", .{});
                         ast.speech = mode;
