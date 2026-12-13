@@ -2589,7 +2589,6 @@ test "P10-02: falling edge and on_expire reactive rule execution" {
     }};
     _ = try vm.add_reactive_rule_edge(organiser, &expire_clause, 50, expire_handler_pc, .on_expire);
 
-    // 2. Register falling edge rule: when Wind stops being blowing
     const falling_clause = [_]world_mod.PatternClause{.{
         .relation = wind,
         .subject = .{ .constant = scene.to_int() },

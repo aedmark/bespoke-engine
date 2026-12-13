@@ -7655,7 +7655,7 @@ test "P10-01: parser parses stageplay taxonomy, state declarations, and falling-
         \\  interrupt Organiser with:
         \\    animate wind-blowing
         \\
-        \\when Wind stops being blowing:
+        \\when Wind stops blowing:
         \\  interrupt Organiser with:
         \\    stop animate wind-blowing
         \\
