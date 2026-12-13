@@ -125,7 +125,7 @@ def render_page(html: str, wrapper: str, payload: bytes, wrapper_path: Path = PR
     if PLACEHOLDER not in wrapper:
         raise SystemExit(f"{wrapper_path} is missing {PLACEHOLDER}")
     # D-233 (following D-224): gzip-compress the shared proof Wasm module (level 9, mtime=0 for
-    # byte-stable builds) so every standalone proof page stays well under its 2 MiB budget as
+    # byte-stable builds) so every standalone proof page stays well under its page budget as
     # demos embed their own pixel art (P50-28).
     encoded = base64.b64encode(gzip.compress(payload, compresslevel=9, mtime=0)).decode("ascii")
     script = textwrap.indent(wrapper.replace(PLACEHOLDER, encoded, 1), "    ")

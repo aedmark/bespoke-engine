@@ -4317,6 +4317,15 @@ The first two always warn, being wrong whatever was meant; the last two need the
 
 **Alternatives:** `forgets` answering any forget (matches the word, but changes two shipped games' meaning under D-173); a new `expires` spelling beside `forgets` (one more synonym, P73-09); documenting narration only, or warning on `say Narrator:`.
 
+## D-341 Standalone Pages May Be 5 MiB, Modules 3.75 MiB (2026-12-12, status: accepted; amends D-306, D-159, D-234)
+**Context.** Harbour's page embeds the compiler with the game, and after P73-05 it stood at 2,618,871 of its 2,621,440 bytes (D-306), so the next compiler change would fail `zig build harbour`. The module limit, 2 MiB, had no derivation of its own; the proofs module stood at 1,991,218 bytes of it.
+
+**Decision.** The maintainer raised, on 2026-12-12, `standalonePageBytes` in `tools/web_budgets.json` to 5,242,880 bytes (5 MiB) and `wasmModuleBytes` to 3,932,160 bytes (3.75 MiB). The page limit covers every standalone page: the five games, the Studio, the proof pages, and the music pages. The module limit, covering the engine, proof, Studio, and play modules, is the largest module a 5 MiB page carries as base64, so the two limits agree. The showcase page budget (1.25 MiB) is unchanged.
+
+**Consequences.** Pages are larger to download on slow links before compression; the budget checks still catch growth past the new limits. A module within its limit always fits a standalone page, so the page limit binds only through a page's own markup and art.
+
+**Alternatives:** keeping compiler warnings out of game-only builds (saves a few kilobytes per warning, but adds a build option and two compiler shapes); raising only Harbour's limit (a per-page budget the manifest does not have); a 4 or 5 MiB module limit (round numbers, but a module near either would not fit a 5 MiB page).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
