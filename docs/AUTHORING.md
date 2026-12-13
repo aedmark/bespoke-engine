@@ -92,6 +92,165 @@ routine Day(Hero):
   say Hero: "Dark already."
 ```
 
+## Find a feature by task
+
+Each entry names a job, the form that does it, and where the full rules are. The scripts are whole and compile as written; the table beside each lists the other forms in the group. [`script_spec.md`](script_spec.md) holds the exact syntax.
+
+### Decide
+
+| How do I... | Write | Rules |
+| --- | --- | --- |
+| Test several things in one line | `if A and B:`, `if A or B:`, `if not (A or B):`; mixing `and` with `or` needs parentheses | [Statements and conditions](script_spec.md#statements-and-conditions) |
+| Choose between three or more cases | `if A:`, then `else if B:`, then `else:` | [Statements and conditions](script_spec.md#statements-and-conditions) |
+| Ask "at least N of these" | `if 3 of Clue(_, _):`, or `if 5 points of Clue(_, _):` to add the third slot | [Statements and conditions](script_spec.md#statements-and-conditions) |
+| Leave a result to chance | `if roll 2d6 >= 8:`; `rewinds reroll` makes a rewound roll fall again | [Statements and conditions](script_spec.md#statements-and-conditions) |
+
+Write `else:` for the opposite case. Two lines `if P:` then `if not P:` run both blocks when the first one changes P, and `bespoke check` warns where it can.
+
+```bespoke
+# Decide: several tests in one line, three or more cases, a count, a roll.
+entity Hero, Lamp, Torch, Door, Key, Diary, Page
+relation Carries(holder, item)
+relation Lit(lamp)
+relation Paid(who)
+relation Clue(item, weight)
+
+remember Carries(Hero, Key)
+remember Clue(Diary, 3)
+remember Clue(Page, 2)
+
+on cue Uses(Hero, Door):
+  if Carries(Hero, Key) and not Paid(Hero):
+    say Hero: "The key fits."
+  else if Lit(Lamp) or Lit(Torch):
+    say Hero: "I can see the lock."
+  else:
+    say Hero: "Too dark to try."
+  if 2 of Clue(_, _):
+    say Hero: "Two clues is enough."
+  if 5 points of Clue(_, _):
+    say Hero: "The clues add up."
+  if roll 2d6 >= 8:
+    say Hero: "The lock gives."
+```
+
+### Words
+
+| How do I... | Write | Rules |
+| --- | --- | --- |
+| Say different words for each state | `text Name:` with `if` rows and an `else:` row, then `{Name}` in a `say` | [Text blocks](script_spec.md#text-blocks-p73-03-d-338) |
+| Answer a verb on a prop in one line | `respond Door:` with `Takes: "..."` rows, and `look Door: "..."` | [Verb responses](script_spec.md#verb-responses-p59-02-d-272) |
+| Reuse one conversation for several people | `dialogue Ask(who):` and `talk Ask(Ines)` | [Dialogue blocks](script_spec.md#dialogue-blocks-p47-15-d-206) |
+| Show lines in click-through boxes | `speech: click` or `speech: timed` | [Speech boxes](script_spec.md#speech-boxes-p72-03-d-332) |
+| Give a speaker a close-up | `portrait Operator: OperatorPortrait` | [Pixel art](script_spec.md#pixel-art-p46-03-d-152-d-155-d-166) |
+
+```bespoke
+# Words: one line for every state, one reply per verb, one dialogue for several people.
+entity Hero, Ines, Pell, Lamp
+relation Lit(lamp)
+relation Asked(who)
+
+scene Hall:
+  cast: Hero, Ines, Pell
+  props: Door
+  marks: Steps, Gate
+
+text LampState:
+  if Lit(Lamp): "a lit lamp"
+  else: "a cold lamp"
+
+look Door: "A heavy oak door."
+
+respond Door:
+  Takes: "It is bolted to the wall."
+  otherwise: "The door ignores you."
+
+on cue Surveys(Hero):
+  say Hero: "I see {LampState}."
+
+dialogue Ask(who):
+  speaker Hero
+  say "Anything to tell me, {who}?"
+  choice "Not now.":
+    remember Asked(who)
+
+on cue TalksTo(Hero, Ines):
+  talk Ask(Ines)
+
+on cue TalksTo(Hero, Pell):
+  talk Ask(Pell)
+```
+
+### People and rooms
+
+| How do I... | Write | Rules |
+| --- | --- | --- |
+| Hear only what is said in this room | `hearing: room` | [Hearing](script_spec.md#hearing-p73-06-d-343) |
+| Send someone out by a door | `walk Guard through Door to Well` | [Statements and conditions](script_spec.md#statements-and-conditions) |
+| Have someone act as a click would | `act TalksTo(Hero, Purser)` | [Acting as a click does](script_spec.md#acting-as-a-click-does-p64-05-d-311) |
+| Replace the verb bar for a scene | `verbset Spirits:` with `verb` lines, switched on by `remember Verbs(Spirits)` | [What players read](script_spec.md#what-players-read-p48-09-d-163-d-179) |
+| Lock input for a beat, or end the game | `hands off` and `hands on`; `game over "text"` | [Hands off and game over](script_spec.md#hands-off-and-game-over-p59-04-p59-05-d-274-d-275) |
+
+```bespoke
+# People and rooms: leave by a door, hear only what is said here, act like a click.
+hearing: room
+speech: click
+
+scene Hall:
+  cast: Hero, Guard
+  props: Lever
+  marks: Steps, Door
+
+scene Yard:
+  marks: Well, Gate
+
+room Hall:
+  mark Steps at 40 120
+  mark Door at 200 120
+  prop Lever at 120 100
+  walkway Steps to Door
+  exit Door to Yard at Gate
+
+room Yard:
+  mark Gate at 30 140
+  mark Well at 250 140
+  walkway Gate to Well
+  exit Gate to Hall at Door
+
+routine Rounds(Guard):
+  say Guard: "Off to the yard."
+  walk Guard through Door to Well
+
+on cue Uses(Hero, Lever):
+  hands off
+  narrate "The floor tilts."
+  hands on
+```
+
+### When something changes
+
+| How do I... | Write | Rules |
+| --- | --- | --- |
+| React when a state ends | `when Wind stops blowing:` | [Reactive rules](script_spec.md#reactive-rules) |
+| React when a state begins | `when Lamp is lit:` | [Reactive rules](script_spec.md#reactive-rules) |
+| React when a timed fact runs out | `when Valve forgets Tampered:` fires on expiry only, never on `forget` | [Reactive rules](script_spec.md#reactive-rules) |
+
+```bespoke
+# Time and the end: react when something stops, end the game, keep dice from repeating.
+rewinds reroll
+entity Hero, Wind, Lamp
+relation Lit(lamp)
+
+when Wind stops blowing:
+  say Hero: "The wind drops."
+
+when Lamp is lit:
+  say Hero: "Light at last."
+
+on cue Jumps(Hero):
+  game over "You fall a long way."
+```
+
 ## 3. Walkthrough: a scene
 
 A `scene` block declares a room and what is in it. `cast` are people, `props` are things to look at and use, and `marks` are the places people stand and walk between. Each cast member starts on the first mark of the first scene that lists it; an actor no scene lists starts on the script's first mark. `transition to scene X` changes the room the window shows, and the player goes with it, onto the first mark of X (D-208); the opening `transition` only picks the first room.

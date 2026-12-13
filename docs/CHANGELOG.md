@@ -2,6 +2,11 @@
 
 User-visible changes to the BeSpoke Engine, newest first.
 
+## Unreleased
+
+- **A task index in the authoring guide** (P73-10, D-348): "Find a feature by task" lists how to test several things at once, choose between three cases, count clues, roll dice, vary words by state, reuse a dialogue, hear only the room, send someone through a door, and react when a state ends, each with the form to write and a link to its rules. The guide's example scripts are compiled by the test suite.
+- **The shipped games and proofs use `else` and `and`** (P73-10, D-348): 334 `if P:` / `if not P:` pairs read `if P:` / `else:`, and 42 nests of one `if` in another read `if A and B:`. The games play as before.
+
 ## 1.12.0 - 2026-12-13
 
 - **One preferred spelling per synonym pair** (P73-09, D-347): the reference, guide, manual, and shipped scripts write `on cue`, `Rel(A, B)`, `not`, `scene Name:`, `done`, `and` in `when`, `when X is Y`, `when X stops Y`, and `narrate`. The other spellings still work and are not warned about; the shipped scripts compile to the same packages.

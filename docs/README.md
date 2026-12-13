@@ -22,7 +22,7 @@ This directory stores durable project knowledge for the BeSpoke Engine. Each fac
 | [`CHANGELOG.md`](CHANGELOG.md) | Users | Released and unreleased user-visible changes | Commit-by-commit history |
 | [`state.html`](state.html) | Newcomers and players, and development teams evaluating the engine | What the engine can do today: every capability in plain language with an "Under the hood" line, the language, platforms, performance, demos, limits, and what is next. Update it with each release | Design rationale (DECISIONS), internals (ARCHITECTURE), or session state (HANDOFF) |
 | [`GLOSSARY.md`](GLOSSARY.md) | Authors, contributors, and copy writers | Engine and language terms in plain language, and which word to use | Process terms (AGENTS) or syntax (`script_spec.md`) |
-| [`AUTHORING.md`](AUTHORING.md) | Game authors | Learning order for the script language, walkthroughs, testing, and the host API contract | Complete syntax (`script_spec.md`) or design rationale |
+| [`AUTHORING.md`](AUTHORING.md) | Game authors | Learning order for the script language, a task index, walkthroughs, testing, and the host API contract | Complete syntax (`script_spec.md`) or design rationale |
 | [`FIRST_GAME.md`](FIRST_GAME.md) | First-time game authors | Executable tutorial from `bespoke init` to a static HTML upload | Language reference or hosting credentials |
 | [`BENCHMARKS.md`](BENCHMARKS.md) | Contributors and release owners | Simulation benchmark method and browser artifact budgets | Performance guarantees for a full game or any particular device |
 | [Editor setup](../editors/vscode/README.md) | Game authors | Install and regenerate the TextMate syntax grammar | Compiler diagnostics or language semantics |
