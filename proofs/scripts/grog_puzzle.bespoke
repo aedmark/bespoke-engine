@@ -98,7 +98,7 @@ on cue Pours(Mara, CupB, CupC):
 on cue Dissolves(Mara, CellLock):
   CellLock is dissolved
   Ivo is not imprisoned
-  remember Looks(CellLock, LockDissolved)
+  show CellLock as LockDissolved
   say Ivo: "The grog bites through the lock. Salt air at last!"
 
 score GrogTheme:

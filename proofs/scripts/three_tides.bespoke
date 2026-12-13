@@ -302,7 +302,7 @@ on cue Uses(Ossie, AgedVinegar, VoltaicJar):
 on cue Uses(Ossie, ChargedJar, TideWell1712):
   forget Carries(Ossie, ChargedJar)
   remember WellPowered(Ossie, 1)
-  remember Looks(TideWell1712, WellCharged)
+  show TideWell1712 as WellCharged
 
 on cue Uses(Ossie, RedLeadPaint, OrangeTree):
   remember Believes(FounderGale, RedBlight)
@@ -327,8 +327,8 @@ on cue Uses(Juno, GullBanner, Juno):
 when TreeFelled(FounderGale, OrangeTree):
   interrupt Juno with:
     say Juno: "Whoa! The tree's gone from under me! *THUD!* I'm on the ground!"
-    remember Looks(OrangeTree, TreeStump)
-    remember Looks(GiantOrangeTree, GiantTreeGone)
+    show OrangeTree as TreeStump
+    show GiantOrangeTree as GiantTreeGone
 
 when WellPowered(Ossie, 1) and BannerSewn(WidowFenn, 1) and TreeFelled(FounderGale, OrangeTree) and FreedFromTree(Juno, 1) and GullDisguiseActive(Juno, 1):
   remember TidesSolved(Juno, 1)
@@ -337,7 +337,7 @@ when WellPowered(Ossie, 1) and BannerSewn(WidowFenn, 1) and TreeFelled(FounderGa
 when BannerSewn(WidowFenn, 1):
   interrupt Juno with:
     say Juno: "Look at the roost roof! Widow Fenn's gull is flying as the flag of the flock!"
-    remember Looks(GullBannerProp, BannerGull)
+    show GullBannerProp as BannerGull
 
 on cue LooksAt(Nell):
   say Nell: "Nothing unusual to see here."

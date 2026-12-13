@@ -140,8 +140,8 @@ on cue Weave(Maren, Kindle, Brazier):
     say Maren: "The coals are already burning."
   if Brazier is not lit:
     Brazier is lit
-    remember Looks(Brazier, BrazierLit)
-    remember Looks(Stairwell, StairLit)
+    show Brazier as BrazierLit
+    show Stairwell as StairLit
     say Maren: "The coals catch. Firelight climbs the stairwell."
 
 on cue Weave(Maren, Douse, Brazier):
@@ -149,8 +149,8 @@ on cue Weave(Maren, Douse, Brazier):
     say Maren: "There is no fire here to douse."
   if Brazier is lit:
     Brazier is not lit
-    remember Looks(Brazier, BrazierCold)
-    remember Looks(Stairwell, StairDark)
+    show Brazier as BrazierCold
+    show Stairwell as StairDark
     say Maren: "The flames shrink to nothing. The stairwell goes dark."
 
 on cue LooksAt(Maren, IronChain):
@@ -167,8 +167,8 @@ on cue Weave(Maren, Loose, IronChain):
     say Maren: "The chain already lies on the floor."
   if IronChain is not loosed:
     IronChain is loosed
-    remember Looks(IronChain, ChainSlack)
-    remember Looks(TuningFork, ForkGlinting)
+    show IronChain as ChainSlack
+    show TuningFork as ForkGlinting
     say Maren: "The links slacken and slide away. Something glints where the chain lay."
 
 on cue LooksAt(Maren, TuningFork):
@@ -185,7 +185,7 @@ on cue Takes(Maren, TuningFork):
       remember Carries(Maren, TuningFork)
       remember DistaffReach(Maren, 7)
       remember Knows(Maren, Toll)
-      remember Looks(TuningFork, ForkGone)
+      show TuningFork as ForkGone
       say Maren: "The fork hums G, A, B, G as I lift it. My distaff reaches the high notes now."
 
 on cue LooksAt(Maren, GreatBell):
@@ -199,7 +199,7 @@ on cue Weave(Maren, Toll, GreatBell):
     say Maren: "The bell strains against its chain and stays silent."
   if IronChain is loosed:
     GreatBell is ringing
-    remember Looks(GreatBell, BellRinging)
+    show GreatBell as BellRinging
     say Maren: "The great bell swings and tolls across the valley."
     weave Kindle on Beacon
 
@@ -208,7 +208,7 @@ on cue Weave(Maren, Hush, GreatBell):
     say Maren: "The bell is already still."
   if GreatBell is ringing:
     GreatBell is not ringing
-    remember Looks(GreatBell, BellStill)
+    show GreatBell as BellStill
     say Maren: "The bell's voice settles into silence."
 
 on cue LooksAt(Maren, Beacon):
@@ -220,13 +220,13 @@ on cue LooksAt(Maren, Beacon):
 on cue Weave(Maren, Kindle, Beacon):
   if Beacon is not lit:
     Beacon is lit
-    remember Looks(Beacon, BeaconLit)
+    show Beacon as BeaconLit
     say Maren: "The bell's tone kindles the beacon. Its light reaches every village below."
 
 on cue Weave(Maren, Douse, Beacon):
   if Beacon is lit:
     Beacon is not lit
-    remember Looks(Beacon, BeaconCold)
+    show Beacon as BeaconCold
     say Maren: "The beacon gutters out."
 
 score BellTowerTheme:

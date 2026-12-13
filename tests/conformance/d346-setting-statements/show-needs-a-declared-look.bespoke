@@ -1,0 +1,19 @@
+# `show` names a declared look, as a `Looks` fact must.
+# pins: D-346; D-181
+# expect error: UnknownLook 19:16
+
+scene: Shop
+cast: Clerk
+props: Bell
+marks: Till
+palette:
+  "." transparent
+  "r" 200 40 40
+image BellSheet frames 2x2:
+  "r.r."
+  "rr.r"
+look BellQuiet: BellSheet
+  idle: 0
+
+routine Ring(Clerk):
+  show Bell as BellRang

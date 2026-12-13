@@ -120,7 +120,7 @@ relation RoundDone(who)
 entity OilCan, Taper, Thimble, Jackdaw, JessopTale
 
 remember Nesting(Jackdaw, StepsLamp)
-remember Looks(StepsLamp, LampNest)
+show StepsLamp as LampNest
 remember Carries(Nell, OilCan)
 
 # The beginning: Hobb sees the clock before Nell does.
@@ -153,7 +153,7 @@ on cue Uses(Nell, LaneLamp):
         say Nell: "Dry. The can needs filling at the cask."
       if CanFull(Nell):
         remember Lit(LaneLamp)
-        remember Looks(LaneLamp, LampLit)
+        show LaneLamp as LampLit
         forget CanFull(Nell)
         say Nell: "Oil, wick, flame. Tallow Lane is lit, and my can is empty."
 
@@ -169,7 +169,7 @@ on cue Uses(Nell, StepsLamp):
           say Nell: "Dry. Back to the cask on Tallow Lane."
         if CanFull(Nell):
           remember Lit(StepsLamp)
-          remember Looks(StepsLamp, LampLit)
+          show StepsLamp as LampLit
           forget CanFull(Nell)
           say Nell: "The market steps are lit, and my can is empty."
     if Nesting(Jackdaw, StepsLamp):
@@ -178,7 +178,7 @@ on cue Uses(Nell, StepsLamp):
       if Carries(Nell, Thimble):
         forget Carries(Nell, Thimble)
         forget Nesting(Jackdaw, StepsLamp)
-        remember Looks(StepsLamp, LampDark)
+        show StepsLamp as LampDark
         say Nell: "A brass thimble for your trouble, Mrs Jessop. She snatches it and is gone over the rooftops."
 
 # The round ends when both lamps are lit, in either order.

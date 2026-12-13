@@ -116,7 +116,7 @@ when Tamsin arrives at AnchorMark:
       say Tamsin: "He's ambling back to his post. Now, while his back's turned! I heave the anchor into the line of his rope."
       now Cudgel is tangled
       now OldAnchor is moved
-      remember Looks(OldAnchor, AnchorHeaved)
+      show OldAnchor as AnchorHeaved
       remember TangledWith(Cudgel, OldAnchor)
       remember AnchorMoved(OldAnchor, true)
       forget DonkeyRetreating(Cudgel)

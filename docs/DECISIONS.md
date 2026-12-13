@@ -4364,6 +4364,15 @@ The first two always warn, being wrong whatever was meant; the last two need the
 
 **Alternatives:** labels on one line in the positional order (still a long line); keeping the rows and labelling them in the Studio (the script stays unreadable); defaults for common values (each default a decision kept under D-173).
 
+## D-346 Statements for Settings Written as Facts (2026-12-12, status: accepted; P73-08, keeps D-181, D-330)
+**Context.** Some facts exist only to switch what the engine shows. `remember Looks(Lamp, LampLit)` appeared 60 times in the shipped scripts and was never tested or forgotten; `remember Portrait(Operator, OperatorPortrait)` was written once per speaker at the top of a script; `remember ResetTurns(Scene)` zeroed the text template's turn counter. The reference also named engine-internal `#` relations (`#TurnCount`, `#SceneScore`, `#Wanders`, `#SteppedIn`, `#Shake`) that no script can type. The maintainer chose, on 2026-12-12, `show`, `portrait`, and `reset turns`; words in place of `#` names with one debugging list; and rewriting the shipped scripts. Height (`Raised`, `Lowered`) and `DistaffMode` stay facts: no shipped script writes them.
+
+**Decision.** `show <Thing> as <Look>` is parsed to `remember Looks(<Thing>, <Look>)`, in any body that takes `remember` and at top level for a starting look. `portrait <Speaker>: <LookOrImage>` at top level is the starting `remember Portrait(...)`. `reset turns` is `remember ResetTurns(Scene)`. Each is matched only in full on its line, so `show`, `reset`, and `portrait` stay usable as names. The facts are unchanged: a script still tests `if Looks(...)`, and the fact forms still compile. The reference describes `#` relations in words and lists them once, beside the State drawer's `E` key, for reading the drawer; the glossary keeps them in its code-names column.
+
+**Consequences.** No bytecode, package, or save change: the 14 shipped scripts that wrote these facts compile to byte-identical packages after the rewrite. `show Bell as Rang` with no such look is refused as `UnknownLook`, as the fact is. Pinned by `tests/conformance/d346-setting-statements/`.
+
+**Alternatives:** `Lamp looks LampLit` (a statement starting with a thing's name is a new shape); statements for height and distaff mode (no script uses them yet); keeping the `#` names in the reference for debugging (they are listed once instead).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

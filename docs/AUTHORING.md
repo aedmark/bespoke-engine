@@ -402,7 +402,7 @@ For projects generated with `bespoke init <name> --template text`:
 
 - **Opening text belongs in `on enter <OpeningScene>:`**, not in `src/web.zig`: the text template runs an opening tick in setup so `on enter` prints straight into the transcript while stage HUD chrome stays hidden (`Deck.stage_chrome = false`).
 - **Bare Enter fires `Continues`:** submitting an empty line emits `Continues(player)` (`host.run_command`), which is useful for title screens and pacing prompts between scenes.
-- **Resetting the visible turn counter:** asserting `remember ResetTurns(Scene)` zeroes the text shell's displayed `#TurnCount` property on that tick (for example when leaving a Welcome screen) while keeping `world.current_tick` monotonic for saves and rewinds.
+- **Resetting the visible turn counter:** `reset turns` zeroes the text shell's displayed turn count on that tick (for example when leaving a Welcome screen) while the engine's tick count keeps growing for saves and rewinds (D-346).
 
 ```bespoke
 clock: turns
@@ -425,7 +425,7 @@ on enter Welcome:
 
 on cue Continues(Hero):
   if Here(Welcome):
-    remember ResetTurns(Scene)
+    reset turns
     transition to scene Quay at Pier
 
 on enter Quay:
@@ -625,7 +625,7 @@ area ShopDoor: 96 54 24 28
 - Only a compile from the command line (or BeSpoke Studio) reads PNG files, resolved from the project root for `bespoke init` projects (`scripts/` beside `build.zig.zon`, or `--root <dir>`) and beside the script for standalone folders (D-256). `bespoke compile` writes a package that carries the art, which is how a browser page loads it; `bespoke import <art.png> --name <Image> --script <script.bespoke>` prints the same art as inline rows for a script compiled in the browser.
 - A click anywhere in a sprite's frame or a prop's area acts on it, and the player walks to the mark nearest its foot (D-158). Box outlines appear only in the debug overlay.
 - Animation is presentation only: a sprite idles, or plays the walk toward the mark it is heading to, and nothing about it is written to the world.
-- Art that follows facts is a look (P48-11, D-181). Name each way a sheet can show with `look`, point the sprite at one, and write `Looks` when the story changes it; the display reads the fact each frame, so saves and rewinds show the right look:
+- Art that follows facts is a look (P48-11, D-181). Name each way a sheet can show with `look`, point the sprite at one, and write `show <Thing> as <Look>` when the story changes it (which writes the `Looks` fact); the display reads the fact each frame, so saves and rewinds show the right look:
 
 ```text
 image LampSheet from "lamp.png" frames 12x20
@@ -637,7 +637,7 @@ sprite Lamp: LampDark
 
 on cue Uses(Player, Lamp):
   remember Lit(Lamp)
-  remember Looks(Lamp, LampLit)
+  show Lamp as LampLit
 ```
 
 - `part Flame of Lamp at 0 -14` draws the flame's sprite above the lamp, offset in art pixels from the lamp's bottom centre; a click on the flame acts on the lamp. A prop with both a sprite and an area draws at the area's top-left. [`proofs/scripts/lamplighter/lamplighter.bespoke`](../proofs/scripts/lamplighter/lamplighter.bespoke) lights its lamps this way.

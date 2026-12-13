@@ -253,7 +253,7 @@ on cue Uses(Tamsin, Charcoal, RookPapers):
 
 on cue Uses(Tamsin, SailTape, GateGap):
   now GateGap is taped
-  remember Looks(GateGap, GapTaped)
+  show GateGap as GapTaped
   say Tamsin: "I've stretched sail tape across the bottom of the gap under the gate."
 
 on cue Uses(Tamsin, WateringCan, Bramble):
@@ -265,7 +265,7 @@ on cue Uses(Tamsin, WateringCan, Bramble):
     walk Bramble to GateMark
     say Tamsin: "The soaked dog bolts under the gate, leaving a thick tuft of grey fur on the tape!"
     remember GapHasFur(GateGap, true)
-    remember Looks(GateGap, GapFur)
+    show GateGap as GapFur
 
 on cue Uses(Tamsin, GateGap):
   if GapHasFur(GateGap):
@@ -273,7 +273,7 @@ on cue Uses(Tamsin, GateGap):
     remember Carries(Tamsin, DogFur)
     forget GapHasFur(GateGap)
     now GateGap is not taped
-    remember Looks(GateGap, GapOpen)
+    show GateGap as GapOpen
 
 on cue Uses(Tamsin, DogFur, HoneyPot):
   say Tamsin: "I dab honey on my chin and press the fur firmly in place."
@@ -286,7 +286,7 @@ on cue Uses(Tamsin, GreyBeard, Tamsin):
   if PapersMarked(Tamsin):
     say Tamsin: "With Rook's papers and my bristling grey beard, the likeness is uncanny!"
     remember Disguised(Tamsin, true)
-    remember Looks(Tamsin, TamsinBearded)
+    show Tamsin as TamsinBearded
   if not PapersMarked(Tamsin):
     say Tamsin: "The beard's on, but Rook's portrait is still clean-shaven. I need to fix his papers."
 
@@ -296,7 +296,7 @@ on cue TalksTo(Tamsin, PurserWick):
   choice "I am Captain Ansel Rook. I've come for my berth." if Disguised(Tamsin):
     say PurserWick: "Captain Rook! That's a fine beard you're growing. Here's your berth ticket."
     remember HasBerthTicket(Tamsin, true)
-    remember Looks(BerthCounter, BerthTamsin)
+    show BerthCounter as BerthTamsin
   choice "Whose dog is that in the yard?":
     say PurserWick: "That's Bramble, the net-mender's dog. Don't you go upsetting him."
   choice "Good day.":

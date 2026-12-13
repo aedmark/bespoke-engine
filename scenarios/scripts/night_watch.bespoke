@@ -93,8 +93,8 @@ on cue Uses(Warden, Beacon):
 
 when Alarm(watch):
   play score Chase
-  remember Looks(WatchBell, BellAlarm)
+  show WatchBell as BellAlarm
 
 when Warden forgets Alarm:
   stop score
-  remember Looks(WatchBell, BellCalm)
+  show WatchBell as BellCalm

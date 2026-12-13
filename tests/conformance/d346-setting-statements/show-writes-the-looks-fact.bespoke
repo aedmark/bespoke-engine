@@ -1,0 +1,32 @@
+# `show <Thing> as <Look>` writes `Looks`, at top level and in a body, as `remember Looks` does;
+# `portrait <Speaker>: <Look>` writes the starting `Portrait`; `reset turns` writes
+# `ResetTurns(Scene)`.
+# pins: D-346; D-181; D-330
+# ticks: 2
+# expect fact: Looks(Bell, BellRung)
+# expect no fact: Looks(Bell, BellQuiet)
+# expect fact: Portrait(Clerk, BellQuiet)
+# expect fact: ResetTurns(Scene)
+
+scene: Shop
+cast: Clerk
+props: Bell
+marks: Till
+palette:
+  "." transparent
+  "r" 200 40 40
+image BellSheet frames 2x2:
+  "r.r."
+  "rr.r"
+look BellQuiet: BellSheet
+  idle: 0
+look BellRung: BellSheet
+  idle: 1
+sprite Bell: BellQuiet
+show Bell as BellQuiet
+portrait Clerk: BellQuiet
+
+routine Ring(Clerk):
+  wait 1 ticks
+  show Bell as BellRung
+  reset turns

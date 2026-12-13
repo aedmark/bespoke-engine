@@ -82,19 +82,19 @@ on cue LooksAt(Maren, Bellows):
   say Maren: "Bellows: a spark to start the fire, and the forge for the long heat."
   remember Knows(Maren, Spark)
   remember Knows(Maren, Forge)
-  remember Looks(PowerChalk, PowerWritten)
+  show PowerChalk as PowerWritten
 
 on cue LooksAt(Maren, ColdHearth):
   say Maren: "Embers still red in the grate, and a kettle of water on the hook."
   remember Knows(Maren, Ember)
   remember Knows(Maren, Water)
-  remember Looks(ElementChalk, ElementWritten)
+  show ElementChalk as ElementWritten
 
 on cue LooksAt(Maren, PatternBook):
   say Maren: "Two plates: one a bolt of light, the other a standing ward."
   remember Knows(Maren, Bolt)
   remember Knows(Maren, Ward)
-  remember Looks(FormChalk, FormWritten)
+  show FormChalk as FormWritten
 
 # Using or talking to a clue reads it, as looking does.
 on cue Uses(Maren, thing):
@@ -106,12 +106,12 @@ on cue TalksTo(Maren, thing):
 on cue Kindle(Maren, Crucible):
   say Maren: "Forge, ember, bolt. The crucible holds the light."
   Crucible is glowing
-  remember Looks(Crucible, CrucibleGlowing)
+  show Crucible as CrucibleGlowing
 
 on cue Quench(Maren, Crucible):
   say Maren: "Spark, water, ward. The metal goes still and hard."
   Crucible is tempered
-  remember Looks(Crucible, CrucibleTempered)
+  show Crucible as CrucibleTempered
 
 # The crucible's state and how many words Maren has, on a look, the W button, or `words`. The
 # look and the button each answer in their own tick, so the two handlers say the same lines.

@@ -1902,6 +1902,10 @@ pub const Parser = struct {
                     // `text <Name>:` (P73-03, D-338), matched by the colon after the name, so
                     // `text` stays a usable name.
                     if (try self.take_text_decl(&ast, start)) continue;
+                    // `portrait <Speaker>: <Look>` (P73-08, D-346), matched by the colon after the
+                    // name, so `portrait` stays a usable name.
+                    if (try self.take_portrait_decl(&ast, start)) continue;
+                    if (try self.take_top_setting(&ast, start)) continue;
                     // `instrument <Name> fm:` (P53-04, D-257), matched contextually so `instrument`
                     // stays a usable identifier.
                     if (try self.take_instrument_decl(&ast, start)) continue;
@@ -2428,6 +2432,102 @@ pub const Parser = struct {
         }
         const text = (try self.expect(.string_literal)).slice;
         return .{ .say = .{ .speaker = STAGE_SPEAKER, .text = text, .line = @intCast(start.line) } };
+    }
+
+    /// `show <Thing> as <Look>` is `remember Looks(<Thing>, <Look>)`, and `reset turns` is
+    /// `remember ResetTurns(Scene)` (P73-08, D-346): statements for facts a script writes to
+    /// change what the engine shows. Matched only in full on one line, so `show` and `reset`
+    /// stay usable as names. `start` is the current token.
+    fn take_setting_stmt(self: *Parser, start: Token) !?Stmt {
+        const is_show = std.mem.eql(u8, start.slice, "show");
+        if (!is_show and !std.mem.eql(u8, start.slice, "reset")) return null;
+        if (self.current.slice.ptr != start.slice.ptr) return null;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        try self.advance();
+        if (try self.finish_setting_stmt(start)) |stmt| return stmt;
+        self.lexer.* = save_lexer;
+        self.current = save_current;
+        self.last_line = save_last;
+        return null;
+    }
+
+    /// The rest of `show ... as ...` or `reset turns`, with `start` consumed. Null, with the
+    /// parser moved, when the line is not one; callers restore it.
+    fn finish_setting_stmt(self: *Parser, start: Token) !?Stmt {
+        const is_show = std.mem.eql(u8, start.slice, "show");
+        if (!is_show and !std.mem.eql(u8, start.slice, "reset")) return null;
+        if (!is_show) {
+            if (self.current.line == start.line and std.mem.eql(u8, self.current.slice, "turns")) {
+                try self.advance();
+                const args = try self.allocator.alloc([]const u8, 1);
+                args[0] = STAGE_SPEAKER;
+                return .{ .remember = .{ .relation = "ResetTurns", .args = args, .ttl_ticks = 0, .line = @intCast(start.line) } };
+            }
+        } else if (self.current.line == start.line and (self.current.tag == .identifier or self.current.tag == .string_literal)) {
+            const thing = self.current.slice;
+            try self.advance();
+            if (self.current.line == start.line and std.mem.eql(u8, self.current.slice, "as")) {
+                try self.advance();
+                if (self.current.tag != .identifier or self.current.line != start.line)
+                    return self.error_at(self.current, "'show {s} as' needs a look's name, such as show {s} as Lit", .{ thing, thing });
+                const look = self.current.slice;
+                try self.advance();
+                const args = try self.allocator.alloc([]const u8, 2);
+                args[0] = thing;
+                args[1] = look;
+                return .{ .remember = .{ .relation = "Looks", .args = args, .ttl_ticks = 0, .line = @intCast(start.line) } };
+            }
+        }
+        return null;
+    }
+
+    /// A top-level `show <Thing> as <Look>` or `reset turns`: a starting fact, as a top-level
+    /// `remember` is (D-346). `start` is consumed.
+    fn take_top_setting(self: *Parser, ast: *AST, start: Token) !bool {
+        if (!std.mem.eql(u8, start.slice, "show") and !std.mem.eql(u8, start.slice, "reset")) return false;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        const stmt = (try self.finish_setting_stmt(start)) orelse {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            return false;
+        };
+        try ast.initial_stmts.append(stmt);
+        try self.initial_fact_lines.append(self.allocator, .{ .relation = stmt.remember.relation, .args = stmt.remember.args, .line = stmt.remember.line });
+        return true;
+    }
+
+    /// `portrait <Speaker>: <Look>` (P73-08, D-346): the starting `Portrait` fact, as a
+    /// top-level `remember Portrait(<Speaker>, <Look>)` writes it. `start` is consumed.
+    fn take_portrait_decl(self: *Parser, ast: *AST, start: Token) !bool {
+        if (!std.mem.eql(u8, start.slice, "portrait") or self.current.tag != .identifier or self.current.line != start.line) return false;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        const speaker = self.current.slice;
+        try self.advance();
+        if (self.current.tag != .colon) {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            return false;
+        }
+        try self.advance();
+        if (self.current.tag != .identifier or self.current.line != start.line)
+            return self.error_at(self.current, "'portrait {s}:' needs a look or image, such as portrait {s}: {s}Portrait", .{ speaker, speaker, speaker });
+        const look = self.current.slice;
+        try self.advance();
+        const args = try self.allocator.alloc([]const u8, 2);
+        args[0] = speaker;
+        args[1] = look;
+        const line: u32 = @intCast(start.line);
+        try ast.initial_stmts.append(.{ .remember = .{ .relation = "Portrait", .args = args, .ttl_ticks = 0, .line = line } });
+        try self.initial_fact_lines.append(self.allocator, .{ .relation = "Portrait", .args = args, .line = line });
+        return true;
     }
 
     fn take_text_decl(self: *Parser, ast: *AST, start: Token) !bool {
@@ -3274,6 +3374,10 @@ pub const Parser = struct {
                         continue;
                     }
                     if (try self.take_narrate(at)) |stmt| {
+                        try list.append(stmt);
+                        continue;
+                    }
+                    if (try self.take_setting_stmt(at)) |stmt| {
                         try list.append(stmt);
                         continue;
                     }
@@ -7003,6 +7107,11 @@ pub const Parser = struct {
                     // `narrate "words"` (P73-05, D-340) is `say Scene: "words"`: the stage speaks,
                     // shown without a name. `narrate` is a word, as `fire` is.
                     if (try self.take_narrate(start)) |stmt| {
+                        try list.append(stmt);
+                        continue;
+                    }
+                    // `show <Thing> as <Look>` and `reset turns` (P73-08, D-346).
+                    if (try self.take_setting_stmt(start)) |stmt| {
                         try list.append(stmt);
                         continue;
                     }

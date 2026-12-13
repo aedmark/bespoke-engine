@@ -220,28 +220,28 @@ when SluiceOpened(Wren, SluiceProp):
     say Wren: "The sluice gives way! The tide pours across the counting floor and the Customs House shuts its doors!"
 
 when CustomsFlooded(Wren, 1):
-  remember Looks(SluiceProp, SluiceOpen)
+  show SluiceProp as SluiceOpen
 
 when Carries(Wren, Crank):
-  remember Looks(CrankProp, CrankTaken)
+  show CrankProp as CrankTaken
 
 when Carries(Wren, CrankProp):
-  remember Looks(CrankProp, CrankTaken)
+  show CrankProp as CrankTaken
 
 when Carries(Wren, Note):
-  remember Looks(NoteProp, NoteTaken)
+  show NoteProp as NoteTaken
 
 when NoteDelivered(Wren, HesterQuill):
-  remember Looks(NoteProp, NoteTaken)
+  show NoteProp as NoteTaken
 
 when Carries(Wren, Weathercock):
-  remember Looks(WeathercockProp, CockTaken)
+  show WeathercockProp as CockTaken
 
 when Carries(Wren, WeathercockProp):
-  remember Looks(WeathercockProp, CockTaken)
+  show WeathercockProp as CockTaken
 
 when KeystoneAtConvergence(Wren, WeathercockProp):
-  remember Looks(FogWhirlProp, WhirlConverged)
+  show FogWhirlProp as WhirlConverged
 
 when ConvergenceReady(Wren, 1):
   interrupt Wren with:

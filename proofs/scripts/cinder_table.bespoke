@@ -174,7 +174,7 @@ on cue CardPlayed(Ossic, ReedOne):
   remember Played(Ossic, ReedOne)
   forget Knows(Ossic, ReedOne)
   remember Void(Ossic, Cinder)
-  remember Looks(TallyBoard, TallyVoid)
+  show TallyBoard as TallyVoid
   say Ossic: "No cinder left. I throw this one away."
   forget Turn(Ossic)
   remember Turn(Ines)

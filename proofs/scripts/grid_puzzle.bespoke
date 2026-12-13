@@ -163,30 +163,30 @@ path Flames:
   routine BurnWest(Scene):
     wait 8 ticks
     if not CellLiquid(GalleryFloor, 2):
-      remember Looks(PanelWest, WestChar)
+      show PanelWest as WestChar
   routine BurnMid(Scene):
     wait 8 ticks
     if not CellLiquid(GalleryFloor, 3):
-      remember Looks(PanelMid, MidChar)
+      show PanelMid as MidChar
   routine BurnEast(Scene):
     wait 8 ticks
     if not CellLiquid(GalleryFloor, 4):
-      remember Looks(PanelEast, EastChar)
+      show PanelEast as EastChar
 
 when CellBurning(GalleryFloor, 2):
-  remember Looks(PanelWest, WestFire)
+  show PanelWest as WestFire
   start BurnWest
 
 when CellBurning(GalleryFloor, 3):
-  remember Looks(PanelMid, MidFire)
+  show PanelMid as MidFire
   start BurnMid
 
 # The door shows when the fire reaches the tapestry's east end, beside it.
 when CellBurning(GalleryFloor, 4):
-  remember Looks(PanelEast, EastFire)
+  show PanelEast as EastFire
   start BurnEast
   if not CellLiquid(GalleryFloor, 5):
-    remember Looks(DoorPanel, DoorOpen)
+    show DoorPanel as DoorOpen
   if WaypointBlocked(DoorMark):
     forget WaypointBlocked(DoorMark)
     say Wren: "There, behind the burning cloth: a door!"
@@ -194,22 +194,22 @@ when CellBurning(GalleryFloor, 4):
 # The door is lost if its own cell burns: the cell turns to rubble, so no walk reaches the mark.
 when CellBurning(GalleryFloor, 5):
   remember CellBlocking(GalleryFloor, 5)
-  remember Looks(DoorPanel, DoorRubble)
+  show DoorPanel as DoorRubble
   HiddenDoor is burned
   say Wren: "The lintel gives way. That door is lost."
 
 when CellLiquid(GalleryFloor, 5):
   if not CellBlocking(GalleryFloor, 5):
-    remember Looks(DoorPanel, DoorWet)
+    show DoorPanel as DoorWet
 
 when CellLiquid(GalleryFloor, 4):
-  remember Looks(PanelEast, EastWet)
+  show PanelEast as EastWet
 
 when CellLiquid(GalleryFloor, 3):
-  remember Looks(PanelMid, MidWet)
+  show PanelMid as MidWet
 
 when CellLiquid(GalleryFloor, 2):
-  remember Looks(PanelWest, WestWet)
+  show PanelWest as WestWet
 
 when Wren is InBurningCell:
   Wren is scorched

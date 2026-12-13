@@ -84,13 +84,13 @@ routine WindBlowing(Scene):
     wait 15 ticks
 
 when currently Wind is blowing:
-  remember Looks(Windsock, SockFlying)
+  show Windsock as SockFlying
   interrupt JudgeMarrow with:
     animate wind-blowing
     say Narrator to Scene: "A sea breeze picks up off the harbour."
 
 when Wind stops being blowing:
-  remember Looks(Windsock, SockLimp)
+  show Windsock as SockLimp
   interrupt JudgeMarrow with:
     stop animate wind-blowing
     say Narrator to Scene: "The breeze dies down."
@@ -136,7 +136,7 @@ on cue Uses(Tamsin, Pegs):
       done
     if Distracted(JudgeMarrow, _):
       now Pegs are tampered with
-      remember Looks(Pegs, PegsMoved)
+      show Pegs as PegsMoved
       animate (Pegs, pegs-tampering)
       done
 
