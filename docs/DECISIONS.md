@@ -4308,6 +4308,15 @@ The first two always warn, being wrong whatever was meant; the last two need the
 
 **Alternatives:** spelling alone, per kind (quiet, but misses a typo with no near name, such as `walk to Nowhere`); revisiting D-111 to refuse undeclared names (breaks 1.x scripts); warning on every unfired handler (needs a list of every cue the engine fires, which lives in many hosts and modules).
 
+## D-340 `narrate`, and a Warning for Expiry Rules That Never Run (2026-12-12, status: accepted; P73-05, keeps D-012)
+**Context.** Two forms read as more than they do. `when X forgets Y:` answers only the expiry of a timed fact (D-012); the jam's alarm rule never ran because `Tampered` was remembered with no time and then forgotten by hand (jam F7), and `bespoke check` said nothing. Narration is `say Scene: "..."` (490 lines in the shipped scripts), which reads as the scene talking; ten lines write `say Narrator:`, which prints `Narrator: "..."` like any speaker. The maintainer chose per form on 2026-12-12.
+
+**Decision.** `forgets` keeps its meaning: the Paper Kingdom shakes out a match without "the match burns down", and Signal 47 uses its coolant without the expiry notice. `Codegen.warn_names` warns at a `when X forgets Y` rule when no `remember Y(...) for N ticks` exists and Y is not an engine relation: the rule never runs. For a fact written with one argument and a named subject, the warning names `when X stops being Y:`, which runs on a forget and on expiry; otherwise it says to do the work where the fact is forgotten (`when not Y(X):` is no stand-in: it also runs once when the game starts). `narrate "words"` is a statement in every body that takes `say`, dialogues included, parsed to `say Scene: "words"`; `narrate` stays a word, so `narrate is ...` keeps its old reading, and `narrate` without quoted words on its line is refused with its own message.
+
+**Consequences.** No bytecode, package, or save change; a package from `narrate` is the one `say Scene:` makes. The shipped scripts raise no new warning. The text starter and the guide narrate with `narrate`; the 490 `say Scene:` lines stay, and whether to lint them is P73-09's call. Pinned by `tests/conformance/d340-narrate/` and a `check_source` test.
+
+**Alternatives:** `forgets` answering any forget (matches the word, but changes two shipped games' meaning under D-173); a new `expires` spelling beside `forgets` (one more synonym, P73-09); documenting narration only, or warning on `say Narrator:`.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

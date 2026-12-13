@@ -845,7 +845,13 @@ const CaseTable = struct {
 /// are told apart by their address in the source rather than counted. Insertion order keeps
 /// the warnings in source order.
 const NameCensus = struct {
-    const Use = struct { first: []const u8, many: bool = false };
+    const Use = struct {
+        first: []const u8,
+        many: bool = false,
+        /// How many arguments a `remember` gave the relation, for the expiry warning's advice
+        /// (D-340); 0 for other names.
+        arity: u8 = 0,
+    };
     map: std.StringArrayHashMapUnmanaged(Use) = .empty,
 
     fn note(self: *NameCensus, allocator: std.mem.Allocator, name: []const u8) !void {
@@ -903,6 +909,8 @@ pub const Codegen = struct {
     thing_uses: NameCensus = .{},
     relation_reads: NameCensus = .{},
     relation_writes: NameCensus = .{},
+    /// Relations a `remember ... for N ticks` writes, which can expire (P73-05).
+    timed_writes: NameCensus = .{},
     cues_fired: NameCensus = .{},
     unknown_marks: NameCensus = .{},
     /// While a cue handler body compiles: each name its body may read, with the stack index
@@ -1158,6 +1166,7 @@ pub const Codegen = struct {
         defer mut_self.thing_uses.deinit(mut_self.allocator);
         defer mut_self.relation_reads.deinit(mut_self.allocator);
         defer mut_self.relation_writes.deinit(mut_self.allocator);
+        defer mut_self.timed_writes.deinit(mut_self.allocator);
         defer mut_self.cues_fired.deinit(mut_self.allocator);
         defer mut_self.unknown_marks.deinit(mut_self.allocator);
         errdefer mut_self.deinit_owned();
@@ -2143,7 +2152,7 @@ pub const Codegen = struct {
                 for (ast.relations.items) |r| hints.consider(name, r.name);
                 var it = self.relation_writes.map.iterator();
                 while (it.next()) |o| hints.consider(name, o.key_ptr.*);
-                try self.warn_name(kv.value_ptr.first, hints.result(), "nothing in the script or the engine writes '{s}', so this condition never changes", .{name});
+                try self.warn_name(kv.value_ptr.first, hints.result(), &.{ "nothing in the script or the engine writes '", name, "', so this condition never changes" });
             }
         }
 
@@ -2152,7 +2161,7 @@ pub const Codegen = struct {
         while (marks.next()) |kv| {
             var hints = Suggestions{};
             if (self.spatial) |sp| for (sp.graph.waypoints.items) |wp| hints.consider(kv.key_ptr.*, wp.name);
-            try self.warn_name(kv.value_ptr.first, hints.result(), "no scene has a mark '{s}', so this walk goes to the first mark", .{kv.key_ptr.*});
+            try self.warn_name(kv.value_ptr.first, hints.result(), &.{ "no scene has a mark '", kv.key_ptr.*, "', so this walk goes to the first mark" });
         }
 
         // Undeclared things one edit from a declared one.
@@ -2168,12 +2177,30 @@ pub const Codegen = struct {
         var things = self.thing_uses.map.iterator();
         while (things.next()) |kv| {
             const name = kv.key_ptr.*;
-            if (kv.value_ptr.many or declared.contains(name) or self.unknown_marks.contains(name)) continue;
+            if (kv.value_ptr.many or declared.contains(name) or self.unknown_marks.contains(name) or std.mem.eql(u8, name, STAGE_ENTITY)) continue;
             var hints = Suggestions{};
             var it = declared.keyIterator();
             while (it.next()) |d| hints.consider(name, d.*);
             const near = hints.result() orelse continue;
-            try self.warn_name(kv.value_ptr.first, near, "'{s}' is declared nowhere and used only here", .{name});
+            try self.warn_name(kv.value_ptr.first, near, &.{ "'", name, "' is declared nowhere and used only here" });
+        }
+
+        // `when X forgets Y` answers only expiry (D-012), so with no timed `remember` of Y it
+        // never runs; an author who meant `forget` gets the form that answers it (D-340).
+        for (ast.when_rules.items) |rule| {
+            if (rule.edge != .on_expire or rule.trigger_patterns.len == 0) continue;
+            const pat = rule.trigger_patterns[0];
+            if (self.timed_writes.contains(pat.relation) or engine_relation(pat.relation)) continue;
+            // The parser stores `X forgets Y` as `Y(X, _)`; a state written with one argument
+            // reads as `Y(X)`, and only such a state has a `stops being` form.
+            const state = if (self.relation_writes.map.get(pat.relation)) |use| use.arity == 1 else false;
+            const rest = if (pat.args.len > 1 and !state) [_][]const u8{ ", ", pat.args[1] } else [_][]const u8{ "", "" };
+            const never = ") for a time, so it never expires and this rule never runs; a 'forget' does not run it, ";
+            if (state and !is_variable_name(pat.args[0])) {
+                try self.warn_name(pat.relation, null, &.{ "nothing remembers ", pat.relation, "(", pat.args[0], never, "and 'when ", pat.args[0], " stops being ", pat.relation, ":' does" });
+            } else {
+                try self.warn_name(pat.relation, null, &.{ "nothing remembers ", pat.relation, "(", pat.args[0], rest[0], rest[1], never, "so do that work where the fact is forgotten" });
+            }
         }
 
         // Handlers for a cue nothing fires, one edit from a cue something does.
@@ -2192,16 +2219,18 @@ pub const Codegen = struct {
             var fired = self.cues_fired.map.iterator();
             while (fired.next()) |k| hints.consider(cue, k.key_ptr.*);
             const near = hints.result() orelse continue;
-            try self.warn_name(cue, near, "nothing fires '{s}', so this handler never runs", .{cue});
+            try self.warn_name(cue, near, &.{ "nothing fires '", cue, "', so this handler never runs" });
         }
     }
 
     /// Adds a `warn_names` warning, ending in "did you mean" when a near name was found.
-    fn warn_name(self: *Codegen, context: []const u8, near: ?[]const u8, comptime fmt: []const u8, args: anytype) !void {
-        const what = try std.fmt.allocPrint(self.allocator, fmt, args);
+    /// The message is joined from pieces rather than formatted: each format string would add
+    /// its own formatting code to every page that embeds the compiler (D-340).
+    fn warn_name(self: *Codegen, context: []const u8, near: ?[]const u8, pieces: []const []const u8) !void {
+        const what = try std.mem.concat(self.allocator, u8, pieces);
         defer self.allocator.free(what);
         const message = if (near) |n|
-            try std.fmt.allocPrint(self.allocator, "{s}; did you mean '{s}'?", .{ what, n })
+            try std.mem.concat(self.allocator, u8, &.{ what, "; did you mean '", n, "'?" })
         else
             try self.allocator.dupe(u8, what);
         try self.warnings.append(self.allocator, .{ .context = context, .message = message });
@@ -3170,6 +3199,8 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             .talk => return error.UnexpandedTalk,
             .remember => |rem| {
                 try self.relation_writes.note(self.allocator, rem.relation);
+                if (rem.ttl_ticks > 0) try self.timed_writes.note(self.allocator, rem.relation);
+                if (self.relation_writes.map.getPtr(rem.relation)) |use| use.arity = @intCast(@min(rem.args.len, 255));
                 const subj = try self.entity_arg(rem.args[0]);
                 const rel = try self.resolve_relation(rem.relation);
                 // A look named outright must exist; checked once the art is read (D-181).

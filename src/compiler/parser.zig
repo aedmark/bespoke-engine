@@ -311,6 +311,9 @@ pub const WhenEdge = enum {
 /// It is never asserted as a fact; codegen resolves the mark to a waypoint id (P32-18, D-036).
 pub const ARRIVES_RELATION = "ArrivesAt";
 
+/// The speaker of a narrated line (D-340): the stage, which hosts show without a name.
+pub const STAGE_SPEAKER = "Scene";
+
 pub const WhenRule = struct {
     edge: WhenEdge = .rising,
     trigger_patterns: []const FactPattern,
@@ -2357,6 +2360,27 @@ pub const Parser = struct {
     /// `text <Name>:` and its rows, with `start` the consumed `text` (P73-03, D-338): `if
     /// <condition>: "words"` rows, any number, then at most one `else: "words"`, last. Returns
     /// false, leaving the tokens alone, when no name and colon follow on its line.
+    /// `narrate "words"` (P73-05, D-340): a `say` by the stage, which hosts show as plain text.
+    /// Null, consuming nothing, when `start` is not `narrate` followed by quoted words on its
+    /// line, so `narrate is lit` stays a state of a thing called narrate.
+    fn take_narrate(self: *Parser, start: Token) !?Stmt {
+        if (!std.mem.eql(u8, start.slice, "narrate") or self.current.slice.ptr != start.slice.ptr) return null;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        try self.advance();
+        if (self.current.tag != .string_literal or self.current.line != start.line) {
+            const state = self.current.line == start.line and (self.current.tag == .kw_is or self.current.tag == .kw_are);
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            if (state) return null;
+            return self.error_at(start, "'narrate' needs its words in quotes, such as narrate \"The door creaks.\"", .{});
+        }
+        const text = (try self.expect(.string_literal)).slice;
+        return .{ .say = .{ .speaker = STAGE_SPEAKER, .text = text, .line = @intCast(start.line) } };
+    }
+
     fn take_text_decl(self: *Parser, ast: *AST, start: Token) !bool {
         if (!std.mem.eql(u8, start.slice, "text") or self.current.tag != .identifier or self.current.line != start.line) return false;
         const save_lexer = self.lexer.*;
@@ -3172,6 +3196,10 @@ pub const Parser = struct {
                 .identifier => {
                     if (try self.take_talk(at)) |talk| {
                         try list.append(talk);
+                        continue;
+                    }
+                    if (try self.take_narrate(at)) |stmt| {
+                        try list.append(stmt);
                         continue;
                     }
                     if (std.mem.eql(u8, at.slice, "shake") and self.next_word_on_line(at, "screen", "screen") != null) {
@@ -6620,6 +6648,12 @@ pub const Parser = struct {
                         const text = (try self.expect(.string_literal)).slice;
                         if (text.len == 0) return self.error_at(start, "'game over' needs words to say", .{});
                         try list.append(.{ .game_over = text });
+                        continue;
+                    }
+                    // `narrate "words"` (P73-05, D-340) is `say Scene: "words"`: the stage speaks,
+                    // shown without a name. `narrate` is a word, as `fire` is.
+                    if (try self.take_narrate(start)) |stmt| {
+                        try list.append(stmt);
                         continue;
                     }
                     // `fire <Cue>(...)` (D-223): `fire` is a word, so `fire is lit` still reads

@@ -3111,6 +3111,45 @@ test "D-339: a relation the engine writes, or one the script writes anywhere, do
     try testing.expectEqual(@as(usize, 0), res.warning_count);
 }
 
+test "D-340: an expiry rule on a fact nothing remembers for a time warns, and narrate parses in a dialogue" {
+    const testing = std.testing;
+    const src =
+        \\scene Yard:
+        \\  cast: Hero, Guide
+        \\  props: Valve, Lamp
+        \\  marks: Gate
+        \\
+        \\dialogue Chat:
+        \\  speaker Guide
+        \\  narrate "The guide looks up."
+        \\  say "Morning."
+        \\
+        \\on cue Uses(Hero, Valve):
+        \\  remember Tampered(Valve)
+        \\  remember Holds(Hero, Valve)
+        \\  remember Warm(Lamp) for 5 ticks
+        \\
+        \\when Valve forgets Tampered:
+        \\  narrate "Never."
+        \\when Hero forgets Holds:
+        \\  narrate "Never either."
+        \\when Lamp forgets Warm:
+        \\  narrate "The lamp cools."
+        \\
+        \\routine Greet(Hero):
+        \\  talk Chat
+        \\
+    ;
+    const res = check_source(testing.allocator, src);
+    try testing.expect(res.is_valid);
+    try testing.expectEqual(@as(usize, 2), res.warning_count);
+    try testing.expectEqual(@as(u32, 16), res.warnings[0].line);
+    try testing.expectEqual(@as(u32, 20), res.warnings[0].column);
+    try testing.expectEqualStrings("nothing remembers Tampered(Valve) for a time, so it never expires and this rule never runs; a 'forget' does not run it, and 'when Valve stops being Tampered:' does", res.warnings[0].message());
+    try testing.expectEqual(@as(u32, 18), res.warnings[1].line);
+    try testing.expectEqualStrings("nothing remembers Holds(Hero, _) for a time, so it never expires and this rule never runs; a 'forget' does not run it, so do that work where the fact is forgotten", res.warnings[1].message());
+}
+
 test "D-203: dilemma_sources lists dilemmas, decisions, and red lines with their line ranges" {
     const testing = std.testing;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);

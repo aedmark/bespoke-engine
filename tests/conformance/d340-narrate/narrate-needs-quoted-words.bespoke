@@ -1,0 +1,14 @@
+# `narrate` takes its words in quotes on its own line; without them it is no statement.
+# pins: D-340
+# expect error: UnexpectedToken 11:3
+
+scene: Yard
+cast: Scout
+props: Lamp
+marks: Gate
+
+on cue Uses(Scout, Lamp):
+  narrate Scout
+
+routine Idle(Scout):
+  wait 20 ticks

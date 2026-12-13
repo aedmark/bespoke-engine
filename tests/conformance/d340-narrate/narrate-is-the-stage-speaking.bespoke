@@ -1,0 +1,18 @@
+# `narrate "words"` says the words as the stage, as `say Scene: "words"` does, values and all.
+# pins: D-340
+# ticks: 4
+# input: 0 use lamp
+# expect line: Scene: "The lamp Scout holds flickers."
+# expect line: Scene: "The old spelling still works."
+
+scene: Yard
+cast: Scout
+props: Lamp
+marks: Gate
+
+on cue Uses(who, Lamp):
+  narrate "The lamp {who} holds flickers."
+  say Scene: "The old spelling still works."
+
+routine Idle(Scout):
+  wait 20 ticks
