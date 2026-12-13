@@ -70,7 +70,7 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | Syntax | Effect |
 | --- | --- |
 | `remember`, `forget`, `now X is Y`, `X is Y` | Mutate facts as described above. |
-| `walk Actor to Mark`, `face Actor toward Target` | Emit spatial actions for the host; `face` writes the actor's `Faces` fact (D-281). `towards` is also accepted. `walk Actor to <Scene> at <Mark>` names a mark in another scene (D-218): with no walkway to it, the actor is set down there and arrives, so `when Actor arrives at Mark` runs; marks joined by walkways are walked, and a walk whose only walkway is blocked is refused. The mark must be one of that scene's. |
+| `walk Actor to Mark`, `face Actor toward Target` | Emit spatial actions for the host; `face` writes the actor's `Faces` fact (D-281). `towards` is also accepted. `walk Actor to <Scene> at <Mark>` names a mark in another scene (D-218): with no walkway to it, the actor is set down there and arrives, so `when Actor arrives at Mark` runs; marks joined by walkways are walked, and a walk whose only walkway is blocked is refused. The mark must be one of that scene's. `walk Actor through <Door> [to <Mark>]` takes an actor out by a room's `exit` mark (D-342): it walks to the door, waits two ticks there, arrives at the exit's mark in the other room, and walks on to `<Mark>` when given. The door names an `exit` mark of exactly one room; none is `UnknownDoor`, two is `AmbiguousDoor`. |
 | `wait N ticks`, `wait N`, `wait until condition` | Suspend for time or until a condition holds. `wait 3` is `wait 3 ticks` (D-271). The condition may be compound (D-335) or a dice threshold. |
 | `loop:` | Repeat its indented body. |
 | `if condition:`, then optionally `else:` | Run its indented body when true; an `else:` block at the same indentation runs when it is false (D-271). For more than two cases, chain `else if condition:` lines before the `else:`; the first condition that holds runs its block and no other runs (D-336). `bespoke check` warns when `if P:` is followed by `if not P:` (or the reverse) and the first block can change P, since both blocks then run; write `else:` there. |
@@ -201,6 +201,19 @@ speech: click
 - The log keeps every line in every style. Headless runs ignore the style.
 - Games start with the player HUD (D-333): the log under the stage shows only with the developer HUD (F8) or in a `speech: log` game. Under `click` or `timed`, replies such as LOOK text and "Nothing happens." open boxes too, with no speaker. A game has one speech style; a second `speech:` line is a compile error. `speech` stays usable as a name.
 
+## Hearing (P73-06, D-343)
+
+By default every `say` line is heard wherever its speaker stands. One line limits a person's lines to the room on stage:
+
+```bespoke
+hearing: room
+```
+
+- Under `hearing: room`, a `say` by someone standing on a mark of another room is not said: it is not shown, logged, or boxed. A game needs no `if Here(<Room>):` around lines the player should only overhear in the room.
+- Always heard: narration (`narrate`, `say Scene:`), a speaker with no place in any room (`Dispatch`, `Narrator`), every line of a dialogue, and every line before a scene is on stage.
+- `hearing: everywhere` states the default. A game has one hearing rule; a second `hearing:` line is a compile error. `hearing` stays usable as a name.
+- The line is dropped as it is said, so `when` rules and goals that read facts are unchanged; only what is shown differs.
+
 ## The clock (P48-22, D-188)
 
 A game's clock is realtime by default: it ticks once a second (adjustable while playing) whether or not the player acts. A turn game ticks only when the player acts:
@@ -290,6 +303,7 @@ on cue TalksTo(Hero, Guide):
 - A `say` without a name in a dialogue with no `speaker` line is an error. A dialogue is declared once.
 - `talk` that names no dialogue is an error at the `talk`, and so is a `talk` that leads back to a dialogue already running (a dialogue may not talk round to itself).
 - `talk` is a word of the language only when a name follows it on the line, so `talk` stays usable as a name.
+- `dialogue <Name>(who, ...):` takes values (D-344): `talk <Name>(Tellwright, ...)` gives one thing per lowercase name, and inside the dialogue each name stands for its thing in lines (`{who}`, said by display name), conditions, choice guards, `remember`, and a nested `talk`. A `talk` giving the wrong number of values is an error at the `talk`. A dialogue still may not talk round to itself, even with other values: a routine runs several in turn (`talk Ledger(Tellwright)` then `talk Ledger(Marrow)`).
 
 ## Stageplay Paths
 

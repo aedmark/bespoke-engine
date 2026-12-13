@@ -1,0 +1,21 @@
+# Without `hearing: room`, or with `hearing: everywhere`, every line is heard wherever it is said.
+# pins: D-343
+# ticks: 6
+# expect line: Clerk: "Everybody hears this."
+
+hearing: everywhere
+
+scene Courtyard:
+  cast: Hero
+  marks: Bench
+
+scene Guardhouse:
+  cast: Clerk
+  marks: Rack
+
+player Hero
+transition to scene Courtyard
+
+routine Desk(Clerk):
+  wait 1 ticks
+  say Clerk: "Everybody hears this."

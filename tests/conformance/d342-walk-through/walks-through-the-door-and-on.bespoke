@@ -1,0 +1,50 @@
+# `walk X through <Door> to <Mark>` walks to the room's exit, pauses there, comes out at the far
+# side's mark, and walks on, in that order.
+# pins: D-342
+# ticks: 30
+# expect line: Guard: "At the gate."
+# expect line: Guard: "In the guardhouse."
+# expect line: Guard: "At the rack."
+# expect fact: Order(Guard, 3)
+
+scene Courtyard:
+  cast: Hero, Guard
+  marks: Bench, Gate
+
+scene Guardhouse:
+  marks: Door, Rack
+
+room Courtyard:
+  mark Bench at 40 120
+  mark Gate at 200 120
+  walkway Bench to Gate
+  exit Gate to Guardhouse at Door
+  start Guard at Bench
+
+room Guardhouse:
+  mark Door at 30 140
+  mark Rack at 250 140
+  walkway Door to Rack
+  exit Door to Courtyard at Gate
+
+player Hero
+transition to scene Courtyard
+
+relation Order(who, n)
+
+routine Patrol(Guard):
+  walk Guard through Gate to Rack
+
+when Guard arrives at Gate:
+  say Guard: "At the gate."
+  remember Order(Guard, 1)
+
+when Guard arrives at Door:
+  if Order(Guard, 1):
+    say Guard: "In the guardhouse."
+    remember Order(Guard, 2)
+
+when Guard arrives at Rack:
+  if Order(Guard, 2):
+    say Guard: "At the rack."
+    remember Order(Guard, 3)

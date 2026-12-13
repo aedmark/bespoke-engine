@@ -1560,7 +1560,14 @@ pub const Project = struct {
         var existing: ?compiler.ScriptLines = null;
         for (conv) |c| if (c.block) |b| {
             last = b;
-            if (std.mem.eql(u8, c.dialogue, block.name)) existing = b;
+            if (std.mem.eql(u8, c.dialogue, block.name)) {
+                existing = b;
+                // The editor writes only the name; a dialogue's parameters stay (D-344).
+                if (c.params.len > 0) {
+                    const params = try std.mem.join(a, ", ", c.params);
+                    @constCast(block.lines)[0] = try std.fmt.allocPrint(a, "dialogue {s}({s}):", .{ block.name, params });
+                }
+            }
         };
         if (existing) |b| {
             try edits.append(a, .{ .path = try a.dupe(u8, table_script(&buf, main_path, dir, b.script)), .from = b.line, .to = b.end_line, .insert = false, .lines = block.lines });
@@ -4452,6 +4459,15 @@ test "the dialogue editor lists a block's lines with depths, writes one, and pre
     try std.testing.expect(!try p.write_dialogue("main.bespoke", "dialogue\tAskGuide\nline\t0\tspeaker Guide\nline\t2\tsay \"x\"\n"));
     try std.testing.expect(!try p.write_dialogue("main.bespoke", "dialogue\tFarewell\nline\t0\tspeaker Nobody\nline\t0\ttalk Nowhere\n"));
     try std.testing.expect(result_has(&p, "no dialogue 'Nowhere'"));
+}
+
+test "D-344: the dialogue editor keeps a dialogue's parameters" {
+    var p = Project.init(std.testing.allocator);
+    defer p.deinit();
+    const before = "scene Quay:\n  cast: Hero, Guide, Tellwright\n\ndialogue Ledger(who):\n  speaker Guide\n  say \"{who}?\"\n\non cue TalksTo(Hero, Guide):\n  talk Ledger(Tellwright)\n";
+    try p.add("main.bespoke", before);
+    try std.testing.expect(try p.write_dialogue("main.bespoke", "dialogue\tLedger\nline\t0\tspeaker Guide\nline\t0\tsay \"Next, {who}.\"\n"));
+    try std.testing.expectEqualStrings("scene Quay:\n  cast: Hero, Guide, Tellwright\n\ndialogue Ledger(who):\n  speaker Guide\n  say \"Next, {who}.\"\n\non cue TalksTo(Hero, Guide):\n  talk Ledger(Tellwright)\n", p.find("main.bespoke").?);
 }
 
 test "P68-05: the dialogue editor round-trips staging lines inside a dialogue block" {

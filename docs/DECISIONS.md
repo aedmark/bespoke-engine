@@ -4326,6 +4326,33 @@ The first two always warn, being wrong whatever was meant; the last two need the
 
 **Alternatives:** keeping compiler warnings out of game-only builds (saves a few kilobytes per warning, but adds a build option and two compiler shapes); raising only Harbour's limit (a per-page budget the manifest does not have); a 4 or 5 MiB module limit (round numbers, but a module near either would not fit a 5 MiB page).
 
+## D-342 `walk X through Door` (2026-12-12, status: accepted; P73-06, builds on D-218)
+**Context.** A person leaving a room took four lines: walk to the door, wait, walk to the other room's door mark, walk on (jam F12). The exit already names both ends (`exit Gate to Guardhouse at Door`), so the script repeated what the room block says. Rerouting the old `walk X to Scene at Mark` through the door was rejected: Lantern Watch relies on its set-down under D-218. The maintainer chose the form on 2026-12-12.
+
+**Decision.** `walk Actor through <Door> [to <Mark>]` names an `exit` mark. It compiles to a walk to the door, a two-tick wait (`DOOR_PAUSE_TICKS`), a walk to the exit's mark in the other room (set down there, as D-218 does), and a walk on to `<Mark>`, which must be a mark of that room. A door that is no room's exit is `UnknownDoor`; a door name two rooms share is `AmbiguousDoor`. `through` ends the actor's name, so an actor named with several words still reads.
+
+**Consequences.** No bytecode, package, or save change: the statement compiles to the walks and wait written by hand. The old four-line form stays. Pinned by `tests/conformance/d342-walk-through/`.
+
+**Alternatives:** routing `walk X to Scene at Mark` through the exit (changes Lantern Watch's meaning under D-173); a pause set per door (a room-line field no game needs yet).
+
+## D-343 `hearing: room` (2026-12-12, status: accepted; P73-06)
+**Context.** Sixty of the 147 `if Here(<Room>):` blocks in the shipped scripts wrap only `say` lines, so a player does not hear a person in another room. The maintainer chose a game setting on 2026-12-12.
+
+**Decision.** A top-level `hearing: room` (or `hearing: everywhere`, the default) is read like `speech:` (D-332). Under `room`, the compiler gives each `say` outside a dialogue a third cue argument, 1; the VM's `emit_cue` drops a flagged say whose speaker stands on a mark of a room other than `current_scene` (`VM.heard_on_stage`). A speaker the spatial system does not place, narration (`Scene`), dialogue lines, and lines before a scene is on stage are always heard.
+
+**Consequences.** No opcode or package section: the setting lives in each say's argument count, and every reader takes the first two arguments, so a package from a `hearing: room` game loads in every 1.x reader; an older engine shows every line. Dropping the line at the VM means every host (desktop, browser, headless, Studio) agrees and the speech log never holds an unheard line. Saves are unchanged. Pinned by `tests/conformance/d343-hearing/`, which gains an `expect no line` directive.
+
+**Alternatives:** filtering in each host's speech reader (five places to keep in step); a package flag (a section 1.x readers would skip, so they would show every line anyway, at more cost); a per-line `say ... nearby` (one more word on sixty lines).
+
+## D-344 Dialogue Parameters (2026-12-12, status: accepted; P73-06, amends D-206)
+**Context.** Dialogues took no values, so the jam's four ledger dialogues were copies differing in the passenger, the cabin, the correct answer, and the next dialogue. Dialogues compile inline at each `talk` (D-206), so a value can be bound where the dialogue is expanded. The maintainer chose the form on 2026-12-12.
+
+**Decision.** `dialogue Name(who, ...):` declares lowercase parameters, and `talk Name(Thing, ...)` gives one value each. The parser brackets the expanded lines with `bind` and `unbind` statements; codegen keeps a stack of bindings, and `resolve_entity` and `{name}` placeholders read through it, innermost first, so a value may itself be the parameter of an outer dialogue. A wrong number of values is an error at the `talk`. A dialogue still may not talk round to itself (D-206 is unchanged), so a routine runs several in turn. The Studio's dialogue editor keeps a dialogue's parameters when it rewrites the block.
+
+**Consequences.** No bytecode, package, or save change: each `talk` compiles to the lines with its values written in. Values are things, not handler variables; a dialogue parameter shadows nothing outside its own lines. Pinned by `tests/conformance/d344-dialogue-parameters/` and a Studio test.
+
+**Alternatives:** runtime parameters in locals (a dialogue would need a frame of its own, against D-206's inline model); allowing a dialogue to call itself with other values (needs a depth bound and loses D-206's guarantee that every conversation is a finite tree).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

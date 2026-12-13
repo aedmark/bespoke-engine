@@ -1,0 +1,55 @@
+# Under `hearing: room`, a person's line is heard only while they stand in the room on stage;
+# narration, a voice with no place, and a dialogue are heard anywhere.
+# pins: D-343
+# ticks: 30
+# expect line: Guard: "On the bench."
+# expect line: The wind picks up.
+# expect line: Dispatch: "Radio check."
+# expect line: A dialogue is always heard.
+# expect no line: Clerk: "Nobody hears this."
+# expect no line: Guard: "In the guardhouse now."
+
+hearing: room
+
+scene Courtyard:
+  cast: Hero, Guard
+  marks: Bench, Gate
+
+scene Guardhouse:
+  cast: Clerk
+  marks: Door, Rack
+
+room Courtyard:
+  mark Bench at 40 120
+  mark Gate at 200 120
+  walkway Bench to Gate
+  exit Gate to Guardhouse at Door
+  start Hero at Bench
+  start Guard at Bench
+
+room Guardhouse:
+  mark Door at 30 140
+  mark Rack at 250 140
+  walkway Door to Rack
+  exit Door to Courtyard at Gate
+  start Clerk at Rack
+
+player Hero
+transition to scene Courtyard
+
+routine Patrol(Guard):
+  wait 1 ticks
+  say Guard: "On the bench."
+  narrate "The wind picks up."
+  say Dispatch: "Radio check."
+  walk Guard through Gate to Rack
+  say Guard: "In the guardhouse now."
+
+dialogue Ledger:
+  speaker Clerk
+  say "A dialogue is always heard."
+
+routine Desk(Clerk):
+  wait 1 ticks
+  say Clerk: "Nobody hears this."
+  talk Ledger

@@ -165,6 +165,15 @@ pub const Stmt = union(enum) {
         line: u32 = 0,
         col: u32 = 0,
     },
+    /// `walk <Actor> through <exit mark> [to <Mark>]` (P73-06, D-342): to the door a room declares
+    /// with `exit`, a pause there, out at the door's far mark, and on to the mark if named.
+    walk_through: struct {
+        entity: []const u8,
+        door: []const u8,
+        then: ?[]const u8 = null,
+        line: u32 = 0,
+        col: u32 = 0,
+    },
     face: struct {
         entity: []const u8,
         target: []const u8,
@@ -188,6 +197,8 @@ pub const Stmt = union(enum) {
     say: struct {
         speaker: []const u8,
         text: []const u8,
+        /// A line of a dialogue, which `hearing: room` never hides (D-343).
+        dialogue: bool = false,
         /// The `say` line, in the expanded text, for the dialogue map (P47-04, D-204).
         line: u32 = 0,
     },
@@ -231,13 +242,19 @@ pub const Stmt = union(enum) {
     shake: struct { ticks: u32, strength: u32, line: u32 = 0 },
     /// `talk <Dialogue>` (P47-15, D-206): replaced by the dialogue's lines once the script is
     /// read (`expand_talks`), so code generation never meets one.
-    talk: struct { name: []const u8, line: u32 },
+    talk: struct { name: []const u8, line: u32, args: []const []const u8 = &.{} },
+    /// Opens a parameterised dialogue's lines, which `expand_talks` brackets with `unbind`
+    /// (P73-06, D-344): inside, each parameter stands for the value `talk` gave it.
+    bind: struct { params: []const []const u8, args: []const []const u8 },
+    unbind: void,
 };
 
 /// `dialogue <Name>:` (P47-15, D-206): a conversation of dialogue lines that `talk` runs where
 /// it stands. `body` is as written; `talk` lines in it are expanded like any other body's.
 pub const DialogueDecl = struct {
     name: []const u8,
+    /// `dialogue Name(who, what):` (P73-06, D-344): lowercase names `talk` gives values to.
+    params: []const []const u8 = &.{},
     speaker: []const u8,
     line: u32,
     end_line: u32,
@@ -956,6 +973,8 @@ pub const AST = struct {
     turn_clock: ?bool = null,
     /// `speech: click`, `timed`, or `log` (P72-03, D-332): where `say` lines are shown.
     speech: ?SpeechMode = null,
+    /// `hearing: room` (P73-06, D-343): a person's line is heard only in the room on stage.
+    hearing_room: ?bool = null,
     /// `name <Thing>: "<text>"` lines (P48-09, D-179).
     display_names: std.ArrayListUnmanaged(NameDecl) = .empty,
     /// `look <Thing>: "text"` (P50-14, D-214): what LOOK says of a prop no handler answers.
@@ -1280,6 +1299,23 @@ pub const Parser = struct {
         try self.advance();
         if (self.current.line != at.line) return self.error_at(at, "'at' after a scene names the mark the player arrives on", .{});
         return try self.parse_name();
+    }
+
+    /// The walker in a `walk` line: a name, stopping before the word `through` (D-342). A
+    /// one-word name stays a slice of the source, as `parse_name` leaves it.
+    fn take_walker_name(self: *Parser) ![]const u8 {
+        if (self.current.tag == .string_literal) return (try self.expect(.string_literal)).slice;
+        const first = try self.expect(.identifier);
+        var buf = std.array_list.Managed(u8).init(self.allocator);
+        while ((self.current.tag == .identifier or self.current.tag == .number) and self.current.line == first.line) {
+            if (std.mem.eql(u8, self.current.slice, "through")) break;
+            if (buf.items.len == 0) try buf.appendSlice(first.slice);
+            try buf.append(' ');
+            try buf.appendSlice(self.current.slice);
+            try self.advance();
+        }
+        if (buf.items.len == 0) return first.slice;
+        return try buf.toOwnedSlice();
     }
 
     fn parse_name(self: *Parser) ![]const u8 {
@@ -1951,6 +1987,19 @@ pub const Parser = struct {
                         try self.advance();
                         if (ast.speech != null) return self.error_at(start, "a game has one speech style; 'speech:' is declared twice", .{});
                         ast.speech = mode;
+                        continue;
+                    }
+                    // `hearing: room` or `hearing: everywhere` (P73-06, D-343). A plain word before
+                    // a colon, as `speech` is.
+                    if (std.mem.eql(u8, start.slice, "hearing") and self.current.tag == .colon and self.current.line == start.line) {
+                        try self.advance();
+                        const which = self.current;
+                        const room = which.tag == .identifier and which.line == start.line and std.mem.eql(u8, which.slice, "room");
+                        const everywhere = which.tag == .identifier and which.line == start.line and std.mem.eql(u8, which.slice, "everywhere");
+                        if (!room and !everywhere) return self.error_at(which, "'hearing:' is 'room' or 'everywhere'", .{});
+                        try self.advance();
+                        if (ast.hearing_room != null) return self.error_at(start, "a game has one hearing rule; 'hearing:' is declared twice", .{});
+                        ast.hearing_room = room;
                         continue;
                     }
                     // `rewinds reroll` (P48-14, D-184): the dice are for variety, so a rewind
@@ -3117,12 +3166,38 @@ pub const Parser = struct {
         }
         const name = self.current.slice;
         try self.advance();
-        return Stmt{ .talk = .{ .name = name, .line = @intCast(start.line) } };
+        var args: std.ArrayListUnmanaged([]const u8) = .empty;
+        if (self.current.tag == .lparen and self.current.line == start.line) {
+            try self.advance();
+            while (self.current.tag != .rparen) {
+                if (self.current.line != start.line or (self.current.tag != .identifier and self.current.tag != .string_literal))
+                    return self.error_at(start, "'talk {s}(...)' gives the dialogue's values, such as talk {s}(Tellwright)", .{ name, name });
+                try args.append(self.allocator, try self.parse_name());
+                if (self.current.tag == .comma) try self.advance();
+            }
+            try self.advance();
+        }
+        return Stmt{ .talk = .{ .name = name, .line = @intCast(start.line), .args = try args.toOwnedSlice(self.allocator) } };
     }
 
     /// `dialogue <Name>:` and its lines (P47-15, D-206); `start` is the consumed `dialogue`.
     fn parse_dialogue(self: *Parser, start: Token) !void {
         const name_tok = try self.expect(.identifier);
+        var params: std.ArrayListUnmanaged([]const u8) = .empty;
+        if (self.current.tag == .lparen and self.current.line == name_tok.line) {
+            try self.advance();
+            while (self.current.tag != .rparen) {
+                const p = self.current;
+                if (p.tag != .identifier or p.line != name_tok.line or !std.ascii.isLower(p.slice[0]))
+                    return self.error_at(p, "dialogue '{s}' takes lowercase names in its brackets, such as dialogue {s}(who):", .{ name_tok.slice, name_tok.slice });
+                for (params.items) |prior| if (std.mem.eql(u8, prior, p.slice))
+                    return self.error_at(p, "dialogue '{s}' names '{s}' twice", .{ name_tok.slice, p.slice });
+                try params.append(self.allocator, p.slice);
+                try self.advance();
+                if (self.current.tag == .comma) try self.advance();
+            }
+            try self.advance();
+        }
         if (self.current.tag != .colon) return self.error_at(self.current, "dialogue '{s}' expects ':' and its lines below it", .{name_tok.slice});
         try self.advance();
         _ = try self.expect(.indent);
@@ -3135,7 +3210,7 @@ pub const Parser = struct {
         _ = try self.expect(.dedent);
         for (self.dialogue_srcs.items) |prior| if (std.mem.eql(u8, prior.name, name_tok.slice))
             return self.error_at(name_tok, "dialogue '{s}' is declared twice", .{name_tok.slice});
-        try self.dialogue_srcs.append(self.allocator, .{ .name = name_tok.slice, .speaker = speaker, .line = @intCast(start.line), .end_line = self.last_line, .body = body });
+        try self.dialogue_srcs.append(self.allocator, .{ .name = name_tok.slice, .params = try params.toOwnedSlice(self.allocator), .speaker = speaker, .line = @intCast(start.line), .end_line = self.last_line, .body = body });
     }
 
     /// A dialogue's lines (D-206 item 2, D-323): `say`, `choice` with its guard and nested lines,
@@ -3159,7 +3234,7 @@ pub const Parser = struct {
                         return self.error_at(at, "dialogue '{s}' has no 'speaker' line, so this 'say' needs one: say <Name>: \"...\"", .{dialogue});
                     }
                     const text = (try self.expect(.string_literal)).slice;
-                    try list.append(.{ .say = .{ .speaker = who, .text = text, .line = @intCast(at.line) } });
+                    try list.append(.{ .say = .{ .speaker = who, .text = text, .line = @intCast(at.line), .dialogue = true } });
                 },
                 .kw_remember => try list.append(try self.parse_remember_stmt()),
                 .kw_forget => {
@@ -3284,8 +3359,15 @@ pub const Parser = struct {
                     self.diagnostic = .{ .line = t.line, .column = 1, .message = msg };
                     return error.UnexpectedToken;
                 };
+                if (t.args.len != d.params.len) {
+                    const msg = std.fmt.bufPrint(&self.diag_buf, "dialogue '{s}' takes {d} value(s) and this 'talk' gives {d}", .{ d.name, d.params.len, t.args.len }) catch "talk gives the wrong number of values";
+                    self.diagnostic = .{ .line = t.line, .column = 1, .message = msg };
+                    return error.UnexpectedToken;
+                }
                 try stack.append(self.allocator, d.name);
+                if (d.params.len > 0) try out.append(.{ .bind = .{ .params = d.params, .args = t.args } });
                 try out.appendSlice(try self.expand_body(dialogues, stack, d.body));
+                if (d.params.len > 0) try out.append(.{ .unbind = {} });
                 _ = stack.pop();
             },
             .choice_block => |cs| {
@@ -6350,7 +6432,19 @@ pub const Parser = struct {
                     const walk_line: u32 = @intCast(self.current.line);
                     const walk_col: u32 = @intCast(self.current.col);
                     try self.advance();
-                    const ent = try self.parse_name();
+                    const ent = try self.take_walker_name();
+                    if (self.current.tag == .identifier and self.current.line == walk_line and std.mem.eql(u8, self.current.slice, "through")) {
+                        try self.advance();
+                        if (self.current.line != walk_line) return self.set_error("'walk ... through' names a door, such as walk Hero through FrontDoor", .{});
+                        const door = try self.parse_name();
+                        var then: ?[]const u8 = null;
+                        if (self.current.tag == .kw_to and self.current.line == walk_line) {
+                            try self.advance();
+                            then = try self.parse_name();
+                        }
+                        try list.append(.{ .walk_through = .{ .entity = ent, .door = door, .then = then, .line = walk_line, .col = walk_col } });
+                        continue;
+                    }
                     _ = try self.expect(.kw_to);
                     const target = try self.parse_name();
                     try list.append(.{ .walk = .{ .entity = ent, .target = target, .mark = try self.transition_mark(), .line = walk_line, .col = walk_col } });

@@ -14,6 +14,7 @@ pins and what the stock CLI must report. Directives, one per comment line:
     # expect fact: Dry(Scout)        a final fact, as `bespoke run --facts` prints it
     # expect no fact: Burning(Scout)
     # expect line: Scout: "Hello"    some output line contains this text
+    # expect no line: Clerk: "Psst"  no output line contains this text
     # expect error: UnboundVariable 3:24
 
 A case with `expect error` must fail `bespoke check --kind` with that kind at that line and
@@ -33,7 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SUITE = ROOT / "tests" / "conformance"
-DIRECTIVE = re.compile(r"^#\s*(pins|ticks|input|seed|expect fact|expect no fact|expect line|expect error):\s*(.*?)\s*$")
+DIRECTIVE = re.compile(r"^#\s*(pins|ticks|input|seed|expect fact|expect no fact|expect line|expect no line|expect error):\s*(.*?)\s*$")
 ERROR_AT = re.compile(r"^(\w+)\s+(\d+):(\d+)$")
 DIAGNOSTIC = re.compile(r":(\d+):(\d+): error: ")
 
@@ -48,6 +49,7 @@ class Case:
     facts: list[str] = field(default_factory=list)
     no_facts: list[str] = field(default_factory=list)
     lines: list[str] = field(default_factory=list)
+    no_lines: list[str] = field(default_factory=list)
     error: tuple[str, int, int] | None = None
 
 
@@ -72,6 +74,8 @@ def parse_case(path: Path) -> Case:
             case.no_facts.append(value)
         elif key == "expect line":
             case.lines.append(value)
+        elif key == "expect no line":
+            case.no_lines.append(value)
         elif key == "expect error":
             at = ERROR_AT.match(value)
             if not at:
@@ -133,6 +137,7 @@ def check_case(bespoke: Path, case: Case) -> list[str]:
     problems = [f"missing fact {fact}" for fact in case.facts if fact not in facts]
     problems += [f"unexpected fact {fact}" for fact in case.no_facts if fact in facts]
     problems += [f"no output line contains {text!r}" for text in case.lines if not any(text in l for l in result.stdout.splitlines())]
+    problems += [f"an output line contains {text!r}" for text in case.no_lines if any(text in l for l in result.stdout.splitlines())]
     return problems
 
 

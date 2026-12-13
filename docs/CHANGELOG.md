@@ -4,6 +4,9 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **`walk X through Door`** (P73-06, D-342): `walk Guard through Gate to Rack` takes a person out by a room's exit, pausing at the door, in one line where four were needed.
+- **`hearing: room`** (P73-06, D-343): one line at the top of a game hides what people say in other rooms; narration, voices with no place, and dialogues are always heard.
+- **Dialogue parameters** (P73-06, D-344): `dialogue Ledger(who):` with `talk Ledger(Tellwright)` lets one dialogue serve several people; `{who}` says the name.
 - **`and` and `or` in conditions** (P73-01, D-335): `if`, `wait until`, and a choice's `if` guard join conditions with `and` or `or`, group them with parentheses, and negate a group with `not (...)`. Mixing `and` and `or` needs parentheses. A package with a compound `wait until` needs a reader from this release.
 - **`else if`** (P73-02, D-336): an `if` takes any number of `else if condition:` blocks before its `else:`; the first that holds runs.
 - **A warning for `if P` then `if not P`** (D-336): `bespoke check` warns when the first block can change P, since both blocks then run.

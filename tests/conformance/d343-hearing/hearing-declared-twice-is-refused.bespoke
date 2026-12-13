@@ -1,0 +1,10 @@
+# A game has one hearing rule.
+# pins: D-343
+# expect error: UnexpectedToken 6:1
+
+hearing: room
+hearing: everywhere
+
+scene Courtyard:
+  cast: Hero
+  marks: Bench

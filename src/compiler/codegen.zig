@@ -840,6 +840,13 @@ const CaseTable = struct {
     }
 };
 
+/// One parameterised dialogue's values while its lines compile (D-344).
+const Binding = struct { params: []const []const u8, args: []const []const u8 };
+
+/// Ticks a walker waits at a door before going through (D-342). The page draws a tick behind,
+/// so at one tick a walker could vanish before the player saw them arrive (jam F12).
+const DOOR_PAUSE_TICKS: u32 = 2;
+
 /// Where a name is used (P73-04): its first place in the source, and whether it appears in a
 /// second. Codegen may compile one place twice (a dialogue run from two handlers), so places
 /// are told apart by their address in the source rather than counted. Insertion order keeps
@@ -975,6 +982,10 @@ pub const Codegen = struct {
     scene_defs: []const parser_mod.SceneDef = &.{},
     /// The script's `text <Name>:` blocks (P73-03, D-338), borrowed from the AST for one compile.
     texts: []const parser_mod.TextDecl = &.{},
+    /// The values of the parameterised dialogues being compiled, innermost last (D-344).
+    bindings: std.ArrayListUnmanaged(Binding) = .empty,
+    /// `hearing: room` (D-343): each line outside a dialogue carries a flag the VM reads.
+    hearing_room: bool = false,
     /// The `say` text being expanded (D-338), in the source, for an error to point at.
     say_origin: []const u8 = "",
 
@@ -1157,6 +1168,7 @@ pub const Codegen = struct {
     pub fn compile(mut_self: *Codegen, ast: *const AST) !CompiledProgram {
         mut_self.scene_defs = ast.scene_defs.items;
         mut_self.texts = ast.texts.items;
+        mut_self.hearing_room = ast.hearing_room orelse false;
         try mut_self.check_text_cycles();
         // The look names borrow AST text and are checked before compile returns, so the list
         // lives only for this call.
@@ -1164,6 +1176,7 @@ pub const Codegen = struct {
         defer mut_self.portrait_uses.deinit(mut_self.allocator);
         defer mut_self.seen_names.deinit(mut_self.allocator);
         defer mut_self.thing_uses.deinit(mut_self.allocator);
+        defer mut_self.bindings.deinit(mut_self.allocator);
         defer mut_self.relation_reads.deinit(mut_self.allocator);
         defer mut_self.relation_writes.deinit(mut_self.allocator);
         defer mut_self.timed_writes.deinit(mut_self.allocator);
@@ -3197,6 +3210,8 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             // The parser replaces every `talk` with its dialogue's lines (D-206); one left here
             // would be a parser bug, refused rather than compiled to nothing.
             .talk => return error.UnexpandedTalk,
+            .bind => |b| try self.bindings.append(self.allocator, .{ .params = b.params, .args = b.args }),
+            .unbind => _ = self.bindings.pop(),
             .remember => |rem| {
                 try self.relation_writes.note(self.allocator, rem.relation);
                 if (rem.ttl_ticks > 0) try self.timed_writes.note(self.allocator, rem.relation);
@@ -3282,6 +3297,41 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 try self.emit_entity_arg(w.entity, ent);
                 try self.chunk.emit_push_const(wp_id);
                 _ = try self.chunk.emit_op(.walk_to);
+            },
+            .walk_through => |w| {
+                // To the door, a pause so the player sees the walker reach it, out at the
+                // door's far mark, then on (D-342): the four lines this stands for, compiled
+                // as they were written, so no opcode changes.
+                var found: ?spatial_mod.Exit = null;
+                for (self.exits.items) |e| {
+                    if (!std.mem.eql(u8, e.mark, w.door)) continue;
+                    if (found != null) {
+                        self.error_context = w.door;
+                        self.error_line = w.line;
+                        self.error_column = w.col;
+                        return error.AmbiguousDoor;
+                    }
+                    found = e;
+                }
+                const exit = found orelse {
+                    self.error_context = w.door;
+                    self.error_line = w.line;
+                    self.error_column = w.col;
+                    var hints = Suggestions{};
+                    for (self.exits.items) |e| hints.consider(w.door, e.mark);
+                    self.error_suggestion = hints.result();
+                    return error.UnknownDoor;
+                };
+                if (w.then) |mark| if (!self.scene_has_mark(exit.to_scene, mark)) {
+                    self.error_context = mark;
+                    self.error_line = w.line;
+                    self.error_column = w.col;
+                    return error.UnknownMark;
+                };
+                try self.compile_stmt(.{ .walk = .{ .entity = w.entity, .target = exit.scene, .mark = exit.mark, .line = w.line, .col = w.col } });
+                try self.compile_stmt(.{ .wait_ticks = .{ .ticks = DOOR_PAUSE_TICKS, .line = w.line } });
+                try self.compile_stmt(.{ .walk = .{ .entity = w.entity, .target = exit.to_scene, .mark = exit.to_mark, .line = w.line, .col = w.col } });
+                if (w.then) |mark| try self.compile_stmt(.{ .walk = .{ .entity = w.entity, .target = exit.to_scene, .mark = mark, .line = w.line, .col = w.col } });
             },
             .face => |f| {
                 // A `face` line turns the actor by writing `Faces` (P60-04, D-281).
@@ -3394,9 +3444,13 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 var leaves: usize = 0;
                 self.say_origin = s.text;
                 try self.emit_line(s.text, &leaves);
+                // Under `hearing: room` a third argument asks the VM to drop the line when its
+                // speaker stands in another room (D-343); a reader that predates it shows it.
+                const overheard = self.hearing_room and !s.dialogue;
+                if (overheard) try self.chunk.emit_push_const(1);
                 _ = try self.chunk.emit_op(.emit_cue);
                 try self.chunk.emit_u16(2); // cue 2 = say
-                try self.chunk.emit_u8(2); // 2 args (speaker, text_entity)
+                try self.chunk.emit_u8(if (overheard) 3 else 2); // speaker, text, and the flag
             },
             .animate => |a| {
                 const target_id = try self.entity_arg(a.target);
@@ -3968,6 +4022,10 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             } else if (self.local_index(inner)) |index| {
                 try self.chunk.emit_push_local(index);
                 kinds |= @as(u8, 1) << @intCast(count);
+            } else if (!std.mem.eql(u8, self.unbind(inner), inner)) {
+                // A dialogue parameter bound to a thing (D-344): said by its display name.
+                try self.chunk.emit_push_entity(try self.resolve_entity(inner));
+                kinds |= @as(u8, 1) << @intCast(count);
             } else {
                 self.error_context = inner;
                 return error.UnknownPlaceholder;
@@ -4031,7 +4089,8 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         return false;
     }
 
-    fn resolve_entity(self: *Codegen, name: []const u8) !EntityId {
+    fn resolve_entity(self: *Codegen, given: []const u8) !EntityId {
+        const name = self.unbind(given);
         if (is_variable_name(name)) {
             self.error_context = name;
             if (self.local_index(name) != null) return error.VariableNotAllowedHere;
@@ -4103,7 +4162,24 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
 
     fn local_index(self: *const Codegen, name: []const u8) ?u8 {
         const locals = self.locals orelse return null;
-        return locals.get(name);
+        return locals.get(self.unbind(name));
+    }
+
+    /// The name a dialogue parameter stands for (D-344): each dialogue being compiled, innermost
+    /// first, maps a parameter to the value its `talk` gave, which may itself be a parameter of
+    /// the dialogue around it. A name no dialogue binds is itself.
+    fn unbind(self: *const Codegen, name: []const u8) []const u8 {
+        var out = name;
+        var i = self.bindings.items.len;
+        while (i > 0) {
+            i -= 1;
+            const b = self.bindings.items[i];
+            for (b.params, b.args) |p, a| if (std.mem.eql(u8, p, out)) {
+                out = a;
+                break;
+            };
+        }
+        return out;
     }
 
     /// Pushes an entity argument: a handler local when the name is one (D-161), else the

@@ -756,6 +756,8 @@ pub const Conversation = struct {
     /// For a `dialogue` block (D-206), its name and the lines it spans, which the dialogue
     /// editor rewrites (P47-14); empty and null for a handler, routine, or the top level.
     dialogue: []const u8 = "",
+    /// A parameterised dialogue's parameters (D-344), so an edit keeps its `(who)` header.
+    params: []const []const u8 = &.{},
     block: ?ScriptLines = null,
 };
 
@@ -935,6 +937,7 @@ pub fn dialogue_sources(arena: std.mem.Allocator, source: []const u8, files: ?Fi
             .at = .{ .script = from.file, .line = from.line, .end_line = from.line },
             .nodes = b.nodes.items,
             .dialogue = d.name,
+            .params = d.params,
             .block = .{ .script = from.file, .line = from.line, .end_line = to.line },
         });
     }
@@ -1150,6 +1153,8 @@ fn failure_message(err: anyerror) []const u8 {
         error.UnreachableCueHandler => "this handler can never run: an earlier handler has the same signature and no guard",
         error.UnknownArrivalMark => "this arrival rule needs a declared mark",
         error.UnknownMark => "this transition's 'at' names no mark of that scene",
+        error.UnknownDoor => "no room has a door of this name: 'walk ... through' names an 'exit' mark of a room",
+        error.AmbiguousDoor => "two rooms have a door of this name, so 'walk ... through' cannot tell which; rename one",
         error.UnknownPlaceholder => "a say text names something it cannot fill: use {count Relation(a, b)}, a handler's parameter, such as {who}, or a 'text' block's name",
         error.TooManyPlaceholders => "a say text names more than eight values",
         error.TextNamesItself => "this 'text' block names itself, directly or through another block's rows",

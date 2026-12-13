@@ -1,0 +1,10 @@
+# A dialogue's parameters are lowercase names, as a handler's are (D-161).
+# pins: D-344
+# expect error: UnexpectedToken 8:17
+
+scene Saloon:
+  cast: Hero, Osgood
+
+dialogue Ledger(Who):
+  speaker Osgood
+  say "Next."

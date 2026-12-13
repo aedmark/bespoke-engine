@@ -1,0 +1,44 @@
+# `dialogue Name(who):` takes values from `talk Name(Thing)`: in lines, said by display name, in
+# facts, in choice guards, and passed on through a nested `talk`. Each `talk` binds afresh.
+# pins: D-344
+# ticks: 6
+# expect line: Osgood: "Mr Tellwright, cabin two. What goes beside the name?"
+# expect line: Osgood: "Noted beside Mr Tellwright."
+# expect line: Osgood: "Countess Marrow, cabin one. What goes beside the name?"
+# expect line: Osgood: "Noted beside Countess Marrow."
+# expect line: Choices for Osgood: 1. Countess Marrow is already noted.
+# expect fact: Asked(Tellwright)
+# expect fact: Asked(Marrow)
+# expect no fact: Asked(who)
+
+scene Saloon:
+  cast: Hero, Osgood, Tellwright, Marrow
+
+name Tellwright: "Mr Tellwright"
+name Marrow: "Countess Marrow"
+name CabinOne: "one"
+name CabinTwo: "two"
+
+relation Asked(who)
+relation Cabin(who, n)
+
+dialogue Ledger(who, cabin):
+  speaker Osgood
+  say "{who}, cabin {cabin}. What goes beside the name?"
+  remember Asked(who)
+  talk Note(who)
+
+dialogue Note(name):
+  speaker Osgood
+  say "Noted beside {name}."
+
+dialogue Again(who):
+  speaker Osgood
+  choice "Countess Marrow is already noted." if Asked(who):
+    say "So she is."
+
+routine Docked(Osgood):
+  wait 1 ticks
+  talk Ledger(Tellwright, CabinTwo)
+  talk Ledger(Marrow, CabinOne)
+  talk Again(Marrow)

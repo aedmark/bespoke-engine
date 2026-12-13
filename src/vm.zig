@@ -53,6 +53,8 @@ pub const EntityId = world_mod.EntityId;
 pub const RelationKind = world_mod.RelationKind;
 pub const Opcode = bytecode_mod.Opcode;
 pub const BytecodeChunk = bytecode_mod.BytecodeChunk;
+/// The cue a `say` emits (`host.SAY_CUE_ID`, D-009); the VM reads it for `hearing: room`.
+const SAY_CUE: u16 = 2;
 pub const SpatialSystem = spatial_mod.SpatialSystem;
 
 pub const MAX_STACK: usize = 256;
@@ -1266,6 +1268,17 @@ pub const VM = struct {
         }
     }
 
+    /// Whether a line by `speaker` is heard (D-343): yes unless the speaker stands on a mark of a
+    /// room other than the one on stage. A voice with no place, such as the stage or a radio, is
+    /// always heard, and so is every line before a scene is on stage.
+    pub fn heard_on_stage(self: *const VM, speaker: EntityId) bool {
+        const scene = self.current_scene orelse return true;
+        const sp = self.spatial orelse return true;
+        const agent = sp.agents.get(speaker) orelse return true;
+        const wp = sp.graph.get_waypoint(agent.current_wp) orelse return true;
+        return wp.room == scene;
+    }
+
     /// Transitions simulation to target scene entity without touching any fiber and emits the SceneTransition cue (P12-01, D-139).
     pub fn transition_to_scene(self: *VM, target_scene: EntityId) !void {
         const old_scene = self.current_scene;
@@ -2047,7 +2060,9 @@ pub const VM = struct {
                         idx -= 1;
                         cue.args[idx] = try f.pop();
                     }
-                    try self.emitted_cues.append(cue);
+                    // A `say` flagged under `hearing: room` (D-343) is not heard from another room.
+                    const unheard = cue_id == SAY_CUE and arg_count == 3 and cue.args[2] == 1 and !self.heard_on_stage(EntityId.from_int(cue.args[0]));
+                    if (!unheard) try self.emitted_cues.append(cue);
                 },
 
                 // --- Musical Drafts (P22-01, D-029; P69-02, D-328) ---

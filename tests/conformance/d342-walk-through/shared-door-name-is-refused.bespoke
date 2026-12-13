@@ -1,0 +1,25 @@
+# Two rooms with an exit of the same name leave `walk ... through` unable to tell which is meant.
+# pins: D-342
+# expect error: AmbiguousDoor 25:3
+
+scene Courtyard:
+  cast: Hero, Guard
+  marks: Bench, Door
+
+scene Guardhouse:
+  marks: Door, Rack
+
+room Courtyard:
+  mark Bench at 40 120
+  mark Door at 200 120
+  walkway Bench to Door
+  exit Door to Guardhouse at Door
+
+room Guardhouse:
+  mark Door at 30 140
+  mark Rack at 250 140
+  walkway Door to Rack
+  exit Door to Courtyard at Door
+
+routine Patrol(Guard):
+  walk Guard through Door

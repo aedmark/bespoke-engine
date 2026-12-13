@@ -1,0 +1,22 @@
+# `walk ... through` names a mark some room declares as an `exit`; any other name is refused.
+# pins: D-342
+# expect error: UnknownDoor 22:3
+
+scene Courtyard:
+  cast: Hero, Guard
+  marks: Bench, Gate
+
+scene Guardhouse:
+  marks: Door
+
+room Courtyard:
+  mark Bench at 40 120
+  mark Gate at 200 120
+  walkway Bench to Gate
+  exit Gate to Guardhouse at Door
+
+room Guardhouse:
+  mark Door at 30 140
+
+routine Patrol(Guard):
+  walk Guard through Bench
