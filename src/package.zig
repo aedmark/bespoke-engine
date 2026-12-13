@@ -222,6 +222,12 @@ pub const Section = enum(u8) {
     /// for `timed`. Optional: a reader that skips it shows every line in the message log, as
     /// before, which changes no fact. Written only when a script declares `click` or `timed`.
     speech,
+    /// Which cue guard and `when` rule clauses belong to an `or` branch (`when A(x) or B(x)`,
+    /// P73-11, D-349), as (guard, clause, group) triples then (rule, clause, group) triples for
+    /// each clause outside group 0. Required: a reader that skipped it would read the branches
+    /// as one conjunction, which almost never holds, so the rule would silently never fire.
+    /// Written only when a script uses `or`, so every other package is unchanged.
+    or_groups,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -242,6 +248,9 @@ pub const Section = enum(u8) {
     }
 };
 
+/// The most `or` branches one rule or guard may have (P73-11, D-349); the parser refuses more.
+pub const MAX_OR_GROUPS: u8 = 8;
+
 pub const SECTION_TAGS = [_][4]u8{
     "NAME".*, "PLAC".*, "CODE".*, "RULE".*, "DRFT".*, "SOCI".*, "DUEL".*, "DGRD".*,
     "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
@@ -249,7 +258,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
     "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
-    "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*,
+    "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*, "ORGP".*,
 };
 
 comptime {
@@ -2791,6 +2800,30 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .or_groups => {
+            var guard_rows: u32 = 0;
+            for (compiled.cue_guards.items) |guard| for (guard.clauses) |c| {
+                if (c.group != 0) guard_rows += 1;
+            };
+            var rule_rows: u32 = 0;
+            for (compiled.reactive_rules.items) |rule| for (rule.clauses) |c| {
+                if (c.group != 0) rule_rows += 1;
+            };
+            if (guard_rows + rule_rows == 0) return false;
+            try w.writeInt(u32, guard_rows, .little);
+            for (compiled.cue_guards.items, 0..) |guard, g| for (guard.clauses, 0..) |c, k| if (c.group != 0) {
+                try w.writeInt(u32, @intCast(g), .little);
+                try w.writeInt(u16, @intCast(k), .little);
+                try w.writeByte(c.group);
+            };
+            try w.writeInt(u32, rule_rows, .little);
+            for (compiled.reactive_rules.items, 0..) |rule, r| for (rule.clauses, 0..) |c, k| if (c.group != 0) {
+                try w.writeInt(u32, @intCast(r), .little);
+                try w.writeInt(u16, @intCast(k), .little);
+                try w.writeByte(c.group);
+            };
+            return true;
+        },
         .negated_guards => {
             var guard_pairs: u32 = 0;
             for (compiled.cue_guards.items) |guard| for (guard.clauses) |c| {
@@ -3509,6 +3542,50 @@ pub fn load_package_linked(
             }
         }
         if (total == 0) return error.InvalidCueGuard;
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.or_groups)) if (table.get(.or_groups)) |bytes| {
+        // Untrusted: each triple names a guard (or rule) and a clause the package holds, in
+        // strictly rising order, with a group above 0; an empty section is never written
+        // (D-349). Afterwards every clause list must read as groups 0, 1, 2 in order, so the
+        // matcher can split it into runs, and only a rising rule may have more than one.
+        var stream: std.Io.Reader = .fixed(bytes);
+        var total: u64 = 0;
+        inline for (.{ true, false }) |for_guards| {
+            const count = try stream.takeInt(u32, .little);
+            total += count;
+            var last: ?u64 = null;
+            for (0..count) |_| {
+                const i = try stream.takeInt(u32, .little);
+                const k = try stream.takeInt(u16, .little);
+                const group = try stream.takeByte();
+                const len = if (for_guards) cue_guards.items.len else reactive_rules.items.len;
+                if (i >= len) return error.InvalidCueGuard;
+                const clauses = if (for_guards) cue_guards.items[i].clauses else reactive_rules.items[i].clauses;
+                if (!for_guards and (reactive_rules.items[i].edge != .rising or reactive_rules.items[i].each)) return error.InvalidCueGuard;
+                if (k >= clauses.len or group == 0 or group >= MAX_OR_GROUPS) return error.InvalidCueGuard;
+                const key = (@as(u64, i) << 16) | k;
+                if (last) |prev| if (key <= prev) return error.InvalidCueGuard;
+                last = key;
+                @constCast(clauses)[k].group = group;
+            }
+        }
+        if (total == 0) return error.InvalidCueGuard;
+        inline for (.{ true, false }) |for_guards| {
+            const len = if (for_guards) cue_guards.items.len else reactive_rules.items.len;
+            for (0..len) |i| {
+                const clauses = if (for_guards) cue_guards.items[i].clauses else reactive_rules.items[i].clauses;
+                var expect_group: u8 = 0;
+                for (clauses, 0..) |c, k| {
+                    if (k == 0) {
+                        if (c.group != 0) return error.InvalidCueGuard;
+                    } else if (c.group != clauses[k - 1].group) {
+                        expect_group += 1;
+                        if (c.group != expect_group) return error.InvalidCueGuard;
+                    }
+                }
+            }
+        }
         try finish(&stream);
     };
     var goals = std.array_list.Managed(hint_mod.Declaration).init(allocator);
@@ -5434,6 +5511,95 @@ test "D-271: compatibility fixture format-1-negation.bspk loads with its negated
     try testing.expect(!guard[0].negated and guard[1].negated);
     const rule = loaded.reactive_rules.items[0].clauses;
     try testing.expect(!rule[0].negated and rule[1].negated);
+}
+
+test "D-349: or branches ride in a required ORGP section, written only when used" {
+    const testing = std.testing;
+    const script =
+        \\scene: Hall
+        \\cast: Hero
+        \\marks: Door
+        \\props: Lamp, Torch
+        \\relation Lit(x)
+        \\relation Hot(x)
+        \\relation Seen(x)
+        \\on cue Rings(Hero, thing) where Lit(thing) or Hot(thing):
+        \\  remember Seen(thing)
+        \\when Lit(Lamp) or (Lit(Torch) and not Hot(Torch)):
+        \\  remember Seen(Hall)
+    ;
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, script, &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const orgp = table.get(.or_groups).?;
+    const header_at = @intFromPtr(orgp.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("ORGP", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(SECTION_REQUIRED, bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        const guard = loaded.cue_guards.items[0].clauses;
+        try testing.expectEqual(@as(usize, 2), guard.len);
+        try testing.expectEqual(@as(u8, 0), guard[0].group);
+        try testing.expectEqual(@as(u8, 1), guard[1].group);
+        const rule = loaded.reactive_rules.items[0].clauses;
+        try testing.expectEqual(@as(usize, 3), rule.len);
+        try testing.expectEqual(@as(u8, 0), rule[0].group);
+        try testing.expectEqual(@as(u8, 1), rule[1].group);
+        try testing.expectEqual(@as(u8, 1), rule[2].group);
+        try testing.expect(rule[2].negated);
+    }
+    {
+        // A group number that skips a branch is refused, since the matcher splits by run.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = @intFromPtr(orgp.ptr) - @intFromPtr(bytes.items.ptr) + 4 + 4 + 2;
+        bad[at] = 5;
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidCueGuard, load_package(testing.allocator, &stream, &world, &spatial));
+    }
+    {
+        // Without `or` there is no ORGP section, so the package is as 1.12 wrote it.
+        var plain = std.array_list.Managed(u8).init(testing.allocator);
+        defer plain.deinit();
+        try package_of(testing.allocator,
+            \\scene: Hall
+            \\cast: Hero
+            \\marks: Door
+            \\relation Lit(x)
+            \\on cue Rings(Hero) where Lit(Hall) and Lit(Hero):
+            \\  say Hero: "lit"
+        , &plain);
+        const plain_table = try read_section_table(plain.items[@sizeOf(PackageHeader)..]);
+        try testing.expect(plain_table.get(.or_groups) == null);
+    }
+}
+
+test "D-349: compatibility fixture format-1-or-groups.bspk loads with its or branches" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-or-groups.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    try testing.expect((try sections_of(fixture)).contains(.or_groups));
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    try testing.expectEqual(@as(u8, 1), loaded.cue_guards.items[0].clauses[1].group);
+    try testing.expectEqual(@as(u8, 1), loaded.reactive_rules.items[0].clauses[2].group);
 }
 
 test "D-272: respond tables ride in a required RESP section, written only when used" {

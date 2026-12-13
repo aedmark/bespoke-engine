@@ -1,0 +1,26 @@
+# A `where` guard takes `or`: the handler runs when either fact holds.
+# pins: D-349; script_spec.md "Cue handlers"
+# input: 0 use lamp
+# input: 0 use torch
+# input: 0 use stone
+# expect fact: Used(Lamp)
+# expect fact: Used(Torch)
+# expect no fact: Used(Stone)
+
+scene: Yard
+cast: Scout
+props: Lamp, Torch, Stone
+marks: Gate
+
+relation Lit(thing)
+relation Hot(thing)
+relation Used(thing)
+
+remember Lit(Lamp)
+remember Hot(Torch)
+
+on cue Uses(Scout, thing) where Lit(thing) or Hot(thing):
+  remember Used(thing)
+
+routine Idle(Scout):
+  wait 20 ticks

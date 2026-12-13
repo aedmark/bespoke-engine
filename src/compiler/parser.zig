@@ -64,12 +64,18 @@ pub const MusicFade = struct {
     beats: u8 = mml.DEFAULT_LAYER_FADE,
 };
 
+/// The most `or` branches a `when` rule or `where` guard may have (P73-11, D-349); the package
+/// format's `MAX_OR_GROUPS` matches it.
+pub const MAX_OR_BRANCHES: usize = 8;
+
 pub const FactPattern = struct {
     relation: []const u8,
     args: []const []const u8, // e.g. ["Holder", "Item"] or ["victim", "_"]
     /// `!Lit(room)` or `not Lit(room)` in a cue guard or `when` rule: the clause holds when no
     /// fact matches (D-271). A choice's `where` does not take it.
     negated: bool = false,
+    /// The `or` branch the pattern is in (P73-11, D-349); 0 for a plain conjunction.
+    group: u8 = 0,
 };
 
 pub const Expr = union(enum) {
@@ -1698,9 +1704,9 @@ pub const Parser = struct {
                         } else if (self.current.tag == .lparen or self.current.tag == .lbracket) {
                             const pat = try self.finish_fact_pattern(first_name);
                             try trigger_patterns.append(pat);
-                            if (self.current.tag == .kw_and or self.current.tag == .comma) {
-                                try self.advance();
-                                try self.parse_where_clauses(&trigger_patterns, true);
+                            if (self.current.tag == .kw_and or self.current.tag == .comma or self.current.tag == .kw_or) {
+                                _ = trigger_patterns.pop();
+                                try self.finish_where_clauses(&trigger_patterns, pat);
                             }
                         } else {
                             var pat_args = try self.allocator.alloc([]const u8, 1);
@@ -1716,6 +1722,12 @@ pub const Parser = struct {
 
                     if (each_tok) |tok| {
                         if (edge == .on_arrive) return self.error_at(tok, "'when each' cannot follow 'arrives at' (D-325)", .{});
+                        for (trigger_patterns.items) |pat| if (pat.group != 0) {
+                            return self.error_at(tok, "'when each' cannot take 'or': a row matching two branches would count twice; write one rule per branch (D-349)", .{});
+                        };
+                    }
+                    if (self.current.tag == .kw_or or self.current.tag == .kw_and) {
+                        return self.set_error("'is', 'stops', 'forgets', and 'arrives at' take one condition; 'and' and 'or' join facts such as 'when Lit(Lamp) or Lit(Torch):' (D-349)", .{});
                     }
                     _ = try self.expect(.colon);
                     _ = try self.expect(.indent);
@@ -7371,23 +7383,108 @@ pub const Parser = struct {
     }
 
     /// The facts after `where` (or `when`), joined by `and` or a comma. A cue or verb handler's
-    /// clause, or a `when` rule's, may be negated with `!` or `not` (D-271); a choice's may not,
-    /// since its `if not` says it.
+    /// clause, or a `when` rule's, may be negated with `!` or `not` (D-271) and joined by `or`
+    /// (P73-11, D-349); a choice's may do neither, since its `if not` and `if A or B` say so.
+    /// `or` follows D-335: all `and` or all `or` at one level, parentheses to mix. The result is
+    /// a flat list, each pattern tagged with the `or` branch it is in.
     fn parse_where_clauses(self: *Parser, list: *std.array_list.Managed(FactPattern), allow_negation: bool) !void {
-        while (true) {
-            var negated = false;
-            if (self.current.tag == .kw_not) {
-                if (!allow_negation) return self.set_error("a choice's 'where' cannot be negated; write 'if not <Fact>' instead", .{});
-                negated = true;
-                try self.advance();
+        if (!allow_negation) {
+            while (true) {
+                if (self.current.tag == .kw_not) return self.set_error("a choice's 'where' cannot be negated; write 'if not <Fact>' instead", .{});
+                const pat = try self.parse_fact_pattern();
+                try list.append(pat);
+                if (self.current.tag == .kw_and or self.current.tag == .comma) {
+                    try self.advance();
+                } else if (self.current.tag == .kw_or) {
+                    return self.set_error("a choice's 'where' joins facts with 'and' only; write 'if A or B' for either", .{});
+                } else break;
             }
-            var pat = try self.parse_fact_pattern();
-            pat.negated = negated;
-            try list.append(pat);
-            if (self.current.tag == .kw_and or self.current.tag == .comma) {
-                try self.advance();
-            } else break;
+            return;
         }
+        const first = try self.parse_branch_term();
+        try self.flatten_branches(list, try self.parse_branch_rest(first));
+    }
+
+    /// After a `when Rel(...)` first fact has been read: the rest of its `and` / `or` chain.
+    fn finish_where_clauses(self: *Parser, list: *std.array_list.Managed(FactPattern), first_pat: FactPattern) !void {
+        const first = try self.single_branch(first_pat);
+        try self.flatten_branches(list, try self.parse_branch_rest(first));
+    }
+
+    /// `or` branches, each a conjunction of patterns.
+    const Branches = []const []const FactPattern;
+
+    fn single_branch(self: *Parser, pat: FactPattern) !Branches {
+        const one = try self.allocator.alloc(FactPattern, 1);
+        one[0] = pat;
+        const all = try self.allocator.alloc([]const FactPattern, 1);
+        all[0] = one;
+        return all;
+    }
+
+    fn parse_branch_term(self: *Parser) anyerror!Branches {
+        if (self.current.tag == .lparen) {
+            try self.advance();
+            const first = try self.parse_branch_term();
+            const inner = try self.parse_branch_rest(first);
+            _ = try self.expect(.rparen);
+            return inner;
+        }
+        var negated = false;
+        if (self.current.tag == .kw_not) {
+            try self.advance();
+            if (self.current.tag == .lparen) return self.set_error("'not' takes one fact here; write 'not Rel(...)', not 'not (...)'", .{});
+            negated = true;
+        }
+        var pat = try self.parse_fact_pattern();
+        pat.negated = negated;
+        return self.single_branch(pat);
+    }
+
+    /// Joins terms by `and` / a comma (every branch of one meets every branch of the next) or by
+    /// `or` (the branches follow one another). Mixing the two at one level is refused (D-335).
+    fn parse_branch_rest(self: *Parser, first: Branches) !Branches {
+        var acc = first;
+        var seen_and = false;
+        var seen_or = false;
+        while (true) {
+            const tag = self.current.tag;
+            if (tag != .kw_and and tag != .comma and tag != .kw_or) break;
+            if (tag == .kw_or) {
+                if (seen_and) return self.set_error("'and' and 'or' in one condition need parentheses to say which binds first", .{});
+                seen_or = true;
+            } else {
+                if (seen_or) return self.set_error("'and' and 'or' in one condition need parentheses to say which binds first", .{});
+                seen_and = true;
+            }
+            try self.advance();
+            const next = try self.parse_branch_term();
+            var out = std.array_list.Managed([]const FactPattern).init(self.allocator);
+            if (tag == .kw_or) {
+                try out.appendSlice(acc);
+                try out.appendSlice(next);
+            } else {
+                for (acc) |left| for (next) |right| {
+                    const joined = try self.allocator.alloc(FactPattern, left.len + right.len);
+                    @memcpy(joined[0..left.len], left);
+                    @memcpy(joined[left.len..], right);
+                    try out.append(joined);
+                    if (out.items.len > MAX_OR_BRANCHES) return self.set_error("a 'when' or 'where' may have at most {d} 'or' branches", .{MAX_OR_BRANCHES});
+                };
+            }
+            if (out.items.len > MAX_OR_BRANCHES) return self.set_error("a 'when' or 'where' may have at most {d} 'or' branches", .{MAX_OR_BRANCHES});
+            acc = try out.toOwnedSlice();
+        }
+        return acc;
+    }
+
+    fn flatten_branches(self: *Parser, list: *std.array_list.Managed(FactPattern), branches: Branches) !void {
+        _ = self;
+        for (branches, 0..) |branch, g| for (branch) |pat| {
+            var tagged = pat;
+            tagged.group = @intCast(g);
+            try list.append(tagged);
+        };
     }
 
     fn parse_fact_pattern(self: *Parser) !FactPattern {

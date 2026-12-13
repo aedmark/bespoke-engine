@@ -1179,6 +1179,7 @@ fn failure_message(err: anyerror) []const u8 {
         error.TooManyCueParameters => "a cue handler can have at most three parameters",
         error.InvalidCueGuardPattern => "a cue guard needs one or two arguments per fact",
         error.NegatedGuardUnboundVariable => "a negated guard fact can only name a variable the cue or an earlier fact binds; write _ for any",
+        error.OrBranchVariable => "a variable that only some 'or' branches bind cannot be read in the body; bind it in every branch or leave it out",
         error.TooManyCueGuardVariables => "a pattern or cue guard can bind at most eight variables",
         error.InvalidAgenda => "invalid agenda or too many agendas",
         error.UnknownHintRoom => "a need names no room, and no scene declares the prop or mark it names",

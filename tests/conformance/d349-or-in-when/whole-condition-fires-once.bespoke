@@ -1,0 +1,41 @@
+# `when A or B:` fires when the whole condition turns true, not once per side: Torch lighting
+# while Lamp already holds fires nothing. It fires again after both sides clear.
+# pins: D-349; script_spec.md "Rules (`when`)"
+# ticks: 14
+# expect fact: Fired(Yard)
+# expect no fact: Again(Yard)
+# expect fact: Rearmed(Yard)
+
+scene: Yard
+cast: Scout
+props: Lamp, Torch
+marks: Gate
+
+relation Lit(thing)
+relation Seen(place)
+relation Fired(place)
+relation Again(place)
+relation Rearmed(place)
+
+when Lit(Lamp) or Lit(Torch):
+  if Fired(Yard):
+    if Seen(Yard):
+      remember Again(Yard)
+    else:
+      remember Rearmed(Yard)
+  remember Seen(Yard)
+  remember Fired(Yard)
+
+routine Idle(Scout):
+  wait 2 ticks
+  remember Lit(Lamp)
+  wait 3 ticks
+  forget Seen(Yard)
+  remember Lit(Torch)
+  wait 3 ticks
+  forget Lit(Lamp)
+  forget Lit(Torch)
+  forget Seen(Yard)
+  wait 2 ticks
+  remember Lit(Torch)
+  wait 20 ticks

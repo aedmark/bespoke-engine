@@ -1,0 +1,15 @@
+# `and` and `or` at one level need parentheses in a `when` rule too, as in an `if` (D-335).
+# pins: D-349; D-335
+# expect error: UnexpectedToken 14:32
+
+scene: Hall
+cast: Ada
+marks: Door
+
+relation Key(place)
+relation Latch(place)
+relation Bolt(place)
+relation Opened(place)
+
+when Key(Hall) and Latch(Hall) or Bolt(Hall):
+  remember Opened(Hall)

@@ -1,0 +1,15 @@
+# `when each` takes no `or`: a row matching two branches would count twice.
+# pins: D-349; D-186
+# expect error: UnexpectedToken 14:6
+
+scene: Hall
+cast: Ada
+marks: Door
+entity Coin
+
+relation Carries(who, thing)
+relation Hides(who, thing)
+relation Marked(who)
+
+when each Carries(who, Coin) or Hides(who, Coin):
+  remember Marked(who)

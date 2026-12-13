@@ -98,6 +98,10 @@ pub const PatternClause = struct {
     /// Holds when no fact matches under the bindings so far (negation as failure, D-271). It
     /// binds nothing: a variable it names must already be bound, and an unbound one reads as `_`.
     negated: bool = false,
+    /// The `or` branch this clause belongs to (P73-11, D-349). Clauses of one group are a
+    /// conjunction; a rule or guard holds when any group does. A rule without `or` has only
+    /// group 0. A group's clauses are contiguous, so a clause list splits into runs.
+    group: u8 = 0,
 };
 
 /// Variable bindings result from relational pattern unification (P8-01, D-010).
@@ -738,7 +742,23 @@ pub const World = struct {
     /// caller (a cue argument, D-072) must match that value in every clause that mentions it.
     pub fn find_first_match_from(self: *const World, clauses: []const PatternClause, initial: VariableBindings) ?VariableBindings {
         if (clauses.len == 0) return initial;
-        return self.match_multi_step(clauses, 0, initial);
+        // Branches are tried in source order, so the first `or` branch that holds supplies the
+        // bindings (D-160's first-handler-wins reading, P73-11).
+        var start: usize = 0;
+        while (start < clauses.len) {
+            const end = group_end(clauses, start);
+            if (self.match_multi_step(clauses[start..end], 0, initial)) |found| return found;
+            start = end;
+        }
+        return null;
+    }
+
+    /// One past the last clause of the group that begins at `start` (P73-11). A group's clauses
+    /// are contiguous because codegen emits them branch by branch.
+    fn group_end(clauses: []const PatternClause, start: usize) usize {
+        var end = start + 1;
+        while (end < clauses.len and clauses[end].group == clauses[start].group) end += 1;
+        return end;
     }
 
     /// Tests whether a conjunction of relational clauses is satisfied in the active fact store (P8-01).
@@ -804,7 +824,12 @@ pub const World = struct {
         var results = std.array_list.Managed(VariableBindings).init(alloc);
         errdefer results.deinit();
         if (clauses.len == 0) return results.toOwnedSlice();
-        try self.collect_multi_matches(clauses, 0, VariableBindings{}, &results, null);
+        var start: usize = 0;
+        while (start < clauses.len) {
+            const end = group_end(clauses, start);
+            try self.collect_multi_matches(clauses[start..end], 0, VariableBindings{}, &results, null);
+            start = end;
+        }
         return results.toOwnedSlice();
     }
 
@@ -818,7 +843,12 @@ pub const World = struct {
         var results = std.array_list.Managed(VariableBindings).init(alloc);
         errdefer results.deinit();
         if (clauses.len == 0) return results.toOwnedSlice();
-        try self.collect_multi_matches(clauses, 0, VariableBindings{}, &results, limit);
+        var start: usize = 0;
+        while (start < clauses.len) {
+            const end = group_end(clauses, start);
+            try self.collect_multi_matches(clauses[start..end], 0, VariableBindings{}, &results, limit);
+            start = end;
+        }
         return results.toOwnedSlice();
     }
 

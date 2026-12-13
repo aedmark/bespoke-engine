@@ -1702,23 +1702,21 @@ pub const Codegen = struct {
 
             var clauses = std.array_list.Managed(world_mod.PatternClause).init(mut_self.allocator);
             errdefer clauses.deinit();
-            // Positive facts first, then negated ones, as in a cue guard (D-271).
-            const triggers = try mut_self.allocator.alloc(parser_mod.FactPattern, rule.trigger_patterns.len);
+            // Branch by branch, positive facts first, then negated ones, as in a cue guard
+            // (D-271, D-349).
+            const triggers = try mut_self.order_patterns(rule.trigger_patterns);
             defer mut_self.allocator.free(triggers);
-            {
-                var at: usize = 0;
-                for (rule.trigger_patterns) |p| if (!p.negated) {
-                    triggers[at] = p;
-                    at += 1;
-                };
-                for (rule.trigger_patterns) |p| if (p.negated) {
-                    triggers[at] = p;
-                    at += 1;
-                };
+            var branch_bound = std.array_list.Managed(std.StringHashMap(void)).init(mut_self.allocator);
+            defer {
+                for (branch_bound.items) |*m| m.deinit();
+                branch_bound.deinit();
             }
+            var branch_count: usize = 0;
+            for (rule.trigger_patterns) |p| branch_count = @max(branch_count, @as(usize, p.group) + 1);
+            for (0..branch_count) |_| try branch_bound.append(std.StringHashMap(void).init(mut_self.allocator));
             for (triggers) |pat| {
                 mut_self.error_context = pat.relation;
-                if (pat.negated) try mut_self.check_negated_args(pat, &var_map);
+                if (pat.negated) try mut_self.check_negated_args(pat, &branch_bound.items[pat.group]) else try note_bound(pat, &branch_bound.items[pat.group]);
                 const rel = try mut_self.resolve_relation(pat.relation);
                 if (rule.edge == .on_arrive) {
                     // An arrival trigger names an actor and a mark, not a fact: the object is
@@ -1743,7 +1741,19 @@ pub const Codegen = struct {
                     .subject = subj,
                     .object = obj,
                     .negated = pat.negated,
+                    .group = pat.group,
                 });
+            }
+            {
+                // A variable one `or` branch leaves unbound cannot be read in the body (D-349).
+                const lopsided = try mut_self.one_sided_names(&var_map, branch_bound.items);
+                defer mut_self.allocator.free(lopsided);
+                for (lopsided) |name| for (rule.body) |stmt| {
+                    if (mentions(stmt, name)) {
+                        mut_self.error_context = name;
+                        return error.OrBranchVariable;
+                    }
+                };
             }
 
             // Determine target entity, priority, and compile handler body
@@ -1812,8 +1822,20 @@ pub const Codegen = struct {
                 }
             } else {
                 if (clauses.items.len > 0) {
+                    // With `or`, the body belongs to an entity only when every branch starts
+                    // with that same one (D-349).
                     switch (clauses.items[0].subject) {
-                        .constant => |c| target_entity = EntityId.from_int(c),
+                        .constant => |c| {
+                            target_entity = EntityId.from_int(c);
+                            for (clauses.items[1..], 1..) |cl, at| {
+                                if (cl.group == clauses.items[at - 1].group) continue;
+                                const same = switch (cl.subject) {
+                                    .constant => |other| other == c,
+                                    else => false,
+                                };
+                                if (!same) target_entity = .none;
+                            }
+                        },
                         else => {},
                     }
                 }
@@ -4364,26 +4386,32 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
 
         const clauses = try self.allocator.alloc(world_mod.PatternClause, cue.where_patterns.len);
         errdefer self.allocator.free(clauses);
-        // Positive facts first, then negated ones (D-271): a negated fact tests the bindings the
-        // cue and the positive facts made, so it must come after them whatever order it was
-        // written in, and it may not bind a variable of its own (there is no fact to read it from).
-        var ordered = try self.allocator.alloc(parser_mod.FactPattern, cue.where_patterns.len);
+        // Branch by branch, positive facts first, then negated ones (D-271, D-349): a negated
+        // fact tests the bindings the cue and the positive facts made, so it must come after
+        // them whatever order it was written in, and it may not bind a variable of its own
+        // (there is no fact to read it from).
+        const ordered = try self.order_patterns(cue.where_patterns);
         defer self.allocator.free(ordered);
-        var at: usize = 0;
-        for (cue.where_patterns) |p| if (!p.negated) {
-            ordered[at] = p;
-            at += 1;
-        };
-        for (cue.where_patterns) |p| if (p.negated) {
-            ordered[at] = p;
-            at += 1;
-        };
+        var branch_count: usize = 0;
+        for (cue.where_patterns) |p| branch_count = @max(branch_count, @as(usize, p.group) + 1);
+        var branch_bound = std.array_list.Managed(std.StringHashMap(void)).init(self.allocator);
+        defer {
+            for (branch_bound.items) |*m| m.deinit();
+            branch_bound.deinit();
+        }
+        for (0..@max(branch_count, 1)) |_| {
+            var seeded = std.StringHashMap(void).init(self.allocator);
+            var seed = var_map.keyIterator();
+            while (seed.next()) |name| try seeded.put(name.*, {});
+            try branch_bound.append(seeded);
+        }
         for (ordered, clauses) |pattern, *clause| {
             self.error_context = pattern.relation;
             if (pattern.args.len == 0 or pattern.args.len > 2) return error.InvalidCueGuardPattern;
-            if (pattern.negated) try self.check_negated_args(pattern, &var_map);
+            if (pattern.negated) try self.check_negated_args(pattern, &branch_bound.items[pattern.group]) else try note_bound(pattern, &branch_bound.items[pattern.group]);
             clause.* = .{
                 .negated = pattern.negated,
+                .group = pattern.group,
                 .relation = try self.resolve_relation(pattern.relation),
                 .subject = try self.resolve_pattern_term(pattern.args[0], &var_map, &next_var),
                 .object = if (pattern.args.len == 2)
@@ -4393,6 +4421,16 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             };
             // `VariableBindings` holds eight slots; a ninth variable could never bind.
             if (next_var > 8) return error.TooManyCueGuardVariables;
+        }
+        {
+            const lopsided = try self.one_sided_names(&var_map, branch_bound.items);
+            defer self.allocator.free(lopsided);
+            for (lopsided) |name| for (cue.body) |stmt| {
+                if (mentions(stmt, name)) {
+                    self.error_context = name;
+                    return error.OrBranchVariable;
+                }
+            };
         }
         guard.clauses = clauses;
         // A variable only the guard names (`loot`) is read from its binding (D-161).
@@ -4405,16 +4443,61 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     }
 
     /// A negated fact binds nothing (D-271), so every variable it names must already be bound
-    /// by the cue's arguments or a positive fact; `_` stands for any value.
-    fn check_negated_args(self: *Codegen, pattern: parser_mod.FactPattern, var_map: *const std.StringHashMap(u8)) !void {
+    /// by the cue's arguments or a positive fact of its own `or` branch (D-349); `_` stands for
+    /// any value.
+    fn check_negated_args(self: *Codegen, pattern: parser_mod.FactPattern, bound: *const std.StringHashMap(void)) !void {
         for (pattern.args) |arg| {
             if ((arg.len > 0 and arg[0] == '?') or is_variable_name(arg)) {
-                if (var_map.get(arg) == null) {
+                if (!bound.contains(arg)) {
                     self.error_context = arg;
                     return error.NegatedGuardUnboundVariable;
                 }
             }
         }
+    }
+
+    /// Patterns in clause order (P73-11, D-349, D-271): branch by branch, each branch's positive
+    /// facts before its negated ones, since a negated fact tests the bindings the positive facts
+    /// made. The parser numbers branches from 0 in written order, so a branch's patterns end up
+    /// contiguous, which the matcher relies on. The caller frees the slice.
+    fn order_patterns(self: *Codegen, patterns: []const parser_mod.FactPattern) ![]parser_mod.FactPattern {
+        const out = try self.allocator.alloc(parser_mod.FactPattern, patterns.len);
+        var at: usize = 0;
+        var group: u8 = 0;
+        while (at < patterns.len) : (group += 1) {
+            for ([_]bool{ false, true }) |negated| {
+                for (patterns) |p| if (p.group == group and p.negated == negated) {
+                    out[at] = p;
+                    at += 1;
+                };
+            }
+        }
+        return out;
+    }
+
+    /// Notes a positive pattern's variables as bound within its branch.
+    fn note_bound(pattern: parser_mod.FactPattern, bound: *std.StringHashMap(void)) !void {
+        for (pattern.args) |arg| {
+            if ((arg.len > 0 and arg[0] == '?') or is_variable_name(arg)) try bound.put(arg, {});
+        }
+    }
+
+    /// The variable names some `or` branch leaves unbound (P73-11, D-349): a name in the join
+    /// that one branch's positive facts do not bind. Reading one in a body would be a silent
+    /// wrong entity for the branch that lacks it, so the caller refuses a body that names one.
+    /// Cue parameters sit in every branch's set. The caller frees the slice.
+    fn one_sided_names(self: *Codegen, var_map: *const std.StringHashMap(u8), per_branch: []const std.StringHashMap(void)) ![]const []const u8 {
+        var out = std.array_list.Managed([]const u8).init(self.allocator);
+        errdefer out.deinit();
+        if (per_branch.len < 2) return out.toOwnedSlice();
+        var it = var_map.keyIterator();
+        while (it.next()) |name| {
+            for (per_branch) |bound| if (!bound.contains(name.*)) {
+                try out.append(name.*);
+                break;
+            };
+        }
+        return out.toOwnedSlice();
     }
 
     /// A pattern's object term: an axis literal is encoded and range-checked like a written one;

@@ -1,0 +1,13 @@
+scene: Hall
+cast: Hero
+marks: Door
+props: Lamp, Torch
+relation Lit(x)
+relation Hot(x)
+relation Seen(x)
+
+on cue Rings(Hero, thing) where Lit(thing) or Hot(thing):
+  remember Seen(thing)
+
+when Lit(Lamp) or (Lit(Torch) and not Hot(Torch)):
+  remember Seen(Hall)

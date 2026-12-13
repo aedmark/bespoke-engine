@@ -1,0 +1,25 @@
+# `A and (B or C)` means (A and B) or (A and C); a negated fact is tested within its branch.
+# pins: D-349; D-335
+# ticks: 6
+# expect fact: Opened(Hall)
+# expect no fact: Barred(Hall)
+
+scene: Hall
+cast: Ada
+marks: Door
+
+relation Key(place)
+relation Latch(place)
+relation Bolt(place)
+relation Jammed(place)
+relation Opened(place)
+relation Barred(place)
+
+remember Key(Hall)
+remember Bolt(Hall)
+
+when Key(Hall) and (Latch(Hall) or Bolt(Hall)) and not Jammed(Hall):
+  remember Opened(Hall)
+
+when (Latch(Hall) and not Bolt(Hall)) or (Key(Hall) and Jammed(Hall)):
+  remember Barred(Hall)

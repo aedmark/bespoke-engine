@@ -1,0 +1,16 @@
+# A choice's `where` stays `and` only; its `if` takes `or`.
+# pins: D-349; D-335
+# expect error: UnexpectedToken 15:34
+
+scene Quay:
+  cast: Hero, Guide
+
+relation Lit(thing)
+relation Hot(thing)
+
+dialogue Pick:
+  speaker Guide
+  choice "Light." if Lit(Hero) or Hot(Hero):
+    say "Warm."
+  choice "Dark." where Lit(Hero) or Hot(Hero):
+    say "Cold."

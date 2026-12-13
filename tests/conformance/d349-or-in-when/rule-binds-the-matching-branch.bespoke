@@ -1,0 +1,19 @@
+# A variable every branch binds is read in the body from the branch that matched.
+# pins: D-349; D-324
+# ticks: 4
+# expect fact: Marked(Ada)
+# expect no fact: Marked(Ben)
+
+scene: Hall
+cast: Ada, Ben
+marks: Door
+entity Coin
+
+relation Carries(who, thing)
+relation Hides(who, thing)
+relation Marked(who)
+
+remember Hides(Ada, Coin)
+
+when Carries(who, Coin) or Hides(who, Coin):
+  remember Marked(who)

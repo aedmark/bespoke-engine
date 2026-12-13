@@ -1,0 +1,15 @@
+# A variable only some `or` branches bind cannot be read in the body.
+# pins: D-349; D-161
+# expect error: OrBranchVariable 14:14
+
+scene: Hall
+cast: Ada
+marks: Door
+entity Coin
+
+relation Carries(who, thing)
+relation Lit(thing)
+relation Marked(who)
+
+when Carries(who, Coin) or Lit(Coin):
+  remember Marked(who)

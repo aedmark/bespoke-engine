@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **`or` in `when` rules and `where` guards** (P73-11, D-349): `when Lit(Lamp) or Lit(Torch):` fires when the whole condition turns true, and `on cue Uses(Hero, thing) where Lit(thing) or Hot(thing):` runs when either branch holds. All `and` or all `or` at one level, parentheses to mix, up to eight branches; a variable only some branches bind is refused where the body reads it. `when each`, `is`, `stops`, `forgets`, `arrives at`, and a choice's `where` take no `or`. A package that uses `or` in a rule or guard needs a reader that knows the new required `ORGP` section; every other package is unchanged.
 - **A task index in the authoring guide** (P73-10, D-348): "Find a feature by task" lists how to test several things at once, choose between three cases, count clues, roll dice, vary words by state, reuse a dialogue, hear only the room, send someone through a door, and react when a state ends, each with the form to write and a link to its rules. The guide's example scripts are compiled by the test suite.
 - **The shipped games and proofs use `else` and `and`** (P73-10, D-348): 334 `if P:` / `if not P:` pairs read `if P:` / `else:`, and 42 nests of one `if` in another read `if A and B:`. The games play as before.
 

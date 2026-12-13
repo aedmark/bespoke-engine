@@ -221,22 +221,13 @@ when SluiceOpened(Wren, SluiceProp):
 when CustomsFlooded(Wren, 1):
   show SluiceProp as SluiceOpen
 
-when Carries(Wren, Crank):
+when Carries(Wren, Crank) or Carries(Wren, CrankProp):
   show CrankProp as CrankTaken
 
-when Carries(Wren, CrankProp):
-  show CrankProp as CrankTaken
-
-when Carries(Wren, Note):
+when Carries(Wren, Note) or NoteDelivered(Wren, HesterQuill):
   show NoteProp as NoteTaken
 
-when NoteDelivered(Wren, HesterQuill):
-  show NoteProp as NoteTaken
-
-when Carries(Wren, Weathercock):
-  show WeathercockProp as CockTaken
-
-when Carries(Wren, WeathercockProp):
+when Carries(Wren, Weathercock) or Carries(Wren, WeathercockProp):
   show WeathercockProp as CockTaken
 
 when KeystoneAtConvergence(Wren, WeathercockProp):
