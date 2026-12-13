@@ -308,7 +308,7 @@ pub fn run_headless(allocator: std.mem.Allocator, writer: anytype) !void {
 
     _ = world.forget(wind_ent, blowing_rel, null);
     try vm.step_tick();
-    try writer.print("   -> Wind stopped blowing: 'when Wind stops being blowing' falling-edge hook fired.\n", .{});
+    try writer.print("   -> Wind stopped blowing: 'when Wind stops blowing' falling-edge hook fired.\n", .{});
 
     // Step 9: Time-Travel Rewind
     try writer.print("\n[Step 9: Time-Travel Rewind Demo]\n", .{});

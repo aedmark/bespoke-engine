@@ -35,7 +35,7 @@
 [Step 8: Tamsin spits with Judge Marrow back at the chalk line and the breeze behind her]
    -> FINAL RESULT: winner_first!
    -> Judge Marrow: "Past the last peg! We have a champion!"
-   -> Wind stopped blowing: 'when Wind stops being blowing' falling-edge hook fired.
+   -> Wind stopped blowing: 'when Wind stops blowing' falling-edge hook fired.
 
 [Step 9: Time-Travel Rewind Demo]
    -> Rewinding simulation to Tick 8 (before Conch distraction)...
