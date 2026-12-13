@@ -39,9 +39,12 @@ class RebuildSiteTests(unittest.TestCase):
 
         rc = rebuild_site.run_build(runner=fake_runner, cwd=ROOT)
         self.assertEqual(rc, 3)
-        self.assertEqual(len(seen), 4)
+        # The four game pages run together, so all four run; the pages after them do not.
+        self.assertEqual(len(seen), 5)
         self.assertTrue(all(cwd == ROOT for _, cwd in seen))
-        self.assertIn("tools/build_signal_47.py", seen[-1][0][1])
+        ran = [cmd[1] for cmd, _ in seen[1:]]
+        self.assertIn("tools/build_signal_47.py", ran)
+        self.assertNotIn("tools/build_site.py", ran)
 
     def test_run_build_completes_all_steps(self):
         seen = []

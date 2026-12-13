@@ -142,6 +142,8 @@ python3 tools/build_site.py
 python3 tools/build_studio.py
 ```
 
+The four game page builds run at the same time, each printing its output once it ends. Each builds in a fresh temporary project but keeps its Zig cache in `.zig-cache/pages/<game>/`, which Zig keys on file contents, so an unchanged engine is not compiled again (measured 2026-12-12 on a 24-core Linux machine: the whole rebuild took 450 to 575 s one game at a time with no cache, 155 s in parallel with empty caches, and 47 s with warm ones). Deleting `.zig-cache/` is always safe; the next rebuild is slower.
+
 Use `--check` with the site and Studio builders to verify the checked-in pages. To test the exact Lantern Watch export after `python3 tools/deploy_site.py export`, run `CHROME=/path/to/chrome node tools/browser_smoke.js --starter dist/site/lantern-watch.html`.
 
 ## Manual Checks (Before a Release)

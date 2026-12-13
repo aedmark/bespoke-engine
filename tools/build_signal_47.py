@@ -11,6 +11,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / "scenarios" / "signal_47"
+# Kept between runs, so an unchanged engine is not compiled again; Zig keys it on content.
+PAGE_CACHE = ROOT / ".zig-cache" / "pages" / "signal_47"
 MODULES = ("art.bespoke", "music.bespoke", "dialogue.bespoke", "puzzles.bespoke")
 
 
@@ -65,7 +67,7 @@ def build(output: Path, browser_check: bool, force: bool = False) -> None:
         web.write_text(page, encoding="utf-8")
 
         run(cli, "check", "scripts/main.bespoke", "--root", ".", cwd=project)
-        run("zig", "build", "web", "-j2", "--summary", "all", cwd=project)
+        run("zig", "build", "web", "-j2", "--summary", "all", "--cache-dir", PAGE_CACHE, cwd=project)
         output.parent.mkdir(parents=True, exist_ok=True)
         run(sys.executable, ROOT / "tools" / "pack_game_page.py", "zig-out/web", output, cwd=project)
         if browser_check:

@@ -15,6 +15,8 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / "scenarios" / "lantern_watch"
+# Kept between runs, so an unchanged engine is not compiled again; Zig keys it on content.
+PAGE_CACHE = ROOT / ".zig-cache" / "pages" / "lantern_watch"
 
 
 def run(*command: str | Path, cwd: Path) -> None:
@@ -136,7 +138,7 @@ def build(output: Path, browser_check: bool, force: bool = False) -> None:
         web.write_text(page, encoding="utf-8")
 
         run(cli, "check", "scripts/main.bespoke", cwd=project)
-        run("zig", "build", "test", "web", "-j2", "--summary", "all", cwd=project)
+        run("zig", "build", "test", "web", "-j2", "--summary", "all", "--cache-dir", PAGE_CACHE, cwd=project)
         run("node", GAME / "check_keyboard.js", project / "zig-out" / "web" / "lantern_watch.wasm", cwd=project)
         packed = pack(project / "zig-out" / "web")
         output.parent.mkdir(parents=True, exist_ok=True)

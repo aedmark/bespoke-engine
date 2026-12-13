@@ -11,6 +11,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / "scenarios" / "paper_kingdom"
+# Kept between runs, so an unchanged engine is not compiled again; Zig keys it on content.
+PAGE_CACHE = ROOT / ".zig-cache" / "pages" / "paper_kingdom"
 
 
 def run(*command: str | Path, cwd: Path) -> None:
@@ -52,7 +54,7 @@ def build(output: Path, browser_check: bool, force: bool = False, update_golden:
         shutil.copyfile(GAME / "page.html", project / "web" / "index.html")
 
         run(cli, "check", "scripts/main.bespoke", cwd=project)
-        run("zig", "build", "test", "web", "-j2", "--summary", "all", cwd=project)
+        run("zig", "build", "test", "web", "-j2", "--summary", "all", "--cache-dir", PAGE_CACHE, cwd=project)
         check = ["node", GAME / "check_wasm.js", project / "zig-out" / "web" / "paper_kingdom.wasm", GAME / "walkthrough.txt", GAME / "golden.txt"]
         if update_golden:
             check.append("--update")

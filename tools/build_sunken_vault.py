@@ -11,6 +11,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / "scenarios" / "sunken_vault"
+# Kept between runs, so an unchanged engine is not compiled again; Zig keys it on content.
+PAGE_CACHE = ROOT / ".zig-cache" / "pages" / "sunken_vault"
 
 
 def run(*command: str | Path, cwd: Path) -> None:
@@ -66,7 +68,7 @@ def build(output: Path, browser_check: bool, force: bool = False) -> None:
         web.write_text(page, encoding="utf-8")
 
         run(cli, "check", "scripts/main.bespoke", cwd=project)
-        run("zig", "build", "test", "web", "-j2", "--summary", "all", cwd=project)
+        run("zig", "build", "test", "web", "-j2", "--summary", "all", "--cache-dir", PAGE_CACHE, cwd=project)
         run("node", GAME / "check_wasm.js", project / "zig-out" / "web" / "sunken_vault.wasm", cwd=project)
         output.parent.mkdir(parents=True, exist_ok=True)
         run(sys.executable, ROOT / "tools" / "pack_game_page.py", "zig-out/web", output, cwd=project)

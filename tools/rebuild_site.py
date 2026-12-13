@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Rebuild the Wasm modules, packed game pages, showcase pages, and BeSpoke Studio in order.
 
+The four game pages build in parallel (each in its own project, with its own kept Zig cache
+under `.zig-cache/pages/`); every other step runs alone, in order.
+
     python3 tools/rebuild_site.py
     python3 tools/rebuild_site.py --check
 
@@ -11,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 import sys
 from pathlib import Path
 
@@ -35,13 +39,39 @@ def build_steps(*, check: bool = False) -> list[list[str]]:
     ]
 
 
-def run_build(*, check: bool = False, runner=subprocess.run, cwd: Path = ROOT) -> int:
-    """Execute each rebuild step in sequence, stopping on the first non-zero exit."""
-    for cmd in build_steps(check=check):
-        print(f"+ {' '.join(cmd)}", flush=True)
-        result = runner(cmd, cwd=cwd)
-        if result.returncode != 0:
-            return result.returncode
+# The game page builders: independent of one another, so they run at once.
+PARALLEL = slice(1, 5)
+
+
+def capture(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess:
+    """Runs one command, printing its output whole once it ends, so parallel builds do not interleave."""
+    result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    print(f"+ {' '.join(cmd)} (exit {result.returncode})", flush=True)
+    sys.stdout.write(result.stdout)
+    sys.stdout.write(result.stderr)
+    sys.stdout.flush()
+    return result
+
+
+def run_build(*, check: bool = False, runner=None, cwd: Path = ROOT) -> int:
+    """Executes each rebuild step, the game pages together, stopping after the first failure."""
+    steps = build_steps(check=check)
+    run_one = runner or (lambda cmd, cwd: capture(cmd, cwd))
+    groups = [[cmd] for cmd in steps[: PARALLEL.start]] + [steps[PARALLEL]] + [[cmd] for cmd in steps[PARALLEL.stop :]]
+    for group in groups:
+        if len(group) == 1:
+            if runner is None:
+                print(f"+ {' '.join(group[0])}", flush=True)
+                result = subprocess.run(group[0], cwd=cwd)
+            else:
+                result = runner(group[0], cwd=cwd)
+            codes = [result.returncode]
+        else:
+            with ThreadPoolExecutor(max_workers=len(group)) as pool:
+                codes = [r.returncode for r in pool.map(lambda cmd: run_one(cmd, cwd=cwd), group)]
+        failed = [code for code in codes if code != 0]
+        if failed:
+            return failed[0]
     return 0
 
 
