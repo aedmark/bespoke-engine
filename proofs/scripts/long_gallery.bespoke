@@ -63,7 +63,7 @@ on cue Watches(Audra):
   if Watching("Locked Studio"):
     stop watching
     narrate "Back in the Long Gallery."
-  if not Watching("Locked Studio"):
+  else:
     watch Locked Studio
     narrate "Watching the Locked Studio (read-only)."
 
@@ -73,7 +73,7 @@ respond VelvetRope:
 on cue LooksAt(Audra, Audra):
   if Found(Pell):
     narrate "Audra listens at the arch: quiet next door now that Corin caught Pell."
-  if not Found(Pell):
+  else:
     narrate "Audra hears footsteps crossing the Locked Studio. Press V to look."
 
 score LongGalleryTheme:

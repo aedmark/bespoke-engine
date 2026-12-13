@@ -115,7 +115,7 @@ on cue LooksAt(Maren, Lantern):
 on cue LooksAt(Maren, Brazier):
   if Brazier is lit:
     say Maren: "The brazier burns steadily. Its light reaches up the stairwell."
-  if Brazier is not lit:
+  else:
     say Maren: "A cold iron brazier heaped with old coals."
 
 on cue LooksAt(Maren, Ivy):
@@ -125,20 +125,20 @@ on cue LooksAt(Maren, Ivy):
 on cue LooksAt(Maren, Stairwell):
   if Brazier is lit:
     say Maren: "Firelight shows the worn steps up to the belfry."
-  if Brazier is not lit:
+  else:
     say Maren: "The stairwell is pitch black. I would break my neck."
 
 on cue Uses(Maren, Stairwell):
   if Brazier is not lit:
     say Maren: "It is too dark to climb."
-  if Brazier is lit:
+  else:
     say Maren: "I climb toward the bells by firelight."
     transition to scene Bell Tower Belfry at StairTop
 
 on cue Weave(Maren, Kindle, Brazier):
   if Brazier is lit:
     say Maren: "The coals are already burning."
-  if Brazier is not lit:
+  else:
     Brazier is lit
     show Brazier as BrazierLit
     show Stairwell as StairLit
@@ -147,7 +147,7 @@ on cue Weave(Maren, Kindle, Brazier):
 on cue Weave(Maren, Douse, Brazier):
   if Brazier is not lit:
     say Maren: "There is no fire here to douse."
-  if Brazier is lit:
+  else:
     Brazier is not lit
     show Brazier as BrazierCold
     show Stairwell as StairDark
@@ -156,7 +156,7 @@ on cue Weave(Maren, Douse, Brazier):
 on cue LooksAt(Maren, IronChain):
   if IronChain is loosed:
     say Maren: "The chain lies slack on the boards."
-  if IronChain is not loosed:
+  else:
     say Maren: "A heavy chain binds the bell's clapper, wound tight like the ivy below."
 
 on cue Weave(Maren, Bind, IronChain):
@@ -165,7 +165,7 @@ on cue Weave(Maren, Bind, IronChain):
 on cue Weave(Maren, Loose, IronChain):
   if IronChain is loosed:
     say Maren: "The chain already lies on the floor."
-  if IronChain is not loosed:
+  else:
     IronChain is loosed
     show IronChain as ChainSlack
     show TuningFork as ForkGlinting
@@ -174,13 +174,13 @@ on cue Weave(Maren, Loose, IronChain):
 on cue LooksAt(Maren, TuningFork):
   if IronChain is not loosed:
     say Maren: "Something glints under the chain, out of reach."
-  if IronChain is loosed:
+  else:
     say Maren: "A bronze tuning fork, green with age."
 
 on cue Takes(Maren, TuningFork):
   if IronChain is not loosed:
     say Maren: "The chain is in the way."
-  if IronChain is loosed:
+  else:
     if not Carries(Maren, TuningFork):
       remember Carries(Maren, TuningFork)
       remember DistaffReach(Maren, 7)
@@ -191,13 +191,13 @@ on cue Takes(Maren, TuningFork):
 on cue LooksAt(Maren, GreatBell):
   if GreatBell is ringing:
     say Maren: "The great bell rolls its voice across the valley."
-  if GreatBell is not ringing:
+  else:
     say Maren: "The great bell hangs silent. Nobody below has heard it in years."
 
 on cue Weave(Maren, Toll, GreatBell):
   if IronChain is not loosed:
     say Maren: "The bell strains against its chain and stays silent."
-  if IronChain is loosed:
+  else:
     GreatBell is ringing
     show GreatBell as BellRinging
     say Maren: "The great bell swings and tolls across the valley."
@@ -206,7 +206,7 @@ on cue Weave(Maren, Toll, GreatBell):
 on cue Weave(Maren, Hush, GreatBell):
   if GreatBell is not ringing:
     say Maren: "The bell is already still."
-  if GreatBell is ringing:
+  else:
     GreatBell is not ringing
     show GreatBell as BellStill
     say Maren: "The bell's voice settles into silence."
@@ -214,7 +214,7 @@ on cue Weave(Maren, Hush, GreatBell):
 on cue LooksAt(Maren, Beacon):
   if Beacon is lit:
     say Maren: "The beacon blazes. Every village in the valley can see it."
-  if Beacon is not lit:
+  else:
     say Maren: "A beacon basket on the parapet, cold for years."
 
 on cue Weave(Maren, Kindle, Beacon):

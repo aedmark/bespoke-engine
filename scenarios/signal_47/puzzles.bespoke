@@ -40,28 +40,28 @@ on cue Surveys(Operator):
   if Here(RelayHall):
     if CalibrationCleared(Spine47):
       say Operator: "Relay Hall. SPINE-47's twin tape reels click calmly beside Toby and a stained Logbook. Doors lead west, north, and south."
-    if not CalibrationCleared(Spine47):
+    else:
       say Operator: "Relay Hall. Toby hovers beside SPINE-47's amber-locked racks and a Logbook. Doors lead west to ObsDeck, north to RadioBooth, and south to GenRoom."
     say Operator: "Hotspots here: Toby, SPINE-47, Station Logbook, Observation Door, Booth Door, Generator Stairs."
   if Here(GenRoom):
     if PowerStable(RelayHall):
       say Operator: "Generator Room. The diesel settles to a steady purr beside Maren, the green Breaker Panel, and the east Battery Bay door. Stairs lead north."
-    if not PowerStable(RelayHall):
+    else:
       say Operator: "Generator Room. Maren eyes a sluggish diesel beside the red-lit Breaker Panel and sealed east door. Stairs lead north to Relay Hall."
     say Operator: "Hotspots here: Maren, Diesel Generator, Breaker Panel, Relay Hall Stairs, Battery Bay Door."
   if Here(RadioBooth):
     if ActOneComplete(Operator):
       say Operator: "Radio Booth. Three overlapping distress bands pulse on the oscilloscope above the warm transceiver. South leads back to Relay Hall."
-    if not ActOneComplete(Operator):
+    else:
       say Operator: "Radio Booth. Static hisses over the glowing oscilloscope and main Transceiver desk. South returns to Relay Hall."
     say Operator: "Hotspots here: Oscilloscope, Transceiver, Relay Hall Door."
   if Here(BatteryBay):
     if ActTwoComplete(Operator):
       say Operator: "Battery Bay. Chilled copper busbars glow green beside the locked Shunt Lever. West leads back to Generator Room."
-    if not ActTwoComplete(Operator):
+    else:
       if ThermalCooled(BatteryBay):
         say Operator: "Battery Bay. Steam wisps off the cooled Battery Racks beside the unlatched Shunt Lever and Coolant Valve. West returns to Generator Room."
-      if not ThermalCooled(BatteryBay):
+      else:
         say Operator: "Battery Bay. Amber heat bars pulse along the Battery Racks beside the frost-rimmed Coolant Valve and Reset Relay. West returns to Generator Room."
     say Operator: "Hotspots here: Cryo Valve, Battery Racks, Reset Relay, Shunt Lever, Generator Room Door."
 
@@ -78,16 +78,14 @@ on cue Inventory(Operator):
     say Operator: "You carry Station 46's black-box reel (decoded on SPINE-47)."
   if CoolantChilled(BrineCan):
     say Operator: "You carry a frost-chilled Coolant Canister (active chill)."
-  if not CoolantChilled(BrineCan):
+  else:
     if ActOneComplete(Operator):
       say Operator: "You carry an empty/warm Coolant Canister."
-  if not Carries(Operator, SpareFuse):
-    if not Carries(Operator, AmpKey):
-      if not CoolantChilled(BrineCan):
-        if PowerStable(RelayHall):
-          say Operator: "Your pockets hold only cold chalk and the station key."
-        if not PowerStable(RelayHall):
-          say Operator: "Your pockets are empty."
+  if not Carries(Operator, SpareFuse) and not Carries(Operator, AmpKey) and not CoolantChilled(BrineCan):
+    if PowerStable(RelayHall):
+      say Operator: "Your pockets hold only cold chalk and the station key."
+    else:
+      say Operator: "Your pockets are empty."
   if KnowsOverride(Operator):
     say Operator: "Noted code in memory: SPINE-47 override 4719."
 
@@ -102,7 +100,7 @@ on cue GoesEast(Operator):
   if Here(GenRoom):
     if not ActOneComplete(Operator):
       say Maren: "Battery Bay stays bolted until you lock Signal 47 upstairs."
-    if ActOneComplete(Operator):
+    else:
       transition to scene BatteryBay at BayWestDoor
       say Operator: "You unbolt the east bulkhead and step into the Battery Bay."
       if not BaySurgeStarted(BatteryBay):
@@ -208,7 +206,7 @@ on cue GoesTo(Operator, BatteryBay):
   if Here(GenRoom):
     if not ActOneComplete(Operator):
       say Maren: "Battery Bay stays bolted until you lock Signal 47 upstairs."
-    if ActOneComplete(Operator):
+    else:
       transition to scene BatteryBay at BayWestDoor
       say Operator: "You step east into the Battery Bay."
       if not BaySurgeStarted(BatteryBay):
@@ -221,7 +219,7 @@ on cue GoesTo(Operator, BatteryBay):
 on cue GoesTo(Operator, GenEastDoor):
   if not ActOneComplete(Operator):
     say Maren: "Battery Bay stays bolted until you lock Signal 47 upstairs."
-  if ActOneComplete(Operator):
+  else:
     transition to scene BatteryBay at BayWestDoor
     say Operator: "You open the bulkhead east into Battery Bay."
     if not BaySurgeStarted(BatteryBay):
@@ -263,7 +261,7 @@ on cue Uses(Operator, GenNorthStair):
 on cue Uses(Operator, GenEastDoor):
   if not ActOneComplete(Operator):
     say Maren: "Maren holds the bolt shut until you lock Signal 47 upstairs."
-  if ActOneComplete(Operator):
+  else:
     transition to scene BatteryBay at BayWestDoor
     say Operator: "You push east into the Battery Bay."
     if not BaySurgeStarted(BatteryBay):
@@ -279,7 +277,7 @@ on cue Uses(Operator, BayWestDoor):
 on cue LooksAt(Operator, GenEastDoor):
   if ActOneComplete(Operator):
     say Operator: "A warning lamp blinks beside the east bulkhead leading to Battery Bay."
-  if not ActOneComplete(Operator):
+  else:
     say Operator: "Heavy insulated bulkhead east to the Battery Bay, locked down for Act II."
 
 respond BayWestDoor:
@@ -288,13 +286,13 @@ respond BayWestDoor:
 on cue LooksAt(Operator, CoolantValve):
   if CoolantChilled(BrineCan):
     say Operator: "The cryogenic tap hisses frost; your Coolant Canister is already stone-cold."
-  if not CoolantChilled(BrineCan):
+  else:
     say Operator: "A frost-caked cryogenic valve with a canister clamp ready to fill."
 
 on cue LooksAt(Operator, ThermalBus):
   if ThermalCooled(BatteryBay):
     say Operator: "All three Battery Racks stand drenched in chilled brine, temperatures safe."
-  if not ThermalCooled(BatteryBay):
+  else:
     say Operator: "Three heavy cell racks along the floor grid are venting heat sparks."
 
 respond ResetSwitch:
@@ -303,7 +301,7 @@ respond ResetSwitch:
 on cue LooksAt(Operator, ShuntLever):
   if ActTwoComplete(Operator):
     say Operator: "The main Shunt Lever sits latched green, holding backup power for Act III."
-  if not ActTwoComplete(Operator):
+  else:
     say Operator: "A heavy copper Shunt Lever linking Battery Bay reserve to Radio Booth transmission."
 respond StormWindow:
   LooksAt: Operator: "Green-blue aurora sheets pulse across the alpine ridge while wind drives horizontal snow."
@@ -314,16 +312,16 @@ respond WeatherScope:
 on cue LooksAt(Operator, SteelLocker):
   if Closed(SteelLocker):
     say Operator: "A steel Emergency Locker bolted to the observation deck frame, latched shut."
-  if not Closed(SteelLocker):
+  else:
     if Contains(SteelLocker, SpareFuse):
       say Operator: "The Emergency Locker stands open. Inside sits a 30-amp ceramic Spare Fuse."
-    if not Contains(SteelLocker, SpareFuse):
+    else:
       say Operator: "The Emergency Locker stands open and empty."
 
 on cue LooksAt(Operator, SpareFuse):
   if Carries(Operator, SpareFuse):
     say Operator: "A heavy ceramic 30-amp bus fuse, brass caps still bright."
-  if not Carries(Operator, SpareFuse):
+  else:
     say Operator: "A 30-amp ceramic bus fuse clipped neatly inside the open Emergency Locker."
 
 respond Maren:
@@ -335,19 +333,19 @@ respond Toby:
 on cue LooksAt(Operator, DieselGen):
   if PowerStable(RelayHall):
     say Operator: "The station diesel hums steadily, carrying full load without knocking."
-  if not PowerStable(RelayHall):
+  else:
     say Operator: "The diesel idles warm, waiting for Breaker B to carry station load."
 
 on cue LooksAt(Operator, BreakerPanel):
   if PowerStable(RelayHall):
     say Operator: "Breaker Panel B shows clean green continuity across all station racks."
-  if not PowerStable(RelayHall):
+  else:
     say Operator: "Fuse slot B is scorched open; amber warning LEDs pulse for a 30-amp fuse."
 
 on cue LooksAt(Operator, SpineTerminal):
   if CalibrationCleared(Spine47):
     say Spine47: "SPINE-47 STATUS: BUS NOMINAL. CALIBRATION CLEARED. BOOTH ARMED."
-  if not CalibrationCleared(Spine47):
+  else:
     say Spine47: "SPINE-47 STATUS: CALIBRATION LOCKOUT. CONSULT TERMINAL OR INSPECT FACTS [I]."
 
 on cue LooksAt(Operator, Logbook):
@@ -360,13 +358,13 @@ respond StormScope:
 on cue LooksAt(Operator, Transceiver):
   if ActThreeComplete(Operator):
     say Operator: "Dispatch lockout is cleared. Signal 47 awaits your final Act IV transmission."
-  if not ActThreeComplete(Operator):
+  else:
     if ActTwoComplete(Operator):
       say Operator: "Reserve needles sit high, waiting on Amp Key and Station 46 Tape to break Dispatch lockout."
-    if not ActTwoComplete(Operator):
+    else:
       if ActOneComplete(Operator):
         say Operator: "Dual needles hold steady on Signal 47, pulling three faint voices out of the whiteout."
-      if not ActOneComplete(Operator):
+      else:
         say Operator: "A 1986 Collins-style shortwave rig awaiting clean bus power and SPINE-47 calibration."
 
 # Signal 47 stage click handlers for the Emergency Locker (typed open/close/take/put use D-260 defaults)
@@ -384,25 +382,25 @@ on cue Uses(Operator, SteelLocker):
         say Operator: "You take the 30-amp Spare Fuse from the open Emergency Locker."
       else:
         say Operator: "The Emergency Locker is open and empty."
-    if Closed(SteelLocker):
+    else:
       forget Closed(SteelLocker)
       if Contains(SteelLocker, SpareFuse):
         say Operator: "You open the Emergency Locker. Inside sits a 30-amp Spare Fuse."
-      if not Contains(SteelLocker, SpareFuse):
+      else:
         say Operator: "You open the Emergency Locker and find it empty."
 
 on cue Uses(Operator, SpareFuse):
   if Here(ObsDeck):
     if Carries(Operator, SpareFuse):
       say Operator: "Carry it downstairs to the Breaker Panel in the Generator Room."
-    if not Carries(Operator, SpareFuse):
+    else:
       if not PowerStable(RelayHall):
         remember Carries(Operator, SpareFuse)
         say Operator: "You pocket the 30-amp Spare Fuse for Maren's breaker panel."
   if Here(GenRoom):
     if not Carries(Operator, SpareFuse):
       say Operator: "Breaker Panel B already carries the installed fuse."
-    if Carries(Operator, SpareFuse):
+    else:
       forget Carries(Operator, SpareFuse)
       remember PowerStable(RelayHall)
       say Operator: "You snap the 30-amp fuse into slot B and throw the lever. Overhead lights steady."
@@ -416,7 +414,7 @@ on cue Reads(Operator, Logbook):
   if Here(RelayHall):
     remember KnowsOverride(Operator)
     say Operator: "Logbook entry 02:14: 'SPINE-47 calibration override 4719. Watch live rows with [I].'"
-  if not Here(RelayHall):
+  else:
     say Operator: "The station Logbook lies on the desk in Relay Hall."
 
 on cue Reads(Operator, SpineTerminal):
@@ -424,7 +422,7 @@ on cue Reads(Operator, SpineTerminal):
     remember KnowsOverride(Operator)
     remember OverrideCode(Spine47, 4719)
     say Spine47: "ROW WRITE: OverrideCode(Spine47, 4719). CALIBRATION PENDING."
-  if not Here(RelayHall):
+  else:
     say Operator: "SPINE-47's terminal stands in Relay Hall."
 
 on cue Reads(Operator, item):
@@ -485,7 +483,7 @@ on cue UsesOn(Operator, SpareFuse, BreakerPanel):
       say Maren: "Power bus green. Now make Toby's computer cooperate."
     else:
       say Operator: "You need to pick up the Spare Fuse from the Observation Deck first."
-  if not Here(GenRoom):
+  else:
     say Operator: "Head to the Generator Room where Breaker Panel B is mounted."
 
 on cue UsesOn(Operator, first, second):
@@ -495,15 +493,15 @@ on cue Flips(Operator, BreakerPanel):
   if Here(GenRoom):
     if PowerStable(RelayHall):
       say Maren: "Leave it! Bus B is holding clean voltage right now."
-    if not PowerStable(RelayHall):
+    else:
       if not Carries(Operator, SpareFuse):
         say Maren: "Throw it empty and it arcs. Grab the Spare Fuse from the Observation Deck."
-      if Carries(Operator, SpareFuse):
+      else:
         forget Carries(Operator, SpareFuse)
         remember PowerStable(RelayHall)
         say Operator: "You snap the Spare Fuse into slot B and throw the main breaker."
         say Maren: "There we go! Relay Hall bus is live and steady."
-  if not Here(GenRoom):
+  else:
     say Operator: "The Breaker Panel is mounted downstairs in the Generator Room."
 
 on cue Flips(Operator, target):
@@ -512,10 +510,10 @@ on cue Flips(Operator, target):
 on cue Uses(Operator, BreakerPanel):
   if PowerStable(RelayHall):
     say Maren: "Breaker B is latched green. Do not tempt fate."
-  if not PowerStable(RelayHall):
+  else:
     if not Carries(Operator, SpareFuse):
       say Maren: "Slot B is blown clean out. Grab the Spare Fuse upstairs on the Observation Deck."
-    if Carries(Operator, SpareFuse):
+    else:
       forget Carries(Operator, SpareFuse)
       remember PowerStable(RelayHall)
       say Operator: "You fit the Spare Fuse into slot B and snap Breaker Panel B shut."
@@ -528,10 +526,10 @@ on cue Uses(Operator, Logbook):
 on cue Uses(Operator, SpineTerminal):
   if CalibrationCleared(Spine47):
     say Spine47: "CALIBRATION NOMINAL. PROCEED NORTH TO RADIO BOOTH."
-  if not CalibrationCleared(Spine47):
+  else:
     if not PowerStable(RelayHall):
       say Spine47: "POWER BUS BROWNOUT DETECTED. RESTORE BREAKER PANEL B IN GENROOM."
-    if PowerStable(RelayHall):
+    else:
       if not KnowsOverride(Operator):
         remember KnowsOverride(Operator)
         remember OverrideCode(Spine47, 4719)
@@ -548,24 +546,24 @@ on cue Overrides(Operator):
   if Here(RelayHall):
     if not PowerStable(RelayHall):
       say Spine47: "CANNOT WRITE OVERRIDE UNDER BROWNOUT. RESTORE BUS POWER IN GENERATOR ROOM."
-    if PowerStable(RelayHall):
+    else:
       if CalibrationCleared(Spine47):
         say Spine47: "CALIBRATION ALREADY CLEARED."
-      if not CalibrationCleared(Spine47):
+      else:
         if not KnowsOverride(Operator):
           say Spine47: "NO OVERRIDE CODE KNOWN BY OPERATOR. CHECK LOGBOOK OR TALK TO SPINE-47."
-        if KnowsOverride(Operator):
+        else:
           remember CalibrationCleared(Spine47)
           forget CalibrationLocked(Spine47)
           say Spine47: "OVERRIDE 4719 COMMITTED. ACT I TRANSMISSION PERMISSION GRANTED."
-  if not Here(RelayHall):
+  else:
     say Operator: "SPINE-47's terminal is back in Relay Hall."
 
 on cue Uses(Operator, Transceiver):
   if ActThreeComplete(Operator):
     if BroadcastSent(Operator):
       say Operator: "Signal 47's final transmission has already gone out across the alpine ridge."
-    if not BroadcastSent(Operator):
+    else:
       talk BroadcastTalk
   if not ActThreeComplete(Operator):
     if ActTwoComplete(Operator):
@@ -576,20 +574,20 @@ on cue Uses(Operator, Transceiver):
           say Spine47: "DISPATCH INTERLOCK BROKEN BY PROTOCOLS 4719 + TAPE 46 + AMP KEY."
           say Operator: "Three clean voices fill the booth, each demanding the single remaining battery charge."
           say Spine47: "ACT III COMPLETE. TYPE talk dispatch OR PREPARE FOR ACT IV BRANCH SELECTION."
-        if not TapeDecoded(Spine47):
+        else:
           say Operator: "Central Dispatch's purge order blocks the carrier. Brief Toby in Relay Hall for Tape 46 first."
-      if not Carries(Operator, AmpKey):
+      else:
         say Operator: "High-power boost stays dead without Maren's Amplifier Key from Generator Room."
-    if not ActTwoComplete(Operator):
+    else:
       if ActOneComplete(Operator):
         say Operator: "Three weak carriers pulse on 47.4 MHz. Stabilize Battery Bay power (Act II) first."
-      if not ActOneComplete(Operator):
+      else:
         if not PowerStable(RelayHall):
           say Operator: "The transceiver needles stay dead without clean Generator power."
-        if PowerStable(RelayHall):
+        else:
           if not CalibrationCleared(Spine47):
             say Operator: "SPINE-47's mast interlock clicks shut. Clear calibration in Relay Hall first."
-          if CalibrationCleared(Spine47):
+          else:
             remember ActOneComplete(Operator)
             forget WaypointBlocked(GenEastDoor)
             remember Carries(Operator, BrineCan)
@@ -601,19 +599,19 @@ on cue Tunes(Operator, Transceiver):
   if Here(RadioBooth):
     if ActOneComplete(Operator):
       say Operator: "Signal 47 is already locked across all three storm bands."
-    if not ActOneComplete(Operator):
+    else:
       if not PowerStable(RelayHall):
         say Operator: "No plate voltage on the transceiver. Restore Breaker Panel B in the Generator Room."
-      if PowerStable(RelayHall):
+      else:
         if not CalibrationCleared(Spine47):
           say Operator: "Mast interlock holds. Clear SPINE-47's calibration in Relay Hall first."
-        if CalibrationCleared(Spine47):
+        else:
           remember ActOneComplete(Operator)
           forget WaypointBlocked(GenEastDoor)
           remember Carries(Operator, BrineCan)
           say Operator: "You lock the dial on 47.4 MHz. Medevac 9, Oakhaven Siren, and Station 46 break through at once!"
           say Toby: "Power load just surged in the battery bay! Head east from GenRoom into Battery Bay."
-  if not Here(RadioBooth):
+  else:
     say Operator: "The shortwave Transceiver is upstairs in the Radio Booth."
 
 on cue Tunes(Operator, target):
@@ -623,10 +621,10 @@ on cue Tunes(Operator, target):
 on cue Fills(Operator, target):
   if not Here(BatteryBay):
     say Operator: "The cryogenic Coolant Valve is in the Battery Bay east of Generator Room."
-  if Here(BatteryBay):
+  else:
     if CoolantChilled(BrineCan):
       say Operator: "Your Coolant Canister is already frosted solid (35-tick window active)."
-    if not CoolantChilled(BrineCan):
+    else:
       remember Carries(Operator, BrineCan)
       remember CoolantChilled(BrineCan) for 35 ticks
       say Operator: "You crank the valve; frost coats the Coolant Canister for 35 ticks before it warms."
@@ -634,7 +632,7 @@ on cue Fills(Operator, target):
 on cue Uses(Operator, CoolantValve):
   if CoolantChilled(BrineCan):
     say Operator: "Canister already chilled; pour it onto the Battery Racks!"
-  if not CoolantChilled(BrineCan):
+  else:
     remember Carries(Operator, BrineCan)
     remember CoolantChilled(BrineCan) for 35 ticks
     say Operator: "Chilled brine hissed into your canister. You have 35 ticks before ambient heat warms it."
@@ -642,13 +640,13 @@ on cue Uses(Operator, CoolantValve):
 on cue Cools(Operator, target):
   if not Here(BatteryBay):
     say Operator: "Head to the Battery Bay to douse the thermal racks."
-  if Here(BatteryBay):
+  else:
     if ThermalCooled(BatteryBay):
       say Operator: "The Battery Racks are already cooled and safe."
-    if not ThermalCooled(BatteryBay):
+    else:
       if not CoolantChilled(BrineCan):
         say Spine47: "ERROR: COOLANT TOO WARM. REFILL CANISTER AT COOLANT VALVE."
-      if CoolantChilled(BrineCan):
+      else:
         forget CoolantChilled(BrineCan)
         remember CellLiquid(ThermalRack, 2)
         remember CellLiquid(ThermalRack, 3)
@@ -660,10 +658,10 @@ on cue Cools(Operator, target):
 on cue Uses(Operator, ThermalBus):
   if ThermalCooled(BatteryBay):
     say Operator: "Battery Racks hold steady cool temperatures across cells 2, 3, and 4."
-  if not ThermalCooled(BatteryBay):
+  else:
     if not CoolantChilled(BrineCan):
       say Operator: "Hot metal crackles under your glove. Fill the canister at the Coolant Valve first."
-    if CoolantChilled(BrineCan):
+    else:
       forget CoolantChilled(BrineCan)
       remember CellLiquid(ThermalRack, 2)
       remember CellLiquid(ThermalRack, 3)
@@ -675,13 +673,13 @@ on cue Uses(Operator, ThermalBus):
 on cue UsesOn(Operator, BrineCan, ThermalBus):
   if not Here(BatteryBay):
     say Operator: "Bring the Coolant Canister into the Battery Bay."
-  if Here(BatteryBay):
+  else:
     if ThermalCooled(BatteryBay):
       say Operator: "The Battery Racks are already cooled."
-    if not ThermalCooled(BatteryBay):
+    else:
       if not CoolantChilled(BrineCan):
         say Operator: "The canister warmed up. Chill it again at the Coolant Valve."
-      if CoolantChilled(BrineCan):
+      else:
         forget CoolantChilled(BrineCan)
         remember CellLiquid(ThermalRack, 2)
         remember CellLiquid(ThermalRack, 3)
@@ -690,22 +688,21 @@ on cue UsesOn(Operator, BrineCan, ThermalBus):
         say Operator: "You douse the Battery Racks cleanly with chilled coolant."
 
 on cue Combines(Operator, BrineCan, ThermalBus):
-  if CoolantChilled(BrineCan):
-    if not ThermalCooled(BatteryBay):
-      forget CoolantChilled(BrineCan)
-      remember CellLiquid(ThermalRack, 2)
-      remember CellLiquid(ThermalRack, 3)
-      remember CellLiquid(ThermalRack, 4)
-      remember ThermalCooled(BatteryBay)
-      say Operator: "Chilled coolant splashes across all three battery racks, quenching the surge."
+  if CoolantChilled(BrineCan) and not ThermalCooled(BatteryBay):
+    forget CoolantChilled(BrineCan)
+    remember CellLiquid(ThermalRack, 2)
+    remember CellLiquid(ThermalRack, 3)
+    remember CellLiquid(ThermalRack, 4)
+    remember ThermalCooled(BatteryBay)
+    say Operator: "Chilled coolant splashes across all three battery racks, quenching the surge."
 
 on cue Resets(Operator, target):
   if not Here(BatteryBay):
     say Operator: "The thermal Reset Relay is inside the Battery Bay."
-  if Here(BatteryBay):
+  else:
     if ThermalCooled(BatteryBay):
       say Operator: "Thermal racks are already stabilized; no reset needed."
-    if not ThermalCooled(BatteryBay):
+    else:
       forget CellLiquid(ThermalRack, 2)
       forget CellLiquid(ThermalRack, 3)
       forget CellLiquid(ThermalRack, 4)
@@ -718,7 +715,7 @@ on cue Resets(Operator, target):
 on cue Uses(Operator, ResetSwitch):
   if ThermalCooled(BatteryBay):
     say Operator: "No reset needed while Battery Racks are cooled."
-  if not ThermalCooled(BatteryBay):
+  else:
     forget CellLiquid(ThermalRack, 2)
     forget CellLiquid(ThermalRack, 3)
     forget CellLiquid(ThermalRack, 4)
@@ -731,13 +728,13 @@ on cue Uses(Operator, ResetSwitch):
 on cue Shunts(Operator, target):
   if not Here(BatteryBay):
     say Operator: "The high-current Shunt Lever stands at the east end of Battery Bay."
-  if Here(BatteryBay):
+  else:
     if ActTwoComplete(Operator):
       say Operator: "The Shunt Lever is already latched; backup transmission reserve is ready for Act III."
-    if not ActTwoComplete(Operator):
+    else:
       if not ThermalCooled(BatteryBay):
         say Spine47: "INTERLOCK REFUSED: COOL BATTERY RACKS BEFORE ENGAGING SHUNT."
-      if ThermalCooled(BatteryBay):
+      else:
         remember ActTwoComplete(Operator)
         say Operator: "You throw the heavy copper Shunt Lever. Backup capacitor banks hum to full reserve charge."
         say Maren: "Battery reserve holds! Now upstairs to deal with the three voices waiting on Signal 47. (Act II Complete)"
@@ -745,20 +742,19 @@ on cue Shunts(Operator, target):
 on cue Uses(Operator, ShuntLever):
   if ActTwoComplete(Operator):
     say Operator: "The Shunt Lever holds locked in transmission reserve mode."
-  if not ActTwoComplete(Operator):
+  else:
     if not ThermalCooled(BatteryBay):
       say Spine47: "INTERLOCK REFUSED: THERMAL BUS OVERHEATING. COOL RACKS FIRST."
-    if ThermalCooled(BatteryBay):
+    else:
       remember ActTwoComplete(Operator)
       say Operator: "You haul down the Shunt Lever. Green reserve LEDs sweep steady across the bay."
       say Maren: "Clean reserve! Head back up when ready for the three storm transmissions. (Act II Complete)"
 
 when Operator arrives at BayWestDoor:
-  if not BaySurgeStarted(BatteryBay):
-    if not ThermalCooled(BatteryBay):
-      remember BaySurgeStarted(BatteryBay)
-      remember CellBurning(ThermalRack, 2) for 12 ticks
-      say Spine47: "THERMAL ALERT: CELL RACK 2 EXCEEDING NOMINAL TEMP."
+  if not BaySurgeStarted(BatteryBay) and not ThermalCooled(BatteryBay):
+    remember BaySurgeStarted(BatteryBay)
+    remember CellBurning(ThermalRack, 2) for 12 ticks
+    say Spine47: "THERMAL ALERT: CELL RACK 2 EXCEEDING NOMINAL TEMP."
 
 when CellBurning(ThermalRack, 3):
   shake screen for 4 ticks strength 3
@@ -775,10 +771,10 @@ when BrineCan forgets CoolantChilled:
 on cue AppealsTo(Operator, Maren):
   if not Here(GenRoom):
     say Operator: "Maren is stationed down in the Generator Room."
-  if Here(GenRoom):
+  else:
     if AppealedMaren(Operator):
       say Maren: "You already gave your word on Oakhaven Valley. Brief me when ready."
-    if not AppealedMaren(Operator):
+    else:
       remember AppealedMaren(Operator)
       say Operator: "Oakhaven Valley stays wired on priority. No siren line gets pulled tonight."
       say Maren: "That changes the math between protocol and trust. Try briefing me again."
@@ -786,10 +782,10 @@ on cue AppealsTo(Operator, Maren):
 on cue AppealsTo(Operator, Toby):
   if not Here(RelayHall):
     say Operator: "Toby is by the SPINE-47 tape racks in Relay Hall."
-  if Here(RelayHall):
+  else:
     if AppealedToby(Operator):
       say Toby: "I believe you on Station 46. Brief me for the reel."
-    if not AppealedToby(Operator):
+    else:
       remember AppealedToby(Operator)
       remember KnowsBlackBox(Operator)
       say Operator: "Telemetry cannot erase lived truth. Station 46 stays in the archive, unpurged."
@@ -801,25 +797,25 @@ on cue AppealsTo(Operator, target):
 on cue Briefs(Operator, Maren):
   if not Here(GenRoom):
     say Operator: "Maren holds station in the Generator Room."
-  if Here(GenRoom):
+  else:
     if not ActTwoComplete(Operator):
       say Maren: "Stabilize the Battery Bay reserve first. Nobody touches the Amp Key during a surge."
-    if ActTwoComplete(Operator):
+    else:
       if Carries(Operator, AmpKey):
         say Maren: "You already hold the Amplifier Key. Break Dispatch upstairs."
-      if not Carries(Operator, AmpKey):
+      else:
         remember BandBriefing(Maren)
 
 on cue Briefs(Operator, Toby):
   if not Here(RelayHall):
     say Operator: "Toby waits beside the SPINE-47 tape racks in Relay Hall."
-  if Here(RelayHall):
+  else:
     if not ActTwoComplete(Operator):
       say Toby: "Too noisy on the line until Battery Bay stabilizes."
-    if ActTwoComplete(Operator):
+    else:
       if TapeDecoded(Spine47):
         say Toby: "Tape 46 is already loaded and decoded on SPINE-47."
-      if not TapeDecoded(Spine47):
+      else:
         remember TapeBriefing(Toby)
 
 on cue Briefs(Operator, target):
@@ -874,19 +870,19 @@ on cue TobyDecided(Toby, FullArchive):
 on cue Challenges(Operator):
   if not Here(RadioBooth):
     say Operator: "Head up to the Radio Booth transceiver to confront Central Dispatch."
-  if Here(RadioBooth):
+  else:
     if ActThreeComplete(Operator):
       say Spine47: "DISPATCH LOCKOUT ALREADY SHATTERED. AWAITING ACT IV BRANCH CHOICE."
-    if not ActThreeComplete(Operator):
+    else:
       if not ActTwoComplete(Operator):
         say Dispatch: "Relay 47 offline under low reserve. Stabilize Battery Bay before challenging Dispatch."
-      if ActTwoComplete(Operator):
+      else:
         if not Carries(Operator, AmpKey):
           say Dispatch: "Carrier unauthorized. You lack Maren's Amplifier Key from Generator Room."
-        if Carries(Operator, AmpKey):
+        else:
           if not TapeDecoded(Spine47):
             say Dispatch: "Station 46 data restricted. Obtain and decode Tape 46 from Toby in Relay Hall."
-          if TapeDecoded(Spine47):
+          else:
             remember DispatchBroken(Spine47)
             remember ActThreeComplete(Operator)
             say Dispatch: "Station 47: suspend 47.4 MHz immediately under Compliance Clause 9!"
@@ -935,10 +931,8 @@ on cue BranchResolves(TapeLoop):
   remember LoopCollapsed(Operator)
   say Spine47: "BRANCH TapeLoop COLLAPSED CLEANLY BACK TO MAIN TIMELINE."
   say Operator: "SPINE-47 splices the magnetic loop back into present fact storage without draining a volt."
-  if TestedMedevac(Operator):
-    if TestedOakhaven(Operator):
-      if TestedStation46(Operator):
-        say Spine47: "THREE-BAND PHASE HARMONICS LOCKED IN REAL WORLD. HARMONIC SPLIT READY."
+  if TestedMedevac(Operator) and TestedOakhaven(Operator) and TestedStation46(Operator):
+    say Spine47: "THREE-BAND PHASE HARMONICS LOCKED IN REAL WORLD. HARMONIC SPLIT READY."
 
 on cue BranchExpires(TapeLoop):
   forget TapeLoopActive(Operator)
@@ -947,16 +941,16 @@ on cue BranchExpires(TapeLoop):
 on cue OpensLoop(Operator):
   if BroadcastSent(Operator):
     say Operator: "The final broadcast is already away; the battery reserve is spent."
-  if not BroadcastSent(Operator):
+  else:
     if not ActThreeComplete(Operator):
       say Operator: "Clear Central Dispatch's Act III lockout before threading SPINE-47's tape loop."
-    if ActThreeComplete(Operator):
+    else:
       if LoopCollapsed(Operator):
         say Spine47: "LOOP TELEMETRY ALREADY COMMITTED TO MAIN STORAGE. CHOOSE YOUR FINAL BROADCAST."
-      if not LoopCollapsed(Operator):
+      else:
         if TapeLoopActive(Operator):
           say Spine47: "TapeLoop ALREADY ACTIVE (120-TICK BUDGET). RUN test COMMANDS, THEN close loop."
-        if not TapeLoopActive(Operator):
+        else:
           remember TapeLoopActive(Operator)
           open branch TapeLoop
           say Spine47: "BRANCH WORLD TapeLoop OPENED (120 TICKS). REAL BATTERY STANDS BY."
@@ -965,10 +959,10 @@ on cue OpensLoop(Operator):
 on cue TestsMedevac(Operator):
   if not Here(RadioBooth):
     say Operator: "Monitor the branch channels at the Radio Booth transceiver."
-  if Here(RadioBooth):
+  else:
     if not TapeLoopActive(Operator):
       say Spine47: "RUN loop tape FIRST SO TESTING DOES NOT DRAIN REAL BATTERY RESERVE."
-    if TapeLoopActive(Operator):
+    else:
       remember TestedMedevac(Operator)
       say Operator: "BRANCH TEST 1: Medevac Chopper 9 drops through clouds on 47.4 MHz and clears the ridge."
       say Spine47: "SIMULATED SIDE EFFECT: OAKHAVEN SIREN RELAY SILENT (-14 MIN WARNING); TAPE 46 UNSENT."
@@ -976,10 +970,10 @@ on cue TestsMedevac(Operator):
 on cue TestsOakhaven(Operator):
   if not Here(RadioBooth):
     say Operator: "Monitor the branch channels at the Radio Booth transceiver."
-  if Here(RadioBooth):
+  else:
     if not TapeLoopActive(Operator):
       say Spine47: "RUN loop tape FIRST SO TESTING DOES NOT DRAIN REAL BATTERY RESERVE."
-    if TapeLoopActive(Operator):
+    else:
       remember TestedOakhaven(Operator)
       say Operator: "BRANCH TEST 2: Oakhaven Valley's alpine sirens wail clear; forty-two families hike above the slide chute."
       say Spine47: "SIMULATED SIDE EFFECT: MEDEVAC 9 LOSES BEACON FIX; TAPE 46 STAYS LOCAL."
@@ -987,10 +981,10 @@ on cue TestsOakhaven(Operator):
 on cue TestsStation46(Operator):
   if not Here(RadioBooth):
     say Operator: "Monitor the branch channels at the Radio Booth transceiver."
-  if Here(RadioBooth):
+  else:
     if not TapeLoopActive(Operator):
       say Spine47: "RUN loop tape FIRST SO TESTING DOES NOT DRAIN REAL BATTERY RESERVE."
-    if TapeLoopActive(Operator):
+    else:
       remember TestedStation46(Operator)
       say Operator: "BRANCH TEST 3: Station 46's black-box burst hits international rescue desks, naming who pulled their breakers."
       say Spine47: "SIMULATED SIDE EFFECT: VALLEY SIREN AND MEDEVAC BEACON FADE ON LOCAL BATTERY."
@@ -998,10 +992,10 @@ on cue TestsStation46(Operator):
 on cue ClosesLoop(Operator):
   if not Here(RadioBooth):
     say Operator: "Bring the loop calibration back to the Radio Booth transceiver."
-  if Here(RadioBooth):
+  else:
     if not TapeLoopActive(Operator):
       say Spine47: "NO ACTIVE TAPE LOOP BRANCH TO COLLAPSE."
-    if TapeLoopActive(Operator):
+    else:
       place Transceiver at RadioBooth BoothDesk
       remember ConvergenceReady(Operator, 1)
       say Spine47: "KEYSTONE Transceiver CONVERGING ON BoothDesk. COLLAPSING TapeLoop..."
@@ -1009,13 +1003,13 @@ on cue ClosesLoop(Operator):
 on cue SendsMedevac(Operator):
   if BroadcastSent(Operator):
     say Operator: "Signal 47 already carried your final word out over the mountains."
-  if not BroadcastSent(Operator):
+  else:
     if not Here(RadioBooth):
       say Operator: "Head to the Radio Booth transceiver to key the final transmission."
-    if Here(RadioBooth):
+    else:
       if not ActThreeComplete(Operator):
         say Dispatch: "Radio lockout holds. Complete Act III before transmitting."
-      if ActThreeComplete(Operator):
+      else:
         remember BroadcastSent(Operator)
         remember EndingMedevac(Operator)
         play score FinalBroadcast
@@ -1027,13 +1021,13 @@ on cue SendsMedevac(Operator):
 on cue SendsOakhaven(Operator):
   if BroadcastSent(Operator):
     say Operator: "Signal 47 already carried your final word out over the mountains."
-  if not BroadcastSent(Operator):
+  else:
     if not Here(RadioBooth):
       say Operator: "Head to the Radio Booth transceiver to key the final transmission."
-    if Here(RadioBooth):
+    else:
       if not ActThreeComplete(Operator):
         say Dispatch: "Radio lockout holds. Complete Act III before transmitting."
-      if ActThreeComplete(Operator):
+      else:
         remember BroadcastSent(Operator)
         remember EndingOakhaven(Operator)
         play score FinalBroadcast
@@ -1044,13 +1038,13 @@ on cue SendsOakhaven(Operator):
 on cue SendsStation46(Operator):
   if BroadcastSent(Operator):
     say Operator: "Signal 47 already carried your final word out over the mountains."
-  if not BroadcastSent(Operator):
+  else:
     if not Here(RadioBooth):
       say Operator: "Head to the Radio Booth transceiver to key the final transmission."
-    if Here(RadioBooth):
+    else:
       if not ActThreeComplete(Operator):
         say Dispatch: "Radio lockout holds. Complete Act III before transmitting."
-      if ActThreeComplete(Operator):
+      else:
         remember BroadcastSent(Operator)
         remember EndingStation46(Operator)
         play score FinalBroadcast
@@ -1062,25 +1056,25 @@ on cue SendsStation46(Operator):
 on cue SendsSplit(Operator):
   if BroadcastSent(Operator):
     say Operator: "Signal 47 already carried your final word out over the mountains."
-  if not BroadcastSent(Operator):
+  else:
     if not Here(RadioBooth):
       say Operator: "Head to the Radio Booth transceiver to key the final transmission."
-    if Here(RadioBooth):
+    else:
       if not ActThreeComplete(Operator):
         say Dispatch: "Radio lockout holds. Complete Act III before transmitting."
-      if ActThreeComplete(Operator):
+      else:
         if not LoopCollapsed(Operator):
           say Spine47: "HARMONIC SPLIT REFUSED: OPEN AND COLLAPSE TapeLoop SO THREE-BAND PHASE MATCHES."
-        if LoopCollapsed(Operator):
+        else:
           if not TestedMedevac(Operator):
             say Spine47: "MISSING Medevac PHASE TELEMETRY. REWIND [R] AND TEST ALL THREE IN TapeLoop."
-          if TestedMedevac(Operator):
+          else:
             if not TestedOakhaven(Operator):
               say Spine47: "MISSING Oakhaven PHASE TELEMETRY. REWIND [R] AND TEST ALL THREE IN TapeLoop."
-            if TestedOakhaven(Operator):
+            else:
               if not TestedStation46(Operator):
                 say Spine47: "MISSING Station 46 PHASE TELEMETRY. REWIND [R] AND TEST ALL THREE IN TapeLoop."
-              if TestedStation46(Operator):
+              else:
                 remember BroadcastSent(Operator)
                 remember EndingSplit(Operator)
                 play score FinalBroadcast
@@ -1116,7 +1110,7 @@ on cue Switches(Toby):
 on cue EntersScreen(who):
   if Here(SpineScreen):
     say Spine47: "SPINE-47 TELEMETRY CONSOLE ALREADY ON DISPLAY."
-  if not Here(SpineScreen):
+  else:
     if Here(RelayHall):
       if Verbs(RelayVerbs):
         remember WasRelayBench(Spine47)
@@ -1137,7 +1131,7 @@ on cue ExitsScreen(who):
 on cue EntersBench(who):
   if Here(SpineScreen):
     say Spine47: "EXIT TELEMETRY CONSOLE BEFORE SWITCHING HUD VERBS."
-  if not Here(SpineScreen):
+  else:
     remember Verbs(RelayVerbs)
     say Spine47: "BENCH VERBS ENGAGED: PROBE, SPLICE, CALIBRATE, DECODE, STD VERBS."
 
@@ -1157,18 +1151,18 @@ on cue Uses(who, BusGauge):
   if PowerStable(RelayHall):
     if ThermalCooled(BatteryBay):
       say Spine47: "BUS B: 28.4V NOMINAL. BATTERY RESERVE COOLED & READY."
-    if not ThermalCooled(BatteryBay):
+    else:
       say Spine47: "BUS B: 28.4V NOMINAL. BATTERY RACKS REPORT THERMAL SURGE DOWNSTAIRS."
-  if not PowerStable(RelayHall):
+  else:
     say Spine47: "BUS B: BROWNOUT AT 11.2V. SLOT B OPEN ON BREAKER PANEL IN GENERATOR ROOM."
 
 on cue Uses(who, OverrideLatch):
   if CalibrationCleared(Spine47):
     say Spine47: "LATCH 4719 ENGAGED GREEN. RADIO BOOTH RELAYS ONLINE."
-  if not CalibrationCleared(Spine47):
+  else:
     if not PowerStable(RelayHall):
       say Spine47: "INTERLOCK BROWNOUT: RESTORE BREAKER PANEL B IN GENERATOR ROOM FIRST."
-    if PowerStable(RelayHall):
+    else:
       remember KnowsOverride(Operator)
       remember OverrideCode(Spine47, 4719)
       remember CalibrationCleared(Spine47)
@@ -1178,7 +1172,7 @@ on cue Uses(who, OverrideLatch):
 on cue Uses(who, ArchiveSlot):
   if TapeDecoded(Spine47):
     say Spine47: "REEL SLOT 46: DECODED & MOUNTED FOR CARRIER INJECTION."
-  if not TapeDecoded(Spine47):
+  else:
     remember KnowsBlackBox(Operator)
     say Spine47: "SLOT 46 HEADER: ARCHIVE SEALED BY DISPATCH. BRIEF TOBY IN RELAY HALL."
 
@@ -1192,18 +1186,18 @@ on cue Uses(who, ScreenExit):
 on cue Probes(who, SpineTerminal):
   if CalibrationCleared(Spine47):
     say Spine47: "PROBE NOMINAL. SELECT CALIBRATE ON SPINE-47 TO OPEN FULL CRT CONSOLE."
-  if not CalibrationCleared(Spine47):
+  else:
     if PowerStable(RelayHall):
       remember KnowsOverride(Operator)
       remember OverrideCode(Spine47, 4719)
       say Spine47: "PROBE READOUT: BUS 28.4V READY. CALIBRATE SPINE-47 TO ENGAGE LATCH 4719."
-    if not PowerStable(RelayHall):
+    else:
       say Spine47: "PROBE READOUT: 11.2V SAG ON BUS B. CHECK BREAKER PANEL B DOWNSTAIRS."
 
 on cue Probes(who, BreakerPanel):
   if PowerStable(RelayHall):
     say Maren: "Probe reads a flat 28.4 volts across slot B."
-  if not PowerStable(RelayHall):
+  else:
     say Maren: "Open circuit across slot B. Needs a 30-amp ceramic fuse."
 
 on cue Probes(who, Toby):
@@ -1216,7 +1210,7 @@ on cue Probes(who, target):
 on cue Splices(who, BreakerPanel):
   if PowerStable(RelayHall):
     say Maren: "Slot B already holds full load; leave the copper splice dry."
-  if not PowerStable(RelayHall):
+  else:
     if Carries(Operator, SpareFuse):
       forget Carries(Operator, SpareFuse)
       remember PowerStable(RelayHall)
@@ -1244,7 +1238,7 @@ on cue Calibrates(who, Transceiver):
         say Spine47: "ACT I LOCK CONFIRMED AT 47.4 MHZ. BATTERY BAY BULKHEAD UNLOCKED."
       else:
         say Spine47: "CARRIER CALIBRATION HELD ON 47.4 MHZ."
-    if not CalibrationCleared(Spine47):
+    else:
       say Spine47: "CLEAR SPINE-47 CALIBRATION LATCH BEFORE TUNING BOOTH CARRIER."
 
 on cue Calibrates(who, target):
@@ -1254,7 +1248,7 @@ on cue Calibrates(who, target):
 on cue Uses(who, Maren, BreakerPanel):
   if PowerStable(RelayHall):
     say Maren: "Tapping the bus bar with a wrench won't improve 28.4 volts, but I respect checking twice."
-  if not PowerStable(RelayHall):
+  else:
     if Carries(Operator, SpareFuse):
       forget Carries(Operator, SpareFuse)
       remember PowerStable(RelayHall)
@@ -1268,7 +1262,7 @@ on cue Uses(who, Maren, DieselGen):
 on cue Uses(who, Maren, ThermalBus):
   if ThermalCooled(BatteryBay):
     say Maren: "Maren checks the manifold rivets across the cooled racks. Zero hairline cracks."
-  if not ThermalCooled(BatteryBay):
+  else:
     say Maren: "Hot copper bites back. Chill the canister at the Cryo Valve first."
 
 on cue Uses(who, Maren, target):
@@ -1365,7 +1359,7 @@ on cue Uses(Maren, DieselGen):
 on cue Uses(Maren, BreakerPanel):
   if PowerStable(RelayHall):
     say Maren: "Bus B carries full station load without a flicker."
-  if not PowerStable(RelayHall):
+  else:
     say Maren: "Slot B still needs the 30-amp fuse from upstairs."
 
 on cue Uses(Toby, SpineTerminal):

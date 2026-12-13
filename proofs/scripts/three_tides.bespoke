@@ -291,7 +291,7 @@ on cue Uses(Nell, CornerstoneBox1912):
     if not VinegarTaken(Nell):
       remember Carries(Nell, AgedVinegar)
       remember VinegarTaken(Nell, 1)
-  if not PortAgedIntoVinegar(CheapPort):
+  else:
     say Nell: "The town's cornerstone box, set into the wall in 1712 and never opened since."
 
 on cue Uses(Ossie, AgedVinegar, VoltaicJar):
@@ -313,10 +313,10 @@ on cue Uses(Ossie, GullHandbill, WidowFenn):
 on cue Uses(Juno, GullBannerProp):
   if not FreedFromTree(Juno):
     say Juno: "An orange tree two hundred years old, tall as the roost. I'm caught in its branches!"
-  if FreedFromTree(Juno):
+  else:
     if not BannerSewn(WidowFenn):
       say Juno: "The banner on the roost roof: a great white gull, beak open. The flag of the flock."
-    if BannerSewn(WidowFenn):
+    else:
       if not Carries(Juno, GullBanner):
         remember Carries(Juno, GullBanner)
 

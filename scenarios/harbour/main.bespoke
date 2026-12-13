@@ -482,10 +482,10 @@ on cue Secures(Watcher, Mooring):
 on cue Signals(Watcher):
   if not Here(BeaconHouse):
     narrate "The shuttered signal lamp is in the beacon house."
-  if Here(BeaconHouse):
+  else:
     if not PortOpen(Quay):
       narrate "Wait for the watch handover."
-    if PortOpen(Quay):
+    else:
       if not Cleared(Quay):
         narrate "Check the tide board before signalling."
       if not Cleared(Customs):
@@ -504,18 +504,10 @@ on cue Signals(Watcher):
         narrate "Read the bell code at the signal steps."
       if not Cleared(Breakwater):
         narrate "Secure the loose mooring on the breakwater."
-      if Cleared(Quay):
-        if Cleared(WatchOffice):
-          if Cleared(Market):
-            if Cleared(Customs):
-              if Carries(Watcher, Wick):
-                if Carries(Watcher, Flag):
-                  if Cleared(PumpHouse):
-                    if Cleared(SignalSteps):
-                      if Cleared(Breakwater):
-                        remember PacketClear(Packet)
-                        play score Dawn
-                        narrate "Two strokes answer from the channel. The dawn packet is clear."
+      if Cleared(Quay) and Cleared(WatchOffice) and Cleared(Market) and Cleared(Customs) and Carries(Watcher, Wick) and Carries(Watcher, Flag) and Cleared(PumpHouse) and Cleared(SignalSteps) and Cleared(Breakwater):
+        remember PacketClear(Packet)
+        play score Dawn
+        narrate "Two strokes answer from the channel. The dawn packet is clear."
 
 # The harbour's music answers play (P63-07): marks every two bars let a change of stop wait
 # for a phrase's end, the outdoor tune circles its first twelve bars until the pump lowers the
@@ -556,10 +548,9 @@ score Dawn:
 
 # Marks the script answers (P63-07): low water once the pump has run, and the packet's horn.
 on cue MusicAt(Tide, LowWater):
-  if Cleared(PumpHouse):
-    if not Dry(SignalSteps):
-      remember Dry(SignalSteps)
-      narrate "Low water. The steps below the signal rail stand dry."
+  if Cleared(PumpHouse) and not Dry(SignalSteps):
+    remember Dry(SignalSteps)
+    narrate "Low water. The steps below the signal rail stand dry."
 
 on cue MusicAt(Dawn, Horn):
   if not Berthing(Packet):

@@ -110,7 +110,7 @@ button Throws: "Throw water" key T
 on cue Fills(Wren):
   if not StandsAt(Wren, TroughMark):
     narrate "Wren must stand at the trough."
-  if StandsAt(Wren, TroughMark):
+  else:
     Bucket is full
     say Wren: "The bucket is full and heavy."
 
@@ -119,21 +119,20 @@ on cue Fills(Wren):
 on cue Lights(Wren):
   if not StandsAt(Wren, TorchMark):
     narrate "Wren must stand at the torch."
-  if StandsAt(Wren, TorchMark):
+  else:
     if not CellFlammable(GalleryFloor, 2):
       narrate "The tapestry will not catch."
     if CellLiquid(GalleryFloor, 2):
       narrate "The tapestry will not catch."
-    if CellFlammable(GalleryFloor, 2):
-      if not CellLiquid(GalleryFloor, 2):
-        forget CellFlammable(GalleryFloor, 2)
-        remember CellBurning(GalleryFloor, 2) for 8 ticks
-        say Wren: "The torch touches the hem. It goes up like hay."
+    if CellFlammable(GalleryFloor, 2) and not CellLiquid(GalleryFloor, 2):
+      forget CellFlammable(GalleryFloor, 2)
+      remember CellBurning(GalleryFloor, 2) for 8 ticks
+      say Wren: "The torch touches the hem. It goes up like hay."
 
 on cue Throws(Wren):
   if Bucket is not full:
     narrate "The bucket is empty."
-  if Bucket is full:
+  else:
     remember CellLiquid(GalleryFloor, 5)
     Bucket is not full
     say Wren: "Water across the door before it catches!"
@@ -146,14 +145,14 @@ on cue Uses(Wren, Trough):
 on cue Uses(Wren, WallTorch):
   if StandsAt(Wren, TorchMark):
     fire Lights(Wren)
-  if not StandsAt(Wren, TorchMark):
+  else:
     walk Wren to TorchMark
     narrate "Wren heads for the torch. Use it again when she gets there."
 
 on cue Uses(Wren, Tapestry):
   if StandsAt(Wren, TorchMark):
     fire Lights(Wren)
-  if not StandsAt(Wren, TorchMark):
+  else:
     walk Wren to TorchMark
     narrate "Wren heads for the torch. Use it again when she gets there."
 

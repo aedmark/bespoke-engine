@@ -116,13 +116,13 @@ respond CoveKeeper:
 on cue LooksAt(CoveKeeper, Brazier):
   if Stoked(Brazier):
     say CoveKeeper: "Fresh oil feeds the iron brazier; bright gold tongues leap high."
-  if not Stoked(Brazier):
+  else:
     say CoveKeeper: "Salt-cured coals crackle inside the iron brazier."
 
 on cue Uses(CoveKeeper, Brazier):
   if Stoked(Brazier):
     say CoveKeeper: "The signal flame already burns as bright as the oil allows."
-  if not Stoked(Brazier):
+  else:
     remember Stoked(Brazier)
     say CoveKeeper: "You stir the embers and pour a measure of lantern oil over the coals."
 

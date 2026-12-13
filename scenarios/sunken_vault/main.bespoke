@@ -169,11 +169,11 @@ routine Watch(Scene):
 on cue Surveys(Scene):
   if VaultFlooded(Vault):
     narrate "Green seawater fills the drowned halls; the expedition is lost."
-  if not VaultFlooded(Vault):
+  else:
     if Here(Courtyard):
       if Victory(Scene):
         narrate "Rain washes over the courtyard stones. With the Crown of Tides secured, the vault quest is won!"
-      if not Victory(Scene):
+      else:
         narrate "Rain sweeps across the keep courtyard. East stands the guardhouse; wet stone steps lead down into the cistern."
     if Here(Guardhouse):
       narrate "A flickering sconce lights the stone guardhouse. An oak table holds a ledger; flint, a torch, and an iron key rest nearby. West returns to the courtyard."
@@ -182,37 +182,35 @@ on cue Surveys(Scene):
     if Here(SluiceRoom):
       if SluiceDrained(SluiceWheel):
         narrate "The bronze sluice wheel stands open; floodwater pours harmlessly down the culvert. West returns to the cistern hall."
-      if not SluiceDrained(SluiceWheel):
+      else:
         narrate "A heavy bronze sluice wheel guards a roaring culvert. West returns to the cistern hall."
     if Here(FloodedCrypt):
       if not Burning(Torch):
         narrate "Pitch darkness presses in from the flooded crypt. South leads back toward the cistern's glow."
-      if Burning(Torch):
+      else:
         if GateUnlocked(IronGate):
           narrate "Torchlight glints on wet sea-moss and an unlocked iron gate leading north. South returns to the cistern hall."
-        if not GateUnlocked(IronGate):
+        else:
           narrate "Torchlight glints on glowing sea-moss and a locked iron gate barring the passage north. South returns to the cistern hall."
     if Here(Reliquary):
       if not Burning(Torch):
         narrate "Complete darkness fills the chamber. South returns toward the crypt."
-      if Burning(Torch):
+      else:
         if Carries(Scene, TideCrown):
           narrate "The stone altar stands bare beneath the ward arch. South returns to the crypt."
-        if not Carries(Scene, TideCrown):
+        else:
           narrate "Ward braziers flank a carved altar bearing the golden Crown of Tides. South returns to the crypt."
 
 on cue Inventory(Scene):
   if not Carries(Scene, Flint):
-    if not Carries(Scene, Torch):
-      if not Carries(Scene, IronKey):
-        if not Carries(Scene, TideCrown):
-          narrate "You are carrying nothing."
-  if Carries(Scene, Flint):
+    if not Carries(Scene, Torch) and not Carries(Scene, IronKey) and not Carries(Scene, TideCrown):
+      narrate "You are carrying nothing."
+  else:
     narrate "You carry a steel flint striker."
   if Carries(Scene, Torch):
     if Burning(Torch):
       narrate "You carry a blazing pitch torch."
-    if not Burning(Torch):
+    else:
       narrate "You carry an unlit pitch torch."
   if Carries(Scene, IronKey):
     narrate "You carry a heavy iron key."
@@ -222,13 +220,13 @@ on cue Inventory(Scene):
 on cue Waits(Scene):
   if VaultFlooded(Vault):
     narrate "Seawater swirls above the drowned steps."
-  if not VaultFlooded(Vault):
+  else:
     narrate "Time passes in the damp silence."
 
 on cue GoesEast(Scene):
   if VaultFlooded(Vault):
     narrate "Seawater fills the lower vault; the descent is over."
-  if not VaultFlooded(Vault):
+  else:
     if Here(Guardhouse):
       narrate "The eastern wall of the guardhouse is solid masonry."
     if Here(SluiceRoom):
@@ -247,7 +245,7 @@ on cue GoesEast(Scene):
 on cue GoesWest(Scene):
   if VaultFlooded(Vault):
     narrate "Seawater fills the lower vault; the descent is over."
-  if not VaultFlooded(Vault):
+  else:
     if Here(Courtyard):
       narrate "A sheer drop into the surf blocks the west side."
     if Here(CisternHall):
@@ -266,7 +264,7 @@ on cue GoesWest(Scene):
 on cue GoesDown(Scene):
   if VaultFlooded(Vault):
     narrate "Seawater fills the lower vault; the descent is over."
-  if not VaultFlooded(Vault):
+  else:
     if Here(Guardhouse):
       narrate "There is no stair down from the guardhouse."
     if Here(CisternHall):
@@ -284,7 +282,7 @@ on cue GoesDown(Scene):
 on cue GoesUp(Scene):
   if VaultFlooded(Vault):
     narrate "Seawater fills the lower vault; the descent is over."
-  if not VaultFlooded(Vault):
+  else:
     if Here(Courtyard):
       narrate "Only the stormy sky lies above."
     if Here(Guardhouse):
@@ -300,13 +298,13 @@ on cue GoesUp(Scene):
       if Carries(Scene, TideCrown):
         remember Victory(Scene)
         narrate "You climb out into the rain with the Crown of Tides shining in your hand!"
-      if not Carries(Scene, TideCrown):
+      else:
         narrate "You climb the wet steps back up to the courtyard."
 
 on cue GoesNorth(Scene):
   if VaultFlooded(Vault):
     narrate "Seawater fills the lower vault; the descent is over."
-  if not VaultFlooded(Vault):
+  else:
     if Here(Courtyard):
       narrate "The keep parapet blocks the way north."
     if Here(Guardhouse):
@@ -318,23 +316,23 @@ on cue GoesNorth(Scene):
     if Here(FloodedCrypt):
       if not Burning(Torch):
         narrate "You dare not step deeper into pitch darkness without a light."
-      if Burning(Torch):
+      else:
         if not GateUnlocked(IronGate):
           narrate "The locked iron gate bars your way north."
-        if GateUnlocked(IronGate):
+        else:
           transition to scene Reliquary
           narrate "You pass through the iron gate into the sunken reliquary."
     if Here(CisternHall):
       transition to scene FloodedCrypt
       if Burning(Torch):
         narrate "You wade north into the flooded crypt, torch held high."
-      if not Burning(Torch):
+      else:
         narrate "You step north into the flooded crypt, where darkness closes around you."
 
 on cue GoesSouth(Scene):
   if VaultFlooded(Vault):
     narrate "Seawater fills the lower vault; the descent is over."
-  if not VaultFlooded(Vault):
+  else:
     if Here(Courtyard):
       narrate "The keep's outer wall drops to the sea."
     if Here(Guardhouse):
@@ -353,31 +351,31 @@ on cue GoesSouth(Scene):
 on cue Takes(Scene, Flint):
   if Carries(Scene, Flint):
     narrate "You already carry the flint striker."
-  if not Carries(Scene, Flint):
+  else:
     remember Carries(Scene, Flint)
     narrate "You pocket the steel flint striker."
 
 on cue Takes(Scene, Torch):
   if Carries(Scene, Torch):
     narrate "You already carry the pitch torch."
-  if not Carries(Scene, Torch):
+  else:
     remember Carries(Scene, Torch)
     narrate "You take the pitch-soaked torch."
 
 on cue Takes(Scene, IronKey):
   if Carries(Scene, IronKey):
     narrate "You already hold the iron key."
-  if not Carries(Scene, IronKey):
+  else:
     remember Carries(Scene, IronKey)
     narrate "You lift the heavy iron key from its peg."
 
 on cue Takes(Scene, TideCrown):
   if not Burning(Torch):
     narrate "You cannot see the altar in the dark."
-  if Burning(Torch):
+  else:
     if Carries(Scene, TideCrown):
       narrate "You already carry the Crown of Tides."
-    if not Carries(Scene, TideCrown):
+    else:
       remember Carries(Scene, TideCrown)
       remember SealBroken(Vault)
       narrate "You lift the Crown of Tides from the altar. Beneath the flagstones, an ancient seal cracks!"
@@ -393,7 +391,7 @@ respond Flint:
 on cue LooksAt(Scene, Torch):
   if Burning(Torch):
     narrate "Pitch crackles brightly at the head of the torch."
-  if not Burning(Torch):
+  else:
     narrate "A stout wooden torch wrapped in dry pitch."
 
 respond IronKey:
@@ -408,86 +406,86 @@ respond CisternPool:
 on cue LooksAt(Scene, SluiceWheel):
   if SluiceDrained(SluiceWheel):
     narrate "The bronze sluice wheel is cranked open, draining the culvert."
-  if not SluiceDrained(SluiceWheel):
+  else:
     narrate "A spoked bronze sluice wheel set above the roaring culvert."
 
 on cue LooksAt(Scene, IronGate):
   if not Burning(Torch):
     narrate "It is too dark to make out the gate."
-  if Burning(Torch):
+  else:
     if GateUnlocked(IronGate):
       narrate "The iron crypt gate stands unlocked."
-    if not GateUnlocked(IronGate):
+    else:
       narrate "A heavy iron gate secured by a rusted warded lock."
 
 on cue LooksAt(Scene, StoneAltar):
   if not Burning(Torch):
     narrate "You cannot see the altar in the dark."
-  if Burning(Torch):
+  else:
     narrate "A carved stone pedestal etched with tide runes."
 
 on cue LooksAt(Scene, TideCrown):
   if not Burning(Torch):
     narrate "You cannot see anything in the dark."
-  if Burning(Torch):
+  else:
     narrate "A circlet of hammered gold set with luminous sea-green stones."
 
 on cue Lights(Scene, Torch):
   if not Carries(Scene, Torch):
     narrate "You do not have a torch."
-  if Carries(Scene, Torch):
+  else:
     if not Carries(Scene, Flint):
       narrate "You have nothing to strike a spark with."
-    if Carries(Scene, Flint):
+    else:
       if Burning(Torch):
         narrate "The torch is already burning."
-      if not Burning(Torch):
+      else:
         remember Burning(Torch) for 18 ticks
         narrate "You strike a spark from the flint; the pitch torch blazes to life."
 
 on cue Lights(Scene, Torch, Flint):
   if not Carries(Scene, Torch):
     narrate "You do not have a torch."
-  if Carries(Scene, Torch):
+  else:
     if not Carries(Scene, Flint):
       narrate "You do not have the flint."
-    if Carries(Scene, Flint):
+    else:
       if Burning(Torch):
         narrate "The torch is already burning."
-      if not Burning(Torch):
+      else:
         remember Burning(Torch) for 18 ticks
         narrate "You strike a spark from the flint; the pitch torch blazes to life."
 
 on cue Turns(Scene, SluiceWheel):
   if SluiceDrained(SluiceWheel):
     narrate "The sluice wheel is already turned full open."
-  if not SluiceDrained(SluiceWheel):
+  else:
     remember SluiceDrained(SluiceWheel)
     narrate "With a groan of bronze gears, you crank the sluice wheel open. Water roars down the drain culvert."
 
 on cue Unlocks(Scene, IronGate):
   if not Burning(Torch):
     narrate "It is too dark to make out the lock."
-  if Burning(Torch):
+  else:
     if GateUnlocked(IronGate):
       narrate "The iron gate is already unlocked."
-    if not GateUnlocked(IronGate):
+    else:
       if not Carries(Scene, IronKey):
         narrate "You have no key that fits the iron gate."
-      if Carries(Scene, IronKey):
+      else:
         remember GateUnlocked(IronGate)
         narrate "The iron key turns with a heavy clack; the crypt gate swings open."
 
 on cue Unlocks(Scene, IronGate, IronKey):
   if not Burning(Torch):
     narrate "It is too dark to make out the lock."
-  if Burning(Torch):
+  else:
     if GateUnlocked(IronGate):
       narrate "The iron gate is already unlocked."
-    if not GateUnlocked(IronGate):
+    else:
       if not Carries(Scene, IronKey):
         narrate "You do not have the iron key."
-      if Carries(Scene, IronKey):
+      else:
         remember GateUnlocked(IronGate)
         narrate "The iron key turns with a heavy clack; the crypt gate swings open."
 
@@ -507,10 +505,9 @@ when SealBroken(Vault):
   if not Victory(Scene):
     if SluiceDrained(SluiceWheel):
       narrate "The sea surges in, but the open sluice drains the flood safely down the culvert."
-    if not SluiceDrained(SluiceWheel):
+    else:
       narrate "Cold water rises past your ankles; reach the courtyard before the cistern floods!"
   wait 4 ticks
-  if not Victory(Scene):
-    if not SluiceDrained(SluiceWheel):
-      remember VaultFlooded(Vault)
-      narrate "A wall of green seawater surges through the cistern, sealing the vault!"
+  if not Victory(Scene) and not SluiceDrained(SluiceWheel):
+    remember VaultFlooded(Vault)
+    narrate "A wall of green seawater surges through the cistern, sealing the vault!"

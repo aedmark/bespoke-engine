@@ -121,10 +121,10 @@ command Words: "words"
 on cue LooksAt(Maren, Crucible):
   if Crucible is tempered:
     narrate "The crucible is tempered; Kindle and Quench have both answered."
-  if Crucible is not tempered:
+  else:
     if Crucible is glowing:
       narrate "The crucible glows. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
-    if Crucible is not glowing:
+    else:
       narrate "The crucible is cold. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
   if not Knows(Maren, Spark):
     narrate "Look at the Bellows, the Cold Hearth, and the Pattern Book to learn words."
@@ -132,10 +132,10 @@ on cue LooksAt(Maren, Crucible):
 on cue Words(Maren):
   if Crucible is tempered:
     narrate "The crucible is tempered; Kindle and Quench have both answered."
-  if Crucible is not tempered:
+  else:
     if Crucible is glowing:
       narrate "The crucible glows. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
-    if Crucible is not glowing:
+    else:
       narrate "The crucible is cold. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
   if not Knows(Maren, Spark):
     narrate "Look at the Bellows, the Cold Hearth, and the Pattern Book to learn words."

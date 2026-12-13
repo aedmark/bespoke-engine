@@ -58,7 +58,7 @@ respond GrogBarrel:
 on cue LooksAt(Mara, CellLock):
   if CellLock is dissolved:
     say Ivo: "The lock is gone. I owe you a drink that stays in its cup."
-  if CellLock is not dissolved:
+  else:
     say Ivo: "Four measures must reach the tumblers. Pour cup A into B, then B into C as you walk."
 
 on cue Uses(Mara, CupA, CupB):

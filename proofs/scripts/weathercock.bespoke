@@ -114,10 +114,9 @@ transition to scene "Wren's Attic"
 open branch BorrowedMonth
 
 on cue BranchResolves(BorrowedMonth):
-  if NoteDelivered(Wren, HesterQuill):
-    if CustomsFlooded(Wren, 1):
-      narrate "The borrowed month folds back cleanly. The loop is closed."
-      done
+  if NoteDelivered(Wren, HesterQuill) and CustomsFlooded(Wren, 1):
+    narrate "The borrowed month folds back cleanly. The loop is closed."
+    done
   narrate "The borrowed month folds back."
 
 on cue BranchExpires(BorrowedMonth):
@@ -207,7 +206,7 @@ on cue TalksTo(Wren, HesterQuill):
   choice "I have a note for you, Miss Quill. It says 'Fair weather, falling glass.'":
     if not Carries(Wren, Note):
       say Wren: "I left it in the post box."
-    if Carries(Wren, Note):
+    else:
       forget Carries(Wren, Note)
       say HesterQuill: "Fair weather, falling glass. I wrote that in the almanac forty years ago, and nobody ever read it back to me."
       say HesterQuill: "Take what fell to the whirl at the crest before the month closes, child."

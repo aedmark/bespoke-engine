@@ -242,7 +242,7 @@ routine DogNapping(Bramble):
 on cue Uses(Tamsin, RookDoor):
   if AtHisDoor(CaptainRook):
     say Tamsin: "Not with Rook standing right there. I'll wait till he's off down the landing."
-  if not AtHisDoor(CaptainRook):
+  else:
     if not Carries(Tamsin, RookPapers):
       say Tamsin: "Rook's sailing papers are poking out of his coat on the door peg. I'll borrow them."
       remember Carries(Tamsin, RookPapers)
@@ -259,7 +259,7 @@ on cue Uses(Tamsin, SailTape, GateGap):
 on cue Uses(Tamsin, WateringCan, Bramble):
   if GateGap is not taped:
     say Tamsin: "Soaking the dog now won't help; the gap under the gate isn't taped."
-  if GateGap is taped:
+  else:
     now Bramble is startled
     animate (Bramble, dog-fleeing)
     walk Bramble to GateMark
@@ -287,7 +287,7 @@ on cue Uses(Tamsin, GreyBeard, Tamsin):
     say Tamsin: "With Rook's papers and my bristling grey beard, the likeness is uncanny!"
     remember Disguised(Tamsin, true)
     show Tamsin as TamsinBearded
-  if not PapersMarked(Tamsin):
+  else:
     say Tamsin: "The beard's on, but Rook's portrait is still clean-shaven. I need to fix his papers."
 
 on cue TalksTo(Tamsin, PurserWick):

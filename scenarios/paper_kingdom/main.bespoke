@@ -443,14 +443,14 @@ on cue Surveys(Hero) where Here(room):
     narrate "An oak plain stretches away under the glow of the binder's desk lamp, rutted with knife marks and stained with paste. North, a paper castle stands on a hill of folded card. East, a great inkwell rises like a black tower, a quill dripping above it. The edge of the bench lies west, and a half-open drawer gapes below the bench's lip."
     if Supports(CuttingMat, Thimble):
       narrate "A green cutting mat lies here. On it sits a silver thimble."
-    if not Supports(CuttingMat, Thimble):
+    else:
       narrate "A green cutting mat lies here."
   if Here(CastleGate):
     narrate "Before the Paper Castle"
     narrate "A moat of crinkled blue tissue runs around the castle walls. The gatehouse looms over you, two storeys of card with arrow slits drawn in ink. The bench lies south."
     if Closed(Drawbridge):
       narrate "The paper drawbridge is drawn up tight against the gate."
-    if not Closed(Drawbridge):
+    else:
       narrate "The paper drawbridge lies across the moat, inviting you north into the castle."
   if Here(Courtyard):
     narrate "Castle Courtyard"
@@ -461,7 +461,7 @@ on cue Surveys(Hero) where Here(room):
     narrate "Paper banners hang from the rafters, and a matchbox throne stands on a dais of stacked stamps. The courtyard is south."
     if Carries(King, Manicule):
       narrate "The Paper King slumps on his throne, bare-headed, turning a brass pointing hand over and over in his lap."
-    if not Carries(King, Manicule):
+    else:
       narrate "The Paper King sits tall on his throne, his foil crown catching the light."
   if Here(TowerTop):
     narrate "Top of the Paper Tower"
@@ -485,7 +485,7 @@ on cue Surveys(Hero) where Here(room):
     if not Seeing(Hero):
       narrate "Between the Books"
       narrate "It is pitch dark. You can hear a dry rustling, very close, and it is coming closer. The way out is east."
-    if Seeing(Hero):
+    else:
       narrate "Between the Books"
       narrate "Your candle shows a cleft of leather and glue, papered with silverfish nests. The silverfish flee the light, rustling away into the dark. The ledge is east."
   if Here(DictionaryNook):
@@ -493,7 +493,7 @@ on cue Surveys(Hero) where Here(room):
     narrate "The dictionary stands here, its spine bored through by a tunnel. The ledge runs south."
     if Carries(Bookworm, Asterism):
       narrate "A plump Bookworm lolls in the mouth of the tunnel, a brass asterism stuck to its back like a saddle."
-    if not Carries(Bookworm, Asterism):
+    else:
       narrate "A plump Bookworm lolls in the mouth of the tunnel, hiccuping contentedly."
   if Here(Drawer):
     narrate "Inside the Drawer"
@@ -505,7 +505,7 @@ on cue Surveys(Hero) where Here(room):
     if not Seeing(Hero):
       narrate "The Floor Beneath the Bench"
       narrate "It is very dark. To the north a stove glows red. Something warm purrs in the shadows. You can feel the lamp cord beside you, leading up."
-    if Seeing(Hero):
+    else:
       narrate "The Floor Beneath the Bench"
       narrate "The floorboards stretch away like a timber yard. North, a printing press squats beside a banked stove. East stands a wastepaper basket, its wicker sides tall as a barn. The lamp cord leads back up to the bench."
   if Here(Basket):
@@ -517,30 +517,27 @@ on cue Surveys(Hero) where Here(room):
     if Asleep(Cat):
       if not Moved(Cat):
         narrate "A grey cat is curled asleep across the press bed, purring like a distant engine."
-      if Moved(Cat):
+      else:
         narrate "The grey cat sleeps by the stove."
-  if Seeing(Hero):
-    if At(Dagger, room):
-      narrate "A brass dagger mark lies in the fluff."
+  if Seeing(Hero) and At(Dagger, room):
+    narrate "A brass dagger mark lies in the fluff."
   if not Here(BookGap):
     if At(Thimble, room):
       narrate "There is a silver thimble here."
-    if At(Banner, room):
-      if not Here(TowerTop):
-        narrate "There is a tissue banner here."
+    if At(Banner, room) and not Here(TowerTop):
+      narrate "There is a tissue banner here."
     if At(Barb, room):
       if Here(InkwellRim):
         narrate "A long feather barb has fallen from the quill."
-      if not Here(InkwellRim):
+      else:
         narrate "There is a feather barb here."
     if At(Dabber, room):
       if Inked(Dabber):
         narrate "An ink dabber lies here, its leather ball glistening black."
-      if not Inked(Dabber):
+      else:
         narrate "An ink dabber lies here, a leather ball on a wooden handle."
-    if At(Dagger, room):
-      if not Here(BookGap):
-        narrate "There is a brass dagger here."
+    if At(Dagger, room) and not Here(BookGap):
+      narrate "There is a brass dagger here."
     if At(Matchbox, room):
       narrate "There is a matchbox here."
     if At(Match, room):
@@ -550,19 +547,19 @@ on cue Surveys(Hero) where Here(room):
     if At(Paperclip, room):
       if Bent(Paperclip):
         narrate "A paperclip, bent into a hook, lies here."
-      if not Bent(Paperclip):
+      else:
         narrate "There is a paperclip here."
     if At(Candle, room):
       if Lit(Candle):
         narrate "A lit candle stub stands here, burning steadily."
-      if not Lit(Candle):
+      else:
         narrate "There is a candle stub here."
     if At(Proof, room):
       narrate "A misprinted proof lies crumpled here."
     if At(Card, room):
       if Printed(Card):
         narrate "There is a printed card here."
-      if not Printed(Card):
+      else:
         narrate "A blank visiting card lies here."
     if At(Foil, room):
       narrate "There is a square of gold foil here."
@@ -592,7 +589,7 @@ on cue AfterAct(Hero, BookGap):
     if not Seeing(Hero):
       if Nibbled(Hero):
         remember Swarmed(Hero)
-      if not Nibbled(Hero):
+      else:
         remember Nibbled(Hero)
         narrate "Something cold and many-legged brushes your ankle."
       if Swarmed(Hero):
@@ -619,7 +616,7 @@ on cue GoesNorth(Hero) where Here(Workbench):
 on cue GoesNorth(Hero) where Here(CastleGate):
   if Closed(Drawbridge):
     narrate "The drawbridge is up, and the moat, though only tissue, is wide."
-  if not Closed(Drawbridge):
+  else:
     transition to scene Courtyard
     narrate "You cross the drawbridge. It bounces underfoot."
     fire Surveys(Hero)
@@ -670,7 +667,7 @@ on cue GoesSouth(Hero):
 on cue GoesEast(Hero) where Here(Workbench):
   if not Worn(Hero, Thimble):
     narrate "You start toward the inkwell. Plip! A drop of ink the size of a bathtub bursts beside you, spattering your boots. Walking under that quill bareheaded would be madness."
-  if Worn(Hero, Thimble):
+  else:
     transition to scene InkwellRim
     narrate "You march east under the quill with the thimble on your head. Plip! A drop rings off the silver like a bell, and runs harmlessly away."
     if not Scored(PointDrip):
@@ -697,7 +694,7 @@ on cue GoesEast(Hero) where Here(Floor):
   if not On(BinderLamp):
     if not Lit(Candle):
       narrate "You take a step east and bark your shin on something. In this dark you will get nowhere."
-    if Lit(Candle):
+    else:
       transition to scene Basket
       narrate "Shielding your candle, you climb over the wicker rim."
       fire Surveys(Hero)
@@ -816,7 +813,7 @@ on cue Jumps(Hero, thing):
 on cue Jumps(Hero) where Here(BenchEdge):
   if not Carries(Hero, Parachute):
     narrate "You peer over the edge. The floor is a hundred of your heights below. You decide, firmly, not to."
-  if Carries(Hero, Parachute):
+  else:
     transition to scene Floor
     narrate "You hold the tissue parachute high and step off the edge. The canopy fills with a soft whump, and you drift down through the dark like a seed, landing on the floorboards with barely a bump."
     if not Scored(PointDescent):
@@ -832,7 +829,7 @@ on cue Jumps(Hero):
 on cue LooksAt(Hero, Thimble):
   if Worn(Hero, Thimble):
     narrate "A silver thimble, dimpled all over. You are wearing it as a helmet, and it suits you."
-  if not Worn(Hero, Thimble):
+  else:
     narrate "A silver thimble, dimpled all over. To you it is the size of a helmet."
 
 # ---------------------------------------------------------------- the castle
@@ -840,7 +837,7 @@ on cue LooksAt(Hero, Thimble):
 on cue Opens(Hero, Drawbridge):
   if not Closed(Drawbridge):
     narrate "The drawbridge is already down."
-  if Closed(Drawbridge):
+  else:
     forget Closed(Drawbridge)
     narrate "You find the paper tab at the drawbridge's edge and pull. It unfolds with a crisp snap and settles across the moat."
 
@@ -850,7 +847,7 @@ on cue Pulls(Hero, Drawbridge):
 on cue LooksAt(Hero, Drawbridge):
   if Closed(Drawbridge):
     narrate "A flap of card drawn up against the gate. A little paper tab sticks out of one corner, as if asking to be pulled."
-  if not Closed(Drawbridge):
+  else:
     narrate "The drawbridge lies flat across the moat."
 
 on cue TalksTo(Hero, Crane, thing):
@@ -860,28 +857,23 @@ on cue TalksTo(Hero, Crane):
   if not Met(Crane):
     remember Met(Crane)
     say Crane: "A visitor of the proper size, at last. You touched the binder's marks, I see. Ink has made you small; only ink can unmake it. Find the five brass marks, set them in the press, and print the colophon."
-  if Carries(Hero, Foil):
-    if not Taught(CrownFold):
-      remember Taught(CrownFold)
-      say Crane: "Gold foil! Fold it twice lengthwise, then crimp the points. Our king lost his crown in the Great Draught, and he has sulked ever since."
-  if Carries(Hero, Banner):
-    if not Taught(CanopyFold):
-      remember Taught(CanopyFold)
-      say Crane: "Tissue is for falling gently. Fold it in a square, then into a cup, and tie the corners. You will float down like a seed."
-  if Taught(CrownFold):
-    if Taught(CanopyFold):
-      say Crane: "Two folds is all I can teach you. The rest is up to your fingers."
-  if not Carries(Hero, Foil):
-    if not Taught(CrownFold):
-      say Crane: "If you find something golden, bring it to me. The king would trade much for a crown."
-  if not Carries(Hero, Banner):
-    if not Taught(CanopyFold):
-      say Crane: "And the press stands on the floor, far below. Bring me something light and wide, and I will show you how to fall."
+  if Carries(Hero, Foil) and not Taught(CrownFold):
+    remember Taught(CrownFold)
+    say Crane: "Gold foil! Fold it twice lengthwise, then crimp the points. Our king lost his crown in the Great Draught, and he has sulked ever since."
+  if Carries(Hero, Banner) and not Taught(CanopyFold):
+    remember Taught(CanopyFold)
+    say Crane: "Tissue is for falling gently. Fold it in a square, then into a cup, and tie the corners. You will float down like a seed."
+  if Taught(CrownFold) and Taught(CanopyFold):
+    say Crane: "Two folds is all I can teach you. The rest is up to your fingers."
+  if not Carries(Hero, Foil) and not Taught(CrownFold):
+    say Crane: "If you find something golden, bring it to me. The king would trade much for a crown."
+  if not Carries(Hero, Banner) and not Taught(CanopyFold):
+    say Crane: "And the press stands on the floor, far below. Bring me something light and wide, and I will show you how to fall."
 
 on cue LooksAt(Hero, King):
   if Carries(King, Manicule):
     narrate "A king folded from heavy cream paper, with a face drawn in brown ink. He is bare-headed and gloomy. In his lap he turns a brass manicule, a little pointing hand, which he uses for a sceptre."
-  if not Carries(King, Manicule):
+  else:
     narrate "The king sits proud in his foil crown, pointing at things with his own paper finger."
 
 on cue TalksTo(Hero, King, thing):
@@ -890,13 +882,13 @@ on cue TalksTo(Hero, King, thing):
 on cue TalksTo(Hero, King):
   if Carries(King, Manicule):
     say King: "A king without a crown is only a paper man in a chair. Bring me a crown, and you may have this pointing hand. It points nowhere I wish to go."
-  if not Carries(King, Manicule):
+  else:
     say King: "We are much obliged. Long live the folded realm!"
 
 on cue Gives(Hero, Crown, King):
   if not Carries(Hero, Crown):
     narrate "You don't have the crown."
-  if Carries(Hero, Crown):
+  else:
     forget Carries(Hero, Crown)
     forget Carries(King, Manicule)
     remember Carries(Hero, Manicule)
@@ -920,10 +912,10 @@ on cue Takes(Hero, Manicule) where Carries(King, Manicule):
 on cue Folds(Hero, Foil):
   if not Carries(Hero, Foil):
     narrate "You aren't holding the foil."
-  if Carries(Hero, Foil):
+  else:
     if not Taught(CrownFold):
       narrate "You crease the foil this way and that, but you don't know what to make of it. Someone who knows about folding might."
-    if Taught(CrownFold):
+    else:
       forget Carries(Hero, Foil)
       remember Carries(Hero, Crown)
       narrate "Twice lengthwise, then crimp the points, just as the Crane said. You hold up a small, bright, royal crown."
@@ -933,10 +925,10 @@ on cue Folds(Hero, Foil):
 on cue Folds(Hero, Banner):
   if not Carries(Hero, Banner):
     narrate "You aren't holding the banner."
-  if Carries(Hero, Banner):
+  else:
     if not Taught(CanopyFold):
       narrate "You fold the tissue into a small square. It is a small square. You unfold it again."
-    if Taught(CanopyFold):
+    else:
       forget Carries(Hero, Banner)
       remember Carries(Hero, Parachute)
       narrate "A square, then a cup, then the corners twisted into a handle. You hold a tissue parachute."
@@ -970,7 +962,7 @@ on cue LooksAt(Hero, Inkwell) where Here(Workbench):
 on cue LooksAt(Hero, Inkwell):
   if Contains(Inkwell, Pilcrow):
     narrate "Black ink, thick and still. Far down, something brass glints: a pilcrow, the paragraph mark, lying on the bottom. You could never reach it by hand."
-  if not Contains(Inkwell, Pilcrow):
+  else:
     narrate "Black ink, thick and still. Nothing glints in it now."
 
 on cue Takes(Hero, Pilcrow) where Contains(Inkwell, Pilcrow):
@@ -988,10 +980,10 @@ on cue Swims(Hero):
 on cue Bends(Hero, Paperclip):
   if not Carries(Hero, Paperclip):
     narrate "You aren't holding the paperclip."
-  if Carries(Hero, Paperclip):
+  else:
     if Bent(Paperclip):
       narrate "It is already bent into a hook."
-    if not Bent(Paperclip):
+    else:
       remember Bent(Paperclip)
       narrate "You brace the paperclip against your knee and bend one end out into a long hook."
 
@@ -1007,13 +999,13 @@ on cue Fishes(Hero, Inkwell):
 on cue Fishes(Hero, Paperclip) where Here(InkwellRim):
   if not Carries(Hero, Paperclip):
     narrate "You aren't holding the paperclip."
-  if Carries(Hero, Paperclip):
+  else:
     if not Bent(Paperclip):
       narrate "You lower the paperclip into the ink, but it is straight; nothing catches on it."
-    if Bent(Paperclip):
+    else:
       if not Contains(Inkwell, Pilcrow):
         narrate "You fish for a while. Nothing more is down there."
-      if Contains(Inkwell, Pilcrow):
+      else:
         forget Contains(Inkwell, Pilcrow)
         remember Carries(Hero, Pilcrow)
         narrate "You lower the hook into the black and drag it slowly across the bottom. Something catches. Up comes a brass pilcrow, dripping ink, which you wipe on your sleeve."
@@ -1026,7 +1018,7 @@ on cue Fishes(Hero, thing):
 on cue Fishes(Hero) where Here(InkwellRim):
   if Carries(Hero, Paperclip):
     fire Fishes(Hero, Paperclip)
-  if not Carries(Hero, Paperclip):
+  else:
     narrate "With what? You have no line, and no hook."
 
 on cue Fishes(Hero):
@@ -1041,7 +1033,7 @@ on cue Uses(Hero, Paperclip, Inkwell):
 on cue LooksAt(Hero, Paperclip):
   if Bent(Paperclip):
     narrate "A steel paperclip, as long as your arm, bent out into a hook."
-  if not Bent(Paperclip):
+  else:
     narrate "A steel paperclip, as long as your arm. Steel bends, if you put your back into it."
 
 respond Pilcrow:
@@ -1055,7 +1047,7 @@ on cue Takes(Hero, Barb) where At(Barb, InkwellRim):
 on cue LooksAt(Hero, Dabber):
   if Inked(Dabber):
     narrate "A printer's ink ball: a leather pad stuffed with horsehair on a wooden handle. Its leather glistens black."
-  if not Inked(Dabber):
+  else:
     narrate "A printer's ink ball: a leather pad stuffed with horsehair on a wooden handle. It is dry."
 
 on cue Dips(Hero, Dabber, Inkwell):
@@ -1064,10 +1056,10 @@ on cue Dips(Hero, Dabber, Inkwell):
 on cue Dips(Hero, Dabber) where Here(InkwellRim):
   if not Carries(Hero, Dabber):
     narrate "You aren't holding the dabber."
-  if Carries(Hero, Dabber):
+  else:
     if Inked(Dabber):
       narrate "It is inked already."
-    if not Inked(Dabber):
+    else:
       remember Inked(Dabber)
       narrate "You lean over the rim and roll the dabber in the ink until the leather glistens black."
       remember Scored(PointInk)
@@ -1096,7 +1088,7 @@ on cue Inks(Hero, Dabber):
 on cue LooksAt(Hero, BinderLamp):
   if On(BinderLamp):
     narrate "An angled desk lamp of green enamel, its head turned down toward the floor and glowing."
-  if not On(BinderLamp):
+  else:
     narrate "An angled desk lamp of green enamel. Its head is turned down toward the floor, but it is switched off. There is a switch on its base."
 
 on cue Pushes(Hero, Switch):
@@ -1105,7 +1097,7 @@ on cue Pushes(Hero, Switch):
 on cue SwitchesOn(Hero, BinderLamp) where Here(BenchEdge):
   if On(BinderLamp):
     narrate "The lamp is already on."
-  if not On(BinderLamp):
+  else:
     remember On(BinderLamp)
     remember Lit(BinderLamp)
     narrate "You put your shoulder to the brass switch and heave. Click! The lamp blazes, and the floor far below swims up out of the dark: floorboards, a wastepaper basket, and the hulking printing press."
@@ -1124,7 +1116,7 @@ on cue Takes(Hero, Dagger) where At(Dagger, BookGap):
 on cue LooksAt(Hero, Bookworm):
   if Carries(Bookworm, Asterism):
     narrate "A plump grey Bookworm, round as a sausage, with spectacles balanced on no nose at all. A brass asterism, three little stars, is stuck to its back."
-  if not Carries(Bookworm, Asterism):
+  else:
     narrate "A plump grey Bookworm, rounder than before, hiccuping."
 
 on cue TalksTo(Hero, Bookworm, thing):
@@ -1133,13 +1125,13 @@ on cue TalksTo(Hero, Bookworm, thing):
 on cue TalksTo(Hero, Bookworm):
   if Carries(Bookworm, Asterism):
     say Bookworm: "Leaf, lean, learn, least. I have eaten every word in this volume, and they all taste the same. What I would give for a word that is not in any dictionary! A misprint, now. Misprints are delicious."
-  if not Carries(Bookworm, Asterism):
+  else:
     say Bookworm: "Teh. Teh! Still tasting it. Exquisite."
 
 on cue Gives(Hero, Proof, Bookworm):
   if not Carries(Hero, Proof):
     narrate "You don't have the proof."
-  if Carries(Hero, Proof):
+  else:
     forget Carries(Hero, Proof)
     remember Eaten(Proof)
     forget Carries(Bookworm, Asterism)
@@ -1164,13 +1156,13 @@ respond Asterism:
 on cue LooksAt(Hero, Jar):
   if Contains(Jar, ChocolateCoin):
     narrate "A squat glass jar, its lid screwed on. Inside, a chocolate coin in gold foil."
-  if not Contains(Jar, ChocolateCoin):
+  else:
     narrate "A squat glass jar, empty."
 
 on cue Unwraps(Hero, ChocolateCoin):
   if not Carries(Hero, ChocolateCoin):
     narrate "You aren't holding the coin."
-  if Carries(Hero, ChocolateCoin):
+  else:
     forget Carries(Hero, ChocolateCoin)
     remember Carries(Hero, Foil)
     remember Eaten(ChocolateCoin)
@@ -1188,32 +1180,32 @@ on cue Unwraps(Hero, thing):
 on cue LooksAt(Hero, Matchbox):
   if Closed(Matchbox):
     narrate "A matchbox with a sailing ship on its label. It is closed."
-  if not Closed(Matchbox):
+  else:
     if Contains(Matchbox, Match):
       narrate "A matchbox with a sailing ship on its label. It is open, and there is one match left inside."
-    if not Contains(Matchbox, Match):
+    else:
       narrate "A matchbox with a sailing ship on its label, open and empty."
 
 on cue LooksAt(Hero, Match):
   if Lit(Match):
     narrate "A match as long as a quarterstaff, burning fiercely at one end."
-  if not Lit(Match):
+  else:
     narrate "A match as long as a quarterstaff, with a fat red head."
 
 on cue Lights(Hero, Match):
   if not Carries(Hero, Match):
     narrate "You aren't holding the match."
-  if Carries(Hero, Match):
+  else:
     if Lit(Match):
       narrate "It is already burning."
-    if not Lit(Match):
+    else:
       remember Lit(Match) for 6 ticks
       narrate "You drag the match head along the floor of the drawer like a man ploughing a field. It flares with a roar."
 
 on cue LooksAt(Hero, Candle):
   if Lit(Candle):
     narrate "A stub of beeswax candle, half your height, burning with a small steady flame."
-  if not Lit(Candle):
+  else:
     narrate "A stub of beeswax candle, half your height, with a good length of wick."
 
 on cue Lights(Hero, Candle, Match):
@@ -1222,13 +1214,13 @@ on cue Lights(Hero, Candle, Match):
 on cue Lights(Hero, Candle):
   if Lit(Candle):
     narrate "It is already lit."
-  if not Lit(Candle):
+  else:
     if not Lit(Match):
       narrate "You have nothing burning to light it with."
-    if Lit(Match):
+    else:
       if not Carries(Hero, Match):
         narrate "You aren't holding the match."
-      if Carries(Hero, Match):
+      else:
         remember Lit(Candle) for 120 ticks
         forget Lit(Match)
         forget Carries(Hero, Match)
@@ -1244,7 +1236,7 @@ on cue Lights(Hero, thing):
 on cue Extinguishes(Hero, Candle):
   if not Lit(Candle):
     narrate "It isn't lit."
-  if Lit(Candle):
+  else:
     forget Lit(Candle)
     narrate "You blow out the candle."
 
@@ -1271,7 +1263,7 @@ when Candle forgets Lit:
 on cue LooksAt(Hero, Card):
   if Printed(Card):
     narrate "A visiting card, printed in crisp black with five marks: a pointing hand, a pilcrow, a dagger, three stars, and a flower. Beneath them, in letters you could swear were not in the forme, is a single line of text."
-  if not Printed(Card):
+  else:
     narrate "A blank visiting card, thick, white, and smooth: good paper for printing."
 
 on cue Takes(Hero, Card) where Supports(Bed, Card):
@@ -1279,7 +1271,7 @@ on cue Takes(Hero, Card) where Supports(Bed, Card):
     forget Supports(Bed, Card)
     remember Carries(Hero, Card)
     narrate "You peel the printed card off the forme. The ink is still wet and smells of lamp black."
-  if not Printed(Card):
+  else:
     forget Supports(Bed, Card)
     remember Carries(Hero, Card)
     narrate "You take the card back off the bed."
@@ -1287,10 +1279,10 @@ on cue Takes(Hero, Card) where Supports(Bed, Card):
 on cue Reads(Hero, Card):
   if not Printed(Card):
     narrate "It is blank."
-  if Printed(Card):
+  else:
     if not Carries(Hero, Card):
       narrate "You need to hold it to read it."
-    if Carries(Hero, Card):
+    else:
       if not Restored(Hero):
         remember Restored(Hero)
         remember Scored(PointRestored)
@@ -1305,7 +1297,7 @@ on cue Reads(Hero, Card):
 on cue LooksAt(Hero, Cat):
   if not Moved(Cat):
     narrate "A large grey cat, curled across the press bed with her tail over her nose. A brass corner pokes out from under her side. She purrs like a ship's engine. You are, you realise, exactly the size of a mouse."
-  if Moved(Cat):
+  else:
     narrate "The grey cat sleeps by the stove, one paw twitching."
 
 on cue Tickles(Hero, Cat, Barb):
@@ -1314,10 +1306,10 @@ on cue Tickles(Hero, Cat, Barb):
 on cue Tickles(Hero, Cat):
   if Moved(Cat):
     narrate "Let sleeping cats lie."
-  if not Moved(Cat):
+  else:
     if not Carries(Hero, Barb):
       narrate "Your fingers are far too small to bother her."
-    if Carries(Hero, Barb):
+    else:
       remember Moved(Cat)
       remember Supports(Bed, Fleuron)
       narrate "You reach up and draw the feather barb along her whiskers. Her nose wrinkles. An ear twitches. With a vast yawn the cat unrolls, steps down off the press bed, pads to the stove, and curls up again in its warmth."
@@ -1344,33 +1336,29 @@ respond Manicule:
 on cue LooksAt(Hero, Bed):
   if not Moved(Cat):
     narrate "The flat iron bed of the press. A cat is asleep on it."
-  if Moved(Cat):
+  else:
     if Supports(Bed, Card):
       narrate "The flat iron bed of the press, with the chase locked in place and a visiting card laid over the type."
-    if not Supports(Bed, Card):
+    else:
       narrate "The flat iron bed of the press, with the chase locked in place."
 
 on cue LooksAt(Hero, Chase):
   if Inked(Chase):
     narrate "An iron frame holding the five brass marks in a row, inked black and ready."
-  if not Inked(Chase):
+  else:
     narrate "An iron frame for holding type. Five little slots are cut in it, side by side."
 
 on cue PutsIn(Hero, mark, Chase) where Ornament(mark) and Carries(Hero, mark):
   if not Moved(Cat):
     narrate "There is a cat asleep on the press bed, and the chase is under her."
-  if Moved(Cat):
+  else:
     forget Carries(Hero, mark)
     remember Contains(Chase, mark)
     narrate "The {mark} slides into its slot with a click."
-    if Contains(Chase, Manicule):
-      if Contains(Chase, Pilcrow):
-        if Contains(Chase, Dagger):
-          if Contains(Chase, Asterism):
-            if Contains(Chase, Fleuron):
-              remember Scored(PointForme)
-              narrate "As the fifth mark clicks home, the chase tightens around them all by itself, as if it had been waiting. The forme is set."
-              narrate "(Your score has gone up.)"
+    if Contains(Chase, Manicule) and Contains(Chase, Pilcrow) and Contains(Chase, Dagger) and Contains(Chase, Asterism) and Contains(Chase, Fleuron):
+      remember Scored(PointForme)
+      narrate "As the fifth mark clicks home, the chase tightens around them all by itself, as if it had been waiting. The forme is set."
+      narrate "(Your score has gone up.)"
 
 on cue PutsIn(Hero, thing, Chase):
   narrate "Only type belongs in the chase."
@@ -1387,16 +1375,16 @@ on cue Uses(Hero, Dabber, Chase):
 on cue Inks(Hero, Chase):
   if not Carries(Hero, Dabber):
     narrate "You will need the dabber, and ink on it."
-  if Carries(Hero, Dabber):
+  else:
     if not Inked(Dabber):
       narrate "The dabber is dry. It needs ink."
-    if Inked(Dabber):
+    else:
       if not Scored(PointForme):
         narrate "Set all five marks in the chase before you ink it."
-      if Scored(PointForme):
+      else:
         if Inked(Chase):
           narrate "The type is inked already."
-        if not Inked(Chase):
+        else:
           remember Inked(Chase)
           narrate "You dab the leather ball over the type until the five marks shine wet and black."
 
@@ -1406,10 +1394,10 @@ on cue Inks(Hero, thing):
 on cue PutsOn(Hero, Card, Bed):
   if not Moved(Cat):
     narrate "The cat is in the way."
-  if Moved(Cat):
+  else:
     if not Carries(Hero, Card):
       narrate "You aren't holding the card."
-    if Carries(Hero, Card):
+    else:
       forget Carries(Hero, Card)
       remember Supports(Bed, Card)
       narrate "You lay the card carefully over the chase, square to the type."
@@ -1429,16 +1417,16 @@ on cue PutsOn(Hero, thing, Bed):
 on cue Pulls(Hero, Lever):
   if not Moved(Cat):
     narrate "You reach for the lever. The cat on the press bed opens one green eye and looks straight at you. You let go, very slowly, and the eye closes."
-  if Moved(Cat):
+  else:
     if Printed(Card):
       narrate "The platen comes down and goes up again. There is nothing new to print."
-    if not Printed(Card):
+    else:
       if not Inked(Chase):
         narrate "You haul the lever down. The platen bangs onto the bed and rises again, and prints nothing; the type is dry, or missing."
-      if Inked(Chase):
+      else:
         if not Supports(Bed, Card):
           narrate "You haul the lever down, and the platen kisses the inked type, and lifts. There was no paper on the bed. The platen is inky now, and so are you."
-        if Supports(Bed, Card):
+        else:
           remember Printed(Card)
           narrate "You hang your whole weight on the lever. It sinks, the platen thumps down onto the card, and as you let it rise you hear, under the iron groan, something like a long breath let out. The card on the bed is printed."
           remember Scored(PointPrint)
@@ -1519,14 +1507,12 @@ on cue Scores(Hero):
   if 15 of Scored(_):
     remember Ranked(Hero)
     narrate "This gives you the rank of Master Binder."
-  if not Ranked(Hero):
-    if 10 of Scored(_):
-      remember Ranked(Hero)
-      narrate "This gives you the rank of Journeyman."
-  if not Ranked(Hero):
-    if 5 of Scored(_):
-      remember Ranked(Hero)
-      narrate "This gives you the rank of Apprentice."
+  if not Ranked(Hero) and 10 of Scored(_):
+    remember Ranked(Hero)
+    narrate "This gives you the rank of Journeyman."
+  if not Ranked(Hero) and 5 of Scored(_):
+    remember Ranked(Hero)
+    narrate "This gives you the rank of Apprentice."
   if not Ranked(Hero):
     narrate "This gives you the rank of Ink Blot."
 

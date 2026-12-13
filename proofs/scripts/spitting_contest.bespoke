@@ -134,7 +134,7 @@ on cue Uses(Tamsin, Pegs):
     if not Distracted(JudgeMarrow, _):
       say Narrator to Scene: "Not while Judge Marrow is watching."
       done
-    if Distracted(JudgeMarrow, _):
+    else:
       now Pegs are tampered with
       show Pegs as PegsMoved
       animate (Pegs, pegs-tampering)
@@ -164,7 +164,7 @@ on cue Spits(Tamsin):
     say Tamsin to Scene: "Pfft!"
     animate (Tamsin, Tamsin-dribbling)
     remember Placed(Tamsin, Dribble)
-  if Spit is thick:
+  else:
     if Pegs are not tampered with:
       animate (Tamsin, Tamsin-not-winning)
       say JudgeMarrow to Scene: "A respectable third!"
@@ -174,7 +174,7 @@ on cue Spits(Tamsin):
         animate (Tamsin, Tamsin-not-winning)
         say JudgeMarrow to Scene: "Second place! So close!"
         remember Placed(Tamsin, SecondPlace)
-      if Wind is blowing:
+      else:
         animate (Tamsin, Tamsin-winning)
         say JudgeMarrow to Scene: "Past the last peg! We have a champion!"
         remember Placed(Tamsin, FirstPlace)

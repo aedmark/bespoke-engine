@@ -109,10 +109,10 @@ on cue Uses(Tamsin, OldAnchor):
 when Tamsin arrives at AnchorMark:
   if Cudgel is tangled:
     say Tamsin: "The anchor's already got his rope."
-  if Cudgel is not tangled:
+  else:
     if not DonkeyRetreating(Cudgel):
       say Tamsin: "If I go for the anchor now, he'll kick me before it budges."
-    if DonkeyRetreating(Cudgel):
+    else:
       say Tamsin: "He's ambling back to his post. Now, while his back's turned! I heave the anchor into the line of his rope."
       now Cudgel is tangled
       now OldAnchor is moved

@@ -140,7 +140,7 @@ goal RecoverThePlate:
 on cue Searches(Ines, Darkroom):
   if not StandsAt(Ines, Darkroom):
     narrate "Ines must be in the Darkroom to search it."
-  if StandsAt(Ines, Darkroom):
+  else:
     remember Investigated(Ines, Darkroom)
     remember Knows(Ines, Darkroom)
     say Ines: "Trays of developer, still wet. Someone printed a plate tonight."
@@ -148,21 +148,21 @@ on cue Searches(Ines, Darkroom):
 on cue Takes(Ines, StainedGlove):
   if not StandsAt(Ines, Darkroom):
     narrate "The glove is in the Darkroom."
-  if StandsAt(Ines, Darkroom):
+  else:
     remember Carries(Ines, StainedGlove)
     say Ines: "A cotton glove, stained brown with developer. Monogrammed H."
 
 on cue Takes(Ines, ExposureSlip):
   if not StandsAt(Ines, Archive):
     narrate "The slip is in the Archive."
-  if StandsAt(Ines, Archive):
+  else:
     remember Carries(Ines, ExposureSlip)
     say Ines: "The exposure slip: plate 41, logged at 02:10 from the dome."
 
 on cue Reads(Ines, TelescopeLog):
   if not StandsAt(Ines, TelescopeFloor):
     narrate "The log is on the TelescopeFloor."
-  if StandsAt(Ines, TelescopeFloor):
+  else:
     remember Read(Ines, TelescopeLog)
     say Ines: "Plate 41 was exposed at 02:10. Who was at the telescope?"
 
@@ -174,7 +174,7 @@ on cue Intercepts(Halloran, Ines, Dissuade):
   if Carries(Ines, StainedGlove):
     Halloran is exposed
     say Halloran: "That glove... I can explain. The plate is safe in my office."
-  if not Carries(Ines, StainedGlove):
+  else:
     Ines is dissuaded
     say Halloran: "The darkroom is no place to wander at night, Miss Varga. Go to bed."
 
@@ -188,13 +188,13 @@ on cue Intercepts(Moss, Ines, ShedWarning):
 on cue Presents(Ines, Moss, ExposureSlip):
   if Knows(Moss, ExposureSlip):
     say Moss: "That is the slip from plate 41. The director asked me to bin it."
-  if not Knows(Moss, ExposureSlip):
+  else:
     say Moss: "A plate slip? I only mind the cables, miss."
 
 on cue TalksTo(Ines, Pell):
   if Ines is not near Pell:
     narrate "Pell is too far away. Get within one mark of him."
-  if Ines is near Pell:
+  else:
     say Pell: "Not now, Miss Varga. Some of us have plates to measure."
 
 respond Halloran:

@@ -135,23 +135,23 @@ include "talk.bespoke"
 on cue Uses(Nell, OilCask):
   if not Carries(Nell, Taper):
     say Hobb: "Oi! Ask before you help yourself to my oil, Nell Brindle."
-  if Carries(Nell, Taper):
+  else:
     if CanFull(Nell):
       say Nell: "The can is full already."
-    if not CanFull(Nell):
+    else:
       remember CanFull(Nell)
       say Nell: "Filled to the brim."
 
 on cue Uses(Nell, LaneLamp):
   if Lit(LaneLamp):
     say Nell: "That one is burning."
-  if not Lit(LaneLamp):
+  else:
     if not Carries(Nell, Taper):
       say Nell: "No flame and no oil. Hobb will have a taper."
-    if Carries(Nell, Taper):
+    else:
       if not CanFull(Nell):
         say Nell: "Dry. The can needs filling at the cask."
-      if CanFull(Nell):
+      else:
         remember Lit(LaneLamp)
         show LaneLamp as LampLit
         forget CanFull(Nell)
@@ -160,22 +160,22 @@ on cue Uses(Nell, LaneLamp):
 on cue Uses(Nell, StepsLamp):
   if Lit(StepsLamp):
     say Nell: "That one is burning."
-  if not Lit(StepsLamp):
+  else:
     if not Nesting(Jackdaw, StepsLamp):
       if not Carries(Nell, Taper):
         say Nell: "No flame and no oil. Hobb will have a taper."
-      if Carries(Nell, Taper):
+      else:
         if not CanFull(Nell):
           say Nell: "Dry. Back to the cask on Tallow Lane."
-        if CanFull(Nell):
+        else:
           remember Lit(StepsLamp)
           show StepsLamp as LampLit
           forget CanFull(Nell)
           say Nell: "The market steps are lit, and my can is empty."
-    if Nesting(Jackdaw, StepsLamp):
+    else:
       if not Carries(Nell, Thimble):
         say Nell: "Mrs Jessop glares at me from the lamp. I can't light a lamp with a bird in it."
-      if Carries(Nell, Thimble):
+      else:
         forget Carries(Nell, Thimble)
         forget Nesting(Jackdaw, StepsLamp)
         show StepsLamp as LampDark
