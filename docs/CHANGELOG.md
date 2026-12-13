@@ -2,7 +2,7 @@
 
 User-visible changes to the BeSpoke Engine, newest first.
 
-## Unreleased
+## 1.12.0 - 2026-12-13
 
 - **One preferred spelling per synonym pair** (P73-09, D-347): the reference, guide, manual, and shipped scripts write `on cue`, `Rel(A, B)`, `not`, `scene Name:`, `done`, `and` in `when`, `when X is Y`, `when X stops Y`, and `narrate`. The other spellings still work and are not warned about; the shipped scripts compile to the same packages.
 - **`show`, `portrait`, and `reset turns`** (P73-08, D-346): `show Lamp as LampLit` changes what a thing looks like, `portrait Operator: OperatorPortrait` gives a speaker a close-up, and `reset turns` zeroes the text template's turn counter. Each writes the fact it replaces, so `if Looks(...)` still works. The shipped games use them and play exactly as before. The reference describes the engine's internal `#` names in words and lists them once, for reading the State drawer.
