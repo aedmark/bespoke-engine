@@ -54,8 +54,15 @@ node web/smoke.js
 python3 -m http.server -d zig-out/web 8000
 ```
 
+To share the game, pack the web build into one HTML file with the engine's packer (it
+refuses to replace an existing file unless you pass `--force`; `dist/` is ignored by git):
+
+```bash
+python3 <engine>/tools/pack_game_page.py zig-out/web dist/index.html --force
+```
+
 In the browser, click a mark to walk, right-click to change the verb, and press a number to
-answer a dialogue. Typed commands are not available there yet.
+answer a dialogue. Press Enter to type a command (the command bar is on).
 
 ## Requirements
 

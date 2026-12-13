@@ -141,12 +141,18 @@ pub fn main(init: std.process.Init) !void {
             // A relative --engine path is made absolute, because the project's build resolves
             // `.path` from its own directory, not from where init ran.
             if (engine_root.len == 0) return fail(stdout, "pass --engine <path> to the matching BeSpoke source checkout");
-            const root = std.Io.Dir.cwd().realPathFileAlloc(io, engine_root, allocator) catch
-                return fail(stdout, "the engine checkout was not found; pass --engine <path>");
+            const root = std.Io.Dir.cwd().realPathFileAlloc(io, engine_root, allocator) catch {
+                // A relative path is read from the directory init runs in, not from the new
+                // project, so say both (jam F1).
+                const here = std.Io.Dir.cwd().realPathFileAlloc(io, ".", allocator) catch "this directory";
+                try stdout.print("error: the engine checkout '{s}' was not found (looked from {s}); pass --engine <path>, relative to the directory you run init in\n", .{ engine_root, here });
+                std.process.exit(1);
+            };
             defer allocator.free(root);
             scaffold.generate_with(allocator, io, std.Io.Dir.cwd(), name, root, @embedFile("engine_license"), template) catch |err| switch (err) {
                 error.InvalidProjectName => return fail(stdout, "a project name is a lowercase letter, then lowercase letters, digits, or underscores (at most 32)"),
                 error.ProjectExists => return fail(stdout, "that directory already exists; choose another name"),
+                error.InvalidEngineRoot => return fail(stdout, "the engine checkout must be a directory the new project can reach by a relative path (on Windows, on the same drive); pass --engine <path>"),
                 else => return err,
             };
             try stdout.print("Created {s}/ (engine: {s})\n\n  cd {s}\n  zig build test\n  zig build run\n", .{ name, root, name });

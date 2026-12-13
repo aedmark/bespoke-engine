@@ -35,16 +35,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("web_dir", type=Path, help="browser build directory, usually zig-out/web")
     parser.add_argument("output", type=Path, help="new .html file to write")
+    parser.add_argument("--force", action="store_true", help="replace the output file if it exists (jam F8)")
     args = parser.parse_args()
     if args.output.suffix != ".html":
         parser.error("output must end in .html")
     try:
         page = pack(args.web_dir)
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        with args.output.open("x", encoding="utf-8") as out:
+        with args.output.open("w" if args.force else "x", encoding="utf-8") as out:
             out.write(page)
     except FileExistsError:
-        parser.exit(1, f"refusing to overwrite {args.output}; choose a new output path\n")
+        parser.exit(1, f"refusing to overwrite {args.output}; choose a new output path, or pass --force\n")
     except (OSError, ValueError) as err:
         parser.exit(1, f"could not pack game page: {err}\n")
     print(f"Upload {args.output}")

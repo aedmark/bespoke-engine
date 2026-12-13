@@ -472,6 +472,9 @@ pub const WasmRuntime = struct {
 
     /// Long enough for a spoken line with its speaker; drawn wrapped over two rows (D-077).
     banner_buf: [512]u8 = @as([512]u8, @splat(0)),
+    /// The `game over` prompt has been shown for this ending (jam F10, D-351); cleared when the
+    /// game is no longer over, so a RESTART or UNDO and a second ending show it again.
+    game_over_shown: bool = false,
     banner_len: usize = 0,
     /// The open dialogue's speaker as a display name; the panel's rows slice into it.
     panel_name_buf: [48]u8 = undefined,
@@ -1755,7 +1758,7 @@ pub const WasmRuntime = struct {
     /// Whether the page's timer advances the clock now: not paused, the clock runs (D-188), and
     /// no `speech: click` box waits to be read (D-332).
     pub fn timer_ticks(self: *WasmRuntime) bool {
-        return !self.is_paused and self.clock_runs() and !self.reading();
+        return !self.is_paused and self.clock_runs() and !self.reading() and !host_mod.game_over(self.active_world());
     }
 
     /// Under `speech: timed` the box showing now closes once its speaker would stop talking
@@ -1950,6 +1953,11 @@ pub const WasmRuntime = struct {
             // A walk to act on something in the room left behind is dropped with it.
             if (try host_mod.follow_transition(&self.vm, &self.spatial, self.player_entity)) self.approach = null;
             self.sync_audio();
+            // `game over` shows its prompt itself, once: the page has no other way to say that
+            // RESTART, RESTORE, and UNDO exist (jam F10, D-351). The clock then stops (timer_ticks).
+            const over = host_mod.game_over(self.active_world());
+            if (over and !self.game_over_shown) self.set_banner(host_mod.game_over_prompt(&self.vm));
+            self.game_over_shown = over;
         } else {
             try self.vm.step_tick();
         }
@@ -4417,6 +4425,10 @@ test "P59-07: typed SAVE and RESTORE keep one slot, game over offers RESTORE, an
     // After game over the prompt offers RESTORE, and RESTORE loads the slot.
     try rt.submit_command("take shell");
     try testing.expect(host_mod.game_over(&rt.world));
+    // The page shows the prompt itself, once, and its clock stops (jam F10, D-351).
+    try testing.expect(rt.game_over_shown);
+    try testing.expect(std.mem.indexOf(u8, &rt.banner_buf, "RESTART") != null);
+    try testing.expect(!rt.timer_ticks());
     var buf: [160]u8 = undefined;
     const prompt = try rt.run_turn(&rt.command_interp, hero, "look", &buf);
     try testing.expectEqualStrings("Would you like to RESTART, RESTORE a saved game, or UNDO your last move?", prompt.text.?);

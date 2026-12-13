@@ -57,6 +57,11 @@ pub fn build(b: *std.Build) void {
     tests.root_module.linkSystemLibrary("SDL2", .{});
     const run_tests = b.addRunArtifact(tests);
     run_tests.setCwd(b.path("."));
+    // The test reads scripts/ and art/ at run time, which Zig does not see, so an edited script
+    // would leave the cached run in place. The compiled package depends on every script and
+    // image through its dependency file (D-194), so attaching it reruns the tests when any
+    // changes, and a script error fails the build here (jam F2, D-351).
+    run_tests.addFileInput(compiled_package(b));
     const test_step = b.step("test", "Compile the game script and check its simulation");
     test_step.dependOn(&run_tests.step);
 

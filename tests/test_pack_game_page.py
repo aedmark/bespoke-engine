@@ -54,6 +54,14 @@ class PackGamePageTests(unittest.TestCase):
         self.assertIn("refusing to overwrite", result.stderr)
         self.assertEqual(old, out.read_bytes())
 
+    def test_force_replaces_an_existing_page(self):
+        out = self.root / "upload" / "index.html"
+        cmd = [sys.executable, str(TOOL), str(self.web), str(out)]
+        subprocess.run(cmd, check=True, capture_output=True)
+        out.write_text("stale", encoding="utf-8")
+        subprocess.run(cmd + ["--force"], check=True, capture_output=True)
+        self.assertIn("bespoke-license", out.read_text(encoding="utf-8"))
+
 
 class StudioExportShapeTests(unittest.TestCase):
     """The Studio swaps the same loader the packer swaps (P47-07, D-207)."""

@@ -23,3 +23,13 @@ if [ "$before" = "$after" ]; then
   exit 1
 fi
 echo "ok  an edit to an included script rebuilds the package ($wasm changed)"
+
+# The test step reads scripts at run time, so it must rerun when one breaks (jam F2, D-351):
+# a junk line in the included script has to fail `zig build test`, not hit a cached pass.
+"$zig" build test
+printf 'this line is not a statement\n' >> scripts/extra.bespoke
+if "$zig" build test >/dev/null 2>&1; then
+  echo "FAIL a broken script still passed zig build test (cached run)" >&2
+  exit 1
+fi
+echo "ok  an edit to an included script reruns zig build test, which fails on a script error"

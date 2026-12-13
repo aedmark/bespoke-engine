@@ -4563,6 +4563,8 @@ pub const DisplayWindow = struct {
         self.draw_line(0, 48, self.width, 48, Color.panel_border);
 
         var top_buf: [128]u8 = undefined;
+        // The browser page has no speed keys, so its HUD does not offer them (jam F9, D-351).
+        const speed_hint: []const u8 = if (builtin.cpu.arch.isWasm()) "" else " ([-]/[+] speed)";
         const top_text = if (is_paused)
             std.fmt.bufPrint(
                 &top_buf,
@@ -4572,21 +4574,23 @@ pub const DisplayWindow = struct {
         else if (self.current_tick_interval_ms >= 1000)
             std.fmt.bufPrint(
                 &top_buf,
-                "BeSpoke Engine | Tick: {d:>3} | Facts: {d} | [RUNNING {d:.1}s] ([-]/[+] speed)",
+                "BeSpoke Engine | Tick: {d:>3} | Facts: {d} | [RUNNING {d:.1}s]{s}",
                 .{
                     frame.tick,
                     frame.fact_count,
                     @as(f32, @floatFromInt(self.current_tick_interval_ms)) / 1000.0,
+                    speed_hint,
                 },
             ) catch "BeSpoke Engine"
         else
             std.fmt.bufPrint(
                 &top_buf,
-                "BeSpoke Engine | Tick: {d:>3} | Facts: {d} | [RUNNING {d}ms] ([-]/[+] speed)",
+                "BeSpoke Engine | Tick: {d:>3} | Facts: {d} | [RUNNING {d}ms]{s}",
                 .{
                     frame.tick,
                     frame.fact_count,
                     self.current_tick_interval_ms,
+                    speed_hint,
                 },
             ) catch "BeSpoke Engine";
         const status_col = if (is_paused) Color.status_paused else Color.status_running;
@@ -4846,7 +4850,10 @@ pub const DisplayWindow = struct {
             self.draw_footer_text(hint.text, hint.color);
         } else {
             self.draw_footer_text(
-                "[Click]: Act | [Right-Click]: Verb | [-]/[+]: Speed | [Space]: Pause | [P]: Save | [C]: REPL",
+                if (builtin.cpu.arch.isWasm())
+                    "[Click]: Act | [Right-Click]: Verb | [Space]: Pause | [P]: Save | [C]: REPL"
+                else
+                    "[Click]: Act | [Right-Click]: Verb | [-]/[+]: Speed | [Space]: Pause | [P]: Save | [C]: REPL",
                 Color.hud_subtext,
             );
         }

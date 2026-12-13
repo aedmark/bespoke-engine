@@ -788,15 +788,6 @@ fn run_bytes_with_presenter(
         try stdout.print("   - Total Facts Stored:  {d}\n", .{world.fact_count()});
         try stdout.print("   - Active Fibers:       {d}\n", .{vm.fibers.items.len});
         try stdout.print("===================================================================\n\n", .{});
-
-        // Time-travel rewind verification
-        if (timeline.len() > 2) {
-            try stdout.print(">>> DEMONSTRATING TIME-TRAVEL REWIND: REWINDING TO TICK 2 <<<\n", .{});
-            _ = try timeline.restore_run(&world, &spatial, &vm, null, 2, compiled.rewinds_reroll);
-            display_bridge.capture_frame(&world, &spatial, &vm);
-            display_bridge.swap();
-            try stdout.print("Rewound Simulation Clock Restored: Tick {d}\n", .{world.current_tick});
-        }
     } else {
         var window = try bespoke.display.DisplayWindow.init_with_audio(io, "BeSpoke Engine - Standalone Scenario Runner", 1280, 720, !config.no_audio);
         defer window.deinit();
