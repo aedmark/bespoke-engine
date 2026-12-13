@@ -1,0 +1,25 @@
+# A choice's `if` takes a comparison: with 4 Gold, "Buy." (at least 5) is not offered.
+# pins: D-350; D-015
+# ticks: 4
+# expect line: Choices for Hero: 1. Haggle. 2. Leave.
+
+scene Quay:
+  cast: Hero, Guide
+
+property Gold(who, n)
+
+remember Gold(Hero, 4)
+
+dialogue Shop:
+  speaker Guide
+  say "Well, traveller?"
+  choice "Buy." if Gold(Hero) >= 5:
+    say "Sold."
+  choice "Haggle." if Gold(Hero) < 5:
+    say "Four, then."
+  choice "Leave.":
+    say "Goodbye."
+
+routine Greet(Hero):
+  wait 1 ticks
+  talk Shop

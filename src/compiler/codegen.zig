@@ -675,6 +675,10 @@ pub fn guard_patterns(choice: parser_mod.DialogueChoice, out: *[9]parser_mod.Fac
             out[n] = x.pattern;
             n += 1;
         },
+        .compare => |x| {
+            out[n] = x.pattern;
+            n += 1;
+        },
         .all_of => |parts| required_patterns(parts, out, &n),
         .roll_gte, .near, .any_of, .not_group => {},
     };
@@ -683,6 +687,15 @@ pub fn guard_patterns(choice: parser_mod.DialogueChoice, out: *[9]parser_mod.Fac
         n += 1;
     };
     return out[0..n];
+}
+
+fn compare_symbol(op: parser_mod.CompareOp) []const u8 {
+    return switch (op) {
+        .gte => ">=",
+        .gt => ">",
+        .lte => "<=",
+        .lt => "<",
+    };
 }
 
 /// True when a condition lowers to jumps: an `and` or `or` anywhere in it (D-335).
@@ -707,6 +720,10 @@ fn required_patterns(parts: []const parser_mod.Expr, out: *[9]parser_mod.FactPat
                 n.* += 1;
             },
             .points_at_least => |x| {
+                out[n.*] = x.pattern;
+                n.* += 1;
+            },
+            .compare => |x| {
                 out[n.*] = x.pattern;
                 n.* += 1;
             },
@@ -3751,6 +3768,11 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 defer self.allocator.free(label);
                 break :blk try std.fmt.allocPrint(self.allocator, "needs {d} points of {s}", .{ c.threshold, label });
             },
+            .compare => |c| blk: {
+                const label = try self.pattern_text(c.pattern);
+                defer self.allocator.free(label);
+                break :blk try std.fmt.allocPrint(self.allocator, "needs {s} {s} {s}", .{ label, compare_symbol(c.op), c.value });
+            },
             // A compound guard names itself whole: which part failed is not recorded (D-335).
             .all_of, .any_of, .not_group => blk: {
                 var buf = std.array_list.Managed(u8).init(self.allocator);
@@ -3835,6 +3857,26 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 const mask = try self.emit_pattern_args(c.pattern, true);
                 try self.chunk.emit_query_aggregate(.query_points, mask, c.threshold);
             },
+            // A comparison reads one property's value (P73-12, D-350). It is false when the
+            // subject has none, whatever the operator, so `<=` never holds for a missing value.
+            // An axis stores its values as two's complement, so it compares signed.
+            .compare => |c| {
+                const rel = try self.resolve_relation(c.pattern.relation);
+                const is_property = if (self.world.get_relation_meta(rel)) |meta| meta.rel_type == .property else false;
+                if (!is_property) {
+                    self.error_context = c.pattern.relation;
+                    return error.ComparisonNeedsProperty;
+                }
+                self.world.declare_object_kind(rel, .number) catch |err| {
+                    self.error_context = c.pattern.relation;
+                    return err;
+                };
+                try self.relation_reads.note(self.allocator, c.pattern.relation);
+                const signed = self.axis_bound(c.pattern.relation);
+                const value = try self.fact_value(c.pattern.relation, c.value);
+                const mask = try self.emit_pattern_args(c.pattern, false);
+                try self.chunk.emit_query_compare(mask, @intFromEnum(c.op), signed, value);
+            },
             // Compound conditions (P73-01, D-335) lower to jumps over opcodes every 1.x engine
             // reads, so a package that uses them loads in an older 1.x engine. Parts run left
             // to right; the first that decides the result skips the rest and pushes it.
@@ -3898,6 +3940,11 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 const label = try self.pattern_text(c.pattern);
                 defer self.allocator.free(label);
                 try out.print("{d} points of {s}", .{ c.threshold, label });
+            },
+            .compare => |c| {
+                const label = try self.pattern_text(c.pattern);
+                defer self.allocator.free(label);
+                try out.print("{s} {s} {s}", .{ label, compare_symbol(c.op), c.value });
             },
             .roll_gte => |r| try out.print("roll {d}d{d} >= {d}", .{ r.count, r.sides, r.threshold }),
             .near => |n| try out.print("{s} is {s}near {s}", .{ n.a, if (n.negated) "not " else "", n.b }),

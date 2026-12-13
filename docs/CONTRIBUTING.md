@@ -30,7 +30,7 @@ Follow [TESTING.md](TESTING.md) for prerequisites and suite limitations. Report 
 
 ## Submit and Review
 
-- Default branch: `main`. Working branch pattern: `feature/<topic>`.
+- Default branch: `main`. Work happens on `main` only (maintainer, 2026-12-13): no feature branches.
 - Commit format: Imperative present tense, referencing roadmap IDs where applicable.
 - A change is ready when its scope is clear, relevant checks pass, user and migration impact is described, sensitive data is absent, and the documentation it invalidated has been updated.
 

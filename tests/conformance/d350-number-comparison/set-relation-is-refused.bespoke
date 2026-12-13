@@ -1,0 +1,14 @@
+# A comparison needs a property, which has one value; a set relation has any number of rows.
+# pins: D-350
+# expect error: ComparisonNeedsProperty 13:6
+
+scene: Yard
+cast: Scout
+marks: Gate
+
+relation Gold(who, n)
+relation Rich(place)
+
+on cue Rings(Scout):
+  if Gold(Scout) >= 3:
+    remember Rich(Yard)

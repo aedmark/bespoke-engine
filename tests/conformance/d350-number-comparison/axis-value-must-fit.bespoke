@@ -1,0 +1,14 @@
+# A comparison against an axis takes a number the axis can hold, -10 to +10.
+# pins: D-350; D-144
+# expect error: InvalidAxisValue 13:22
+
+scene: Yard
+cast: Scout
+marks: Gate
+
+axis Mercy between Vengeance and Pity
+relation Rich(place)
+
+on cue Rings(Scout):
+  if Mercy(Scout) >= 11:
+    remember Rich(Yard)

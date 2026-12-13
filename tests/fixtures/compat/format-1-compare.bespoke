@@ -1,0 +1,13 @@
+scene: Hall
+cast: Hero
+marks: Door
+property Gold(who, n)
+axis Mercy between Vengeance and Pity
+relation Rich(place)
+
+remember Gold(Hero, 4)
+remember Mercy(Hero, -3)
+
+on cue Rings(Hero):
+  if Gold(Hero) >= 3 and Mercy(Hero) < 0:
+    remember Rich(Hall)

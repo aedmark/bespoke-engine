@@ -1,0 +1,45 @@
+# `if Gold(Hero) >= 3` compares a property's value with a number; four ordering operators.
+# pins: D-350; script_spec.md "Statements and Conditions"
+# input: 0 use lamp
+# expect fact: AtLeast3(Yard)
+# expect fact: AtLeast5(Yard)
+# expect no fact: Over5(Yard)
+# expect fact: AtMost5(Yard)
+# expect no fact: Under5(Yard)
+# expect fact: Under6(Yard)
+# expect fact: Both(Yard)
+
+scene: Yard
+cast: Scout
+props: Lamp
+marks: Gate
+
+property Gold(who, n)
+relation AtLeast3(place)
+relation AtLeast5(place)
+relation Over5(place)
+relation AtMost5(place)
+relation Under5(place)
+relation Under6(place)
+relation Both(place)
+
+remember Gold(Scout, 5)
+
+on cue Uses(Scout, Lamp):
+  if Gold(Scout) >= 3:
+    remember AtLeast3(Yard)
+  if Gold(Scout) >= 5:
+    remember AtLeast5(Yard)
+  if Gold(Scout) > 5:
+    remember Over5(Yard)
+  if Gold(Scout) <= 5:
+    remember AtMost5(Yard)
+  if Gold(Scout) < 5:
+    remember Under5(Yard)
+  if Gold(Scout) < 6 and Gold(Scout) > 4:
+    remember Under6(Yard)
+  if Gold(Scout) >= 1 or roll 2d6 >= 20:
+    remember Both(Yard)
+
+routine Idle(Scout):
+  wait 20 ticks

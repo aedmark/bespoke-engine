@@ -102,6 +102,7 @@ Each entry names a job, the form that does it, and where the full rules are. The
 | --- | --- | --- |
 | Test several things in one line | `if A and B:`, `if A or B:`, `if not (A or B):`; mixing `and` with `or` needs parentheses | [Statements and conditions](script_spec.md#statements-and-conditions) |
 | Choose between three or more cases | `if A:`, then `else if B:`, then `else:` | [Statements and conditions](script_spec.md#statements-and-conditions) |
+| Compare a number | `if Gold(Hero) >= 3:` (also `>`, `<=`, `<`; a Hero with no Gold fails all four) | [Statements and conditions](script_spec.md#statements-and-conditions) |
 | Ask "at least N of these" | `if 3 of Clue(_, _):`, or `if 5 points of Clue(_, _):` to add the third slot | [Statements and conditions](script_spec.md#statements-and-conditions) |
 | Leave a result to chance | `if roll 2d6 >= 8:`; `rewinds reroll` makes a rewound roll fall again | [Statements and conditions](script_spec.md#statements-and-conditions) |
 

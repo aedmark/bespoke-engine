@@ -1,0 +1,14 @@
+# The right side of a comparison is a whole number.
+# pins: D-350
+# expect error: UnexpectedToken 13:21
+
+scene: Yard
+cast: Scout
+marks: Gate
+
+property Gold(who, n)
+relation Rich(place)
+
+on cue Rings(Scout):
+  if Gold(Scout) >= Scout:
+    remember Rich(Yard)

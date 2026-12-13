@@ -1,0 +1,31 @@
+# A subject with no value fails every comparison, so `<= 3` is not true for someone with none.
+# pins: D-350
+# input: 0 use lamp
+# expect no fact: LeastZero(Yard)
+# expect no fact: AtMost3(Yard)
+# expect no fact: Under3(Yard)
+# expect fact: Else(Yard)
+
+scene: Yard
+cast: Scout
+props: Lamp
+marks: Gate
+
+property Gold(who, n)
+relation LeastZero(place)
+relation AtMost3(place)
+relation Under3(place)
+relation Else(place)
+
+on cue Uses(Scout, Lamp):
+  if Gold(Scout) >= 0:
+    remember LeastZero(Yard)
+  if Gold(Scout) <= 3:
+    remember AtMost3(Yard)
+  if Gold(Scout) < 3:
+    remember Under3(Yard)
+  else:
+    remember Else(Yard)
+
+routine Idle(Scout):
+  wait 20 ticks

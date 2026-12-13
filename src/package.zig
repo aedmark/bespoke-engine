@@ -5602,6 +5602,24 @@ test "D-349: compatibility fixture format-1-or-groups.bspk loads with its or bra
     try testing.expectEqual(@as(u8, 1), loaded.reactive_rules.items[0].clauses[2].group);
 }
 
+test "D-350: compatibility fixture format-1-compare.bspk loads and its bytecode holds query_compare" {
+    const testing = std.testing;
+    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-compare.bspk", testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(fixture);
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var stream: std.Io.Reader = .fixed(fixture);
+    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+    defer loaded.deinit();
+    var found: usize = 0;
+    for (loaded.chunk.code.items) |byte| {
+        if (byte == @intFromEnum(bytecode_mod.Opcode.query_compare)) found += 1;
+    }
+    try testing.expect(found >= 2);
+}
+
 test "D-272: respond tables ride in a required RESP section, written only when used" {
     const testing = std.testing;
     const script =

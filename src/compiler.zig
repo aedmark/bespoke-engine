@@ -807,6 +807,15 @@ pub fn dialogue_sources(arena: std.mem.Allocator, source: []const u8, files: ?Fi
                     try out.print(b.a, "{d} points of ", .{x.threshold});
                     try b.pattern(out, x.pattern);
                 },
+                .compare => |x| {
+                    try b.pattern(out, x.pattern);
+                    try out.print(b.a, " {s} {s}", .{ switch (x.op) {
+                        .gte => ">=",
+                        .gt => ">",
+                        .lte => "<=",
+                        .lt => "<",
+                    }, x.value });
+                },
                 .roll_gte => |r| try out.print(b.a, "roll {d}d{d} at least {d}", .{ r.count, r.sides, r.threshold }),
                 .near => |n| try out.print(b.a, "{s} is {s}near {s}", .{ n.a, if (n.negated) "not " else "", n.b }),
                 .all_of, .any_of => |parts| for (parts, 0..) |part, i| {
@@ -1194,6 +1203,7 @@ fn failure_message(err: anyerror) []const u8 {
         error.DilemmaCrossesRedLine => "this action is on the actor's red lines, so no tier may take it",
         error.InvalidAxis => "invalid axis; its name is already a relation, or the script declares too many axes",
         error.InvalidAxisValue => "a value on an axis needs a character and a whole number from -10 to +10",
+        error.ComparisonNeedsProperty => "a comparison reads a property relation's one value; declare it with 'property', or use '3 points of' to total a set",
         error.NegativeValueOutsideAxis => "only a value on a declared axis may be negative",
         error.InvalidHeight => "a Raised height is at most 120 art pixels, and a Lowered one at most 64",
         error.HintTextTooLong => "a generated hint does not fit the caller's buffer",

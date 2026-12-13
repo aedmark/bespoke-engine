@@ -65,6 +65,12 @@ pub const Opcode = enum(u8) {
     /// the mask. Operands: wildcard_mask: u8, threshold: u32. Pushes 1 when the total reaches
     /// it, else 0. The pattern names one term to match and treats the third slot as points.
     query_points = 0x35,
+    /// Compare a property's value with a number (P73-12, D-350). Pops the provided arguments per
+    /// the mask (subject, then relation, always `0x03`). Operands: wildcard_mask: u8, flags: u8
+    /// (bits 0 to 1: 0 `>=`, 1 `>`, 2 `<=`, 3 `<`; bit 2: compare as signed, for an axis),
+    /// value: u32. Pushes 1 when the subject has a value and the comparison holds, else 0. A
+    /// reader from 1.12 or earlier refuses the package (`InvalidOpcode`).
+    query_compare = 0x36,
 
     // --- Temporal & Fiber Scheduling (D-004) ---
     /// Yields execution of the active fiber until the next tick.
@@ -264,6 +270,10 @@ pub fn validate(code: []const u8) ValidationError!void {
                 if (arg_count < 1 or arg_count > 3) return error.InvalidOperand;
             },
             .query_count, .query_points => try skip_bytes(code, &pc, 5),
+            .query_compare => {
+                try skip_bytes(code, &pc, 6);
+                if (code[pc - 5] > 7) return error.InvalidOperand;
+            },
             .count_facts => try skip_bytes(code, &pc, 1),
             .format_text => {
                 try skip_bytes(code, &pc, 4);
@@ -391,6 +401,14 @@ pub const BytecodeChunk = struct {
         _ = try self.emit_op(op);
         try self.emit_u8(mask);
         try self.emit_u32(threshold);
+    }
+
+    /// Emits `query_compare` (P73-12, D-350); `op` is 0 to 3 as the opcode documents.
+    pub fn emit_query_compare(self: *BytecodeChunk, mask: u8, op: u8, signed: bool, value: u32) !void {
+        _ = try self.emit_op(.query_compare);
+        try self.emit_u8(mask);
+        try self.emit_u8(op | (if (signed) @as(u8, 4) else 0));
+        try self.emit_u32(value);
     }
 
     pub fn emit_jump(self: *BytecodeChunk, op: Opcode, offset: i16) !void {
@@ -538,6 +556,15 @@ test "bytecode chunk emission and opcode reading" {
     const scene_val = std.mem.readInt(u32, bytes[20..24], .little);
     try testing.expectEqual(@as(u32, 202), scene_val);
     try validate(bytes);
+}
+
+test "D-350: validate reads query_compare as mask, flags, and a u32 value, with flags 0 to 7" {
+    const testing = std.testing;
+    const op = @intFromEnum(Opcode.query_compare);
+    try validate(&.{ op, 0x03, 0x00, 0, 0, 0, 0 });
+    try validate(&.{ op, 0x03, 0x07, 0xFD, 0xFF, 0xFF, 0xFF });
+    try testing.expectError(error.InvalidOperand, validate(&.{ op, 0x03, 0x08, 0, 0, 0, 0 }));
+    try testing.expectError(error.TruncatedBytecode, validate(&.{ op, 0x03, 0x00, 0, 0 }));
 }
 
 test "bytecode validate rejects malformed opcodes, operands, jumps, and oversize chunks" {

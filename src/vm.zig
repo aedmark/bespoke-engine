@@ -1,4 +1,5 @@
 const std = @import("std");
+const value_mod = @import("value.zig");
 const dice_mod = @import("dice.zig");
 const world_mod = @import("world.zig");
 const bytecode_mod = @import("bytecode.zig");
@@ -1361,6 +1362,16 @@ pub const VM = struct {
             },
             .count_at_least => |c| return self.aggregate_ast(c.pattern, false) >= c.threshold,
             .points_at_least => |c| return self.aggregate_ast(c.pattern, true) >= c.threshold,
+            .compare => |c| {
+                const subj = self.world.lookup_entity(c.pattern.args[0]) orelse return false;
+                const rel = self.world.lookup_relation(c.pattern.relation) orelse return false;
+                const signed = self.world.value_bound(rel) != null;
+                const value = if (signed)
+                    value_mod.encode_literal(c.value) orelse return false
+                else
+                    std.fmt.parseInt(u32, c.value, 10) catch return false;
+                return self.compare_property(subj.to_int(), rel.to_int(), @intFromEnum(c.op) | (if (signed) @as(u8, 4) else 0), value);
+            },
             .near => |n| {
                 const a = self.world.lookup_entity(n.a) orelse return n.negated;
                 const b = self.world.lookup_entity(n.b) orelse return n.negated;
@@ -1378,6 +1389,23 @@ pub const VM = struct {
             },
             .not_group => |inner| return !self.eval_expr(inner.*),
         }
+    }
+
+    /// `query_compare` (P73-12, D-350): the property's value against `value`, false when the
+    /// subject has none. Bit 2 of `flags` compares as signed, for an axis.
+    fn compare_property(self: *VM, subj: u32, rel: u16, flags: u8, value: u32) bool {
+        const have = self.world.get_property(EntityId.from_int(subj), RelationKind.from_int(rel)) orelse return false;
+        const signed = (flags & 4) != 0;
+        const order: std.math.Order = if (signed)
+            std.math.order(@as(i32, @bitCast(have)), @as(i32, @bitCast(value)))
+        else
+            std.math.order(have, value);
+        return switch (flags & 3) {
+            0 => order != .lt,
+            1 => order == .gt,
+            2 => order != .gt,
+            else => order == .lt,
+        };
     }
 
     /// Counts facts matching a parsed pattern, or sums their third slots (P44-02). An unknown
@@ -1591,6 +1619,15 @@ pub const VM = struct {
                     const rel = if (rel_raw) |r| RelationKind.from_int(r) else null;
                     const has = self.world.has_fact(subj, rel, obj);
                     try cond_push(&temp_stack, &temp_sp, if (has) 1 else 0);
+                },
+                .query_compare => {
+                    const mask = try read_u8(code, &pc);
+                    const flags = try read_u8(code, &pc);
+                    const value = try read_u32(code, &pc);
+                    if ((mask & 0x03) != 0x03) return error.InvalidOperand;
+                    const rel = try to_u16_operand(try cond_pop(&temp_stack, &temp_sp));
+                    const subj = try cond_pop(&temp_stack, &temp_sp);
+                    try cond_push(&temp_stack, &temp_sp, @intFromBool(self.compare_property(subj, rel, flags, value)));
                 },
                 .query_count, .query_points => {
                     const points = op == .query_points;
@@ -1832,6 +1869,15 @@ pub const VM = struct {
                         obj,
                     );
                     try f.push(if (has) 1 else 0);
+                },
+                .query_compare => {
+                    const mask = try read_u8(code, &f.pc);
+                    const flags = try read_u8(code, &f.pc);
+                    const value = try read_u32(code, &f.pc);
+                    if ((mask & 0x03) != 0x03) return error.InvalidOperand;
+                    const rel = try to_u16_operand(try f.pop());
+                    const subj = try f.pop();
+                    try f.push(@intFromBool(self.compare_property(subj, rel, flags, value)));
                 },
                 .query_count, .query_points => {
                     const points = op == .query_points;

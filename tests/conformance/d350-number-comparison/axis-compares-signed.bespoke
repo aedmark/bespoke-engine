@@ -1,0 +1,37 @@
+# An axis value is -10 to +10, compared as a signed number: -3 is below 0, not above 5.
+# pins: D-350; D-144
+# input: 0 use lamp
+# expect fact: AtLeastMinus3(Yard)
+# expect fact: Negative(Yard)
+# expect no fact: NotNegative(Yard)
+# expect no fact: AboveFive(Yard)
+# expect fact: AboveMinus5(Yard)
+
+scene: Yard
+cast: Scout
+props: Lamp
+marks: Gate
+
+axis Mercy between Vengeance and Pity
+relation AtLeastMinus3(place)
+relation Negative(place)
+relation NotNegative(place)
+relation AboveFive(place)
+relation AboveMinus5(place)
+
+remember Mercy(Scout, -3)
+
+on cue Uses(Scout, Lamp):
+  if Mercy(Scout) >= -3:
+    remember AtLeastMinus3(Yard)
+  if Mercy(Scout) < 0:
+    remember Negative(Yard)
+  if Mercy(Scout) >= 0:
+    remember NotNegative(Yard)
+  if Mercy(Scout) > 5:
+    remember AboveFive(Yard)
+  if Mercy(Scout) > -5:
+    remember AboveMinus5(Yard)
+
+routine Idle(Scout):
+  wait 20 ticks

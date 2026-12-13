@@ -78,8 +78,15 @@ pub const FactPattern = struct {
     group: u8 = 0,
 };
 
+/// The ordering operators of a number comparison (P73-12, D-350).
+pub const CompareOp = enum { gte, gt, lte, lt };
+
 pub const Expr = union(enum) {
     roll_gte: struct { count: u8, sides: u8, threshold: u32 },
+    /// `Gold(Hero) >= 3` (P73-12, D-350): the value of a property relation compared with a
+    /// whole number. False when the subject has no value. `value` is the number as written
+    /// (`-3` on an axis); codegen encodes it.
+    compare: struct { pattern: FactPattern, op: CompareOp, value: []const u8 },
     not_fact: FactPattern,
     has_fact: FactPattern,
     /// `2 of Clue(_)`: at least `threshold` facts match the pattern (P44-02).
@@ -7611,6 +7618,24 @@ pub const Parser = struct {
                 return Expr{ .has_fact = .{ .relation = "Said", .args = pat_args } };
             } else {
                 const pat = try self.finish_fact_pattern(first);
+                const op: ?CompareOp = switch (self.current.tag) {
+                    .gte => .gte,
+                    .gt => .gt,
+                    .lte => .lte,
+                    .lt => .lt,
+                    else => null,
+                };
+                if (op) |o| {
+                    if (pat.args.len != 1)
+                        return self.set_error("a comparison reads one value: write 'Gold(Hero) >= 3', naming only the subject", .{});
+                    const word = self.current.slice;
+                    try self.advance();
+                    if (self.current.tag != .number)
+                        return self.set_error("expected a whole number after '{s}', found '{s}'", .{ word, self.current.slice });
+                    const value = self.current.slice;
+                    try self.advance();
+                    return Expr{ .compare = .{ .pattern = pat, .op = o, .value = value } };
+                }
                 return Expr{ .has_fact = pat };
             }
         } else {

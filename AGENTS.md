@@ -54,8 +54,7 @@ Do not manufacture ceremony: typo-only or mechanical changes do not need a decis
 
 ## Working agreement
 
-- Default branch: `main`.
-- Working branch pattern: `feature/<topic>`.
+- Default branch: `main`. Work happens on `main` only (maintainer, 2026-12-13): do not create branches; commit and push only when asked.
 - Commit format: Imperative present tense, referencing roadmap IDs where applicable.
 - Release scheme: Semantic versioning (current release: `1.12.0`).
 

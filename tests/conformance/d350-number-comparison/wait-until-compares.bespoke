@@ -1,0 +1,29 @@
+# `wait until Gold(Scout) >= 3` ends when the value reaches 3, and a rule body or choice guard
+# reads the same condition.
+# pins: D-350; D-335
+# ticks: 12
+# expect fact: Rich(Yard)
+# expect no fact: TooEarly(Yard)
+
+scene: Yard
+cast: Scout, Guide
+marks: Gate
+
+property Gold(who, n)
+relation Rich(place)
+relation TooEarly(place)
+
+remember Gold(Scout, 1)
+
+routine Idle(Scout):
+  wait until Gold(Scout) >= 3
+  if Gold(Scout) < 3:
+    remember TooEarly(Yard)
+  remember Rich(Yard)
+
+routine Earn(Guide):
+  wait 3 ticks
+  remember Gold(Scout, 2)
+  wait 3 ticks
+  remember Gold(Scout, 4)
+  wait 20 ticks

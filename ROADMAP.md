@@ -85,7 +85,8 @@ Goal (maintainer, 2026-12-12): close the places where the script language strays
   - Done 2026-12-13 as the maintainer chose (D-348): a task index in the guide, 334 `if P` / `if not P` pairs written with `else:`, and 42 nested `if` pairs with `and`; no compiler change.
 - [x] P73-11 `or` in `when` rules and `where` guards: both took `and` (and a comma) but not `or`. Split from P73-01 by the maintainer.
   - Done 2026-12-13 as the maintainer chose (D-349): `when A or B:` fires when the whole condition turns true; `or` after a `Rel(...)` rule and in handler `where` guards only; a variable only some branches bind is a compile error when read; a new required `ORGP` package section, so older readers refuse by name. The three duplicate rule pairs in the Weathercock proof now use `or`.
-- [ ] P73-12 Number comparison: `if Gold(Hero) >= 3` is refused. Today only `3 points of Gold(Hero, _)` says "at least", and nothing says less than or equal to. Open: which operators, how a missing value reads, and whether a new opcode (which an older 1.x engine refuses) is acceptable. Split from P73-01 by the maintainer.
+- [x] P73-12 Number comparison: `if Gold(Hero) >= 3` is refused. Today only `3 points of Gold(Hero, _)` says "at least", and nothing says less than or equal to. Open: which operators, how a missing value reads, and whether a new opcode (which an older 1.x engine refuses) is acceptable. Split from P73-01 by the maintainer.
+  - Done 2026-12-13 as the maintainer chose (D-350): `>=`, `>`, `<=`, `<` on a property relation's value, false for a missing value, signed on axes, in `if`, `else if`, `wait until`, and choice guards; a new opcode `query_compare` (0x36), so older engines refuse the package. `when` and `where` keep their forms.
 
 ## Phase 42: Release Preparation (Deferred Item)
 
