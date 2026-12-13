@@ -43,13 +43,13 @@ Ivo is imprisoned
 
 degradation CausticGrogCups:
   substance CausticGrog
-  stage GrogSound 4
-  stage Pitted 3
-  stage Buckling 2
-  stage GrogFailed 0
-  vessel CupA 10 10 GrogSound
-  vessel CupB 10 0 GrogSound
-  vessel CupC 10 0 GrogSound
+  stage GrogSound lasts 4 ticks
+  stage Pitted lasts 3 ticks
+  stage Buckling lasts 2 ticks
+  stage GrogFailed lasts forever
+  vessel CupA holds 10, filled 10, starts GrogSound
+  vessel CupB holds 10, filled 0, starts GrogSound
+  vessel CupC holds 10, filled 0, starts GrogSound
   spill 1
 
 respond GrogBarrel:

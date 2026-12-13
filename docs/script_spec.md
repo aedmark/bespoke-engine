@@ -337,20 +337,35 @@ Scripts may carry immutable configuration for engine mechanics alongside executa
 
 ```bespoke
 society Hamlet:
-  need Hunger high 100 3 1 55 trade Baker 5 50 5 80 60 10 "a meal"
-  need Energy low 100 2 0 22 stay Cottages 14 90 sleeping true "tired" "sleep"
-  member Baker 30 working:
-    need Hunger 25 none none
-    need Energy 85 none none
-    routine working 1 Bakery
-    work Bakery 5 1 true
+  need Hunger:
+    worse high
+    max 100
+    worsens 3, at rest 1
+    seeks at 55
+    trade from Baker: price 5, relief 50, floor 5
+    steals past 80: relief 60, floor 10
+    item "a meal"
+  need Energy:
+    worse low
+    max 100
+    worsens 2, at rest 0
+    seeks at 22
+    stay at Cottages: restore 14, until 90
+    activity sleeping, unaware
+    state "tired", verb "sleep"
+  member Baker:
+    gold 30, idle working
+    need Hunger starts 25
+    need Energy starts 85
+    routine working every 1 tick at Bakery
+    work at Bakery every 5 ticks, earns 1, restocks
     merchant Bakery Bread
     owns Bread
     carries Bread
   enforcer Constable
   holding Jail
   gathering Square
-  flight Farm Cottages 4
+  flight to Farm then Cottages every 4 ticks
   friend Baker Constable
 
 duel RiddleContest:
@@ -366,10 +381,10 @@ duel RiddleContest:
 
 degradation ReactiveContainers:
   substance TestReagent
-  stage Sound 120
-  stage Etched 80
-  stage Failed 0
-  vessel TestVial 12 8 Sound
+  stage Sound lasts 120 ticks
+  stage Etched lasts 80 ticks
+  stage Failed lasts forever
+  vessel TestVial holds 12, filled 8, starts Sound
   spill 1
   relations Contains Volume ContainerStage ContainerExposure ContainerFailedAt
 ```
@@ -380,7 +395,17 @@ Society `need` and `member` order is significant. It establishes need and roster
 
 The engine runs a declared society by itself (D-219): its starting facts are written on the first tick, and every tick moves its members after the script's rules. A host writes no code for it.
 
-The complete society directive set is:
+### Labelled rows (P73-07, D-345)
+
+Society and degradation rows are written with a word before each value, as above. Each labelled row compiles to the same declaration as the positional row the next table lists, which stays valid (D-173):
+
+- `need Name:` opens a block of parts, in any order, each once, separated by commas or lines: `worse high|low`, `max N`, `worsens N` (pressure added each tick), `at rest N` (added each tick while the member stays for another need), `seeks at N`, and then either `trade from <Provider>|none: price N, relief N, floor N`, `steals past N: relief N, floor N` or `never steals`, and `item "..."`; or `stay at <Place>: restore N, until N`, `activity <Activity>` with `unaware` when a member staying for it cannot witness crimes or hear rumours, and `state "...", verb "..."`. `relief` and `floor` on the `steals` line are the theft's. Every part is required; a missing, repeated, or unknown part is an error naming it, and a trade need takes no stay parts or the reverse.
+- `member Name:` takes `gold N` and `idle <Activity>` as lines in its block. A member's `need Name starts N` takes `, worsens N` and `, buys from <Name>` when the member's differ from the society need's; left out, the society need's own apply, as `none` does in the positional row.
+- `routine [Activity] every N ticks at Stop, Stop`, `work at Place every N ticks, earns N[, restocks]`, and the society's `flight to Place [then Place] every N ticks`.
+- `stage Name lasts N ticks`, `stage Name lasts forever` for the last stage, and `vessel Name holds N, filled N, starts Stage`.
+- A flag (`unaware`, `restocks`) is written when true, as `broadcaster` is.
+
+The complete society directive set, in its positional form, is:
 
 | Scope | Directive |
 | --- | --- |

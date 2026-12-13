@@ -59,46 +59,66 @@ look TavernHearth: "Crackling stone hearth inside the village tavern."
 look SheriffJail: "Iron-barred holding cell inside the Sheriff's Post."
 
 society VillageSociety:
-  need Hunger high 100 3 1 55 trade Baker 5 50 5 80 60 10 "a warm meal"
-  need Energy low 100 2 0 22 stay Cottages 14 90 sleeping true "exhausted" "sleep"
-  member Sheriff 25 patrolling:
-    need Hunger 20 none Innkeeper
-    need Energy 90 none none
-    routine patrolling 5 TownSquare, SheriffsPost
-  member Baker 30 working:
-    need Hunger 25 none none
-    need Energy 85 none none
-    routine working 1 Bakery
-    work Bakery 5 1 true
+  need Hunger:
+    worse high
+    max 100
+    worsens 3, at rest 1
+    seeks at 55
+    trade from Baker: price 5, relief 50, floor 5
+    steals past 80: relief 60, floor 10
+    item "a warm meal"
+  need Energy:
+    worse low
+    max 100
+    worsens 2, at rest 0
+    seeks at 22
+    stay at Cottages: restore 14, until 90
+    activity sleeping, unaware
+    state "exhausted", verb "sleep"
+  member Sheriff:
+    gold 25, idle patrolling
+    need Hunger starts 20, buys from Innkeeper
+    need Energy starts 90
+    routine patrolling every 5 ticks at TownSquare, SheriffsPost
+  member Baker:
+    gold 30, idle working
+    need Hunger starts 25
+    need Energy starts 85
+    routine working every 1 tick at Bakery
+    work at Bakery every 5 ticks, earns 1, restocks
     merchant Bakery BreadLoaf
     owns BreadLoaf
     carries BreadLoaf
-  member Farmer 15 working:
-    need Hunger 45 none none
-    need Energy 80 none none
-    routine working 6 Farm, TownSquare
-    work Farm 4 2 false
+  member Farmer:
+    gold 15, idle working
+    need Hunger starts 45
+    need Energy starts 80
+    routine working every 6 ticks at Farm, TownSquare
+    work at Farm every 4 ticks, earns 2
     owns WheatBundle
-  member Innkeeper 25 working:
-    need Hunger 30 none Innkeeper
-    need Energy 85 none none
-    routine working 1 Tavern
-    work Tavern 5 1 false
+  member Innkeeper:
+    gold 25, idle working
+    need Hunger starts 30, buys from Innkeeper
+    need Energy starts 85
+    routine working every 1 tick at Tavern
+    work at Tavern every 5 ticks, earns 1
     merchant Tavern AleMug
     owns AleMug
-  member Gossip 12 socializing:
-    need Hunger 35 none none
-    need Energy 90 none none
-    routine none 4 TownSquare, Bakery, Tavern
+  member Gossip:
+    gold 12, idle socializing
+    need Hunger starts 35
+    need Energy starts 90
+    routine every 4 ticks at TownSquare, Bakery, Tavern
     broadcaster
-  member Drifter 0 socializing:
-    need Hunger 64 4 none
-    need Energy 75 none none
-    routine none 1 TownSquare
+  member Drifter:
+    gold 0, idle socializing
+    need Hunger starts 64, worsens 4
+    need Energy starts 75
+    routine every 1 tick at TownSquare
   enforcer Sheriff
   holding SheriffsPost
   gathering TownSquare
-  flight Farm Cottages 4
+  flight to Farm then Cottages every 4 ticks
   friend Baker Farmer
   friend Baker Gossip
   friend Farmer Innkeeper

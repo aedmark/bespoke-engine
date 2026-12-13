@@ -1307,6 +1307,12 @@ test "P40-01: lexical, syntax, numeric, and semantic diagnostics retain their so
         .{ .source = "marks: Gate\nwhen Guard arrives at Gtae:\n  wait 1 ticks", .message = "arrival at undeclared mark 'Gtae'", .line = 2, .column = 23, .hint = "Gate" },
         .{ .source = "scene Yard:\n  marks: Gate\ngrid Floor in Yard:\n  size 2 2\n  cell 10\n  place Gtae 0 0", .message = "no grid placement mark has this name", .line = 6, .column = 9, .hint = "Gate" },
         .{ .source = "entity Guard\nalias Guard: \"guard!\"", .message = "alias phrases may use letters, digits, spaces, and apostrophes", .line = 2, .column = 7 },
+        .{ .source = "society S:\n  gathering Sq\n  flight to Sq every 2 ticks\n  need Hunger:\n    worse high, max 100\n    worsens 3, at rest 1\n    seeks at 55\n    trade from none: price 5, relief 50, floor 5\n    never steals", .message = "need 'Hunger' is missing 'item'", .line = 4, .column = 14 },
+        .{ .source = "society S:\n  gathering Sq\n  flight to Sq every 2 ticks\n  need Hunger:\n    worse high, max 100, max 90", .message = "need 'Hunger' gives 'max' twice", .line = 5, .column = 26 },
+        .{ .source = "society S:\n  gathering Sq\n  flight to Sq every 2 ticks\n  need Hunger:\n    worse high, hunger 3", .message = "need 'Hunger' has no part 'hunger'", .line = 5, .column = 17 },
+        .{ .source = "society S:\n  gathering Sq\n  flight to Sq every 2 ticks\n  need Rest:\n    worse low, max 100\n    worsens 1, at rest 0\n    seeks at 20\n    stay at Sq: restore 9, until 90\n    activity sleeping\n    state \"weary\", verb \"rest\"\n    price 4", .message = "need 'Rest' stays, so it takes no trade parts", .line = 4, .column = 12 },
+        .{ .source = "society S:\n  gathering Sq\n  flight to Sq every 2 ticks\n  member Baker:\n    idle working", .message = "member 'Baker' is missing 'gold N'", .line = 4, .column = 15 },
+        .{ .source = "degradation D:\n  substance Grog\n  stage Sound lasts 0 ticks", .message = "stage 'Sound' lasts 0 ticks; write 'lasts forever' for the last stage", .line = 3, .column = 28 },
     };
     for (cases) |case| {
         const result = check_source(testing.allocator, case.source);

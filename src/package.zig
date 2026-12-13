@@ -4126,6 +4126,86 @@ fn compile_for_test(allocator: std.mem.Allocator, world: *World, spatial: ?*Spat
     return @import("compiler.zig").compile_source(allocator, world, spatial, source);
 }
 
+test "D-345: labelled society and degradation rows compile to the positional rows' package" {
+    const head =
+        \\scene Town:
+        \\  cast: Baker, Drifter
+        \\  marks: Bakery, Cottages, Square, Farm
+        \\
+    ;
+    const positional = head ++
+        \\society Hamlet:
+        \\  need Hunger high 100 3 1 55 trade Baker 5 50 5 80 60 10 "a meal"
+        \\  need Energy low 100 2 0 22 stay Cottages 14 90 sleeping true "tired" "sleep"
+        \\  member Baker 30 working:
+        \\    need Hunger 25 none none
+        \\    need Energy 85 none none
+        \\    routine working 1 Bakery
+        \\    work Bakery 5 1 true
+        \\    merchant Bakery Bread
+        \\  member Drifter 0 socializing:
+        \\    need Hunger 64 4 Baker
+        \\    need Energy 75 none none
+        \\    routine none 4 Square, Bakery
+        \\    work Farm 4 2 false
+        \\  gathering Square
+        \\  flight Farm Cottages 4
+        \\degradation Cups:
+        \\  substance Grog
+        \\  stage Sound 4
+        \\  stage Failed 0
+        \\  vessel CupA 10 8 Sound
+        \\
+    ;
+    const labelled = head ++
+        \\society Hamlet:
+        \\  need Hunger:
+        \\    item "a meal"
+        \\    worse high
+        \\    max 100
+        \\    worsens 3, at rest 1
+        \\    seeks at 55
+        \\    steals past 80: relief 60, floor 10
+        \\    trade from Baker: price 5, relief 50, floor 5
+        \\  need Energy:
+        \\    worse low, max 100
+        \\    worsens 2, at rest 0
+        \\    seeks at 22
+        \\    stay at Cottages: restore 14, until 90
+        \\    activity sleeping, unaware
+        \\    state "tired", verb "sleep"
+        \\  member Baker:
+        \\    gold 30, idle working
+        \\    need Hunger starts 25
+        \\    need Energy starts 85
+        \\    routine working every 1 tick at Bakery
+        \\    work at Bakery every 5 ticks, earns 1, restocks
+        \\    merchant Bakery Bread
+        \\  member Drifter:
+        \\    idle socializing
+        \\    gold 0
+        \\    need Hunger starts 64, worsens 4, buys from Baker
+        \\    need Energy starts 75
+        \\    routine every 4 ticks at Square, Bakery
+        \\    work at Farm every 4 ticks, earns 2
+        \\  gathering Square
+        \\  flight to Farm then Cottages every 4 ticks
+        \\degradation Cups:
+        \\  substance Grog
+        \\  stage Sound lasts 4 ticks
+        \\  stage Failed lasts forever
+        \\  vessel CupA holds 10, filled 8, starts Sound
+        \\
+    ;
+    var a = std.array_list.Managed(u8).init(std.testing.allocator);
+    defer a.deinit();
+    var b = std.array_list.Managed(u8).init(std.testing.allocator);
+    defer b.deinit();
+    try package_of(std.testing.allocator, positional, &a);
+    try package_of(std.testing.allocator, labelled, &b);
+    try std.testing.expectEqualSlices(u8, a.items, b.items);
+}
+
 /// Writes `source`'s program as a package into `out`.
 fn package_of(allocator: std.mem.Allocator, source: []const u8, out: *std.array_list.Managed(u8)) !void {
     var world = try World.init(allocator, 1024 * 1024);

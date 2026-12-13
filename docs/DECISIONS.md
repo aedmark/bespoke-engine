@@ -4353,6 +4353,17 @@ The first two always warn, being wrong whatever was meant; the last two need the
 
 **Alternatives:** runtime parameters in locals (a dialogue would need a frame of its own, against D-206's inline model); allowing a dialogue to call itself with other values (needs a depth bound and loses D-206's guarantee that every conversation is a finite tree).
 
+## D-345 Labelled Society and Degradation Rows (2026-12-12, status: accepted; P73-07, keeps D-173)
+**Context.** A society `need` row was thirteen or fourteen values in a fixed order (`need Hunger high 100 3 1 55 trade Baker 5 50 5 80 60 10 "a meal"`), unreadable without the reference; member, routine, work, flight, degradation stage, and vessel rows were shorter versions of the same problem. The positional rows are frozen 1.0 syntax (D-173). The maintainer chose, on 2026-12-12, an indented block for `need`, labelled member and degradation rows (not duel rows or prop areas), every value required, and rewriting the shipped scripts.
+
+**Decision.** A `need Name:` block holds labelled parts in any order, each once, separated by commas or lines: `worse`, `max`, `worsens`, `at rest`, `seeks at`, and either `trade from` with `price`, `relief`, `floor`, `steals past N: relief N, floor N` or `never steals`, and `item`; or `stay at` with `restore`, `until`, `activity`, `unaware`, `state`, and `verb`. Labelled rows: `member Name:` with `gold N` and `idle <Activity>` lines; a member's `need Name starts N[, worsens N][, buys from <Name>]`; `routine [Activity] every N ticks at Stops`; `work at Place every N ticks, earns N[, restocks]`; `flight to Place [then Place] every N ticks`; `stage Name lasts N ticks` or `lasts forever`; `vessel Name holds N, filled N, starts Stage`. The labels are `worsens` and `at rest`, not "rate", because both add pressure, which makes a `worse high` value rise and a `worse low` one fall.
+
+"Every value required" holds for numbers and names. Two kinds of slot are read by the existing conventions instead: a flag (`unaware`, `restocks`) is written when true, as `broadcaster` and `enforcer` are; and a slot whose positional value is `none` meaning "the society's own" (a member need's rate and provider, a routine's activity, flight's second place) is left out. `never steals` compiles to no critical value and zero theft relief and floor, which the engine never reads without one.
+
+**Consequences.** No bytecode, package, or save change: the four shipped scripts with a society or degradation (Harbour, the Living Village, the Larkspur Observatory, Caustic Grog) compile to byte-identical packages after the rewrite, and a package test compiles a positional and a labelled script that use every form and compares the bytes. The positional rows stay valid; the compatibility fixtures and the D-219 conformance case keep them. Errors name the missing, repeated, or unknown part.
+
+**Alternatives:** labels on one line in the positional order (still a long line); keeping the rows and labelling them in the Studio (the script stays unreadable); defaults for common values (each default a decision kept under D-173).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

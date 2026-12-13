@@ -1028,7 +1028,7 @@
           "id": "container-degradation-and-caustic-grog",
           "title": "Container Degradation and The Caustic Grog Sprint",
           "summary": "Script-declared vessels lose volume through movement spill and advance through ordered TTL damage stages to a terminal failure location, while atomic pours conserve every remaining measure.",
-          "synopsis": "degradation CausticGrogCups: stage GrogSound 4 ... vessel CupA 10 10 GrogSound  |  spill 1  |  zig build run-proof -- --grog [--headless]",
+          "synopsis": "degradation CausticGrogCups: stage GrogSound lasts 4 ticks ... vessel CupA holds 10, filled 10, starts GrogSound  |  spill 1  |  zig build run-proof -- --grog [--headless]",
           "tags": ["containers", "degradation", "ttl", "spill", "pours", "caustic-grog"],
           "what": "Adds fact-backed container lifecycles: a top-level `degradation` declaration names a substance, ordered damage stages with exposure durations, vessels with capacities and starting stages, and a per-tick spill rate. The original Caustic Grog sprint carries corrosive grog from a dockside barrel to a prison lock before three cups dissolve.",
           "how": [

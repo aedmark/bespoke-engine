@@ -3843,6 +3843,168 @@ pub const Parser = struct {
         return if (std.mem.eql(u8, value, "none")) null else value;
     }
 
+    /// Skips one comma on `line`, the separator between a labelled row's parts (D-345).
+    fn take_comma_on(self: *Parser, line: u32) !void {
+        if (self.current.tag == .comma and self.current.line == line) try self.advance();
+    }
+
+    /// `N ticks` (or `1 tick`) in a labelled row (D-345).
+    fn take_ticks(self: *Parser) !u64 {
+        const n = try self.take_u64();
+        if (!std.mem.eql(u8, self.current.slice, "ticks") and !std.mem.eql(u8, self.current.slice, "tick"))
+            return self.set_error("expected 'ticks' after {d}", .{n});
+        try self.advance();
+        return n;
+    }
+
+    /// Whether the token after the current one is the word `word` on the same line, read
+    /// without moving.
+    fn peek_word_after_atom(self: *Parser, word: []const u8) bool {
+        var lexer = self.lexer.*;
+        const next = lexer.next() catch return false;
+        return next.line == self.current.line and std.mem.eql(u8, next.slice, word);
+    }
+
+    /// A member's `need Name starts N[, worsens N][, buys from Name]` (D-345): a part left out
+    /// is the society need's own, as `none` is in the positional row.
+    fn parse_labelled_member_need(self: *Parser, line: u32) !SocietyMemberNeedDecl {
+        const name = try self.take_atom();
+        try self.take_word("starts");
+        var out = SocietyMemberNeedDecl{ .name = name, .value = try self.take_u32(), .rate = null, .provider = null };
+        while (self.current.line == line and self.current.tag == .comma) {
+            try self.advance();
+            if (std.mem.eql(u8, self.current.slice, "worsens")) {
+                try self.advance();
+                if (out.rate != null) return self.set_error("need '{s}' gives 'worsens' twice", .{name});
+                out.rate = try self.take_u32();
+            } else if (std.mem.eql(u8, self.current.slice, "buys")) {
+                try self.advance();
+                try self.take_word("from");
+                if (out.provider != null) return self.set_error("need '{s}' gives 'buys from' twice", .{name});
+                out.provider = try self.take_atom();
+            } else return self.set_error("a member's need takes 'worsens N' or 'buys from <Name>', found '{s}'", .{self.current.slice});
+        }
+        return out;
+    }
+
+    const NeedPart = enum { worse, max, worsens, at_rest, seeks, trade, price, relief, floor, steals, theft_relief, theft_floor, item, stay, restore, until, activity, state, verb };
+
+    fn need_part(word: []const u8, on_steal_line: bool) ?NeedPart {
+        if (std.mem.eql(u8, word, "relief")) return if (on_steal_line) .theft_relief else .relief;
+        if (std.mem.eql(u8, word, "floor")) return if (on_steal_line) .theft_floor else .floor;
+        if (std.mem.eql(u8, word, "never")) return .steals;
+        if (std.mem.eql(u8, word, "at")) return .at_rest;
+        const part = std.meta.stringToEnum(NeedPart, word) orelse return null;
+        return switch (part) {
+            .theft_relief, .theft_floor, .at_rest => null,
+            else => part,
+        };
+    }
+
+    /// A society's `need Name:` block (P73-07, D-345): labelled parts, in any order, each once,
+    /// separated by commas or lines. `relief` and `floor` on a `steals past N` line are the
+    /// theft's; elsewhere they are the trade's. Every number the positional row holds is required;
+    /// `unaware` is written when true, and `never steals` stands for `none`.
+    fn parse_labelled_need(self: *Parser, name: []const u8) !SocietyNeedDecl {
+        const head = self.current;
+        try self.advance(); // :
+        _ = try self.expect(.indent);
+        var have: std.EnumSet(NeedPart) = .empty;
+        var n = std.EnumArray(NeedPart, u32).initFill(0);
+        var worse: []const u8 = "";
+        var provider: ?[]const u8 = null;
+        var critical: ?u32 = null;
+        var place: []const u8 = "";
+        var item: []const u8 = "";
+        var activity: []const u8 = "";
+        var state: []const u8 = "";
+        var verb: []const u8 = "";
+        var unaware = false;
+        var steal_line: u32 = 0;
+        while (self.current.tag != .dedent and self.current.tag != .eof) {
+            if (self.current.tag == .comma or self.current.tag == .colon) {
+                try self.advance();
+                continue;
+            }
+            const tok = self.current;
+            try self.advance();
+            if (std.mem.eql(u8, tok.slice, "unaware")) {
+                unaware = true;
+                continue;
+            }
+            const part = need_part(tok.slice, tok.line == steal_line) orelse return self.error_at(tok, "need '{s}' has no part '{s}'", .{ name, tok.slice });
+            if (have.contains(part)) return self.error_at(tok, "need '{s}' gives '{s}' twice", .{ name, tok.slice });
+            have.insert(part);
+            switch (part) {
+                .worse => {
+                    worse = try self.take_atom();
+                    if (!std.mem.eql(u8, worse, "high") and !std.mem.eql(u8, worse, "low")) return self.error_at(tok, "'worse' is 'high' or 'low'", .{});
+                },
+                .seeks => {
+                    try self.take_word("at");
+                    n.set(.seeks, try self.take_u32());
+                },
+                .at_rest => {
+                    try self.take_word("rest");
+                    n.set(.at_rest, try self.take_u32());
+                },
+                .trade => {
+                    try self.take_word("from");
+                    provider = try self.take_optional_name();
+                },
+                .steals => if (std.mem.eql(u8, tok.slice, "never")) {
+                    try self.take_word("steals");
+                    have.insert(.theft_relief);
+                    have.insert(.theft_floor);
+                } else {
+                    try self.take_word("past");
+                    critical = try self.take_u32();
+                    steal_line = @intCast(tok.line);
+                },
+                .stay => {
+                    try self.take_word("at");
+                    place = try self.take_atom();
+                },
+                .item => item = try self.take_atom(),
+                .activity => activity = try self.take_atom(),
+                .state => state = try self.take_atom(),
+                .verb => verb = try self.take_atom(),
+                else => n.set(part, try self.take_u32()),
+            }
+        }
+        _ = try self.expect(.dedent);
+        const trade = have.contains(.trade);
+        if (trade == have.contains(.stay)) return self.error_at(head, "need '{s}' needs one of 'trade from <Name>' or 'stay at <Place>'", .{name});
+        const parts: []const NeedPart = if (trade)
+            &.{ .worse, .max, .worsens, .at_rest, .seeks, .price, .relief, .floor, .steals, .theft_relief, .theft_floor, .item }
+        else
+            &.{ .worse, .max, .worsens, .at_rest, .seeks, .restore, .until, .activity, .state, .verb };
+        for (parts) |part| if (!have.contains(part)) {
+            const label = switch (part) {
+                .theft_relief => "relief' on the 'steals past N' line",
+                .theft_floor => "floor' on the 'steals past N' line",
+                .steals => "steals past N' or 'never steals",
+                .seeks => "seeks at N",
+                .at_rest => "at rest N",
+                else => @tagName(part),
+            };
+            return self.error_at(head, "need '{s}' is missing '{s}'", .{ name, label });
+        };
+        if (!trade and (have.contains(.price) or have.contains(.relief) or have.contains(.floor) or have.contains(.steals) or have.contains(.item)))
+            return self.error_at(head, "need '{s}' stays, so it takes no trade parts", .{name});
+        if (trade and (have.contains(.restore) or have.contains(.until) or have.contains(.activity) or have.contains(.state) or have.contains(.verb) or unaware))
+            return self.error_at(head, "need '{s}' trades, so it takes no stay parts", .{name});
+        return .{
+            .name = name,
+            .worse = worse,
+            .max = n.get(.max),
+            .rate = n.get(.worsens),
+            .resting_rate = n.get(.at_rest),
+            .seek = n.get(.seeks),
+            .satisfy = if (trade) .{ .trade = .{ .provider = provider, .price = n.get(.price), .relief = n.get(.relief), .floor = n.get(.floor), .critical = critical, .theft_relief = n.get(.theft_relief), .theft_floor = n.get(.theft_floor), .item = item } } else .{ .stay = .{ .at = place, .restore = n.get(.restore), .until = n.get(.until), .activity = activity, .unaware = unaware, .state = state, .verb = verb } },
+        };
+    }
+
     fn take_line_names(self: *Parser, line: u32) ![]const []const u8 {
         var names = std.array_list.Managed([]const u8).init(self.allocator);
         while (self.current.line == line and self.current.tag != .dedent and self.current.tag != .eof) {
@@ -3883,6 +4045,10 @@ pub const Parser = struct {
             if (std.mem.eql(u8, directive, "need")) {
                 try self.advance();
                 const need_name = try self.take_atom();
+                if (self.current.tag == .colon) {
+                    try needs.append(try self.parse_labelled_need(need_name));
+                    continue;
+                }
                 const worse = try self.take_atom();
                 const max = try self.take_u32();
                 const rate = try self.take_u32();
@@ -3933,8 +4099,15 @@ pub const Parser = struct {
             } else if (std.mem.eql(u8, directive, "member")) {
                 try self.advance();
                 const member_name = try self.take_atom();
-                const gold = try self.take_u32();
-                const idle = try self.take_atom();
+                // `member Name:` takes `gold N` and `idle Activity` as lines of its own (D-345).
+                const labelled = self.current.tag == .colon;
+                var gold: ?u32 = null;
+                var idle: ?[]const u8 = null;
+                if (!labelled) {
+                    gold = try self.take_u32();
+                    idle = try self.take_atom();
+                }
+                const header = self.current;
                 _ = try self.expect(.colon);
                 _ = try self.expect(.indent);
                 var member_needs = std.array_list.Managed(SocietyMemberNeedDecl).init(self.allocator);
@@ -3951,15 +4124,58 @@ pub const Parser = struct {
                     const member_directive = self.current.slice;
                     const line = self.current.line;
                     try self.advance();
-                    if (std.mem.eql(u8, member_directive, "need")) {
+                    if (labelled and (std.mem.eql(u8, member_directive, "gold") or std.mem.eql(u8, member_directive, "idle"))) {
+                        // `gold N` and `idle Activity`, on one line with a comma or on two.
+                        var word = member_directive;
+                        while (true) {
+                            if (std.mem.eql(u8, word, "gold")) {
+                                if (gold != null) return self.set_error("member '{s}' gives 'gold' twice", .{member_name});
+                                gold = try self.take_u32();
+                            } else if (std.mem.eql(u8, word, "idle")) {
+                                if (idle != null) return self.set_error("member '{s}' gives 'idle' twice", .{member_name});
+                                idle = try self.take_atom();
+                            } else return self.set_error("expected 'gold' or 'idle', found '{s}'", .{word});
+                            if (self.current.tag != .comma or self.current.line != line) break;
+                            try self.advance();
+                            word = self.current.slice;
+                            try self.advance();
+                        }
+                    } else if (std.mem.eql(u8, member_directive, "need") and self.peek_word_after_atom("starts")) {
+                        try member_needs.append(try self.parse_labelled_member_need(line));
+                    } else if (std.mem.eql(u8, member_directive, "need")) {
                         try member_needs.append(.{ .name = try self.take_atom(), .value = try self.take_u32(), .rate = blk: {
                             const v = try self.take_optional_name();
                             break :blk if (v) |text| std.fmt.parseInt(u32, text, 10) catch return self.set_error("invalid member need rate '{s}'", .{text}) else null;
                         }, .provider = try self.take_optional_name() });
+                    } else if (std.mem.eql(u8, member_directive, "routine") and
+                        (std.mem.eql(u8, self.current.slice, "every") or self.peek_word_after_atom("every")))
+                    {
+                        // `routine [Activity] every N ticks at Stop, Stop` (D-345).
+                        routine_activity = if (std.mem.eql(u8, self.current.slice, "every")) null else try self.take_atom();
+                        try self.take_word("every");
+                        period = try self.take_ticks();
+                        try self.take_word("at");
+                        stops = try self.take_line_names(line);
                     } else if (std.mem.eql(u8, member_directive, "routine")) {
                         routine_activity = try self.take_optional_name();
                         period = try self.take_u64();
                         stops = try self.take_line_names(line);
+                    } else if (std.mem.eql(u8, member_directive, "work") and std.mem.eql(u8, self.current.slice, "at")) {
+                        // `work at Place every N ticks, earns N[, restocks]` (D-345).
+                        try self.advance();
+                        const at = try self.take_atom();
+                        try self.take_word("every");
+                        const every = try self.take_ticks();
+                        try self.take_comma_on(line);
+                        try self.take_word("earns");
+                        const earn = try self.take_u32();
+                        try self.take_comma_on(line);
+                        var restock = false;
+                        if (self.current.line == line and std.mem.eql(u8, self.current.slice, "restocks")) {
+                            try self.advance();
+                            restock = true;
+                        }
+                        work = .{ .at = at, .every = every, .earn = earn, .restock = restock };
                     } else if (std.mem.eql(u8, member_directive, "work")) {
                         work = .{ .at = try self.take_atom(), .every = try self.take_u64(), .earn = try self.take_u32(), .restock = try self.take_bool() };
                     } else if (std.mem.eql(u8, member_directive, "merchant")) {
@@ -3975,10 +4191,26 @@ pub const Parser = struct {
                     } else return self.set_error("unknown society member directive '{s}'", .{member_directive});
                 }
                 _ = try self.expect(.dedent);
-                try members.append(.{ .name = member_name, .gold = gold, .idle = idle, .needs = try member_needs.toOwnedSlice(), .routine_activity = routine_activity, .stops = stops, .period = period, .work = work, .merchant = merchant, .broadcaster = broadcaster, .enforcer = member_enforcer, .owns = owns, .carries = carries });
+                if (gold == null) return self.error_at(header, "member '{s}' is missing 'gold N'", .{member_name});
+                if (idle == null) return self.error_at(header, "member '{s}' is missing 'idle <Activity>'", .{member_name});
+                try members.append(.{ .name = member_name, .gold = gold.?, .idle = idle.?, .needs = try member_needs.toOwnedSlice(), .routine_activity = routine_activity, .stops = stops, .period = period, .work = work, .merchant = merchant, .broadcaster = broadcaster, .enforcer = member_enforcer, .owns = owns, .carries = carries });
             } else {
                 try self.advance();
-                if (std.mem.eql(u8, directive, "enforcer")) enforcer = try self.take_optional_name() else if (std.mem.eql(u8, directive, "holding")) holding = try self.take_optional_name() else if (std.mem.eql(u8, directive, "gathering")) gathering = try self.take_atom() else if (std.mem.eql(u8, directive, "flight")) {
+                if (std.mem.eql(u8, directive, "enforcer")) enforcer = try self.take_optional_name() else if (std.mem.eql(u8, directive, "holding")) holding = try self.take_optional_name() else if (std.mem.eql(u8, directive, "gathering")) gathering = try self.take_atom() else if (std.mem.eql(u8, directive, "flight") and self.current.tag == .kw_to) {
+                    // `flight to Place [then Place] every N ticks` (D-345).
+                    const line = self.current.line;
+                    try self.advance();
+                    flight_to = try self.take_atom();
+                    try self.take_comma_on(line);
+                    flight_then = null;
+                    if (std.mem.eql(u8, self.current.slice, "then")) {
+                        try self.advance();
+                        flight_then = try self.take_atom();
+                        try self.take_comma_on(line);
+                    }
+                    try self.take_word("every");
+                    flight_every = try self.take_ticks();
+                } else if (std.mem.eql(u8, directive, "flight")) {
                     flight_to = try self.take_atom();
                     flight_then = try self.take_optional_name();
                     flight_every = try self.take_u64();
@@ -4371,7 +4603,31 @@ pub const Parser = struct {
                 if (substance != null) return self.set_error("degradation '{s}' declares substance twice", .{name});
                 substance = try self.take_atom();
             } else if (std.mem.eql(u8, directive, "stage")) {
-                try stages.append(.{ .name = try self.take_atom(), .duration_ticks = try self.take_u64() });
+                const stage_name = try self.take_atom();
+                // `stage Name lasts N ticks`, or `lasts forever` for the last stage (D-345).
+                const duration: u64 = if (std.mem.eql(u8, self.current.slice, "lasts")) blk: {
+                    try self.advance();
+                    if (std.mem.eql(u8, self.current.slice, "forever")) {
+                        try self.advance();
+                        break :blk 0;
+                    }
+                    const n = try self.take_ticks();
+                    if (n == 0) return self.set_error("stage '{s}' lasts 0 ticks; write 'lasts forever' for the last stage", .{stage_name});
+                    break :blk n;
+                } else try self.take_u64();
+                try stages.append(.{ .name = stage_name, .duration_ticks = duration });
+            } else if (std.mem.eql(u8, directive, "vessel") and self.peek_word_after_atom("holds")) {
+                // `vessel Name holds N, filled N, starts Stage` (D-345).
+                const line = self.current.line;
+                const vessel_name = try self.take_atom();
+                try self.take_word("holds");
+                const capacity = try self.take_u32();
+                try self.take_comma_on(line);
+                try self.take_word("filled");
+                const volume = try self.take_u32();
+                try self.take_comma_on(line);
+                try self.take_word("starts");
+                try vessels.append(.{ .name = vessel_name, .capacity = capacity, .initial_volume = volume, .initial_stage = try self.take_atom() });
             } else if (std.mem.eql(u8, directive, "vessel")) {
                 try vessels.append(.{
                     .name = try self.take_atom(),

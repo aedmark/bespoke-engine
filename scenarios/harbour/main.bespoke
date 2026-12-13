@@ -365,28 +365,41 @@ routine Stroll(Deckhand):
   wander Deckhand
 
 society Harbour:
-  need HarbourFatigue high 100 1 0 65 stay RestBench 8 20 sleeping false "worn down" "rest"
-  member Dispatcher 10 working:
-    need HarbourFatigue 0 none none
-    routine working 3 QuayDesk
-    work QuayDesk 3 1 false
-  member Porter 6 working:
-    need HarbourFatigue 62 none none
-    routine patrolling 4 QuayDesk RestBench
-  member Runner 4 patrolling:
-    need HarbourFatigue 25 none none
-    routine patrolling 3 RestBench QuayDesk
-  member Lamplighter 8 working:
-    need HarbourFatigue 15 none none
-    routine working 6 QuayDesk RestBench
-  member Clerk 6 working:
-    need HarbourFatigue 40 none none
-    routine working 5 QuayDesk RestBench
-  member HarbourMaster 12 working:
-    need HarbourFatigue 20 none none
-    routine working 7 QuayDesk RestBench
+  need HarbourFatigue:
+    worse high
+    max 100
+    worsens 1, at rest 0
+    seeks at 65
+    stay at RestBench: restore 8, until 20
+    activity sleeping
+    state "worn down", verb "rest"
+  member Dispatcher:
+    gold 10, idle working
+    need HarbourFatigue starts 0
+    routine working every 3 ticks at QuayDesk
+    work at QuayDesk every 3 ticks, earns 1
+  member Porter:
+    gold 6, idle working
+    need HarbourFatigue starts 62
+    routine patrolling every 4 ticks at QuayDesk, RestBench
+  member Runner:
+    gold 4, idle patrolling
+    need HarbourFatigue starts 25
+    routine patrolling every 3 ticks at RestBench, QuayDesk
+  member Lamplighter:
+    gold 8, idle working
+    need HarbourFatigue starts 15
+    routine working every 6 ticks at QuayDesk, RestBench
+  member Clerk:
+    gold 6, idle working
+    need HarbourFatigue starts 40
+    routine working every 5 ticks at QuayDesk, RestBench
+  member HarbourMaster:
+    gold 12, idle working
+    need HarbourFatigue starts 20
+    routine working every 7 ticks at QuayDesk, RestBench
   gathering QuayDesk
-  flight RestBench QuayDesk 3
+  flight to RestBench then QuayDesk every 3 ticks
   relations HarbourGold HarbourActivity HarbourTending Friend Rival Grudge Owns Carries StolenFrom CrimeScene Witnessed KnowsRumor WarrantFor Arrested
 
 when HarbourGold(Dispatcher, 11):

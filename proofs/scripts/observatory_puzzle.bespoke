@@ -77,18 +77,28 @@ speed Moss 2
 transition to scene: Larkspur Observatory
 
 society LarkspurStaff:
-  need Rest low 100 0 0 22 stay Dormitory 14 90 sleeping true "weary" "rest"
-  member Halloran 0 working:
-    need Rest 95 none none
-    routine working 6 Office, Dome
-  member Pell 0 working:
-    need Rest 95 none none
-    routine working 5 Library, MessHall
-  member Moss 0 working:
-    need Rest 95 none none
-    routine working 8 Stair, GeneratorShed, Terrace
+  need Rest:
+    worse low
+    max 100
+    worsens 0, at rest 0
+    seeks at 22
+    stay at Dormitory: restore 14, until 90
+    activity sleeping, unaware
+    state "weary", verb "rest"
+  member Halloran:
+    gold 0, idle working
+    need Rest starts 95
+    routine working every 6 ticks at Office, Dome
+  member Pell:
+    gold 0, idle working
+    need Rest starts 95
+    routine working every 5 ticks at Library, MessHall
+  member Moss:
+    gold 0, idle working
+    need Rest starts 95
+    routine working every 8 ticks at Stair, GeneratorShed, Terrace
   gathering Terrace
-  flight Stair Dormitory 4
+  flight to Stair then Dormitory every 4 ticks
 
 agenda Dissuade:
   actor Halloran

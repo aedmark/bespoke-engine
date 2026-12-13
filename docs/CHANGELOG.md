@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Labelled society and degradation rows** (P73-07, D-345): a society `need` is written as a block of labelled parts (`worse high`, `max 100`, `worsens 3, at rest 1`, `seeks at 55`, `trade from Baker: price 5, relief 50, floor 5`, ...), and member, routine, work, flight, stage, and vessel rows take words before their numbers (`work at Bakery every 5 ticks, earns 1, restocks`; `vessel CupA holds 10, filled 10, starts GrogSound`). The old rows still work; the Living Village, Harbour, the Larkspur Observatory, and Caustic Grog use the new ones and play exactly as before.
 - **`walk X through Door`** (P73-06, D-342): `walk Guard through Gate to Rack` takes a person out by a room's exit, pausing at the door, in one line where four were needed.
 - **`hearing: room`** (P73-06, D-343): one line at the top of a game hides what people say in other rooms; narration, voices with no place, and dialogues are always heard.
 - **Dialogue parameters** (P73-06, D-344): `dialogue Ledger(who):` with `talk Ledger(Tellwright)` lets one dialogue serve several people; `{who}` says the name.
