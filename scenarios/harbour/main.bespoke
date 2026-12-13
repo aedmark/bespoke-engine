@@ -409,101 +409,101 @@ when HarbourGold(Dispatcher, 11):
 # Each stop names itself and its task as the player arrives.
 
 on enter Quay:
-  say Scene: "Quay. Try: read tide board."
+  narrate "Quay. Try: read tide board."
 
 on enter WatchOffice:
-  say Scene: "Watch office. Try: read duty book."
+  narrate "Watch office. Try: read duty book."
 
 on enter Market:
-  say Scene: "Market. Try: read market slate."
+  narrate "Market. Try: read market slate."
 
 on enter Chandlery:
-  say Scene: "Chandlery. Try: take wick."
+  narrate "Chandlery. Try: take wick."
 
 on enter NetLoft:
-  say Scene: "Net loft. Try: take flag."
+  narrate "Net loft. Try: take flag."
 
 on enter Customs:
-  say Scene: "Customs. Try: read manifest."
+  narrate "Customs. Try: read manifest."
 
 on enter PumpHouse:
-  say Scene: "Pump house. Try: turn lever."
+  narrate "Pump house. Try: turn lever."
 
 on enter SignalSteps:
-  say Scene: "Signal steps. Try: read bell code."
+  narrate "Signal steps. Try: read bell code."
 
 on enter Breakwater:
-  say Scene: "Breakwater. Try: secure mooring."
+  narrate "Breakwater. Try: secure mooring."
 
 on enter BeaconHouse:
-  say Scene: "Beacon house. Try: signal packet."
+  narrate "Beacon house. Try: signal packet."
 
 on cue Surveys(Watcher):
-  say Scene: "Follow the quay chain with 'go forward' and 'go back'. Look for the local objects."
+  narrate "Follow the quay chain with 'go forward' and 'go back'. Look for the local objects."
 
 on cue Reads(Watcher, TideBoard):
   remember Cleared(Quay)
-  say Scene: "Ebb tide. Keep the packet outside the eastern shoals."
+  narrate "Ebb tide. Keep the packet outside the eastern shoals."
 
 on cue Reads(Watcher, DutyBook):
   remember Cleared(WatchOffice)
-  say Scene: "The watch book records the dawn handover."
+  narrate "The watch book records the dawn handover."
 
 on cue Reads(Watcher, MarketSlate):
   remember Cleared(Market)
-  say Scene: "The slate lists two parcels due on the packet."
+  narrate "The slate lists two parcels due on the packet."
 
 on cue Takes(Watcher, Wick):
   remember Carries(Watcher, Wick)
   remember Cleared(Chandlery)
-  say Scene: "You take the spare wick for the shuttered signal lamp."
+  narrate "You take the spare wick for the shuttered signal lamp."
 
 on cue Takes(Watcher, Flag):
   remember Carries(Watcher, Flag)
   remember Cleared(NetLoft)
-  say Scene: "You take the checked flag from the net loft."
+  narrate "You take the checked flag from the net loft."
 
 on cue Reads(Watcher, Manifest):
   remember Cleared(Customs)
-  say Scene: "The manifest matches the parcels on the market slate."
+  narrate "The manifest matches the parcels on the market slate."
 
 on cue Turns(Watcher, Lever):
   remember Cleared(PumpHouse)
-  say Scene: "The pump starts. The water below the signal steps falls."
+  narrate "The pump starts. The water below the signal steps falls."
 
 on cue Reads(Watcher, BellCode):
   remember Cleared(SignalSteps)
-  say Scene: "The packet answers two strokes. Three means wait outside."
+  narrate "The packet answers two strokes. Three means wait outside."
 
 on cue Secures(Watcher, Mooring):
   remember Cleared(Breakwater)
-  say Scene: "The loose mooring holds fast against the swell."
+  narrate "The loose mooring holds fast against the swell."
 
 on cue Signals(Watcher):
   if not Here(BeaconHouse):
-    say Scene: "The shuttered signal lamp is in the beacon house."
+    narrate "The shuttered signal lamp is in the beacon house."
   if Here(BeaconHouse):
     if not PortOpen(Quay):
-      say Scene: "Wait for the watch handover."
+      narrate "Wait for the watch handover."
     if PortOpen(Quay):
       if not Cleared(Quay):
-        say Scene: "Check the tide board before signalling."
+        narrate "Check the tide board before signalling."
       if not Cleared(Customs):
-        say Scene: "Check the customs manifest before signalling."
+        narrate "Check the customs manifest before signalling."
       if not Cleared(WatchOffice):
-        say Scene: "Read the duty book to confirm the handover."
+        narrate "Read the duty book to confirm the handover."
       if not Cleared(Market):
-        say Scene: "Read the market slate to check the parcels."
+        narrate "Read the market slate to check the parcels."
       if not Carries(Watcher, Wick):
-        say Scene: "The signal lamp needs its spare wick."
+        narrate "The signal lamp needs its spare wick."
       if not Carries(Watcher, Flag):
-        say Scene: "The crew needs the checked flag from the net loft."
+        narrate "The crew needs the checked flag from the net loft."
       if not Cleared(PumpHouse):
-        say Scene: "Start the pump before calling the packet in."
+        narrate "Start the pump before calling the packet in."
       if not Cleared(SignalSteps):
-        say Scene: "Read the bell code at the signal steps."
+        narrate "Read the bell code at the signal steps."
       if not Cleared(Breakwater):
-        say Scene: "Secure the loose mooring on the breakwater."
+        narrate "Secure the loose mooring on the breakwater."
       if Cleared(Quay):
         if Cleared(WatchOffice):
           if Cleared(Market):
@@ -515,7 +515,7 @@ on cue Signals(Watcher):
                       if Cleared(Breakwater):
                         remember PacketClear(Packet)
                         play score Dawn
-                        say Scene: "Two strokes answer from the channel. The dawn packet is clear."
+                        narrate "Two strokes answer from the channel. The dawn packet is clear."
 
 # The harbour's music answers play (P63-07): marks every two bars let a change of stop wait
 # for a phrase's end, the outdoor tune circles its first twelve bars until the pump lowers the
@@ -559,9 +559,9 @@ on cue MusicAt(Tide, LowWater):
   if Cleared(PumpHouse):
     if not Dry(SignalSteps):
       remember Dry(SignalSteps)
-      say Scene: "Low water. The steps below the signal rail stand dry."
+      narrate "Low water. The steps below the signal rail stand dry."
 
 on cue MusicAt(Dawn, Horn):
   if not Berthing(Packet):
     remember Berthing(Packet)
-    say Scene: "A horn answers from the channel. The dawn packet comes in on the flood."
+    narrate "A horn answers from the channel. The dawn packet comes in on the flood."

@@ -1,10 +1,10 @@
-scene: Bell Tower Base
+scene Bell Tower Base:
 cast: Maren
 props: Lantern, Brazier, Ivy, Stairwell
 marks: Doorway, BrazierMark, IvyMark, StairFoot
 backdrop: TowerBaseBackdrop
 
-scene: Bell Tower Belfry
+scene Bell Tower Belfry:
 cast: Maren
 props: IronChain, TuningFork, GreatBell, Beacon
 marks: StairTop, ChainMark, BellMark, BeaconMark
@@ -133,7 +133,7 @@ on cue Uses(Maren, Stairwell):
     say Maren: "It is too dark to climb."
   if Brazier is lit:
     say Maren: "I climb toward the bells by firelight."
-    transition to scene: Bell Tower Belfry at StairTop
+    transition to scene Bell Tower Belfry at StairTop
 
 on cue Weave(Maren, Kindle, Brazier):
   if Brazier is lit:

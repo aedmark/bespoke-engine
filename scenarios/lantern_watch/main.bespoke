@@ -103,7 +103,7 @@ routine Watch(Watcher):
         if Shining(Beacon):
           remember Entered(Tower)
           play score Inside
-          say Scene: "Three knocks. This time, from inside the door."
+          narrate "Three knocks. This time, from inside the door."
 
 routine Keep(Keeper):
   walk Keeper to WatchRoom at Desk
@@ -116,34 +116,34 @@ when Keeper arrives at Rope:
     say Keeper: "Take the rope. I'll take the weight off the pivot."
 
 on enter WatchRoom:
-  say Scene: "You enter the watch room. The logbook lies open on the desk."
+  narrate "You enter the watch room. The logbook lies open on the desk."
   if not Visited(WatchRoom):
-    say Scene: "The room smells of damp wool. A stub of candle has burned down into its own wax."
-    say Scene: "An oilcan sits on the shelf above a pair of dry gloves."
+    narrate "The room smells of damp wool. A stub of candle has burned down into its own wax."
+    narrate "An oilcan sits on the shelf above a pair of dry gloves."
 
 on enter Gallery:
-  say Scene: "You reach the gallery. Rain rattles the glass beside the shutter."
+  narrate "You reach the gallery. Rain rattles the glass beside the shutter."
   if not Visited(Gallery):
-    say Scene: "A seam of gold shows under the iron. The handle is warm."
-    say Scene: "There's only black water beyond the glass, and nowhere for a man to stand."
+    narrate "A seam of gold shows under the iron. The handle is warm."
+    narrate "There's only black water beyond the glass, and nowhere for a man to stand."
 
 # The watch begins here: the first entry is the opening, and a return is narrated.
 on enter BellLanding:
   if not Visited(BellLanding):
-    say Scene: "You are at the bell landing. The rope hangs within reach."
+    narrate "You are at the bell landing. The rope hangs within reach."
   if Visited(BellLanding):
-    say Scene: "You reach the bell landing. The rope hangs within reach."
+    narrate "You reach the bell landing. The rope hangs within reach."
 
 on cue Surveys(Watcher):
   if Here(BellLanding):
-    say Scene: "The bell rope hangs through a hole in the ceiling. Rainwater runs down the strands."
-    say Scene: "The stair leads to the watch room and the gallery."
+    narrate "The bell rope hangs through a hole in the ceiling. Rainwater runs down the strands."
+    narrate "The stair leads to the watch room and the gallery."
   if Here(WatchRoom):
-    say Scene: "The logbook lies open under the candle stub."
+    narrate "The logbook lies open under the candle stub."
     if not Carries(Watcher, Oilcan):
-      say Scene: "There's an oilcan on the shelf."
+      narrate "There's an oilcan on the shelf."
   if Here(Gallery):
-    say Scene: "A glass wall faces the sea. The shutter handle is warm enough to feel through your sleeve."
+    narrate "A glass wall faces the sea. The shutter handle is warm enough to feel through your sleeve."
 
 on cue Listens(Watcher):
   if not Entered(Tower):
@@ -153,40 +153,40 @@ on cue Listens(Watcher):
 
 on cue BellLook(Watcher):
   if not Here(BellLanding):
-    say Scene: "You'll need to go to the bell landing to see what's holding it."
+    narrate "You'll need to go to the bell landing to see what's holding it."
   if Here(BellLanding):
     if Seized(Bell):
-      say Scene: "You lean over the rail. A crust of salt has seized the bell's pivot."
-      say Scene: "The rope moves, but the iron won't turn. A little oil might free it."
+      narrate "You lean over the rail. A crust of salt has seized the bell's pivot."
+      narrate "The rope moves, but the iron won't turn. A little oil might free it."
     if not Seized(Bell):
-      say Scene: "The pivot turns freely when you put a little weight on the rope."
+      narrate "The pivot turns freely when you put a little weight on the rope."
 
 respond Oilcan:
   LooksAt: Scene: "A squat tin oilcan with a long spout, greasy around the cap."
 
 on cue Takes(Watcher, Oilcan):
   if Carries(Watcher, Oilcan):
-    say Scene: "The oilcan is already in your hand."
+    narrate "The oilcan is already in your hand."
   if not Carries(Watcher, Oilcan):
     if not Here(WatchRoom):
-      say Scene: "The Keeper keeps his tools in the watch room."
+      narrate "The Keeper keeps his tools in the watch room."
     if Here(WatchRoom):
       remember Carries(Watcher, Oilcan)
-      say Scene: "You take the oilcan. Something sloshes inside."
+      narrate "You take the oilcan. Something sloshes inside."
 
 on cue Oils(Watcher):
   if not Here(BellLanding):
-    say Scene: "The bell's pivot is only reachable from the landing."
+    narrate "The bell's pivot is only reachable from the landing."
   if Here(BellLanding):
     if not Seized(Bell):
-      say Scene: "It doesn't need more oil. The pivot already moves."
+      narrate "It doesn't need more oil. The pivot already moves."
     if Seized(Bell):
       if not Carries(Watcher, Oilcan):
-        say Scene: "You need an oilcan. The Keeper keeps his tools in the watch room."
+        narrate "You need an oilcan. The Keeper keeps his tools in the watch room."
       if Carries(Watcher, Oilcan):
         forget Seized(Bell)
-        say Scene: "The oil runs black down the iron. You work the rope until the pivot gives."
-        say Scene: "The clapper touches the bell with a small, clear note."
+        narrate "The oil runs black down the iron. You work the rope until the pivot gives."
+        narrate "The clapper touches the bell with a small, clear note."
 
 respond Shutter:
   LooksAt: Watcher: "The lamp is burning behind an iron shutter."
@@ -245,21 +245,21 @@ on cue Rings(Watcher):
       if Seized(Bell):
         if Ready(Keeper):
           forget Seized(Bell)
-          say Scene: "The Keeper leans into the yoke. You pull, and the pivot gives."
+          narrate "The Keeper leans into the yoke. You pull, and the pivot gives."
       if Seized(Bell):
-        say Scene: "The rope gives an inch, then pulls tight. Iron scrapes above you, but the bell doesn't move."
+        narrate "The rope gives an inch, then pulls tight. Iron scrapes above you, but the bell doesn't move."
         if Helping(Keeper):
-          say Scene: "You can hear the Keeper coming down the stair."
+          narrate "You can hear the Keeper coming down the stair."
       if not Seized(Bell):
         if Shining(Beacon):
-          say Scene: "The bell rings, but the beam is still out on the water. You strain to hear an answer."
+          narrate "The bell rings, but the beam is still out on the water. You strain to hear an answer."
         if not Shining(Beacon):
           if Warned(Ship):
-            say Scene: "You ring again. The ship is already standing off."
+            narrate "You ring again. The ship is already standing off."
           if not Warned(Ship):
             remember Warned(Ship)
-            say Scene: "The bell rolls out through the rain. You count the space where the answer ought to be."
-            say Scene: "Then a ship's bell answers from offshore. The Keeper lets go of the rail."
+            narrate "The bell rolls out through the rain. You count the space where the answer ought to be."
+            narrate "Then a ship's bell answers from offshore. The Keeper lets go of the rail."
             say Keeper: "The bell tells them what they need to know. We all sleep soundly tonight."
     if Entered(Tower):
       say Watcher: "The bell is for ships. What's inside pays it no mind."

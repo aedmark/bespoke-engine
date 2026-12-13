@@ -36,14 +36,14 @@ Names are case-sensitive, and the first letter decides what a name is (D-161). A
 
 `save version N` (a whole number from 1, at most once; 1 when absent) names which saves this build can load (P48-08, D-162). Every save records the build that wrote it; a save from the same build loads as it was. A save from another build with the same save version loads its facts, entities matched by name, and every routine restarts from its beginning, while `when` rules that already hold count as fired; any other save is refused. A relation's object is always an entity or always a number (D-178): the compiler infers which from how the script writes and tests it, and using one relation both ways is an error.
 
-`entity A, B` declares names. `relation R(subject, object)` declares a set relation; `property P(subject, value)` declares a single-value relation, so remembering a new value replaces the old one. Argument names in declarations are descriptive only. A fact pattern is `Relation(A)` or `Relation(A, B)`; square brackets (`Relation[A, B]`) are an accepted equivalent. `_` is a wildcard in guards and triggers.
+`entity A, B` declares names. `relation R(subject, object)` declares a set relation; `property P(subject, value)` declares a single-value relation, so remembering a new value replaces the old one. Argument names in declarations are descriptive only. A fact pattern is `Relation(A)` or `Relation(A, B)`; write parentheses. Square brackets (`Relation[A, B]`) are accepted and mean the same. `_` is a wildcard in guards and triggers.
 
 `remember Fact(...)` asserts a fact. `remember Fact(...) for N ticks` gives it an expiry tick, and `forget Fact(...)` removes it. The stageplay forms `now Actor is State`, `Actor is State`, and their `is not` / `are not` variants assert or remove unary state facts. A state word names the relation with its first letter capitalised, so `now Lamp is lit`, `if Lamp is lit`, and `when Lamp is lit` mean `Lit(Lamp)` (D-161). `in the scene` and `with` may follow a state phrase for readable stage directions; they do not add another fact. A declaration sentence such as `DoorStatus is a state, which can be open or shut.` declares `DoorStatus` as a relation; text after `state` on that line is descriptive.
 
 ## Scenes and Execution Blocks
 
 ```bespoke
-scene: Harbour Office
+scene Harbour Office:
 cast: Hero, Clerk
 props: Ledger
 marks: Door, Counter
@@ -55,11 +55,11 @@ during Crowd:
   wait 1 ticks
 ```
 
-`scene`, `cast`, `props`, and `marks` describe stages. A scene heading may put the colon before or after its name (`scene: Harbour Office` or `scene Harbour Office:`), and may end with the name players read, in quotes (`scene Reliquary: "Sunken Reliquary"`, D-216), which is the scene's `name` line and refuses a second one; the other three use `cast:`, `props:`, and `marks:`. Their visual indentation is optional. Each later `cast`, `props`, or `marks` line belongs to the most recent scene. `routine Name(Actor)` declares a fiber owned by that actor, and the name and the actor may be names with spaces; `routine Name:` with no actor belongs to the Scene, as `routine Name(Scene):` does (D-094, D-271), and suits a room hazard that `start Name` sets going. `during Name` is the stageplay shorthand for `routine Name(Name)`. Routine names are unique across top-level, path, and `during` declarations; a repeated name is a compile error at the second declaration. A top-level `transition to scene Name` seeds an initial transition; the same statement in a body changes scene when that fiber reaches it.
+`scene`, `cast`, `props`, and `marks` describe stages. A scene heading is written `scene Harbour Office:`; the colon before the name (`scene: Harbour Office`) is accepted and means the same. It may end with the name players read, in quotes (`scene Reliquary: "Sunken Reliquary"`, D-216), which is the scene's `name` line and refuses a second one; the other three use `cast:`, `props:`, and `marks:`. Their visual indentation is optional. Each later `cast`, `props`, or `marks` line belongs to the most recent scene. `routine Name(Actor)` declares a fiber owned by that actor, and the name and the actor may be names with spaces; `routine Name:` with no actor belongs to the Scene, as `routine Name(Scene):` does (D-094, D-271), and suits a room hazard that `start Name` sets going. `during Name` is the stageplay shorthand for `routine Name(Name)`. Routine names are unique across top-level, path, and `during` declarations; a repeated name is a compile error at the second declaration. A top-level `transition to scene Name` seeds an initial transition; the same statement in a body changes scene when that fiber reaches it.
 
 `on enter <Scene>:` and `on leave <Scene>:` handle the stage changing scene (D-216), however it changes: a `transition`, a doorway, or a host. Leaving runs first, then entering, on the tick after the change; the opening scene's `transition` is an entry too. They are cue handlers for the engine's `EntersScene` and `LeavesScene` cues with the scene as the one argument, so a lowercase name (`on enter room:`) handles any scene that has no handler of its own, as every cue takes its most specific handler. The engine remembers `Visited(<Scene>)` when the stage leaves a scene, so `if not Visited(Reliquary):` in an `on enter` handler means a first visit; it keeps `Visited` only for a script that reads it and does not declare its own `relation Visited` (D-180). It also keeps `Here(<Scene>)`, true of the scene on stage and of no other, moved as the scene changes and before the leave and enter handlers run (D-217), on the same terms: `if Here(Courtyard):` replaces a script's own record of where the player is.
 
-`on cue Name(parameters)` and its synonym `verb Name(parameters)` declare externally fired handlers. Parameters beginning with an uppercase letter match that entity; lowercase parameters match any entity. An optional `where` clause contains fact patterns joined by `and`. The body reads each lowercase parameter as the entity the cue was fired with, and each variable the guard binds as the entity it matched (D-161), in `remember`, `forget`, conditions, `wait until`, `say`, `face`, `walk`, `animate`, and `interrupt`. A statement that takes a fixed name, such as `transition to scene` or `weave`, refuses a parameter. Rising and expiry one-shot `when` rule bodies also bind their trigger variables (D-324); falling one-shot `when` rule bodies cannot read trigger variables because no active row remains.
+`on cue Name(parameters)` declares an externally fired handler; `verb Name(parameters)` is accepted and means the same, so write `on cue`. Parameters beginning with an uppercase letter match that entity; lowercase parameters match any entity. An optional `where` clause contains fact patterns joined by `and`. The body reads each lowercase parameter as the entity the cue was fired with, and each variable the guard binds as the entity it matched (D-161), in `remember`, `forget`, conditions, `wait until`, `say`, `face`, `walk`, `animate`, and `interrupt`. A statement that takes a fixed name, such as `transition to scene` or `weave`, refuses a parameter. Rising and expiry one-shot `when` rule bodies also bind their trigger variables (D-324); falling one-shot `when` rule bodies cannot read trigger variables because no active row remains.
 
 Several handlers may share a signature (P48-01, D-160). They are tried in source order: a handler whose guard fails passes the cue to the next one with the same signature, and only when all of them decline does dispatch move to a less specific signature. Write the guarded handlers first and an unguarded default last; a handler after an unguarded one of the same signature can never run and is a compile error naming both lines. Parameters declared as variables share one signature whatever they are called, so `Uses(Hero, thing)` and `Uses(Hero, item)` are the same.
 
@@ -77,11 +77,11 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | `stop` | End the routine or handler running it, at once (D-271). `stop` followed by `animate`, `score`, or `watching` is one of those statements instead. |
 | `interrupt Actor with:` | Push its indented body over the actor's current routine. |
 | `say Speaker: "text"`, `say Speaker to Listener: "text"` | Emit speech; the listener phrase is narrative and does not change dispatch. Parenthesized or unquoted text is also accepted. The text may name values, read as the line is said (D-227): `{who}`, a handler's or a `when each` row's parameter, said by its display name; and `{count Rel(a, b)}`, how many facts match, `_` matching anything and a parameter its value; and `{Name}`, a `text` block's chosen words (D-338, see Text blocks). At most eight values per line; any other `{...}` is refused. |
-| `narrate "text"` | Narrate: the stage says the line, and hosts show it without a speaker's name (P73-05, D-340). The same as `say Scene: "text"`, which stays valid; the text takes the same values. Words in quotes are required. |
+| `narrate "text"` | Narrate: the stage says the line, and hosts show it without a speaker's name (P73-05, D-340). Write `narrate` for the stage's own lines; `say Scene: "text"` is accepted and means the same. The text takes the same values. Words in quotes are required. |
 | `animate Clip`, `animate(Target, Clip)`, `stop animate Clip` | Emit animation cues. The one-name forms target `Scene`. |
-| `transition to scene Name` | Change the active scene. A colon after `scene` is optional. After the tick, the host places a player who stands in another room on the scene's first mark (D-208); a top-level `transition` only picks the opening room. `transition to scene Name at Mark` places the player on that mark instead, even within the room (D-214); a name holding " at " is split there only when the whole is not a scene. |
+| `transition to scene Name` | Change the active scene. Write it without a colon after `scene`; a colon is accepted. After the tick, the host places a player who stands in another room on the scene's first mark (D-208); a top-level `transition` only picks the opening room. `transition to scene Name at Mark` places the player on that mark instead, even within the room (D-214); a name holding " at " is split there only when the whole is not a scene. |
 | `choice ...` | Open the consecutive choice set described below. |
-| `resume ...`, `done` | End an interruption body and resume the interrupted routine; words after `resume` are descriptive. |
+| `done` | End an interruption body and resume the interrupted routine. `resume ...` is accepted and means the same; words after `resume` are descriptive. |
 | `weave Draft on Target` | Cast a declared musical draft. |
 | `echo Draft`, `echo(n1, n2, n3, n4)`, `echo n1, n2, n3, n4` | Echo a declared draft's 4-note motif, or four literal notes (`C`..`C5`), in world audio (`D-328`). `echo is <State>` remains a state phrase. |
 | `watch Scene`, `stop watching` | Show the player another room, read-only, from where they stand, or stop (D-228). As the tick ends the engine keeps `Watching(<Scene>)`, one fact at most, so a handler that tests it reads the watch as it was, and saves and rewinds keep it. `Watching` is new in 1.3. |
@@ -91,7 +91,7 @@ Routine, cue, rule, dialogue-choice, and `during` bodies accept these statements
 | `act Cue(Actor, Target)`, `act Cue(Actor, Target, Target)` | Walk the actor over as a click does, face, fire the cue, and wait for its tick (D-311); a target out of reach drops the act. `LooksAt` does not walk. |
 | `play score Name`, `stop score` | Override or clear script music. |
 
-A condition is a fact (`Carries(Hero, Key)` or `Carries[Hero, Key]`), its negation (`not Carries(Hero, Key)` or `!Carries(Hero, Key)`; a lone `!` is always `not`, D-271), a unary state phrase (`Hero is Ready`, `Hero is not Ready`), a speech fact (`Hero says "Ready"`), a dice threshold (`roll 2d6 >= 8`), or an evidence threshold (P44-02).
+A condition is a fact (`Carries(Hero, Key)`), its negation (`not Carries(Hero, Key)`; `!Carries(Hero, Key)` is accepted and means the same, a lone `!` always being `not`, D-271), a unary state phrase (`Hero is Ready`, `Hero is not Ready`), a speech fact (`Hero says "Ready"`), a dice threshold (`roll 2d6 >= 8`), or an evidence threshold (P44-02).
 
 Compound conditions (P73-01, D-335). In `if`, `wait until`, and a choice's `if` guard, conditions join with `and` or with `or`, and parentheses group them:
 
@@ -129,7 +129,7 @@ when Ready(Hero) and Carries(Hero, Key):
 when Hero is Ready:
   say Hero: "Now."
 
-when Hero stops being Ready:
+when Hero stops Ready:
   say Hero: "Not yet."
 
 when Hero forgets Ready:
@@ -139,7 +139,7 @@ when Hero arrives at Door:
   say Hero: "Here."
 ```
 
-`when` is edge-triggered. It accepts one or more fact patterns joined by `and` or a comma, any of them negated with `!` or `not` as in a cue guard (D-271), a rising state phrase (`when currently X is Y` is equivalent), a falling state phrase (`stops being`; `being` is optional), an expiry rule (`forgets`), or arrival at a declared mark. `when X forgets Y:` runs only when a `remember ... for N ticks` fact expires, never on a `forget`; for both, write `when X stops being Y:`. `bespoke check` warns when nothing remembers the fact for a time, since the rule then never runs (P73-05, D-340). A bare `when Ready:` is the unary pattern `Ready(Ready)` and exists only for compatibility; prefer an explicit fact or state phrase.
+`when` is edge-triggered. It accepts one or more fact patterns joined by `and` (a comma is accepted and means the same), any of them negated with `not` (or `!`) as in a cue guard (D-271), a rising state phrase (`when X is Y`; `when currently X is Y` is accepted and means the same), a falling state phrase (`when X stops Y`; `stops being` is accepted and means the same), an expiry rule (`forgets`), or arrival at a declared mark. `when X forgets Y:` runs only when a `remember ... for N ticks` fact expires, never on a `forget`; for both, write `when X stops Y:`. `bespoke check` warns when nothing remembers the fact for a time, since the rule then never runs (P73-05, D-340). A bare `when Ready:` is the unary pattern `Ready(Ready)` and exists only for compatibility; prefer an explicit fact or state phrase.
 
 Where actors stand (D-229): the engine keeps `StandsAt(<Actor>, <Mark>)` for each actor at rest on a mark, and none while it walks, refreshed as each tick begins and ends, for a script that reads it. `if A is near B:` holds when the two stand on one mark or on marks a walkway joins (a walking actor counts from the mark it last reached); `if A is not near B:` is its negation. A one-room game uses them to say where an action must happen.
 
@@ -153,7 +153,7 @@ when each Holds(who, Sword):
   say Hero: "Someone has a sword."
 ```
 
-- Rising, falling (`stops being`), and expiry (`forgets`) forms all take `each`; only `when each X arrives at Y:` is a compile error (`D-325`).
+- Rising, falling (`stops`), and expiry (`forgets`) forms all take `each`; only `when each X arrives at Y:` is a compile error (`D-325`).
 - For rising `when each`, a row that stops holding and starts again fires again; for falling `when each`, each row that stops holding fires once (`D-325`); for expiry `when each`, each expired row fires once (`D-325`). Rows that fire on the same tick run in canonical name order, first trigger variable first.
 - A row's body runs on the entity its first trigger pattern's subject binds: it interrupts that entity's routine, or runs as a fiber of its own when the entity has none. An `interrupt X with:` body names its own target.
 - The rows each rule holds are saved, and rewinds restore them, so a load or a rewind fires only rows that start afterwards.
@@ -210,7 +210,7 @@ hearing: room
 ```
 
 - Under `hearing: room`, a `say` by someone standing on a mark of another room is not said: it is not shown, logged, or boxed. A game needs no `if Here(<Room>):` around lines the player should only overhear in the room.
-- Always heard: narration (`narrate`, `say Scene:`), a speaker with no place in any room (`Dispatch`, `Narrator`), every line of a dialogue, and every line before a scene is on stage.
+- Always heard: narration (`narrate`), a speaker with no place in any room (`Dispatch`, `Narrator`), every line of a dialogue, and every line before a scene is on stage.
 - `hearing: everywhere` states the default. A game has one hearing rule; a second `hearing:` line is a compile error. `hearing` stays usable as a name.
 - The line is dropped as it is said, so `when` rules and goals that read facts are unchanged; only what is shown differs.
 
@@ -236,7 +236,7 @@ clock: turns
 A game may span files. The main script names the others with `include`, and each is read as if pasted at its line:
 
 ```bespoke
-scene: Tallow Lane
+scene Tallow Lane:
 cast: Nell, Hobb
 include "art.bespoke"
 include "acts/one.bespoke"
@@ -260,7 +260,7 @@ include "acts/one.bespoke"
    - a handler for a cue nothing in the script fires, one letter from a cue that is fired (`on cue Usse(...)` beside the built-in `Uses`). Cues the engine fires on its own, such as `EntersScene`, do not warn.
 
    Each ends in "did you mean ...?" when one name of the same kind is within one edit (D-111). A file included by another is checked with the main script; checked on its own, it may warn about relations the main script writes.
-5. **Name spelling:** A name in `scene:`, `cast:`, `props:`, `marks:`, or `transition to scene:` is one or more words joined by single spaces (`scene: Charter Yard`). A name that needs a character a word cannot hold, such as an apostrophe, is written in double quotes and taken whole: `scene: "Brine's Boarding House"`, `transition to scene: "Brine's Boarding House"` (D-101).
+5. **Name spelling:** A name in `scene Name:`, `cast:`, `props:`, `marks:`, or `transition to scene` is one or more words joined by single spaces (`scene Charter Yard:`). A name that needs a character a word cannot hold, such as an apostrophe, is written in double quotes and taken whole: `scene "Brine's Boarding House":`, `transition to scene "Brine's Boarding House"` (D-101).
 
 ## Dialogue Choices
 
@@ -430,7 +430,7 @@ The complete degradation directive set is one `substance Name`, two or more orde
 A room may carry one discrete grid overlay (P25-01, D-054). The grid complements the room's waypoints; it does not replace them.
 
 ```bespoke
-scene: Great Hall
+scene Great Hall:
 marks: HallDoor, HallStair
 
 grid HallFloor in "Great Hall":
@@ -699,10 +699,10 @@ respond Door:
 region Castle: CastleGate, Courtyard, ThroneRoom
 
 on enter Castle:
-  say Scene: "Paper banners stir as you pass under the gate."
+  narrate "Paper banners stir as you pass under the gate."
 
 on cue BeforeAct(Hero, Castle, thing) where Asleep(King):
-  say Scene: "A paper guard raises a finger to his lips."
+  narrate "A paper guard raises a finger to his lips."
 ```
 
 - `Here(<Region>)` holds while the stage is in any of its rooms.
@@ -714,9 +714,9 @@ on cue BeforeAct(Hero, Castle, thing) where Asleep(King):
 ```bespoke
 on cue Pulls(Hero, Lever):
   hands off
-  say Scene: "The floor tilts."
+  narrate "The floor tilts."
   wait 3
-  say Scene: "It settles, and so do you."
+  narrate "It settles, and so do you."
   hands on
 
 on cue Jumps(Hero) where Here(TowerTop):
@@ -1209,10 +1209,10 @@ on cue Uses(Wren, Weathercock, FogWhirlProp):
   remember ConvergenceReady(Wren, 1)
 
 on cue BranchResolves(BorrowedMonth):
-  say Scene: "The borrowed month folds back."
+  narrate "The borrowed month folds back."
 
 on cue BranchExpires(BorrowedMonth):
-  say Scene: "The borrowed month tears away."
+  narrate "The borrowed month tears away."
 ```
 
 - `for`, `keystone`, `converge at <Scene> <Mark>`, and `lasts N ticks` are required: who lives through the branch, the thing that must come back, where it must stand, and the budget. Quote a scene of more than one word. `carry` lines name facts written to the real world when the loop closes; `keep` lines name facts copied back from the branch then, `_` matching anything. Each takes at most eight; a script declares at most four branches, and one is open at a time.
@@ -1339,7 +1339,7 @@ room Yard:
 A script can declare its own pixel art: images in full colour from PNG files or written as rows of palette codes, a backdrop per scene, and a sprite sheet for a person or prop with its animations. Art pixels are opaque or fully transparent.
 
 ```
-scene: Lamp Room
+scene Lamp Room:
 cast: Lamplighter
 props: Lantern
 marks: Door, Window

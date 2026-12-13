@@ -1,4 +1,4 @@
-scene: Hollin Keep Gallery
+scene Hollin Keep Gallery:
 cast: Wren
 props: Trough, WallTorch, Tapestry
 marks: TroughMark, TorchMark, TapestryWest, TapestryMid, TapestryEast, DoorMark
@@ -75,7 +75,7 @@ look WallTorch: "A pitch torch in an iron bracket."
 look Tapestry: "A long hunting tapestry over dry rushes."
 player Wren
 speed Wren 4
-transition to scene: Hollin Keep Gallery
+transition to scene Hollin Keep Gallery
 
 grid GalleryFloor in "Hollin Keep Gallery":
   size 6 1
@@ -109,7 +109,7 @@ button Throws: "Throw water" key T
 
 on cue Fills(Wren):
   if not StandsAt(Wren, TroughMark):
-    say Scene: "Wren must stand at the trough."
+    narrate "Wren must stand at the trough."
   if StandsAt(Wren, TroughMark):
     Bucket is full
     say Wren: "The bucket is full and heavy."
@@ -118,12 +118,12 @@ on cue Fills(Wren):
 # burns for the grid's `burn` ticks. A wet, spent, or burning cell does not catch.
 on cue Lights(Wren):
   if not StandsAt(Wren, TorchMark):
-    say Scene: "Wren must stand at the torch."
+    narrate "Wren must stand at the torch."
   if StandsAt(Wren, TorchMark):
     if not CellFlammable(GalleryFloor, 2):
-      say Scene: "The tapestry will not catch."
+      narrate "The tapestry will not catch."
     if CellLiquid(GalleryFloor, 2):
-      say Scene: "The tapestry will not catch."
+      narrate "The tapestry will not catch."
     if CellFlammable(GalleryFloor, 2):
       if not CellLiquid(GalleryFloor, 2):
         forget CellFlammable(GalleryFloor, 2)
@@ -132,7 +132,7 @@ on cue Lights(Wren):
 
 on cue Throws(Wren):
   if Bucket is not full:
-    say Scene: "The bucket is empty."
+    narrate "The bucket is empty."
   if Bucket is full:
     remember CellLiquid(GalleryFloor, 5)
     Bucket is not full
@@ -148,14 +148,14 @@ on cue Uses(Wren, WallTorch):
     fire Lights(Wren)
   if not StandsAt(Wren, TorchMark):
     walk Wren to TorchMark
-    say Scene: "Wren heads for the torch. Use it again when she gets there."
+    narrate "Wren heads for the torch. Use it again when she gets there."
 
 on cue Uses(Wren, Tapestry):
   if StandsAt(Wren, TorchMark):
     fire Lights(Wren)
   if not StandsAt(Wren, TorchMark):
     walk Wren to TorchMark
-    say Scene: "Wren heads for the torch. Use it again when she gets there."
+    narrate "Wren heads for the torch. Use it again when she gets there."
 
 # Cell art tracks the automata: burning replaces cloth until doused or spent (8 ticks),
 # liquid extinguishes to pooled water, and cell 4 catching fire draws back the doorway curtain.

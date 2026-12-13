@@ -1,4 +1,4 @@
-scene: Larkspur Observatory
+scene Larkspur Observatory:
 cast: Ines, Halloran, Pell, Moss
 props: StainedGlove, ExposureSlip, TelescopeLog
 marks: CablePlatform, Stair, Terrace, MessHall, Dormitory, GeneratorShed, Darkroom, Dome, TelescopeFloor, Archive, Office, Library
@@ -74,7 +74,7 @@ speed Ines 4
 speed Halloran 3
 speed Pell 3
 speed Moss 2
-transition to scene: Larkspur Observatory
+transition to scene Larkspur Observatory
 
 society LarkspurStaff:
   need Rest:
@@ -139,7 +139,7 @@ goal RecoverThePlate:
 # where Ines stands (D-229).
 on cue Searches(Ines, Darkroom):
   if not StandsAt(Ines, Darkroom):
-    say Scene: "Ines must be in the Darkroom to search it."
+    narrate "Ines must be in the Darkroom to search it."
   if StandsAt(Ines, Darkroom):
     remember Investigated(Ines, Darkroom)
     remember Knows(Ines, Darkroom)
@@ -147,21 +147,21 @@ on cue Searches(Ines, Darkroom):
 
 on cue Takes(Ines, StainedGlove):
   if not StandsAt(Ines, Darkroom):
-    say Scene: "The glove is in the Darkroom."
+    narrate "The glove is in the Darkroom."
   if StandsAt(Ines, Darkroom):
     remember Carries(Ines, StainedGlove)
     say Ines: "A cotton glove, stained brown with developer. Monogrammed H."
 
 on cue Takes(Ines, ExposureSlip):
   if not StandsAt(Ines, Archive):
-    say Scene: "The slip is in the Archive."
+    narrate "The slip is in the Archive."
   if StandsAt(Ines, Archive):
     remember Carries(Ines, ExposureSlip)
     say Ines: "The exposure slip: plate 41, logged at 02:10 from the dome."
 
 on cue Reads(Ines, TelescopeLog):
   if not StandsAt(Ines, TelescopeFloor):
-    say Scene: "The log is on the TelescopeFloor."
+    narrate "The log is on the TelescopeFloor."
   if StandsAt(Ines, TelescopeFloor):
     remember Read(Ines, TelescopeLog)
     say Ines: "Plate 41 was exposed at 02:10. Who was at the telescope?"
@@ -193,7 +193,7 @@ on cue Presents(Ines, Moss, ExposureSlip):
 
 on cue TalksTo(Ines, Pell):
   if Ines is not near Pell:
-    say Scene: "Pell is too far away. Get within one mark of him."
+    narrate "Pell is too far away. Get within one mark of him."
   if Ines is near Pell:
     say Pell: "Not now, Miss Varga. Some of us have plates to measure."
 
@@ -219,7 +219,7 @@ respond StainedGlove:
 
 on cue Presents(Ines, Pell, StainedGlove):
   if Ines is not near Pell:
-    say Scene: "Pell is too far away. Get within one mark of him."
+    narrate "Pell is too far away. Get within one mark of him."
     done
   if not Broken(Pell):
     Pell is not steady
@@ -228,7 +228,7 @@ on cue Presents(Ines, Pell, StainedGlove):
 
 on cue Presents(Ines, Pell, ExposureSlip):
   if Ines is not near Pell:
-    say Scene: "Pell is too far away. Get within one mark of him."
+    narrate "Pell is too far away. Get within one mark of him."
     done
   if Knows(Pell, ExposureSlip):
     Pell is cornered

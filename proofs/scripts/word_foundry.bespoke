@@ -1,4 +1,4 @@
-scene: TheWordFoundry
+scene TheWordFoundry:
 cast: Maren
 props: Bellows, ColdHearth, PatternBook, Crucible, LexiconBoard
 marks: Bench, Anvil
@@ -120,25 +120,25 @@ command Words: "words"
 
 on cue LooksAt(Maren, Crucible):
   if Crucible is tempered:
-    say Scene: "The crucible is tempered; Kindle and Quench have both answered."
+    narrate "The crucible is tempered; Kindle and Quench have both answered."
   if Crucible is not tempered:
     if Crucible is glowing:
-      say Scene: "The crucible glows. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
+      narrate "The crucible glows. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
     if Crucible is not glowing:
-      say Scene: "The crucible is cold. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
+      narrate "The crucible is cold. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
   if not Knows(Maren, Spark):
-    say Scene: "Look at the Bellows, the Cold Hearth, and the Pattern Book to learn words."
+    narrate "Look at the Bellows, the Cold Hearth, and the Pattern Book to learn words."
 
 on cue Words(Maren):
   if Crucible is tempered:
-    say Scene: "The crucible is tempered; Kindle and Quench have both answered."
+    narrate "The crucible is tempered; Kindle and Quench have both answered."
   if Crucible is not tempered:
     if Crucible is glowing:
-      say Scene: "The crucible glows. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
+      narrate "The crucible glows. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
     if Crucible is not glowing:
-      say Scene: "The crucible is cold. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
+      narrate "The crucible is cold. Maren knows {count Knows(Maren, _)} of 6 words; use the crucible to combine three."
   if not Knows(Maren, Spark):
-    say Scene: "Look at the Bellows, the Cold Hearth, and the Pattern Book to learn words."
+    narrate "Look at the Bellows, the Cold Hearth, and the Pattern Book to learn words."
 
 score WordFoundryTheme:
   lead "t100 @0 v15 l16 L r1 r1 r1 r1 d a > d8 < c g > c8 o3 a+ > f a+8 < a > e a8 g b > d8 < a > c+ e8 d2 d < a f d > f c < a f > e c < g e > c+ < a e c+ > d < a+ > c+ < a > d4 < d2 f a > c f e c < a f c e g > c < b g e c d f a+8 g b > d8 e4 < a4 g b > d g < a > c+ e a d f a f c < a f c > d < a+ > e c d2. < d a > d8 < c g > c8 o3 a+ > f a+8 < a > e a8 g b > d8 < a > c+ e8 d2 d < a f d > f c < a f > e c < g e > c+ < a e c+ > d < a+ > c+ < a > d4 < d2 > d4 e4 f4 e4 d8 < b8 > c+8 < a8 > d2 < a+8 > d8 c8 e8 d8 f8 a8 f8 g8 e8 d2. d8 < a8 > c8 < g8 a+8 f8 a8 e8 g8 > d8 < a8 > e8 d8 f8 a8 c8 < a+8 > d8 c8 e8 d8 f8 c8 a8 g8 e8 d4 d2 < f a > c f e c < a f c e g > c < b g e c d f a+8 g b > d8 e4 < a4 g b > d g < a > c+ e a d f a f c < a f c > d < a+ > e c d2. < g > d g8 < f > c f8 < d+ a+ > d+8 < d a > d8 c e g8 d f+ a8 g2 g d < a+ g > a+ f d < a+ > a f c < a > f+ d < a f+ > g d+ f+ d g4 < g2 > d4 e4 f4 e4 d8 < b8 > c+8 < a8 > d2 < a+8 > d8 c8 e8 d8 f8 a8 f8 g8 e8 d1 r1 r2. < a+8 > d8 c8 e8 d8 f8 c8 a8 g8 e8 d4 d2 < d a > d8 < c g > c8 o3 a+ > f a+8 < a > e a8 g b > d8 < a > c+ e8 d2 d < a f d > f c < a f > e c < g e > c+ < a e c+ > d < a+ > c+ < a > d4 < d2 f a > c f e c < a f c e g > c < b g e c d f a+8 g b > d8 e4 < a4 g b > d g < a > c+ e a d f a f c < a f c > d < a+ > e c d2. < d a > d8 < c g > c8 o3 a+ > f a+8 < a > e a8 g b > d8 < a > c+ e8 d1 r1 r2"

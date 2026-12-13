@@ -1,14 +1,14 @@
-scene: Tidewalk
+scene Tidewalk:
 cast: Tamsin, BosunPike, OldGannet, DoryQuill
 marks: TidewalkWest, TidewalkMid, TidewalkEast, ToFencingYard, ToDrownedLantern
 backdrop: TidewalkBackdrop
 
-scene: Fencing Yard
+scene Fencing Yard:
 cast: Vell
 marks: YardGate, YardCircle, YardDoor
 backdrop: FencingYardBackdrop
 
-scene: Drowned Lantern
+scene Drowned Lantern:
 cast: Barkeep, Citizen
 marks: LanternDoor, CounterMark, FireplaceMark
 backdrop: DrownedLanternBackdrop
@@ -57,7 +57,7 @@ speed OldGannet 11
 speed DoryQuill 11
 speed Vell 12
 speed Barkeep 13
-transition to scene: Tidewalk
+transition to scene Tidewalk
 
 duel BrackwaterBarbs:
   pair Barb1:

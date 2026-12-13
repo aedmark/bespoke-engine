@@ -1,10 +1,10 @@
-scene: Lamp Point
+scene Lamp Point:
 cast: Tamsin, Cudgel
 props: CellarHatch, OldAnchor, MooringPost
 marks: PointPath, FallMark, AnchorMark, TetherCenter, HatchMark
 backdrop: LampPointBackdrop
 
-scene: Wreckers Cellar
+scene Wreckers Cellar:
 cast: Tamsin
 props: WreckersChart, SeaChest
 marks: CellarSteps, ChestMark
@@ -61,7 +61,7 @@ speed Cudgel 8
 
 relation TetheredTo(who, post)
 remember TetheredTo(Cudgel, MooringPost)
-transition to scene: Lamp Point
+transition to scene Lamp Point
 
 Tangled is a state, which can be tangled or untangled. The donkey is untangled in the scene.
 AnchorMoved is a state, which can be moved or unmoved. The anchor is unmoved in the scene.
@@ -93,7 +93,7 @@ on cue Uses(Tamsin, CellarHatch):
 when Tamsin arrives at HatchMark:
   if Cudgel is tangled:
     say Tamsin: "With his rope caught on the anchor, he can't reach the hatch. Down I go."
-    transition to scene: Wreckers Cellar at CellarSteps
+    transition to scene Wreckers Cellar at CellarSteps
   if Cudgel is not tangled:
     say Cudgel: "HEE-HAW!"
     say Tamsin: "Oof! He shoved me flat on my back, in front of the whole headland."
@@ -124,7 +124,7 @@ when Tamsin arrives at AnchorMark:
       say Tamsin: "Caught. His rope's wrapped round the anchor, and the hatch is out of reach."
 
 when Tamsin arrives at CellarSteps:
-  transition to scene: Lamp Point at HatchMark
+  transition to scene Lamp Point at HatchMark
 
 respond WreckersChart:
   LooksAt: Tamsin: "A wreckers' chart scratched into the cellar wall, with every reef on the Point marked. Odell would give a year's pay for this."

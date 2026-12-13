@@ -1,16 +1,16 @@
-scene: Charter Yard
+scene Charter Yard:
 cast: Ossie, FounderGale, WidowFenn
 props: TideWell1712, CornerstoneBox1712, OrangeTree, RedLeadPaint
 marks: YardGate, Hearth1712, OrchardLawn, CornerstoneNiche1712, WellMark1712, SewingBench1712
 backdrop: CharterBackdrop
 
-scene: "Brine's Boarding House"
+scene "Brine's Boarding House":
 cast: Nell, DoctorBrine
 props: TideWell1912, CornerstoneBox1912, PortBottle, GullHandbillProp
 marks: FrontDesk, FrontDoor, CornerstoneNiche1912, WellMark1912
 backdrop: BoardingBackdrop
 
-scene: Gull Roost
+scene Gull Roost:
 cast: Juno, AdmiralSquall
 props: TideWell2112, GullBannerProp, StormTerminal, GiantOrangeTree
 marks: Checkpoint, RoofGutter, TreeBranch2112, WellMark2112
@@ -110,7 +110,7 @@ remember Carries(Nell, CheapPort)
 remember Carries(Nell, GullHandbill)
 remember Carries(Ossie, RedLeadPaint)
 remember Carries(Ossie, VoltaicJar)
-transition to scene: "Brine's Boarding House"
+transition to scene "Brine's Boarding House"
 
 BoxStatus is a state, which can be open or sealed. The cornerstone box is open in the scene.
 TreePaint is a state, which can be unpainted or painted_red. The tree is unpainted in the scene.
@@ -332,7 +332,7 @@ when TreeFelled(FounderGale, OrangeTree):
 
 when WellPowered(Ossie, 1) and BannerSewn(WidowFenn, 1) and TreeFelled(FounderGale, OrangeTree) and FreedFromTree(Juno, 1) and GullDisguiseActive(Juno, 1):
   remember TidesSolved(Juno, 1)
-  say Scene: "VICTORY ACHIEVED! The Well of Three Tides temporal puzzle solved!"
+  narrate "VICTORY ACHIEVED! The Well of Three Tides temporal puzzle solved!"
 
 when BannerSewn(WidowFenn, 1):
   interrupt Juno with:

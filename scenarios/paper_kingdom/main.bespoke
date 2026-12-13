@@ -424,9 +424,9 @@ goal PrintTheColophon:
 
 on enter Workbench:
   if not Visited(Workbench):
-    say Scene: "THE PAPER KINGDOM"
-    say Scene: "An interactive fable in folded paper. Type HELP for instructions."
-    say Scene: "You only meant to look. The binder had gone up to bed, and the book on the bench was open at a page of five strange marks. You touched the ink, still wet, and the bindery swung up around you like a theatre curtain. Now you are the height of a thimble, and the bench is a country."
+    narrate "THE PAPER KINGDOM"
+    narrate "An interactive fable in folded paper. Type HELP for instructions."
+    narrate "You only meant to look. The binder had gone up to bed, and the book on the bench was open at a page of five strange marks. You touched the ink, still wet, and the bindery swung up around you like a theatre curtain. Now you are the height of a thimble, and the bench is a country."
     fire Surveys(Hero)
 
 # ---------------------------------------------------------------- looking
@@ -439,145 +439,145 @@ on cue Surveys(Hero) where Here(room):
     if At(Candle, room):
       remember Seeing(Hero)
   if Here(Workbench):
-    say Scene: "The Workbench"
-    say Scene: "An oak plain stretches away under the glow of the binder's desk lamp, rutted with knife marks and stained with paste. North, a paper castle stands on a hill of folded card. East, a great inkwell rises like a black tower, a quill dripping above it. The edge of the bench lies west, and a half-open drawer gapes below the bench's lip."
+    narrate "The Workbench"
+    narrate "An oak plain stretches away under the glow of the binder's desk lamp, rutted with knife marks and stained with paste. North, a paper castle stands on a hill of folded card. East, a great inkwell rises like a black tower, a quill dripping above it. The edge of the bench lies west, and a half-open drawer gapes below the bench's lip."
     if Supports(CuttingMat, Thimble):
-      say Scene: "A green cutting mat lies here. On it sits a silver thimble."
+      narrate "A green cutting mat lies here. On it sits a silver thimble."
     if not Supports(CuttingMat, Thimble):
-      say Scene: "A green cutting mat lies here."
+      narrate "A green cutting mat lies here."
   if Here(CastleGate):
-    say Scene: "Before the Paper Castle"
-    say Scene: "A moat of crinkled blue tissue runs around the castle walls. The gatehouse looms over you, two storeys of card with arrow slits drawn in ink. The bench lies south."
+    narrate "Before the Paper Castle"
+    narrate "A moat of crinkled blue tissue runs around the castle walls. The gatehouse looms over you, two storeys of card with arrow slits drawn in ink. The bench lies south."
     if Closed(Drawbridge):
-      say Scene: "The paper drawbridge is drawn up tight against the gate."
+      narrate "The paper drawbridge is drawn up tight against the gate."
     if not Closed(Drawbridge):
-      say Scene: "The paper drawbridge lies across the moat, inviting you north into the castle."
+      narrate "The paper drawbridge lies across the moat, inviting you north into the castle."
   if Here(Courtyard):
-    say Scene: "Castle Courtyard"
-    say Scene: "A square of card paved with pencilled cobbles. A paper fountain spirals at its centre. The throne room lies north, a narrow stair climbs the tower, and the gate is south."
-    say Scene: "An Origami Crane stands on one leg beside the fountain, folded from paper printed with tiny maps."
+    narrate "Castle Courtyard"
+    narrate "A square of card paved with pencilled cobbles. A paper fountain spirals at its centre. The throne room lies north, a narrow stair climbs the tower, and the gate is south."
+    narrate "An Origami Crane stands on one leg beside the fountain, folded from paper printed with tiny maps."
   if Here(ThroneRoom):
-    say Scene: "The Throne Room"
-    say Scene: "Paper banners hang from the rafters, and a matchbox throne stands on a dais of stacked stamps. The courtyard is south."
+    narrate "The Throne Room"
+    narrate "Paper banners hang from the rafters, and a matchbox throne stands on a dais of stacked stamps. The courtyard is south."
     if Carries(King, Manicule):
-      say Scene: "The Paper King slumps on his throne, bare-headed, turning a brass pointing hand over and over in his lap."
+      narrate "The Paper King slumps on his throne, bare-headed, turning a brass pointing hand over and over in his lap."
     if not Carries(King, Manicule):
-      say Scene: "The Paper King sits tall on his throne, his foil crown catching the light."
+      narrate "The Paper King sits tall on his throne, his foil crown catching the light."
   if Here(TowerTop):
-    say Scene: "Top of the Paper Tower"
-    say Scene: "Wind from the gap under the door stirs the crenellations. From here you can see the whole bench: the inkwell, the lamp, the bookshelf across the ruler, and far below on the floor, the black bulk of the printing press. The stair leads down."
+    narrate "Top of the Paper Tower"
+    narrate "Wind from the gap under the door stirs the crenellations. From here you can see the whole bench: the inkwell, the lamp, the bookshelf across the ruler, and far below on the floor, the black bulk of the printing press. The stair leads down."
     if At(Banner, TowerTop):
-      say Scene: "A tissue banner flutters from a pin stuck through the tower roof."
+      narrate "A tissue banner flutters from a pin stuck through the tower roof."
   if Here(InkwellRim):
-    say Scene: "The Inkwell Rim"
-    say Scene: "You stand on the lip of a glass inkwell, wide as a pond and black as a well. Above you the quill leans in its rest, letting fall a drop of ink every few moments. The workbench lies west."
+    narrate "The Inkwell Rim"
+    narrate "You stand on the lip of a glass inkwell, wide as a pond and black as a well. Above you the quill leans in its rest, letting fall a drop of ink every few moments. The workbench lies west."
     if Contains(Inkwell, Pilcrow):
-      say Scene: "Far down in the ink, something brass glints."
+      narrate "Far down in the ink, something brass glints."
   if Here(BenchEdge):
-    say Scene: "The Edge of the Bench"
-    say Scene: "The bench ends in a cliff. Far below, the floor is lost in shadow. The desk lamp towers here on its brass base, and a steel ruler bridges west to the bookshelf. The lamp's cord loops over the edge and down into the dark. The workbench is east."
+    narrate "The Edge of the Bench"
+    narrate "The bench ends in a cliff. Far below, the floor is lost in shadow. The desk lamp towers here on its brass base, and a steel ruler bridges west to the bookshelf. The lamp's cord loops over the edge and down into the dark. The workbench is east."
     if On(BinderLamp):
-      say Scene: "The lamp is turned down low over the floor, which glows gold."
+      narrate "The lamp is turned down low over the floor, which glows gold."
   if Here(ShelfLedge):
-    say Scene: "The Shelf Ledge"
-    say Scene: "Leather spines rise like cliffs. West, two volumes lean apart to leave a dark gap. North, the ledge runs on to a dictionary with a tunnel in its spine. The ruler bridge runs east to the bench."
+    narrate "The Shelf Ledge"
+    narrate "Leather spines rise like cliffs. West, two volumes lean apart to leave a dark gap. North, the ledge runs on to a dictionary with a tunnel in its spine. The ruler bridge runs east to the bench."
   if Here(BookGap):
     if not Seeing(Hero):
-      say Scene: "Between the Books"
-      say Scene: "It is pitch dark. You can hear a dry rustling, very close, and it is coming closer. The way out is east."
+      narrate "Between the Books"
+      narrate "It is pitch dark. You can hear a dry rustling, very close, and it is coming closer. The way out is east."
     if Seeing(Hero):
-      say Scene: "Between the Books"
-      say Scene: "Your candle shows a cleft of leather and glue, papered with silverfish nests. The silverfish flee the light, rustling away into the dark. The ledge is east."
+      narrate "Between the Books"
+      narrate "Your candle shows a cleft of leather and glue, papered with silverfish nests. The silverfish flee the light, rustling away into the dark. The ledge is east."
   if Here(DictionaryNook):
-    say Scene: "The Dictionary Nook"
-    say Scene: "The dictionary stands here, its spine bored through by a tunnel. The ledge runs south."
+    narrate "The Dictionary Nook"
+    narrate "The dictionary stands here, its spine bored through by a tunnel. The ledge runs south."
     if Carries(Bookworm, Asterism):
-      say Scene: "A plump Bookworm lolls in the mouth of the tunnel, a brass asterism stuck to its back like a saddle."
+      narrate "A plump Bookworm lolls in the mouth of the tunnel, a brass asterism stuck to its back like a saddle."
     if not Carries(Bookworm, Asterism):
-      say Scene: "A plump Bookworm lolls in the mouth of the tunnel, hiccuping contentedly."
+      narrate "A plump Bookworm lolls in the mouth of the tunnel, hiccuping contentedly."
   if Here(Drawer):
-    say Scene: "Inside the Drawer"
-    say Scene: "A wooden valley of oddments: pencil shavings, a rubber band, a lost button. The drawer front rises behind you; you could climb back up to the bench."
-    say Scene: "A glass jar stands in one corner."
+    narrate "Inside the Drawer"
+    narrate "A wooden valley of oddments: pencil shavings, a rubber band, a lost button. The drawer front rises behind you; you could climb back up to the bench."
+    narrate "A glass jar stands in one corner."
   if Here(Floor):
     if On(BinderLamp):
       remember Seeing(Hero)
     if not Seeing(Hero):
-      say Scene: "The Floor Beneath the Bench"
-      say Scene: "It is very dark. To the north a stove glows red. Something warm purrs in the shadows. You can feel the lamp cord beside you, leading up."
+      narrate "The Floor Beneath the Bench"
+      narrate "It is very dark. To the north a stove glows red. Something warm purrs in the shadows. You can feel the lamp cord beside you, leading up."
     if Seeing(Hero):
-      say Scene: "The Floor Beneath the Bench"
-      say Scene: "The floorboards stretch away like a timber yard. North, a printing press squats beside a banked stove. East stands a wastepaper basket, its wicker sides tall as a barn. The lamp cord leads back up to the bench."
+      narrate "The Floor Beneath the Bench"
+      narrate "The floorboards stretch away like a timber yard. North, a printing press squats beside a banked stove. East stands a wastepaper basket, its wicker sides tall as a barn. The lamp cord leads back up to the bench."
   if Here(Basket):
-    say Scene: "The Wastepaper Basket"
-    say Scene: "You have climbed in among drifts of offcuts and spoiled proofs. The wicker walls creak. The way out is west."
+    narrate "The Wastepaper Basket"
+    narrate "You have climbed in among drifts of offcuts and spoiled proofs. The wicker walls creak. The way out is west."
   if Here(PressRoom):
-    say Scene: "Beside the Printing Press"
-    say Scene: "The iron press stands here, its bed flat and waiting, its lever raised. On the bed sits the chase, the iron frame that holds the type. A banked stove glows to one side. The floor lies south."
+    narrate "Beside the Printing Press"
+    narrate "The iron press stands here, its bed flat and waiting, its lever raised. On the bed sits the chase, the iron frame that holds the type. A banked stove glows to one side. The floor lies south."
     if Asleep(Cat):
       if not Moved(Cat):
-        say Scene: "A grey cat is curled asleep across the press bed, purring like a distant engine."
+        narrate "A grey cat is curled asleep across the press bed, purring like a distant engine."
       if Moved(Cat):
-        say Scene: "The grey cat sleeps by the stove."
+        narrate "The grey cat sleeps by the stove."
   if Seeing(Hero):
     if At(Dagger, room):
-      say Scene: "A brass dagger mark lies in the fluff."
+      narrate "A brass dagger mark lies in the fluff."
   if not Here(BookGap):
     if At(Thimble, room):
-      say Scene: "There is a silver thimble here."
+      narrate "There is a silver thimble here."
     if At(Banner, room):
       if not Here(TowerTop):
-        say Scene: "There is a tissue banner here."
+        narrate "There is a tissue banner here."
     if At(Barb, room):
       if Here(InkwellRim):
-        say Scene: "A long feather barb has fallen from the quill."
+        narrate "A long feather barb has fallen from the quill."
       if not Here(InkwellRim):
-        say Scene: "There is a feather barb here."
+        narrate "There is a feather barb here."
     if At(Dabber, room):
       if Inked(Dabber):
-        say Scene: "An ink dabber lies here, its leather ball glistening black."
+        narrate "An ink dabber lies here, its leather ball glistening black."
       if not Inked(Dabber):
-        say Scene: "An ink dabber lies here, a leather ball on a wooden handle."
+        narrate "An ink dabber lies here, a leather ball on a wooden handle."
     if At(Dagger, room):
       if not Here(BookGap):
-        say Scene: "There is a brass dagger here."
+        narrate "There is a brass dagger here."
     if At(Matchbox, room):
-      say Scene: "There is a matchbox here."
+      narrate "There is a matchbox here."
     if At(Match, room):
-      say Scene: "There is a match here."
+      narrate "There is a match here."
     if At(ChocolateCoin, room):
-      say Scene: "There is a chocolate coin here."
+      narrate "There is a chocolate coin here."
     if At(Paperclip, room):
       if Bent(Paperclip):
-        say Scene: "A paperclip, bent into a hook, lies here."
+        narrate "A paperclip, bent into a hook, lies here."
       if not Bent(Paperclip):
-        say Scene: "There is a paperclip here."
+        narrate "There is a paperclip here."
     if At(Candle, room):
       if Lit(Candle):
-        say Scene: "A lit candle stub stands here, burning steadily."
+        narrate "A lit candle stub stands here, burning steadily."
       if not Lit(Candle):
-        say Scene: "There is a candle stub here."
+        narrate "There is a candle stub here."
     if At(Proof, room):
-      say Scene: "A misprinted proof lies crumpled here."
+      narrate "A misprinted proof lies crumpled here."
     if At(Card, room):
       if Printed(Card):
-        say Scene: "There is a printed card here."
+        narrate "There is a printed card here."
       if not Printed(Card):
-        say Scene: "A blank visiting card lies here."
+        narrate "A blank visiting card lies here."
     if At(Foil, room):
-      say Scene: "There is a square of gold foil here."
+      narrate "There is a square of gold foil here."
     if At(Crown, room):
-      say Scene: "There is a foil crown here."
+      narrate "There is a foil crown here."
     if At(Parachute, room):
-      say Scene: "There is a tissue parachute here."
+      narrate "There is a tissue parachute here."
     if At(Manicule, room):
-      say Scene: "There is a brass manicule here."
+      narrate "There is a brass manicule here."
     if At(Pilcrow, room):
-      say Scene: "There is a brass pilcrow here."
+      narrate "There is a brass pilcrow here."
     if At(Asterism, room):
-      say Scene: "There is a brass asterism here."
+      narrate "There is a brass asterism here."
     if At(Fleuron, room):
-      say Scene: "There is a brass fleuron here."
+      narrate "There is a brass fleuron here."
 
 # Moving in the dark between the books: the silverfish see you off after two actions.
 on cue AfterAct(Hero, BookGap):
@@ -594,11 +594,11 @@ on cue AfterAct(Hero, BookGap):
         remember Swarmed(Hero)
       if not Nibbled(Hero):
         remember Nibbled(Hero)
-        say Scene: "Something cold and many-legged brushes your ankle."
+        narrate "Something cold and many-legged brushes your ankle."
       if Swarmed(Hero):
         forget Nibbled(Hero)
         transition to scene ShelfLedge
-        say Scene: "The silverfish swarm over you in the dark, a thousand dry little mouths. You scramble out of the gap in a panic."
+        narrate "The silverfish swarm over you in the dark, a thousand dry little mouths. You scramble out of the gap in a panic."
         fire Surveys(Hero)
   forget Fled(Hero)
 
@@ -608,7 +608,7 @@ on cue Drops(Hero, thing) where Here(BookGap) and Carries(Hero, thing):
   forget Worn(Hero, thing)
   forget Carries(Hero, thing)
   remember At(thing, ShelfLedge)
-  say Scene: "The moment the {thing} leaves your hand, a rustle of silverfish whisks it away. You hear it clatter out onto the ledge."
+  narrate "The moment the {thing} leaves your hand, a rustle of silverfish whisks it away. You hear it clatter out onto the ledge."
 
 # ---------------------------------------------------------------- movement
 
@@ -618,10 +618,10 @@ on cue GoesNorth(Hero) where Here(Workbench):
 
 on cue GoesNorth(Hero) where Here(CastleGate):
   if Closed(Drawbridge):
-    say Scene: "The drawbridge is up, and the moat, though only tissue, is wide."
+    narrate "The drawbridge is up, and the moat, though only tissue, is wide."
   if not Closed(Drawbridge):
     transition to scene Courtyard
-    say Scene: "You cross the drawbridge. It bounces underfoot."
+    narrate "You cross the drawbridge. It bounces underfoot."
     fire Surveys(Hero)
 
 on cue GoesNorth(Hero) where Here(Courtyard):
@@ -635,11 +635,11 @@ on cue GoesNorth(Hero) where Here(ShelfLedge):
 on cue GoesNorth(Hero) where Here(Floor):
   transition to scene PressRoom
   if not On(BinderLamp):
-    say Scene: "You feel your way toward the red glow."
+    narrate "You feel your way toward the red glow."
   fire Surveys(Hero)
 
 on cue GoesNorth(Hero):
-  say Scene: "You can't go that way."
+  narrate "You can't go that way."
 
 on cue GoesSouth(Hero) where Here(CastleGate):
   transition to scene Workbench
@@ -662,20 +662,20 @@ on cue GoesSouth(Hero) where Here(PressRoom):
   fire Surveys(Hero)
 
 on cue GoesSouth(Hero) where Here(Workbench):
-  say Scene: "The front of the bench drops sheer to the floor. The drawer below is a safer way down."
+  narrate "The front of the bench drops sheer to the floor. The drawer below is a safer way down."
 
 on cue GoesSouth(Hero):
-  say Scene: "You can't go that way."
+  narrate "You can't go that way."
 
 on cue GoesEast(Hero) where Here(Workbench):
   if not Worn(Hero, Thimble):
-    say Scene: "You start toward the inkwell. Plip! A drop of ink the size of a bathtub bursts beside you, spattering your boots. Walking under that quill bareheaded would be madness."
+    narrate "You start toward the inkwell. Plip! A drop of ink the size of a bathtub bursts beside you, spattering your boots. Walking under that quill bareheaded would be madness."
   if Worn(Hero, Thimble):
     transition to scene InkwellRim
-    say Scene: "You march east under the quill with the thimble on your head. Plip! A drop rings off the silver like a bell, and runs harmlessly away."
+    narrate "You march east under the quill with the thimble on your head. Plip! A drop rings off the silver like a bell, and runs harmlessly away."
     if not Scored(PointDrip):
       remember Scored(PointDrip)
-      say Scene: "(Your score has gone up.)"
+      narrate "(Your score has gone up.)"
     fire Surveys(Hero)
 
 on cue GoesEast(Hero) where Here(BenchEdge):
@@ -684,7 +684,7 @@ on cue GoesEast(Hero) where Here(BenchEdge):
 
 on cue GoesEast(Hero) where Here(ShelfLedge):
   transition to scene BenchEdge
-  say Scene: "You walk the ruler back over the gulf, counting the inches."
+  narrate "You walk the ruler back over the gulf, counting the inches."
   fire Surveys(Hero)
 
 on cue GoesEast(Hero) where Here(BookGap):
@@ -696,18 +696,18 @@ on cue GoesEast(Hero) where Here(BookGap):
 on cue GoesEast(Hero) where Here(Floor):
   if not On(BinderLamp):
     if not Lit(Candle):
-      say Scene: "You take a step east and bark your shin on something. In this dark you will get nowhere."
+      narrate "You take a step east and bark your shin on something. In this dark you will get nowhere."
     if Lit(Candle):
       transition to scene Basket
-      say Scene: "Shielding your candle, you climb over the wicker rim."
+      narrate "Shielding your candle, you climb over the wicker rim."
       fire Surveys(Hero)
   if On(BinderLamp):
     transition to scene Basket
-    say Scene: "You climb the wicker side and drop in among the scraps."
+    narrate "You climb the wicker side and drop in among the scraps."
     fire Surveys(Hero)
 
 on cue GoesEast(Hero):
-  say Scene: "You can't go that way."
+  narrate "You can't go that way."
 
 on cue GoesWest(Hero) where Here(Workbench):
   transition to scene BenchEdge
@@ -716,12 +716,12 @@ on cue GoesWest(Hero) where Here(Workbench):
 on cue GoesWest(Hero) where Here(InkwellRim):
   transition to scene Workbench
   if not Worn(Hero, Thimble):
-    say Scene: "You dash back under the quill. A drop lands just behind you."
+    narrate "You dash back under the quill. A drop lands just behind you."
   fire Surveys(Hero)
 
 on cue GoesWest(Hero) where Here(BenchEdge):
   transition to scene ShelfLedge
-  say Scene: "You walk the steel ruler across the gulf, arms out like a tightrope walker."
+  narrate "You walk the steel ruler across the gulf, arms out like a tightrope walker."
   fire Surveys(Hero)
 
 on cue GoesWest(Hero) where Here(ShelfLedge):
@@ -733,29 +733,29 @@ on cue GoesWest(Hero) where Here(Basket):
   fire Surveys(Hero)
 
 on cue GoesWest(Hero):
-  say Scene: "You can't go that way."
+  narrate "You can't go that way."
 
 on cue GoesUp(Hero) where Here(Courtyard):
   transition to scene TowerTop
-  say Scene: "You climb the narrow paper stair, round and round."
+  narrate "You climb the narrow paper stair, round and round."
   fire Surveys(Hero)
 
 on cue GoesUp(Hero) where Here(Drawer):
   transition to scene Workbench
-  say Scene: "You climb the drawer front, using the brass pull as a step."
+  narrate "You climb the drawer front, using the brass pull as a step."
   fire Surveys(Hero)
 
 on cue GoesUp(Hero) where Here(Floor):
   transition to scene BenchEdge
-  say Scene: "Hand over hand, you haul yourself up the braided lamp cord and over the edge of the bench."
+  narrate "Hand over hand, you haul yourself up the braided lamp cord and over the edge of the bench."
   fire Surveys(Hero)
 
 on cue GoesUp(Hero):
-  say Scene: "There is nothing to climb here."
+  narrate "There is nothing to climb here."
 
 on cue GoesDown(Hero) where Here(Workbench):
   transition to scene Drawer
-  say Scene: "You lower yourself over the lip of the bench and drop into the open drawer."
+  narrate "You lower yourself over the lip of the bench and drop into the open drawer."
   fire Surveys(Hero)
 
 on cue GoesDown(Hero) where Here(TowerTop):
@@ -766,7 +766,7 @@ on cue GoesDown(Hero) where Here(BenchEdge):
   fire Jumps(Hero)
 
 on cue GoesDown(Hero):
-  say Scene: "You can't go that way."
+  narrate "You can't go that way."
 
 on cue GoesIn(Hero) where Here(CastleGate):
   fire GoesNorth(Hero)
@@ -781,7 +781,7 @@ on cue GoesIn(Hero) where Here(Workbench):
   fire GoesDown(Hero)
 
 on cue GoesIn(Hero):
-  say Scene: "You can't go in here."
+  narrate "You can't go in here."
 
 on cue GoesOut(Hero) where Here(BookGap):
   fire GoesEast(Hero)
@@ -796,16 +796,16 @@ on cue GoesOut(Hero) where Here(Drawer):
   fire GoesUp(Hero)
 
 on cue GoesOut(Hero):
-  say Scene: "You can't go out from here."
+  narrate "You can't go out from here."
 
 on cue Climbs(Hero, Cord) where Here(BenchEdge):
-  say Scene: "The cord is braided silk, slick as an eel from this end. Climbing up it would be one thing; climbing down it, into that drop, is quite another."
+  narrate "The cord is braided silk, slick as an eel from this end. Climbing up it would be one thing; climbing down it, into that drop, is quite another."
 
 on cue Climbs(Hero, Cord):
   fire GoesUp(Hero)
 
 on cue Climbs(Hero, thing):
-  say Scene: "You can't climb that."
+  narrate "You can't climb that."
 
 on cue Climbs(Hero):
   fire GoesUp(Hero)
@@ -815,43 +815,43 @@ on cue Jumps(Hero, thing):
 
 on cue Jumps(Hero) where Here(BenchEdge):
   if not Carries(Hero, Parachute):
-    say Scene: "You peer over the edge. The floor is a hundred of your heights below. You decide, firmly, not to."
+    narrate "You peer over the edge. The floor is a hundred of your heights below. You decide, firmly, not to."
   if Carries(Hero, Parachute):
     transition to scene Floor
-    say Scene: "You hold the tissue parachute high and step off the edge. The canopy fills with a soft whump, and you drift down through the dark like a seed, landing on the floorboards with barely a bump."
+    narrate "You hold the tissue parachute high and step off the edge. The canopy fills with a soft whump, and you drift down through the dark like a seed, landing on the floorboards with barely a bump."
     if not Scored(PointDescent):
       remember Scored(PointDescent)
-      say Scene: "(Your score has gone up.)"
+      narrate "(Your score has gone up.)"
     fire Surveys(Hero)
 
 on cue Jumps(Hero):
-  say Scene: "You jump on the spot. Nothing changes, least of all your size."
+  narrate "You jump on the spot. Nothing changes, least of all your size."
 
 # ---------------------------------------------------------------- the thimble and the mat
 
 on cue LooksAt(Hero, Thimble):
   if Worn(Hero, Thimble):
-    say Scene: "A silver thimble, dimpled all over. You are wearing it as a helmet, and it suits you."
+    narrate "A silver thimble, dimpled all over. You are wearing it as a helmet, and it suits you."
   if not Worn(Hero, Thimble):
-    say Scene: "A silver thimble, dimpled all over. To you it is the size of a helmet."
+    narrate "A silver thimble, dimpled all over. To you it is the size of a helmet."
 
 # ---------------------------------------------------------------- the castle
 
 on cue Opens(Hero, Drawbridge):
   if not Closed(Drawbridge):
-    say Scene: "The drawbridge is already down."
+    narrate "The drawbridge is already down."
   if Closed(Drawbridge):
     forget Closed(Drawbridge)
-    say Scene: "You find the paper tab at the drawbridge's edge and pull. It unfolds with a crisp snap and settles across the moat."
+    narrate "You find the paper tab at the drawbridge's edge and pull. It unfolds with a crisp snap and settles across the moat."
 
 on cue Pulls(Hero, Drawbridge):
   fire Opens(Hero, Drawbridge)
 
 on cue LooksAt(Hero, Drawbridge):
   if Closed(Drawbridge):
-    say Scene: "A flap of card drawn up against the gate. A little paper tab sticks out of one corner, as if asking to be pulled."
+    narrate "A flap of card drawn up against the gate. A little paper tab sticks out of one corner, as if asking to be pulled."
   if not Closed(Drawbridge):
-    say Scene: "The drawbridge lies flat across the moat."
+    narrate "The drawbridge lies flat across the moat."
 
 on cue TalksTo(Hero, Crane, thing):
   fire TalksTo(Hero, Crane)
@@ -880,9 +880,9 @@ on cue TalksTo(Hero, Crane):
 
 on cue LooksAt(Hero, King):
   if Carries(King, Manicule):
-    say Scene: "A king folded from heavy cream paper, with a face drawn in brown ink. He is bare-headed and gloomy. In his lap he turns a brass manicule, a little pointing hand, which he uses for a sceptre."
+    narrate "A king folded from heavy cream paper, with a face drawn in brown ink. He is bare-headed and gloomy. In his lap he turns a brass manicule, a little pointing hand, which he uses for a sceptre."
   if not Carries(King, Manicule):
-    say Scene: "The king sits proud in his foil crown, pointing at things with his own paper finger."
+    narrate "The king sits proud in his foil crown, pointing at things with his own paper finger."
 
 on cue TalksTo(Hero, King, thing):
   fire TalksTo(Hero, King)
@@ -895,16 +895,16 @@ on cue TalksTo(Hero, King):
 
 on cue Gives(Hero, Crown, King):
   if not Carries(Hero, Crown):
-    say Scene: "You don't have the crown."
+    narrate "You don't have the crown."
   if Carries(Hero, Crown):
     forget Carries(Hero, Crown)
     forget Carries(King, Manicule)
     remember Carries(Hero, Manicule)
-    say Scene: "You hold up the foil crown. The king takes it in both hands and settles it on his head."
+    narrate "You hold up the foil crown. The king takes it in both hands and settles it on his head."
     say King: "Splendid! We are a king again. Take this, small one, and point it at whatever you like."
-    say Scene: "He hands you the brass manicule."
+    narrate "He hands you the brass manicule."
     remember Scored(PointManicule)
-    say Scene: "(Your score has gone up.)"
+    narrate "(Your score has gone up.)"
 
 on cue Presents(Hero, King, Crown):
   say King: "Give it to us, then, do not wave it about!"
@@ -919,27 +919,27 @@ on cue Takes(Hero, Manicule) where Carries(King, Manicule):
 
 on cue Folds(Hero, Foil):
   if not Carries(Hero, Foil):
-    say Scene: "You aren't holding the foil."
+    narrate "You aren't holding the foil."
   if Carries(Hero, Foil):
     if not Taught(CrownFold):
-      say Scene: "You crease the foil this way and that, but you don't know what to make of it. Someone who knows about folding might."
+      narrate "You crease the foil this way and that, but you don't know what to make of it. Someone who knows about folding might."
     if Taught(CrownFold):
       forget Carries(Hero, Foil)
       remember Carries(Hero, Crown)
-      say Scene: "Twice lengthwise, then crimp the points, just as the Crane said. You hold up a small, bright, royal crown."
+      narrate "Twice lengthwise, then crimp the points, just as the Crane said. You hold up a small, bright, royal crown."
       remember Scored(PointCrown)
-      say Scene: "(Your score has gone up.)"
+      narrate "(Your score has gone up.)"
 
 on cue Folds(Hero, Banner):
   if not Carries(Hero, Banner):
-    say Scene: "You aren't holding the banner."
+    narrate "You aren't holding the banner."
   if Carries(Hero, Banner):
     if not Taught(CanopyFold):
-      say Scene: "You fold the tissue into a small square. It is a small square. You unfold it again."
+      narrate "You fold the tissue into a small square. It is a small square. You unfold it again."
     if Taught(CanopyFold):
       forget Carries(Hero, Banner)
       remember Carries(Hero, Parachute)
-      say Scene: "A square, then a cup, then the corners twisted into a handle. You hold a tissue parachute."
+      narrate "A square, then a cup, then the corners twisted into a handle. You hold a tissue parachute."
 
 respond Crown:
   Folds: Scene: "It is folded quite enough."
@@ -950,7 +950,7 @@ respond Parachute:
   LooksAt: Scene: "A canopy of tissue with its corners twisted into a handle. It would carry something your size gently down."
 
 on cue Folds(Hero, thing):
-  say Scene: "You can't fold that."
+  narrate "You can't fold that."
 
 respond Foil:
   LooksAt: Scene: "A square of gold foil, smoothed flat. It would fold well, in the right hands."
@@ -960,43 +960,43 @@ respond Foil:
 on cue Takes(Hero, Banner) where At(Banner, TowerTop):
   forget At(Banner, TowerTop)
   remember Carries(Hero, Banner)
-  say Scene: "You pull the pin and the tissue banner comes free in your hands, light as a breath."
+  narrate "You pull the pin and the tissue banner comes free in your hands, light as a breath."
 
 # ---------------------------------------------------------------- the inkwell
 
 on cue LooksAt(Hero, Inkwell) where Here(Workbench):
-  say Scene: "The inkwell rises to the east like a black glass tower. Above it, a quill drips steadily onto the bench."
+  narrate "The inkwell rises to the east like a black glass tower. Above it, a quill drips steadily onto the bench."
 
 on cue LooksAt(Hero, Inkwell):
   if Contains(Inkwell, Pilcrow):
-    say Scene: "Black ink, thick and still. Far down, something brass glints: a pilcrow, the paragraph mark, lying on the bottom. You could never reach it by hand."
+    narrate "Black ink, thick and still. Far down, something brass glints: a pilcrow, the paragraph mark, lying on the bottom. You could never reach it by hand."
   if not Contains(Inkwell, Pilcrow):
-    say Scene: "Black ink, thick and still. Nothing glints in it now."
+    narrate "Black ink, thick and still. Nothing glints in it now."
 
 on cue Takes(Hero, Pilcrow) where Contains(Inkwell, Pilcrow):
-  say Scene: "It lies at the bottom of the inkwell, far beyond your arm. You would need a hook."
+  narrate "It lies at the bottom of the inkwell, far beyond your arm. You would need a hook."
 
 on cue TakesFrom(Hero, Pilcrow, Inkwell) where Contains(Inkwell, Pilcrow):
-  say Scene: "It lies at the bottom of the inkwell, far beyond your arm. You would need a hook."
+  narrate "It lies at the bottom of the inkwell, far beyond your arm. You would need a hook."
 
 on cue Swims(Hero) where Here(InkwellRim):
-  say Scene: "Into the ink? You would never be clean again, and you are not sure you would float."
+  narrate "Into the ink? You would never be clean again, and you are not sure you would float."
 
 on cue Swims(Hero):
-  say Scene: "There is nothing here to swim in."
+  narrate "There is nothing here to swim in."
 
 on cue Bends(Hero, Paperclip):
   if not Carries(Hero, Paperclip):
-    say Scene: "You aren't holding the paperclip."
+    narrate "You aren't holding the paperclip."
   if Carries(Hero, Paperclip):
     if Bent(Paperclip):
-      say Scene: "It is already bent into a hook."
+      narrate "It is already bent into a hook."
     if not Bent(Paperclip):
       remember Bent(Paperclip)
-      say Scene: "You brace the paperclip against your knee and bend one end out into a long hook."
+      narrate "You brace the paperclip against your knee and bend one end out into a long hook."
 
 on cue Bends(Hero, thing):
-  say Scene: "You can't bend that."
+  narrate "You can't bend that."
 
 on cue Fishes(Hero, Inkwell, Paperclip):
   fire Fishes(Hero, Paperclip)
@@ -1006,31 +1006,31 @@ on cue Fishes(Hero, Inkwell):
 
 on cue Fishes(Hero, Paperclip) where Here(InkwellRim):
   if not Carries(Hero, Paperclip):
-    say Scene: "You aren't holding the paperclip."
+    narrate "You aren't holding the paperclip."
   if Carries(Hero, Paperclip):
     if not Bent(Paperclip):
-      say Scene: "You lower the paperclip into the ink, but it is straight; nothing catches on it."
+      narrate "You lower the paperclip into the ink, but it is straight; nothing catches on it."
     if Bent(Paperclip):
       if not Contains(Inkwell, Pilcrow):
-        say Scene: "You fish for a while. Nothing more is down there."
+        narrate "You fish for a while. Nothing more is down there."
       if Contains(Inkwell, Pilcrow):
         forget Contains(Inkwell, Pilcrow)
         remember Carries(Hero, Pilcrow)
-        say Scene: "You lower the hook into the black and drag it slowly across the bottom. Something catches. Up comes a brass pilcrow, dripping ink, which you wipe on your sleeve."
+        narrate "You lower the hook into the black and drag it slowly across the bottom. Something catches. Up comes a brass pilcrow, dripping ink, which you wipe on your sleeve."
         remember Scored(PointPilcrow)
-        say Scene: "(Your score has gone up.)"
+        narrate "(Your score has gone up.)"
 
 on cue Fishes(Hero, thing):
-  say Scene: "There is nothing to fish for here."
+  narrate "There is nothing to fish for here."
 
 on cue Fishes(Hero) where Here(InkwellRim):
   if Carries(Hero, Paperclip):
     fire Fishes(Hero, Paperclip)
   if not Carries(Hero, Paperclip):
-    say Scene: "With what? You have no line, and no hook."
+    narrate "With what? You have no line, and no hook."
 
 on cue Fishes(Hero):
-  say Scene: "There is nothing to fish for here."
+  narrate "There is nothing to fish for here."
 
 on cue PutsIn(Hero, Paperclip, Inkwell):
   fire Fishes(Hero, Paperclip)
@@ -1040,9 +1040,9 @@ on cue Uses(Hero, Paperclip, Inkwell):
 
 on cue LooksAt(Hero, Paperclip):
   if Bent(Paperclip):
-    say Scene: "A steel paperclip, as long as your arm, bent out into a hook."
+    narrate "A steel paperclip, as long as your arm, bent out into a hook."
   if not Bent(Paperclip):
-    say Scene: "A steel paperclip, as long as your arm. Steel bends, if you put your back into it."
+    narrate "A steel paperclip, as long as your arm. Steel bends, if you put your back into it."
 
 respond Pilcrow:
   LooksAt: Scene: "A brass pilcrow, the reversed P that marks a paragraph, cast in type metal and still faintly inky."
@@ -1050,37 +1050,37 @@ respond Pilcrow:
 on cue Takes(Hero, Barb) where At(Barb, InkwellRim):
   forget At(Barb, InkwellRim)
   remember Carries(Hero, Barb)
-  say Scene: "You tug the loose barb, and it comes away from the quill: a long, soft plume."
+  narrate "You tug the loose barb, and it comes away from the quill: a long, soft plume."
 
 on cue LooksAt(Hero, Dabber):
   if Inked(Dabber):
-    say Scene: "A printer's ink ball: a leather pad stuffed with horsehair on a wooden handle. Its leather glistens black."
+    narrate "A printer's ink ball: a leather pad stuffed with horsehair on a wooden handle. Its leather glistens black."
   if not Inked(Dabber):
-    say Scene: "A printer's ink ball: a leather pad stuffed with horsehair on a wooden handle. It is dry."
+    narrate "A printer's ink ball: a leather pad stuffed with horsehair on a wooden handle. It is dry."
 
 on cue Dips(Hero, Dabber, Inkwell):
   fire Dips(Hero, Dabber)
 
 on cue Dips(Hero, Dabber) where Here(InkwellRim):
   if not Carries(Hero, Dabber):
-    say Scene: "You aren't holding the dabber."
+    narrate "You aren't holding the dabber."
   if Carries(Hero, Dabber):
     if Inked(Dabber):
-      say Scene: "It is inked already."
+      narrate "It is inked already."
     if not Inked(Dabber):
       remember Inked(Dabber)
-      say Scene: "You lean over the rim and roll the dabber in the ink until the leather glistens black."
+      narrate "You lean over the rim and roll the dabber in the ink until the leather glistens black."
       remember Scored(PointInk)
-      say Scene: "(Your score has gone up.)"
+      narrate "(Your score has gone up.)"
 
 on cue Dips(Hero, Paperclip, Inkwell):
   fire Fishes(Hero, Paperclip)
 
 on cue Dips(Hero, thing, Inkwell):
-  say Scene: "You would only make it inky."
+  narrate "You would only make it inky."
 
 on cue Dips(Hero, thing):
-  say Scene: "There is nothing to dip that in."
+  narrate "There is nothing to dip that in."
 
 on cue PutsIn(Hero, Dabber, Inkwell):
   fire Dips(Hero, Dabber)
@@ -1095,37 +1095,37 @@ on cue Inks(Hero, Dabber):
 
 on cue LooksAt(Hero, BinderLamp):
   if On(BinderLamp):
-    say Scene: "An angled desk lamp of green enamel, its head turned down toward the floor and glowing."
+    narrate "An angled desk lamp of green enamel, its head turned down toward the floor and glowing."
   if not On(BinderLamp):
-    say Scene: "An angled desk lamp of green enamel. Its head is turned down toward the floor, but it is switched off. There is a switch on its base."
+    narrate "An angled desk lamp of green enamel. Its head is turned down toward the floor, but it is switched off. There is a switch on its base."
 
 on cue Pushes(Hero, Switch):
   fire SwitchesOn(Hero, BinderLamp)
 
 on cue SwitchesOn(Hero, BinderLamp) where Here(BenchEdge):
   if On(BinderLamp):
-    say Scene: "The lamp is already on."
+    narrate "The lamp is already on."
   if not On(BinderLamp):
     remember On(BinderLamp)
     remember Lit(BinderLamp)
-    say Scene: "You put your shoulder to the brass switch and heave. Click! The lamp blazes, and the floor far below swims up out of the dark: floorboards, a wastepaper basket, and the hulking printing press."
+    narrate "You put your shoulder to the brass switch and heave. Click! The lamp blazes, and the floor far below swims up out of the dark: floorboards, a wastepaper basket, and the hulking printing press."
     remember Scored(PointLamp)
-    say Scene: "(Your score has gone up.)"
+    narrate "(Your score has gone up.)"
 
 # ---------------------------------------------------------------- the shelf and the books
 
 on cue Takes(Hero, Dagger) where At(Dagger, BookGap):
   forget At(Dagger, BookGap)
   remember Carries(Hero, Dagger)
-  say Scene: "You pluck the brass dagger out of the fluff. The silverfish chitter at you from the shadows, but they will not come near the flame."
+  narrate "You pluck the brass dagger out of the fluff. The silverfish chitter at you from the shadows, but they will not come near the flame."
   remember Scored(PointDagger)
-  say Scene: "(Your score has gone up.)"
+  narrate "(Your score has gone up.)"
 
 on cue LooksAt(Hero, Bookworm):
   if Carries(Bookworm, Asterism):
-    say Scene: "A plump grey Bookworm, round as a sausage, with spectacles balanced on no nose at all. A brass asterism, three little stars, is stuck to its back."
+    narrate "A plump grey Bookworm, round as a sausage, with spectacles balanced on no nose at all. A brass asterism, three little stars, is stuck to its back."
   if not Carries(Bookworm, Asterism):
-    say Scene: "A plump grey Bookworm, rounder than before, hiccuping."
+    narrate "A plump grey Bookworm, rounder than before, hiccuping."
 
 on cue TalksTo(Hero, Bookworm, thing):
   fire TalksTo(Hero, Bookworm)
@@ -1138,17 +1138,17 @@ on cue TalksTo(Hero, Bookworm):
 
 on cue Gives(Hero, Proof, Bookworm):
   if not Carries(Hero, Proof):
-    say Scene: "You don't have the proof."
+    narrate "You don't have the proof."
   if Carries(Hero, Proof):
     forget Carries(Hero, Proof)
     remember Eaten(Proof)
     forget Carries(Bookworm, Asterism)
     remember Carries(Hero, Asterism)
-    say Scene: "The worm reads the crumpled proof, finds the word TEH, and gasps."
+    narrate "The worm reads the crumpled proof, finds the word TEH, and gasps."
     say Bookworm: "A word that does not exist! Oh, oh."
-    say Scene: "It devours the proof in three gulps and rolls over in bliss. The brass asterism drops from its back, and you catch it."
+    narrate "It devours the proof in three gulps and rolls over in bliss. The brass asterism drops from its back, and you catch it."
     remember Scored(PointAsterism)
-    say Scene: "(Your score has gone up.)"
+    narrate "(Your score has gone up.)"
 
 on cue Gives(Hero, thing, Bookworm):
   say Bookworm: "I have eaten one of those. Every word on it is in the dictionary."
@@ -1163,177 +1163,177 @@ respond Asterism:
 
 on cue LooksAt(Hero, Jar):
   if Contains(Jar, ChocolateCoin):
-    say Scene: "A squat glass jar, its lid screwed on. Inside, a chocolate coin in gold foil."
+    narrate "A squat glass jar, its lid screwed on. Inside, a chocolate coin in gold foil."
   if not Contains(Jar, ChocolateCoin):
-    say Scene: "A squat glass jar, empty."
+    narrate "A squat glass jar, empty."
 
 on cue Unwraps(Hero, ChocolateCoin):
   if not Carries(Hero, ChocolateCoin):
-    say Scene: "You aren't holding the coin."
+    narrate "You aren't holding the coin."
   if Carries(Hero, ChocolateCoin):
     forget Carries(Hero, ChocolateCoin)
     remember Carries(Hero, Foil)
     remember Eaten(ChocolateCoin)
-    say Scene: "You peel off the gold foil and smooth it flat. The chocolate underneath is too good to leave, so you eat it. It takes you some time."
+    narrate "You peel off the gold foil and smooth it flat. The chocolate underneath is too good to leave, so you eat it. It takes you some time."
 
 on cue Eats(Hero, ChocolateCoin):
   fire Unwraps(Hero, ChocolateCoin)
 
 on cue Eats(Hero, thing):
-  say Scene: "That is not food, even for a person your size."
+  narrate "That is not food, even for a person your size."
 
 on cue Unwraps(Hero, thing):
-  say Scene: "There is nothing to unwrap."
+  narrate "There is nothing to unwrap."
 
 on cue LooksAt(Hero, Matchbox):
   if Closed(Matchbox):
-    say Scene: "A matchbox with a sailing ship on its label. It is closed."
+    narrate "A matchbox with a sailing ship on its label. It is closed."
   if not Closed(Matchbox):
     if Contains(Matchbox, Match):
-      say Scene: "A matchbox with a sailing ship on its label. It is open, and there is one match left inside."
+      narrate "A matchbox with a sailing ship on its label. It is open, and there is one match left inside."
     if not Contains(Matchbox, Match):
-      say Scene: "A matchbox with a sailing ship on its label, open and empty."
+      narrate "A matchbox with a sailing ship on its label, open and empty."
 
 on cue LooksAt(Hero, Match):
   if Lit(Match):
-    say Scene: "A match as long as a quarterstaff, burning fiercely at one end."
+    narrate "A match as long as a quarterstaff, burning fiercely at one end."
   if not Lit(Match):
-    say Scene: "A match as long as a quarterstaff, with a fat red head."
+    narrate "A match as long as a quarterstaff, with a fat red head."
 
 on cue Lights(Hero, Match):
   if not Carries(Hero, Match):
-    say Scene: "You aren't holding the match."
+    narrate "You aren't holding the match."
   if Carries(Hero, Match):
     if Lit(Match):
-      say Scene: "It is already burning."
+      narrate "It is already burning."
     if not Lit(Match):
       remember Lit(Match) for 6 ticks
-      say Scene: "You drag the match head along the floor of the drawer like a man ploughing a field. It flares with a roar."
+      narrate "You drag the match head along the floor of the drawer like a man ploughing a field. It flares with a roar."
 
 on cue LooksAt(Hero, Candle):
   if Lit(Candle):
-    say Scene: "A stub of beeswax candle, half your height, burning with a small steady flame."
+    narrate "A stub of beeswax candle, half your height, burning with a small steady flame."
   if not Lit(Candle):
-    say Scene: "A stub of beeswax candle, half your height, with a good length of wick."
+    narrate "A stub of beeswax candle, half your height, with a good length of wick."
 
 on cue Lights(Hero, Candle, Match):
   fire Lights(Hero, Candle)
 
 on cue Lights(Hero, Candle):
   if Lit(Candle):
-    say Scene: "It is already lit."
+    narrate "It is already lit."
   if not Lit(Candle):
     if not Lit(Match):
-      say Scene: "You have nothing burning to light it with."
+      narrate "You have nothing burning to light it with."
     if Lit(Match):
       if not Carries(Hero, Match):
-        say Scene: "You aren't holding the match."
+        narrate "You aren't holding the match."
       if Carries(Hero, Match):
         remember Lit(Candle) for 120 ticks
         forget Lit(Match)
         forget Carries(Hero, Match)
         remember Contains(Matchbox, Match)
-        say Scene: "You touch the flame to the wick. The candle catches and burns with a small, steady light. You shake out the match and, being tidy, put it back in its box."
+        narrate "You touch the flame to the wick. The candle catches and burns with a small, steady light. You shake out the match and, being tidy, put it back in its box."
         if not Scored(PointCandle):
           remember Scored(PointCandle)
-          say Scene: "(Your score has gone up.)"
+          narrate "(Your score has gone up.)"
 
 on cue Lights(Hero, thing):
-  say Scene: "You can't light that."
+  narrate "You can't light that."
 
 on cue Extinguishes(Hero, Candle):
   if not Lit(Candle):
-    say Scene: "It isn't lit."
+    narrate "It isn't lit."
   if Lit(Candle):
     forget Lit(Candle)
-    say Scene: "You blow out the candle."
+    narrate "You blow out the candle."
 
 on cue Extinguishes(Hero, Match):
   if Lit(Match):
     forget Lit(Match)
-    say Scene: "You shake out the match."
+    narrate "You shake out the match."
   else:
-    say Scene: "It isn't lit."
+    narrate "It isn't lit."
 
 on cue Extinguishes(Hero, thing):
-  say Scene: "That isn't burning."
+  narrate "That isn't burning."
 
 when Match forgets Lit:
-  say Scene: "The match burns down and goes out. You drop the stub, and a fresh match is, somehow, back in the box. The binder buys good matches."
+  narrate "The match burns down and goes out. You drop the stub, and a fresh match is, somehow, back in the box. The binder buys good matches."
   forget Carries(Hero, Match)
   remember Contains(Matchbox, Match)
 
 when Candle forgets Lit:
-  say Scene: "Your candle gutters and goes out. A little wick remains; it would light again."
+  narrate "Your candle gutters and goes out. A little wick remains; it would light again."
 
 # ---------------------------------------------------------------- the floor and the basket
 
 on cue LooksAt(Hero, Card):
   if Printed(Card):
-    say Scene: "A visiting card, printed in crisp black with five marks: a pointing hand, a pilcrow, a dagger, three stars, and a flower. Beneath them, in letters you could swear were not in the forme, is a single line of text."
+    narrate "A visiting card, printed in crisp black with five marks: a pointing hand, a pilcrow, a dagger, three stars, and a flower. Beneath them, in letters you could swear were not in the forme, is a single line of text."
   if not Printed(Card):
-    say Scene: "A blank visiting card, thick, white, and smooth: good paper for printing."
+    narrate "A blank visiting card, thick, white, and smooth: good paper for printing."
 
 on cue Takes(Hero, Card) where Supports(Bed, Card):
   if Printed(Card):
     forget Supports(Bed, Card)
     remember Carries(Hero, Card)
-    say Scene: "You peel the printed card off the forme. The ink is still wet and smells of lamp black."
+    narrate "You peel the printed card off the forme. The ink is still wet and smells of lamp black."
   if not Printed(Card):
     forget Supports(Bed, Card)
     remember Carries(Hero, Card)
-    say Scene: "You take the card back off the bed."
+    narrate "You take the card back off the bed."
 
 on cue Reads(Hero, Card):
   if not Printed(Card):
-    say Scene: "It is blank."
+    narrate "It is blank."
   if Printed(Card):
     if not Carries(Hero, Card):
-      say Scene: "You need to hold it to read it."
+      narrate "You need to hold it to read it."
     if Carries(Hero, Card):
       if not Restored(Hero):
         remember Restored(Hero)
         remember Scored(PointRestored)
-        say Scene: "You hold up the card and read the colophon aloud: 'What ink has made small, ink unmakes. Here ends the tale.'"
-        say Scene: "The bindery swings away from you like a theatre curtain falling. The floor drops, the stove shrinks to a toy, and the press is a little iron thing at your knee. You are standing in the binder's workshop at your own size, holding a visiting card with five marks on it, and the first grey light of morning is in the window."
-        say Scene: "On the bench, the paper castle stands as it always did. But the king on his throne is wearing a crown of gold foil, and on the tower roof, a pin stands where a tissue banner used to be."
-        say Scene: "*** You have been unfolded ***"
+        narrate "You hold up the card and read the colophon aloud: 'What ink has made small, ink unmakes. Here ends the tale.'"
+        narrate "The bindery swings away from you like a theatre curtain falling. The floor drops, the stove shrinks to a toy, and the press is a little iron thing at your knee. You are standing in the binder's workshop at your own size, holding a visiting card with five marks on it, and the first grey light of morning is in the window."
+        narrate "On the bench, the paper castle stands as it always did. But the king on his throne is wearing a crown of gold foil, and on the tower roof, a pin stands where a tissue banner used to be."
+        narrate "*** You have been unfolded ***"
         game over "Your final score is {count Scored(_)} of 15. Thank you for playing The Paper Kingdom."
 
 # ---------------------------------------------------------------- the press
 
 on cue LooksAt(Hero, Cat):
   if not Moved(Cat):
-    say Scene: "A large grey cat, curled across the press bed with her tail over her nose. A brass corner pokes out from under her side. She purrs like a ship's engine. You are, you realise, exactly the size of a mouse."
+    narrate "A large grey cat, curled across the press bed with her tail over her nose. A brass corner pokes out from under her side. She purrs like a ship's engine. You are, you realise, exactly the size of a mouse."
   if Moved(Cat):
-    say Scene: "The grey cat sleeps by the stove, one paw twitching."
+    narrate "The grey cat sleeps by the stove, one paw twitching."
 
 on cue Tickles(Hero, Cat, Barb):
   fire Tickles(Hero, Cat)
 
 on cue Tickles(Hero, Cat):
   if Moved(Cat):
-    say Scene: "Let sleeping cats lie."
+    narrate "Let sleeping cats lie."
   if not Moved(Cat):
     if not Carries(Hero, Barb):
-      say Scene: "Your fingers are far too small to bother her."
+      narrate "Your fingers are far too small to bother her."
     if Carries(Hero, Barb):
       remember Moved(Cat)
       remember Supports(Bed, Fleuron)
-      say Scene: "You reach up and draw the feather barb along her whiskers. Her nose wrinkles. An ear twitches. With a vast yawn the cat unrolls, steps down off the press bed, pads to the stove, and curls up again in its warmth."
-      say Scene: "Where she lay, on the press bed, sits a brass fleuron."
+      narrate "You reach up and draw the feather barb along her whiskers. Her nose wrinkles. An ear twitches. With a vast yawn the cat unrolls, steps down off the press bed, pads to the stove, and curls up again in its warmth."
+      narrate "Where she lay, on the press bed, sits a brass fleuron."
       remember Scored(PointCat)
-      say Scene: "(Your score has gone up.)"
+      narrate "(Your score has gone up.)"
 
 on cue Tickles(Hero, thing):
-  say Scene: "Nothing happens. It is not ticklish."
+  narrate "Nothing happens. It is not ticklish."
 
 on cue Takes(Hero, Fleuron) where Supports(Bed, Fleuron):
   forget Supports(Bed, Fleuron)
   remember Carries(Hero, Fleuron)
-  say Scene: "You lift the brass fleuron, still warm from the cat."
+  narrate "You lift the brass fleuron, still warm from the cat."
   remember Scored(PointFleuron)
-  say Scene: "(Your score has gone up.)"
+  narrate "(Your score has gone up.)"
 
 respond Fleuron:
   LooksAt: Scene: "A brass fleuron, a little printer's flower with a curling leaf, cast in type metal."
@@ -1343,40 +1343,40 @@ respond Manicule:
 
 on cue LooksAt(Hero, Bed):
   if not Moved(Cat):
-    say Scene: "The flat iron bed of the press. A cat is asleep on it."
+    narrate "The flat iron bed of the press. A cat is asleep on it."
   if Moved(Cat):
     if Supports(Bed, Card):
-      say Scene: "The flat iron bed of the press, with the chase locked in place and a visiting card laid over the type."
+      narrate "The flat iron bed of the press, with the chase locked in place and a visiting card laid over the type."
     if not Supports(Bed, Card):
-      say Scene: "The flat iron bed of the press, with the chase locked in place."
+      narrate "The flat iron bed of the press, with the chase locked in place."
 
 on cue LooksAt(Hero, Chase):
   if Inked(Chase):
-    say Scene: "An iron frame holding the five brass marks in a row, inked black and ready."
+    narrate "An iron frame holding the five brass marks in a row, inked black and ready."
   if not Inked(Chase):
-    say Scene: "An iron frame for holding type. Five little slots are cut in it, side by side."
+    narrate "An iron frame for holding type. Five little slots are cut in it, side by side."
 
 on cue PutsIn(Hero, mark, Chase) where Ornament(mark) and Carries(Hero, mark):
   if not Moved(Cat):
-    say Scene: "There is a cat asleep on the press bed, and the chase is under her."
+    narrate "There is a cat asleep on the press bed, and the chase is under her."
   if Moved(Cat):
     forget Carries(Hero, mark)
     remember Contains(Chase, mark)
-    say Scene: "The {mark} slides into its slot with a click."
+    narrate "The {mark} slides into its slot with a click."
     if Contains(Chase, Manicule):
       if Contains(Chase, Pilcrow):
         if Contains(Chase, Dagger):
           if Contains(Chase, Asterism):
             if Contains(Chase, Fleuron):
               remember Scored(PointForme)
-              say Scene: "As the fifth mark clicks home, the chase tightens around them all by itself, as if it had been waiting. The forme is set."
-              say Scene: "(Your score has gone up.)"
+              narrate "As the fifth mark clicks home, the chase tightens around them all by itself, as if it had been waiting. The forme is set."
+              narrate "(Your score has gone up.)"
 
 on cue PutsIn(Hero, thing, Chase):
-  say Scene: "Only type belongs in the chase."
+  narrate "Only type belongs in the chase."
 
 on cue Takes(Hero, thing) where Contains(Chase, thing):
-  say Scene: "The chase holds it fast."
+  narrate "The chase holds it fast."
 
 on cue Inks(Hero, Chase, Dabber):
   fire Inks(Hero, Chase)
@@ -1386,33 +1386,33 @@ on cue Uses(Hero, Dabber, Chase):
 
 on cue Inks(Hero, Chase):
   if not Carries(Hero, Dabber):
-    say Scene: "You will need the dabber, and ink on it."
+    narrate "You will need the dabber, and ink on it."
   if Carries(Hero, Dabber):
     if not Inked(Dabber):
-      say Scene: "The dabber is dry. It needs ink."
+      narrate "The dabber is dry. It needs ink."
     if Inked(Dabber):
       if not Scored(PointForme):
-        say Scene: "Set all five marks in the chase before you ink it."
+        narrate "Set all five marks in the chase before you ink it."
       if Scored(PointForme):
         if Inked(Chase):
-          say Scene: "The type is inked already."
+          narrate "The type is inked already."
         if not Inked(Chase):
           remember Inked(Chase)
-          say Scene: "You dab the leather ball over the type until the five marks shine wet and black."
+          narrate "You dab the leather ball over the type until the five marks shine wet and black."
 
 on cue Inks(Hero, thing):
-  say Scene: "Ink only belongs on type."
+  narrate "Ink only belongs on type."
 
 on cue PutsOn(Hero, Card, Bed):
   if not Moved(Cat):
-    say Scene: "The cat is in the way."
+    narrate "The cat is in the way."
   if Moved(Cat):
     if not Carries(Hero, Card):
-      say Scene: "You aren't holding the card."
+      narrate "You aren't holding the card."
     if Carries(Hero, Card):
       forget Carries(Hero, Card)
       remember Supports(Bed, Card)
-      say Scene: "You lay the card carefully over the chase, square to the type."
+      narrate "You lay the card carefully over the chase, square to the type."
 
 on cue PutsOn(Hero, Card, Chase):
   fire PutsOn(Hero, Card, Bed)
@@ -1424,25 +1424,25 @@ on cue PutsIn(Hero, Card, PrintingPress):
   fire PutsOn(Hero, Card, Bed)
 
 on cue PutsOn(Hero, thing, Bed):
-  say Scene: "That is not for printing on."
+  narrate "That is not for printing on."
 
 on cue Pulls(Hero, Lever):
   if not Moved(Cat):
-    say Scene: "You reach for the lever. The cat on the press bed opens one green eye and looks straight at you. You let go, very slowly, and the eye closes."
+    narrate "You reach for the lever. The cat on the press bed opens one green eye and looks straight at you. You let go, very slowly, and the eye closes."
   if Moved(Cat):
     if Printed(Card):
-      say Scene: "The platen comes down and goes up again. There is nothing new to print."
+      narrate "The platen comes down and goes up again. There is nothing new to print."
     if not Printed(Card):
       if not Inked(Chase):
-        say Scene: "You haul the lever down. The platen bangs onto the bed and rises again, and prints nothing; the type is dry, or missing."
+        narrate "You haul the lever down. The platen bangs onto the bed and rises again, and prints nothing; the type is dry, or missing."
       if Inked(Chase):
         if not Supports(Bed, Card):
-          say Scene: "You haul the lever down, and the platen kisses the inked type, and lifts. There was no paper on the bed. The platen is inky now, and so are you."
+          narrate "You haul the lever down, and the platen kisses the inked type, and lifts. There was no paper on the bed. The platen is inky now, and so are you."
         if Supports(Bed, Card):
           remember Printed(Card)
-          say Scene: "You hang your whole weight on the lever. It sinks, the platen thumps down onto the card, and as you let it rise you hear, under the iron groan, something like a long breath let out. The card on the bed is printed."
+          narrate "You hang your whole weight on the lever. It sinks, the platen thumps down onto the card, and as you let it rise you hear, under the iron groan, something like a long breath let out. The card on the bed is printed."
           remember Scored(PointPrint)
-          say Scene: "(Your score has gone up.)"
+          narrate "(Your score has gone up.)"
 
 on cue Pushes(Hero, Lever):
   fire Pulls(Hero, Lever)
@@ -1451,88 +1451,88 @@ on cue Uses(Hero, PrintingPress):
   fire Pulls(Hero, Lever)
 
 on cue Pulls(Hero, thing):
-  say Scene: "Nothing happens."
+  narrate "Nothing happens."
 
 on cue Pushes(Hero, thing):
-  say Scene: "Nothing happens."
+  narrate "Nothing happens."
 
 # ---------------------------------------------------------------- distant and absent things
 
 on cue NotHere(Hero, room, PrintingPress):
-  say Scene: "The printing press stands on the floor beneath the bench, far below."
+  narrate "The printing press stands on the floor beneath the bench, far below."
 
 on cue NotHere(Hero, room, Inkwell):
-  say Scene: "The inkwell stands at the east end of the workbench."
+  narrate "The inkwell stands at the east end of the workbench."
 
 on cue NotHere(Hero, room, King):
-  say Scene: "The Paper King keeps to his throne room in the castle."
+  narrate "The Paper King keeps to his throne room in the castle."
 
 on cue NotHere(Hero, room, Crane):
-  say Scene: "The Crane is in the castle courtyard."
+  narrate "The Crane is in the castle courtyard."
 
 on cue NotHere(Hero, room, Cat):
-  say Scene: "You hear purring from somewhere far below."
+  narrate "You hear purring from somewhere far below."
 
 on cue NotHere(Hero, room, thing):
-  say Scene: "You can't see any such thing here."
+  narrate "You can't see any such thing here."
 
 # ---------------------------------------------------------------- senses and talk
 
 on cue Listens(Hero) where Here(Floor):
-  say Scene: "A deep, slow purring, somewhere to the north."
+  narrate "A deep, slow purring, somewhere to the north."
 
 on cue Listens(Hero) where Here(PressRoom):
-  say Scene: "The cat purrs. The stove ticks as it cools."
+  narrate "The cat purrs. The stove ticks as it cools."
 
 on cue Listens(Hero) where Here(BookGap):
-  say Scene: "Rustling. A great deal of rustling."
+  narrate "Rustling. A great deal of rustling."
 
 on cue Listens(Hero) where Here(InkwellRim):
-  say Scene: "Plip. ... Plip. ... Plip."
+  narrate "Plip. ... Plip. ... Plip."
 
 on cue Listens(Hero):
-  say Scene: "Far above, the binder's clock ticks toward morning."
+  narrate "Far above, the binder's clock ticks toward morning."
 
 on cue Smells(Hero) where Here(InkwellRim):
-  say Scene: "Iron gall and lamp black: the smell of ink."
+  narrate "Iron gall and lamp black: the smell of ink."
 
 on cue Smells(Hero) where Here(Drawer):
-  say Scene: "Pencil shavings and, faintly, chocolate."
+  narrate "Pencil shavings and, faintly, chocolate."
 
 on cue Smells(Hero):
-  say Scene: "Paste, paper, and old leather."
+  narrate "Paste, paper, and old leather."
 
 on cue TalksTo(Hero, thing):
-  say Scene: "There is no answer."
+  narrate "There is no answer."
 
 on cue Gives(Hero, thing, person):
-  say Scene: "Nobody here wants that."
+  narrate "Nobody here wants that."
 
 on cue Reads(Hero, thing):
-  say Scene: "There is nothing written on it."
+  narrate "There is nothing written on it."
 
 # ---------------------------------------------------------------- score and help
 
 on cue Scores(Hero):
-  say Scene: "Your score is {count Scored(_)} of a possible 15."
+  narrate "Your score is {count Scored(_)} of a possible 15."
   forget Ranked(Hero)
   if 15 of Scored(_):
     remember Ranked(Hero)
-    say Scene: "This gives you the rank of Master Binder."
+    narrate "This gives you the rank of Master Binder."
   if not Ranked(Hero):
     if 10 of Scored(_):
       remember Ranked(Hero)
-      say Scene: "This gives you the rank of Journeyman."
+      narrate "This gives you the rank of Journeyman."
   if not Ranked(Hero):
     if 5 of Scored(_):
       remember Ranked(Hero)
-      say Scene: "This gives you the rank of Apprentice."
+      narrate "This gives you the rank of Apprentice."
   if not Ranked(Hero):
-    say Scene: "This gives you the rank of Ink Blot."
+    narrate "This gives you the rank of Ink Blot."
 
 on cue Helps(Hero):
-  say Scene: "THE PAPER KINGDOM is a text adventure. Type what you want to do in plain English: LOOK, EXAMINE MAT, TAKE THIMBLE, WEAR THIMBLE, NORTH, ASK CRANE ABOUT FOIL, PUT CARD ON BED. Directions are N, S, E, W, UP, and DOWN. I lists what you carry, G repeats your last command, and IT means the last thing you named. You can TAKE ALL, DROP ALL BUT THE CANDLE, and so on."
-  say Scene: "Other useful verbs: FOLD, UNWRAP, BEND, FISH, DIP, INK, LIGHT, BLOW OUT, TICKLE, PULL, PUSH, CLIMB, JUMP, READ, GIVE, LISTEN, SMELL, WAIT, and SCORE. Press H for a hint."
+  narrate "THE PAPER KINGDOM is a text adventure. Type what you want to do in plain English: LOOK, EXAMINE MAT, TAKE THIMBLE, WEAR THIMBLE, NORTH, ASK CRANE ABOUT FOIL, PUT CARD ON BED. Directions are N, S, E, W, UP, and DOWN. I lists what you carry, G repeats your last command, and IT means the last thing you named. You can TAKE ALL, DROP ALL BUT THE CANDLE, and so on."
+  narrate "Other useful verbs: FOLD, UNWRAP, BEND, FISH, DIP, INK, LIGHT, BLOW OUT, TICKLE, PULL, PUSH, CLIMB, JUMP, READ, GIVE, LISTEN, SMELL, WAIT, and SCORE. Press H for a hint."
 
 # ---------------------------------------------------------------- the end
 
@@ -1541,4 +1541,4 @@ routine Clockwork(Hero):
   loop:
     wait 40 ticks
     if not Restored(Hero):
-      say Scene: "Far above you, the binder's clock strikes a small hour."
+      narrate "Far above you, the binder's clock strikes a small hour."

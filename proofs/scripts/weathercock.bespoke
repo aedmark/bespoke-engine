@@ -1,16 +1,16 @@
-scene: "Wren's Attic"
+scene "Wren's Attic":
 cast: Wren, PilotAshe
 props: WeathercockProp, WritingDesk
 marks: CotMark, DeskMark, AtticStairs
 backdrop: AtticBackdrop
 
-scene: "The Customs House"
+scene "The Customs House":
 cast: Wren, Pell
 props: CrankProp, SluiceProp
 marks: StreetDoor, LedgerMark, CountingFloor, SluiceMark, HillRoad
 backdrop: CustomsBackdrop
 
-scene: "Beacon Hill"
+scene "Beacon Hill":
 cast: Wren, HesterQuill
 props: FogWhirlProp, NoteProp
 marks: HillCrest, WhirlMark, PostBoxMark
@@ -110,18 +110,18 @@ branch BorrowedMonth:
   keep CustomsFlooded(Wren, _)
   keep NoteDelivered(Wren, HesterQuill)
 
-transition to scene: "Wren's Attic"
+transition to scene "Wren's Attic"
 open branch BorrowedMonth
 
 on cue BranchResolves(BorrowedMonth):
   if NoteDelivered(Wren, HesterQuill):
     if CustomsFlooded(Wren, 1):
-      say Scene: "The borrowed month folds back cleanly. The loop is closed."
+      narrate "The borrowed month folds back cleanly. The loop is closed."
       done
-  say Scene: "The borrowed month folds back."
+  narrate "The borrowed month folds back."
 
 on cue BranchExpires(BorrowedMonth):
-  say Scene: "The borrowed month tears away. Press R to rewind."
+  narrate "The borrowed month tears away. Press R to rewind."
 
 BranchStatus is a state, which can be stable or active. The month is stable in the scene.
 SluiceStatus is a state, which can be shut or open. The sluice is shut in the scene.

@@ -1,10 +1,10 @@
-scene: Greyhold Store
+scene Greyhold Store:
 cast: Valerius, Hesper, Brann, Tam
 props: Loaf
 marks: StoreDoor, Aisle, Counter, Chimney
 backdrop: StoreBackdrop
 
-scene: Greyhold Gate
+scene Greyhold Gate:
 marks: Gatehouse, Wall, Road
 backdrop: GateBackdrop
 
@@ -36,7 +36,7 @@ speed Hesper 6
 speed Tam 6
 speed Valerius 6
 speed Brann 6
-transition to scene: Greyhold Store
+transition to scene Greyhold Store
 
 relation Carries(holder, item)
 relation Knows(who, what)
@@ -174,7 +174,7 @@ on cue Waits(Hesper):
     forget Hearing(Tam)
     # Spring at the gate: Hesper on the road, then Valerius on the wall, Brann at the gatehouse,
     # and Tam beside her (D-214, D-218); each walk is set down at once, there being no walkway.
-    transition to scene: Greyhold Gate at Road
+    transition to scene Greyhold Gate at Road
     remember Recruit(Tam)
     walk Valerius to Greyhold Gate at Wall
     walk Brann to Greyhold Gate at Gatehouse

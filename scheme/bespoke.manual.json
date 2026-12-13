@@ -533,7 +533,7 @@
           "id": "continuous-when-rules",
           "title": "Continuous When Rule Pattern Matching",
           "summary": "Rules are checked against the world's facts on every tick and fire interrupts without any script polling for them.",
-          "synopsis": "when currently Wind is blowing: loop: animate wind-blowing",
+          "synopsis": "when Wind is blowing: loop: animate wind-blowing",
           "tags": ["reactive", "rules", "pattern-matching"],
           "what": "Provides declarative rule evaluation inside the engine spine: whenever world state matches the rule's relational pattern, the VM triggers associated behavior routines automatically.",
           "how": [
@@ -553,14 +553,14 @@
           "id": "edge-triggered-rules",
           "title": "Edge-Triggered State Transitions (Rising & Falling)",
           "summary": "Fires rule handlers on state boundary transitions (false -> true and true -> false).",
-          "synopsis": "when Wind stops being blowing: stop animate wind-blowing",
+          "synopsis": "when Wind stops blowing: stop animate wind-blowing",
           "tags": ["edge-triggered", "rising-edge", "falling-edge"],
           "what": "Distinguishes between continuous state and transitional edges, firing rising-edge handlers on positive transition and falling-edge handlers on negative transition without repeated triggers.",
           "how": [
             "ReactiveRule tracks was_active from the preceding tick.",
             "Rising edge fires when was_active is false and the pattern match becomes true; rising one-shot rules may bind the first matching row in canonical name order (D-324).",
-            "Falling edge (when X stops being Y) fires when was_active was true and the condition becomes false (falling one-shot bodies still cannot bind trigger variables because no active row remains, D-161).",
-            "when each supports rising, falling (stops being), and expiry (forgets) edges, running each matching or departed row in canonical name order (D-186, D-325).",
+            "Falling edge (when X stops Y) fires when was_active was true and the condition becomes false (falling one-shot bodies still cannot bind trigger variables because no active row remains, D-161).",
+            "when each supports rising, falling (stops), and expiry (forgets) edges, running each matching or departed row in canonical name order (D-186, D-325).",
             "Re-arming occurs automatically once the condition clears."
           ],
           "why": "Continuous level-triggered rules would re-execute every tick while a condition remains true, spawning runaway fibers. Edge-triggering ensures handlers fire exactly once per state transition.",
@@ -597,7 +597,7 @@
           "id": "arrival-rules",
           "title": "Arrival Rules (when arrives at)",
           "summary": "Fires a reactive routine when an actor completes a walk at a named mark.",
-          "synopsis": "when Tamsin arrives at HatchMark: transition to scene: Wreckers Cellar",
+          "synopsis": "when Tamsin arrives at HatchMark: transition to scene Wreckers Cellar",
           "tags": ["arrival", "marks", "walking", "hooks"],
           "what": "Lets a script react to an actor reaching a mark, so rules such as a guard animal charging whoever reaches a doorway live in the script and not in host code. The rule fires once per completed walk. Resting on the mark, walking through it toward another mark, and being placed there by the host do not fire it.",
           "how": [

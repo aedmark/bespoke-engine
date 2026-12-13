@@ -9,14 +9,14 @@
 # buttons will shift her. Hobb parts with a brass thimble. Nightfall: both lamps burn, Pike walks
 # his round, and Nell has the last word.
 
-scene: Tallow Lane
+scene Tallow Lane:
 cast: Nell, Hobb
 props: OilCask, LaneLamp, ShopWindow, ShopDoor, Archway
 marks: Stoop, Doorstep, LanePost, LaneEnd
 backdrop: TallowLane
 layers: TallowLaneLayers
 
-scene: Market Steps
+scene Market Steps:
 cast: Pike
 props: StepsLamp, Fountain, MarketHall
 marks: StepsFoot, FountainSide, FountainBack, FountainEast, FountainFront, StepsPost, HallDoor

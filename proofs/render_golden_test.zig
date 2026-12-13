@@ -84,20 +84,28 @@ const scripted = [_]struct { name: []const u8, script: []const u8, package: ?[]c
     .{ .name = "cinder_table", .script = cinder_table.CINDER_TABLE_SCRIPT, .package = cinder_table.PACKAGE },
 };
 
-/// A `scene:` block's name and `cast:` line, read from script text. The compiler does not
+/// The name in a scene heading, in either spelling the compiler takes (P73-09, D-347):
+/// `scene Name:` or `scene: Name`. A quoted name (D-101) is the name without its quotes, as the
+/// compiler reads it. Null for any other line, including `scene Name:` followed by words.
+fn scene_heading_name(line: []const u8) ?[]const u8 {
+    if (std.mem.startsWith(u8, line, "scene:")) return std.mem.trim(u8, line["scene:".len..], " \"");
+    if (!std.mem.startsWith(u8, line, "scene ") or !std.mem.endsWith(u8, line, ":")) return null;
+    return std.mem.trim(u8, line["scene ".len .. line.len - 1], " \"");
+}
+
+/// A scene block's name and `cast:` line, read from script text. The compiler does not
 /// keep the cast list, and the proofs place their actors in Zig, so the test reads it here.
 const SceneCast = struct { scene: []const u8, cast: []const u8 };
 
 fn next_scene(lines: *std.mem.SplitIterator(u8, .scalar)) ?SceneCast {
     while (lines.next()) |raw| {
         const line = std.mem.trim(u8, raw, " \t\r");
-        if (!std.mem.startsWith(u8, line, "scene:")) continue;
-        // A quoted name (D-101) is the name without its quotes, as the compiler reads it.
-        var found = SceneCast{ .scene = std.mem.trim(u8, line["scene:".len..], " \""), .cast = "" };
+        const name = scene_heading_name(line) orelse continue;
+        var found = SceneCast{ .scene = name, .cast = "" };
         // The cast line, if any, follows directly; a blank line ends the scene header.
         while (lines.peek()) |peek_raw| {
             const peek = std.mem.trim(u8, peek_raw, " \t\r");
-            if (peek.len == 0 or std.mem.startsWith(u8, peek, "scene:")) break;
+            if (peek.len == 0 or scene_heading_name(peek) != null) break;
             _ = lines.next();
             if (std.mem.startsWith(u8, peek, "cast:")) found.cast = std.mem.trim(u8, peek["cast:".len..], " ");
         }

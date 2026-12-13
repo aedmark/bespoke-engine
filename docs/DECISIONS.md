@@ -4373,6 +4373,15 @@ The first two always warn, being wrong whatever was meant; the last two need the
 
 **Alternatives:** `Lamp looks LampLit` (a statement starting with a thing's name is a new shape); statements for height and distaff mode (no script uses them yet); keeping the `#` names in the reference for debugging (they are listed once instead).
 
+## D-347 One Preferred Spelling per Synonym Pair, Taught and Used (2026-12-12, status: accepted; P73-09, keeps D-173, amends D-340)
+**Context.** The 1.0 language accepts two spellings for several forms, and the reference named both as equals. The shipped scripts mostly agreed on one (`on cue` 620 uses against no `verb` handler, `not` 523 against 4 `!` negations, 490 `say Scene:` lines against no `narrate`), but the spec, guide, manual, and examples did not say which to write. All the spellings are frozen syntax (D-173). The maintainer chose on 2026-12-12: a preferred spelling in the docs, examples, and Studio, with no warning and no formatter, and the shipped scripts rewritten.
+
+**Decision.** The preferred spellings are `on cue Name(...)` (not `verb`), `Rel(A, B)` (not `Rel[A, B]`), `not` (not `!`), `scene Name:` (not `scene: Name`), `transition to scene Name` (not `scene:`), `done` (not `resume ...`), `and` in a `when` rule (not a comma), `when X is Y` (not `when currently X is Y`), `when X stops Y` (not `stops being`), and `narrate "words"` (not `say Scene: "words"`). The reference, the guide, the manual, the scaffold, and the shipped scripts write the preferred spelling; the reference states the other spelling is accepted and means the same. Nothing is refused or warned about. `!` stays the way a score's `while` writes a negation, since no `not` form exists there.
+
+**Consequences.** No syntax, bytecode, package, or save change: each of the 32 shipped scripts that compile on their own compiles to a byte-identical package after the rewrite (490 `narrate` lines, 32 scene headings, 14 transitions, 2 `done`, 1 relation, 3 `when` lines). D-340 left the 490 `say Scene:` lines; they now read `narrate`. The conformance cases keep the other spellings on purpose, since they pin what 1.0 accepts.
+
+**Alternatives:** a `bespoke check` warning per non-preferred spelling (each warning is a new diagnostic kept under D-173, and `CheckResult` holds four); a formatter (a new tool and surface); removing the alternates (breaks 1.x scripts).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

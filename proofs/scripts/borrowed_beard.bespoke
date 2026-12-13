@@ -1,18 +1,18 @@
-scene: Inn Landing
+scene Inn Landing:
 cast: Tamsin, CaptainRook
 props: RookDoor, WashStand
 marks: Room4, Room7, Stairs
 backdrop: InnBackdrop
 layers: InnLayers
 
-scene: Net Loft Yard
+scene Net Loft Yard:
 cast: Bramble
 props: GateGap, RainBarrel
 marks: YardPath, GateMark, DogBed, ToHarbourOffice
 backdrop: YardBackdrop
 layers: YardLayers
 
-scene: Harbour Office
+scene Harbour Office:
 cast: PurserWick
 props: BerthCounter, PacketBoat
 marks: OfficeDoor, CounterMark, Quay

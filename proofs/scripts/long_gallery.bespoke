@@ -1,10 +1,10 @@
-scene: Long Gallery
+scene Long Gallery:
 cast: Audra
 props: VelvetRope
 marks: Window, Bench
 backdrop: GalleryBackdrop
 
-scene: Locked Studio
+scene Locked Studio:
 cast: Corin, Pell
 props: EaselBoard
 marks: Easel, Corner
@@ -37,7 +37,7 @@ player Audra
 speed Audra 4
 speed Corin 2
 speed Pell 4
-transition to scene: Long Gallery
+transition to scene Long Gallery
 
 relation Hides(who)
 relation Found(who)
@@ -62,19 +62,19 @@ button Watches: "Watch the studio" key V
 on cue Watches(Audra):
   if Watching("Locked Studio"):
     stop watching
-    say Scene: "Back in the Long Gallery."
+    narrate "Back in the Long Gallery."
   if not Watching("Locked Studio"):
     watch Locked Studio
-    say Scene: "Watching the Locked Studio (read-only)."
+    narrate "Watching the Locked Studio (read-only)."
 
 respond VelvetRope:
   Uses, Takes: Scene: "The velvet rope blocks the studio arch. Press V to watch through the transom."
 
 on cue LooksAt(Audra, Audra):
   if Found(Pell):
-    say Scene: "Audra listens at the arch: quiet next door now that Corin caught Pell."
+    narrate "Audra listens at the arch: quiet next door now that Corin caught Pell."
   if not Found(Pell):
-    say Scene: "Audra hears footsteps crossing the Locked Studio. Press V to look."
+    narrate "Audra hears footsteps crossing the Locked Studio. Press V to look."
 
 score LongGalleryTheme:
   lead "t110 @0 v15 l16 L r1 r1 r1 r1 b8 > d8 f+8 d8 e8 c+8 < a+8 f+8 g8 b8 > c+8 < a+8 b2 > f+8 d < b > g8 d < b > e8 c+ < a > d8 f+ a g e c+ < a+ b4 < b2 o5 d f+ a f+ d f+ a > d < c+ e a e c+ < a e a b > d g d e g b g f+2 g d < b g > e c+ < a e > f+ d < b f+ > d < a f+ d g b a+ > c+ < b4 < b2 > b8 > d8 f+8 d8 e8 c+8 < a+8 f+8 g8 b8 > c+8 < a+8 b2 > f+8 d < b > g8 d < b > e8 c+ < a > d8 f+ a g e c+ < a+ b4 < b2 > b8 > f+8 < a8 > e8 < g8 > d8 < f+8 > c+8 < e8 g8 f+8 a+8 b2 g8 b8 f+8 a+8 e8 g8 > d8 < f+8 g8 a+8 b2. b8 > d8 < a8 > c+8 < g8 b8 f+8 a+8 e8 g8 > d8 f+8 < g8 b8 f+8 > c+8 g8 < b8 > a8 c+8 b8 d8 f+8 < a8 g8 a+8 b4 b2 > d f+ a f+ d f+ a > d < c+ e a e c+ < a e a b > d g d e g b g f+2 g d < b g > e c+ < a e > f+ d < b f+ > d < a f+ d g b a+ > c+ < b4 < b2 o5 e8 g8 b8 g8 a8 f+8 d+8 < b8 > c8 e8 f+8 d+8 e2 b8 g e > c8 < g e a8 f+ d g8 b > d c < a f+ d+ e4 < e2 b8 > f+8 < a8 > e8 < g8 > d8 < f+8 > c+8 < e8 g8 f+8 a+8 b2 g8 b8 f+8 a+8 e8 g8 > d8 < f+8 g8 a+8 b1 r1 r2. > g8 < b8 > a8 c+8 b8 d8 f+8 < a8 g8 a+8 b4 b2 b8 > d8 f+8 d8 e8 c+8 < a+8 f+8 g8 b8 > c+8 < a+8 b2 > f+8 d < b > g8 d < b > e8 c+ < a > d8 f+ a g e c+ < a+ b4 < b2 o5 d f+ a f+ d f+ a > d < c+ e a e c+ < a e a b > d g d e g b g f+2 g d < b g > e c+ < a e > f+ d < b f+ > d < a f+ d g b a+ > c+ < b4 < b2 > b8 > d8 < a8 > c+8 < g8 b8 f+8 a+8 e8 g8 > d8 f+8 < g8 b8 f+8 > c+8 g8 < b8 > a8 c+8 b8 d8 f+8 < a8 g8 a+8 b4 b2 b8 > d8 f+8 d8 e8 c+8 < a+8 f+8 g8 b8 > c+8 < a+8 b1 r1 r2"

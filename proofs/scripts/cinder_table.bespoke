@@ -1,4 +1,4 @@
-scene: TheCinderTable
+scene TheCinderTable:
 cast: Maren, Ossic, Ines
 props: TallyBoard, Tokens
 marks: Bench, Stove, TableSeat
@@ -215,7 +215,7 @@ on cue CardPlayed(Ines, ReedFour):
   forget Turn(Ines)
   remember Turn(Maren)
 
-transition to scene: TheCinderTable
+transition to scene TheCinderTable
 
 # Each round waits for the player (P50-21): Next round opens it, Maren leads, and the round's
 # gate closes behind her lead until the button opens the next.
@@ -223,24 +223,24 @@ button DealsRound: "Next round" key G
 
 on cue DealsRound(Maren):
   if 12 of Played(_, _):
-    say Scene: "All four rounds are played. Press R to rewind."
+    narrate "All four rounds are played. Press R to rewind."
     done
   if RoundOpen(TheCinderTable):
-    say Scene: "The round is open; Maren is about to lead."
+    narrate "The round is open; Maren is about to lead."
     done
   if not Turn(Maren):
-    say Scene: "The round is still being played."
+    narrate "The round is still being played."
     done
   remember RoundOpen(TheCinderTable)
 
 # Each play is announced (D-227); the tally board counts them.
 when each Played(who, card):
-  say Scene: "{who} plays {card}."
+  narrate "{who} plays {card}."
 
 on cue LooksAt(Maren, TallyBoard):
-  say Scene: "Tally: {count Played(_, _)} of 12 cards played."
+  narrate "Tally: {count Played(_, _)} of 12 cards played."
   if Void(Ossic, Cinder):
-    say Scene: "Ossic is void in Cinder."
+    narrate "Ossic is void in Cinder."
 
 respond Tokens:
   LooksAt: Scene: "Private cards remaining: Maren {count Knows(Maren, _)}, Ossic {count Knows(Ossic, _)}, Ines {count Knows(Ines, _)}."

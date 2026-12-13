@@ -168,219 +168,219 @@ routine Watch(Scene):
 
 on cue Surveys(Scene):
   if VaultFlooded(Vault):
-    say Scene: "Green seawater fills the drowned halls; the expedition is lost."
+    narrate "Green seawater fills the drowned halls; the expedition is lost."
   if not VaultFlooded(Vault):
     if Here(Courtyard):
       if Victory(Scene):
-        say Scene: "Rain washes over the courtyard stones. With the Crown of Tides secured, the vault quest is won!"
+        narrate "Rain washes over the courtyard stones. With the Crown of Tides secured, the vault quest is won!"
       if not Victory(Scene):
-        say Scene: "Rain sweeps across the keep courtyard. East stands the guardhouse; wet stone steps lead down into the cistern."
+        narrate "Rain sweeps across the keep courtyard. East stands the guardhouse; wet stone steps lead down into the cistern."
     if Here(Guardhouse):
-      say Scene: "A flickering sconce lights the stone guardhouse. An oak table holds a ledger; flint, a torch, and an iron key rest nearby. West returns to the courtyard."
+      narrate "A flickering sconce lights the stone guardhouse. An oak table holds a ledger; flint, a torch, and an iron key rest nearby. West returns to the courtyard."
     if Here(CisternHall):
-      say Scene: "A subterranean waterfall feeds a dark cistern channel. Steps climb up to the courtyard, an arch leads north into the crypt, and a passage runs east."
+      narrate "A subterranean waterfall feeds a dark cistern channel. Steps climb up to the courtyard, an arch leads north into the crypt, and a passage runs east."
     if Here(SluiceRoom):
       if SluiceDrained(SluiceWheel):
-        say Scene: "The bronze sluice wheel stands open; floodwater pours harmlessly down the culvert. West returns to the cistern hall."
+        narrate "The bronze sluice wheel stands open; floodwater pours harmlessly down the culvert. West returns to the cistern hall."
       if not SluiceDrained(SluiceWheel):
-        say Scene: "A heavy bronze sluice wheel guards a roaring culvert. West returns to the cistern hall."
+        narrate "A heavy bronze sluice wheel guards a roaring culvert. West returns to the cistern hall."
     if Here(FloodedCrypt):
       if not Burning(Torch):
-        say Scene: "Pitch darkness presses in from the flooded crypt. South leads back toward the cistern's glow."
+        narrate "Pitch darkness presses in from the flooded crypt. South leads back toward the cistern's glow."
       if Burning(Torch):
         if GateUnlocked(IronGate):
-          say Scene: "Torchlight glints on wet sea-moss and an unlocked iron gate leading north. South returns to the cistern hall."
+          narrate "Torchlight glints on wet sea-moss and an unlocked iron gate leading north. South returns to the cistern hall."
         if not GateUnlocked(IronGate):
-          say Scene: "Torchlight glints on glowing sea-moss and a locked iron gate barring the passage north. South returns to the cistern hall."
+          narrate "Torchlight glints on glowing sea-moss and a locked iron gate barring the passage north. South returns to the cistern hall."
     if Here(Reliquary):
       if not Burning(Torch):
-        say Scene: "Complete darkness fills the chamber. South returns toward the crypt."
+        narrate "Complete darkness fills the chamber. South returns toward the crypt."
       if Burning(Torch):
         if Carries(Scene, TideCrown):
-          say Scene: "The stone altar stands bare beneath the ward arch. South returns to the crypt."
+          narrate "The stone altar stands bare beneath the ward arch. South returns to the crypt."
         if not Carries(Scene, TideCrown):
-          say Scene: "Ward braziers flank a carved altar bearing the golden Crown of Tides. South returns to the crypt."
+          narrate "Ward braziers flank a carved altar bearing the golden Crown of Tides. South returns to the crypt."
 
 on cue Inventory(Scene):
   if not Carries(Scene, Flint):
     if not Carries(Scene, Torch):
       if not Carries(Scene, IronKey):
         if not Carries(Scene, TideCrown):
-          say Scene: "You are carrying nothing."
+          narrate "You are carrying nothing."
   if Carries(Scene, Flint):
-    say Scene: "You carry a steel flint striker."
+    narrate "You carry a steel flint striker."
   if Carries(Scene, Torch):
     if Burning(Torch):
-      say Scene: "You carry a blazing pitch torch."
+      narrate "You carry a blazing pitch torch."
     if not Burning(Torch):
-      say Scene: "You carry an unlit pitch torch."
+      narrate "You carry an unlit pitch torch."
   if Carries(Scene, IronKey):
-    say Scene: "You carry a heavy iron key."
+    narrate "You carry a heavy iron key."
   if Carries(Scene, TideCrown):
-    say Scene: "You carry the golden Crown of Tides."
+    narrate "You carry the golden Crown of Tides."
 
 on cue Waits(Scene):
   if VaultFlooded(Vault):
-    say Scene: "Seawater swirls above the drowned steps."
+    narrate "Seawater swirls above the drowned steps."
   if not VaultFlooded(Vault):
-    say Scene: "Time passes in the damp silence."
+    narrate "Time passes in the damp silence."
 
 on cue GoesEast(Scene):
   if VaultFlooded(Vault):
-    say Scene: "Seawater fills the lower vault; the descent is over."
+    narrate "Seawater fills the lower vault; the descent is over."
   if not VaultFlooded(Vault):
     if Here(Guardhouse):
-      say Scene: "The eastern wall of the guardhouse is solid masonry."
+      narrate "The eastern wall of the guardhouse is solid masonry."
     if Here(SluiceRoom):
-      say Scene: "Only the culvert wall lies east."
+      narrate "Only the culvert wall lies east."
     if Here(FloodedCrypt):
-      say Scene: "Damp stone walls block the way east."
+      narrate "Damp stone walls block the way east."
     if Here(Reliquary):
-      say Scene: "Carved reliefs line the eastern wall."
+      narrate "Carved reliefs line the eastern wall."
     if Here(Courtyard):
       transition to scene Guardhouse
-      say Scene: "You step east into the guardhouse."
+      narrate "You step east into the guardhouse."
     if Here(CisternHall):
       transition to scene SluiceRoom
-      say Scene: "You follow the passage east into the sluice chamber."
+      narrate "You follow the passage east into the sluice chamber."
 
 on cue GoesWest(Scene):
   if VaultFlooded(Vault):
-    say Scene: "Seawater fills the lower vault; the descent is over."
+    narrate "Seawater fills the lower vault; the descent is over."
   if not VaultFlooded(Vault):
     if Here(Courtyard):
-      say Scene: "A sheer drop into the surf blocks the west side."
+      narrate "A sheer drop into the surf blocks the west side."
     if Here(CisternHall):
-      say Scene: "The underground waterfall blocks the western wall."
+      narrate "The underground waterfall blocks the western wall."
     if Here(FloodedCrypt):
-      say Scene: "Cold crypt stonework closes off the west."
+      narrate "Cold crypt stonework closes off the west."
     if Here(Reliquary):
-      say Scene: "The western alcove holds no passage."
+      narrate "The western alcove holds no passage."
     if Here(Guardhouse):
       transition to scene Courtyard
-      say Scene: "You step west back into the rain-swept courtyard."
+      narrate "You step west back into the rain-swept courtyard."
     if Here(SluiceRoom):
       transition to scene CisternHall
-      say Scene: "You return west to the cistern hall."
+      narrate "You return west to the cistern hall."
 
 on cue GoesDown(Scene):
   if VaultFlooded(Vault):
-    say Scene: "Seawater fills the lower vault; the descent is over."
+    narrate "Seawater fills the lower vault; the descent is over."
   if not VaultFlooded(Vault):
     if Here(Guardhouse):
-      say Scene: "There is no stair down from the guardhouse."
+      narrate "There is no stair down from the guardhouse."
     if Here(CisternHall):
-      say Scene: "Only the flooded cistern channel lies below."
+      narrate "Only the flooded cistern channel lies below."
     if Here(SluiceRoom):
-      say Scene: "The culvert drops straight into dark water."
+      narrate "The culvert drops straight into dark water."
     if Here(FloodedCrypt):
-      say Scene: "You are already on the crypt floor."
+      narrate "You are already on the crypt floor."
     if Here(Reliquary):
-      say Scene: "There is no lower level beneath the reliquary."
+      narrate "There is no lower level beneath the reliquary."
     if Here(Courtyard):
       transition to scene CisternHall
-      say Scene: "You descend the slick stone steps into the cistern hall."
+      narrate "You descend the slick stone steps into the cistern hall."
 
 on cue GoesUp(Scene):
   if VaultFlooded(Vault):
-    say Scene: "Seawater fills the lower vault; the descent is over."
+    narrate "Seawater fills the lower vault; the descent is over."
   if not VaultFlooded(Vault):
     if Here(Courtyard):
-      say Scene: "Only the stormy sky lies above."
+      narrate "Only the stormy sky lies above."
     if Here(Guardhouse):
-      say Scene: "Timber rafters overhead offer no climb."
+      narrate "Timber rafters overhead offer no climb."
     if Here(SluiceRoom):
-      say Scene: "There is no stair up from the sluice chamber."
+      narrate "There is no stair up from the sluice chamber."
     if Here(FloodedCrypt):
-      say Scene: "The vaulted ceiling is low; return south to the cistern first."
+      narrate "The vaulted ceiling is low; return south to the cistern first."
     if Here(Reliquary):
-      say Scene: "The reliquary dome has no upper exit."
+      narrate "The reliquary dome has no upper exit."
     if Here(CisternHall):
       transition to scene Courtyard
       if Carries(Scene, TideCrown):
         remember Victory(Scene)
-        say Scene: "You climb out into the rain with the Crown of Tides shining in your hand!"
+        narrate "You climb out into the rain with the Crown of Tides shining in your hand!"
       if not Carries(Scene, TideCrown):
-        say Scene: "You climb the wet steps back up to the courtyard."
+        narrate "You climb the wet steps back up to the courtyard."
 
 on cue GoesNorth(Scene):
   if VaultFlooded(Vault):
-    say Scene: "Seawater fills the lower vault; the descent is over."
+    narrate "Seawater fills the lower vault; the descent is over."
   if not VaultFlooded(Vault):
     if Here(Courtyard):
-      say Scene: "The keep parapet blocks the way north."
+      narrate "The keep parapet blocks the way north."
     if Here(Guardhouse):
-      say Scene: "The north wall is lined with empty weapon racks."
+      narrate "The north wall is lined with empty weapon racks."
     if Here(SluiceRoom):
-      say Scene: "There is no passage north from the sluice chamber."
+      narrate "There is no passage north from the sluice chamber."
     if Here(Reliquary):
-      say Scene: "The moonlit ward arch marks the end of the vault."
+      narrate "The moonlit ward arch marks the end of the vault."
     if Here(FloodedCrypt):
       if not Burning(Torch):
-        say Scene: "You dare not step deeper into pitch darkness without a light."
+        narrate "You dare not step deeper into pitch darkness without a light."
       if Burning(Torch):
         if not GateUnlocked(IronGate):
-          say Scene: "The locked iron gate bars your way north."
+          narrate "The locked iron gate bars your way north."
         if GateUnlocked(IronGate):
           transition to scene Reliquary
-          say Scene: "You pass through the iron gate into the sunken reliquary."
+          narrate "You pass through the iron gate into the sunken reliquary."
     if Here(CisternHall):
       transition to scene FloodedCrypt
       if Burning(Torch):
-        say Scene: "You wade north into the flooded crypt, torch held high."
+        narrate "You wade north into the flooded crypt, torch held high."
       if not Burning(Torch):
-        say Scene: "You step north into the flooded crypt, where darkness closes around you."
+        narrate "You step north into the flooded crypt, where darkness closes around you."
 
 on cue GoesSouth(Scene):
   if VaultFlooded(Vault):
-    say Scene: "Seawater fills the lower vault; the descent is over."
+    narrate "Seawater fills the lower vault; the descent is over."
   if not VaultFlooded(Vault):
     if Here(Courtyard):
-      say Scene: "The keep's outer wall drops to the sea."
+      narrate "The keep's outer wall drops to the sea."
     if Here(Guardhouse):
-      say Scene: "Only narrow arrow slits face south."
+      narrate "Only narrow arrow slits face south."
     if Here(CisternHall):
-      say Scene: "The cistern pool blocks the way south."
+      narrate "The cistern pool blocks the way south."
     if Here(SluiceRoom):
-      say Scene: "Damp masonry blocks the southern wall."
+      narrate "Damp masonry blocks the southern wall."
     if Here(FloodedCrypt):
       transition to scene CisternHall
-      say Scene: "You wade south back into the cistern hall."
+      narrate "You wade south back into the cistern hall."
     if Here(Reliquary):
       transition to scene FloodedCrypt
-      say Scene: "You step south back through the gate into the crypt."
+      narrate "You step south back through the gate into the crypt."
 
 on cue Takes(Scene, Flint):
   if Carries(Scene, Flint):
-    say Scene: "You already carry the flint striker."
+    narrate "You already carry the flint striker."
   if not Carries(Scene, Flint):
     remember Carries(Scene, Flint)
-    say Scene: "You pocket the steel flint striker."
+    narrate "You pocket the steel flint striker."
 
 on cue Takes(Scene, Torch):
   if Carries(Scene, Torch):
-    say Scene: "You already carry the pitch torch."
+    narrate "You already carry the pitch torch."
   if not Carries(Scene, Torch):
     remember Carries(Scene, Torch)
-    say Scene: "You take the pitch-soaked torch."
+    narrate "You take the pitch-soaked torch."
 
 on cue Takes(Scene, IronKey):
   if Carries(Scene, IronKey):
-    say Scene: "You already hold the iron key."
+    narrate "You already hold the iron key."
   if not Carries(Scene, IronKey):
     remember Carries(Scene, IronKey)
-    say Scene: "You lift the heavy iron key from its peg."
+    narrate "You lift the heavy iron key from its peg."
 
 on cue Takes(Scene, TideCrown):
   if not Burning(Torch):
-    say Scene: "You cannot see the altar in the dark."
+    narrate "You cannot see the altar in the dark."
   if Burning(Torch):
     if Carries(Scene, TideCrown):
-      say Scene: "You already carry the Crown of Tides."
+      narrate "You already carry the Crown of Tides."
     if not Carries(Scene, TideCrown):
       remember Carries(Scene, TideCrown)
       remember SealBroken(Vault)
-      say Scene: "You lift the Crown of Tides from the altar. Beneath the flagstones, an ancient seal cracks!"
+      narrate "You lift the Crown of Tides from the altar. Beneath the flagstones, an ancient seal cracks!"
 
 respond Ledger:
   Takes: Scene: "The heavy ledger is chained to the oak table."
@@ -392,9 +392,9 @@ respond Flint:
 
 on cue LooksAt(Scene, Torch):
   if Burning(Torch):
-    say Scene: "Pitch crackles brightly at the head of the torch."
+    narrate "Pitch crackles brightly at the head of the torch."
   if not Burning(Torch):
-    say Scene: "A stout wooden torch wrapped in dry pitch."
+    narrate "A stout wooden torch wrapped in dry pitch."
 
 respond IronKey:
   LooksAt: Scene: "A cold iron key cut with deep wards."
@@ -407,110 +407,110 @@ respond CisternPool:
 
 on cue LooksAt(Scene, SluiceWheel):
   if SluiceDrained(SluiceWheel):
-    say Scene: "The bronze sluice wheel is cranked open, draining the culvert."
+    narrate "The bronze sluice wheel is cranked open, draining the culvert."
   if not SluiceDrained(SluiceWheel):
-    say Scene: "A spoked bronze sluice wheel set above the roaring culvert."
+    narrate "A spoked bronze sluice wheel set above the roaring culvert."
 
 on cue LooksAt(Scene, IronGate):
   if not Burning(Torch):
-    say Scene: "It is too dark to make out the gate."
+    narrate "It is too dark to make out the gate."
   if Burning(Torch):
     if GateUnlocked(IronGate):
-      say Scene: "The iron crypt gate stands unlocked."
+      narrate "The iron crypt gate stands unlocked."
     if not GateUnlocked(IronGate):
-      say Scene: "A heavy iron gate secured by a rusted warded lock."
+      narrate "A heavy iron gate secured by a rusted warded lock."
 
 on cue LooksAt(Scene, StoneAltar):
   if not Burning(Torch):
-    say Scene: "You cannot see the altar in the dark."
+    narrate "You cannot see the altar in the dark."
   if Burning(Torch):
-    say Scene: "A carved stone pedestal etched with tide runes."
+    narrate "A carved stone pedestal etched with tide runes."
 
 on cue LooksAt(Scene, TideCrown):
   if not Burning(Torch):
-    say Scene: "You cannot see anything in the dark."
+    narrate "You cannot see anything in the dark."
   if Burning(Torch):
-    say Scene: "A circlet of hammered gold set with luminous sea-green stones."
+    narrate "A circlet of hammered gold set with luminous sea-green stones."
 
 on cue Lights(Scene, Torch):
   if not Carries(Scene, Torch):
-    say Scene: "You do not have a torch."
+    narrate "You do not have a torch."
   if Carries(Scene, Torch):
     if not Carries(Scene, Flint):
-      say Scene: "You have nothing to strike a spark with."
+      narrate "You have nothing to strike a spark with."
     if Carries(Scene, Flint):
       if Burning(Torch):
-        say Scene: "The torch is already burning."
+        narrate "The torch is already burning."
       if not Burning(Torch):
         remember Burning(Torch) for 18 ticks
-        say Scene: "You strike a spark from the flint; the pitch torch blazes to life."
+        narrate "You strike a spark from the flint; the pitch torch blazes to life."
 
 on cue Lights(Scene, Torch, Flint):
   if not Carries(Scene, Torch):
-    say Scene: "You do not have a torch."
+    narrate "You do not have a torch."
   if Carries(Scene, Torch):
     if not Carries(Scene, Flint):
-      say Scene: "You do not have the flint."
+      narrate "You do not have the flint."
     if Carries(Scene, Flint):
       if Burning(Torch):
-        say Scene: "The torch is already burning."
+        narrate "The torch is already burning."
       if not Burning(Torch):
         remember Burning(Torch) for 18 ticks
-        say Scene: "You strike a spark from the flint; the pitch torch blazes to life."
+        narrate "You strike a spark from the flint; the pitch torch blazes to life."
 
 on cue Turns(Scene, SluiceWheel):
   if SluiceDrained(SluiceWheel):
-    say Scene: "The sluice wheel is already turned full open."
+    narrate "The sluice wheel is already turned full open."
   if not SluiceDrained(SluiceWheel):
     remember SluiceDrained(SluiceWheel)
-    say Scene: "With a groan of bronze gears, you crank the sluice wheel open. Water roars down the drain culvert."
+    narrate "With a groan of bronze gears, you crank the sluice wheel open. Water roars down the drain culvert."
 
 on cue Unlocks(Scene, IronGate):
   if not Burning(Torch):
-    say Scene: "It is too dark to make out the lock."
+    narrate "It is too dark to make out the lock."
   if Burning(Torch):
     if GateUnlocked(IronGate):
-      say Scene: "The iron gate is already unlocked."
+      narrate "The iron gate is already unlocked."
     if not GateUnlocked(IronGate):
       if not Carries(Scene, IronKey):
-        say Scene: "You have no key that fits the iron gate."
+        narrate "You have no key that fits the iron gate."
       if Carries(Scene, IronKey):
         remember GateUnlocked(IronGate)
-        say Scene: "The iron key turns with a heavy clack; the crypt gate swings open."
+        narrate "The iron key turns with a heavy clack; the crypt gate swings open."
 
 on cue Unlocks(Scene, IronGate, IronKey):
   if not Burning(Torch):
-    say Scene: "It is too dark to make out the lock."
+    narrate "It is too dark to make out the lock."
   if Burning(Torch):
     if GateUnlocked(IronGate):
-      say Scene: "The iron gate is already unlocked."
+      narrate "The iron gate is already unlocked."
     if not GateUnlocked(IronGate):
       if not Carries(Scene, IronKey):
-        say Scene: "You do not have the iron key."
+        narrate "You do not have the iron key."
       if Carries(Scene, IronKey):
         remember GateUnlocked(IronGate)
-        say Scene: "The iron key turns with a heavy clack; the crypt gate swings open."
+        narrate "The iron key turns with a heavy clack; the crypt gate swings open."
 
 when Burning(Torch):
   wait 12 ticks
   if Burning(Torch):
-    say Scene: "Your torch sputters low; only a handful of turns of pitch remain."
+    narrate "Your torch sputters low; only a handful of turns of pitch remain."
 
-when Torch stops being Burning:
-  say Scene: "Your torch gutters out into darkness."
+when Torch stops Burning:
+  narrate "Your torch gutters out into darkness."
 
 when SealBroken(Vault):
   wait 1 ticks
   if not Victory(Scene):
-    say Scene: "A deep boom rolls through the stonework. Seawater begins pouring into the lower halls."
+    narrate "A deep boom rolls through the stonework. Seawater begins pouring into the lower halls."
   wait 3 ticks
   if not Victory(Scene):
     if SluiceDrained(SluiceWheel):
-      say Scene: "The sea surges in, but the open sluice drains the flood safely down the culvert."
+      narrate "The sea surges in, but the open sluice drains the flood safely down the culvert."
     if not SluiceDrained(SluiceWheel):
-      say Scene: "Cold water rises past your ankles; reach the courtyard before the cistern floods!"
+      narrate "Cold water rises past your ankles; reach the courtyard before the cistern floods!"
   wait 4 ticks
   if not Victory(Scene):
     if not SluiceDrained(SluiceWheel):
       remember VaultFlooded(Vault)
-      say Scene: "A wall of green seawater surges through the cistern, sealing the vault!"
+      narrate "A wall of green seawater surges through the cistern, sealing the vault!"

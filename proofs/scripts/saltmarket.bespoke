@@ -1,4 +1,4 @@
-scene: Saltmarket
+scene Saltmarket:
 cast: Tamsin, BrokerQuince
 props: Logbook
 marks: Entrance, StallMark, CunningGate, MuscleGate, CrewGate, LogbookMark
@@ -39,7 +39,7 @@ name Logbook: "Lost Logbook"
 look Logbook: "Pilot Ashe's logbook, hidden behind the broker's bills of lading."
 player Tamsin
 speed BrokerQuince 1
-transition to scene: Saltmarket
+transition to scene Saltmarket
 
 relation Chosen(actor, approach)
 relation Solved(actor, approach)
