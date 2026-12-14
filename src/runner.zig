@@ -1328,7 +1328,7 @@ fn run_bytes_with_presenter(
                         // keeps the line either way.
                         if (compiled.speech != .log) {
                             window.log_only(shown);
-                            if (compiled.speech == .above and line.speaker.len > 0) window.say_above(line.speaker, line.text) else window.queue_message(line.speaker, line.text);
+                            if (compiled.speech == .above and window.say_above(line.speaker, line.text)) {} else window.queue_message(line.speaker, line.text);
                         } else window.set_cue_banner(shown, 160);
                     }
                 } else if (pending_narration_len > 0) {

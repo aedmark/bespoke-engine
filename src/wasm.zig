@@ -1740,7 +1740,7 @@ pub const WasmRuntime = struct {
             // A boxed line opens its own box; the log keeps it either way (D-332, D-333).
             if (boxed) {
                 self.log_banner(shown);
-                if (self.speech() == .above and line.speaker.len > 0) self.window.say_above(line.speaker, line.text) else self.queue_message(line.speaker, line.text);
+                if (self.speech() == .above and self.window.say_above(line.speaker, line.text)) {} else self.queue_message(line.speaker, line.text);
             } else self.set_banner(shown);
         }
     }
@@ -4982,7 +4982,7 @@ test "D-352: speech: above draws each line over its speaker, and a speaker off t
     try testing.expectEqual(@as(usize, 0), rt.window.balloons.count);
 
     // A line said by someone who is not on the stage opens a box instead of vanishing.
-    rt.window.say_above("Nobody", "Is anyone there?");
+    _ = rt.window.say_above("Nobody", "Is anyone there?");
     rt.render_frame();
     try testing.expectEqual(@as(usize, 0), rt.window.spilled.count);
     var found = false;

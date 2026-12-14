@@ -218,9 +218,11 @@ pub const Section = enum(u8) {
     /// (`0..7`), and required note bitmask byte. Required: written only when random drafts
     /// exist so older readers refuse randomized packages instead of running placeholders.
     draft_rules,
-    /// Where `say` lines are shown (`speech:`, P72-03, D-332): one byte, 1 for `click` and 2
-    /// for `timed`. Optional: a reader that skips it shows every line in the message log, as
-    /// before, which changes no fact. Written only when a script declares `click` or `timed`.
+    /// Where `say` lines are shown (`speech:`, P72-03, D-332): one byte, 1 for `click`, 2 for
+    /// `timed`, and 3 for `above` (P72-04, D-352; a reader that does not know 3 refuses it with
+    /// `InvalidSpeech`). Optional: a reader that skips the section shows every line in the
+    /// message log, as before, which changes no fact. Written only when a script declares a
+    /// style other than `log`.
     speech,
     /// Which cue guard and `when` rule clauses belong to an `or` branch (`when A(x) or B(x)`,
     /// P73-11, D-349), as (guard, clause, group) triples then (rule, clause, group) triples for

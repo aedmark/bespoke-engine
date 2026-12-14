@@ -2593,8 +2593,8 @@ pub const DisplayWindow = struct {
     /// time. A speaker not on the stage when it draws is handed back through `take_spilled`, so
     /// the host can open a timed message box and the line is still read. The host sends
     /// narration (no speaker) straight to a box.
-    pub fn say_above(self: *DisplayWindow, who: []const u8, text: []const u8) void {
-        self.balloons.push(who, text);
+    pub fn say_above(self: *DisplayWindow, who: []const u8, text: []const u8) bool {
+        return self.balloons.push(who, text);
     }
 
     /// The lines `say_above` could not draw, oldest first; the caller queues each as a message
@@ -4158,7 +4158,8 @@ pub const DisplayWindow = struct {
                 if (!is_part(self.art, e.entity) and std.mem.eql(u8, e.get_name(), b.who())) break i;
             } else {
                 b.boxed = true;
-                self.spilled.push(b.who(), b.text());
+                // The name and text already passed `push` once, so the spill list takes them too.
+                _ = self.spilled.push(b.who(), b.text());
                 continue;
             };
             const e = frame.entities[idx];

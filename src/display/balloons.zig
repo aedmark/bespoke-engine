@@ -46,10 +46,13 @@ pub const Balloons = struct {
     items: [CAPACITY]Balloon = undefined,
     count: usize = 0,
 
-    /// Adds a line said by the entity named `who`. Empty text is ignored; a name too long to
-    /// keep is dropped with its line, since it could match nobody. Oldest first, newest last.
-    pub fn push(self: *Balloons, who: []const u8, text: []const u8) void {
-        if (text.len == 0 or who.len == 0 or who.len > WHO_LEN) return;
+    /// Adds a line said by the entity named `who`; oldest first, newest last. Returns false when
+    /// the line cannot be held (a name longer than `WHO_LEN` could match nobody, and an empty
+    /// name has no speaker), so the caller shows it another way. Text with nothing to read in it
+    /// is dropped and counts as handled.
+    pub fn push(self: *Balloons, who: []const u8, text: []const u8) bool {
+        if (who.len == 0 or who.len > WHO_LEN) return false;
+        if (std.mem.trim(u8, text, " ").len == 0) return true;
         if (self.count == CAPACITY) {
             std.mem.copyForwards(Balloon, self.items[0 .. CAPACITY - 1], self.items[1..CAPACITY]);
             self.count -= 1;
@@ -62,6 +65,7 @@ pub const Balloons = struct {
         slot.text_len = fit.len;
         @memcpy(slot.text_buf[0..fit.len], fit);
         self.count += 1;
+        return true;
     }
 
     /// Drops each balloon that has been on screen for its line's talk time plus `LINGER_FRAMES`,
@@ -123,7 +127,9 @@ pub fn wrap(text: []const u8, ellipsis_buf: *[TEXT_LEN + 3]u8) Wrapped {
     }
     if (out.cut) {
         const last = out.lines[MAX_LINES - 1];
-        const keep = @min(last.len, max_chars -| 3);
+        var keep = @min(last.len, max_chars -| 3);
+        // The cut can land inside a code point; back up to its first byte.
+        while (keep > 0 and keep < last.len and (last[keep] & 0xC0) == 0x80) keep -= 1;
         @memcpy(ellipsis_buf[0..keep], last[0..keep]);
         @memcpy(ellipsis_buf[keep..][0..3], "...");
         out.lines[MAX_LINES - 1] = ellipsis_buf[0 .. keep + 3];
@@ -186,6 +192,24 @@ test "P72-04: a line wraps at spaces, within the widest line, and a long one is 
     try std.testing.expect(solid.count >= 2);
 }
 
+test "P72-04: a cut text never ends its last line inside a code point" {
+    var buf: [TEXT_LEN + 3]u8 = undefined;
+    // Two-byte letters in one long unbroken run, so every cut position is tried.
+    var text: [TEXT_LEN]u8 = undefined;
+    var shift: usize = 0;
+    while (shift < 2) : (shift += 1) {
+        @memset(&text, 'a');
+        var k: usize = shift;
+        while (k + 1 < text.len) : (k += 2) {
+            text[k] = 0xC3;
+            text[k + 1] = 0xA9;
+        }
+        const w = wrap(&text, &buf);
+        try std.testing.expect(w.cut);
+        try std.testing.expect(std.unicode.utf8ValidateSlice(w.lines[MAX_LINES - 1]));
+    }
+}
+
 test "P72-04: a balloon stays inside the stage and overlapping speakers stack, newest highest" {
     const a = place(100, 200, 80, 30, 4, 640, &.{});
     try std.testing.expectEqual(@as(i32, 60), a.x);
@@ -204,14 +228,20 @@ test "P72-04: a balloon stays inside the stage and overlapping speakers stack, n
 
 test "P72-04: balloons keep the newest four and drop each after its line's talk time" {
     var bs = Balloons{};
-    bs.push("Hero", "One.");
-    bs.push("", "No speaker.");
-    bs.push("Hero", "");
+    try std.testing.expect(bs.push("Hero", "One."));
+    // No speaker, or a name too long to match anyone, is refused so the host can box the line.
+    try std.testing.expect(!bs.push("", "No speaker."));
+    var long_name: [WHO_LEN + 1]u8 = undefined;
+    @memset(&long_name, 'N');
+    try std.testing.expect(!bs.push(&long_name, "Too long a name."));
+    // Nothing to read is handled without a balloon.
+    try std.testing.expect(bs.push("Hero", ""));
+    try std.testing.expect(bs.push("Hero", "   "));
     try std.testing.expectEqual(@as(usize, 1), bs.count);
-    bs.push("Pilot", "Two.");
-    bs.push("Hero", "Three.");
-    bs.push("Pilot", "Four.");
-    bs.push("Hero", "Five.");
+    _ = bs.push("Pilot", "Two.");
+    _ = bs.push("Hero", "Three.");
+    _ = bs.push("Pilot", "Four.");
+    _ = bs.push("Hero", "Five.");
     try std.testing.expectEqual(CAPACITY, bs.count);
     try std.testing.expectEqualStrings("Two.", bs.items[0].text());
     try std.testing.expectEqualStrings("Five.", bs.items[3].text());

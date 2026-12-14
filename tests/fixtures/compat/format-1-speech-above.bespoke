@@ -1,5 +1,5 @@
 # Compatibility fixture for `speech: above` in the optional SPCH section (P72-04, D-352): a game that
-# shows its `say` lines in balloons over their speakers. A reader before 1.14 refuses it by name.
+# shows its `say` lines in balloons over their speakers. A reader before 1.13.1 refuses it by name.
 speech: above
 
 scene Yard:

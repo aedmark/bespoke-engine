@@ -4435,6 +4435,8 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Correction (2026-12-13, P72-06).** The text above said the Studio play window was not covered. It is: `studio/play.zig` exports the engine's own `wasm.zig` runtime, so it takes `say_above`, `take_spilled`, and the timed boxes unchanged. Checked in Chrome on the built Studio page: the Lamplighter example drew balloons over Hobb and Nell at tick 6, with the log below.
 
+**Correction (2026-12-13, release).** The Consequences said a 1.10 to 1.13 reader refuses an `above` package. The feature ships in 1.13.1 (the maintainer chose the number), so the readers that refuse it are 1.10 to 1.13.0. Also in 1.13.1: `Balloons.push` returns false for a speaker name it cannot hold (empty or over 32 bytes) and the host boxes the line instead of dropping it; whitespace-only text is dropped as handled; a cut balloon never ends inside a UTF-8 sequence.
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

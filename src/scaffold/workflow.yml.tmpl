@@ -9,9 +9,13 @@ on:
   push:
   pull_request:
 
+# Read-only token: the jobs check out two repositories and build them, and publish nothing.
+permissions:
+  contents: read
+
 env:
   BESPOKE_ENGINE_REPO: aedmark/bespoke-engine
-  BESPOKE_ENGINE_REF: refs/tags/v1.13.0
+  BESPOKE_ENGINE_REF: refs/tags/v1.13.1
   ZIG_VERSION: 0.17.1
 
 defaults:
