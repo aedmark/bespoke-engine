@@ -228,12 +228,12 @@ on cue TalksTo(Tamsin, Vell):
   duel Tamsin with Vell
 
 on cue TalksTo(Tamsin, Barkeep):
-  choice "Tell me about Harbourmaster Odell." if not Inquired(Tamsin, Odell, _):
+  choice "Tell me about Harbourmaster Odell." if not Inquired(Tamsin, Odell):
     say Barkeep: "Odell? Counts every barrel twice and trusts nobody once."
-    remember Inquired(Tamsin, Odell, 1)
-  choice "Tell me more about Harbourmaster Odell." if Inquired(Tamsin, Odell, 1):
+    remember Inquired(Tamsin, Odell)
+  choice "Tell me more about Harbourmaster Odell." if Inquired(Tamsin, Odell):
     say Barkeep: "I've told you already. His office is above the customs shed."
-    remember Inquired(Tamsin, Odell, 2)
+    remember Inquired(Tamsin, Odell)
     remember AnnoyedWith(Barkeep, Tamsin) for 100 ticks
   choice "About Harbourmaster Odell..." if AnnoyedWith(Barkeep, Tamsin):
     say Barkeep: "Ask me once more and you'll be drinking from the canal!"

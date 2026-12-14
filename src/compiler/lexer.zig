@@ -86,6 +86,9 @@ pub const TokenTag = enum {
     rbracket,
     comma,
     colon,
+    /// A full stop. Only a state declaration sentence's descriptive tail may hold one
+    /// (`DoorStatus is a state, which can be open or shut.`); the parser refuses it elsewhere.
+    period,
     underscore,
     gte,
     lte,
@@ -124,6 +127,8 @@ pub const Lexer = struct {
     pending_dedents: u32,
     at_line_start: bool,
     string_start: ?Token = null,
+    /// The character no token starts with, when `next` fails with `UnexpectedCharacter`.
+    unexpected: ?Token = null,
 
     pub fn init(allocator: std.mem.Allocator, source: []const u8) Lexer {
         return Lexer{
@@ -279,6 +284,7 @@ pub const Lexer = struct {
                 ']' => return Token{ .tag = .rbracket, .slice = "]", .line = self.line, .col = start_col },
                 ',' => return Token{ .tag = .comma, .slice = ",", .line = self.line, .col = start_col },
                 ':' => return Token{ .tag = .colon, .slice = ":", .line = self.line, .col = start_col },
+                '.' => return Token{ .tag = .period, .slice = ".", .line = self.line, .col = start_col },
                 '_' => {
                     // Check if identifier or wildcard
                     if (self.peek_char()) |next_c| {
@@ -402,6 +408,29 @@ pub const Lexer = struct {
                     .col = start_col,
                 };
             }
+
+            // A UTF-8 byte order mark (EF BB BF) is written by some editors at the start of a
+            // file, which includes can place mid-text; it was always skipped and stays invisible.
+            if (c == 0xEF and self.pos + 1 < self.source.len and self.source[self.pos] == 0xBB and self.source[self.pos + 1] == 0xBF) {
+                _ = self.advance_char();
+                _ = self.advance_char();
+                continue;
+            }
+
+            // `?who` marks a variable (D-037, Q-022); the name alone already is one, so the
+            // marker is dropped. Only a `?` directly before a name is a marker.
+            if (c == '?' and self.peek_char() != null and (std.ascii.isAlphabetic(self.peek_char().?) or self.peek_char().? == '_')) continue;
+
+            // No token starts with this character. It was once skipped, so
+            // `remember Rep(Player, 55 + 5)` checked and stored 55 (P74-01, as
+            // `!` was before D-271); refusing it keeps a script meaning what it says.
+            // A UTF-8 lead byte keeps its continuation bytes so the report shows the whole character.
+            var end = start_pos + 1;
+            if (c >= 0xC0) {
+                while (end < self.source.len and end - start_pos < 4 and (self.source[end] & 0xC0) == 0x80) end += 1;
+            }
+            self.unexpected = .{ .tag = .eof, .slice = self.source[start_pos..end], .line = start_line, .col = start_col };
+            return error.UnexpectedCharacter;
         }
 
         // Emit any remaining dedents before EOF

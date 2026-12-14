@@ -442,8 +442,10 @@ test "P40-01: diagnostic excerpts bound long lines and escape terminal controls"
     var storage: [512]u8 = undefined;
     var out: std.Io.Writer = .fixed(&storage);
     try write_script_diagnostic(&out, "bad\nfile", script, &check);
-    const expected = "bad\\x0afile:1:250: error: expected a name, found ':'\n" ++
-        "  ..." ++ @as([117]u8, @splat(' ')) ++ "\\x1b\\x09:\n" ++ @as([130]u8, @splat(' ')) ++ "^\n";
+    // The escape byte itself is the error since P74-01 (no token starts with it), so the caret
+    // sits under its escaped form rather than under the colon after it.
+    const expected = "bad\\x0afile:1:248: error: unexpected control character 0x1B\n" ++
+        "  ..." ++ @as([117]u8, @splat(' ')) ++ "\\x1b\\x09:\n" ++ @as([122]u8, @splat(' ')) ++ "^\n";
     try testing.expectEqualStrings(expected, out.buffered());
 }
 

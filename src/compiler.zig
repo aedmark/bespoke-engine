@@ -1127,6 +1127,21 @@ fn placed(expanded: includes.Expanded, res: CheckResult) CheckResult {
 
 fn lexer_failure(lex: *const Lexer, err: anyerror) CheckResult {
     if (lex.string_start) |tok| return CheckResult.failure(tok.line, tok.col, "unterminated string; add a closing double quote").with_kind(err);
+    if (err == error.UnexpectedCharacter) {
+        if (lex.unexpected) |tok| {
+            // The language has no arithmetic operators yet (Phase 74 adds statement forms,
+            // not expressions), so a sum gets a pointer to the fix rather than a bare refusal.
+            const arithmetic = tok.slice.len == 1 and std.mem.indexOfScalar(u8, "+*/%", tok.slice[0]) != null;
+            var buf: [160]u8 = undefined;
+            const text = if (arithmetic)
+                std.fmt.bufPrint(&buf, "unexpected character '{s}'; scripts have no arithmetic, so write the result as one number", .{tok.slice}) catch "unexpected character"
+            else if (tok.slice[0] < 0x20 or tok.slice[0] == 0x7F)
+                std.fmt.bufPrint(&buf, "unexpected control character 0x{X:0>2}", .{tok.slice[0]}) catch "unexpected character"
+            else
+                std.fmt.bufPrint(&buf, "unexpected character '{s}'; text belongs inside double quotes", .{tok.slice}) catch "unexpected character";
+            return CheckResult.failure(tok.line, tok.col, text).with_kind(err);
+        }
+    }
     return CheckResult.failure(lex.line, lex.col, failure_message(err)).with_kind(err);
 }
 
@@ -1711,9 +1726,10 @@ test "D-072: cue where guards bind cue parameters and fall through to the next h
         \\  wait 1 ticks
     );
     try testing.expect(!wide.is_valid);
-    try testing.expectEqualStrings("a cue guard needs one or two arguments per fact", wide.message());
+    // The parser refuses a third fact argument everywhere since P74-01, before codegen's own check.
+    try testing.expect(std.mem.indexOf(u8, wide.message(), "third argument '3'") != null);
     try testing.expectEqual(@as(u32, 2), wide.line);
-    try testing.expectEqual(@as(u32, 32), wide.column);
+    try testing.expectEqual(@as(u32, 48), wide.column);
 }
 
 test "D-072: VM.fire_cue runs nothing when every matching handler's guard fails" {
@@ -3861,4 +3877,106 @@ test "D-271: a negated guard may not bind a variable, and a choice's where may n
     );
     try testing.expect(!choice.is_valid);
     try testing.expect(std.mem.indexOf(u8, choice.message(), "cannot be negated") != null);
+}
+
+test "P74-01: a character no token starts with is refused, not skipped" {
+    const testing = std.testing;
+    // `55 + 5` once checked and stored 55: the lexer skipped `+`.
+    const sum = check_source(testing.allocator,
+        \\entity Player
+        \\property Rep(subject, value)
+        \\remember Rep(Player, 55 + 5)
+    );
+    try testing.expect(!sum.is_valid);
+    try testing.expectEqualStrings("UnexpectedCharacter", sum.kind());
+    try testing.expectEqual(@as(u32, 3), sum.line);
+    try testing.expectEqual(@as(u32, 25), sum.column);
+    try testing.expect(std.mem.indexOf(u8, sum.message(), "'+'") != null);
+    try testing.expect(std.mem.indexOf(u8, sum.message(), "arithmetic") != null);
+    for ([_][]const u8{ "*", "/", "%", "? 5", "{", "'" }) |c| {
+        var buf: [96]u8 = undefined;
+        const src = try std.fmt.bufPrint(&buf, "entity Player\nproperty Rep(subject, value)\nremember Rep(Player, 5 {s} 5)\n", .{c});
+        const res = check_source(testing.allocator, src);
+        try testing.expect(!res.is_valid);
+        try testing.expectEqualStrings("UnexpectedCharacter", res.kind());
+    }
+    // `?who` still marks a variable (D-037).
+    const marker = check_source(testing.allocator,
+        \\entity Hero
+        \\relation Ready(who)
+        \\when Ready(?who):
+        \\  wait 1 ticks
+    );
+    try testing.expect(marker.is_valid);
+    // A byte order mark is not a stray character.
+    const bom = check_source(testing.allocator, "\xEF\xBB\xBFentity Player\r\nrelation Met(a)\r\nremember Met(Player)");
+    try testing.expect(bom.is_valid);
+    // A UTF-8 character is reported whole.
+    const curly = check_source(testing.allocator, "entity Player\nrelation Met(a)\nremember Met(Player) \u{2019}\n");
+    try testing.expect(!curly.is_valid);
+    try testing.expect(std.mem.indexOf(u8, curly.message(), "'\u{2019}'") != null);
+}
+
+test "P74-01: a full stop ends a state sentence and nothing else" {
+    const testing = std.testing;
+    const sentences = check_source(testing.allocator,
+        \\scene: Hall
+        \\cast: Hero
+        \\marks: Door
+        \\DoorStatus is a state, which can be open or shut. The door is shut in the scene.
+        \\routine Watch(Hero):
+        \\  Hero is not waiting in the scene.
+    );
+    try testing.expect(sentences.is_valid);
+    const stray = check_source(testing.allocator,
+        \\entity Player
+        \\relation Met(a)
+        \\remember Met(Player).
+    );
+    try testing.expect(!stray.is_valid);
+    try testing.expect(std.mem.indexOf(u8, stray.message(), "'.'") != null);
+}
+
+test "P74-01: a fact takes at most two arguments and no more than its declaration lists" {
+    const testing = std.testing;
+    const three = check_source(testing.allocator,
+        \\entity Player, Door
+        \\relation Near(a, b)
+        \\remember Near(Player, Door, Player)
+    );
+    try testing.expect(!three.is_valid);
+    try testing.expectEqual(@as(u32, 3), three.line);
+    try testing.expectEqual(@as(u32, 29), three.column);
+    try testing.expect(std.mem.indexOf(u8, three.message(), "third argument 'Player'") != null);
+    // Guards are fact patterns too.
+    const guard = check_source(testing.allocator,
+        \\scene: Hall
+        \\cast: Hero, Keeper
+        \\marks: Door
+        \\relation Asked(a, b)
+        \\on cue TalksTo(Hero, Keeper):
+        \\  choice "Again?" if Asked(Hero, Keeper, 1):
+        \\    say Keeper: "Again."
+    );
+    try testing.expect(!guard.is_valid);
+    try testing.expect(std.mem.indexOf(u8, guard.message(), "third argument") != null);
+    const declared = check_source(testing.allocator,
+        \\entity Player, Door
+        \\relation Met(a)
+        \\remember Met(Player, Door)
+    );
+    try testing.expect(!declared.is_valid);
+    try testing.expect(std.mem.indexOf(u8, declared.message(), "declared with 1 parameter but given 2") != null);
+    // A cue carries an actor and up to two targets.
+    const cue = check_source(testing.allocator,
+        \\scene: Hall
+        \\cast: Hero
+        \\props: Cup, Jug
+        \\marks: Door
+        \\routine Pour(Hero):
+        \\  fire Pours(Hero, Cup, Jug)
+        \\on cue Pours(Hero, Cup, Jug):
+        \\  say Hero: "Poured."
+    );
+    try testing.expect(cue.is_valid);
 }

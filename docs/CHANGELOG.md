@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Stray characters are refused (P74-01):** `bespoke check` once skipped characters no token starts with, so `remember Rep(Player, 55 + 5)` checked and stored 55. Such a character is now an error with its line and column, and `+ * / %` point at writing the result as one number. A fact pattern with a third argument, or with more arguments than its relation's declaration lists, is an error too; it used to drop the extra argument silently. A full stop still ends a state sentence or stage direction, and `?who` still marks a variable. A script that relied on the skipping needs an edit; every shipped script checks as before except the sword-fighting proof, whose dropped third arguments were removed.
 - **Starter and CI hardening:** the generated project's workflow and the engine's own CI pin every action to a commit SHA, and a scaffold test requires it for the starter. The manual now describes the four `speech:` styles.
 
 ## 1.13.1 - 2026-12-13

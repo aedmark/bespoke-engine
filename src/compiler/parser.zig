@@ -355,7 +355,14 @@ pub const WhenRule = struct {
 pub const RelationDecl = struct {
     name: []const u8,
     is_property: bool,
+    /// The parameters the declaration lists; 0 when it lists none or the relation is a state
+    /// word. A use with more arguments is refused (P74-01).
+    arity: u8 = 0,
 };
+
+/// A fact pattern as written, kept until every declaration is read, since a relation may be
+/// declared after its first use (P74-01).
+const FactUse = struct { relation: []const u8, count: usize, at: Token, third: ?Token = null, cue: bool = false };
 
 /// One line of a `room <Scene>:` block (P47-11, D-199). Positions are art pixels as written;
 /// codegen snaps them to world units.
@@ -1193,6 +1200,8 @@ pub const Parser = struct {
     dialogue_srcs: std.ArrayListUnmanaged(DialogueDecl) = .empty,
     /// Top-level `remember` lines in source order (P47-05, D-202).
     initial_fact_lines: std.ArrayListUnmanaged(InitialFactLine) = .empty,
+    /// Every fact pattern's relation and argument count, checked against declarations after parsing (P74-01).
+    fact_uses: std.ArrayListUnmanaged(FactUse) = .empty,
 
     pub fn init(allocator: std.mem.Allocator, lexer: *Lexer) !Parser {
         var p = Parser{
@@ -1375,11 +1384,13 @@ pub const Parser = struct {
                     try self.advance();
                     const name = (try self.expect(.identifier)).slice;
                     _ = try self.expect(.lparen);
+                    var arity: u8 = 0;
                     while (self.current.tag != .rparen and self.current.tag != .eof) {
+                        if (self.current.tag != .comma) arity +|= 1;
                         _ = try self.advance();
                     }
                     _ = try self.expect(.rparen);
-                    try ast.relations.append(.{ .name = name, .is_property = is_prop });
+                    try ast.relations.append(.{ .name = name, .is_property = is_prop, .arity = arity });
                 },
                 .kw_remember => {
                     const remember_line: u32 = @intCast(self.current.line);
@@ -2196,6 +2207,24 @@ pub const Parser = struct {
                 const msg = std.fmt.bufPrint(&self.diag_buf, "arrival at undeclared mark '{s}'", .{ref.mark}) catch "arrival at undeclared mark";
                 self.diagnostic = .{ .line = ref.line, .column = ref.column, .message = msg };
                 return error.UnexpectedToken;
+            }
+        }
+
+        // A use with more arguments than its declaration lists stored an object the
+        // relation never named (P74-01). Undeclared relations (engine-reserved, state words) are left alone.
+        for (self.fact_uses.items) |use| {
+            // A cue carries an actor and up to two targets (`fire`, `act`); a fact is
+            // (subject, relation, object), and codegen once dropped a third argument unread,
+            // so `remember Rel(A, B, C)` stored `Rel(A, B)` (P74-01).
+            if (use.cue) continue;
+            if (use.third) |tok| {
+                return self.error_at(tok, "a fact has a subject and at most one object, but '{s}' is given a third argument '{s}'", .{ use.relation, tok.slice });
+            }
+            const declared: u8 = for (ast.relations.items) |decl| {
+                if (decl.arity > 0 and std.mem.eql(u8, decl.name, use.relation)) break decl.arity;
+            } else 0;
+            if (declared > 0 and use.count > declared) {
+                return self.error_at(use.at, "'{s}' is declared with {d} parameter{s} but given {d} arguments", .{ use.relation, declared, if (declared == 1) "" else "s", use.count });
             }
         }
 
@@ -7278,12 +7307,14 @@ pub const Parser = struct {
 
     fn parse_act_cue_stmt(self: *Parser, start: Token) !Stmt {
         const pat = try self.parse_fact_pattern();
+        self.fact_uses.items[self.fact_uses.items.len - 1].cue = true;
         if (pat.args.len < 2 or pat.args.len > 3) return self.error_at(start, "act '{s}' takes an actor, a target, and at most one more", .{pat.relation});
         return .{ .act = .{ .cue = pat.relation, .args = pat.args, .line = @intCast(start.line), .col = @intCast(start.col) } };
     }
 
     fn parse_fire_cue_stmt(self: *Parser, start: Token) !Stmt {
         const pat = try self.parse_fact_pattern();
+        self.fact_uses.items[self.fact_uses.items.len - 1].cue = true;
         if (pat.args.len > 3) return self.error_at(start, "fire '{s}' takes an actor and at most two targets", .{pat.relation});
         return .{ .fire = .{ .cue = pat.relation, .args = pat.args, .line = @intCast(start.line), .col = @intCast(start.col) } };
     }
@@ -7322,6 +7353,9 @@ pub const Parser = struct {
             if (self.current.tag == .kw_the) try self.advance();
             if (self.current.tag == .identifier or self.current.tag == .kw_scene) _ = try self.advance();
         }
+        // A stage direction reads as a sentence, so it may end with a full stop
+        // (`Hero is not waiting in the scene.`); the lexer once skipped it, and P74-01 keeps it legal here only.
+        if (self.current.tag == .period) try self.advance();
         var args = try self.allocator.alloc([]const u8, 1);
         args[0] = target;
         if (is_neg) {
@@ -7373,7 +7407,10 @@ pub const Parser = struct {
         }
         var args = std.array_list.Managed([]const u8).init(self.allocator);
         const end_tag = if (is_bracket) TokenTag.rbracket else TokenTag.rparen;
+        const first = self.current;
+        var third: ?Token = null;
         while (self.current.tag != end_tag and self.current.tag != .eof) {
+            if (args.items.len == 2) third = self.current;
             try args.append(self.current.slice);
             try self.advance();
             if (self.current.tag == .comma) try self.advance();
@@ -7382,6 +7419,7 @@ pub const Parser = struct {
         if (args.items.len == 0) {
             return self.set_error("fact pattern '{s}' expects at least one argument", .{rel_name});
         }
+        try self.fact_uses.append(self.allocator, .{ .relation = rel_name, .count = args.items.len, .at = first, .third = third });
 
         return FactPattern{
             .relation = rel_name,
