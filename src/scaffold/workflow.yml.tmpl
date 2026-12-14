@@ -9,6 +9,8 @@ on:
   push:
   pull_request:
 
+# Actions are pinned to commit SHAs (the v4 tag as of 2026-12-13), so a moved tag cannot change a
+# generated project's build; update them with the engine pin.
 # Read-only token: the jobs check out two repositories and build them, and publish nothing.
 permissions:
   contents: read
@@ -30,10 +32,10 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: game
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ env.BESPOKE_ENGINE_REPO }}
           ref: ${{ env.BESPOKE_ENGINE_REF }}
@@ -74,7 +76,7 @@ jobs:
         run: |
           cd zig-out/bin
           ./{{name}} --headless --ticks 40 --quiet < /dev/null
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: {{name}}-${{ runner.os }}
           path: game/zig-out/bin/
@@ -82,10 +84,10 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: game
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ${{ env.BESPOKE_ENGINE_REPO }}
           ref: ${{ env.BESPOKE_ENGINE_REF }}
@@ -107,7 +109,7 @@ jobs:
           mkdir -p "$tmp/zig"
           tar -xJf "$tmp/$asset" --strip-components=1 -C "$tmp/zig"
           echo "$tmp/zig" >> "$GITHUB_PATH"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
       - name: Point the game at the fetched engine
@@ -120,7 +122,7 @@ jobs:
         run: |
           zig build web
           node web/smoke.js
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: {{name}}-web
           path: game/zig-out/web/

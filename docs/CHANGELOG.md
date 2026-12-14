@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Starter and CI hardening:** the generated project's workflow and the engine's own CI pin every action to a commit SHA, and a scaffold test requires it for the starter. The manual now describes the four `speech:` styles.
+
 ## 1.13.1 - 2026-12-13
 
 - **Speech over the speaker's head** (P72-04, D-352): `speech: above` draws each `say` line in a balloon over its speaker, wrapped, kept on the stage, and stacked where two overlap; a line with no speaker on the stage opens a timed box. The Lamplighter's Round uses it. A package that uses it needs a 1.13.1 reader (1.10 to 1.13.0 readers refuse it as `InvalidSpeech`). The Studio play window draws the balloons too, and a Studio smoke check now pins it (P72-06). Over-long speaker names and whitespace-only lines no longer drop a line silently, and a cut balloon never ends inside a UTF-8 character. A generated project's workflow now asks for a read-only token.

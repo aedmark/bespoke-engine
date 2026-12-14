@@ -204,6 +204,18 @@ test "P29-01: generate writes every file once and never overwrites a project" {
     defer testing.allocator.free(workflow);
     try testing.expect(std.mem.indexOf(u8, workflow, "\n  BESPOKE_ENGINE_REF: refs/tags/v1.13.1\n") != null);
     try testing.expectEqual(@as(usize, 2), std.mem.count(u8, workflow, "ref: ${{ env.BESPOKE_ENGINE_REF }}"));
+    // Every action is pinned to a 40-digit commit, never a tag that can move.
+    var from: usize = 0;
+    var pinned: usize = 0;
+    while (std.mem.indexOfPos(u8, workflow, from, "uses: actions/")) |at| : (from = at + 1) {
+        const rest = workflow[at..];
+        const line = rest[0 .. std.mem.indexOfScalar(u8, rest, '\n') orelse rest.len];
+        const sha_at = std.mem.indexOfScalar(u8, line, '@') orelse return error.TestUnexpectedResult;
+        try testing.expect(line.len >= sha_at + 41 and line[sha_at + 41] == ' ');
+        for (line[sha_at + 1 ..][0..40]) |c| try testing.expect(std.ascii.isHex(c));
+        pinned += 1;
+    }
+    try testing.expectEqual(@as(usize, 7), pinned);
     // The token is read-only; the jobs never push or comment.
     try testing.expect(std.mem.indexOf(u8, workflow, "\npermissions:\n  contents: read\n") != null);
     // Both jobs install Zig from ziglang.org against a pinned checksum; the setup action
