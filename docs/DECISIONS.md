@@ -4446,6 +4446,15 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** refuse only `+ * / %` (rejected: the next stray character would hide the same way); drop the full stop from the proofs instead of accepting it on stage directions (rejected: stage directions are meant to read as sentences, and user scripts may use it); refuse `?` outright (rejected: D-037 and Q-022 document `?item`).
 
+## D-354 `forget` With Any Subject and the Opcode `forget_any` (2026-12-14, status: accepted; P74-02, extends D-172, keeps D-173)
+**Context.** `forget Rel(_, X)` checked and forgot nothing: codegen resolved `_` in the subject as an entity named `_`. The object wildcard already worked. Q-042 makes a game's Reset Data a list of `forget` lines over kept relations, which needs the subject wildcard.
+
+**Decision.** `_` as the subject of `forget` means every subject. `forget Rel(_, X)` forgets each `Rel` fact whose object is `X`; `forget Rel(_)` and `forget Rel(_, _)` forget every `Rel` fact. It compiles to a new opcode, `forget_any` (0x6F): operand `has_obj: u8`, 0 or 1 (validated), popping the object when 1 and then the relation; the VM calls `World.forget_any`. 0x67 to 0x6E stay reserved for P74-04 (Q-040).
+
+**Consequences.** A package using the form needs this release's reader; a 1.13 or earlier reader refuses it at load as `InvalidBytecode`. Every other package compiles to the same bytes, and saves are unchanged. No shipped script used the form. A variable subject (`forget Rel(x, X)`) is unchanged.
+
+**Alternatives:** refuse `_` in the subject (rejected: Reset Data needs it); a new value of `forget`'s flag byte (rejected: 1.x readers take any nonzero flag as "has object" and would run the package wrongly instead of refusing it, D-172 point 1); unrolling over every declared entity at compile time (rejected: misses entities interned at run time, such as typed names, and grows with the cast).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

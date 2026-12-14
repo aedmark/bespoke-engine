@@ -3287,6 +3287,24 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 }
             },
             .forget => |fg| {
+                // `_` as the subject means every subject (P74-02, D-354). It once resolved to an
+                // entity named `_`, so `forget Rel(_, X)` checked and forgot nothing.
+                if (std.mem.eql(u8, fg.args[0], "_")) {
+                    const rel = try self.resolve_relation(fg.relation);
+                    const has_obj = fg.args.len > 1 and !std.mem.eql(u8, fg.args[1], "_");
+                    try self.chunk.emit_push_relation(rel);
+                    if (has_obj) {
+                        try self.note_object_kind(fg.relation, fg.args[1]);
+                        if (self.local_index(fg.args[1])) |index| {
+                            try self.chunk.emit_push_local(index);
+                        } else {
+                            try self.chunk.emit_push_const(try self.fact_value(fg.relation, fg.args[1]));
+                        }
+                    }
+                    _ = try self.chunk.emit_op(.forget_any);
+                    try self.chunk.emit_u8(if (has_obj) 1 else 0);
+                    return;
+                }
                 const subj = try self.entity_arg(fg.args[0]);
                 const rel = try self.resolve_relation(fg.relation);
                 const has_obj = fg.args.len > 1 and !std.mem.eql(u8, fg.args[1], "_");

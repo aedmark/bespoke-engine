@@ -170,6 +170,12 @@ pub const Opcode = enum(u8) {
     /// Operand: cond_pc: u16, as `wait_until`. A reader from 1.11 or earlier refuses it rather than load
     /// a wait its condition evaluator would never end.
     wait_until_jumps = 0x66,
+    /// `forget Rel(_, X)` and `forget Rel(_)`: forgets the relation's facts for every subject
+    /// (P74-02, D-354). Pops the object when the operand is 1, then the relation. Operand:
+    /// has_obj: u8, 0 or 1. A new opcode rather than a `forget` flag, because a 1.x `forget` reads
+    /// any nonzero flag as "has object" and would run the package wrongly instead of refusing it.
+    /// 0x67 to 0x6E are reserved for P74-04's far forms (Q-040).
+    forget_any = 0x6F,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -275,6 +281,11 @@ pub fn validate(code: []const u8) ValidationError!void {
                 if (code[pc - 5] > 7) return error.InvalidOperand;
             },
             .count_facts => try skip_bytes(code, &pc, 1),
+            .forget_any => {
+                if (pc >= code.len) return error.TruncatedBytecode;
+                if (code[pc] > 1) return error.InvalidOperand;
+                pc += 1;
+            },
             .format_text => {
                 try skip_bytes(code, &pc, 4);
                 if (code.len - pc < 2) return error.TruncatedBytecode;
@@ -585,6 +596,16 @@ test "bytecode validate rejects malformed opcodes, operands, jumps, and oversize
     defer testing.allocator.free(huge);
     @memset(huge, @intFromEnum(Opcode.nop));
     try testing.expectError(error.BytecodeTooLarge, validate(huge));
+}
+
+test "P74-02: validate reads forget_any's has-object byte and refuses any value past 1" {
+    const testing = std.testing;
+    const op = @intFromEnum(Opcode.forget_any);
+    try testing.expectEqual(@as(u8, 0x6F), op);
+    try validate(&.{ op, 0, @intFromEnum(Opcode.ret) });
+    try validate(&.{ op, 1, @intFromEnum(Opcode.ret) });
+    try testing.expectError(error.InvalidOperand, validate(&.{ op, 2, @intFromEnum(Opcode.ret) }));
+    try testing.expectError(error.TruncatedBytecode, validate(&.{op}));
 }
 
 test "D-335: validate reads wait_until_jumps as wait_until: a u16 operand" {

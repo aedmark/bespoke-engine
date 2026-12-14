@@ -1856,6 +1856,12 @@ pub const VM = struct {
                         obj,
                     );
                 },
+                .forget_any => {
+                    const has_obj = (try read_u8(code, &f.pc)) != 0;
+                    const obj: ?u32 = if (has_obj) try f.pop() else null;
+                    const rel = try to_u16_operand(try f.pop());
+                    _ = self.world.forget_any(RelationKind.from_int(rel), obj);
+                },
                 .query_has => {
                     const mask = try read_u8(code, &f.pc);
 

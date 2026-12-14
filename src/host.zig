@@ -5414,6 +5414,59 @@ test "D-309: remembering Raised forgets Lowered for the same thing, and the reve
     try testing.expect(height_mod.fact_height(&world, hero) == null);
 }
 
+test "P74-02: forget with `_` as the subject forgets the fact for every subject" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Yard
+        \\cast: Ann, Bob
+        \\props: Key, Coin
+        \\marks: Gate
+        \\relation Holds(who, thing)
+        \\property Score(who, value)
+        \\remember Holds(Ann, Key)
+        \\remember Holds(Bob, Key)
+        \\remember Holds(Bob, Coin)
+        \\remember Score(Ann, 3)
+        \\remember Score(Bob, 4)
+        \\
+        \\on cue Drop(Ann):
+        \\  forget Holds(_, Key)
+        \\
+        \\on cue Clear(Ann):
+        \\  forget Holds(_)
+        \\  forget Score(_, 3)
+    );
+    defer compiled.deinit();
+    const ann = world.lookup_entity("Ann").?;
+    const bob = world.lookup_entity("Bob").?;
+    const key = world.lookup_entity("Key").?;
+    const coin = world.lookup_entity("Coin").?;
+    const holds = world.lookup_relation("Holds").?;
+    const score = world.lookup_relation("Score").?;
+    // `_` no longer names an entity of its own.
+    try testing.expect(world.lookup_entity("_") == null);
+
+    var vm = VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    vm.spatial = &spatial;
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try vm.fire_cue(&compiled, "Drop", ann, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(!world.has_fact(ann, holds, key.to_int()));
+    try testing.expect(!world.has_fact(bob, holds, key.to_int()));
+    try testing.expect(world.has_fact(bob, holds, coin.to_int()));
+    _ = try vm.fire_cue(&compiled, "Clear", ann, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(!world.has_fact(null, holds, null));
+    // A number object narrows the forget to that value.
+    try testing.expect(!world.has_fact(ann, score, 3));
+    try testing.expect(world.has_fact(bob, score, 4));
+}
+
 test "D-310: shake screen shakes the stage for its ticks and leaves no facts behind" {
     const compiler = @import("compiler.zig");
     var world = try World.init(testing.allocator, 256 * 1024);

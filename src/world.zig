@@ -489,6 +489,25 @@ pub const World = struct {
         return removed;
     }
 
+    /// Forgets the relation's facts for every subject, those with `object_or_value` only when it is
+    /// given (P74-02, D-354): `forget Rel(_, X)` and `forget Rel(_)`. Returns true if any went.
+    pub fn forget_any(self: *World, relation: RelationKind, object_or_value: ?u32) bool {
+        var removed = false;
+        var i: usize = 0;
+        while (i < self.facts.len) {
+            const slice = self.facts.slice();
+            const match_obj = if (object_or_value) |ov| slice.items(.object_or_value)[i] == ov else true;
+            if (slice.items(.relation)[i] == relation and match_obj) {
+                // Swap-remove puts the last fact at i, so i is examined again.
+                self.facts.swapRemove(i);
+                removed = true;
+            } else {
+                i += 1;
+            }
+        }
+        return removed;
+    }
+
     /// Generalized item ownership transfer between two entities (P21-01, D-025).
     /// Executes an atomic relational swap: forgets ownership from sender and remembers for recipient.
     /// Supports InInventory and Carries relations, preserving zero-overhead matter conservation.
