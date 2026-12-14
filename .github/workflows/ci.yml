@@ -11,30 +11,20 @@ env:
   ZIG_VERSION: 0.17.1
   ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
 
+# The checks run as parallel jobs, so the run takes as long as its slowest chain (about a third
+# of the single job it replaced, which ran forty steps in a row). Each job builds what it needs.
+# The browser game pages are built in `pages` and handed to `site`, which checks the committed
+# pages against them.
 jobs:
-  linux:
+  core:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Install Zig
-        run: |
-          curl --fail --location --retry 3 --output "$RUNNER_TEMP/zig.tar.xz" \
-            "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
-          echo "${ZIG_SHA256}  $RUNNER_TEMP/zig.tar.xz" | sha256sum --check -
-          mkdir -p "$RUNNER_TEMP/zig"
-          tar -xJf "$RUNNER_TEMP/zig.tar.xz" --strip-components=1 -C "$RUNNER_TEMP/zig"
-          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: ./.github/actions/setup
         with:
-          node-version: 24
-      - name: Install SDL2 and tutorial tools
-        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev patch
+          cache-key: core
       - name: Build
         run: zig build
-      - name: Build and inspect Linux release candidates (P42-01)
-        run: |
-          zig build release-linux
-          python3 tools/package_linux_release.py
       - name: Test engine and proofs
         run: zig build test
       # `zig build test` runs these tests too. The named step keeps a Studio failure from being
@@ -45,33 +35,80 @@ jobs:
         run: zig build test-fuzz --test-timeout 10s
       - name: Run the language conformance suite (P48-18)
         run: zig build test-conformance
+      - name: Check editor grammar (P40-03)
+        run: python3 tools/build_editor_grammar.py --check
+      - name: Check documentation
+        run: python3 tools/check_docs.py
+
+  template:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: template
       - name: Test generated project
         run: zig build test-template
-      - name: Follow the first-game tutorial (P40-02)
-        timeout-minutes: 8
+
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: release
+      - name: Build and inspect Linux release candidates (P42-01)
+        run: |
+          zig build release-linux
+          python3 tools/package_linux_release.py
+
+  pages:
+    name: pages (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: tutorial
+            run: python3 tools/check_tutorial.py
+          - name: lantern-watch
+            run: python3 tools/build_lantern_watch.py --chrome --force zig-out/lantern-watch/index.html
+          - name: sunken-vault
+            run: python3 tools/build_sunken_vault.py --chrome --force zig-out/sunken-vault/index.html
+          - name: signal-47
+            run: python3 tools/build_signal_47.py --chrome --force zig-out/signal-47/index.html
+          - name: paper-kingdom
+            run: python3 tools/build_paper_kingdom.py --chrome --force zig-out/paper-kingdom/index.html
+          - name: harbour
+            run: zig build harbour
+          - name: bench
+            run: zig build bench
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: pages
+      - name: Run ${{ matrix.name }}
+        timeout-minutes: 10
         env:
           CHROME: google-chrome
-        run: python3 tools/check_tutorial.py
-      - name: Test Lantern Watch through the parser
-        timeout-minutes: 8
-        env:
-          CHROME: google-chrome
-        run: python3 tools/build_lantern_watch.py --chrome --force zig-out/lantern-watch/index.html
-      - name: Test The Sunken Vault classic parser adventure (P49-03)
-        timeout-minutes: 8
-        env:
-          CHROME: google-chrome
-        run: python3 tools/build_sunken_vault.py --chrome --force zig-out/sunken-vault/index.html
-      - name: Build and smoke-test Signal 47
-        timeout-minutes: 8
-        env:
-          CHROME: google-chrome
-        run: python3 tools/build_signal_47.py --chrome --force zig-out/signal-47/index.html
-      - name: Build and play through The Paper Kingdom (P58-02)
-        timeout-minutes: 8
-        env:
-          CHROME: google-chrome
-        run: python3 tools/build_paper_kingdom.py --chrome --force zig-out/paper-kingdom/index.html
+          BESPOKE_BENCH_CHROME_NO_SANDBOX: "1"
+        run: ${{ matrix.run }}
+      - name: Keep the built page for the site check
+        if: matrix.name != 'tutorial' && matrix.name != 'bench'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: page-${{ matrix.name }}
+          path: zig-out/${{ matrix.name }}
+          if-no-files-found: error
+
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: web
       - name: Build and smoke-test WebAssembly
         run: |
           zig build wasm wasm-proofs
@@ -92,24 +129,41 @@ jobs:
         run: node tools/studio_smoke.js
       - name: Check browser size budgets (P41-01)
         run: python3 tools/check_web_budgets.py
-      - name: Measure simulation on Linux and in Chrome (P41-01)
-        timeout-minutes: 5
-        env:
-          CHROME: google-chrome
-          BESPOKE_BENCH_CHROME_NO_SANDBOX: "1"
-        run: zig build bench
-      - name: Verify and benchmark the Harbour reference game (P41-02)
-        timeout-minutes: 5
-        env:
-          CHROME: google-chrome
-          BESPOKE_BENCH_CHROME_NO_SANDBOX: "1"
-        run: zig build harbour
-      - name: Check editor grammar (P40-03)
-        run: python3 tools/build_editor_grammar.py --check
+
+  site:
+    runs-on: ubuntu-24.04
+    needs: pages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: site
+      - name: Build
+        run: |
+          zig build
+          zig build wasm wasm-proofs studio
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: page-lantern-watch
+          path: zig-out/lantern-watch
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: page-sunken-vault
+          path: zig-out/sunken-vault
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: page-signal-47
+          path: zig-out/signal-47
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: page-paper-kingdom
+          path: zig-out/paper-kingdom
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: page-harbour
+          path: zig-out/harbour
       - name: Test Python tools
         run: python3 -m unittest discover -s tests -v
-      - name: Check documentation
-        run: python3 tools/check_docs.py
       - name: Check generated site
         run: python3 tools/build_site.py --check
       - name: Open a proof page in Chrome

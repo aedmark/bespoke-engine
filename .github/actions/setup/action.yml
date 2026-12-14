@@ -1,0 +1,34 @@
+name: Set up the BeSpoke toolchain
+description: Zig from ziglang.org against a pinned checksum, Node, SDL2, and the Zig caches. Run after checkout.
+inputs:
+  cache-key:
+    description: Name for this job's Zig cache
+    default: shared
+runs:
+  using: composite
+  steps:
+    - name: Install Zig
+      shell: bash
+      run: |
+        curl --fail --location --retry 3 --output "$RUNNER_TEMP/zig.tar.xz" \
+          "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
+        echo "${ZIG_SHA256}  $RUNNER_TEMP/zig.tar.xz" | sha256sum --check -
+        mkdir -p "$RUNNER_TEMP/zig"
+        tar -xJf "$RUNNER_TEMP/zig.tar.xz" --strip-components=1 -C "$RUNNER_TEMP/zig"
+        echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      with:
+        node-version: 24
+    - name: Install SDL2 and tutorial tools
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y libsdl2-dev patch
+    # The Zig caches are content addressed, so a restored cache from an older commit is safe:
+    # Zig reuses what still matches and rebuilds the rest.
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: |
+          ~/.cache/zig
+          .zig-cache
+        key: zig-${{ inputs.cache-key }}-${{ hashFiles('build.zig', 'build.zig.zon', 'src/**', 'studio/**', 'proofs/**', 'scenarios/**') }}
+        restore-keys: |
+          zig-${{ inputs.cache-key }}-
