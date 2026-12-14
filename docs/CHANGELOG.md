@@ -4,7 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
-- **Speech over the speaker's head** (P72-04, D-352): `speech: above` draws each `say` line in a balloon over its speaker, wrapped, kept on the stage, and stacked where two overlap; a line with no speaker on the stage opens a timed box. The Lamplighter's Round uses it. A package that uses it needs a 1.14 reader (older readers refuse it as `InvalidSpeech`); the Studio play window shows these lines in the log for now.
+- **Speech over the speaker's head** (P72-04, D-352): `speech: above` draws each `say` line in a balloon over its speaker, wrapped, kept on the stage, and stacked where two overlap; a line with no speaker on the stage opens a timed box. The Lamplighter's Round uses it. A package that uses it needs a 1.14 reader (older readers refuse it as `InvalidSpeech`).
 
 ## 1.13.0 - 2026-12-13
 

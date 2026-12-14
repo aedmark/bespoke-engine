@@ -3512,6 +3512,28 @@ async function run(pageUrl) {
       await click('[data-window="play"] .g-close');
     }
     console.log('ok  Studio concerts: FM, SID, and custom FM/SID auditions play non-silent audio');
+    // P72-06 (D-352): the Lamplighter declares `speech: above`, and the play window runs the engine's
+    // own browser runtime, so a speaker's balloon (fill 18,22,38) appears on its canvas as the game
+    // plays. The count is taken at once (no balloon yet) and then polled until one is drawn.
+    await evaluate("window.bespokeStudio.openExample('lamplighter').then(() => true)");
+    await noRequester();
+    const balloonPixels = () => evaluate(`(() => {
+      const c = document.querySelector('[data-window="play"] canvas.stage');
+      if (!c) return -1;
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] === 18 && d[i + 1] === 22 && d[i + 2] === 38) n++;
+      return n;
+    })()`);
+    const lampRun = await evaluate('window.bespokeStudio.play().then((p) => p && p.status)');
+    if (lampRun !== 'running') throw new Error(`lamplighter did not play: ${lampRun}`);
+    const balloonsBefore = await balloonPixels();
+    const balloonsDrawn = await waitFor('lamplighter speech balloons', async () => {
+      const n = await balloonPixels();
+      return n > balloonsBefore + 400 ? n : null;
+    }, 30000);
+    await click('[data-window="play"] .g-close');
+    console.log(`ok  Studio play window draws speech: above balloons (${balloonsBefore} to ${balloonsDrawn} fill pixels)`);
     await evaluate("window.bespokeStudio.openExample('weathercock').then(() => true)");
     await noRequester();
     s = await state();
