@@ -1,0 +1,27 @@
+# A choice's `if` compares two properties: with 4 Gold and a price of 5, "Buy." is not offered.
+# pins: D-359; D-350
+# ticks: 4
+# expect line: Choices for Hero: 1. Haggle. 2. Leave.
+
+scene Quay:
+  cast: Hero, Guide
+
+property Gold(who, n)
+property Price(what, n)
+
+remember Gold(Hero, 4)
+remember Price(Guide, 5)
+
+dialogue Shop:
+  speaker Guide
+  say "Well, traveller?"
+  choice "Buy." if Gold(Hero) >= Price(Guide):
+    say "Sold."
+  choice "Haggle." if Gold(Hero) < Price(Guide):
+    say "Four, then."
+  choice "Leave.":
+    say "Goodbye."
+
+routine Greet(Hero):
+  wait 1 ticks
+  talk Shop

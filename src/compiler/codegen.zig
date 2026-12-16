@@ -3911,7 +3911,9 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             .compare => |c| blk: {
                 const label = try self.pattern_text(c.pattern);
                 defer self.allocator.free(label);
-                break :blk try std.fmt.allocPrint(self.allocator, "needs {s} {s} {s}", .{ label, compare_symbol(c.op), c.value });
+                const right = if (c.right) |r| try self.pattern_text(r) else try self.allocator.dupe(u8, c.value);
+                defer self.allocator.free(right);
+                break :blk try std.fmt.allocPrint(self.allocator, "needs {s} {s} {s}", .{ label, compare_symbol(c.op), right });
             },
             // A compound guard names itself whole: which part failed is not recorded (D-335).
             .all_of, .any_of, .not_group => blk: {
@@ -4001,18 +4003,17 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             // subject has none, whatever the operator, so `<=` never holds for a missing value.
             // An axis stores its values as two's complement, so it compares signed.
             .compare => |c| {
-                const rel = try self.resolve_relation(c.pattern.relation);
-                const is_property = if (self.world.get_relation_meta(rel)) |meta| meta.rel_type == .property else false;
-                if (!is_property) {
-                    self.error_context = c.pattern.relation;
-                    return error.ComparisonNeedsProperty;
-                }
-                self.world.declare_object_kind(rel, .number) catch |err| {
-                    self.error_context = c.pattern.relation;
-                    return err;
-                };
-                try self.relation_reads.note(self.allocator, c.pattern.relation);
+                try self.compared_property(c.pattern.relation);
                 const signed = self.signed_value(c.pattern.relation);
+                // A property on the right (P74-08, D-359): both sides' subject and relation,
+                // each read signed or unsigned by its own bound.
+                if (c.right) |right| {
+                    try self.compared_property(right.relation);
+                    _ = try self.emit_pattern_args(c.pattern, false);
+                    _ = try self.emit_pattern_args(right, false);
+                    try self.chunk.emit_query_compare_property(@intFromEnum(c.op), signed, self.signed_value(right.relation));
+                    return;
+                }
                 const value = try self.fact_value(c.pattern.relation, c.value);
                 const mask = try self.emit_pattern_args(c.pattern, false);
                 try self.chunk.emit_query_compare(mask, @intFromEnum(c.op), signed, value);
@@ -4080,7 +4081,9 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             .compare => |c| {
                 const label = try self.pattern_text(c.pattern);
                 defer self.allocator.free(label);
-                try out.print("{s} {s} {s}", .{ label, compare_symbol(c.op), c.value });
+                const right = if (c.right) |r| try self.pattern_text(r) else try self.allocator.dupe(u8, c.value);
+                defer self.allocator.free(right);
+                try out.print("{s} {s} {s}", .{ label, compare_symbol(c.op), right });
             },
             .roll_gte => |r| try out.print("roll {d}d{d} >= {d}", .{ r.count, r.sides, r.threshold }),
             .near => |n| try out.print("{s} is {s}near {s}", .{ n.a, if (n.negated) "not " else "", n.b }),
@@ -4262,6 +4265,16 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     /// settled once the relation's object kind is known; a subject with no value pushes `?`.
     /// Existing opcodes only, so a 1.x reader runs it: `format_text` has no spare bit to mark
     /// a missing number, and query_property reads a missing value as 0.
+    /// A side of a comparison (D-350, D-359): a property, fixed as numbers, read by the rule.
+    fn compared_property(self: *Codegen, relation: []const u8) !void {
+        const rel = try self.resolve_relation(relation);
+        const is_property = if (self.world.get_relation_meta(rel)) |meta| meta.rel_type == .property else false;
+        self.error_context = relation;
+        if (!is_property) return error.ComparisonNeedsProperty;
+        try self.world.declare_object_kind(rel, .number);
+        try self.relation_reads.note(self.allocator, relation);
+    }
+
     /// The relation `raise`, `lower`, or `roll ... into` writes (P74-07, D-358): a number
     /// property and one named subject, never `_`.
     fn number_target(self: *Codegen, target: FactPattern) !RelationKind {

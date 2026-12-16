@@ -70,6 +70,10 @@ pub const Opcode = enum(u8) {
     /// (bits 0 to 1: 0 `>=`, 1 `>`, 2 `<=`, 3 `<`; bit 2: compare as signed, for an axis),
     /// value: u32. Pushes 1 when the subject has a value and the comparison holds, else 0. A
     /// reader from 1.12 or earlier refuses the package (`InvalidOpcode`).
+    /// Bit 3 (P74-08, D-359): the right side is another property, `Rep(A) >= Mask(B)`. Its
+    /// subject and relation are popped first (pushed after the left's), `value` is 0, and bit 4
+    /// says the right value is signed. Either side missing a value makes it 0. A reader from
+    /// 1.13 or earlier refuses the flag (`InvalidOperand` in `validate`).
     query_compare = 0x36,
 
     // --- Temporal & Fiber Scheduling (D-004) ---
@@ -216,6 +220,12 @@ pub const MAX_TEXT_VALUES: u8 = 8;
 /// alone; a larger one uses the far forms throughout.
 pub const MAX_BYTECODE_LEN: usize = 1 << 20;
 /// The ceiling of the near forms' 16-bit absolute PCs, and of every package through 1.13 (D-189).
+/// `query_compare`'s flag bits past the operator (D-350; P74-08, D-359).
+pub const COMPARE_SIGNED: u8 = 4;
+pub const COMPARE_PROPERTY: u8 = 8;
+pub const COMPARE_RIGHT_SIGNED: u8 = 16;
+pub const COMPARE_FLAGS: u8 = 3 | COMPARE_SIGNED | COMPARE_PROPERTY | COMPARE_RIGHT_SIGNED;
+
 /// `adjust`'s flag bits (P74-07, D-358).
 pub const ADJUST_LOWER: u8 = 1;
 pub const ADJUST_AMOUNT_SIGNED: u8 = 2;
@@ -332,7 +342,11 @@ pub fn validate(code: []const u8) ValidationError!void {
             .query_count, .query_points => try skip_bytes(code, &pc, 5),
             .query_compare => {
                 try skip_bytes(code, &pc, 6);
-                if (code[pc - 5] > 7) return error.InvalidOperand;
+                const flags = code[pc - 5];
+                if (flags & ~COMPARE_FLAGS != 0) return error.InvalidOperand;
+                // A signed right side needs a property there, and a property there takes no value.
+                if (flags & COMPARE_PROPERTY == 0 and flags & COMPARE_RIGHT_SIGNED != 0) return error.InvalidOperand;
+                if (flags & COMPARE_PROPERTY != 0 and std.mem.readInt(u32, code[pc - 4 ..][0..4], .little) != 0) return error.InvalidOperand;
             },
             .count_facts => try skip_bytes(code, &pc, 1),
             .adjust => {
@@ -500,8 +514,17 @@ pub const BytecodeChunk = struct {
     pub fn emit_query_compare(self: *BytecodeChunk, mask: u8, op: u8, signed: bool, value: u32) !void {
         _ = try self.emit_op(.query_compare);
         try self.emit_u8(mask);
-        try self.emit_u8(op | (if (signed) @as(u8, 4) else 0));
+        try self.emit_u8(op | (if (signed) COMPARE_SIGNED else 0));
         try self.emit_u32(value);
+    }
+
+    /// `query_compare` with a property on the right (P74-08, D-359): both sides' subjects and
+    /// relations are already pushed, the left's first.
+    pub fn emit_query_compare_property(self: *BytecodeChunk, op: u8, left_signed: bool, right_signed: bool) !void {
+        _ = try self.emit_op(.query_compare);
+        try self.emit_u8(0x03);
+        try self.emit_u8(op | COMPARE_PROPERTY | (if (left_signed) COMPARE_SIGNED else 0) | (if (right_signed) COMPARE_RIGHT_SIGNED else 0));
+        try self.emit_u32(0);
     }
 
     pub fn emit_jump(self: *BytecodeChunk, op: Opcode, offset: i16) !void {
@@ -664,7 +687,9 @@ test "D-350: validate reads query_compare as mask, flags, and a u32 value, with 
     const op = @intFromEnum(Opcode.query_compare);
     try validate(&.{ op, 0x03, 0x00, 0, 0, 0, 0 });
     try validate(&.{ op, 0x03, 0x07, 0xFD, 0xFF, 0xFF, 0xFF });
-    try testing.expectError(error.InvalidOperand, validate(&.{ op, 0x03, 0x08, 0, 0, 0, 0 }));
+    // Bit 3 is P74-08's property on the right (D-359), so a literal beside it is refused.
+    try testing.expectError(error.InvalidOperand, validate(&.{ op, 0x03, 0x08, 1, 0, 0, 0 }));
+    try testing.expectError(error.InvalidOperand, validate(&.{ op, 0x03, 0x20, 0, 0, 0, 0 }));
     try testing.expectError(error.TruncatedBytecode, validate(&.{ op, 0x03, 0x00, 0, 0 }));
 }
 
@@ -696,6 +721,19 @@ test "P74-02: validate reads forget_any's has-object byte and refuses any value 
     try validate(&.{ op, 1, @intFromEnum(Opcode.ret) });
     try testing.expectError(error.InvalidOperand, validate(&.{ op, 2, @intFromEnum(Opcode.ret) }));
     try testing.expectError(error.TruncatedBytecode, validate(&.{op}));
+}
+
+test "P74-08: validate reads query_compare's property bits" {
+    const testing = std.testing;
+    const op = @intFromEnum(Opcode.query_compare);
+    const ret = @intFromEnum(Opcode.ret);
+    try validate(&.{ op, 3, 7, 5, 0, 0, 0, ret });
+    try validate(&.{ op, 3, 0x1F, 0, 0, 0, 0, ret });
+    try validate(&.{ op, 3, 0x0A, 0, 0, 0, 0, ret });
+    // A signed right side with no property there, a value beside a property, an unknown bit.
+    try testing.expectError(error.InvalidOperand, validate(&.{ op, 3, 0x10, 0, 0, 0, 0, ret }));
+    try testing.expectError(error.InvalidOperand, validate(&.{ op, 3, 0x08, 1, 0, 0, 0, ret }));
+    try testing.expectError(error.InvalidOperand, validate(&.{ op, 3, 0x20, 0, 0, 0, 0, ret }));
 }
 
 test "P74-07: validate reads adjust's flags and divisor, refusing unknown bits and a zero divisor" {

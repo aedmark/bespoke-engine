@@ -86,7 +86,9 @@ pub const Expr = union(enum) {
     /// `Gold(Hero) >= 3` (P73-12, D-350): the value of a property relation compared with a
     /// whole number. False when the subject has no value. `value` is the number as written
     /// (`-3` on an axis); codegen encodes it.
-    compare: struct { pattern: FactPattern, op: CompareOp, value: []const u8 },
+    /// `right` (P74-08, D-359): another property's value, `Rep(A) >= Mask(A)`; `value` is then
+    /// empty.
+    compare: struct { pattern: FactPattern, op: CompareOp, value: []const u8, right: ?FactPattern = null },
     not_fact: FactPattern,
     has_fact: FactPattern,
     /// `2 of Clue(_)`: at least `threshold` facts match the pattern (P44-02).
@@ -7795,8 +7797,18 @@ pub const Parser = struct {
                         return self.set_error("a comparison reads one value: write 'Gold(Hero) >= 3', naming only the subject", .{});
                     const word = self.current.slice;
                     try self.advance();
+                    if (self.current.tag == .identifier) {
+                        const name = self.current;
+                        try self.advance();
+                        if (self.current.tag != .lparen and self.current.tag != .lbracket)
+                            return self.error_at(name, "expected a whole number or a property, such as Mask(Hero), after '{s}', found '{s}'", .{ word, name.slice });
+                        const right = try self.finish_fact_pattern(name.slice);
+                        if (right.args.len != 1 or std.mem.eql(u8, right.args[0], "_"))
+                            return self.set_error("a comparison reads one value on each side: write 'Rep(Hero) >= Mask(Hero)', naming one subject", .{});
+                        return Expr{ .compare = .{ .pattern = pat, .op = o, .value = "", .right = right } };
+                    }
                     if (self.current.tag != .number)
-                        return self.set_error("expected a whole number after '{s}', found '{s}'", .{ word, self.current.slice });
+                        return self.set_error("expected a whole number or a property after '{s}', found '{s}'", .{ word, self.current.slice });
                     const value = self.current.slice;
                     try self.advance();
                     return Expr{ .compare = .{ .pattern = pat, .op = o, .value = value } };

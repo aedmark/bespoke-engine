@@ -1,0 +1,10 @@
+# The right side, like the left, is a property that holds numbers.
+# pins: D-359; D-350
+# expect error: ComparisonNeedsProperty 9:20
+
+entity Hero
+property Gold(who, n)
+relation Seen(who)
+routine Go(Hero):
+  if Gold(Hero) >= Seen(Hero):
+    wait 1 ticks

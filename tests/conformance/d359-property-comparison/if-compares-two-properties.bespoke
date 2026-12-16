@@ -1,0 +1,35 @@
+# Two properties compare, each read by its own sign: -3 on a signed range is below 2 on an
+# unsigned one, and a side with no value makes the comparison false whatever the operator.
+# pins: D-359; D-350; D-357
+# ticks: 3
+# expect fact: Below(Yard)
+# expect fact: Equal(Yard)
+# expect no fact: Above(Yard)
+# expect no fact: MissingHolds(Yard)
+
+scene: Yard
+cast: Hero, Rival
+marks: Gate
+
+property Mood(who, value) from -5 to 5
+property Rep(who, value)
+property Mask(who, value)
+relation Below(place)
+relation Above(place)
+relation Equal(place)
+relation MissingHolds(place)
+
+remember Mood(Hero, -3)
+remember Rep(Hero, 2)
+remember Rep(Rival, 2)
+
+routine Judge(Hero):
+  wait 1 ticks
+  if Mood(Hero) < Rep(Hero):
+    remember Below(Yard)
+  if Mood(Hero) >= Rep(Hero):
+    remember Above(Yard)
+  if Rep(Hero) >= Rep(Rival) and Rep(Hero) <= Rep(Rival):
+    remember Equal(Yard)
+  if Rep(Hero) >= Mask(Hero) or Rep(Hero) < Mask(Hero):
+    remember MissingHolds(Yard)

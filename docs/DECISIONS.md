@@ -4404,7 +4404,7 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** firing on either side's own edge (a flag per branch, a save change, and a double fire where `when each` was added for it); lowering each branch to a sibling rule (no format change, but the either-side reading, shifted rule ids, and a body copy per branch); allowing a one-sided variable to read as no entity (a silent wrong value); `or` in `is`/`stops` forms (no coherent edge for `stops A or stops B`).
 
-## D-350 Number Comparison: `Gold(Hero) >= 3`, Signed on Axes, and the Opcode `query_compare` (2026-12-13, status: accepted; P73-12, extends D-335, D-144, keeps D-173)
+## D-350 Number Comparison: `Gold(Hero) >= 3`, Signed on Axes, and the Opcode `query_compare` (2026-12-13, status: accepted, right side amended by D-359; P73-12, extends D-335, D-144, keeps D-173)
 **Context.** The language could say "at least N" of a count or a total (`3 of`, `3 points of`) and could test an exact value (`Gold(Hero, 3)`), but nothing said "at most" or compared one property to a number. The lexer already read `>`, `<`, `<=`, and `>=`, and `roll 2d6 >= 8` was the only user. An axis stores -10 to +10 as two's complement, so the plain unsigned `gte` orders -3 above 5.
 
 **Decision.** (Maintainer's choices, 2026-12-13.) A condition atom `Rel(Subject) OP N` with `OP` one of `>=`, `>`, `<=`, `<` compares the value of a `property` relation with a whole number. The left side names the subject only (the one-argument form, which no condition used for a number before); a longer pattern with an operator is refused with a message. A subject with no value fails every operator, so `<=` and `<` never hold for a missing value, which matches the axis rule of no implicit zero and keeps the D-204 never-offered warning true (a comparison counts as a required read of its relation). On a relation with an axis the comparison is signed and the number must fit -10 to +10. A set relation or an entity-valued one is refused (`ComparisonNeedsProperty`); the number is a literal. It works where aggregates do: `if`, `else if`, `wait until`, and choice guards (the choice's explanation reads "needs Gold(Hero) >= 3"); it joins `and`, `or`, and parentheses (D-335). `when` triggers and `where` guards keep their forms. Equality stays the exact fact `Gold(Hero, 3)`.
@@ -4511,6 +4511,19 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 **Consequences.** A package using `raise` or `lower` needs this release's reader; one using only `roll ... into` loads in any 1.x reader; other packages are byte-identical. `raise` writes with no expiry, so a value remembered `for N ticks` and then raised keeps no timer. The "never holds" warning counts these statements as writes.
 
 **Alternatives:** lowering `raise` onto `add` and `sub` (rejected by Q-041: they wrap, and clamping needs a bound the 1.0 opcodes cannot read); `/` as a general token (rejected: it would let `Flag(/)` through as a name, undoing D-353); starting a missing value from 0 and clamping only the result (rejected by the maintainer: a raise on a range from 5 would be lost).
+
+## D-359 A Property Compared With a Property (2026-12-16, status: accepted; P74-08, Q-041, amends D-350, keeps D-173)
+**Context.** D-350 took a whole number on the right of a comparison. T.R.S. finds the worst of its stats, which needs `Rep(Player) >= Mask(Player)`. Q-041 chose a new `query_compare` flag bit, which 1.13 readers refuse. With ranges (D-357) the two sides can differ in sign: a signed range against an unsigned property.
+
+**Decision.**
+1. The right side of a comparison is a whole number or a property with one named subject (`Mask(Hero)`); `_` and a longer pattern are refused, and so is a bare name (`>= Scout`), at the name.
+2. `query_compare` flags bit 3 says the right side is a property: the left's subject and relation are pushed first, then the right's, and the `value` operand is 0. Bit 4 says the right is signed; bit 2 keeps saying the left is. The VM reads each side by its own bit into i64, so mixed signs order truly. `validate` refuses bit 4 without bit 3, a nonzero value beside bit 3, and any bit past 4.
+3. Either side missing a value fails every operator, as D-350 made the left. Both relations must be properties that hold numbers (`ComparisonNeedsProperty`), and both count as reads.
+4. It works wherever D-350's form does: the fiber, the wait evaluator, choice guards, and `eval_expr`.
+
+**Consequences.** A package comparing two properties needs this release's reader; every other package is byte-identical. The D-350 validator test that refused flag 8 now refuses 8 beside a value and refuses 0x20.
+
+**Alternatives:** lowering to two `query_property` reads and `gte` (rejected: a missing value would read 0, and `gte` is unsigned); a new opcode (rejected by Q-041: a flag bit costs nothing in 1.x packages that do not use it); reading the right side by the left's sign (rejected: a signed range against an unsigned property would misorder).
 
 ## Open questions
 

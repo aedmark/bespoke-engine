@@ -1,4 +1,4 @@
-# The right side of a comparison is a whole number.
+# The right side of a comparison is a whole number or a property (D-359), never a bare name.
 # pins: D-350
 # expect error: UnexpectedToken 13:21
 

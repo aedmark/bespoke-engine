@@ -1402,6 +1402,15 @@ pub const VM = struct {
             .compare => |c| {
                 const subj = self.world.lookup_entity(c.pattern.args[0]) orelse return false;
                 const rel = self.world.lookup_relation(c.pattern.relation) orelse return false;
+                if (c.right) |r| {
+                    const r_subj = self.world.lookup_entity(r.args[0]) orelse return false;
+                    const r_rel = self.world.lookup_relation(r.relation) orelse return false;
+                    const l_signed = if (self.world.value_bound(rel)) |b| b.signed() else false;
+                    const r_signed = if (self.world.value_bound(r_rel)) |b| b.signed() else false;
+                    const flags = @intFromEnum(c.op) | bytecode_mod.COMPARE_PROPERTY |
+                        (if (l_signed) bytecode_mod.COMPARE_SIGNED else 0) | (if (r_signed) bytecode_mod.COMPARE_RIGHT_SIGNED else 0);
+                    return self.compare_operands(subj.to_int(), rel.to_int(), flags, 0, .{ r_subj.to_int(), r_rel.to_int() }) catch false;
+                }
                 const bound = self.world.value_bound(rel);
                 const signed = if (bound) |b| b.signed() else false;
                 // An axis literal lies in -10 to 10; a signed range's in its i32 bounds (D-357).
@@ -1434,13 +1443,26 @@ pub const VM = struct {
 
     /// `query_compare` (P73-12, D-350): the property's value against `value`, false when the
     /// subject has none. Bit 2 of `flags` compares as signed, for an axis.
+    /// `query_compare`'s two sides (P74-08, D-359): the right is the literal `value`, or, with
+    /// `COMPARE_PROPERTY`, the property `right` names as (subject, relation).
+    fn compare_operands(self: *VM, subj: u32, rel: u16, flags: u8, value: u32, right: ?[2]u32) !bool {
+        if (right) |r| {
+            const r_rel = try to_u16_operand(r[1]);
+            const other = self.world.get_property(EntityId.from_int(r[0]), RelationKind.from_int(r_rel)) orelse return false;
+            return self.compare_property(subj, rel, flags, other);
+        }
+        return self.compare_property(subj, rel, flags, value);
+    }
+
+    /// Compares the subject's value with `value`; each side is read signed or unsigned by its
+    /// own flag, in i64, so a signed range against an unsigned one orders truly (D-359).
     fn compare_property(self: *VM, subj: u32, rel: u16, flags: u8, value: u32) bool {
         const have = self.world.get_property(EntityId.from_int(subj), RelationKind.from_int(rel)) orelse return false;
-        const signed = (flags & 4) != 0;
-        const order: std.math.Order = if (signed)
-            std.math.order(@as(i32, @bitCast(have)), @as(i32, @bitCast(value)))
-        else
-            std.math.order(have, value);
+        const left: i64 = if (flags & bytecode_mod.COMPARE_SIGNED != 0) @as(i32, @bitCast(have)) else have;
+        // Through D-350 the literal shared the left's sign; a property on the right has its own.
+        const right_signed = if (flags & bytecode_mod.COMPARE_PROPERTY != 0) flags & bytecode_mod.COMPARE_RIGHT_SIGNED != 0 else flags & bytecode_mod.COMPARE_SIGNED != 0;
+        const right: i64 = if (right_signed) @as(i32, @bitCast(value)) else value;
+        const order = std.math.order(left, right);
         return switch (flags & 3) {
             0 => order != .lt,
             1 => order == .gt,
@@ -1666,9 +1688,14 @@ pub const VM = struct {
                     const flags = try read_u8(code, &pc);
                     const value = try read_u32(code, &pc);
                     if ((mask & 0x03) != 0x03) return error.InvalidOperand;
+                    var right: ?[2]u32 = null;
+                    if (flags & bytecode_mod.COMPARE_PROPERTY != 0) {
+                        const r_rel = try cond_pop(&temp_stack, &temp_sp);
+                        right = .{ try cond_pop(&temp_stack, &temp_sp), r_rel };
+                    }
                     const rel = try to_u16_operand(try cond_pop(&temp_stack, &temp_sp));
                     const subj = try cond_pop(&temp_stack, &temp_sp);
-                    try cond_push(&temp_stack, &temp_sp, @intFromBool(self.compare_property(subj, rel, flags, value)));
+                    try cond_push(&temp_stack, &temp_sp, @intFromBool(try self.compare_operands(subj, rel, flags, value, right)));
                 },
                 .query_count, .query_points => {
                     const points = op == .query_points;
@@ -1946,9 +1973,14 @@ pub const VM = struct {
                     const flags = try read_u8(code, &f.pc);
                     const value = try read_u32(code, &f.pc);
                     if ((mask & 0x03) != 0x03) return error.InvalidOperand;
+                    var right: ?[2]u32 = null;
+                    if (flags & bytecode_mod.COMPARE_PROPERTY != 0) {
+                        const r_rel = try f.pop();
+                        right = .{ try f.pop(), r_rel };
+                    }
                     const rel = try to_u16_operand(try f.pop());
                     const subj = try f.pop();
-                    try f.push(@intFromBool(self.compare_property(subj, rel, flags, value)));
+                    try f.push(@intFromBool(try self.compare_operands(subj, rel, flags, value, right)));
                 },
                 .query_count, .query_points => {
                     const points = op == .query_points;
@@ -3232,6 +3264,42 @@ fn aggregate_holds(allocator: std.mem.Allocator, world: *World, actor: EntityId,
     defer vm.deinit();
     _ = try vm.spawn_routine(actor, 0);
     return vm.eval_condition(&vm.fibers.items[0], 0);
+}
+
+test "P74-08: eval_expr compares two properties, each by its own sign, false when either is missing" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    const hero = try world.intern_entity("Hero");
+    const rival = try world.intern_entity("Rival");
+    const mood = try world.intern_relation("Mood", .property);
+    const rep = try world.intern_relation("Rep", .property);
+    _ = try world.intern_relation("Mask", .property);
+    try world.range_relation(mood, -5, 5);
+    try world.remember(hero, mood, @bitCast(@as(i32, -3)), 0);
+    try world.remember(hero, rep, 2, 0);
+    try world.remember(rival, rep, 2, 0);
+    var chunk = BytecodeChunk.init(testing.allocator);
+    defer chunk.deinit();
+    var vm = VM.init(testing.allocator, &world, &chunk);
+    defer vm.deinit();
+
+    const hero_arg = [_][]const u8{"Hero"};
+    const rival_arg = [_][]const u8{"Rival"};
+    const mood_p: parser_mod.FactPattern = .{ .relation = "Mood", .args = &hero_arg };
+    const rep_p: parser_mod.FactPattern = .{ .relation = "Rep", .args = &hero_arg };
+    const rival_p: parser_mod.FactPattern = .{ .relation = "Rep", .args = &rival_arg };
+    const mask_p: parser_mod.FactPattern = .{ .relation = "Mask", .args = &hero_arg };
+    // -3 read signed is below 2; read unsigned it would be above.
+    try testing.expect(vm.eval_expr(.{ .compare = .{ .pattern = mood_p, .op = .lt, .value = "", .right = rep_p } }));
+    try testing.expect(!vm.eval_expr(.{ .compare = .{ .pattern = rep_p, .op = .lte, .value = "", .right = mood_p } }));
+    try testing.expect(vm.eval_expr(.{ .compare = .{ .pattern = rep_p, .op = .gte, .value = "", .right = rival_p } }));
+    try testing.expect(!vm.eval_expr(.{ .compare = .{ .pattern = rep_p, .op = .gt, .value = "", .right = rival_p } }));
+    // No Mask: every operator fails, on either side.
+    for ([_]parser_mod.CompareOp{ .gte, .gt, .lte, .lt }) |op| {
+        try testing.expect(!vm.eval_expr(.{ .compare = .{ .pattern = rep_p, .op = op, .value = "", .right = mask_p } }));
+        try testing.expect(!vm.eval_expr(.{ .compare = .{ .pattern = mask_p, .op = op, .value = "", .right = rep_p } }));
+    }
 }
 
 test "D-335: eval_expr reads and, or, and not (...) left to right, stopping at the deciding part" {
