@@ -186,6 +186,12 @@ pub const World = struct {
         return initWithFacts(backing_allocator, buffer, fba, facts);
     }
 
+    /// An empty World with this one's allocator, arena size, and fact capacity: what the
+    /// caller started from, for the compiler's far rerun (P74-04, D-355).
+    pub fn init_like(self: *const World) !World {
+        return initWithExactFacts(self.backing_allocator, self.arena_buffer.len, self.facts.capacity);
+    }
+
     fn initWithExactFacts(backing_allocator: std.mem.Allocator, arena_size: usize, exact_facts: usize) !World {
         const buffer = try backing_allocator.alloc(u8, arena_size);
         errdefer backing_allocator.free(buffer);

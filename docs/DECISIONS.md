@@ -2354,7 +2354,7 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Consequences.** Package format 1's `CODE` section carries the clock. A routine's `wait 3 ticks` in a turn game waits three turns. P48-22 builds it.
 
-## D-189 Format 1 Bytecode Is Bounded to 64 KiB and Validated at Both Package Load and VM Execution (2026-11-26, status: accepted)
+## D-189 Format 1 Bytecode Is Bounded to 64 KiB and Validated at Both Package Load and VM Execution (2026-11-26, status: accepted, points 2 and 3 amended by D-355)
 
 **Context.** The 1.0 audit found that `package.zig` appended raw `CODE` bytes without verifying instruction boundaries, while `vm.zig` decoded opcodes via `@fromBackingInt`, read operands without slice bounds checks, wrote past `EmittedCue.args` if `arg_count > 4`, left condition stack pushes/pops unchecked, and could panic on `i16` jump negation or stack-to-`u16` narrowing. Simultaneously, `codegen.zig` emitted 16-bit PCs and jump offsets under unchecked `@intCast` casts despite `SECURITY.md` advertising a 16 MiB source limit.
 
@@ -4454,6 +4454,22 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 **Consequences.** A package using the form needs this release's reader; a 1.13 or earlier reader refuses it at load as `InvalidBytecode`. Every other package compiles to the same bytes, and saves are unchanged. No shipped script used the form. A variable subject (`forget Rel(x, X)`) is unchanged.
 
 **Alternatives:** refuse `_` in the subject (rejected: Reset Data needs it); a new value of `forget`'s flag byte (rejected: 1.x readers take any nonzero flag as "has object" and would run the package wrongly instead of refusing it, D-172 point 1); unrolling over every declared entity at compile time (rejected: misses entities interned at run time, such as typed names, and grows with the cast).
+
+## D-355 Far Bytecode: Programs to 1 MiB Through Eight Twin Opcodes (2026-12-15, status: accepted; P74-04, Q-040, amends D-189 points 2 and 3, extends D-172, keeps D-173)
+**Context.** D-189 capped a program's bytecode at 65,535 bytes and a branch at 32,767, because absolute PC operands and jump offsets are 16 bits. A measured model of T.R.S. compiles to 114,626 bytes, and an inline layout of 74 events already passes the branch limit. Q-040 chose the design on 2026-12-13.
+
+**Decision.**
+1. Eight opcodes, 0x67 to 0x6E, are far twins of the near forms codegen emits: `wait_until_far`, `wait_until_jumps_far`, `interrupt_far`, `offer_choice_inspected_far`, `choices_end_far` (a u32 absolute target), `jump_far`, `jump_if_false_far` (an i32 offset), and `loop_far` (a u32 offset). Each reads its twin's other operands unchanged. `validate` and the VM check every far target as they check the near ones.
+2. Far mode is program-wide. Codegen compiles near; if that fails with `BytecodeTooLarge` (past 65,535 bytes) or `JumpOffsetTooLarge` (a branch past 32 KiB), `compile_source_with` and `check_source` compile the whole program again with every jump and absolute target in its far form. Inside a wait-condition block, `and` and `or` stay near, because the condition evaluator reads near jumps only; such a condition past 32 KiB is still refused.
+3. The ceiling is 1 MiB (`MAX_BYTECODE_LEN`); `MAX_NEAR_BYTECODE_LEN` keeps 65,535 for the near forms. The package writer and loader take `CODE` to 1 MiB.
+4. The save reader caps a saved `waiting_cond` at the ceiling instead of `u16` (amends D-189 point 3); the PC is still checked against the loaded chunk. Saves need no new version: the field was always a u64.
+5. The internal 16-bit PCs widen: `FiberState.waiting_cond` and `eval_condition`'s start become u32, `interrupt_entity` and `interrupt_entity_priority` take a `usize` handler PC, the dialogue lifecycle's body and end PCs are u32, and the five `when`-rule guards that refused a handler past 65,535 now refuse one past the ceiling.
+6. The far rerun needs the World and SpatialSystem the near pass wrote into to be empty when the compile began: it replaces them with empty ones of the same size and compiles again. A caller that passed a World or SpatialSystem already holding names or places gets `FarProgramNeedsEmptyWorld` instead of losing them. Every engine host and the Studio compile into empty ones.
+7. `-Dforce-far` compiles every script in far mode: the CLI's packages, the proofs that compile at run time, Signal 47's tests, and Harbour's builds. Under it every proof transcript, browser frame, Signal 47 walkthrough, and the Harbour route golden is unchanged.
+
+**Consequences.** A program that fits compiles to the same bytes as before, and its package loads in any 1.x reader. A far package past 64 KiB is refused by a 1.13 or earlier reader with `BytecodeTooLarge` before decoding; a far package under 64 KiB (only `-Dforce-far` makes one) is refused as `InvalidBytecode`. A wait condition past 32 KiB keeps `JumpOffsetTooLarge`. The far rerun costs one more compile, only for programs past the near limits. The `compile_source_with` contract gains the empty-World condition above, enforced rather than documented alone.
+
+**Alternatives:** one `far` prefix opcode (rejected by the maintainer in Q-040 for eight twins, which keep each opcode's operand layout fixed); 64 KiB segments with location-relative operands (rejected in Q-040); restoring the caller's World and SpatialSystem from a snapshot before the rerun (rejected: SpatialSystem has no snapshot, and every caller passes empty ones); rerunning into the same World (rejected: codegen's writes to the SpatialSystem are not all idempotent); far jumps in the condition evaluator (not taken: Q-040 kept conditions near).
 
 ## Open questions
 

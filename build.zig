@@ -72,6 +72,10 @@ pub fn build(b: *std.Build) void {
     build_opts.addOption([]const u8, "engine_root", b.root.joinString(b.allocator, ".") catch @panic("OOM"));
     build_opts.addOption([]const u8, "version", VERSION);
     build_opts.addOption(bool, "desktop", true);
+    // P74-04, D-355: compile every script in far mode, so `zig build test-proofs -Dforce-far`
+    // shows the far forms change nothing the goldens record.
+    const force_far = b.option(bool, "force-far", "Compile every script with far jumps and targets, for the far-mode golden check (P74-04, D-355)") orelse false;
+    build_opts.addOption(bool, "force_far", force_far);
     exe.root_module.addOptions("build_options", build_opts);
     const engine_license = b.path("LICENSE");
     exe.root_module.addAnonymousImport("engine_license", .{ .root_source_file = engine_license });
@@ -125,6 +129,7 @@ pub fn build(b: *std.Build) void {
             release_opts.addOption([]const u8, "engine_root", "");
             release_opts.addOption([]const u8, "version", VERSION);
             release_opts.addOption(bool, "desktop", desktop);
+            release_opts.addOption(bool, "force_far", false);
             const release_exe = b.addExecutable(.{
                 .name = "bespoke",
                 .use_llvm = true,
@@ -429,6 +434,10 @@ pub fn build(b: *std.Build) void {
         }),
     });
     harbour_tests.root_module.addImport("bespoke", bespoke_mod);
+    // `-Dforce-far` (P74-04, D-355) reaches Harbour's `Game` in all three of its builds.
+    const harbour_opts = b.addOptions();
+    harbour_opts.addOption(bool, "force_far", force_far);
+    harbour_tests.root_module.addOptions("harbour_options", harbour_opts);
     harbour_tests.root_module.link_libc = true;
     harbour_tests.root_module.linkSystemLibrary("SDL2", .{});
     const run_harbour_tests = b.addRunArtifact(harbour_tests);
@@ -486,6 +495,7 @@ pub fn build(b: *std.Build) void {
     // `zig build test` plays the showcase game rather than only packing it.
     const signal_47_opts = b.addOptions();
     signal_47_opts.addOption(bool, "update_goldens", update_goldens);
+    signal_47_opts.addOption(bool, "force_far", force_far);
     const signal_47_tests = b.addTest(.{
         .use_llvm = true,
         .root_module = b.createModule(.{
@@ -724,6 +734,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     harbour_native.root_module.addImport("bespoke", fast_native_core);
+    harbour_native.root_module.addOptions("harbour_options", harbour_opts);
     const harbour_headless = b.addRunArtifact(harbour_native);
     harbour_headless.addPassthruArgs();
     harbour_headless.has_side_effects = true;
@@ -740,6 +751,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     harbour_wasm.root_module.addImport("bespoke", fast_wasm_core);
+    harbour_wasm.root_module.addOptions("harbour_options", harbour_opts);
     harbour_wasm.entry = .disabled;
     harbour_wasm.rdynamic = true;
     const run_harbour = b.addSystemCommand(&.{"node"});

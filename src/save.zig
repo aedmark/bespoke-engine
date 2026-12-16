@@ -6,6 +6,7 @@ const vm_mod = @import("vm.zig");
 const dice_mod = @import("dice.zig");
 const hypervisor_mod = @import("hypervisor.zig");
 const temporal_mod = @import("temporal_snapshot.zig");
+const MAX_BYTECODE_LEN = @import("bytecode.zig").MAX_BYTECODE_LEN;
 
 pub const World = world_mod.World;
 pub const EntityId = world_mod.EntityId;
@@ -291,7 +292,10 @@ fn read_fiber_state(reader: anytype) !FiberState {
         0 => FiberState{ .ready = {} },
         1 => FiberState{ .waiting_ticks = val },
         2 => blk: {
-            if (val > std.math.maxInt(u16)) return SaveError.InvalidTemporalState;
+            // The cap is the bytecode ceiling (D-355, amending D-189 point 3): a far program's
+            // condition block may sit past 64 KiB. The PC is checked against the loaded chunk
+            // in `read_vm_state`.
+            if (val > MAX_BYTECODE_LEN) return SaveError.InvalidTemporalState;
             break :blk FiberState{ .waiting_cond = @intCast(val) };
         },
         3 => blk: {
@@ -2822,15 +2826,19 @@ test "P48-25: load_from_other_build syncs spatial room/position and deduplicates
     try testing.expectEqual(@as(usize, 1), vm.reactive_rules.items[0].rows.items.len);
 }
 
-test "read_fiber_state caps waiting_cond to u16 and read_vm_state rejects out-of-range PCs" {
+test "read_fiber_state caps waiting_cond at the bytecode ceiling and read_vm_state rejects out-of-range PCs" {
     const testing = std.testing;
 
-    // 1. waiting_cond > maxInt(u16) fails read_fiber_state with InvalidTemporalState.
+    // 1. waiting_cond past the 1 MiB ceiling fails read_fiber_state with InvalidTemporalState;
+    // past 64 KiB it is a far program's condition (D-355) and reads.
     var bad_cond: [9]u8 = undefined;
     bad_cond[0] = 2;
-    std.mem.writeInt(u64, bad_cond[1..9], @as(u64, std.math.maxInt(u16)) + 1, .little);
+    std.mem.writeInt(u64, bad_cond[1..9], @as(u64, MAX_BYTECODE_LEN) + 1, .little);
     var c_reader: std.Io.Reader = .fixed(&bad_cond);
     try testing.expectError(SaveError.InvalidTemporalState, read_fiber_state(&c_reader));
+    std.mem.writeInt(u64, bad_cond[1..9], @as(u64, std.math.maxInt(u16)) + 1, .little);
+    var far_reader: std.Io.Reader = .fixed(&bad_cond);
+    try testing.expectEqual(@as(u32, std.math.maxInt(u16) + 1), (try read_fiber_state(&far_reader)).waiting_cond);
 
     // 2. Fiber pc > code.len and interrupt ipc > code.len fail against a non-empty chunk.
     var world = try World.init(testing.allocator, 256 * 1024);

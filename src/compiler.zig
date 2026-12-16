@@ -61,12 +61,79 @@ pub fn compile_source_with(
     parse.files = files;
     const ast = try parse.parse_program();
 
+    const entry = Footprint.of(world, spatial);
     var cg = Codegen.init(allocator, world, spatial);
+    cg.far = force_far;
     defer {
         for (cg.warnings.items) |w| allocator.free(w.message);
         cg.warnings.deinit(allocator);
     }
-    return try cg.compile(&ast);
+    return cg.compile(&ast) catch |err| {
+        if (cg.far or !overflows(err)) return err;
+        // A near program that overflows compiles again, whole, in far mode (D-355). The first
+        // pass interned its names and placed its marks, so the second starts from an empty
+        // World and SpatialSystem, which is lossless only if the caller passed empty ones.
+        try restart_empty(world, spatial, entry);
+        var far_cg = Codegen.init(allocator, world, spatial);
+        far_cg.far = true;
+        defer {
+            for (far_cg.warnings.items) |w| allocator.free(w.message);
+            far_cg.warnings.deinit(allocator);
+        }
+        return far_cg.compile(&ast);
+    };
+}
+
+/// Tests set this to compile every program in far mode (P74-04, D-355), so the proof goldens
+/// can show a far program runs as its near twin does.
+pub var force_far: bool = false;
+
+/// Whether a near compile failed only because the program outgrew the near forms (D-355).
+fn overflows(err: anyerror) bool {
+    return err == error.BytecodeTooLarge or err == error.JumpOffsetTooLarge;
+}
+
+/// What a World and SpatialSystem hold, compared with empty ones before a far rerun.
+const Footprint = struct {
+    entities: usize,
+    relations: usize,
+    facts: usize,
+    tick: u64,
+    names: usize,
+    bounds: usize,
+    places: usize,
+
+    fn of(world: *const World, spatial: ?*const SpatialSystem) Footprint {
+        return .{
+            .entities = world.entity_names.items.len,
+            .relations = world.relation_meta.items.len,
+            .facts = world.fact_count(),
+            .tick = world.current_tick,
+            .names = world.display_names.count() + world.phrase_overrides.count(),
+            .bounds = world.value_bounds.items.len,
+            .places = if (spatial) |sp| sp.graph.waypoints.items.len + sp.hotspots.items.len + sp.portals.items.len +
+                sp.grids.items.len + sp.floors.items.len + sp.agents.count() else 0,
+        };
+    }
+};
+
+/// Replaces `world` and `spatial` with empty ones of the same size for the far rerun, after
+/// checking they were empty when the compile began: a caller's own names or marks would be
+/// lost, so that case is refused rather than dropped silently (D-355).
+fn restart_empty(world: *World, spatial: ?*SpatialSystem, entry: Footprint) !void {
+    var fresh = try world.init_like();
+    errdefer fresh.deinit();
+    var fresh_spatial: ?SpatialSystem = if (spatial) |sp| SpatialSystem.init(sp.allocator) else null;
+    defer if (fresh_spatial) |*sp| sp.deinit();
+    const empty = Footprint.of(&fresh, if (fresh_spatial) |*sp| sp else null);
+    if (!std.meta.eql(entry, empty)) return error.FarProgramNeedsEmptyWorld;
+    world.deinit();
+    world.* = fresh;
+    if (spatial) |sp| {
+        sp.deinit();
+        sp.* = fresh_spatial.?;
+        fresh_spatial = null;
+    }
 }
 
 pub const Diagnostic = parser.Diagnostic;
@@ -1070,7 +1137,19 @@ pub fn check_source_against(allocator: std.mem.Allocator, source: []const u8, fi
 
     var cg = Codegen.init(alloc, &dummy_world, &dummy_spatial);
     cg.engine_relations = engine_relations;
-    var compiled = cg.compile(&ast) catch |err| {
+    cg.far = force_far;
+    var first = cg.compile(&ast);
+    if (first) |_| {} else |err| if (!cg.far and overflows(err)) {
+        // As `compile_source_with`: an overflowing near program checks again in far mode
+        // (D-355), against an empty World, since the arena frees the first one's names.
+        dummy_world = World.init(alloc, 1024 * 1024) catch |e| return CheckResult.failure(1, 1, failure_message(e)).with_kind(e);
+        dummy_spatial = SpatialSystem.init(alloc);
+        cg = Codegen.init(alloc, &dummy_world, &dummy_spatial);
+        cg.engine_relations = engine_relations;
+        cg.far = true;
+        first = cg.compile(&ast);
+    }
+    var compiled = first catch |err| {
         var line = cg.error_line;
         var col = cg.error_column;
         if (line == 0) {
@@ -1242,8 +1321,9 @@ fn failure_message(err: anyerror) []const u8 {
         error.ReservedBookkeepingName => "names starting with '#' are reserved for the engine",
         error.WaypointNotFound => "waypoint could not be resolved",
         error.WaypointLimitExceeded => "too many waypoints (exceeds 65,535)",
-        error.BytecodeTooLarge => "compiled bytecode exceeds the 65,535-byte format 1 limit",
-        error.JumpOffsetTooLarge => "block or branch is too large for a 16-bit jump offset",
+        error.BytecodeTooLarge => "compiled bytecode exceeds the 1 MiB limit",
+        error.JumpOffsetTooLarge => "this wait condition's 'and' or 'or' spans more than 32,767 bytes of bytecode",
+        error.FarProgramNeedsEmptyWorld => "a program past 64 KiB of bytecode compiles only into an empty World and SpatialSystem",
         else => "compiler could not validate this script",
     };
 }
@@ -3617,35 +3697,83 @@ test "P48-20: case-only twins of entity, relation, routine, and scene names are 
     try testing.expectEqualStrings("DuplicateRoutineName", dup_res.kind());
 }
 
-test "codegen refuses scripts exceeding 65535 bytecode bytes or 16-bit jump offsets cleanly" {
+test "P74-04: a program past the near limits compiles in far mode, up to 1 MiB" {
     const testing = std.testing;
-    // 1. An `if` body exceeding 32767 bytes returns JumpOffsetTooLarge instead of panicking.
+    // 1. An `if` body past 32,767 bytes compiled to JumpOffsetTooLarge through 1.13; now the
+    // program compiles again in far mode (D-355).
     var big_if = std.array_list.Managed(u8).init(testing.allocator);
     defer big_if.deinit();
     try big_if.appendSlice("entity Hero\nrelation Flag(who)\nroutine Patrol(Hero):\n  if Flag(Hero):\n");
     // Each `remember Flag(Hero)` emits push_entity(5) + push_relation(3) + push_const(5) + remember(5) = 18 bytes.
     // 1,900 statements = ~34,200 bytes > 32,767.
-    for (0..1900) |_| {
-        try big_if.appendSlice("    remember Flag(Hero)\n");
-    }
+    for (0..1900) |_| try big_if.appendSlice("    remember Flag(Hero)\n");
     const if_res = check_source(testing.allocator, big_if.items);
-    try testing.expect(!if_res.is_valid);
-    try testing.expectEqualStrings("JumpOffsetTooLarge", if_res.kind());
+    try testing.expect(if_res.is_valid);
 
-    // 2. Multiple routines totaling > 65535 bytes return BytecodeTooLarge instead of panicking.
+    // 2. Routines past 65,535 bytes in all, which was BytecodeTooLarge.
     var big_prog = std.array_list.Managed(u8).init(testing.allocator);
     defer big_prog.deinit();
     try big_prog.appendSlice("entity Hero\nrelation Flag(who)\n");
     for (0..10) |ri| {
         var hdr: [64]u8 = undefined;
         try big_prog.appendSlice(try std.fmt.bufPrint(&hdr, "routine R{d}(Hero):\n", .{ri}));
-        for (0..400) |_| {
-            try big_prog.appendSlice("  remember Flag(Hero)\n");
-        }
+        for (0..400) |_| try big_prog.appendSlice("  remember Flag(Hero)\n");
     }
     const prog_res = check_source(testing.allocator, big_prog.items);
-    try testing.expect(!prog_res.is_valid);
-    try testing.expectEqualStrings("BytecodeTooLarge", prog_res.kind());
+    try testing.expect(prog_res.is_valid);
+    try testing.expect(prog_res.bytecode_len > bytecode_mod.MAX_NEAR_BYTECODE_LEN);
+
+    // 3. Past 1 MiB is still refused: 60 routines of 1,000 statements is about 1.08 MB.
+    var huge = std.array_list.Managed(u8).init(testing.allocator);
+    defer huge.deinit();
+    try huge.appendSlice("entity Hero\nrelation Flag(who)\n");
+    for (0..60) |ri| {
+        var hdr: [64]u8 = undefined;
+        try huge.appendSlice(try std.fmt.bufPrint(&hdr, "routine R{d}(Hero):\n", .{ri}));
+        for (0..1000) |_| try huge.appendSlice("  remember Flag(Hero)\n");
+    }
+    const huge_res = check_source(testing.allocator, huge.items);
+    try testing.expect(!huge_res.is_valid);
+    try testing.expectEqualStrings("BytecodeTooLarge", huge_res.kind());
+
+    // 4. A wait condition stays near in far mode, so one whose `or` spans past 32,767 bytes
+    // is refused. Each `Flag(Hero)` part is query_has plus `not` and a jump: 15 bytes.
+    var long_wait = std.array_list.Managed(u8).init(testing.allocator);
+    defer long_wait.deinit();
+    try long_wait.appendSlice("entity Hero\nrelation Flag(who)\nroutine Patrol(Hero):\n  wait until Flag(Hero)");
+    for (0..2500) |_| try long_wait.appendSlice(" or Flag(Hero)");
+    try long_wait.appendSlice("\n");
+    const wait_res = check_source(testing.allocator, long_wait.items);
+    try testing.expect(!wait_res.is_valid);
+    try testing.expectEqualStrings("JumpOffsetTooLarge", wait_res.kind());
+}
+
+test "P74-04: a far rerun refuses a World that held names before the compile" {
+    const testing = std.testing;
+    var big_prog = std.array_list.Managed(u8).init(testing.allocator);
+    defer big_prog.deinit();
+    try big_prog.appendSlice("entity Hero\nrelation Flag(who)\n");
+    for (0..10) |ri| {
+        var hdr: [64]u8 = undefined;
+        try big_prog.appendSlice(try std.fmt.bufPrint(&hdr, "routine R{d}(Hero):\n", .{ri}));
+        for (0..400) |_| try big_prog.appendSlice("  remember Flag(Hero)\n");
+    }
+
+    // Into an empty World it compiles far and the World holds the program's names.
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compile_source(testing.allocator, &world, &spatial, big_prog.items);
+    defer compiled.deinit();
+    try testing.expect(compiled.chunk.count() > bytecode_mod.MAX_NEAR_BYTECODE_LEN);
+    try testing.expect(world.lookup_entity("Hero") != null);
+
+    // A World that already named something would lose it, so the rerun is refused.
+    var used = try World.init(testing.allocator, 1024 * 1024);
+    defer used.deinit();
+    _ = try used.intern_entity("Lamp");
+    try testing.expectError(error.FarProgramNeedsEmptyWorld, compile_source(testing.allocator, &used, null, big_prog.items));
 }
 
 test "parser rejects statement nesting deeper than MAX_STMT_DEPTH" {

@@ -33,6 +33,8 @@ pub fn main(init: std.process.Init) !void {
     // message printed just before `std.process.exit` is not lost.
     const io = init.io;
     const allocator = init.gpa;
+    // `-Dforce-far` (P74-04, D-355): the proof packages this CLI builds use the far forms.
+    bespoke.compiler.force_far = build_options.force_far;
     var stdout_writer = std.Io.File.stdout().writer(io, &.{});
     const stdout = &stdout_writer.interface;
     var stderr_writer = std.Io.File.stderr().writer(io, &.{});

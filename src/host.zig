@@ -5519,6 +5519,60 @@ test "P74-03: a number a guard or trigger binds prints as a number in a say line
     try testing.expectEqualStrings("Hero: \"Banked 5.\"", rule.message().?);
 }
 
+test "P74-04: a program past 64 KiB runs in far mode: a long branch, an else, and a wait" {
+    const compiler = @import("compiler.zig");
+    const bytecode = @import("bytecode.zig");
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var source = std.array_list.Managed(u8).init(testing.allocator);
+    defer source.deinit();
+    try source.appendSlice(
+        \\scene: Yard
+        \\cast: Hero
+        \\marks: Gate
+        \\on cue Go(Hero):
+        \\  remember Ready(Hero)
+        \\routine Patrol(Hero):
+        \\  if Flag(Hero):
+        \\
+    );
+    // 4,000 statements of 18 bytes: a branch past 32 KiB and a program past 64 KiB.
+    for (0..4000) |_| try source.appendSlice("    remember Junk(Hero)\n");
+    try source.appendSlice(
+        \\  else:
+        \\    say Hero: "Skipped."
+        \\  wait until Ready(Hero)
+        \\  say Hero: "Ready."
+        \\
+    );
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, source.items);
+    defer compiled.deinit();
+    const code = compiled.chunk.code.items;
+    try testing.expect(code.len > bytecode.MAX_NEAR_BYTECODE_LEN);
+    try testing.expect(std.mem.indexOfScalar(u8, code, @intFromEnum(bytecode.Opcode.jump_if_false_far)) != null);
+    try testing.expect(std.mem.indexOfScalar(u8, code, @intFromEnum(bytecode.Opcode.wait_until_far)) != null);
+    const hero = world.lookup_entity("Hero").?;
+
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    var buf: [128]u8 = undefined;
+    var skipped = SpeechLog.init(&buf);
+    skipped.collect(&world, &vm);
+    try testing.expectEqualStrings("Hero: \"Skipped.\"", skipped.message().?);
+    // The wait's condition block sits past 64 KiB, which a u16 cond_pc could not name.
+    _ = try vm.fire_cue(&compiled, "Go", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    var buf2: [128]u8 = undefined;
+    var ready = SpeechLog.init(&buf2);
+    ready.collect(&world, &vm);
+    try testing.expectEqualStrings("Hero: \"Ready.\"", ready.message().?);
+}
+
 test "D-310: shake screen shakes the stage for its ticks and leaves no facts behind" {
     const compiler = @import("compiler.zig");
     var world = try World.init(testing.allocator, 256 * 1024);

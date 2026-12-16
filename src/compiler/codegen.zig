@@ -922,6 +922,11 @@ pub const Codegen = struct {
     number_placeholders: std.ArrayListUnmanaged(NumberPlaceholder) = .empty,
     /// While a cue handler or `when` body compiles: the patterns that bind its variables.
     binding_patterns: []const parser_mod.FactPattern = &.{},
+    /// Far mode (P74-04, D-355): every jump and absolute target takes its far twin. Set by
+    /// `compile_source_with` when the near program overflows, or by `force_far` in tests.
+    far: bool = false,
+    /// True while a wait condition compiles: its jumps stay near in either mode.
+    in_condition: bool = false,
     /// Portrait looks or images named in `remember Portrait(...)` lines (D-330).
     portrait_uses: std.ArrayListUnmanaged([]const u8) = .empty,
     /// Things worth an author's attention that do not stop the compile (P48-10, D-180). Each
@@ -1713,8 +1718,7 @@ pub const Codegen = struct {
                     }
                     const halt_pc = mut_self.chunk.count();
                     _ = try mut_self.chunk.emit_op(.halt);
-                    const offset = try check_jump_i16(guard_pc + 3, halt_pc);
-                    std.mem.writeInt(i16, mut_self.chunk.code.items[guard_pc + 1 ..][0..2], offset, .little);
+                    try mut_self.patch_jump(guard_pc, halt_pc);
                 }
             }
         }
@@ -2007,7 +2011,9 @@ pub const Codegen = struct {
             }
         }
 
-        if (mut_self.chunk.count() > bytecode_mod.MAX_BYTECODE_LEN) return error.BytecodeTooLarge;
+        // A near program also ends at 64 KiB: past it, `compile_source_with` compiles again in
+        // far mode, whose ceiling is 1 MiB (D-355).
+        if (mut_self.chunk.count() > if (mut_self.far) bytecode_mod.MAX_BYTECODE_LEN else bytecode_mod.MAX_NEAR_BYTECODE_LEN) return error.BytecodeTooLarge;
 
         try mut_self.warn_unwritten_guards(ast);
         try mut_self.warn_branch_traps(ast);
@@ -3231,8 +3237,21 @@ pub const Codegen = struct {
     }
 
 fn check_pc_u16(pc: usize) error{BytecodeTooLarge}!u16 {
-    if (pc > bytecode_mod.MAX_BYTECODE_LEN) return error.BytecodeTooLarge;
+    if (pc > bytecode_mod.MAX_NEAR_BYTECODE_LEN) return error.BytecodeTooLarge;
     return @intCast(pc);
+}
+
+/// The far twin of a near opcode with an absolute or relative target (P74-04, D-355).
+fn far_twin(op: Opcode) Opcode {
+    return switch (op) {
+        .jump => .jump_far,
+        .jump_if_false => .jump_if_false_far,
+        .wait_until => .wait_until_far,
+        .wait_until_jumps => .wait_until_jumps_far,
+        .interrupt => .interrupt_far,
+        .choices_end => .choices_end_far,
+        else => unreachable,
+    };
 }
 
 fn check_jump_i16(from_end: usize, to_pc: usize) error{JumpOffsetTooLarge}!i16 {
@@ -3246,6 +3265,54 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     return @intCast(span);
 }
 
+    /// Emits a forward jump with a zero offset for `patch_jump`: far in a far program, except
+    /// inside a wait condition, whose evaluator reads near jumps only (D-355).
+    fn emit_jump(self: *Codegen, op: Opcode) !usize {
+        if (self.far and !self.in_condition) {
+            const pc = try self.chunk.emit_op(far_twin(op));
+            try self.chunk.emit_u32(0);
+            return pc;
+        }
+        const pc = try self.chunk.emit_op(op);
+        try self.chunk.emit_i16(0);
+        return pc;
+    }
+
+    /// Points the jump `emit_jump` wrote at `pc` to `to_pc`, reading its width from its opcode.
+    /// A near jump that cannot reach fails with `JumpOffsetTooLarge`, which in a near program
+    /// makes `compile_source_with` compile the whole program again in far mode.
+    fn patch_jump(self: *Codegen, pc: usize, to_pc: usize) !void {
+        const code = self.chunk.code.items;
+        const op: Opcode = @enumFromInt(code[pc]);
+        if (op == .jump_far or op == .jump_if_false_far) {
+            const diff: i32 = @intCast(@as(i64, @intCast(to_pc)) - @as(i64, @intCast(pc + 5)));
+            std.mem.writeInt(i32, code[pc + 1 ..][0..4], diff, .little);
+            return;
+        }
+        std.mem.writeInt(i16, code[pc + 1 ..][0..2], try check_jump_i16(pc + 3, to_pc), .little);
+    }
+
+    /// Emits an opcode with an absolute target: the near form's u16, or the far twin's u32.
+    fn emit_target(self: *Codegen, op: Opcode, target: usize) !void {
+        if (self.far) {
+            _ = try self.chunk.emit_op(far_twin(op));
+            try self.chunk.emit_u32(@intCast(target));
+        } else {
+            _ = try self.chunk.emit_op(op);
+            try self.chunk.emit_u16(try check_pc_u16(target));
+        }
+    }
+
+    /// Writes an absolute target at `at`, in the width the program's mode emitted.
+    fn patch_target(self: *Codegen, at: usize, target: usize) !void {
+        const code = self.chunk.code.items;
+        if (self.far) {
+            std.mem.writeInt(u32, code[at..][0..4], @intCast(target), .little);
+        } else {
+            std.mem.writeInt(u16, code[at..][0..2], try check_pc_u16(target), .little);
+        }
+    }
+
     /// Emits `PathActive(path)` followed by a forward jump that a path routine patches to its
     /// trailing halt. The difficulty is the guard, not the body: inactive routes must not run.
     fn emit_path_guard(self: *Codegen, path_entity: EntityId, path_active: RelationKind) !usize {
@@ -3253,8 +3320,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         try self.chunk.emit_push_relation(path_active);
         _ = try self.chunk.emit_op(.query_has);
         try self.chunk.emit_u8(0x03);
-        const jump_pc = try self.chunk.emit_op(.jump_if_false);
-        try self.chunk.emit_i16(0);
+        const jump_pc = try self.emit_jump(.jump_if_false);
         return jump_pc;
     }
 
@@ -3421,23 +3487,27 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             },
             .wait_until => |expr| {
                 // Emit condition block inline, with a jump over it
-                const jump_over_pc = try self.chunk.emit_op(.jump);
-                try self.chunk.emit_i16(0); // placeholder
+                const jump_over_pc = try self.emit_jump(.jump);
 
-                const cond_start_pc = try check_pc_u16(self.chunk.count());
-                try self.compile_expr(expr);
+                const cond_start_pc = self.chunk.count();
+                {
+                    // The condition evaluator reads near jumps only, so `and` and `or` stay
+                    // near here even in a far program (D-355).
+                    const saved = self.in_condition;
+                    self.in_condition = true;
+                    defer self.in_condition = saved;
+                    try self.compile_expr(expr);
+                }
                 _ = try self.chunk.emit_op(.ret);
 
                 // Patch jump over
                 const jump_dest = self.chunk.count();
-                const offset = try check_jump_i16(jump_over_pc + 3, jump_dest);
-                std.mem.writeInt(i16, self.chunk.code.items[jump_over_pc + 1 ..][0..2], offset, .little);
+                try self.patch_jump(jump_over_pc, jump_dest);
 
                 // Emit wait_until pointing to cond_start_pc. A condition that lowers to jumps
                 // takes its own opcode, which a reader whose evaluator cannot follow them
                 // refuses instead of waiting forever (D-335).
-                _ = try self.chunk.emit_op(if (needs_jumps(expr)) .wait_until_jumps else .wait_until);
-                try self.chunk.emit_u16(cond_start_pc);
+                try self.emit_target(if (needs_jumps(expr)) .wait_until_jumps else .wait_until, cond_start_pc);
             },
             .loop_stmt => |stmts| {
                 const loop_start_pc = self.chunk.count();
@@ -3445,14 +3515,18 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                     try self.compile_stmt(s);
                 }
                 const loop_end_pc = self.chunk.count();
-                const back_offset = try check_loop_u16((loop_end_pc + 3) - loop_start_pc);
-                _ = try self.chunk.emit_op(.loop);
-                try self.chunk.emit_u16(back_offset);
+                if (self.far) {
+                    _ = try self.chunk.emit_op(.loop_far);
+                    try self.chunk.emit_u32(@intCast((loop_end_pc + 5) - loop_start_pc));
+                } else {
+                    const back_offset = try check_loop_u16((loop_end_pc + 3) - loop_start_pc);
+                    _ = try self.chunk.emit_op(.loop);
+                    try self.chunk.emit_u16(back_offset);
+                }
             },
             .if_stmt => |ifs| {
                 try self.compile_expr(ifs.cond);
-                const jump_false_pc = try self.chunk.emit_op(.jump_if_false);
-                try self.chunk.emit_i16(0); // placeholder
+                const jump_false_pc = try self.emit_jump(.jump_if_false);
 
                 for (ifs.body) |s| {
                     try self.compile_stmt(s);
@@ -3462,26 +3536,22 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 // lands at its start; without one the code is as before.
                 var jump_end_pc: ?usize = null;
                 if (ifs.else_body.len > 0) {
-                    jump_end_pc = try self.chunk.emit_op(.jump);
-                    try self.chunk.emit_i16(0);
+                    jump_end_pc = try self.emit_jump(.jump);
                 }
                 const dest_pc = self.chunk.count();
-                const offset = try check_jump_i16(jump_false_pc + 3, dest_pc);
-                std.mem.writeInt(i16, self.chunk.code.items[jump_false_pc + 1 ..][0..2], offset, .little);
+                try self.patch_jump(jump_false_pc, dest_pc);
                 if (jump_end_pc) |jp| {
                     for (ifs.else_body) |s| try self.compile_stmt(s);
-                    const end_offset = try check_jump_i16(jp + 3, self.chunk.count());
-                    std.mem.writeInt(i16, self.chunk.code.items[jp + 1 ..][0..2], end_offset, .little);
+                    try self.patch_jump(jp, self.chunk.count());
                 }
             },
             .interrupt_with => |iw| {
                 const target = try self.entity_arg(iw.entity);
 
                 // Jump over the interrupt handler in linear execution
-                const jump_over_pc = try self.chunk.emit_op(.jump);
-                try self.chunk.emit_i16(0);
+                const jump_over_pc = try self.emit_jump(.jump);
 
-                const handler_pc = try check_pc_u16(self.chunk.count());
+                const handler_pc = self.chunk.count();
                 {
                     const saved_locals = self.locals;
                     const saved_entity_locals = self.entity_locals;
@@ -3499,13 +3569,11 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
 
                 // Patch jump over
                 const dest_pc = self.chunk.count();
-                const offset = try check_jump_i16(jump_over_pc + 3, dest_pc);
-                std.mem.writeInt(i16, self.chunk.code.items[jump_over_pc + 1 ..][0..2], offset, .little);
+                try self.patch_jump(jump_over_pc, dest_pc);
 
                 // Emit interrupt opcode
                 try self.emit_entity_arg(iw.entity, target);
-                _ = try self.chunk.emit_op(.interrupt);
-                try self.chunk.emit_u16(handler_pc);
+                try self.emit_target(.interrupt, handler_pc);
             },
             .say => |s| {
                 const speaker = try self.entity_arg(s.speaker);
@@ -3627,61 +3695,57 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
 
                     if (choice.guard) |guard| {
                         try self.compile_expr(guard);
-                        const pc = try self.chunk.emit_op(.jump_if_false);
-                        try self.chunk.emit_i16(0);
+                        const pc = try self.emit_jump(.jump_if_false);
                         try failures.append(.{ .jump_pc = pc, .failure_text = try self.guard_failure_text(guard) });
                     }
                     for (choice.where_patterns) |pattern| {
                         try self.compile_expr(.{ .has_fact = pattern });
-                        const pc = try self.chunk.emit_op(.jump_if_false);
-                        try self.chunk.emit_i16(0);
+                        const pc = try self.emit_jump(.jump_if_false);
                         try failures.append(.{ .jump_pc = pc, .failure_text = try self.guard_failure_text(.{ .has_fact = pattern }) });
                     }
 
-                    const offer_pc = try self.chunk.emit_offer_choice_inspected(text_id, 0, source_index_u8);
+                    const offer_pc = if (self.far) far: {
+                        const pc = try self.chunk.emit_op(.offer_choice_inspected_far);
+                        try self.chunk.emit_u32(text_id.to_int());
+                        try self.chunk.emit_u32(0);
+                        try self.chunk.emit_u8(source_index_u8);
+                        break :far pc;
+                    } else try self.chunk.emit_offer_choice_inspected(text_id, 0, source_index_u8);
                     try offer_pcs.append(offer_pc);
-                    const success_jump = try self.chunk.emit_op(.jump);
-                    try self.chunk.emit_i16(0);
+                    const success_jump = try self.emit_jump(.jump);
 
                     var rejection_exits = std.array_list.Managed(usize).init(self.allocator);
                     defer rejection_exits.deinit();
                     for (failures.items) |failure| {
                         const reject_pc = self.chunk.count();
-                        const reject_offset = try check_jump_i16(failure.jump_pc + 3, reject_pc);
-                        std.mem.writeInt(i16, self.chunk.code.items[failure.jump_pc + 1 ..][0..2], reject_offset, .little);
+                        try self.patch_jump(failure.jump_pc, reject_pc);
                         try self.chunk.emit_reject_choice(text_id, source_index_u8, failure.failure_text);
-                        const exit_pc = try self.chunk.emit_op(.jump);
-                        try self.chunk.emit_i16(0);
+                        const exit_pc = try self.emit_jump(.jump);
                         try rejection_exits.append(exit_pc);
                     }
 
                     const after_choice = self.chunk.count();
-                    const success_offset = try check_jump_i16(success_jump + 3, after_choice);
-                    std.mem.writeInt(i16, self.chunk.code.items[success_jump + 1 ..][0..2], success_offset, .little);
+                    try self.patch_jump(success_jump, after_choice);
                     for (rejection_exits.items) |exit_pc| {
-                        const exit_offset = try check_jump_i16(exit_pc + 3, after_choice);
-                        std.mem.writeInt(i16, self.chunk.code.items[exit_pc + 1 ..][0..2], exit_offset, .little);
+                        try self.patch_jump(exit_pc, after_choice);
                     }
                 }
 
-                const choices_end_pc = try self.chunk.emit_choices_end(0);
+                const choices_end_pc = self.chunk.count();
+                try self.emit_target(.choices_end, 0);
 
                 for (choices) |choice| {
                     try body_pcs.append(self.chunk.count());
                     for (choice.body) |s| try self.compile_stmt(s);
-                    const jump_pc = try self.chunk.emit_op(.jump);
-                    try self.chunk.emit_i16(0);
+                    const jump_pc = try self.emit_jump(.jump);
                     try body_jumps.append(jump_pc);
                 }
 
                 const end_pc = self.chunk.count();
-                std.mem.writeInt(u16, self.chunk.code.items[choices_end_pc + 1 ..][0..2], try check_pc_u16(end_pc), .little);
-                for (offer_pcs.items, body_pcs.items) |offer_pc, body_pc| {
-                    std.mem.writeInt(u16, self.chunk.code.items[offer_pc + 5 ..][0..2], try check_pc_u16(body_pc), .little);
-                }
+                try self.patch_target(choices_end_pc + 1, end_pc);
+                for (offer_pcs.items, body_pcs.items) |offer_pc, body_pc| try self.patch_target(offer_pc + 5, body_pc);
                 for (body_jumps.items) |jump_pc| {
-                    const offset = try check_jump_i16(jump_pc + 3, end_pc);
-                    std.mem.writeInt(i16, self.chunk.code.items[jump_pc + 1 ..][0..2], offset, .little);
+                    try self.patch_jump(jump_pc, end_pc);
                 }
             },
             .resume_stmt => {
@@ -3749,15 +3813,13 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                     }
                     _ = try self.chunk.emit_op(.approach);
                     _ = try self.chunk.emit_op(.arrived_to_act);
-                    skip_pc = try self.chunk.emit_op(.jump_if_false);
-                    try self.chunk.emit_i16(0);
+                    skip_pc = try self.emit_jump(.jump_if_false);
                 }
                 for (ac.args, 0..) |arg, i| try self.emit_entity_arg(arg, ents[i]);
                 try self.chunk.emit_fire_cue(try self.world.intern_entity(ac.cue), @intCast(ac.args.len));
                 try self.chunk.emit_wait_ticks(1);
                 if (skip_pc) |jp| {
-                    const offset = try check_jump_i16(jp + 3, self.chunk.count());
-                    std.mem.writeInt(i16, self.chunk.code.items[jp + 1 ..][0..2], offset, .little);
+                    try self.patch_jump(jp, self.chunk.count());
                 }
             },
             .weave => |wv| {
@@ -3920,20 +3982,16 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                     try self.compile_expr(part);
                     // `jump_if_false` pops the value: for `or`, negate first so a true part jumps.
                     if (any) _ = try self.chunk.emit_op(.not);
-                    try exits.append(try self.chunk.emit_op(.jump_if_false));
-                    try self.chunk.emit_i16(0);
+                    try exits.append(try self.emit_jump(.jump_if_false));
                 }
                 try self.compile_expr(parts[parts.len - 1]);
-                const done_pc = try self.chunk.emit_op(.jump);
-                try self.chunk.emit_i16(0);
+                const done_pc = try self.emit_jump(.jump);
                 const decided_pc = self.chunk.count();
                 for (exits.items) |pc| {
-                    const offset = try check_jump_i16(pc + 3, decided_pc);
-                    std.mem.writeInt(i16, self.chunk.code.items[pc + 1 ..][0..2], offset, .little);
+                    try self.patch_jump(pc, decided_pc);
                 }
                 try self.chunk.emit_push_const(@intFromBool(any));
-                const end_offset = try check_jump_i16(done_pc + 3, self.chunk.count());
-                std.mem.writeInt(i16, self.chunk.code.items[done_pc + 1 ..][0..2], end_offset, .little);
+                try self.patch_jump(done_pc, self.chunk.count());
             },
             .not_group => |inner| {
                 try self.compile_expr(inner.*);
@@ -4058,13 +4116,10 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                     break;
                 };
                 try self.compile_expr(cond);
-                const skip = try self.chunk.emit_op(.jump_if_false);
-                try self.chunk.emit_i16(0);
+                const skip = try self.emit_jump(.jump_if_false);
                 try self.emit_line(line, leaves);
-                try ends.append(try self.chunk.emit_op(.jump));
-                try self.chunk.emit_i16(0);
-                const offset = try check_jump_i16(skip + 3, self.chunk.count());
-                std.mem.writeInt(i16, self.chunk.code.items[skip + 1 ..][0..2], offset, .little);
+                try ends.append(try self.emit_jump(.jump));
+                try self.patch_jump(skip, self.chunk.count());
             }
             if (!has_else) {
                 const line = try std.mem.concat(self.allocator, u8, &.{ text[0..open], text[close + 1 ..] });
@@ -4073,8 +4128,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             }
             const end = self.chunk.count();
             for (ends.items) |pc| {
-                const offset = try check_jump_i16(pc + 3, end);
-                std.mem.writeInt(i16, self.chunk.code.items[pc + 1 ..][0..2], offset, .little);
+                try self.patch_jump(pc, end);
             }
             return;
         }

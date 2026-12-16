@@ -66,6 +66,8 @@ pub const Game = struct {
         errdefer self.world.deinit();
         self.spatial = bespoke.SpatialSystem.init(alloc);
         errdefer self.spatial.deinit();
+        // `-Dforce-far` (P74-04, D-355): the route's golden holds for far bytecode too.
+        bespoke.compiler.force_far = @import("harbour_options").force_far;
         self.program = try bespoke.compiler.compile_source_with(alloc, &self.world, &self.spatial, @embedFile("main.bespoke"), art_files);
         errdefer self.program.deinit();
         self.vm = try bespoke.host.init_vm(alloc, &self.world, &self.spatial, &self.program);

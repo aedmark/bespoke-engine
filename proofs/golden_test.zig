@@ -94,6 +94,10 @@ fn first_difference(expected: []const u8, actual: []const u8) struct { line: usi
 
 test "P32-07: every proof's headless transcript matches its golden file" {
     const allocator = std.testing.allocator;
+    // Under `-Dforce-far` (P74-04, D-355) the proofs that compile at run time use the far
+    // forms, as the packages the CLI built for them do, against the same goldens.
+    bespoke.compiler.force_far = @import("build_options").force_far;
+    defer bespoke.compiler.force_far = false;
     var dir = try std.Io.Dir.cwd().createDirPathOpen(std.testing.io, options.golden_dir, .{});
     defer dir.close(std.testing.io);
 

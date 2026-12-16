@@ -115,7 +115,7 @@ test "P39-02: fiber spawns reject capacity and reclaim halted slots in order" {
 pub const FiberState = union(FiberStateTag) {
     ready: void,
     waiting_ticks: u64, // target tick to wake up
-    waiting_cond: u16, // cond_pc to evaluate
+    waiting_cond: u32, // cond_pc to evaluate; u32 since far bytecode (P74-04)
     waiting_motor: EntityId, // waiting for entity to finish walking (P3-02)
     waiting_dialogue: void, // suspended on a scripted choice set (P32-30)
     halted: void,
@@ -262,6 +262,20 @@ fn read_u32(code: []const u8, pc: *usize) error{TruncatedBytecode}!u32 {
     const val = std.mem.readInt(u32, code[pc.*..][0..4], .little);
     pc.* += 4;
     return val;
+}
+
+fn read_i32(code: []const u8, pc: *usize) error{TruncatedBytecode}!i32 {
+    if (code.len - pc.* < 4) return error.TruncatedBytecode;
+    const val = std.mem.readInt(i32, code[pc.*..][0..4], .little);
+    pc.* += 4;
+    return val;
+}
+
+/// A far jump's target (P74-04): the same bounds as `apply_jump`, with an i32 offset.
+fn apply_far_jump(pc: *usize, code_len: usize, offset: i32) error{InvalidJumpTarget}!void {
+    const target = @as(i64, @intCast(pc.*)) + offset;
+    if (target < 0 or target > @as(i64, @intCast(code_len))) return error.InvalidJumpTarget;
+    pc.* = @intCast(target);
 }
 
 fn apply_jump(pc: *usize, code_len: usize, offset: i16) error{InvalidJumpTarget}!void {
@@ -508,7 +522,7 @@ pub const VM = struct {
     }
 
     /// Preempts an entity's active fiber with an interruption routine and assigned priority (D-004, P2-04, P8-03).
-    pub fn interrupt_entity_priority(self: *VM, target: EntityId, handler_pc: u16, priority: u16) !bool {
+    pub fn interrupt_entity_priority(self: *VM, target: EntityId, handler_pc: usize, priority: u16) !bool {
         for (self.fibers.items) |*f| {
             if (f.owner == target and f.state != .halted) {
                 if (priority < f.active_priority and f.interrupt_stack.items.len > 0) {
@@ -709,7 +723,7 @@ pub const VM = struct {
     /// Runs a one-shot bound `when` rule against `row` (D-324), interrupting `rule.target_entity`
     /// when it has an active interruptible fiber or spawning a routine otherwise.
     fn fire_rule_row(self: *VM, rule: *const ReactiveRule, row: world_mod.VariableBindings) !void {
-        if (rule.handler_pc > std.math.maxInt(u16)) return error.InvalidJumpTarget;
+        if (rule.handler_pc > bytecode_mod.MAX_BYTECODE_LEN) return error.InvalidJumpTarget;
         for (self.fibers.items) |*f| {
             if (f.owner != rule.target_entity or f.state == .halted) continue;
             if (rule.priority < f.active_priority and f.interrupt_stack.items.len > 0) continue;
@@ -725,7 +739,7 @@ pub const VM = struct {
     }
 
     /// Preempts an entity's active fiber with default priority (0).
-    pub fn interrupt_entity(self: *VM, target: EntityId, handler_pc: u16) !bool {
+    pub fn interrupt_entity(self: *VM, target: EntityId, handler_pc: usize) !bool {
         return self.interrupt_entity_priority(target, handler_pc, 0);
     }
 
@@ -812,10 +826,10 @@ pub const VM = struct {
                                 }
                                 try self.fire_rule_row(rule, row);
                             } else {
-                                if (rule.handler_pc > std.math.maxInt(u16)) return error.InvalidJumpTarget;
+                                if (rule.handler_pc > bytecode_mod.MAX_BYTECODE_LEN) return error.InvalidJumpTarget;
                                 const interrupted = try self.interrupt_entity_priority(
                                     rule.target_entity,
-                                    @intCast(rule.handler_pc),
+                                    rule.handler_pc,
                                     rule.priority,
                                 );
                                 if (!interrupted) {
@@ -847,10 +861,10 @@ pub const VM = struct {
                 const arrived_at = sp.pending_arrival(actor) orelse continue;
                 if (arrived_at != mark) continue;
 
-                if (rule.handler_pc > std.math.maxInt(u16)) return error.InvalidJumpTarget;
+                if (rule.handler_pc > bytecode_mod.MAX_BYTECODE_LEN) return error.InvalidJumpTarget;
                 const interrupted = try self.interrupt_entity_priority(
                     rule.target_entity,
-                    @intCast(rule.handler_pc),
+                    rule.handler_pc,
                     rule.priority,
                 );
                 if (!interrupted) {
@@ -890,10 +904,10 @@ pub const VM = struct {
                                 fired_count += 1;
                             }
                         } else {
-                            if (rule.handler_pc > std.math.maxInt(u16)) return error.InvalidJumpTarget;
+                            if (rule.handler_pc > bytecode_mod.MAX_BYTECODE_LEN) return error.InvalidJumpTarget;
                             const interrupted = try self.interrupt_entity_priority(
                                 rule.target_entity,
-                                @intCast(rule.handler_pc),
+                                rule.handler_pc,
                                 rule.priority,
                             );
                             if (!interrupted) {
@@ -908,10 +922,10 @@ pub const VM = struct {
                     // Negative edge transition: true -> false
                     rule.is_active = false;
                     if (rule.edge == .falling) {
-                        if (rule.handler_pc > std.math.maxInt(u16)) return error.InvalidJumpTarget;
+                        if (rule.handler_pc > bytecode_mod.MAX_BYTECODE_LEN) return error.InvalidJumpTarget;
                         const interrupted = try self.interrupt_entity_priority(
                             rule.target_entity,
-                            @intCast(rule.handler_pc),
+                            rule.handler_pc,
                             rule.priority,
                         );
                         if (!interrupted) {
@@ -1575,7 +1589,7 @@ pub const VM = struct {
     }
 
     /// Evaluates a condition bytecode block for wait_until without altering fiber's main stack.
-    fn eval_condition(self: *VM, fiber: *Fiber, cond_pc: u16) !bool {
+    fn eval_condition(self: *VM, fiber: *Fiber, cond_pc: u32) !bool {
         var temp_stack: [MAX_COND_STACK]u32 = undefined;
         var temp_sp: usize = 0;
         var pc: usize = cond_pc;
@@ -1758,6 +1772,19 @@ pub const VM = struct {
                     if (offset > f.pc) return error.InvalidJumpTarget;
                     f.pc -= offset;
                 },
+                .jump_far => {
+                    const offset = try read_i32(code, &f.pc);
+                    try apply_far_jump(&f.pc, code.len, offset);
+                },
+                .jump_if_false_far => {
+                    const offset = try read_i32(code, &f.pc);
+                    if (try f.pop() == 0) try apply_far_jump(&f.pc, code.len, offset);
+                },
+                .loop_far => {
+                    const offset = try read_u32(code, &f.pc);
+                    if (offset > f.pc) return error.InvalidJumpTarget;
+                    f.pc -= offset;
+                },
 
                 // --- Arithmetic, Logic & Comparisons ---
                 .add => {
@@ -1912,8 +1939,8 @@ pub const VM = struct {
                     f.state = .{ .waiting_ticks = self.world.current_tick + duration };
                     return;
                 },
-                .wait_until, .wait_until_jumps => {
-                    const cond_pc = try read_u16(code, &f.pc);
+                .wait_until, .wait_until_jumps, .wait_until_far, .wait_until_jumps_far => {
+                    const cond_pc: u32 = if (op == .wait_until or op == .wait_until_jumps) try read_u16(code, &f.pc) else try read_u32(code, &f.pc);
                     if (cond_pc >= code.len) return error.InvalidJumpTarget;
                     f.state = .{ .waiting_cond = cond_pc };
                     return;
@@ -2000,8 +2027,8 @@ pub const VM = struct {
                 },
 
                 // --- Preemption & Interruption (P2-04, D-004) ---
-                .interrupt => {
-                    const handler_pc = try read_u16(code, &f.pc);
+                .interrupt, .interrupt_far => {
+                    const handler_pc: u32 = if (op == .interrupt) try read_u16(code, &f.pc) else try read_u32(code, &f.pc);
                     if (handler_pc >= code.len) return error.InvalidJumpTarget;
                     const target_raw = try f.pop();
                     _ = try self.interrupt_entity(EntityId.from_int(target_raw), handler_pc);
@@ -2153,9 +2180,9 @@ pub const VM = struct {
                     if (body_pc > code.len) return error.InvalidJumpTarget;
                     try dialogue_mod.offer(self.world, f.owner, EntityId.from_int(text_raw), body_pc);
                 },
-                .offer_choice_inspected => {
+                .offer_choice_inspected, .offer_choice_inspected_far => {
                     const text_raw = try read_u32(code, &f.pc);
-                    const body_pc = try read_u16(code, &f.pc);
+                    const body_pc: u32 = if (op == .offer_choice_inspected) try read_u16(code, &f.pc) else try read_u32(code, &f.pc);
                     if (body_pc > code.len) return error.InvalidJumpTarget;
                     const source_index = try read_u8(code, &f.pc);
                     try dialogue_mod.offer_inspected(self.world, f.owner, EntityId.from_int(text_raw), body_pc, source_index);
@@ -2166,8 +2193,8 @@ pub const VM = struct {
                     const failure_raw = try read_u32(code, &f.pc);
                     try dialogue_mod.reject(self.world, f.owner, EntityId.from_int(text_raw), source_index, EntityId.from_int(failure_raw));
                 },
-                .choices_end => {
-                    const end_pc = try read_u16(code, &f.pc);
+                .choices_end, .choices_end_far => {
+                    const end_pc: u32 = if (op == .choices_end) try read_u16(code, &f.pc) else try read_u32(code, &f.pc);
                     if (end_pc > code.len) return error.InvalidJumpTarget;
                     const count = try dialogue_mod.finish(self.world, f.owner, end_pc);
                     f.pc = end_pc;

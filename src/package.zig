@@ -4297,6 +4297,26 @@ fn package_of(allocator: std.mem.Allocator, source: []const u8, out: *std.array_
     try save_package(allocator, &lw.writer, &compiled, &world, &spatial);
 }
 
+test "P74-04: a far program packs past 64 KiB and loads back unchanged" {
+    const testing = std.testing;
+    var source = std.array_list.Managed(u8).init(testing.allocator);
+    defer source.deinit();
+    try source.appendSlice("entity Hero\nroutine Go(Hero):\n  if Flag(Hero):\n");
+    for (0..4000) |_| try source.appendSlice("    remember Junk(Hero)\n");
+    try source.appendSlice("  wait 1 ticks\n");
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator, source.items, &pkg);
+    const code = section_slice(pkg.items, .code);
+    var loaded = try load_for_test(pkg.items);
+    defer loaded.deinit();
+    // CODE starts with the bytecode's u32 length and its bytes; the loader keeps them as written.
+    const len = std.mem.readInt(u32, code[0..4], .little);
+    try testing.expectEqualSlices(u8, code[4..][0..len], loaded.chunk.code.items);
+    try testing.expect(loaded.chunk.count() > bytecode_mod.MAX_NEAR_BYTECODE_LEN);
+    try testing.expect(std.mem.indexOfScalar(u8, loaded.chunk.code.items, @intFromEnum(Opcode.jump_if_false_far)) != null);
+}
+
 fn load_for_test(bytes: []const u8) !CompiledProgram {
     var world = try World.init(std.testing.allocator, 1024 * 1024);
     defer world.deinit();

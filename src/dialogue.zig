@@ -195,7 +195,7 @@ pub fn begin(world: *World, speaker: EntityId, fiber: u32) !void {
 }
 
 /// Appends one scripted choice. The body pc is where the VM resumes after selection.
-pub fn offer(world: *World, speaker: EntityId, text: EntityId, body_pc: u16) !void {
+pub fn offer(world: *World, speaker: EntityId, text: EntityId, body_pc: u32) !void {
     const r = try relations(world);
     const count = world.get_property(speaker, r.open) orelse 0;
     if (count >= MAX_CHOICES) return Error.DialogueTooLarge;
@@ -207,7 +207,7 @@ pub fn offer(world: *World, speaker: EntityId, text: EntityId, body_pc: u16) !vo
 }
 
 /// Appends one offered choice and records its source-order branch for the paused inspector.
-pub fn offer_inspected(world: *World, speaker: EntityId, text: EntityId, body_pc: u16, source_index: usize) !void {
+pub fn offer_inspected(world: *World, speaker: EntityId, text: EntityId, body_pc: u32, source_index: usize) !void {
     try offer(world, speaker, text, body_pc);
     try record_branch(world, speaker, source_index, text, true, null);
 }
@@ -220,7 +220,7 @@ pub fn reject(world: *World, speaker: EntityId, text: EntityId, source_index: us
 
 /// Ends a scripted set. Returns how many choices were offered. With none, the VM continues at
 /// `end_pc`; with any, the fiber suspends and the facts describe the open set.
-pub fn finish(world: *World, speaker: EntityId, after_pc: u16) !usize {
+pub fn finish(world: *World, speaker: EntityId, after_pc: u32) !usize {
     const r = try relations(world);
     const count = world.get_property(speaker, r.open) orelse 0;
     if (count == 0) {
@@ -382,9 +382,9 @@ pub fn fiber_id(world: *const World, speaker: EntityId) u32 {
 }
 
 /// The instruction after the open set's choices, or 0 when none is stored.
-pub fn end_pc(world: *const World, speaker: EntityId) u16 {
+pub fn end_pc(world: *const World, speaker: EntityId) u32 {
     const r = lookup_relations(world) orelse return 0;
-    return @intCast(world.get_property(speaker, r.end) orelse 0);
+    return world.get_property(speaker, r.end) orelse 0;
 }
 
 fn option_entity(world: *World, speaker: EntityId, index: usize) !EntityId {
@@ -464,7 +464,7 @@ test "P32-30: scripted dialogue facts offer, select, and clear" {
     try testing.expectEqualStrings("Open the valve.", open.text(0));
     try testing.expectEqualStrings("Read the gauge.", open.text(1));
     try testing.expectEqual(@as(u32, 7), fiber_id(&world, speaker));
-    try testing.expectEqual(@as(u16, 300), end_pc(&world, speaker));
+    try testing.expectEqual(@as(u32, 300), end_pc(&world, speaker));
 
     const selected = (try choose(&world, speaker, 1)).?;
     try testing.expectEqual(@as(usize, 1), selected.index);

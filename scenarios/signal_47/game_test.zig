@@ -39,6 +39,9 @@ const Game = struct {
         errdefer self.spatial.deinit();
         // Includes and art resolve from the game's folder, as `bespoke init --root .` makes them.
         var files = bespoke.runner.ScriptFiles.for_root(testing.io, ROOT);
+        // `-Dforce-far` (P74-04, D-355): the walkthrough goldens hold for far bytecode too.
+        bespoke.compiler.force_far = options.force_far;
+        defer bespoke.compiler.force_far = false;
         self.compiled = try bespoke.compiler.compile_source_with(testing.allocator, &self.world, &self.spatial, self.source, files.source());
         errdefer self.compiled.deinit();
         self.vm = try bespoke.host.init_vm(testing.allocator, &self.world, &self.spatial, &self.compiled);

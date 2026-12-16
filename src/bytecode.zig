@@ -174,15 +174,41 @@ pub const Opcode = enum(u8) {
     /// (P74-02, D-354). Pops the object when the operand is 1, then the relation. Operand:
     /// has_obj: u8, 0 or 1. A new opcode rather than a `forget` flag, because a 1.x `forget` reads
     /// any nonzero flag as "has object" and would run the package wrongly instead of refusing it.
-    /// 0x67 to 0x6E are reserved for P74-04's far forms (Q-040).
     forget_any = 0x6F,
+
+    // --- Far forms (P74-04, D-355) ---
+    // A program past 64 KiB, or with a branch past 32 KiB, compiles whole with these in place of
+    // the near forms: each reads the same operands as its twin with the target widened to 32
+    // bits. Inside a wait-condition block codegen keeps `jump` and `jump_if_false` near, so the
+    // condition evaluator reads no far jump. A program that fits uses none, so its package stays
+    // byte-identical, and a reader from 1.13 or earlier refuses a far package as invalid bytecode.
+    /// As `wait_until`; operand: cond_pc: u32.
+    wait_until_far = 0x67,
+    /// As `wait_until_jumps`; operand: cond_pc: u32.
+    wait_until_jumps_far = 0x68,
+    /// As `interrupt`; operand: handler_pc: u32.
+    interrupt_far = 0x69,
+    /// As `offer_choice_inspected`; operands: text: u32, body_pc: u32, source_index: u8.
+    offer_choice_inspected_far = 0x6A,
+    /// As `choices_end`; operand: end_pc: u32.
+    choices_end_far = 0x6B,
+    /// As `jump`; operand: i32 offset.
+    jump_far = 0x6C,
+    /// As `jump_if_false`; operand: i32 offset.
+    jump_if_false_far = 0x6D,
+    /// As `loop`; operand: u32 offset.
+    loop_far = 0x6E,
 };
 
 /// The most values one `say` text may name (D-227).
 pub const MAX_TEXT_VALUES: u8 = 8;
 
-/// Bytecode format limits for `BSP1` format 1: jumps and PC operands are 16-bit (P48-25 / D-189).
-pub const MAX_BYTECODE_LEN: usize = std.math.maxInt(u16);
+/// The most bytecode one package holds (P74-04, D-355, amending D-189 point 2): 1 MiB. A
+/// program up to `MAX_NEAR_BYTECODE_LEN` with every branch inside 32 KiB uses the near forms
+/// alone; a larger one uses the far forms throughout.
+pub const MAX_BYTECODE_LEN: usize = 1 << 20;
+/// The ceiling of the near forms' 16-bit absolute PCs, and of every package through 1.13 (D-189).
+pub const MAX_NEAR_BYTECODE_LEN: usize = std.math.maxInt(u16);
 /// Fixed slot capacity of `EmittedCue.args`.
 pub const MAX_CUE_ARGS: u8 = 4;
 
@@ -210,6 +236,20 @@ fn take_i16(code: []const u8, pc: *usize) ValidationError!i16 {
     if (code.len - pc.* < 2) return error.TruncatedBytecode;
     const val = std.mem.readInt(i16, code[pc.*..][0..2], .little);
     pc.* += 2;
+    return val;
+}
+
+fn take_u32(code: []const u8, pc: *usize) ValidationError!u32 {
+    if (code.len - pc.* < 4) return error.TruncatedBytecode;
+    const val = std.mem.readInt(u32, code[pc.*..][0..4], .little);
+    pc.* += 4;
+    return val;
+}
+
+fn take_i32(code: []const u8, pc: *usize) ValidationError!i32 {
+    if (code.len - pc.* < 4) return error.TruncatedBytecode;
+    const val = std.mem.readInt(i32, code[pc.*..][0..4], .little);
+    pc.* += 4;
     return val;
 }
 
@@ -305,12 +345,25 @@ pub fn validate(code: []const u8) ValidationError!void {
                 const target = @as(isize, @intCast(pc)) + @as(isize, offset);
                 if (target < 0 or target > @as(isize, @intCast(code.len))) return error.InvalidJumpTarget;
             },
+            .jump_far, .jump_if_false_far => {
+                const offset = try take_i32(code, &pc);
+                const target = @as(i64, @intCast(pc)) + offset;
+                if (target < 0 or target > @as(i64, @intCast(code.len))) return error.InvalidJumpTarget;
+            },
             .loop => {
                 const offset = try take_u16(code, &pc);
                 if (offset > pc) return error.InvalidJumpTarget;
             },
+            .loop_far => {
+                const offset = try take_u32(code, &pc);
+                if (offset > pc) return error.InvalidJumpTarget;
+            },
             .call, .wait_until, .wait_until_jumps, .interrupt => {
                 const target = try take_u16(code, &pc);
+                if (target >= code.len) return error.InvalidJumpTarget;
+            },
+            .wait_until_far, .wait_until_jumps_far, .interrupt_far => {
+                const target = try take_u32(code, &pc);
                 if (target >= code.len) return error.InvalidJumpTarget;
             },
             .emit_cue => {
@@ -329,9 +382,19 @@ pub fn validate(code: []const u8) ValidationError!void {
                 const end_pc = try take_u16(code, &pc);
                 if (end_pc > code.len) return error.InvalidJumpTarget;
             },
+            .choices_end_far => {
+                const end_pc = try take_u32(code, &pc);
+                if (end_pc > code.len) return error.InvalidJumpTarget;
+            },
             .offer_choice_inspected => {
                 try skip_bytes(code, &pc, 4);
                 const body_pc = try take_u16(code, &pc);
+                if (body_pc > code.len) return error.InvalidJumpTarget;
+                try skip_bytes(code, &pc, 1);
+            },
+            .offer_choice_inspected_far => {
+                try skip_bytes(code, &pc, 4);
+                const body_pc = try take_u32(code, &pc);
                 if (body_pc > code.len) return error.InvalidJumpTarget;
                 try skip_bytes(code, &pc, 1);
             },
@@ -606,6 +669,35 @@ test "P74-02: validate reads forget_any's has-object byte and refuses any value 
     try validate(&.{ op, 1, @intFromEnum(Opcode.ret) });
     try testing.expectError(error.InvalidOperand, validate(&.{ op, 2, @intFromEnum(Opcode.ret) }));
     try testing.expectError(error.TruncatedBytecode, validate(&.{op}));
+}
+
+test "P74-04: validate reads the far forms' 32-bit targets and checks each against the code" {
+    const testing = std.testing;
+    const ret = @intFromEnum(Opcode.ret);
+    // Numbered 0x67 to 0x6E, in the order Q-040 lists them.
+    try testing.expectEqual(@as(u8, 0x67), @intFromEnum(Opcode.wait_until_far));
+    try testing.expectEqual(@as(u8, 0x6E), @intFromEnum(Opcode.loop_far));
+    for ([_]Opcode{ .wait_until_far, .wait_until_jumps_far, .interrupt_far }) |op| {
+        try validate(&.{ @intFromEnum(op), 5, 0, 0, 0, ret });
+        try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(op), 6, 0, 0, 0, ret }));
+        try testing.expectError(error.TruncatedBytecode, validate(&.{ @intFromEnum(op), 5, 0 }));
+    }
+    // choices_end_far may point just past the code, as its near twin may.
+    try validate(&.{ @intFromEnum(Opcode.choices_end_far), 5, 0, 0, 0 });
+    try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(Opcode.choices_end_far), 6, 0, 0, 0 }));
+    const offer = @intFromEnum(Opcode.offer_choice_inspected_far);
+    try validate(&.{ offer, 1, 0, 0, 0, 10, 0, 0, 0, 2 });
+    try testing.expectError(error.InvalidJumpTarget, validate(&.{ offer, 1, 0, 0, 0, 11, 0, 0, 0, 2 }));
+    try testing.expectError(error.TruncatedBytecode, validate(&.{ offer, 1, 0, 0, 0, 9, 0, 0, 0 }));
+    // Relative jumps: forward to the end, backward to the start, and one byte past either.
+    for ([_]Opcode{ .jump_far, .jump_if_false_far }) |op| {
+        try validate(&.{ @intFromEnum(op), 0, 0, 0, 0 });
+        try validate(&.{ @intFromEnum(op), 0xFB, 0xFF, 0xFF, 0xFF });
+        try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(op), 1, 0, 0, 0 }));
+        try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(op), 0xFA, 0xFF, 0xFF, 0xFF }));
+    }
+    try validate(&.{ @intFromEnum(Opcode.loop_far), 5, 0, 0, 0 });
+    try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(Opcode.loop_far), 6, 0, 0, 0 }));
 }
 
 test "D-335: validate reads wait_until_jumps as wait_until: a u16 operand" {

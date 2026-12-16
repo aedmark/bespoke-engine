@@ -26,6 +26,8 @@ Everything else uses its namespace. Older root aliases such as `run_file`, `Save
 | `art_import` | `MapError`, `PixelError`, `Where`, `map`, `to_pixels` (P48-12), `CodeError`, `assign_codes`, `free_codes`, `write_palette_lines`, `write_image_block` (P46-04) |
 | `runner` | `RunConfig` (its `input`, `no_audio`, and `print_facts` fields, P48-18), `CheckOptions`, `check_file_with`, `check_file`, `compile_file`, `compile_file_with` and `CompileOptions` (its `deps` field, P49-06, D-194), `run_file`, `run_bytes`, `import_art`, `ImportOptions`, `ScriptFiles` (with `for_root` and `for_script_or_root`, D-256) (P46-04) |
 
+`compile_source` and `compile_source_with` take an empty `World` and `SpatialSystem`. A program past 64 KiB of bytecode, or with a branch past 32 KiB, compiles a second time in far mode (P74-04, D-355) into empty ones of the same size that replace them; if they held names or places when the compile began, it fails with `FarProgramNeedsEmptyWorld` rather than drop them.
+
 `CompiledProgram` owns its compiled data and must outlive every VM using it. Its fields, bytecode chunk, routine maps, and declaration tables are internal. Use `host.init_vm`, `host.start_script`, and `host.start_routine` instead of reading those tables.
 
 ## World and spatial state
