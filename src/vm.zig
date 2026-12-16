@@ -49,6 +49,7 @@ pub const PendingFire = struct {
     count: u8,
 };
 const dialogue_mod = @import("dialogue.zig");
+const ask_mod = @import("ask.zig");
 
 pub const World = world_mod.World;
 pub const EntityId = world_mod.EntityId;
@@ -118,7 +119,7 @@ pub const FiberState = union(FiberStateTag) {
     waiting_ticks: u64, // target tick to wake up
     waiting_cond: u32, // cond_pc to evaluate; u32 since far bytecode (P74-04)
     waiting_motor: EntityId, // waiting for entity to finish walking (P3-02)
-    waiting_dialogue: void, // suspended on a scripted choice set (P32-30)
+    waiting_dialogue: void, // suspended on a scripted choice set (P32-30) or an `ask` (P74-10)
     halted: void,
     paused: void,
 };
@@ -1134,8 +1135,25 @@ pub const VM = struct {
     /// The line a `say` with placeholders speaks (D-227): each `{}` in the template takes the
     /// next value, an entity by its display name or a number in decimal. The line is interned,
     /// as every line a script says is, so the speech log and saves carry it like any other.
+    /// The text a host shows for a said line: a line that is one typed answer and nothing
+    /// else (P74-10, D-362) is said as the answer's text, since hosts read a line's name as
+    /// it stands. Any other line is itself.
+    fn said_text(self: *VM, line: EntityId) !EntityId {
+        const text = ask_mod.text_of(self.world.get_entity_name(line) orelse return line) orelse return line;
+        return self.world.intern_entity(text);
+    }
+
     fn render_text(self: *VM, template: EntityId, values: []const u32, kinds: u8) !EntityId {
         const text = self.world.get_entity_name(template) orelse return template;
+        // A fact placeholder renders its value alone as `{}` (D-356) before the line it goes
+        // into renders that again. A typed answer (P74-10, D-362) passes through as itself,
+        // so the line reads it once, as typed; rendered to plain text first, the line would
+        // read "McDonald" again as an identifier and say "Mc Donald". `said_text` strips it
+        // when the answer is the whole line.
+        if (values.len == 1 and kinds & 1 == 1 and std.mem.eql(u8, text, "{}")) {
+            const value = EntityId.from_int(values[0]);
+            if (ask_mod.text_of(self.world.get_entity_name(value) orelse "") != null) return value;
+        }
         var out: [512]u8 = undefined;
         var len: usize = 0;
         var next: usize = 0;
@@ -1297,15 +1315,26 @@ pub const VM = struct {
         return selection;
     }
 
+    /// Resumes the fiber an answered ask suspended (P74-10, D-362); it runs at the next tick.
+    /// A fiber that is gone, or no longer waiting, is left as it is.
+    pub fn resume_asked(self: *VM, fiber: FiberId) void {
+        for (self.fibers.items) |*f| {
+            if (f.id == fiber and f.state == .waiting_dialogue) f.state = .{ .ready = {} };
+        }
+    }
+
     /// Reconciles suspended dialogue fibers with World facts after a snapshot restore. A fiber
-    /// waiting on a dialogue the restored world does not contain continues past the set.
+    /// waiting on a dialogue the restored world does not contain continues past the set; one
+    /// waiting on an ask (P74-10) the restored world does not hold continues without an answer.
     pub fn sync_dialogue(self: *VM) void {
         const open = dialogue_mod.view(self.world);
+        const ask = ask_mod.view(self.world);
         for (self.fibers.items) |*f| {
             if (f.state != .waiting_dialogue) continue;
             if (open) |v| {
                 if (v.speaker == f.owner and dialogue_mod.fiber_id(self.world, v.speaker) == f.id) continue;
             }
+            if (ask) |a| if (a.fiber == f.id) continue;
             f.state = .{ .ready = {} };
         }
     }
@@ -2213,6 +2242,7 @@ pub const VM = struct {
                         idx -= 1;
                         cue.args[idx] = try f.pop();
                     }
+                    if (cue_id == SAY_CUE and arg_count >= 2) cue.args[1] = (try self.said_text(EntityId.from_int(cue.args[1]))).to_int();
                     // A `say` flagged under `hearing: room` (D-343) is not heard from another room.
                     const unheard = cue_id == SAY_CUE and arg_count == 3 and cue.args[2] == 1 and !self.heard_on_stage(EntityId.from_int(cue.args[0]));
                     if (!unheard) try self.emitted_cues.append(cue);
@@ -2267,6 +2297,29 @@ pub const VM = struct {
                     const failure_raw = try read_u32(code, &f.pc);
                     try dialogue_mod.reject(self.world, f.owner, EntityId.from_int(text_raw), source_index, EntityId.from_int(failure_raw));
                 },
+                // --- Typed free text (P74-10, D-362) ---
+                .ask => {
+                    // One ask is open at a time: a second waits with its operands on the stack
+                    // and runs the instruction again next tick.
+                    if (ask_mod.is_open(self.world)) {
+                        f.pc -= 1;
+                        f.state = .{ .waiting_ticks = self.world.current_tick + 1 };
+                        return;
+                    }
+                    const prompt = EntityId.from_int(try f.pop());
+                    const rel_raw = try f.pop();
+                    const subject = EntityId.from_int(try f.pop());
+                    if (rel_raw == 0 or rel_raw > std.math.maxInt(u16)) return error.InvalidOperand;
+                    const rel = RelationKind.from_int(@intCast(rel_raw));
+                    if (self.world.get_relation_meta(rel) == null) return error.InvalidOperand;
+                    try ask_mod.open(self.world, f.id, subject, rel, try self.said_text(prompt));
+                    // The prompt is narrated as the ask opens, so every host shows it in the
+                    // place its other lines go (Q-046 for P74-10).
+                    const stage = try self.world.intern_entity(parser_mod.STAGE_SPEAKER);
+                    try self.emitted_cues.append(.{ .cue_id = SAY_CUE, .args = .{ stage.to_int(), (try self.said_text(prompt)).to_int(), 0, 0 }, .arg_count = 2 });
+                    f.state = .{ .waiting_dialogue = {} };
+                    return;
+                },
                 .choices_end, .choices_end_far => {
                     const end_pc: u32 = if (op == .choices_end) try read_u16(code, &f.pc) else try read_u32(code, &f.pc);
                     if (end_pc > code.len) return error.InvalidJumpTarget;
@@ -2284,6 +2337,47 @@ pub const VM = struct {
 };
 
 // --- Unit Tests (P2-01, P2-02, P2-03, P2-04) ---
+
+test "P74-10: ask refuses a relation the world lacks, and a restore without the ask frees its fiber" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    const hero = try world.intern_entity("Hero");
+    const prompt = try world.intern_entity("Name?");
+    const name_rel = try world.intern_relation("Name", .property);
+
+    // A package's relation operand is untrusted: one the world never interned is refused.
+    var bad = BytecodeChunk.init(testing.allocator);
+    defer bad.deinit();
+    try bad.emit_push_entity(hero);
+    try bad.emit_push_const(999);
+    try bad.emit_push_entity(prompt);
+    _ = try bad.emit_op(.ask);
+    var bad_vm = VM.init(testing.allocator, &world, &bad);
+    defer bad_vm.deinit();
+    _ = try bad_vm.spawn_routine(hero, 0);
+    try testing.expectError(error.InvalidOperand, bad_vm.step_tick());
+    try testing.expect(!ask_mod.is_open(&world));
+
+    var chunk = BytecodeChunk.init(testing.allocator);
+    defer chunk.deinit();
+    try chunk.emit_push_entity(hero);
+    try chunk.emit_push_relation(name_rel);
+    try chunk.emit_push_entity(prompt);
+    _ = try chunk.emit_op(.ask);
+    _ = try chunk.emit_op(.halt);
+    var vm = VM.init(testing.allocator, &world, &chunk);
+    defer vm.deinit();
+    _ = try vm.spawn_routine(hero, 0);
+    try vm.step_tick();
+    try testing.expectEqual(FiberStateTag.waiting_dialogue, std.meta.activeTag(vm.fibers.items[0].state));
+    try testing.expect(ask_mod.is_open(&world));
+    vm.sync_dialogue();
+    try testing.expectEqual(FiberStateTag.waiting_dialogue, std.meta.activeTag(vm.fibers.items[0].state));
+    ask_mod.clear(&world);
+    vm.sync_dialogue();
+    try testing.expectEqual(FiberStateTag.ready, std.meta.activeTag(vm.fibers.items[0].state));
+}
 
 test "P2-01 & P2-02: VM fiber execution and arithmetic" {
     const testing = std.testing;

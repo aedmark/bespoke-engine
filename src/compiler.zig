@@ -1261,6 +1261,8 @@ fn failure_message(err: anyerror) []const u8 {
         error.SignedPlaceholder => "this value can be negative (an axis, or a range below 0), and a say line cannot print a negative number yet",
         error.NumberTargetSubject => "raise, lower, and roll into name one subject, such as Rep(Hero), and so does a property used as an amount",
         error.NumberNeedsProperty => "raise, lower, roll into, and their amounts need a property that holds numbers",
+        error.AskTargetSubject => "an ask answers into one subject's property, such as into Name or into Name(Hero)",
+        error.AskNeedsTextProperty => "an ask stores its answer as text in a property that holds things; declare it with 'property', with no range",
         error.NegativeAmount => "an amount is a whole number from 0; to take away, use lower",
         error.InvalidRollSpan => "a span runs from its lower end to its higher one, at most 255 values, such as roll 3 to 18",
         error.KeptNeedsProfile => "a kept relation needs a profile line naming its store, such as profile \"mygame\"",
@@ -4192,6 +4194,46 @@ test "P74-07: raise, lower, and roll into are checked for a number property and 
         \\  wait 1 ticks
         \\
     );
+    try testing.expect(ok.is_valid);
+}
+
+test "P74-10: ask stores into one subject's text property, and stays a usable word" {
+    const testing = std.testing;
+    const head = "entity Hero, Key\nproperty Name(who, text)\nproperty Rep(who, value) from 0 to 9\nproperty Holds(who, thing)\nproperty Gold(who, value)\nrelation Seen(who)\nroutine Go(Hero):\n";
+    const Case = struct { body: []const u8, kind: []const u8 };
+    const cases = [_]Case{
+        .{ .body = "  ask Hero \"Name?\" into Seen\n", .kind = "AskNeedsTextProperty" },
+        .{ .body = "  ask Hero \"Name?\" into Rep\n", .kind = "AskNeedsTextProperty" },
+        .{ .body = "  remember Gold(Hero, 5)\n  ask Hero \"Name?\" into Gold\n", .kind = "MixedRelationObject" },
+        .{ .body = "  ask Hero \"Name?\" into Name(_)\n", .kind = "AskTargetSubject" },
+        .{ .body = "  ask Hero \"Name?\" into Name(Hero, Key)\n", .kind = "AskTargetSubject" },
+        .{ .body = "  ask Hero \"Name?\"\n", .kind = "UnexpectedToken" },
+        .{ .body = "  ask Hero \"Name?\" into Name\n  raise Name(Hero) by 1\n", .kind = "MixedRelationObject" },
+    };
+    for (cases) |c| {
+        const source = try std.mem.concat(testing.allocator, u8, &.{ head, c.body });
+        defer testing.allocator.free(source);
+        const res = check_source(testing.allocator, source);
+        if (res.is_valid or !std.mem.eql(u8, c.kind, res.kind())) {
+            std.debug.print("case {s}: got {s}\n", .{ c.body, if (res.is_valid) "valid" else res.kind() });
+            return error.TestUnexpectedResult;
+        }
+    }
+    // Both forms, a templated prompt, a later remember of the answer's property, and `ask` as
+    // a command's word.
+    const ok = check_source(testing.allocator,
+        \\entity Hero, Guide
+        \\property Name(who, text)
+        \\property Motto(who, text)
+        \\command Asks: "ask <thing>"
+        \\routine Go(Hero):
+        \\  ask Hero "What is your name?" into Name
+        \\  ask Hero "A motto, {Name(Hero)}?" into Motto(Guide)
+        \\  remember Name(Guide, Hero)
+        \\  wait 1 ticks
+        \\
+    );
+    if (!ok.is_valid) std.debug.print("got {s}\n", .{ok.kind()});
     try testing.expect(ok.is_valid);
 }
 

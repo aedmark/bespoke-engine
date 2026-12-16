@@ -210,6 +210,12 @@ pub const Opcode = enum(u8) {
     /// starts from 0 clamped into the relation's bound when missing, and stores the result
     /// clamped into the bound, or saturated at 0 and maxInt(u32) when there is none.
     adjust = 0x70,
+    /// `ask Player "prompt" into Rel(S)` (P74-10, D-362). Pops the prompt text, the relation,
+    /// and the subject; no operands. Opens the run's one ask as World facts, narrates the
+    /// prompt, and suspends the fiber until a host answers with a typed line, which it stores
+    /// as `Rel(S, #text:<answer>)`. While another fiber's ask is open it leaves the stack as
+    /// it is and tries again next tick.
+    ask = 0x71,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -319,6 +325,7 @@ pub fn validate(code: []const u8) ValidationError!void {
             .approach,
             .arrived_to_act,
             .pour,
+            .ask,
             => {},
             .push_local, .forget, .query_has => try skip_bytes(code, &pc, 1),
             .push_relation => try skip_bytes(code, &pc, 2),
@@ -746,6 +753,14 @@ test "P74-07: validate reads adjust's flags and divisor, refusing unknown bits a
     try testing.expectError(error.InvalidOperand, validate(&.{ op, 8, 1, 0, 0, 0, ret }));
     try testing.expectError(error.InvalidOperand, validate(&.{ op, 0, 0, 0, 0, 0, ret }));
     try testing.expectError(error.TruncatedBytecode, validate(&.{ op, 0, 1, 0 }));
+}
+
+test "P74-10: ask is 0x71 and takes no operands" {
+    const testing = std.testing;
+    const op = @intFromEnum(Opcode.ask);
+    try testing.expectEqual(@as(u8, 0x71), op);
+    try validate(&.{ op, @intFromEnum(Opcode.ret) });
+    try validate(&.{op});
 }
 
 test "P74-04: validate reads the far forms' 32-bit targets and checks each against the code" {

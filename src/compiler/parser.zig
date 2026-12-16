@@ -157,6 +157,16 @@ pub const Stmt = union(enum) {
         line: u32,
         col: u32,
     },
+    /// `ask Player "prompt" into Rel` or `into Rel(S)` (P74-10, D-362): the next typed line
+    /// answers, stored as an entity named `#text:<answer>`. `into Rel` stores on the entity
+    /// asked, so `target.args` always holds the subject.
+    ask: struct {
+        asked: []const u8,
+        prompt: []const u8,
+        target: FactPattern,
+        line: u32,
+        col: u32,
+    },
     /// `watch <Scene>`, or `stop watching` when null (P50-19, D-228): the room the player
     /// watches from where they stand.
     watch_scene: ?[]const u8,
@@ -7076,6 +7086,10 @@ pub const Parser = struct {
                         try list.append(stmt);
                         continue;
                     }
+                    if (try self.take_ask(start)) |stmt| {
+                        try list.append(stmt);
+                        continue;
+                    }
                     if (std.mem.eql(u8, start.slice, "echo")) {
                         try self.advance();
                         if (self.current.tag == .kw_is or self.current.tag == .kw_are) {
@@ -7514,6 +7528,41 @@ pub const Parser = struct {
         }
         if (self.current.tag != .identifier) return self.error_at(self.current, "expected a whole number or a property, such as 5 or Boost(Hero)", .{});
         return .{ .fact = try self.parse_fact_pattern() };
+    }
+
+    /// `ask Player "prompt" into Rel` or `into Rel(S)` (P74-10, D-362). Null, consuming
+    /// nothing, unless `ask` is followed on its line by a name and quoted words, so `ask` stays
+    /// usable as a name.
+    fn take_ask(self: *Parser, start: Token) !?Stmt {
+        if (!std.mem.eql(u8, start.slice, "ask") or self.current.slice.ptr != start.slice.ptr) return null;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        try self.advance();
+        const asked_tok = self.current;
+        const is_ask = asked_tok.tag == .identifier and asked_tok.line == start.line and blk: {
+            try self.advance();
+            break :blk self.current.tag == .string_literal and self.current.line == start.line;
+        };
+        if (!is_ask) {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            return null;
+        }
+        const prompt = (try self.expect(.string_literal)).slice;
+        if (!(self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "into") and self.current.line == start.line))
+            return self.error_at(self.current, "'ask' needs 'into' and a property, such as ask {s} \"What is your name?\" into Name", .{asked_tok.slice});
+        try self.advance();
+        const rel_tok = try self.expect(.identifier);
+        const target: FactPattern = if (self.current.tag == .lparen or self.current.tag == .lbracket)
+            try self.finish_fact_pattern(rel_tok.slice)
+        else blk: {
+            const args = try self.allocator.alloc([]const u8, 1);
+            args[0] = asked_tok.slice;
+            break :blk .{ .relation = rel_tok.slice, .args = args };
+        };
+        return Stmt{ .ask = .{ .asked = asked_tok.slice, .prompt = prompt, .target = target, .line = @intCast(start.line), .col = @intCast(start.col) } };
     }
 
     /// `roll NdM into Rel(S)` or `roll A to B into Rel(S)` (P74-07, D-358).

@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Typed answers (P74-10):** `ask Hero "What is your name?" into Name` takes the player's next typed line, up to 24 plain characters, and stores it; `say Hero: "I am {Name(Hero)}."` prints it as typed. The prompt shows in the command bar, which opens for it in any game, and a realtime clock waits for the answer. A game that uses `ask` needs this release.
 - **Kept relations (P74-09):** `kept relation Unlocked(who, what)` with `profile "mygame"` keeps a relation's facts through UNDO, rewind, RESTORE, and RESTART, and between sessions in the game's profile: `saves/mygame.profile` on the desktop, browser storage on a game page, and `bespoke run --profile <file>` headless. A damaged or newer profile is left as it is. A game that keeps a relation needs this release.
 - **Comparing two properties (P74-08):** `if Rep(Hero) >= Mask(Hero):` compares two values in `if`, `else if`, `wait until`, and choice guards. Each side is read by its own range, and a side with no value makes the comparison false. A game that uses it needs this release.
 - **Changing numbers (P74-07):** `raise Trust(Hero) by 6`, `lower Trust(Hero) by Cost(Item)`, and `raise Rep(Hero) by 5 scaled by Boost(Hero) / 4` change a number property in place, clamped into its range or axis and never wrapping past 0 or 4294967295. `roll 2d6 into Pips(Hero)` and `roll 3 to 18 into Str(Hero)` store a roll. A game that uses `raise` or `lower` needs this release.

@@ -6,6 +6,7 @@
 const std = @import("std");
 const font = @import("font.zig");
 const world_mod = @import("../world.zig");
+const ask_mod = @import("../ask.zig");
 
 /// Rows one panel may hold. Nine choices of four rows, a speaker, and a prompt of four rows fit.
 pub const MAX_ROWS: usize = 48;
@@ -197,10 +198,14 @@ fn declared_name(name: []const u8) ?[]const u8 {
 }
 
 /// What players read for an entity (D-179): the script's `name` line when it has one, else
-/// the name derived from its identifier (`derive_display_name`). Null for an entity with no name.
+/// the name derived from its identifier (`derive_display_name`), or a typed answer as typed.
+/// Null for an entity with no name.
 pub fn entity_name(world: *const world_mod.World, entity: world_mod.EntityId, buf: []u8) ?[]const u8 {
     if (world.display_text(entity)) |text| return text;
-    return derive_display_name(world.get_entity_name(entity) orelse return null, buf);
+    const name = world.get_entity_name(entity) orelse return null;
+    // A typed answer (P74-10, D-362) reads exactly as the player typed it.
+    if (ask_mod.text_of(name)) |text| return text;
+    return derive_display_name(name, buf);
 }
 
 /// `entity_name` for a thing known by its script name, such as a scene an exit names; a name

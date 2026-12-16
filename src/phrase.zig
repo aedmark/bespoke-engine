@@ -55,6 +55,8 @@ pub const Key = enum {
     no_saved_game,
     save_refused,
     save_branched,
+    ask_too_long,
+    ask_plain_text,
 };
 
 pub const Entry = struct {
@@ -117,6 +119,9 @@ pub const ENTRIES = [_]Entry{
     .{ .name = "NoSavedGame", .english = "There is no saved game to restore." },
     .{ .name = "SaveRefused", .english = "That saved game cannot be restored here." },
     .{ .name = "SaveBranched", .english = "Not while time is branched." },
+    // An `ask` refusing a typed answer, which then asks again (P74-10, D-362).
+    .{ .name = "AskTooLong", .english = "Use at most 24 characters." },
+    .{ .name = "AskPlainText", .english = "Use letters, numbers, spaces, and plain punctuation." },
 };
 
 comptime {

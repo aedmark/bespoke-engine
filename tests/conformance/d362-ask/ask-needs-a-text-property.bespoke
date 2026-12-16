@@ -1,0 +1,8 @@
+# An answer is text: a number property cannot hold one.
+# pins: D-362
+# expect error: AskNeedsTextProperty 8:29
+
+entity Hero
+property Gold(who, value) from 0 to 99
+routine Go(Hero):
+  ask Hero "How much?" into Gold

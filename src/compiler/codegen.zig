@@ -649,6 +649,7 @@ pub fn written_relations(allocator: std.mem.Allocator, ast: *const parser_mod.AS
                 .remember => |r| try set.put(r.relation, {}),
                 .adjust => |a| try set.put(a.target.relation, {}),
                 .roll_into => |r| try set.put(r.target.relation, {}),
+                .ask => |a| try set.put(a.target.relation, {}),
                 .loop_stmt => |b| try remembers(set, b),
                 .if_stmt => |x| {
                     try remembers(set, x.body);
@@ -3443,6 +3444,19 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 }
                 try self.chunk.emit_remember(0);
             },
+            .ask => |a| {
+                // `ask` (P74-10, D-362): subject, relation, and the prompt as a `say` renders
+                // it, then `ask`, which narrates the prompt itself when the ask opens, so a
+                // second ask that waits for the first does not speak early.
+                const rel = try self.text_target(a.target);
+                _ = try self.entity_arg(a.asked);
+                try self.emit_entity_arg(a.target.args[0], try self.entity_arg(a.target.args[0]));
+                try self.chunk.emit_push_relation(rel);
+                var leaves: usize = 0;
+                self.say_origin = a.prompt;
+                try self.emit_line(a.prompt, &leaves);
+                _ = try self.chunk.emit_op(.ask);
+            },
             .forget => |fg| {
                 // `_` as the subject means every subject (P74-02, D-354). It once resolved to an
                 // entity named `_`, so `forget Rel(_, X)` checked and forgot nothing.
@@ -4315,6 +4329,20 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         }
         try self.relation_writes.note(self.allocator, target.relation);
         return self.number_property(target.relation);
+    }
+
+    /// The property an `ask` answers into (P74-10, D-362): one subject, a property relation,
+    /// holding things, since the answer is an entity named `#text:<answer>`. A set relation, a
+    /// number property, a range, or an axis is refused.
+    fn text_target(self: *Codegen, target: FactPattern) !RelationKind {
+        self.error_context = target.relation;
+        if (target.args.len != 1 or std.mem.eql(u8, target.args[0], "_")) return error.AskTargetSubject;
+        try self.relation_writes.note(self.allocator, target.relation);
+        const rel = try self.resolve_relation(target.relation);
+        const is_property = if (self.world.get_relation_meta(rel)) |meta| meta.rel_type == .property else false;
+        if (!is_property or self.bounded(target.relation)) return error.AskNeedsTextProperty;
+        try self.world.declare_object_kind(rel, .entity);
+        return rel;
     }
 
     /// A property that holds numbers, fixed so here; a set relation or one that holds things

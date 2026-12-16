@@ -6,6 +6,7 @@ const save_mod = @import("../save.zig");
 const hypervisor_mod = @import("../hypervisor.zig");
 const vm_mod = @import("../vm.zig");
 const dialogue_mod = @import("../dialogue.zig");
+const ask_mod = @import("../ask.zig");
 const command_mod = @import("../command.zig");
 const state_graph = @import("state_graph.zig");
 const font = @import("font.zig");
@@ -1619,6 +1620,9 @@ pub const DisplayWindow = struct {
     /// key is text, so no engine or host binding fires.
     command_bar_enabled: bool = false,
     command_bar_focused: bool = false,
+    /// An `ask` is open (P74-10, D-362): the bar is shown and focused whatever the deck says,
+    /// takes only printable ASCII up to `ask.MAX_ANSWER` characters, and keeps the prompt.
+    ask_open: bool = false,
     /// Set when a number key answered a choice from the empty focused bar (D-142). SDL sends the
     /// same key again as SDL_TEXTINPUT, and the answer has already closed the balloon, so the
     /// flag rather than the balloon tells the text handler to drop that one digit.
@@ -2555,7 +2559,7 @@ pub const DisplayWindow = struct {
 
     /// The panel geometry for `balloon` in this window, leaving room for the command bar.
     pub fn dialogue_panel_for(self: *const DisplayWindow, balloon: *const SpeechBalloon) DialoguePanel {
-        return lift_panel(get_dialogue_panel(balloon, self.width, self.height, self.command_bar_enabled and !self.show_console), self.log_reserve());
+        return lift_panel(get_dialogue_panel(balloon, self.width, self.height, self.bar_on() and !self.show_console), self.log_reserve());
     }
 
     /// A person's pose with talking set (D-298): standing while their line's time runs or while
@@ -2915,14 +2919,31 @@ pub const DisplayWindow = struct {
     /// Hosts test it before the world, so the click is not also a WALK to the ground beneath.
     /// True when the typed-command bar is drawn this frame (D-334).
     pub fn command_bar_shown(self: *const DisplayWindow, frame: *const RenderFrame) bool {
-        return self.chrome_visible(frame) and self.command_bar_enabled and !self.show_console;
+        return self.chrome_visible(frame) and self.bar_on() and !self.show_console;
     }
 
     pub fn command_bar_click(self: *DisplayWindow, x: i32, y: i32) bool {
-        if (!self.command_bar_enabled or self.show_console) return false;
+        if (!self.bar_on() or self.show_console) return false;
         if (!get_command_bar_rect(self.width, self.height).contains(x, y)) return false;
         self.command_bar_focused = true;
         return true;
+    }
+
+    /// The bar is on: the deck turned it on, or an ask is open (P74-10, D-362).
+    pub fn bar_on(self: *const DisplayWindow) bool {
+        return self.command_bar_enabled or self.ask_open;
+    }
+
+    /// Follows the frame's ask (P74-10, D-362): as one opens the bar takes focus and drops any
+    /// half-typed command, since the next line answers the ask.
+    pub fn follow_ask(self: *DisplayWindow, frame: *const RenderFrame) void {
+        const asking = frame.asking();
+        if (asking and !self.ask_open) {
+            self.command_bar_focused = true;
+            self.command_len = 0;
+            self.command_history_cursor = null;
+        }
+        self.ask_open = asking;
     }
 
     pub fn enable_command_bar(self: *DisplayWindow, enabled: bool) void {
@@ -2968,6 +2989,8 @@ pub const DisplayWindow = struct {
     pub fn command_bar_text(self: *DisplayWindow, text: []const u8) void {
         for (text) |ch| {
             if (self.command_len == self.command_input.len) break;
+            // An answer takes printable ASCII up to its cap; other keys are ignored (P74-10).
+            if (self.ask_open and (!ask_mod.plain_char(ch) or self.command_len >= ask_mod.MAX_ANSWER)) continue;
             self.command_input[self.command_len] = ch;
             self.command_len += 1;
         }
@@ -3000,8 +3023,14 @@ pub const DisplayWindow = struct {
             self.command_history_cursor = null;
             return act;
         } else if (sym == Keys.escape) {
-            self.command_bar_focused = false;
+            // Esc during an ask clears the line and asks again; the bar keeps focus (P74-10).
+            if (self.ask_open) {
+                self.command_len = 0;
+            } else self.command_bar_focused = false;
             self.command_history_cursor = null;
+        } else if (self.ask_open) {
+            // History and completion offer commands, not answers.
+            if (sym == Keys.backspace and self.command_len > 0) self.command_len -= 1;
         } else if (sym == Keys.backspace) {
             if (self.command_len > 0) self.command_len -= 1;
         } else if (sym == Keys.up) {
@@ -3830,7 +3859,7 @@ pub const DisplayWindow = struct {
 
                     // Typed-command bar (P26-03): focused, it takes every key; unfocused, Enter
                     // focuses it unless a choice balloon is waiting for an answer.
-                    if (self.command_bar_enabled) {
+                    if (self.bar_on()) {
                         const choice_count: usize = if (self.active_balloon) |b| b.choice_count else 0;
                         const choices_open = choice_count > 0;
                         if (self.command_bar_focused) {
@@ -4193,6 +4222,8 @@ pub const DisplayWindow = struct {
     // --- High-Level 2D Scene Rendering (P6-02, P6-04) ---
 
     pub fn render_frame(self: *DisplayWindow, raw: *const RenderFrame, is_paused: bool) void {
+        // Before the headless return, so the bar's input rules follow the ask with no canvas.
+        self.follow_ask(raw);
         if (self.is_headless or self.canvas == null) return;
         const frame = self.moved(raw);
         const active_vs = self.sync_verbset(frame);
@@ -4964,7 +4995,7 @@ pub const DisplayWindow = struct {
         if (self.messages.front()) |beat| {
             const pname = display_mod.portrait_named(frame, beat.who());
             const inset_px: i32 = if (pname != null and has_portrait_art(self.art, pname.?)) DIALOGUE_PORTRAIT_PX else 0;
-            const panel = lift_panel(get_message_panel_inset(beat, self.messages.hint(), self.width, self.height, self.command_bar_enabled and !self.show_console, inset_px), self.log_reserve());
+            const panel = lift_panel(get_message_panel_inset(beat, self.messages.hint(), self.width, self.height, self.bar_on() and !self.show_console, inset_px), self.log_reserve());
             const r = panel.rect;
             const ink = Color{ .r = 28, .g = 25, .b = 23 };
             const accent = Color{ .r = 180, .g = 83, .b = 9 };
@@ -5135,7 +5166,9 @@ pub const DisplayWindow = struct {
                 self.draw_text("> ", bar.x + 10, text_y, 2, if (focused) Color.white else Color.hud_subtext);
                 const ph_x = bar.x + 10 + font.text_width("> ", 2);
                 if (focused) self.draw_text("_", ph_x, text_y, 2, Color.white);
-                self.draw_text_fit(COMMAND_PLACEHOLDER, ph_x + (if (focused) font.text_width("_", 2) + 4 else 0), text_y, bar.x + bar.w - 10 - ph_x - 20, 2, Color.placeholder);
+                // During an ask the prompt stands where the help would (P74-10, D-362).
+                const hint = if (frame.asking()) frame.get_ask_prompt() else COMMAND_PLACEHOLDER;
+                self.draw_text_fit(hint, ph_x + (if (focused) font.text_width("_", 2) + 4 else 0), text_y, bar.x + bar.w - 10 - ph_x - 20, 2, if (frame.asking()) Color.white else Color.placeholder);
             }
         }
 

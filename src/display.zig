@@ -13,6 +13,7 @@ const draft_mod = @import("draft.zig");
 pub const DistaffInput = draft_mod.DistaffInput;
 const command_mod = @import("command.zig");
 const dialogue_mod = @import("dialogue.zig");
+const ask_mod = @import("ask.zig");
 const mml_mod = @import("mml.zig");
 const music_clock_mod = @import("music_clock.zig");
 const image_mod = @import("image.zig");
@@ -597,6 +598,10 @@ pub const RenderFrame = struct {
     /// is not being written (damaged, newer, over its caps, or a failed write).
     profile_unknown: u32 = 0,
     profile_unsaved: bool = false,
+    /// The open `ask`'s prompt (P74-10, D-362), which the command bar shows while the ask is
+    /// open; empty when none is. Cut to the buffer; the narrated line carries it whole.
+    ask_prompt: [160]u8 = undefined,
+    ask_prompt_len: usize = 0,
     vector_conduits: [4]RenderVectorConduit = @as([4]RenderVectorConduit, @splat(.{})),
     vector_conduit_count: usize = 0,
     // Multi-character party coordination state (P21-01, D-025)
@@ -685,6 +690,16 @@ pub const RenderFrame = struct {
     pub fn host_status_mut(self: *RenderFrame, comptime T: type) *T {
         comptime check_host_status(T);
         return @ptrCast(@alignCast(&self.host_status_bytes));
+    }
+
+    /// The open ask's prompt, or empty (P74-10, D-362).
+    pub fn get_ask_prompt(self: *const RenderFrame) []const u8 {
+        return self.ask_prompt[0..self.ask_prompt_len];
+    }
+
+    /// Whether an ask is open, so the command bar takes the next line as its answer.
+    pub fn asking(self: *const RenderFrame) bool {
+        return self.ask_prompt_len > 0;
     }
 
     pub fn get_current_scene(self: *const RenderFrame) []const u8 {
@@ -963,6 +978,14 @@ pub const DisplayBridge = struct {
         self.back_buffer.fact_count = world.fact_count();
         self.back_buffer.profile_unknown = if (vm.profile) |p| p.unknown_count else 0;
         self.back_buffer.profile_unsaved = if (vm.profile) |p| p.read_only or p.over_cap or p.write_failed else false;
+        self.back_buffer.ask_prompt_len = 0;
+        if (ask_mod.view(world)) |open_ask| {
+            // An empty prompt still opens the bar, so it is shown as one space.
+            const text = if (open_ask.prompt.len > 0) open_ask.prompt else " ";
+            const n = @min(text.len, self.back_buffer.ask_prompt.len);
+            @memcpy(self.back_buffer.ask_prompt[0..n], text[0..n]);
+            self.back_buffer.ask_prompt_len = n;
+        }
         const active_scene_id = scene;
 
         // 1. Capture entities and positions (scoped to active scene if set)

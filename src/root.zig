@@ -50,6 +50,7 @@ pub const command = @import("command.zig");
 /// An `std.Io.Writer` that appends to a managed byte list (P37-01).
 pub const ListWriter = @import("list_writer.zig").ListWriter;
 pub const dialogue = @import("dialogue.zig");
+pub const ask = @import("ask.zig");
 
 // Supported root conveniences. New host code otherwise uses the namespaces above.
 pub const World = world.World;
@@ -149,6 +150,7 @@ test "root test imports all modules" {
     _ = @import("display/canvas.zig");
     _ = @import("display/state_graph.zig");
     _ = @import("dialogue.zig");
+    _ = @import("ask.zig");
     _ = @import("spatial.zig");
     _ = @import("compiler.zig");
     _ = @import("display.zig");

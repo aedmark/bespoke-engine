@@ -786,6 +786,9 @@ fn run_bytes_with_presenter(
                 }
             } else {
                 try type_inputs(&vm, &compiled, &interp, &endings, player_entity, config.input, tick_count, stdout);
+                // An open ask holds the clock (P74-10, D-362): the schedule's seconds pass and
+                // their lines are typed, but no tick runs until a line answers it.
+                if (bespoke.host.asking(&world)) continue;
             }
             const walking_before = player_entity != .none and spatial.is_moving(player_entity);
             _ = try bespoke.host.tick(&vm, &compiled);
@@ -1332,7 +1335,9 @@ fn run_bytes_with_presenter(
             // Under `speech: click` a waiting message holds the clock while the player reads (D-332).
             const reading = compiled.speech == .click and window.has_messages();
             window.messages.timed = compiled.speech == .timed or compiled.speech == .above;
-            if (!is_paused and clock_runs and !reading and (now - last_tick_time >= window.current_tick_interval_ms)) {
+            // An open ask holds the clock until it is answered (P74-10, D-362).
+            const asking = bespoke.host.asking(&world);
+            if (!is_paused and clock_runs and !reading and !asking and (now - last_tick_time >= window.current_tick_interval_ms)) {
                 should_step_now = true;
                 last_tick_time = now;
             }
@@ -1542,6 +1547,33 @@ test "P74-09: a headless run reads and writes the profile it is given, and keeps
     var third: std.Io.Writer = .fixed(&third_buf);
     try run_bytes(testing.allocator, testing.io, "g.bespoke", src, .{ .ticks = 3, .is_headless = true, .verbose = false }, &third);
     try testing.expect(std.mem.indexOf(u8, third.buffered(), "Already unlocked.") == null);
+}
+
+test "P74-10: a headless run holds the clock while an ask is open, and the next line answers" {
+    const testing = std.testing;
+    const src =
+        \\player Hero
+        \\entity Scene
+        \\scene Yard:
+        \\  cast: Hero
+        \\  marks: Gate
+        \\property Name(who, text)
+        \\transition to scene Yard
+        \\routine Hi(Hero):
+        \\  ask Hero "Your name?" into Name
+        \\  say Hero: "I am {Name(Hero)}."
+        \\
+    ;
+    var out_buf: [8192]u8 = undefined;
+    var out: std.Io.Writer = .fixed(&out_buf);
+    // The ask opens at tick 2; the seconds to the line at 5 pass with the clock held, so the
+    // run ends at tick 5 rather than 9.
+    try run_bytes(testing.allocator, testing.io, "g.bespoke", src, .{ .ticks = 8, .is_headless = true, .verbose = false, .input = "5 Ada\n" }, &out);
+    const text = out.buffered();
+    try testing.expect(std.mem.indexOf(u8, text, "Your name?") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "[Tick   2] > Ada") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "I am Ada.") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "Simulation Finished at Tick 5:") != null);
 }
 
 test "P15-01: runner checks and compiles external scenario file" {

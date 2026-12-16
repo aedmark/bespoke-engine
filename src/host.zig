@@ -14,6 +14,7 @@ const display_mod = @import("display.zig");
 const codegen = @import("compiler/codegen.zig");
 const phrase_mod = @import("phrase.zig");
 const dialogue_mod = @import("dialogue.zig");
+const ask_mod = @import("ask.zig");
 const hypervisor_mod = @import("hypervisor.zig");
 const temporal_mod = @import("temporal_snapshot.zig");
 const save_mod = @import("save.zig");
@@ -345,6 +346,32 @@ pub fn ending_choice(input: []const u8) ?Ending {
     return null;
 }
 
+/// Whether an `ask` waits for the next typed line (P74-10, D-362). After `game over` a line
+/// picks an ending instead, so no ask is said to be open then. A realtime clock holds while
+/// this is true.
+pub fn asking(world: *const World) bool {
+    return !game_over(world) and ask_mod.is_open(world);
+}
+
+/// Answers the open ask with a typed line (P74-10, D-362), or null when none is open. The line
+/// is trimmed; an empty one, one with a character outside printable ASCII, or one past
+/// `ask.MAX_ANSWER` characters asks again with a reason and takes no turn. An answer is stored,
+/// the asking routine resumes at the next tick, and the line is a turn.
+pub fn answer_ask(vm: *VM, input: []const u8) !?CommandReply {
+    if (!asking(vm.world)) return null;
+    const open_ask = ask_mod.view(vm.world).?;
+    const text = ask_mod.trimmed(input);
+    switch (ask_mod.check(text)) {
+        .empty => return .{ .text = if (open_ask.prompt.len > 0) open_ask.prompt else null },
+        .too_long => return .{ .text = phrase_mod.text(vm.world, .ask_too_long) },
+        .not_plain => return .{ .text = phrase_mod.text(vm.world, .ask_plain_text) },
+        .ok => {},
+    }
+    const fiber = (try ask_mod.answer(vm.world, text)) orelse return null;
+    vm.resume_asked(fiber);
+    return .{ .fired = true, .turn = true };
+}
+
 /// A typed line that is only SAVE or RESTORE (any case), for a host that keeps a save slot
 /// (P59-07, D-277). A longer line, such as `save the cat`, is the script's to read.
 pub const SaveWord = enum { save, restore };
@@ -444,7 +471,8 @@ pub fn run_turn(
     input: []const u8,
     buf: []u8,
 ) !CommandReply {
-    if (!input_locked(vm.world)) try endings.turn.record(vm);
+    // An answer to an ask is a turn UNDO returns to, even under `hands off` (P74-10, D-362).
+    if (asking(vm.world) or !input_locked(vm.world)) try endings.turn.record(vm);
     var reply = try run_command(vm, compiled, interp, actor, input, buf);
     if (reply.ending) |ending| {
         if (try endings.carry_out(vm, ending)) |text| {
@@ -768,6 +796,8 @@ pub fn run_command(
         if (ending_choice(input)) |ending| return .{ .ending = ending };
         return .{ .text = game_over_prompt(vm) };
     }
+    // An open ask takes the line ahead of every command, `hands off` included (P74-10, D-362).
+    if (try answer_ask(vm, input)) |reply| return reply;
     if (hands_off(vm.world)) return .{ .text = phrase_mod.text(vm.world, .hands_off) };
     if (std.mem.trim(u8, input, " \t\r\n").len == 0) {
         if ((try vm.fire_cue(compiled, "Continues", actor, null, null)) != null) return .{ .turn = true };
@@ -8601,6 +8631,111 @@ test "P59-04, P59-05: hands off holds a turn through a beat; game over takes onl
     try testing.expectEqual(Ending.restart, restarted.ending.?);
     try testing.expect(!game_over(&world) and !world.has_fact(hero, carries, bell.to_int()));
     try testing.expectEqualStrings("There is no move to undo.", (try endings.carry_out(&vm, .undo)).?);
+}
+
+test "P74-10: an ask takes the next line ahead of every command, as typed, one ask at a time" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+
+    const script =
+        \\clock: turns
+        \\entity Scene
+        \\player Hero
+        \\entity Guide
+        \\property Name(who, text)
+        \\property Motto(who, text)
+        \\property Quest(who, text)
+        \\scene Hall:
+        \\  cast: Hero
+        \\  marks: M
+        \\transition to scene Hall
+        \\routine Greet(Hero):
+        \\  ask Hero "What is your name?" into Name
+        \\  say Scene: "Hello, {Name(Hero)}."
+        \\  say Scene: "{Name(Hero)}"
+        \\  hands off
+        \\  ask Hero "And your motto?" into Motto(Guide)
+        \\  hands on
+        \\  say Scene: "{Motto(Guide)}, says {Name(Hero)}."
+        \\routine Second(Guide):
+        \\  ask Hero "Your quest?" into Quest(Hero)
+        \\  game over "The end."
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+    var endings = Endings.init(testing.allocator);
+    defer endings.deinit();
+    try endings.begin(&vm);
+
+    var interp = command_mod.Interpreter{};
+    var buf: [512]u8 = undefined;
+    var lines: [16]SpeechLine = undefined;
+    var said: [1024]u8 = undefined;
+    const Turn = struct {
+        fn settle(v: *VM, c: *const CompiledProgram, out: []SpeechLine, text: []u8) ![]const u8 {
+            var w: std.Io.Writer = .fixed(text);
+            var settled: usize = 0;
+            while (true) : (settled += 1) {
+                _ = try tick(v, c);
+                const count = speech_lines(v.world, v, out);
+                for (out[0..count]) |sl| {
+                    var one: [256]u8 = undefined;
+                    try w.print("{s}|", .{format_speech_line(v.world, sl, &one)});
+                }
+                if (!settle_more(v, c, settled)) break;
+            }
+            return w.buffered();
+        }
+    };
+
+    // 1. The first routine's ask opens and narrates its prompt; the second's waits unsaid.
+    try testing.expectEqualStrings("What is your name?|", try Turn.settle(&vm, &compiled, &lines, &said));
+    try testing.expect(asking(&world));
+    try testing.expectEqualStrings("What is your name?", ask_mod.view(&world).?.prompt);
+
+    // 2. An empty, a long, or a non-ASCII line asks again and takes no turn.
+    const empty = try run_turn(&vm, &compiled, &interp, &endings, hero, "   ", &buf);
+    try testing.expectEqualStrings("What is your name?", empty.text.?);
+    try testing.expect(!empty.turn and asking(&world));
+    try testing.expectEqualStrings("Use at most 24 characters.", (try run_turn(&vm, &compiled, &interp, &endings, hero, "abcdefghijklmnopqrstuvwxy", &buf)).text.?);
+    try testing.expectEqualStrings("Use letters, numbers, spaces, and plain punctuation.", (try run_turn(&vm, &compiled, &interp, &endings, hero, "Zo\xc3\xab", &buf)).text.?);
+    try testing.expect(asking(&world));
+
+    // 3. A trimmed answer is stored as typed, the routine resumes, and its next ask opens
+    //    before the waiting one. Under `hands off` the ask still takes the line, even a
+    //    word that would be a command.
+    const named = try run_turn(&vm, &compiled, &interp, &endings, hero, "  McDonald ", &buf);
+    try testing.expect(named.turn and named.fired and named.text == null);
+    try testing.expectEqualStrings("Hello, McDonald.|McDonald|And your motto?|", try Turn.settle(&vm, &compiled, &lines, &said));
+    const name_rel = world.lookup_relation("Name").?;
+    try testing.expectEqualStrings("#text:McDonald", world.get_entity_name(EntityId.from_int(world.get_property(hero, name_rel).?)).?);
+    try testing.expect(hands_off(&world));
+    try testing.expect((try run_turn(&vm, &compiled, &interp, &endings, hero, "look", &buf)).turn);
+    // That answer was a turn too, though the input was locked: UNDO returns to its prompt.
+    try testing.expectEqualStrings("[Previous turn undone.]", (try endings.carry_out(&vm, .undo)).?);
+    try testing.expectEqualStrings("And your motto?", ask_mod.view(&world).?.prompt);
+    try testing.expect((try run_turn(&vm, &compiled, &interp, &endings, hero, "look", &buf)).turn);
+    try testing.expectEqualStrings("look, says McDonald.|Your quest?|", try Turn.settle(&vm, &compiled, &lines, &said));
+
+    // 4. The answer is a turn: after `game over`, UNDO returns to the open prompt.
+    _ = try run_turn(&vm, &compiled, &interp, &endings, hero, "To seek", &buf);
+    try testing.expectEqualStrings("The end.|", try Turn.settle(&vm, &compiled, &lines, &said));
+    try testing.expect(game_over(&world) and !asking(&world));
+    try testing.expectEqualStrings("[Previous turn undone.]", (try run_turn(&vm, &compiled, &interp, &endings, hero, "undo", &buf)).text.?);
+    try testing.expect(asking(&world));
+    try testing.expectEqualStrings("Your quest?", ask_mod.view(&world).?.prompt);
+    const quest_rel = world.lookup_relation("Quest").?;
+    try testing.expect(world.get_property(hero, quest_rel) == null);
+    _ = try run_turn(&vm, &compiled, &interp, &endings, hero, "To find", &buf);
+    try testing.expectEqualStrings("The end.|", try Turn.settle(&vm, &compiled, &lines, &said));
+    try testing.expectEqualStrings("#text:To find", world.get_entity_name(EntityId.from_int(world.get_property(hero, quest_rel).?)).?);
 }
 
 test "P59-04, P59-05: hands and game over parse as words, and stay usable names" {

@@ -1,0 +1,21 @@
+# The next typed line answers an ask, ahead of commands, and prints as typed; a line past
+# 24 characters asks again. The clock holds while the ask is open.
+# pins: D-362
+# ticks: 6
+# input: 2 abcdefghijklmnopqrstuvwxyz
+# input: 3 look
+# expect line: Scene: "Your name?"
+# expect line: Use at most 24 characters.
+# expect line: Hero: "I am look."
+# expect fact: Name(Hero, #text:look)
+
+scene: Hall
+cast: Hero
+marks: Door
+
+player Hero
+property Name(who, text)
+
+routine Greet(Hero):
+  ask Hero "Your name?" into Name
+  say Hero: "I am {Name(Hero)}."

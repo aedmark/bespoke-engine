@@ -789,6 +789,8 @@ pub const WasmRuntime = struct {
     /// that is over is not saved.
     pub fn typed_save(self: *WasmRuntime, line: []const u8) !?[]const u8 {
         if (!self.saves_enabled) return null;
+        // An open ask takes the line first, so SAVE can be an answer (P74-10, D-362).
+        if (host_mod.asking(self.active_world())) return null;
         const word = host_mod.save_word(line) orelse return null;
         const world = self.active_world();
         if (host_mod.hands_off(world)) return null;
@@ -1144,7 +1146,14 @@ pub const WasmRuntime = struct {
             if (reply.text) |text| self.set_banner(text);
             return;
         }
-        if (self.endings) |*e| if (!host_mod.input_locked(self.active_world())) try e.turn.record(&self.vm);
+        const world = self.active_world();
+        if (self.endings) |*e| if (host_mod.asking(world) or !host_mod.input_locked(world)) try e.turn.record(&self.vm);
+        // An open ask takes the line before the parser (P74-10, D-362); its answer is a turn.
+        if (try host_mod.answer_ask(&self.vm, line)) |reply| {
+            if (reply.text) |text| self.set_banner(text);
+            if (reply.turn) try self.step_tick();
+            return;
+        }
         switch (host_mod.interpret_command(&self.vm, program, &self.command_interp, self.player_entity, line, &buf)) {
             .reply => |text| if (text) |t| self.set_banner(t),
             .command => |command| {
@@ -1157,8 +1166,9 @@ pub const WasmRuntime = struct {
         }
     }
 
+    /// The deck's command bar, or the bar an open ask shows in any deck (P74-10, D-362).
     fn command_bar_on(self: *const WasmRuntime) bool {
-        return self.decks.len > 0 and self.decks[self.deck_index].command_bar;
+        return (self.decks.len > 0 and self.decks[self.deck_index].command_bar) or self.window.ask_open;
     }
 
     fn choices_open(self: *WasmRuntime) bool {
@@ -1799,10 +1809,10 @@ pub const WasmRuntime = struct {
         return self.speech() == .click and self.messages.pending();
     }
 
-    /// Whether the page's timer advances the clock now: not paused, the clock runs (D-188), and
-    /// no `speech: click` box waits to be read (D-332).
+    /// Whether the page's timer advances the clock now: not paused, the clock runs (D-188), no
+    /// `speech: click` box waits to be read (D-332), and no ask waits for an answer (P74-10).
     pub fn timer_ticks(self: *WasmRuntime) bool {
-        return !self.is_paused and self.clock_runs() and !self.reading() and !host_mod.game_over(self.active_world());
+        return !self.is_paused and self.clock_runs() and !self.reading() and !host_mod.game_over(self.active_world()) and !host_mod.asking(self.active_world());
     }
 
     /// Under `speech: timed` the box showing now closes once its speaker would stop talking
@@ -4573,6 +4583,54 @@ test "P49-02: submit_command runs on_typed and default_typed and honours turn cl
     try rt.load_deck(1);
     try rt.submit_command("look");
     try testing.expectEqual(@as(u64, 1), rt.world.current_tick);
+}
+
+test "P74-10: an ask opens the bar in a deck without one, holds the clock, and takes SAVE as its answer" {
+    const testing = std.testing;
+    const script =
+        \\player Hero
+        \\entity Scene
+        \\scene Shore:
+        \\  cast: Hero
+        \\  marks: Pier
+        \\property Name(who, text)
+        \\transition to scene Shore
+        \\routine Hi(Hero):
+        \\  ask Hero "Your name?" into Name
+        \\  say Hero: "I am {Name(Hero)}."
+    ;
+    const decks = [_]Deck{script_deck("ASK", script)};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.saves_enabled = true;
+    const hero = rt.world.lookup_entity("Hero").?;
+
+    try testing.expect(!rt.command_bar_on());
+    var ticks: usize = 0;
+    while (!host_mod.asking(&rt.world) and ticks < 4) : (ticks += 1) try rt.step_tick();
+    try testing.expect(host_mod.asking(&rt.world));
+    rt.render_frame();
+    // The bar opens, focused, in a deck that has none, and the page's timer stops.
+    try testing.expect(rt.command_bar_on() and rt.window.command_bar_focused);
+    try testing.expect(!rt.timer_ticks());
+    // It takes printable ASCII up to 24 characters and ignores other keys.
+    for ("abcdefghijklmnopqrstuvwxyz") |ch| _ = try rt.dispatch_event(.{ .kind = .char, .key_code = ch });
+    _ = try rt.dispatch_event(.{ .kind = .char, .key_code = 7 });
+    try testing.expectEqual(@as(usize, 24), rt.window.command_len);
+    // Esc clears the line and asks again; the bar keeps focus.
+    _ = try rt.dispatch_event(.{ .kind = .key_down, .key_code = 27 });
+    try testing.expect(rt.window.command_len == 0 and rt.window.command_bar_focused);
+
+    // SAVE is the answer while the ask is open, not a save.
+    rt.save_changed = false;
+    try rt.submit_command("SAVE");
+    try testing.expect(!rt.save_changed and !host_mod.asking(&rt.world));
+    const name_rel = rt.world.lookup_relation("Name").?;
+    try testing.expectEqualStrings("#text:SAVE", rt.world.get_entity_name(EntityId.from_int(rt.world.get_property(hero, name_rel).?)).?);
+    rt.render_frame();
+    try testing.expect(!rt.command_bar_on() and rt.timer_ticks());
 }
 
 test "P59-07: typed SAVE and RESTORE keep one slot, game over offers RESTORE, and bad bytes are refused" {
