@@ -3806,6 +3806,36 @@ test "D-094: the item tray keeps its order, fits the canvas, and uses items alon
     }
 }
 
+test "P74-09: a browser scrub keeps a kept relation's facts" {
+    const testing = std.testing;
+    const script =
+        \\scene Quay:
+        \\  cast: Hero
+        \\  props: Key
+        \\  marks: Gate
+        \\  player Hero
+        \\profile "quay"
+        \\kept relation Unlocked(who, what)
+        \\relation Lit(what)
+    ;
+    const decks = [_]Deck{script_deck_with("QUAY", script, .{ .player = "Hero" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+    const tick0 = rt.world.current_tick;
+    rt.record_snapshot();
+    const hero = rt.world.lookup_entity("Hero").?;
+    const key = rt.world.lookup_entity("Key").?;
+    try rt.world.remember(hero, rt.world.lookup_relation("Unlocked").?, key.to_int(), 0);
+    try rt.world.remember(key, rt.world.lookup_relation("Lit").?, 0, 0);
+    rt.scrub_to_tick(tick0);
+    const k = rt.world.lookup_entity("Key").?;
+    try testing.expect(rt.world.has_fact(rt.world.lookup_entity("Hero").?, rt.world.lookup_relation("Unlocked").?, k.to_int()));
+    try testing.expect(!rt.world.has_fact(k, rt.world.lookup_relation("Lit").?, null));
+}
+
 test "D-235: a scrub whose tangent world cannot be read rebinds the VM to the real world" {
     const testing = std.testing;
     const script =

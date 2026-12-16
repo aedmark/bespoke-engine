@@ -216,6 +216,10 @@ pub const CompiledProgram = struct {
     /// `speech:` (P72-03, D-332): where hosts show `say` lines. Presentation only, so it is not
     /// part of the fingerprint and a save loads across a change of it.
     speech: SpeechMode = .log,
+    /// `profile "<key>"` (P74-09, D-360): the store kept relations live in; empty when the
+    /// script names none. The kept relations themselves are in the World.
+    profile_key_buf: [parser_mod.MAX_PROFILE_KEY]u8 = undefined,
+    profile_key_len: u8 = 0,
     /// Identifies this build for saves (D-162): see `program_fingerprint`. Never 0 once compiled
     /// or loaded, since 0 marks a save whose program is unknown.
     fingerprint: u64 = 0,
@@ -224,6 +228,10 @@ pub const CompiledProgram = struct {
     art: image_mod.Art = .{},
 
     /// Which build this is, for saves to record and loads to check (D-162).
+    pub fn profile_key(self: *const CompiledProgram) []const u8 {
+        return self.profile_key_buf[0..self.profile_key_len];
+    }
+
     pub fn identity(self: *const CompiledProgram) save_mod.ProgramIdentity {
         return .{ .fingerprint = self.fingerprint, .save_version = self.save_version };
     }
@@ -1509,6 +1517,7 @@ pub const Codegen = struct {
                 try mut_self.world.declare_object_kind(declared, .number);
                 mut_self.world.range_relation(declared, range.min, range.max) catch return error.InvalidValueBound;
             }
+            if (rel.kept) try mut_self.world.keep_relation(declared);
             // A name a later engine release adopted stays the script's own (D-180).
             if (reserved_mod.newer_than_language(mut_self.engine_relations, rel.name)) |entry| {
                 mut_self.world.claim_relation(declared);
@@ -1516,6 +1525,20 @@ pub const Codegen = struct {
                 try mut_self.warnings.append(mut_self.allocator, .{ .context = rel.name, .message = message });
             }
         }
+        // Kept relations live in a named store (P74-09, D-360), and the opening cannot write
+        // them: a top-level `remember` would run again over the player's kept facts each time
+        // a run starts. Reset Data is `forget` lines in a handler.
+        if (ast.profile == null) for (ast.relations.items) |rel| if (rel.kept) {
+            mut_self.error_context = rel.name;
+            return error.KeptNeedsProfile;
+        };
+        for (ast.initial_stmts.items) |stmt| switch (stmt) {
+            .remember => |rem| if (mut_self.world.is_kept_name(rem.relation)) {
+                mut_self.error_context = rem.relation;
+                return error.KeptInOpening;
+            },
+            else => {},
+        };
         // Axes are interned before any statement, so a `remember` on one meets a bounded
         // property wherever it appears (P45-01, D-144). An axis may not reuse a declared
         // relation's name: the two declarations would disagree on what the value slot means.
@@ -2145,6 +2168,12 @@ pub const Codegen = struct {
         if (mut_self.world.lookup_relation(facing_mod.FACES_RELATION) != null and reserved_mod.engine_may_use(mut_self.world, facing_mod.FACES_RELATION)) try facing_mod.intern(mut_self.world);
         // Every walk in a room with a floor routes over it (D-287).
         if (mut_self.spatial) |sp| try sp.set_floors(&art);
+        var profile_buf: [parser_mod.MAX_PROFILE_KEY]u8 = undefined;
+        var profile_len: u8 = 0;
+        if (ast.profile) |p| {
+            @memcpy(profile_buf[0..p.text.len], p.text);
+            profile_len = @intCast(p.text.len);
+        }
         return CompiledProgram{
             .player = player,
             .spell_prop = spell_prop,
@@ -2188,6 +2217,8 @@ pub const Codegen = struct {
             .rewinds_reroll = ast.rewinds_reroll,
             .turn_clock = ast.turn_clock orelse false,
             .speech = ast.speech orelse .log,
+            .profile_key_buf = profile_buf,
+            .profile_key_len = profile_len,
             .fingerprint = fold_exits(program_fingerprint(mut_self.chunk.code.items, mut_self.world), mut_self.exits.items),
             .exits = mut_self.exits,
             .art = art,

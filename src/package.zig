@@ -235,6 +235,10 @@ pub const Section = enum(u8) {
     /// past the range, which the script relies on never seeing. Written only when a script
     /// declares a range, so every other package is unchanged.
     ranges,
+    /// Kept relations (P74-09, D-360): the profile key (a u16-length string), then a u32 count
+    /// and each kept relation (u16). Required: a reader that skipped it would roll kept facts
+    /// back on UNDO, rewind, RESTORE, and RESTART. Written only when a script keeps a relation.
+    kept,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -265,7 +269,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
     "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
-    "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*, "ORGP".*, "RNGE".*,
+    "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*, "ORGP".*, "RNGE".*, "KEPT".*,
 };
 
 comptime {
@@ -2807,6 +2811,16 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .kept => {
+            if (world.kept_relations.items.len == 0) return false;
+            try write_str(w, compiled.profile_key());
+            try w.writeInt(u32, @intCast(world.kept_relations.items.len), .little);
+            for (world.kept_relations.items) |name| {
+                const relation = world.lookup_relation(name) orelse return error.InvalidKeptRelation;
+                try w.writeInt(u16, relation.to_int(), .little);
+            }
+            return true;
+        },
         .ranges => {
             var count: u32 = 0;
             for (world.value_bounds.items) |b| if (!b.axis) {
@@ -3676,6 +3690,28 @@ pub fn load_package_linked(
         value_mod.validate_all(world, axes.items) catch return error.InvalidAxisConfig;
         try finish(&stream);
     };
+    var profile_buf: [parser_mod.MAX_PROFILE_KEY]u8 = undefined;
+    var profile_len: u8 = 0;
+    if (comptime linked.contains(.kept)) if (table.get(.kept)) |bytes| {
+        // Untrusted: the key as the compiler allows it (D-360), at least one kept relation, each
+        // a relation the package declared, none twice.
+        var stream: std.Io.Reader = .fixed(bytes);
+        const key_len = try stream.takeInt(u16, .little);
+        if (key_len == 0 or key_len > parser_mod.MAX_PROFILE_KEY) return error.InvalidKeptConfig;
+        try stream.readSliceAll(profile_buf[0..key_len]);
+        for (profile_buf[0..key_len]) |c| if (!(std.ascii.isAlphanumeric(c) or c == '-' or c == '_')) return error.InvalidKeptConfig;
+        profile_len = @intCast(key_len);
+        const count = try stream.takeInt(u32, .little);
+        if (count == 0 or count > world.relation_meta.items.len) return error.InvalidKeptConfig;
+        for (0..count) |_| {
+            const rel = try stream.takeInt(u16, .little);
+            if (rel == 0 or rel > world.relation_meta.items.len) return error.InvalidKeptConfig;
+            const relation = world_mod.RelationKind.from_int(rel);
+            if (world.is_kept(relation)) return error.InvalidKeptConfig;
+            try world.keep_relation(relation);
+        }
+        try finish(&stream);
+    };
     if (comptime linked.contains(.ranges)) if (table.get(.ranges)) |bytes| {
         // Untrusted: each range names a property the package declared, with bounds
         // `World.range_relation` accepts, never an axis (read just above); an empty section is
@@ -4155,6 +4191,8 @@ pub fn load_package_linked(
         .cue_handler_chain = cue_handler_chain,
         .save_version = save_version,
         .rewinds_reroll = rewinds_reroll,
+        .profile_key_buf = profile_buf,
+        .profile_key_len = profile_len,
         .turn_clock = turn_clock,
         .speech = speech,
         .fingerprint = fingerprint,
@@ -4352,6 +4390,41 @@ test "P74-04: a far program packs past 64 KiB and loads back unchanged" {
     try testing.expectEqualSlices(u8, code[4..][0..len], loaded.chunk.code.items);
     try testing.expect(loaded.chunk.count() > bytecode_mod.MAX_NEAR_BYTECODE_LEN);
     try testing.expect(std.mem.indexOfScalar(u8, loaded.chunk.code.items, @intFromEnum(Opcode.jump_if_false_far)) != null);
+}
+
+test "P74-09: kept relations and the profile key ride in KEPT and are checked on load" {
+    const testing = std.testing;
+    var plain = std.array_list.Managed(u8).init(testing.allocator);
+    defer plain.deinit();
+    try package_of(testing.allocator, "entity Hero\nrelation Seen(who)\n", &plain);
+    try testing.expect(!(try sections_of(plain.items)).contains(.kept));
+
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator, "entity Hero\nprofile \"trs\"\nkept relation Unlocked(who)\nrelation Seen(who)\n", &pkg);
+    try testing.expect((try sections_of(pkg.items)).contains(.kept));
+    try testing.expect(Section.kept.flags() == SECTION_REQUIRED);
+    {
+        var world = try World.init(testing.allocator, 1024 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(pkg.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqualStrings("trs", loaded.profile_key());
+        try testing.expect(world.is_kept(world.lookup_relation("Unlocked").?));
+        try testing.expect(!world.is_kept(world.lookup_relation("Seen").?));
+    }
+    // Untrusted bytes: a key with a dot, a relation id past the table.
+    const kept = section_slice(pkg.items, .kept);
+    kept[2] = '.';
+    reseal_for_test(pkg.items);
+    try testing.expectError(error.InvalidKeptConfig, load_for_test(pkg.items));
+    kept[2] = 't';
+    std.mem.writeInt(u16, kept[9..11], 999, .little);
+    reseal_for_test(pkg.items);
+    try testing.expectError(error.InvalidKeptConfig, load_for_test(pkg.items));
 }
 
 test "P74-06: a declared range rides in RNGE and is checked on load" {

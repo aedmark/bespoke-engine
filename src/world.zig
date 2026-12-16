@@ -179,6 +179,12 @@ pub const World = struct {
     display_names: std.AutoHashMapUnmanaged(u32, []const u8) = .empty,
     /// The game's replacements for engine sentences, by phrase name (`phrase Key: "..."`).
     phrase_overrides: std.StringHashMapUnmanaged([]const u8) = .empty,
+    /// Kept relations by name (P74-09, D-360): their facts survive every restore of this world
+    /// (UNDO, rewind, RESTORE, RESTART), so a restore keeps the live ones and drops the
+    /// snapshot's. Program data like `value_bounds`, held by name because a restore rebuilds
+    /// relation ids. A fresh world has none, so a restore into it (a clone, a branch) takes the
+    /// snapshot's kept facts; copy the list only after that restore.
+    kept_relations: std.ArrayListUnmanaged([]const u8) = .empty,
 
     // TTL Expiration tracking (P10-02, D-012)
     recently_expired: [16]Fact,
@@ -390,6 +396,89 @@ pub const World = struct {
         }
         try self.value_bounds.append(self.allocator(), bound);
         self.clamp_bounded_facts();
+    }
+
+    /// Marks `relation` as kept (P74-09, D-360). Declaring it again is a no-op.
+    pub fn keep_relation(self: *World, relation: RelationKind) !void {
+        const meta = self.get_relation_meta(relation) orelse return error.InvalidKeptRelation;
+        if (self.is_kept(relation)) return;
+        try self.kept_relations.append(self.allocator(), meta.name);
+    }
+
+    pub fn is_kept(self: *const World, relation: RelationKind) bool {
+        const meta = self.get_relation_meta(relation) orelse return false;
+        return self.is_kept_name(meta.name);
+    }
+
+    pub fn is_kept_name(self: *const World, name: []const u8) bool {
+        for (self.kept_relations.items) |kept| if (std.mem.eql(u8, kept, name)) return true;
+        return false;
+    }
+
+    /// Copies `from`'s kept relation names into this world, which must hold its own relations
+    /// by then (after a clone's restore).
+    pub fn copy_kept_from(self: *World, from: *const World) !void {
+        for (from.kept_relations.items) |name| {
+            if (self.is_kept_name(name)) continue;
+            const relation = self.relation_map.getKey(name) orelse try self.allocator().dupe(u8, name);
+            try self.kept_relations.append(self.allocator(), relation);
+        }
+    }
+
+    /// One kept fact by name, so it survives a restore that rebuilds ids (P74-09, D-360). The
+    /// slices point into this world's arena, which a restore never frees.
+    pub const KeptFact = struct {
+        subject: []const u8,
+        relation: []const u8,
+        rel_type: RelationType,
+        object_kind: ObjectKind,
+        /// The object's name when the relation holds things, else null and `value` holds it.
+        object_name: ?[]const u8,
+        value: u32,
+        /// Ticks left before it expires, or 0 for never.
+        ttl: u64,
+    };
+
+    /// The kept facts as they stand, by name. The caller frees the list.
+    pub fn capture_kept(self: *const World, gpa: std.mem.Allocator) !std.ArrayListUnmanaged(KeptFact) {
+        var out: std.ArrayListUnmanaged(KeptFact) = .empty;
+        errdefer out.deinit(gpa);
+        if (self.kept_relations.items.len == 0) return out;
+        const slice = self.facts.slice();
+        for (0..self.facts.len) |i| {
+            const meta = self.get_relation_meta(slice.items(.relation)[i]) orelse continue;
+            if (!self.is_kept_name(meta.name)) continue;
+            const subject = self.get_entity_name(slice.items(.subject)[i]) orelse continue;
+            const raw = slice.items(.object_or_value)[i];
+            const object_name = if (meta.object_kind == .entity) self.get_entity_name(EntityId.from_int(raw)) else null;
+            if (meta.object_kind == .entity and object_name == null) continue;
+            const expires = slice.items(.expires_at_tick)[i];
+            if (expires != 0 and expires <= self.current_tick) continue;
+            try out.append(gpa, .{
+                .subject = subject,
+                .relation = meta.name,
+                .rel_type = meta.rel_type,
+                .object_kind = meta.object_kind,
+                .object_name = object_name,
+                .value = raw,
+                .ttl = if (expires == 0) 0 else expires - self.current_tick,
+            });
+        }
+        return out;
+    }
+
+    /// Replaces every kept relation's facts with `kept`, re-binding each name, so a thing named
+    /// at run time (a typed name) is interned again when the restored world lacks it.
+    pub fn reapply_kept(self: *World, kept: []const KeptFact) !void {
+        for (self.kept_relations.items) |name| {
+            if (self.lookup_relation(name)) |relation| _ = self.forget_any(relation, null);
+        }
+        for (kept) |fact| {
+            const subject = try self.intern_entity(fact.subject);
+            const relation = try self.intern_relation_kind(fact.relation, fact.rel_type, fact.object_kind);
+            const object: u32 = if (fact.object_name) |name| (try self.intern_entity(name)).to_int() else fact.value;
+            try self.remember(subject, relation, object, fact.ttl);
+        }
     }
 
     /// The axis bound of `relation`, or null when it has none or only a declared range.
@@ -975,6 +1064,10 @@ pub const World = struct {
 
     /// Restores the complete World state from a reader.
     pub fn restore_state(self: *World, reader: anytype) !void {
+        // Kept facts never roll back (P74-09, D-360): taken by name before the snapshot replaces
+        // the names, and laid over the snapshot's own once it has.
+        var kept = try self.capture_kept(self.backing_allocator);
+        defer kept.deinit(self.backing_allocator);
         var magic: [4]u8 = undefined;
         try reader.readSliceAll(&magic);
         if (!std.mem.eql(u8, &magic, "BSPK")) {
@@ -1128,6 +1221,7 @@ pub const World = struct {
         // A save written before a bound existed, or edited by hand, may hold a value outside it.
         // Bounds are program data and survive the restore (D-144).
         self.clamp_bounded_facts();
+        if (self.kept_relations.items.len > 0) try self.reapply_kept(kept.items);
     }
 
     /// Creates a complete independent deep copy of this World arena (D-003, D-027).
@@ -1144,6 +1238,7 @@ pub const World = struct {
         var read_stream: std.Io.Reader = .fixed(stream_buf.items);
         try cloned.restore_state(&read_stream);
         try cloned.value_bounds.appendSlice(cloned.allocator(), self.value_bounds.items);
+        try cloned.copy_kept_from(self);
         var names = self.display_names.iterator();
         while (names.next()) |entry| try cloned.set_display_name(EntityId.from_int(entry.key_ptr.*), entry.value_ptr.*);
         var phrases = self.phrase_overrides.iterator();
@@ -1499,6 +1594,70 @@ test "P31-01: World.clone creates independent deep copy for branch world forking
     try testing.expectEqual(@as(u64, 1), tangent.current_tick);
     try testing.expect(primary.has_fact(hero, in_room, bedroom.to_int()));
     try testing.expectEqual(@as(u64, 0), primary.current_tick);
+}
+
+test "P74-09: a restore keeps the live kept facts by name; a fresh world takes the snapshot's" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    const hero = try world.intern_entity("Hero");
+    const slot = try world.intern_entity("Slot1");
+    const unlocked = try world.intern_relation_kind("Unlocked", .set, .entity);
+    const portrait = try world.intern_relation_kind("Portrait", .property, .number);
+    const lit = try world.intern_relation("Lit", .set);
+    try world.keep_relation(unlocked);
+    try world.keep_relation(portrait);
+    try world.keep_relation(unlocked);
+    try testing.expectEqual(@as(usize, 2), world.kept_relations.items.len);
+    try world.remember(hero, portrait, 1, 0);
+
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    var lw = ListWriter.init(&bytes);
+    try world.save_state(&lw.writer);
+
+    // After the snapshot: a kept fact naming a thing the snapshot never saw (a typed name), a
+    // changed kept value, a kept fact with a timer, and an ordinary fact.
+    const typed = try world.intern_entity("Zed");
+    try world.remember(hero, unlocked, typed.to_int(), 0);
+    try world.remember(hero, unlocked, slot.to_int(), 0);
+    try world.remember(hero, portrait, 3, 0);
+    try world.remember(slot, lit, 0, 0);
+    world.current_tick = 10;
+    try world.remember(slot, unlocked, hero.to_int(), 5);
+
+    var stream: std.Io.Reader = .fixed(bytes.items);
+    try world.restore_state(&stream);
+    try testing.expectEqual(@as(u64, 0), world.current_tick);
+    const h = world.lookup_entity("Hero").?;
+    const s = world.lookup_entity("Slot1").?;
+    const z = world.lookup_entity("Zed").?;
+    try testing.expect(world.has_fact(h, world.lookup_relation("Unlocked").?, z.to_int()));
+    try testing.expect(world.has_fact(h, world.lookup_relation("Unlocked").?, s.to_int()));
+    try testing.expectEqual(@as(?u32, 3), world.get_property(h, world.lookup_relation("Portrait").?));
+    try testing.expect(!world.has_fact(s, world.lookup_relation("Lit").?, null));
+    // The timer keeps its five ticks from the restored clock.
+    const timed_at = blk: {
+        const slice = world.facts.slice();
+        for (0..world.facts.len) |i| if (slice.items(.subject)[i] == s and slice.items(.relation)[i] == world.lookup_relation("Unlocked").?) break :blk slice.items(.expires_at_tick)[i];
+        break :blk 0;
+    };
+    try testing.expectEqual(@as(u64, 5), timed_at);
+
+    // A fresh world (a clone, a branch) has no kept list until after its restore, so it takes
+    // the snapshot's kept facts; a write to the clone stays in the clone.
+    var cloned = try world.clone(testing.allocator);
+    defer cloned.deinit();
+    try testing.expectEqual(@as(usize, 2), cloned.kept_relations.items.len);
+    try testing.expectEqual(@as(?u32, 3), cloned.get_property(h, cloned.lookup_relation("Portrait").?));
+    try cloned.remember(h, cloned.lookup_relation("Portrait").?, 9, 0);
+    try testing.expectEqual(@as(?u32, 3), world.get_property(h, world.lookup_relation("Portrait").?));
+
+    var fresh = try World.init(testing.allocator, 1024 * 1024);
+    defer fresh.deinit();
+    var again: std.Io.Reader = .fixed(bytes.items);
+    try fresh.restore_state(&again);
+    try testing.expectEqual(@as(?u32, 1), fresh.get_property(fresh.lookup_entity("Hero").?, fresh.lookup_relation("Portrait").?));
 }
 
 test "P74-06: a declared range clamps unsigned or signed, and is never an axis" {

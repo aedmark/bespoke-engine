@@ -1260,6 +1260,41 @@ test "P48-08: a slot from another build is refused, not recovered from its backu
     _ = try sm.load_slot(1, &world, null, null);
 }
 
+test "P74-09: RESTORE and a load from another build keep the live kept facts" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    const hero = try world.intern_entity("Hero");
+    const unlocked = try world.intern_relation_kind("Unlocked", .set, .entity);
+    const gold = try world.intern_relation_kind("Gold", .property, .number);
+    const ng = try world.intern_entity("NewGamePlus");
+    try world.keep_relation(unlocked);
+    try world.remember(hero, gold, 5, 0);
+    const build = ProgramIdentity{ .fingerprint = 101, .save_version = 4 };
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    var lw = ListWriter.init(&bytes);
+    _ = try write_save_state(testing.allocator, &lw.writer, &world, null, null, .{ .program = build });
+
+    // Unlocked after the save, and Gold spent: RESTORE brings the Gold back, not the lock.
+    try world.remember(hero, unlocked, ng.to_int(), 0);
+    try world.remember(hero, gold, 1, 0);
+    var same: std.Io.Reader = .fixed(bytes.items);
+    _ = try read_save_state_for(testing.allocator, &same, &world, null, null, build);
+    const h = world.lookup_entity("Hero").?;
+    try testing.expectEqual(@as(?u32, 5), world.get_property(h, world.lookup_relation("Gold").?));
+    try testing.expect(world.has_fact(h, world.lookup_relation("Unlocked").?, world.lookup_entity("NewGamePlus").?.to_int()));
+
+    // Another build with the same save version loads by name and keeps the live kept facts too.
+    try world.remember(h, world.lookup_relation("Gold").?, 2, 0);
+    var other: std.Io.Reader = .fixed(bytes.items);
+    const meta = try read_save_state_for(testing.allocator, &other, &world, null, null, .{ .fingerprint = 202, .save_version = 4 });
+    try testing.expect(meta.routines_restarted);
+    const h2 = world.lookup_entity("Hero").?;
+    try testing.expectEqual(@as(?u32, 5), world.get_property(h2, world.lookup_relation("Gold").?));
+    try testing.expect(world.has_fact(h2, world.lookup_relation("Unlocked").?, world.lookup_entity("NewGamePlus").?.to_int()));
+}
+
 test "P48-08: a build with the same save version loads another build's facts by name" {
     const testing = std.testing;
     // The old build numbers Hero, Lamp, Coin; the new one meets Coin first and adds Wren.
@@ -1696,12 +1731,17 @@ fn load_from_other_build(
         if (meta.object_kind == .entity and saved.get_entity_name(EntityId.from_int(facts.items(.object_or_value)[i])) == null) return SaveError.SaveNotTranslatable;
     }
 
+    // Kept facts never roll back (P74-09, D-360): the live ones stay, by name, and the save's
+    // own are skipped, as `World.restore_state` does for a same-build load.
+    var kept = try world.capture_kept(allocator);
+    defer kept.deinit(allocator);
     world.facts.shrinkRetainingCapacity(0);
     world.recently_expired_count = 0;
     world.current_tick = saved.current_tick;
     for (0..saved.facts.len) |i| {
         const meta = saved.get_relation_meta(facts.items(.relation)[i]).?;
         if (meta.object_kind == .transient) continue;
+        if (world.is_kept_name(meta.name)) continue;
         const subject = try world.intern_entity(saved.get_entity_name(facts.items(.subject)[i]) orelse continue);
         const relation = try world.intern_relation_kind(meta.name, meta.rel_type, meta.object_kind);
         const raw = facts.items(.object_or_value)[i];
@@ -1713,6 +1753,7 @@ fn load_from_other_build(
         if (expires != 0 and expires <= saved.current_tick) continue;
         try world.remember(subject, relation, object, if (expires == 0) 0 else expires - saved.current_tick);
     }
+    if (world.kept_relations.items.len > 0) try world.reapply_kept(kept.items);
 
     if (vm) |v| {
         for (v.fibers.items) |*f| f.deinit();

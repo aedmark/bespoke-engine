@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Kept relations (P74-09, first part):** `kept relation Unlocked(who, what)` with `profile "mygame"` keeps a relation's facts through UNDO, rewind, RESTORE, and RESTART. They last for the session for now; storing them between sessions comes next. A game that keeps a relation needs this release.
 - **Comparing two properties (P74-08):** `if Rep(Hero) >= Mask(Hero):` compares two values in `if`, `else if`, `wait until`, and choice guards. Each side is read by its own range, and a side with no value makes the comparison false. A game that uses it needs this release.
 - **Changing numbers (P74-07):** `raise Trust(Hero) by 6`, `lower Trust(Hero) by Cost(Item)`, and `raise Rep(Hero) by 5 scaled by Boost(Hero) / 4` change a number property in place, clamped into its range or axis and never wrapping past 0 or 4294967295. `roll 2d6 into Pips(Hero)` and `roll 3 to 18 into Str(Hero)` store a roll. A game that uses `raise` or `lower` needs this release.
 - **Declared ranges (P74-06):** `property Trust(who, value) from 0 to 100` bounds a number property. A value written while the game runs clamps into the range; a literal outside it, such as `remember Trust(Hero, 140)`, is refused at check with `ValueOutOfRange`. A range below 0 holds negative numbers, which a say line cannot print yet. A dilemma, appeal, or drift still weighs only an `axis`.

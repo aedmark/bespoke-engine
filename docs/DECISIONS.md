@@ -2080,7 +2080,7 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Consequences.** Still open from Q-025: whether authored hints may add tiers beyond the generated three (Peter: if a fourth tier is presentational it should be adjustable), and what a game with several spellbooks looks like (`host.cast` names a spell, not a book). P48-13 builds the rest.
 
-## D-168 Rewind and Load Restore Everything, Dice Included; the Seed Belongs to the Run, and a Branch Rolls Its Own (2026-11-22, status: accepted; answers Q-026)
+## D-168 Rewind and Load Restore Everything, Dice Included; the Seed Belongs to the Run, and a Branch Rolls Its Own (2026-11-22, status: accepted, point 1 amended by D-360; answers Q-026)
 
 **Context.** Q-026: `roll` drew from one generator per VM, seeded 42 at VM creation and never saved or snapshotted, and `host.Timeline` snapshots held the world and temporal envelope but not fibers, so a rewind stepped facts back while routines carried on and the same action could roll differently. Peter Spicer's review (2026-11-22): the question is what the player expects and what the randomness is for, real risk or variety; a player who rewinds to escape bad luck expects a fresh roll, while rewinding to escape a used-up object points to a design problem; a load or rewind should restore routines exactly, since a guard moved by the restore can soft-lock a game that was winnable when saved, and players expect the exact world they left; a game does not seed, it asks for a roll, and the save keeps the seed and generator state and reuses them on reload, with a seed override at start for test suites; and a branch world takes its own source of randomness, the future never affecting the present, with its outcome kept in the saved state so a save can be audited for whether the branch became canonical.
 
@@ -3499,7 +3499,7 @@ Decision (P59-04): the statements `hands off` and `hands on`.
 3. A turn-clock host keeps ticking while it holds, so the beat plays out in the turn that started it, up to `host.MAX_HANDS_OFF_TICKS` (240) extra ticks; then the player has the clock back. `host.settle_more` is the one rule every turn host's loop asks (it also carries D-270's settle).
 4. `hands` stays a usable name: the words match only with `off` or `on` after them on the line.
 
-## D-275 Game Over Offers Restart, Restore, and Undo (2026-12-04, status: accepted)
+## D-275 Game Over Offers Restart, Restore, and Undo (2026-12-04, status: accepted, amended by D-360)
 
 Classic adventures ended a lost or won game with a prompt to restart, restore, or undo, where BeSpoke scripts hand-rolled an ending with a room hook that refused every command (P59-01).
 
@@ -3524,7 +3524,7 @@ Decision (P59-06):
 
 No package section: a spoken line compiles to an ordinary handler, so `RESP` holds only reply lines. Converting the showcases moved one proof golden, The Well of Three Tides, whose fact digest hashes entity ids that the new declaration order interns differently; its transcript is unchanged.
 
-## D-277 Browser Pages Keep One Saved Game (2026-12-05, status: accepted)
+## D-277 Browser Pages Keep One Saved Game (2026-12-05, status: accepted, amended by D-360)
 
 D-275 offered RESTORE only in the desktop window, since Wasm has no storage and the browser runtime kept no saves (P59-07).
 
@@ -4524,6 +4524,20 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 **Consequences.** A package comparing two properties needs this release's reader; every other package is byte-identical. The D-350 validator test that refused flag 8 now refuses 8 beside a value and refuses 0x20.
 
 **Alternatives:** lowering to two `query_property` reads and `gte` (rejected: a missing value would read 0, and `gte` is unsigned); a new opcode (rejected by Q-041: a flag bit costs nothing in 1.x packages that do not use it); reading the right side by the left's sign (rejected: a signed range against an unsigned property would misorder).
+
+## D-360 Kept Relations: Facts No Rollback Undoes (2026-12-16, status: accepted, first part; P74-09, Q-042, amends D-168 point 1, D-275, D-277)
+**Context.** T.R.S. keeps its Case Files, an NG+ unlock, and a portrait choice across every run, with a Reset Data action. Before this, UNDO, rewind, RESTORE, and RESTART rolled every fact back. Q-042 chose per-relation keeping with a named profile. Not every rollback passes through `World.restore_state`: the load from another build clears facts by hand, and a clone or branch is built by restoring into a fresh world. A restore also rebuilds entity and relation ids from the snapshot. The maintainer split P74-09 into two commits (2026-12-16): this one keeps facts across every rollback in memory; the second stores the profile (native file, browser storage, Studio memory, headless `--profile`).
+
+**Decision.**
+1. `kept relation Rel(...)` and `kept property Rel(...)` mark a relation kept. A script that keeps one names its store with `profile "<key>"` (`KeptNeedsProfile` otherwise). A key is 1 to 32 letters, digits, `-`, or `_`, so it can name a file and a storage key without leaving the saves folder (maintainer). A top-level `remember` on a kept relation is refused (`KeptInOpening`): the opening runs again at each new run. Reset Data is `forget` lines in a handler.
+2. `World.kept_relations` holds the kept relations by name, as program data beside `value_bounds`. `restore_state` takes the kept facts by name before the snapshot replaces the names, drops the snapshot's kept facts, and lays the live ones back, re-interning each name, so a thing named at run time comes back. A timer keeps its remaining ticks from the restored clock. This one rule covers UNDO, RESTART, a same-build RESTORE, a rewind, and the browser scrub.
+3. A fresh world has no kept list, so a restore into it takes the snapshot's kept facts. `World.clone` and the branch rebuild in `temporal_snapshot` copy the list after their restore. A branch therefore starts with the real world's kept facts, and its own kept writes stay in the branch; they reach the real world only through the branch's `keep` lines (D-235).
+4. The load from another build keeps the live kept facts and skips the save's, by name, as point 2 does.
+5. The required `KEPT` package section holds the profile key and the kept relations, written only when a script keeps one; the loader refuses a bad key, an unknown relation, or a repeat.
+
+**Consequences.** D-168 point 1 now reads: a rewind restores everything except kept facts. D-275's RESTART, RESTORE, and UNDO, and D-277's browser load, keep kept facts likewise. A package without kept relations is byte-identical; one with them needs this release's reader. Until the second part lands, kept facts last only as long as the session: a new program load, an app restart, or a page reload drops them. The far-compile footprint counts kept relations as program data.
+
+**Alternatives:** a kept subject (rejected by Q-042: per relation); a separate store outside World (rejected: against D-003 and D-007); keeping by relation id (rejected: a restore rebuilds ids); a flag each host passes to keep facts on its own restore calls (rejected: every host would have to remember it, and a fresh world needs the opposite).
 
 ## Open questions
 

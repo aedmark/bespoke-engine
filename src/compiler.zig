@@ -110,7 +110,7 @@ const Footprint = struct {
             .facts = world.fact_count(),
             .tick = world.current_tick,
             .names = world.display_names.count() + world.phrase_overrides.count(),
-            .bounds = world.value_bounds.items.len,
+            .bounds = world.value_bounds.items.len + world.kept_relations.items.len,
             .places = if (spatial) |sp| sp.graph.waypoints.items.len + sp.hotspots.items.len + sp.portals.items.len +
                 sp.grids.items.len + sp.floors.items.len + sp.agents.count() else 0,
         };
@@ -1263,6 +1263,9 @@ fn failure_message(err: anyerror) []const u8 {
         error.NumberNeedsProperty => "raise, lower, roll into, and their amounts need a property that holds numbers",
         error.NegativeAmount => "an amount is a whole number from 0; to take away, use lower",
         error.InvalidRollSpan => "a span runs from its lower end to its higher one, at most 255 values, such as roll 3 to 18",
+        error.KeptNeedsProfile => "a kept relation needs a profile line naming its store, such as profile \"mygame\"",
+        error.KeptInOpening => "a kept relation cannot be set at the top level, which runs again at every new run; set it in a handler",
+        error.InvalidKeptRelation => "a kept relation is not known to this program",
         error.ValueOutOfRange => "this property has a declared range, and the value must be a whole number inside it",
         error.InvalidValueBound => "this property already has another range or is an axis; a relation has one range",
         error.UnknownPlaceholder => "a say text names something it cannot fill: use {Relation(Subject)}, {count Relation(a, b)}, a handler's parameter, such as {who}, or a 'text' block's name",
@@ -4116,6 +4119,39 @@ test "P74-01: a fact takes at most two arguments and no more than its declaratio
         \\  say Hero: "Poured."
     );
     try testing.expect(cue.is_valid);
+}
+
+test "P74-09: a kept relation needs a profile, stays out of the opening, and the key is safe" {
+    const testing = std.testing;
+    const ok = check_source(testing.allocator,
+        \\entity Hero, Slot
+        \\profile "trs-2_x"
+        \\kept relation Unlocked(who, what)
+        \\kept property Portrait(who, n)
+        \\on cue Reset(Hero):
+        \\  forget Unlocked(_)
+        \\  forget Portrait(Hero)
+        \\on cue Find(Hero):
+        \\  remember Unlocked(Hero, Slot)
+        \\
+    );
+    try testing.expect(ok.is_valid);
+    const Case = struct { source: []const u8, kind: []const u8 };
+    const cases = [_]Case{
+        .{ .kind = "KeptNeedsProfile", .source = "entity Hero\nkept relation Unlocked(who)\n" },
+        .{ .kind = "KeptInOpening", .source = "entity Hero\nprofile \"p\"\nkept relation Unlocked(who)\nremember Unlocked(Hero)\n" },
+        .{ .kind = "UnexpectedToken", .source = "entity Hero\nprofile \"../x\"\n" },
+        .{ .kind = "UnexpectedToken", .source = "entity Hero\nprofile \"\"\n" },
+        .{ .kind = "UnexpectedToken", .source = "entity Hero\nprofile \"abcdefghijklmnopqrstuvwxyz0123456\"\n" },
+        .{ .kind = "UnexpectedToken", .source = "entity Hero\nprofile \"a\"\nprofile \"b\"\n" },
+    };
+    for (cases) |c| {
+        const res = check_source(testing.allocator, c.source);
+        if (res.is_valid or !std.mem.eql(u8, c.kind, res.kind())) {
+            std.debug.print("case {s}: got {s}\n", .{ c.source, if (res.is_valid) "valid" else res.kind() });
+            return error.TestUnexpectedResult;
+        }
+    }
 }
 
 test "P74-07: raise, lower, and roll into are checked for a number property and sound amounts" {

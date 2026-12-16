@@ -1,0 +1,8 @@
+# The opening runs again at each new run, so it cannot set a kept relation.
+# pins: D-360
+# expect error: KeptInOpening 8:10
+
+entity Hero
+profile "demo"
+kept relation Unlocked(who)
+remember Unlocked(Hero)

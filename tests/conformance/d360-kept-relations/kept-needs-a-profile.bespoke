@@ -1,0 +1,7 @@
+# A kept relation lives in a named store, so a script that keeps one names its profile.
+# pins: D-360
+# expect error: KeptNeedsProfile 7:15
+
+entity Hero
+
+kept relation Unlocked(who)

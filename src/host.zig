@@ -5519,6 +5519,73 @@ test "P74-03: a number a guard or trigger binds prints as a number in a say line
     try testing.expectEqualStrings("Hero: \"Banked 5.\"", rule.message().?);
 }
 
+test "P74-09: RESTART, UNDO, and a rewind keep a kept relation's facts" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Yard
+        \\cast: Hero
+        \\props: Slot1, Slot2
+        \\marks: Gate
+        \\profile "trs"
+        \\kept relation Unlocked(who, what)
+        \\property Gold(who, n)
+        \\on cue Find(Hero):
+        \\  remember Unlocked(Hero, Slot1)
+        \\  remember Gold(Hero, 1)
+        \\on cue Again(Hero):
+        \\  remember Unlocked(Hero, Slot2)
+        \\  remember Gold(Hero, 2)
+        \\remember Gold(Hero, 0)
+    );
+    defer compiled.deinit();
+    try testing.expectEqualStrings("trs", compiled.profile_key());
+    const hero = world.lookup_entity("Hero").?;
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    var endings = Endings.init(testing.allocator);
+    defer endings.deinit();
+    try endings.begin(&vm);
+    var timeline = Timeline.init(testing.allocator);
+    defer timeline.deinit();
+    try timeline.record(&world);
+
+    const Has = struct {
+        fn slot(w: *World, name: []const u8) bool {
+            return w.has_fact(w.lookup_entity("Hero").?, w.lookup_relation("Unlocked").?, w.lookup_entity(name).?.to_int());
+        }
+        fn gold(w: *World) ?u32 {
+            return w.get_property(w.lookup_entity("Hero").?, w.lookup_relation("Gold").?);
+        }
+    };
+    _ = try vm.fire_cue(&compiled, "Find", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(Has.slot(&world, "Slot1"));
+    try testing.expectEqual(@as(?u32, 1), Has.gold(&world));
+
+    // A rewind to the opening: Gold rolls back, the unlock stays.
+    _ = try timeline.restore(&world, 0);
+    try testing.expectEqual(@as(?u32, 0), Has.gold(&world));
+    try testing.expect(Has.slot(&world, "Slot1"));
+
+    // UNDO of a turn that unlocked Slot2: Gold rolls back, both unlocks stay.
+    try endings.turn.record(&vm);
+    _ = try vm.fire_cue(&compiled, "Again", world.lookup_entity("Hero").?, null, null);
+    _ = try tick(&vm, &compiled);
+    _ = try endings.carry_out(&vm, .undo);
+    try testing.expectEqual(@as(?u32, 0), Has.gold(&world));
+    try testing.expect(Has.slot(&world, "Slot1") and Has.slot(&world, "Slot2"));
+
+    // RESTART: the run as play began, with every unlock kept.
+    _ = try endings.carry_out(&vm, .restart);
+    try testing.expectEqual(@as(?u32, 0), Has.gold(&world));
+    try testing.expect(Has.slot(&world, "Slot1") and Has.slot(&world, "Slot2"));
+}
+
 test "P74-07: raise and lower clamp, saturate, scale with rounding, and start a missing value from its range" {
     const compiler = @import("compiler.zig");
     var world = try World.init(testing.allocator, 256 * 1024);

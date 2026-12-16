@@ -201,6 +201,8 @@ pub const TemporalSnapshot = struct {
             try branch.value_bounds.appendSlice(branch.allocator(), primary_world.value_bounds.items);
             var stream: std.Io.Reader = .fixed(branch_bytes);
             try branch.restore_state(&stream);
+            // After the restore, so the branch takes the snapshot's kept facts (D-360).
+            try branch.copy_kept_from(primary_world);
             var names = primary_world.display_names.iterator();
             while (names.next()) |entry| try branch.set_display_name(EntityId.from_int(entry.key_ptr.*), entry.value_ptr.*);
             var phrases = primary_world.phrase_overrides.iterator();

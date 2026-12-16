@@ -389,7 +389,13 @@ pub const RelationDecl = struct {
     arity: u8 = 0,
     /// `property Rel(subject, value) from A to B` (P74-06, D-357): the declared range.
     range: ?ValueRange = null,
+    /// `kept relation` or `kept property` (P74-09, D-360): its facts never roll back.
+    kept: bool = false,
+    line: u32 = 0,
 };
+
+/// The longest `profile` key (P74-09, D-360).
+pub const MAX_PROFILE_KEY = 32;
 
 /// A property's declared range, in the bounds `World.range_relation` takes.
 pub const ValueRange = struct { min: i64, max: i64 };
@@ -1039,6 +1045,9 @@ pub const AST = struct {
     regions: std.ArrayListUnmanaged(RegionDecl) = .empty,
     /// `player <Name>` (P50-14, D-214): the actor clicks and typed commands act for.
     player: ?NameDecl = null,
+    /// `profile "<key>"` (P74-09, D-360): names the store kept relations live in; `text` holds
+    /// the key.
+    profile: ?NameDecl = null,
     speeds: std.ArrayListUnmanaged(SpeedDecl) = .empty,
     /// `party <Name>, <Name>...` (P50-25, D-222): the characters the player switches between,
     /// in portrait order; `party_line` is its line.
@@ -1413,23 +1422,7 @@ pub const Parser = struct {
                         } else break;
                     }
                 },
-                .kw_relation, .kw_property => {
-                    const is_prop = self.current.tag == .kw_property;
-                    try self.advance();
-                    const name = (try self.expect(.identifier)).slice;
-                    _ = try self.expect(.lparen);
-                    var arity: u8 = 0;
-                    while (self.current.tag != .rparen and self.current.tag != .eof) {
-                        if (self.current.tag != .comma) arity +|= 1;
-                        _ = try self.advance();
-                    }
-                    const close = try self.expect(.rparen);
-                    var range: ?ValueRange = null;
-                    if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "from") and self.current.line == close.line) {
-                        range = try self.parse_value_range(is_prop, arity);
-                    }
-                    try ast.relations.append(.{ .name = name, .is_property = is_prop, .arity = arity, .range = range });
-                },
+                .kw_relation, .kw_property => try ast.relations.append(try self.parse_relation_decl(false)),
                 .kw_remember => {
                     const remember_line: u32 = @intCast(self.current.line);
                     const stmt = try self.parse_remember_stmt();
@@ -1916,6 +1909,26 @@ pub const Parser = struct {
                             if (std.mem.eql(u8, prior.entity, entity)) return self.error_at(thing, "'{s}' is named twice", .{entity});
                         }
                         try ast.display_names.append(self.allocator, .{ .entity = entity, .text = text, .line = @intCast(start.line) });
+                        continue;
+                    }
+                    // `kept relation ...` and `profile "<key>"` (P74-09, D-360), matched by the
+                    // token after them, so both words stay usable names.
+                    if (std.mem.eql(u8, start.slice, "kept") and self.current.line == start.line and
+                        (self.current.tag == .kw_relation or self.current.tag == .kw_property))
+                    {
+                        try ast.relations.append(try self.parse_relation_decl(true));
+                        continue;
+                    }
+                    if (std.mem.eql(u8, start.slice, "profile") and self.current.line == start.line and self.current.tag == .string_literal) {
+                        const tok = try self.expect(.string_literal);
+                        if (ast.profile != null) return self.error_at(start, "the profile is named twice", .{});
+                        // The key becomes a file name and a browser storage key, so it holds no
+                        // dot or slash that could leave the saves folder.
+                        const ok = tok.slice.len >= 1 and tok.slice.len <= MAX_PROFILE_KEY and for (tok.slice) |c| {
+                            if (!(std.ascii.isAlphanumeric(c) or c == '-' or c == '_')) break false;
+                        } else true;
+                        if (!ok) return self.error_at(tok, "a profile key is 1 to {d} letters, digits, '-', or '_', such as profile \"trs\"", .{MAX_PROFILE_KEY});
+                        ast.profile = .{ .entity = "", .text = tok.slice, .line = @intCast(start.line) };
                         continue;
                     }
                     // `player <Name>` (P50-14, D-214), matched like `name`, so `player` stays a usable name.
@@ -4003,6 +4016,27 @@ pub const Parser = struct {
             return self.set_error("expected '{s}', found '{s}'", .{ expected, self.current.slice });
         }
         try self.advance();
+    }
+
+    /// `relation R(...)` or `property P(...) [from A to B]`, at the keyword; `kept` when a
+    /// `kept` word came before it (P74-09, D-360).
+    fn parse_relation_decl(self: *Parser, kept: bool) !RelationDecl {
+        const is_prop = self.current.tag == .kw_property;
+        const line: u32 = @intCast(self.current.line);
+        try self.advance();
+        const name = (try self.expect(.identifier)).slice;
+        _ = try self.expect(.lparen);
+        var arity: u8 = 0;
+        while (self.current.tag != .rparen and self.current.tag != .eof) {
+            if (self.current.tag != .comma) arity +|= 1;
+            _ = try self.advance();
+        }
+        const close = try self.expect(.rparen);
+        var range: ?ValueRange = null;
+        if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "from") and self.current.line == close.line) {
+            range = try self.parse_value_range(is_prop, arity);
+        }
+        return .{ .name = name, .is_property = is_prop, .arity = arity, .range = range, .kept = kept, .line = line };
     }
 
     /// `from A to B` after a property's parameters (P74-06, D-357). A negative minimum makes
