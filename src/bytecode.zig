@@ -198,6 +198,14 @@ pub const Opcode = enum(u8) {
     jump_if_false_far = 0x6D,
     /// As `loop`; operand: u32 offset.
     loop_far = 0x6E,
+
+    /// `raise Rel(S) by A [scaled by X / N]` and `lower ...` (P74-07, D-358). Pops the scale
+    /// numerator X, the amount A, the relation, and the subject. Operands: flags: u8 (bit 0
+    /// lower, bit 1 A is signed, bit 2 X is signed; the rest zero), divisor N: u32, at least 1.
+    /// Adds or takes A * X / N, rounded half away from zero, to the subject's value, which
+    /// starts from 0 clamped into the relation's bound when missing, and stores the result
+    /// clamped into the bound, or saturated at 0 and maxInt(u32) when there is none.
+    adjust = 0x70,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -208,6 +216,12 @@ pub const MAX_TEXT_VALUES: u8 = 8;
 /// alone; a larger one uses the far forms throughout.
 pub const MAX_BYTECODE_LEN: usize = 1 << 20;
 /// The ceiling of the near forms' 16-bit absolute PCs, and of every package through 1.13 (D-189).
+/// `adjust`'s flag bits (P74-07, D-358).
+pub const ADJUST_LOWER: u8 = 1;
+pub const ADJUST_AMOUNT_SIGNED: u8 = 2;
+pub const ADJUST_SCALE_SIGNED: u8 = 4;
+pub const ADJUST_FLAGS: u8 = ADJUST_LOWER | ADJUST_AMOUNT_SIGNED | ADJUST_SCALE_SIGNED;
+
 pub const MAX_NEAR_BYTECODE_LEN: usize = std.math.maxInt(u16);
 /// Fixed slot capacity of `EmittedCue.args`.
 pub const MAX_CUE_ARGS: u8 = 4;
@@ -321,6 +335,11 @@ pub fn validate(code: []const u8) ValidationError!void {
                 if (code[pc - 5] > 7) return error.InvalidOperand;
             },
             .count_facts => try skip_bytes(code, &pc, 1),
+            .adjust => {
+                try skip_bytes(code, &pc, 5);
+                if (code[pc - 5] & ~ADJUST_FLAGS != 0) return error.InvalidOperand;
+                if (std.mem.readInt(u32, code[pc - 4 ..][0..4], .little) == 0) return error.InvalidOperand;
+            },
             .forget_any => {
                 if (pc >= code.len) return error.TruncatedBytecode;
                 if (code[pc] > 1) return error.InvalidOperand;
@@ -506,6 +525,14 @@ pub const BytecodeChunk = struct {
         _ = try self.emit_op(.walk_to);
     }
 
+    /// `adjust` (P74-07, D-358): the subject, relation, amount, and scale are already pushed.
+    pub fn emit_adjust(self: *BytecodeChunk, flags: u8, divisor: u32) !void {
+        std.debug.assert(flags & ~ADJUST_FLAGS == 0 and divisor > 0);
+        _ = try self.emit_op(.adjust);
+        try self.emit_u8(flags);
+        try self.emit_u32(divisor);
+    }
+
     pub fn emit_roll_dice(self: *BytecodeChunk, count_val: u8, sides: u8) !void {
         _ = try self.emit_op(.roll_dice);
         try self.emit_u8(count_val);
@@ -669,6 +696,18 @@ test "P74-02: validate reads forget_any's has-object byte and refuses any value 
     try validate(&.{ op, 1, @intFromEnum(Opcode.ret) });
     try testing.expectError(error.InvalidOperand, validate(&.{ op, 2, @intFromEnum(Opcode.ret) }));
     try testing.expectError(error.TruncatedBytecode, validate(&.{op}));
+}
+
+test "P74-07: validate reads adjust's flags and divisor, refusing unknown bits and a zero divisor" {
+    const testing = std.testing;
+    const op = @intFromEnum(Opcode.adjust);
+    const ret = @intFromEnum(Opcode.ret);
+    try testing.expectEqual(@as(u8, 0x70), op);
+    try validate(&.{ op, 0, 1, 0, 0, 0, ret });
+    try validate(&.{ op, 7, 4, 0, 0, 0, ret });
+    try testing.expectError(error.InvalidOperand, validate(&.{ op, 8, 1, 0, 0, 0, ret }));
+    try testing.expectError(error.InvalidOperand, validate(&.{ op, 0, 0, 0, 0, 0, ret }));
+    try testing.expectError(error.TruncatedBytecode, validate(&.{ op, 0, 1, 0 }));
 }
 
 test "P74-04: validate reads the far forms' 32-bit targets and checks each against the code" {

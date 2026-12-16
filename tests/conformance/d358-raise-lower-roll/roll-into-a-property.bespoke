@@ -1,0 +1,19 @@
+# roll writes its total into a property: a span of one value and a one-sided die are certain.
+# pins: D-358
+# ticks: 4
+# input: 0 ring
+# expect line: Keeper: "Pips 7, die 1."
+
+scene: Hall
+cast: Hero, Keeper
+marks: Door
+
+property Pips(who, value)
+property Die(who, value)
+command Rings: "ring"
+player Hero
+
+on cue Rings(who):
+  roll 7 to 7 into Pips(who)
+  roll 1d1 into Die(who)
+  say Keeper: "Pips {Pips(who)}, die {Die(who)}."

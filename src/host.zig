@@ -5519,6 +5519,120 @@ test "P74-03: a number a guard or trigger binds prints as a number in a say line
     try testing.expectEqualStrings("Hero: \"Banked 5.\"", rule.message().?);
 }
 
+test "P74-07: raise and lower clamp, saturate, scale with rounding, and start a missing value from its range" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Yard
+        \\cast: Hero
+        \\marks: Gate
+        \\property Rep(who, value) from 0 to 100
+        \\property Floor(who, value) from 5 to 9
+        \\property Boost(who, value)
+        \\property Mood(who, value) from -5 to 5
+        \\axis Mercy between Vengeance and Pity
+        \\on cue A(Hero):
+        \\  raise Rep(Hero) by 6
+        \\  raise Rep(Hero) by Boost(Hero) scaled by 3 / 2
+        \\  raise Floor(Hero) by 1
+        \\on cue B(Hero):
+        \\  remember Boost(Hero, 5)
+        \\  remember Mood(Hero, -3)
+        \\on cue C(Hero):
+        \\  raise Rep(Hero) by Boost(Hero) scaled by 3 / 2
+        \\  lower Rep(Hero) by 5 scaled by Mood(Hero) / 2
+        \\  lower Boost(Hero) by 9
+        \\  raise Mercy(Hero) by 15
+        \\on cue D(Hero):
+        \\  raise Boost(Hero) by 4294967295
+        \\  raise Boost(Hero) by 4294967295
+        \\  lower Mercy(Hero) by 25
+        \\  raise Rep(Hero) by 1000
+        \\  lower Mood(Hero) by 1
+    );
+    defer compiled.deinit();
+    const hero = world.lookup_entity("Hero").?;
+    const Get = struct {
+        fn val(w: *World, who: EntityId, name: []const u8) i64 {
+            const rel = w.lookup_relation(name).?;
+            const raw = w.get_property(who, rel) orelse return -999;
+            return if (w.value_bound(rel)) |b| (if (b.signed()) @as(i32, @bitCast(raw)) else raw) else raw;
+        }
+    };
+
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    // A missing Rep starts from 0; a missing Boost adds 0; a missing Floor starts from 5.
+    _ = try vm.fire_cue(&compiled, "A", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(i64, 6), Get.val(&world, hero, "Rep"));
+    try testing.expectEqual(@as(i64, 6), Get.val(&world, hero, "Floor"));
+    try testing.expectEqual(@as(i64, -999), Get.val(&world, hero, "Boost"));
+    _ = try vm.fire_cue(&compiled, "B", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    // 5 * 3 / 2 = 7.5 rounds to 8; 5 * -3 / 2 = -7.5 rounds to -8, and lowering by -8 adds 8.
+    // An unranged number saturates at 0; an axis clamps to 10.
+    _ = try vm.fire_cue(&compiled, "C", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(i64, 22), Get.val(&world, hero, "Rep"));
+    try testing.expectEqual(@as(i64, 0), Get.val(&world, hero, "Boost"));
+    try testing.expectEqual(@as(i64, 10), Get.val(&world, hero, "Mercy"));
+    // Saturates at maxInt(u32) rather than wrapping; clamps at each end of a range or axis.
+    _ = try vm.fire_cue(&compiled, "D", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(i64, std.math.maxInt(u32)), Get.val(&world, hero, "Boost"));
+    try testing.expectEqual(@as(i64, -10), Get.val(&world, hero, "Mercy"));
+    try testing.expectEqual(@as(i64, 100), Get.val(&world, hero, "Rep"));
+    try testing.expectEqual(@as(i64, -4), Get.val(&world, hero, "Mood"));
+}
+
+test "P74-07: roll into a property stays within the dice or the span" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Yard
+        \\cast: Hero
+        \\marks: Gate
+        \\property Pips(who, value)
+        \\property Mood(who, value) from -5 to 5
+        \\property Odds(who, value)
+        \\property Low(who, value) from 0 to 3
+        \\on cue Roll(Hero):
+        \\  roll 2d6 into Pips(Hero)
+        \\  roll -5 to 5 into Mood(Hero)
+        \\  roll 0 to 254 into Odds(Hero)
+        \\  roll 3d6 into Low(Hero)
+    );
+    defer compiled.deinit();
+    const hero = world.lookup_entity("Hero").?;
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    var seen_low = false;
+    var seen_high = false;
+    for (0..200) |_| {
+        _ = try vm.fire_cue(&compiled, "Roll", hero, null, null);
+        _ = try tick(&vm, &compiled);
+        const pips = world.get_property(hero, world.lookup_relation("Pips").?).?;
+        try testing.expect(pips >= 2 and pips <= 12);
+        const mood: i32 = @bitCast(world.get_property(hero, world.lookup_relation("Mood").?).?);
+        try testing.expect(mood >= -5 and mood <= 5);
+        seen_low = seen_low or mood == -5;
+        seen_high = seen_high or mood == 5;
+        try testing.expect(world.get_property(hero, world.lookup_relation("Odds").?).? <= 254);
+        // 3d6 is at least 3, so the range's top always holds.
+        try testing.expectEqual(@as(u32, 3), world.get_property(hero, world.lookup_relation("Low").?).?);
+    }
+    try testing.expect(seen_low and seen_high);
+}
+
 test "P74-06: a ranged property clamps a value copied in at run time, and prints it" {
     const compiler = @import("compiler.zig");
     var world = try World.init(testing.allocator, 256 * 1024);

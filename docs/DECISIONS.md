@@ -4497,6 +4497,21 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** clamping a literal silently (rejected by the maintainer: a typo such as 1000 for 100 would pass check); letting a range stand where a dilemma names an axis (rejected by the maintainer: dilemma maths assumes `-10` to `10`); a separate bounds table for ranges (rejected: every write already clamps through `ValueBound`, and one table keeps one clamp path).
 
+## D-358 `raise`, `lower`, and `roll ... into` (2026-12-16, status: accepted; P74-07, Q-041, extends D-357, keeps D-173)
+**Context.** Q-041 chose statement forms over expressions: `raise Rel(S) by N` and `lower`, by a literal or a property, an optional `scaled by X / N` rounding half away from zero, one new opcode; `roll NdM into Rel(S)` and `roll A to B into Rel(S)`; a missing value starting from 0 clamped into the range; unranged numbers unsigned and saturating. The 1.0 `add` and `sub` opcodes wrap, so they cannot carry a saturating change.
+
+**Decision.**
+1. One opcode, `adjust` (0x70), pops the subject, relation, amount, and scale numerator; its operands are a flags byte (lower, amount signed, scale signed) and a u32 divisor of at least 1. The VM computes in i128, so a product of two 32-bit values never overflows, rounds `amount * scale / divisor` half away from zero, and stores the result clamped into the relation's bound or saturated at 0 and `maxInt(u32)`, through `World.remember` with no expiry.
+2. A subject with no value starts from 0 clamped into the bound, so a range `from 5 to 9` starts at 5 (maintainer, 2026-12-16). A property used as the amount or scale that the subject holds no value of counts as 0, as `query_property` reads it (maintainer).
+3. An axis may be raised and lowered, clamped to -10 to 10 (maintainer); drift stays the dilemma's own mechanism.
+4. `scaled by X / N`: X is a whole number or a property; N is a whole number from 1, so no division by zero reaches run time (maintainer). `/` lexes only while the parser reads the scale; everywhere else it stays a stray character (D-353).
+5. `roll NdM into Rel(S)` compiles to `roll_dice` then `remember`; `roll A to B` to `roll_dice 1 (B - A + 1)`, `push A - 1`, the wrapping `add`, and `remember`, exact modulo 2^32 for signed spans as for unsigned ones. A span holds at most 255 values, and each end must be a value the relation can hold, as D-357 refuses other literals. `remember` clamps the stored value.
+6. The target and any property amount are number properties with one named subject; a set relation, a relation that holds things, `_`, and a negative literal amount are refused at check.
+
+**Consequences.** A package using `raise` or `lower` needs this release's reader; one using only `roll ... into` loads in any 1.x reader; other packages are byte-identical. `raise` writes with no expiry, so a value remembered `for N ticks` and then raised keeps no timer. The "never holds" warning counts these statements as writes.
+
+**Alternatives:** lowering `raise` onto `add` and `sub` (rejected by Q-041: they wrap, and clamping needs a bound the 1.0 opcodes cannot read); `/` as a general token (rejected: it would let `Flag(/)` through as a name, undoing D-353); starting a missing value from 0 and clamping only the result (rejected by the maintainer: a raise on a range from 5 would be lost).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

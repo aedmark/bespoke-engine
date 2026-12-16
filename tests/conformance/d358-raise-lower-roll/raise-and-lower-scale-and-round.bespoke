@@ -1,0 +1,22 @@
+# raise starts a missing value from 0; 5 scaled by 3 / 2 is 7.5 and rounds to 8.
+# pins: D-358
+# ticks: 4
+# input: 0 ring
+# expect line: Keeper: "Trust 13."
+
+scene: Hall
+cast: Hero, Keeper
+marks: Door
+
+property Trust(who, value) from 0 to 100
+property Boost(who, amount)
+command Rings: "ring"
+player Hero
+
+on cue Rings(who):
+  raise Trust(who) by 6
+  raise Trust(who) by Boost(who) scaled by 3 / 2
+  lower Trust(who) by 1
+  say Keeper: "Trust {Trust(who)}."
+
+remember Boost(Hero, 5)

@@ -1208,12 +1208,12 @@ fn lexer_failure(lex: *const Lexer, err: anyerror) CheckResult {
     if (lex.string_start) |tok| return CheckResult.failure(tok.line, tok.col, "unterminated string; add a closing double quote").with_kind(err);
     if (err == error.UnexpectedCharacter) {
         if (lex.unexpected) |tok| {
-            // The language has no arithmetic operators yet (Phase 74 adds statement forms,
-            // not expressions), so a sum gets a pointer to the fix rather than a bare refusal.
+            // The language has no arithmetic expressions: P74-07 added `raise` and `lower`
+            // statements, not operators, so a sum gets a pointer to the fix.
             const arithmetic = tok.slice.len == 1 and std.mem.indexOfScalar(u8, "+*/%", tok.slice[0]) != null;
             var buf: [160]u8 = undefined;
             const text = if (arithmetic)
-                std.fmt.bufPrint(&buf, "unexpected character '{s}'; scripts have no arithmetic, so write the result as one number", .{tok.slice}) catch "unexpected character"
+                std.fmt.bufPrint(&buf, "unexpected character '{s}'; values are single numbers, so write the result, or change a value with raise or lower", .{tok.slice}) catch "unexpected character"
             else if (tok.slice[0] < 0x20 or tok.slice[0] == 0x7F)
                 std.fmt.bufPrint(&buf, "unexpected control character 0x{X:0>2}", .{tok.slice[0]}) catch "unexpected character"
             else
@@ -1259,6 +1259,10 @@ fn failure_message(err: anyerror) []const u8 {
         error.UnknownDoor => "no room has a door of this name: 'walk ... through' names an 'exit' mark of a room",
         error.AmbiguousDoor => "two rooms have a door of this name, so 'walk ... through' cannot tell which; rename one",
         error.SignedPlaceholder => "this value can be negative (an axis, or a range below 0), and a say line cannot print a negative number yet",
+        error.NumberTargetSubject => "raise, lower, and roll into name one subject, such as Rep(Hero), and so does a property used as an amount",
+        error.NumberNeedsProperty => "raise, lower, roll into, and their amounts need a property that holds numbers",
+        error.NegativeAmount => "an amount is a whole number from 0; to take away, use lower",
+        error.InvalidRollSpan => "a span runs from its lower end to its higher one, at most 255 values, such as roll 3 to 18",
         error.ValueOutOfRange => "this property has a declared range, and the value must be a whole number inside it",
         error.InvalidValueBound => "this property already has another range or is an axis; a relation has one range",
         error.UnknownPlaceholder => "a say text names something it cannot fill: use {Relation(Subject)}, {count Relation(a, b)}, a handler's parameter, such as {who}, or a 'text' block's name",
@@ -4025,7 +4029,7 @@ test "P74-01: a character no token starts with is refused, not skipped" {
     try testing.expectEqual(@as(u32, 3), sum.line);
     try testing.expectEqual(@as(u32, 25), sum.column);
     try testing.expect(std.mem.indexOf(u8, sum.message(), "'+'") != null);
-    try testing.expect(std.mem.indexOf(u8, sum.message(), "arithmetic") != null);
+    try testing.expect(std.mem.indexOf(u8, sum.message(), "raise or lower") != null);
     for ([_][]const u8{ "*", "/", "%", "? 5", "{", "'" }) |c| {
         var buf: [96]u8 = undefined;
         const src = try std.fmt.bufPrint(&buf, "entity Player\nproperty Rep(subject, value)\nremember Rep(Player, 5 {s} 5)\n", .{c});
@@ -4112,6 +4116,47 @@ test "P74-01: a fact takes at most two arguments and no more than its declaratio
         \\  say Hero: "Poured."
     );
     try testing.expect(cue.is_valid);
+}
+
+test "P74-07: raise, lower, and roll into are checked for a number property and sound amounts" {
+    const testing = std.testing;
+    const head = "entity Hero, Key\nproperty Rep(who, value) from 0 to 100\nproperty Holds(who, thing)\nrelation Seen(who)\nroutine Go(Hero):\n";
+    const Case = struct { body: []const u8, kind: []const u8 };
+    const cases = [_]Case{
+        .{ .body = "  raise Seen(Hero) by 1\n", .kind = "NumberNeedsProperty" },
+        .{ .body = "  remember Holds(Hero, Key)\n  raise Holds(Hero) by 1\n", .kind = "MixedRelationObject" },
+        .{ .body = "  raise Rep(_) by 1\n", .kind = "NumberTargetSubject" },
+        .{ .body = "  raise Rep(Hero) by -3\n", .kind = "NegativeAmount" },
+        .{ .body = "  raise Rep(Hero) by Seen(Hero)\n", .kind = "NumberNeedsProperty" },
+        .{ .body = "  raise Rep(Hero) by 2 scaled by 3 / 0\n", .kind = "UnexpectedToken" },
+        .{ .body = "  raise Rep(Hero) by 2 scaled by 3\n", .kind = "UnexpectedToken" },
+        .{ .body = "  roll 0 to 300 into Rep(Hero)\n", .kind = "ValueOutOfRange" },
+        .{ .body = "  roll 9 to 3 into Rep(Hero)\n", .kind = "InvalidRollSpan" },
+        .{ .body = "  roll -1 to 3 into Holds(Hero)\n", .kind = "NegativeValueOutsideAxis" },
+        .{ .body = "  roll 0d6 into Rep(Hero)\n", .kind = "UnexpectedToken" },
+        .{ .body = "  roll 2d6 into Seen(Hero)\n", .kind = "NumberNeedsProperty" },
+        .{ .body = "  remember Rep(Hero, 4 / 2)\n", .kind = "UnexpectedCharacter" },
+    };
+    for (cases) |c| {
+        const source = try std.mem.concat(testing.allocator, u8, &.{ head, c.body });
+        defer testing.allocator.free(source);
+        const res = check_source(testing.allocator, source);
+        if (res.is_valid or !std.mem.eql(u8, c.kind, res.kind())) {
+            std.debug.print("case {s}: got {s}\n", .{ c.body, if (res.is_valid) "valid" else res.kind() });
+            return error.TestUnexpectedResult;
+        }
+    }
+    // A property may scale itself, and a span may hold 255 values.
+    const ok = check_source(testing.allocator,
+        \\entity Hero
+        \\property Rep(who, value)
+        \\routine Go(Hero):
+        \\  raise Rep(Hero) by 1 scaled by Rep(Hero) / 2
+        \\  roll 1 to 255 into Rep(Hero)
+        \\  wait 1 ticks
+        \\
+    );
+    try testing.expect(ok.is_valid);
 }
 
 test "P74-06: a range refuses literals outside it, is no axis, and prints only unsigned" {

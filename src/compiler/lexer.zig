@@ -89,6 +89,8 @@ pub const TokenTag = enum {
     /// A full stop. Only a state declaration sentence's descriptive tail may hold one
     /// (`DoorStatus is a state, which can be open or shut.`); the parser refuses it elsewhere.
     period,
+    /// `/` in `scaled by X / N` (P74-07, D-358); the lexer refuses it anywhere else.
+    slash,
     underscore,
     gte,
     lte,
@@ -129,6 +131,9 @@ pub const Lexer = struct {
     string_start: ?Token = null,
     /// The character no token starts with, when `next` fails with `UnexpectedCharacter`.
     unexpected: ?Token = null,
+    /// Set by the parser only while it reads `scaled by X / N` (P74-07, D-358): `/` is a token
+    /// there and a stray character everywhere else, as D-353 made it.
+    allow_slash: bool = false,
 
     pub fn init(allocator: std.mem.Allocator, source: []const u8) Lexer {
         return Lexer{
@@ -285,6 +290,7 @@ pub const Lexer = struct {
                 ',' => return Token{ .tag = .comma, .slice = ",", .line = self.line, .col = start_col },
                 ':' => return Token{ .tag = .colon, .slice = ":", .line = self.line, .col = start_col },
                 '.' => return Token{ .tag = .period, .slice = ".", .line = self.line, .col = start_col },
+                '/' => if (self.allow_slash) return Token{ .tag = .slash, .slice = "/", .line = self.line, .col = start_col },
                 '_' => {
                     // Check if identifier or wildcard
                     if (self.peek_char()) |next_c| {

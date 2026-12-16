@@ -134,6 +134,27 @@ pub const Stmt = union(enum) {
         relation: []const u8,
         args: []const []const u8,
     },
+    /// `raise Rel(S) by A [scaled by X / N]` and `lower ...` (P74-07, D-358).
+    adjust: struct {
+        target: FactPattern,
+        lower: bool,
+        amount: NumberTerm,
+        scale: ?NumberTerm = null,
+        divisor: u32 = 1,
+        line: u32,
+        col: u32,
+    },
+    /// `roll NdM into Rel(S)` or `roll A to B into Rel(S)` (P74-07, D-358). `low` and `high`
+    /// are the literal texts of the second form; empty for dice.
+    roll_into: struct {
+        target: FactPattern,
+        count: u8 = 0,
+        sides: u8 = 0,
+        low: []const u8 = "",
+        high: []const u8 = "",
+        line: u32,
+        col: u32,
+    },
     /// `watch <Scene>`, or `stop watching` when null (P50-19, D-228): the room the player
     /// watches from where they stand.
     watch_scene: ?[]const u8,
@@ -350,6 +371,12 @@ pub const WhenRule = struct {
     body: []const Stmt,
     /// `when each` (P48-16, D-170, D-186): once per matching row, with the row bound.
     each: bool = false,
+};
+
+/// A whole number or a property's value, as `raise` and `lower` take (P74-07, D-358).
+pub const NumberTerm = union(enum) {
+    literal: []const u8,
+    fact: FactPattern,
 };
 
 pub const RelationDecl = struct {
@@ -6822,6 +6849,7 @@ pub const Parser = struct {
                 .kw_now => {
                     try list.append(try self.parse_now_stmt());
                 },
+                .kw_roll => try list.append(try self.parse_roll_into()),
                 .kw_transition => {
                     const transition_line: u32 = @intCast(self.current.line);
                     const transition_col: u32 = @intCast(self.current.col);
@@ -7006,6 +7034,10 @@ pub const Parser = struct {
                     const start = self.current;
                     if (try self.take_talk(start)) |talk| {
                         try list.append(talk);
+                        continue;
+                    }
+                    if (try self.take_adjust(start)) |stmt| {
+                        try list.append(stmt);
                         continue;
                     }
                     if (std.mem.eql(u8, start.slice, "echo")) {
@@ -7403,6 +7435,72 @@ pub const Parser = struct {
                 },
             };
         }
+    }
+
+    /// `raise` or `lower` at `start` with a fact pattern after it on the line (P74-07, D-358);
+    /// null otherwise, so both words stay usable names.
+    fn take_adjust(self: *Parser, start: Token) !?Stmt {
+        const lower = std.mem.eql(u8, start.slice, "lower");
+        if (!lower and !std.mem.eql(u8, start.slice, "raise")) return null;
+        if (!self.name_follows_on_line(start)) return null;
+        try self.advance();
+        const target = try self.parse_fact_pattern();
+        if (!(self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "by")))
+            return self.error_at(self.current, "'{s}' needs 'by' and an amount, such as {s} {s}(...) by 5", .{ start.slice, start.slice, target.relation });
+        try self.advance();
+        const amount = try self.parse_number_term();
+        var scale: ?NumberTerm = null;
+        var divisor: u32 = 1;
+        if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "scaled") and self.current.line == start.line) {
+            try self.advance();
+            try self.take_word("by");
+            // `/` lexes only here; the token after the term is read while the term is parsed.
+            self.lexer.allow_slash = true;
+            scale = self.parse_number_term() catch |err| {
+                self.lexer.allow_slash = false;
+                return err;
+            };
+            self.lexer.allow_slash = false;
+            if (self.current.tag != .slash) return self.error_at(self.current, "'scaled by' needs a divisor, such as scaled by Boost(Hero) / 4", .{});
+            try self.advance();
+            const tok = try self.expect(.number);
+            divisor = std.fmt.parseInt(u32, tok.slice, 10) catch 0;
+            if (divisor == 0) return self.error_at(tok, "a divisor is a whole number from 1 to 4294967295", .{});
+        }
+        return Stmt{ .adjust = .{ .target = target, .lower = lower, .amount = amount, .scale = scale, .divisor = divisor, .line = @intCast(start.line), .col = @intCast(start.col) } };
+    }
+
+    fn parse_number_term(self: *Parser) !NumberTerm {
+        if (self.current.tag == .number) {
+            const tok = self.current;
+            try self.advance();
+            return .{ .literal = tok.slice };
+        }
+        if (self.current.tag != .identifier) return self.error_at(self.current, "expected a whole number or a property, such as 5 or Boost(Hero)", .{});
+        return .{ .fact = try self.parse_fact_pattern() };
+    }
+
+    /// `roll NdM into Rel(S)` or `roll A to B into Rel(S)` (P74-07, D-358).
+    fn parse_roll_into(self: *Parser) !Stmt {
+        const start = self.current;
+        try self.advance();
+        var stmt: @FieldType(Stmt, "roll_into") = .{ .target = undefined, .line = @intCast(start.line), .col = @intCast(start.col) };
+        if (self.current.tag == .dice) {
+            const dice_tok = self.current;
+            try self.advance();
+            var it = std.mem.splitScalar(u8, dice_tok.slice, 'd');
+            stmt.count = try self.parse_number(u8, dice_tok, "dice expression", it.next() orelse "");
+            stmt.sides = try self.parse_number(u8, dice_tok, "dice expression", it.next() orelse "");
+            if (stmt.count == 0 or stmt.sides == 0) return self.error_at(dice_tok, "dice roll at least one die of at least one side, such as 2d6", .{});
+        } else if (self.current.tag == .number) {
+            stmt.low = self.current.slice;
+            try self.advance();
+            _ = try self.expect(.kw_to);
+            stmt.high = (try self.expect(.number)).slice;
+        } else return self.error_at(self.current, "'roll' into a property takes dice or a span, such as roll 2d6 into Rel(Hero) or roll 3 to 18 into Rel(Hero)", .{});
+        try self.take_word("into");
+        stmt.target = try self.parse_fact_pattern();
+        return Stmt{ .roll_into = stmt };
     }
 
     fn parse_remember_stmt(self: *Parser) !Stmt {

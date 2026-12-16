@@ -302,6 +302,29 @@ fn cond_pop(stack: *const [MAX_COND_STACK]u32, sp: *usize) error{StackUnderflow}
     return stack[sp.*];
 }
 
+/// The value `adjust` stores (P74-07, D-358). A missing value starts from 0 clamped into the
+/// relation's bound, so `raise` on a range from 5 starts at 5. The delta is amount * scale /
+/// divisor rounded half away from zero; i128 holds the product of two 32-bit values without
+/// overflow. The result clamps into the bound, or, with none, saturates at 0 and
+/// `maxInt(u32)`: an unranged number is unsigned and never wraps (Q-041).
+fn adjusted_value(world: *const World, subj: EntityId, rel: RelationKind, flags: u8, amount_raw: u32, scale_raw: u32, divisor: u32) u32 {
+    const bound = world.value_bound(rel);
+    const signed = if (bound) |b| b.signed() else false;
+    const lo: i128 = if (bound) |b| b.min else 0;
+    const hi: i128 = if (bound) |b| b.max else std.math.maxInt(u32);
+    const start: i128 = if (world.get_property(subj, rel)) |raw|
+        (if (signed) @as(i32, @bitCast(raw)) else raw)
+    else
+        std.math.clamp(0, lo, hi);
+    const amount: i128 = if (flags & bytecode_mod.ADJUST_AMOUNT_SIGNED != 0) @as(i32, @bitCast(amount_raw)) else amount_raw;
+    const scale: i128 = if (flags & bytecode_mod.ADJUST_SCALE_SIGNED != 0) @as(i32, @bitCast(scale_raw)) else scale_raw;
+    const product = amount * scale;
+    const magnitude = @divTrunc(@as(i128, @intCast(@abs(product))) * 2 + divisor, @as(i128, divisor) * 2);
+    const delta = if (product < 0) -magnitude else magnitude;
+    const result = std.math.clamp(if (flags & bytecode_mod.ADJUST_LOWER != 0) start - delta else start + delta, lo, hi);
+    return if (signed) @bitCast(@as(i32, @intCast(result))) else @intCast(result);
+}
+
 pub const VM = struct {
     allocator: std.mem.Allocator,
     world: *World,
@@ -1892,6 +1915,17 @@ pub const VM = struct {
                     const obj: ?u32 = if (has_obj) try f.pop() else null;
                     const rel = try to_u16_operand(try f.pop());
                     _ = self.world.forget_any(RelationKind.from_int(rel), obj);
+                },
+                .adjust => {
+                    const flags = try read_u8(code, &f.pc);
+                    const divisor = try read_u32(code, &f.pc);
+                    if (flags & ~bytecode_mod.ADJUST_FLAGS != 0 or divisor == 0) return error.InvalidOperand;
+                    const scale = try f.pop();
+                    const amount = try f.pop();
+                    const rel = RelationKind.from_int(try to_u16_operand(try f.pop()));
+                    const subj = EntityId.from_int(try f.pop());
+                    const value = adjusted_value(self.world, subj, rel, flags, amount, scale, divisor);
+                    try self.world.remember(subj, rel, value, 0);
                 },
                 .query_has => {
                     const mask = try read_u8(code, &f.pc);

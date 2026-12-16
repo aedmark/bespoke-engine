@@ -639,6 +639,8 @@ pub fn written_relations(allocator: std.mem.Allocator, ast: *const parser_mod.AS
         fn remembers(set: *std.StringHashMap(void), stmts: []const parser_mod.Stmt) !void {
             for (stmts) |st| switch (st) {
                 .remember => |r| try set.put(r.relation, {}),
+                .adjust => |a| try set.put(a.target.relation, {}),
+                .roll_into => |r| try set.put(r.target.relation, {}),
                 .loop_stmt => |b| try remembers(set, b),
                 .if_stmt => |x| {
                     try remembers(set, x.body);
@@ -3375,6 +3377,41 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                     try self.chunk.emit_u8(0);
                 }
             },
+            .adjust => |adj| {
+                // `raise`/`lower` (P74-07, D-358): subject, relation, amount, scale, then `adjust`.
+                const rel = try self.number_target(adj.target);
+                var flags: u8 = if (adj.lower) bytecode_mod.ADJUST_LOWER else 0;
+                try self.emit_entity_arg(adj.target.args[0], try self.entity_arg(adj.target.args[0]));
+                try self.chunk.emit_push_relation(rel);
+                if (try self.emit_number_term(adj.amount)) flags |= bytecode_mod.ADJUST_AMOUNT_SIGNED;
+                if (adj.scale) |scale| {
+                    if (try self.emit_number_term(scale)) flags |= bytecode_mod.ADJUST_SCALE_SIGNED;
+                } else try self.chunk.emit_push_const(1);
+                try self.chunk.emit_adjust(flags, adj.divisor);
+            },
+            .roll_into => |roll| {
+                // Existing opcodes only (P74-07, D-358): `roll_dice` then `remember`, which
+                // clamps through the relation's bound. A span `A to B` rolls 1d(B - A + 1) and
+                // adds A - 1 with the wrapping `add`, which is exact modulo 2^32 for a signed
+                // span as for an unsigned one.
+                const rel = try self.number_target(roll.target);
+                try self.emit_entity_arg(roll.target.args[0], try self.entity_arg(roll.target.args[0]));
+                try self.chunk.emit_push_relation(rel);
+                if (roll.low.len == 0) {
+                    try self.chunk.emit_roll_dice(roll.count, roll.sides);
+                } else {
+                    const low = try self.span_bound(roll.target.relation, roll.low);
+                    const high = try self.span_bound(roll.target.relation, roll.high);
+                    if (high < low or high - low + 1 > 255) {
+                        self.error_context = roll.high;
+                        return error.InvalidRollSpan;
+                    }
+                    try self.chunk.emit_roll_dice(1, @intCast(high - low + 1));
+                    try self.chunk.emit_push_const(@bitCast(@as(i32, @truncate(low - 1))));
+                    _ = try self.chunk.emit_op(.add);
+                }
+                try self.chunk.emit_remember(0);
+            },
             .forget => |fg| {
                 // `_` as the subject means every subject (P74-02, D-354). It once resolved to an
                 // entity named `_`, so `forget Rel(_, X)` checked and forgot nothing.
@@ -4225,6 +4262,70 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     /// settled once the relation's object kind is known; a subject with no value pushes `?`.
     /// Existing opcodes only, so a 1.x reader runs it: `format_text` has no spare bit to mark
     /// a missing number, and query_property reads a missing value as 0.
+    /// The relation `raise`, `lower`, or `roll ... into` writes (P74-07, D-358): a number
+    /// property and one named subject, never `_`.
+    fn number_target(self: *Codegen, target: FactPattern) !RelationKind {
+        if (target.args.len != 1 or std.mem.eql(u8, target.args[0], "_")) {
+            self.error_context = target.relation;
+            return error.NumberTargetSubject;
+        }
+        try self.relation_writes.note(self.allocator, target.relation);
+        return self.number_property(target.relation);
+    }
+
+    /// A property that holds numbers, fixed so here; a set relation or one that holds things
+    /// is refused.
+    fn number_property(self: *Codegen, relation: []const u8) !RelationKind {
+        const rel = try self.resolve_relation(relation);
+        const is_property = if (self.world.get_relation_meta(rel)) |meta| meta.rel_type == .property else false;
+        self.error_context = relation;
+        if (!is_property) return error.NumberNeedsProperty;
+        try self.world.declare_object_kind(rel, .number);
+        return rel;
+    }
+
+    /// Pushes a `raise`/`lower` amount or scale: a literal, or a property's value (0 when the
+    /// subject has none, as `query_property` reads it). True when the value is signed.
+    fn emit_number_term(self: *Codegen, term: parser_mod.NumberTerm) !bool {
+        switch (term) {
+            .literal => |text| {
+                if (text.len > 0 and text[0] == '-') {
+                    self.error_context = text;
+                    return error.NegativeAmount;
+                }
+                const value = std.fmt.parseInt(u32, text, 10) catch {
+                    self.error_context = text;
+                    return error.Overflow;
+                };
+                try self.chunk.emit_push_const(value);
+                return false;
+            },
+            .fact => |pat| {
+                if (pat.args.len != 1 or std.mem.eql(u8, pat.args[0], "_")) {
+                    self.error_context = pat.relation;
+                    return error.NumberTargetSubject;
+                }
+                _ = try self.number_property(pat.relation);
+                try self.relation_reads.note(self.allocator, pat.relation);
+                _ = try self.emit_pattern_args(pat, false);
+                _ = try self.chunk.emit_op(.query_property);
+                return self.signed_value(pat.relation);
+            },
+        }
+    }
+
+    /// One end of `roll A to B into Rel(S)`: a whole number the relation can hold (D-357).
+    fn span_bound(self: *Codegen, relation: []const u8, text: []const u8) !i64 {
+        self.error_context = text;
+        const value = std.fmt.parseInt(i64, text, 10) catch return error.Overflow;
+        if (self.bound_of(relation)) |bound| {
+            if (value < bound.min or value > bound.max) return if (bound.axis) error.InvalidAxisValue else error.ValueOutOfRange;
+        } else if (value < 0) {
+            return error.NegativeValueOutsideAxis;
+        } else if (value > std.math.maxInt(u32)) return error.Overflow;
+        return value;
+    }
+
     fn emit_fact_placeholder(self: *Codegen, inner: []const u8) !void {
         const pat = try self.text_pattern(inner);
         defer self.allocator.free(pat.args);
