@@ -1179,6 +1179,7 @@ fn failure_message(err: anyerror) []const u8 {
         error.UnknownMark => "this transition's 'at' names no mark of that scene",
         error.UnknownDoor => "no room has a door of this name: 'walk ... through' names an 'exit' mark of a room",
         error.AmbiguousDoor => "two rooms have a door of this name, so 'walk ... through' cannot tell which; rename one",
+        error.SignedPlaceholder => "this value lies on an axis and can be negative, and a say line cannot print a negative number yet",
         error.UnknownPlaceholder => "a say text names something it cannot fill: use {count Relation(a, b)}, a handler's parameter, such as {who}, or a 'text' block's name",
         error.TooManyPlaceholders => "a say text names more than eight values",
         error.TextNamesItself => "this 'text' block names itself, directly or through another block's rows",
@@ -3979,4 +3980,29 @@ test "P74-01: a fact takes at most two arguments and no more than its declaratio
         \\  say Hero: "Poured."
     );
     try testing.expect(cue.is_valid);
+}
+
+test "P74-03: a guard-bound value on an axis cannot be printed until signed text exists" {
+    const testing = std.testing;
+    const signed = check_source(testing.allocator,
+        \\axis Mercy between Cruelty and Weakness
+        \\scene: Hall
+        \\cast: Hero
+        \\marks: Door
+        \\remember Mercy(Hero, -2)
+        \\on cue Asks(Hero) where Mercy(Hero, m):
+        \\  say Hero: "Mercy is {m}."
+    );
+    try testing.expect(!signed.is_valid);
+    try testing.expectEqualStrings("SignedPlaceholder", signed.kind());
+    // An unsigned number bound the same way is fine.
+    const plain = check_source(testing.allocator,
+        \\scene: Hall
+        \\cast: Hero
+        \\marks: Door
+        \\remember Gold(Hero, 2)
+        \\on cue Asks(Hero) where Gold(Hero, g):
+        \\  say Hero: "Gold is {g}."
+    );
+    try testing.expect(plain.is_valid);
 }

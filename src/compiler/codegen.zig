@@ -100,6 +100,9 @@ pub const CueMatch = struct {
 /// first (D-161).
 pub const CUE_BINDING_BASE: u8 = MAX_CUE_PARAMS;
 
+/// A `{v}` placeholder whose kinds bit waits for its relation's object kind (P74-03).
+const NumberPlaceholder = struct { relation: []const u8, bit: u8, context: []const u8, kinds_at: usize = 0 };
+
 /// A `region` line (P59-03, D-273): a name entity and the scene entities it groups, in source
 /// order. `rooms` is owned by the program's allocator.
 pub const Region = struct {
@@ -914,6 +917,11 @@ pub const Codegen = struct {
     error_related: []const u8 = "",
     /// Looks named in `remember Looks(...)` lines, checked against the declared looks (D-181).
     look_uses: std.ArrayListUnmanaged([]const u8) = .empty,
+    /// A `{v}` whose variable a guard or trigger binds as a relation's object (P74-03): its
+    /// `format_text` kinds bit is settled once every relation's object kind is known.
+    number_placeholders: std.ArrayListUnmanaged(NumberPlaceholder) = .empty,
+    /// While a cue handler or `when` body compiles: the patterns that bind its variables.
+    binding_patterns: []const parser_mod.FactPattern = &.{},
     /// Portrait looks or images named in `remember Portrait(...)` lines (D-330).
     portrait_uses: std.ArrayListUnmanaged([]const u8) = .empty,
     /// Things worth an author's attention that do not stop the compile (P48-10, D-180). Each
@@ -1190,6 +1198,7 @@ pub const Codegen = struct {
         // The look names borrow AST text and are checked before compile returns, so the list
         // lives only for this call.
         defer mut_self.look_uses.deinit(mut_self.allocator);
+        defer mut_self.number_placeholders.deinit(mut_self.allocator);
         defer mut_self.portrait_uses.deinit(mut_self.allocator);
         defer mut_self.seen_names.deinit(mut_self.allocator);
         defer mut_self.thing_uses.deinit(mut_self.allocator);
@@ -1822,6 +1831,7 @@ pub const Codegen = struct {
                     _ = try mut_self.chunk.emit_op(.bind_cue_args);
                     mut_self.locals = &each_locals;
                     mut_self.entity_locals = &each_entity_locals;
+                    mut_self.binding_patterns = rule.trigger_patterns;
                 }
             } else {
                 mut_self.when_patterns = rule.trigger_patterns;
@@ -1829,6 +1839,7 @@ pub const Codegen = struct {
             defer mut_self.when_patterns = null;
             defer mut_self.locals = null;
             defer mut_self.entity_locals = null;
+            defer mut_self.binding_patterns = &.{};
             if (rule.body.len > 0 and rule.body[0] == .interrupt_with) {
                 const iw = rule.body[0].interrupt_with;
                 target_entity = try mut_self.resolve_entity(iw.entity);
@@ -1945,6 +1956,8 @@ pub const Codegen = struct {
             if (reads_locals) _ = try mut_self.chunk.emit_op(.bind_cue_args);
             mut_self.locals = if (reads_locals) &locals else null;
             defer mut_self.locals = null;
+            mut_self.binding_patterns = cue.where_patterns;
+            defer mut_self.binding_patterns = &.{};
             for (cue.body) |stmt| {
                 try mut_self.compile_stmt(stmt);
             }
@@ -1962,6 +1975,7 @@ pub const Codegen = struct {
         }
         for (ast.phrases.items) |decl| try mut_self.world.set_phrase(decl.key, decl.text);
 
+        try mut_self.settle_number_placeholders();
         for (mut_self.look_uses.items) |name| {
             const known = for (ast.art.looks) |look| {
                 if (std.mem.eql(u8, look.name, name)) break true;
@@ -4085,6 +4099,8 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         defer template.deinit();
         var count: u8 = 0;
         var kinds: u8 = 0;
+        var pending_numbers = std.array_list.Managed(NumberPlaceholder).init(self.allocator);
+        defer pending_numbers.deinit();
         var i: usize = 0;
         while (i < text.len) : (i += 1) {
             if (text[i] != '{') {
@@ -4109,6 +4125,14 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             } else if (self.local_index(inner)) |index| {
                 try self.chunk.emit_push_local(index);
                 kinds |= @as(u8, 1) << @intCast(count);
+                // A variable a guard or trigger binds as an object may hold a number. Its bit was
+                // always "entity", so `{n}` bound by `Gold(Hero, n)` printed the entity whose id
+                // was n (P74-03). Which it is waits until every relation's kind is known.
+                if (index >= CUE_BINDING_BASE) {
+                    if (self.object_binding(self.unbind(inner))) |relation| {
+                        try pending_numbers.append(.{ .relation = relation, .bit = count, .context = inner });
+                    }
+                }
             } else if (!std.mem.eql(u8, self.unbind(inner), inner)) {
                 // A dialogue parameter bound to a thing (D-344): said by its display name.
                 try self.chunk.emit_push_entity(try self.resolve_entity(inner));
@@ -4122,6 +4146,38 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             i = close;
         }
         try self.chunk.emit_format_text(try self.world.intern_entity(template.items), count, kinds);
+        // The kinds byte is the last one `format_text` wrote.
+        for (pending_numbers.items) |pending| {
+            var placed = pending;
+            placed.kinds_at = self.chunk.count() - 1;
+            try self.number_placeholders.append(self.allocator, placed);
+        }
+    }
+
+    /// The relation whose object position binds `name` in the patterns of the body being
+    /// compiled, or null when it binds only as a subject or not at all (P74-03).
+    fn object_binding(self: *const Codegen, name: []const u8) ?[]const u8 {
+        for (self.binding_patterns) |pat| {
+            if (pat.args.len == 2 and std.mem.eql(u8, pat.args[1], name) and !std.mem.eql(u8, pat.args[0], name)) return pat.relation;
+        }
+        return null;
+    }
+
+    /// Clears the entity bit of each `{v}` whose binding relation holds numbers (P74-03). Runs
+    /// after every body is compiled, since a relation's object kind is fixed by any write or
+    /// test in the script (D-178), which may come after the say line.
+    fn settle_number_placeholders(self: *Codegen) !void {
+        for (self.number_placeholders.items) |pending| {
+            const rel = self.world.lookup_relation(pending.relation) orelse continue;
+            if (self.world.object_kind(rel) != .number) continue;
+            // An axis value is stored as two's complement; printed unsigned it would read
+            // 4294967291 for -5. Signed text waits for P74-23.
+            if (self.axis_bound(pending.relation)) {
+                self.error_context = pending.context;
+                return error.SignedPlaceholder;
+            }
+            self.chunk.code.items[pending.kinds_at] &= ~(@as(u8, 1) << @intCast(pending.bit));
+        }
     }
 
     /// `Rel(a, b)` inside a `{count ...}`, as a fact pattern of one or two arguments.

@@ -5467,6 +5467,58 @@ test "P74-02: forget with `_` as the subject forgets the fact for every subject"
     try testing.expect(world.has_fact(bob, score, 4));
 }
 
+test "P74-03: a number a guard or trigger binds prints as a number in a say line" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    // The say lines come before the facts that fix `Gold` and `Owns` as number and entity
+    // relations, so the placeholder's kind is only known once the whole script is compiled.
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Yard
+        \\cast: Hero
+        \\props: Key
+        \\marks: Gate
+        \\on cue Count(Hero) where Gold(Hero, n):
+        \\  say Hero: "I have {n} coins."
+        \\on cue Show(Hero) where Owns(Hero, thing):
+        \\  say Hero: "I hold the {thing}."
+        \\on cue Earn(Hero):
+        \\  remember Bank(Hero, 5)
+        \\when Bank(who, amount):
+        \\  say Hero: "Banked {amount}."
+        \\remember Gold(Hero, 3)
+        \\remember Owns(Hero, Key)
+    );
+    defer compiled.deinit();
+    const hero = world.lookup_entity("Hero").?;
+
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try vm.fire_cue(&compiled, "Count", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    var buf: [128]u8 = undefined;
+    var log = SpeechLog.init(&buf);
+    log.collect(&world, &vm);
+    try testing.expectEqualStrings("Hero: \"I have 3 coins.\"", log.message().?);
+    _ = try vm.fire_cue(&compiled, "Show", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    var buf2: [128]u8 = undefined;
+    var shown = SpeechLog.init(&buf2);
+    shown.collect(&world, &vm);
+    try testing.expectEqualStrings("Hero: \"I hold the Key.\"", shown.message().?);
+    _ = try vm.fire_cue(&compiled, "Earn", hero, null, null);
+    var buf3: [128]u8 = undefined;
+    var rule = SpeechLog.init(&buf3);
+    // The cue writes the fact in one tick; the rule's body speaks in the next.
+    _ = try tick(&vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    rule.collect(&world, &vm);
+    try testing.expectEqualStrings("Hero: \"Banked 5.\"", rule.message().?);
+}
+
 test "D-310: shake screen shakes the stage for its ticks and leaves no facts behind" {
     const compiler = @import("compiler.zig");
     var world = try World.init(testing.allocator, 256 * 1024);
