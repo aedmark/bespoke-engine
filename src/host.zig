@@ -5519,6 +5519,52 @@ test "P74-03: a number a guard or trigger binds prints as a number in a say line
     try testing.expectEqualStrings("Hero: \"Banked 5.\"", rule.message().?);
 }
 
+test "P74-05: a fact placeholder says a property's number or thing, and ? when it has none" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    // The facts that fix `Gold` as numbers and `Holds` as things come after the lines, so
+    // each placeholder's kind is only known once the whole script is compiled.
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Yard
+        \\cast: Hero
+        \\props: BrassKey
+        \\marks: Gate
+        \\property Gold(who, amount)
+        \\property Holds(who, thing)
+        \\property Rep(who, value)
+        \\on cue Show(Hero):
+        \\  say Hero: "Gold {Gold(Hero)}, holding {Holds(Hero)}, rep {Rep(Hero)}."
+        \\  narrate "Rep reads {Rep(Hero)}."
+        \\on cue Earn(Hero):
+        \\  remember Rep(Hero, 7)
+        \\remember Gold(Hero, 0)
+        \\remember Holds(Hero, BrassKey)
+    );
+    defer compiled.deinit();
+    const hero = world.lookup_entity("Hero").?;
+
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try vm.fire_cue(&compiled, "Show", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    var lines: [4]SpeechLine = undefined;
+    try testing.expectEqual(@as(usize, 2), speech_lines(&world, &vm, &lines));
+    // A value of 0 is a value; a missing one prints `?`; a thing reads by its display name.
+    try testing.expectEqualStrings("Gold 0, holding Brass Key, rep ?.", lines[0].text);
+    try testing.expectEqualStrings("Rep reads ?.", lines[1].text);
+    _ = try vm.fire_cue(&compiled, "Earn", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    _ = try vm.fire_cue(&compiled, "Show", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(usize, 2), speech_lines(&world, &vm, &lines));
+    try testing.expectEqualStrings("Gold 0, holding Brass Key, rep 7.", lines[0].text);
+    try testing.expectEqualStrings("Rep reads 7.", lines[1].text);
+}
+
 test "P74-04: a program past 64 KiB runs in far mode: a long branch, an else, and a wait" {
     const compiler = @import("compiler.zig");
     const bytecode = @import("bytecode.zig");

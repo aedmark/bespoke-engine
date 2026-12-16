@@ -1,0 +1,22 @@
+# A say text reads a property's value: a number, a thing by its name, or ? when there is none.
+# pins: D-356
+# ticks: 4
+# input: 0 ring
+# expect line: Keeper: "Coins: 0. Holding Brass Key. Rank ?."
+
+scene: Hall
+cast: Hero, Keeper
+props: BrassKey
+marks: Door
+
+property Coins(who, amount)
+property Holds(who, thing)
+property Rank(who, value)
+command Rings: "ring"
+player Hero
+
+on cue Rings(who):
+  say Keeper: "Coins: {Coins(who)}. Holding {Holds(who)}. Rank {Rank(who)}."
+
+remember Coins(Hero, 0)
+remember Holds(Hero, BrassKey)

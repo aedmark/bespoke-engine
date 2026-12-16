@@ -1259,7 +1259,9 @@ fn failure_message(err: anyerror) []const u8 {
         error.UnknownDoor => "no room has a door of this name: 'walk ... through' names an 'exit' mark of a room",
         error.AmbiguousDoor => "two rooms have a door of this name, so 'walk ... through' cannot tell which; rename one",
         error.SignedPlaceholder => "this value lies on an axis and can be negative, and a say line cannot print a negative number yet",
-        error.UnknownPlaceholder => "a say text names something it cannot fill: use {count Relation(a, b)}, a handler's parameter, such as {who}, or a 'text' block's name",
+        error.UnknownPlaceholder => "a say text names something it cannot fill: use {Relation(Subject)}, {count Relation(a, b)}, a handler's parameter, such as {who}, or a 'text' block's name",
+        error.FactPlaceholderSubject => "a fact placeholder reads one subject's value: write {Relation(Subject)}",
+        error.PlaceholderNeedsProperty => "a fact placeholder reads a property relation's one value; declare it with 'property', or use {count Relation(a, b)} for a set",
         error.TooManyPlaceholders => "a say text names more than eight values",
         error.TextNamesItself => "this 'text' block names itself, directly or through another block's rows",
         error.TooManyTextLines => "this say line's 'text' blocks give it more than 64 possible lines; split the line",
@@ -4108,6 +4110,46 @@ test "P74-01: a fact takes at most two arguments and no more than its declaratio
         \\  say Hero: "Poured."
     );
     try testing.expect(cue.is_valid);
+}
+
+test "P74-05: a fact placeholder needs one subject of a property, and no axis yet" {
+    const testing = std.testing;
+    const ok = check_source(testing.allocator,
+        \\entity Hero
+        \\property Gold(who, amount)
+        \\routine Count(Hero):
+        \\  say Hero: "I have {Gold(Hero)} coins."
+        \\remember Gold(Hero, 3)
+        \\
+    );
+    try testing.expect(ok.is_valid);
+    const set = check_source(testing.allocator,
+        \\entity Hero
+        \\relation Seen(who, what)
+        \\routine Count(Hero):
+        \\  say Hero: "I saw {Seen(Hero)}."
+        \\
+    );
+    try testing.expect(!set.is_valid);
+    try testing.expectEqualStrings("PlaceholderNeedsProperty", set.kind());
+    const two = check_source(testing.allocator,
+        \\entity Hero
+        \\property Gold(who, amount)
+        \\routine Count(Hero):
+        \\  say Hero: "I have {Gold(Hero, 3)}."
+        \\
+    );
+    try testing.expect(!two.is_valid);
+    try testing.expectEqualStrings("FactPlaceholderSubject", two.kind());
+    const axis = check_source(testing.allocator,
+        \\entity Hero
+        \\axis Mercy between Cruelty and Weakness
+        \\routine Count(Hero):
+        \\  say Hero: "Mercy {Mercy(Hero)}."
+        \\
+    );
+    try testing.expect(!axis.is_valid);
+    try testing.expectEqualStrings("SignedPlaceholder", axis.kind());
 }
 
 test "P74-03: a guard-bound value on an axis cannot be printed until signed text exists" {

@@ -101,7 +101,10 @@ pub const CueMatch = struct {
 pub const CUE_BINDING_BASE: u8 = MAX_CUE_PARAMS;
 
 /// A `{v}` placeholder whose kinds bit waits for its relation's object kind (P74-03).
-const NumberPlaceholder = struct { relation: []const u8, bit: u8, context: []const u8, kinds_at: usize = 0 };
+/// A `say` value whose kind waits for the whole script (D-178). A bound variable (P74-03)
+/// starts as an entity and becomes a number; a fact placeholder (P74-05, `fact`) starts as a
+/// number and becomes an entity.
+const NumberPlaceholder = struct { relation: []const u8, bit: u8, context: []const u8, kinds_at: usize = 0, fact: bool = false };
 
 /// A `region` line (P59-03, D-273): a name entity and the scene entities it groups, in source
 /// order. `rooms` is owned by the program's allocator.
@@ -4176,6 +4179,9 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 const mask = try self.emit_pattern_args(pat, true);
                 _ = try self.chunk.emit_op(.count_facts);
                 try self.chunk.emit_u8(mask);
+            } else if (std.mem.indexOfScalar(u8, inner, '(') != null) {
+                try self.emit_fact_placeholder(inner);
+                kinds |= @as(u8, 1) << @intCast(count);
             } else if (self.local_index(inner)) |index| {
                 try self.chunk.emit_push_local(index);
                 kinds |= @as(u8, 1) << @intCast(count);
@@ -4208,6 +4214,39 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         }
     }
 
+    /// Pushes `{Rel(S)}` as text, an entity the outer `format_text` says by name (P74-05,
+    /// D-356). A property's value is rendered by a one-value `format_text` whose kinds byte is
+    /// settled once the relation's object kind is known; a subject with no value pushes `?`.
+    /// Existing opcodes only, so a 1.x reader runs it: `format_text` has no spare bit to mark
+    /// a missing number, and query_property reads a missing value as 0.
+    fn emit_fact_placeholder(self: *Codegen, inner: []const u8) !void {
+        const pat = try self.text_pattern(inner);
+        defer self.allocator.free(pat.args);
+        if (pat.args.len != 1 or std.mem.eql(u8, pat.args[0], "_")) {
+            self.error_context = inner;
+            return error.FactPlaceholderSubject;
+        }
+        const rel = try self.resolve_relation(pat.relation);
+        const is_property = if (self.world.get_relation_meta(rel)) |meta| meta.rel_type == .property else false;
+        if (!is_property) {
+            self.error_context = pat.relation;
+            return error.PlaceholderNeedsProperty;
+        }
+        try self.relation_reads.note(self.allocator, pat.relation);
+        _ = try self.emit_pattern_args(pat, false);
+        _ = try self.chunk.emit_op(.query_has);
+        try self.chunk.emit_u8(0x03);
+        const missing = try self.emit_jump(.jump_if_false);
+        _ = try self.emit_pattern_args(pat, false);
+        _ = try self.chunk.emit_op(.query_property);
+        try self.chunk.emit_format_text(try self.world.intern_entity("{}"), 1, 0);
+        try self.number_placeholders.append(self.allocator, .{ .relation = pat.relation, .bit = 0, .context = inner, .kinds_at = self.chunk.count() - 1, .fact = true });
+        const done = try self.emit_jump(.jump);
+        try self.patch_jump(missing, self.chunk.count());
+        try self.chunk.emit_push_entity(try self.world.intern_entity("?"));
+        try self.patch_jump(done, self.chunk.count());
+    }
+
     /// The relation whose object position binds `name` in the patterns of the body being
     /// compiled, or null when it binds only as a subject or not at all (P74-03).
     fn object_binding(self: *const Codegen, name: []const u8) ?[]const u8 {
@@ -4223,6 +4262,16 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     fn settle_number_placeholders(self: *Codegen) !void {
         for (self.number_placeholders.items) |pending| {
             const rel = self.world.lookup_relation(pending.relation) orelse continue;
+            if (pending.fact) {
+                // A fact placeholder renders a number unless the relation holds things. A
+                // value on an axis is signed, which waits for P74-23 as below.
+                if (self.axis_bound(pending.relation)) {
+                    self.error_context = pending.context;
+                    return error.SignedPlaceholder;
+                }
+                if (self.world.object_kind(rel) == .entity) self.chunk.code.items[pending.kinds_at] |= 1;
+                continue;
+            }
             if (self.world.object_kind(rel) != .number) continue;
             // An axis value is stored as two's complement; printed unsigned it would read
             // 4294967291 for -5. Signed text waits for P74-23.

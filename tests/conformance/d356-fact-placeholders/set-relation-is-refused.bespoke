@@ -1,0 +1,11 @@
+# A fact placeholder reads a property's one value; a set relation has no one value.
+# pins: D-356
+# expect error: PlaceholderNeedsProperty 11:22
+
+scene: Hall
+cast: Hero, Keeper
+marks: Door
+
+relation Rang(who, bell)
+on cue Rings(who):
+  say Keeper: "Rang {Rang(who)}."

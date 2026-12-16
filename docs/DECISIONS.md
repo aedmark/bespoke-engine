@@ -4471,6 +4471,18 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** one `far` prefix opcode (rejected by the maintainer in Q-040 for eight twins, which keep each opcode's operand layout fixed); 64 KiB segments with location-relative operands (rejected in Q-040); restoring the caller's World and SpatialSystem from a snapshot before the rerun (rejected: SpatialSystem has no snapshot, and every caller passes empty ones); rerunning into the same World (rejected: codegen's writes to the SpatialSystem are not all idempotent); far jumps in the condition evaluator (not taken: Q-040 kept conditions near).
 
+## D-356 Fact Placeholders `{Rel(Subject)}` With Existing Opcodes (2026-12-15, status: accepted; P74-05, Q-041, extends D-227, keeps D-173)
+**Context.** Q-041 asked for `{Rel(S)}` in `say` and `narrate`, a number or a thing by the relation's object kind, `?` for a missing value, and a refusal on signed relations until P74-23. `format_text`'s kinds byte has one bit per value and none spare, and `query_property` pushes 0 for a missing value, so the plain form cannot tell 0 from none. A relation's object kind is known only once the whole script is compiled (D-178).
+
+**Decision.**
+1. Each fact placeholder compiles to `query_has` on the subject and relation; when it holds, `query_property` and a one-value `format_text` render the value into a line entity; when it does not, the entity `?` is pushed. The outer `format_text` says the result as an entity. Only opcodes every 1.x reader has are used.
+2. The inner `format_text`'s kinds byte starts as a number and becomes an entity after codegen when the relation holds things, the same settling step P74-03 added. A thing reads by its display name.
+3. The relation must be a property (`PlaceholderNeedsProperty`); the placeholder takes one subject, a thing or a parameter, never `_` (`FactPlaceholderSubject`); a value on an axis is refused (`SignedPlaceholder`) until P74-23.
+
+**Consequences.** A package using fact placeholders loads in any 1.x engine; no other script's bytes change. Each placeholder costs about 40 bytes of bytecode and interns its rendered value as an entity name each time it is said, as every templated line already interns the whole line. A value of 0 prints 0. P74-07, P74-10, P74-19, and P74-20 reuse this form.
+
+**Alternatives:** a new opcode that renders a property or `?` (rejected: a far package already needs this release's reader, but a plain package using placeholders need not); reading a missing value as 0 (rejected by Q-041, which chose `?`); a separate code path per object kind chosen at emit time (rejected: the kind may be fixed by a line after the say).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
