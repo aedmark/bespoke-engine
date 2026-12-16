@@ -16,6 +16,7 @@ const spatial_mod = @import("spatial.zig");
 const compiler_mod = @import("compiler.zig");
 const repl_mod = @import("repl.zig");
 const host_mod = @import("host.zig");
+const profile_mod = @import("profile.zig");
 const package_mod = @import("package.zig");
 const dialogue_mod = @import("dialogue.zig");
 const command_mod = @import("command.zig");
@@ -518,6 +519,13 @@ pub const WasmRuntime = struct {
     save_held: bool = false,
     /// Set by SAVE, cleared when the page reads it (`wasm_save_changed`).
     save_changed: bool = false,
+    /// The game's kept facts between sessions (P74-09, D-360). The page hands the stored profile
+    /// over after the program starts (`wasm_profile_load`) and copies it back to its storage
+    /// when `wasm_profile_changed` says so. The Studio wires no storage, so its profile lives
+    /// as long as the Studio page.
+    profile: profile_mod.Profile,
+    /// Room for a profile the page read from its storage (`wasm_profile_reserve`).
+    profile_in: std.ArrayListUnmanaged(u8) = .empty,
     /// The page turns saves on once it knows its storage works; until then SAVE and RESTORE
     /// are the script's words and `game over` offers no RESTORE.
     saves_enabled: bool = false,
@@ -598,6 +606,7 @@ pub const WasmRuntime = struct {
             .framebuffer = pixels[0..FRAMEBUFFER_BYTES],
             .frame_bridge = bridge,
             .saves = saves,
+            .profile = profile_mod.Profile.init(allocator),
             .window = window,
             .seed = seed,
         };
@@ -620,6 +629,8 @@ pub const WasmRuntime = struct {
         if (self.owns_framebuffer) self.allocator.free(self.framebuffer);
         if (self.endings) |*e| e.deinit();
         self.save_slot.deinit(self.allocator);
+        self.profile.deinit();
+        self.profile_in.deinit(self.allocator);
         // Declarations borrow World text, so the program goes before the World.
         self.drop_program();
         self.vm.deinit();
@@ -833,6 +844,28 @@ pub const WasmRuntime = struct {
 
     /// Room for `len` bytes of a saved game the page hands back (D-277), held from now on;
     /// null when `len` is zero or past `MAX_SAVE_BYTES`.
+    /// Reads `bytes` as the game's stored profile and lays its kept facts into the world. A
+    /// profile that cannot be read leaves the world as it is and makes the profile read only
+    /// for the session, so the stored one is never overwritten.
+    pub fn load_profile(self: *WasmRuntime, bytes: []const u8) bool {
+        if (self.profile.key_len == 0) return false;
+        var key_buf: [profile_mod.MAX_KEY]u8 = undefined;
+        const key = key_buf[0..self.profile.key_len];
+        @memcpy(key, self.profile.key());
+        self.profile.load(&self.world, key, bytes) catch {
+            self.profile.read_only = true;
+            return false;
+        };
+        self.profile.world = &self.world;
+        return true;
+    }
+
+    pub fn reserve_profile(self: *WasmRuntime, len: usize) ?[*]u8 {
+        if (len == 0 or len > profile_mod.MAX_BYTES) return null;
+        self.profile_in.resize(self.allocator, len) catch return null;
+        return self.profile_in.items.ptr;
+    }
+
     pub fn reserve_save(self: *WasmRuntime, len: usize) ?[*]u8 {
         if (len == 0 or len > MAX_SAVE_BYTES) return null;
         self.save_slot.resize(self.allocator, len) catch return null;
@@ -932,6 +965,16 @@ pub const WasmRuntime = struct {
         try host_mod.initialize_subsystems(&self.world, program);
         try self.vm.load_compiled_rules(program);
         self.player_entity = try host_mod.start_script(&self.world, &self.spatial, &self.vm, program);
+        // A game that keeps relations starts with an empty profile; the page's stored one, or
+        // the one the last run held, arrives before the first tick (P74-09, D-360).
+        if (program.profile_key().len > 0) {
+            try self.profile.load(&self.world, program.profile_key(), "");
+            self.profile.world = &self.world;
+            self.vm.profile = &self.profile;
+        } else {
+            self.profile.key_len = 0;
+            self.vm.profile = null;
+        }
         if (try host_mod.reconcile_party_player(&self.vm, program, self.player_entity)) |next| self.player_entity = next;
         // A script that never names its opening scene starts in its first mark's room, the room
         // the stage shows anyway, so music and scene rules have a scene (D-071).
@@ -1914,6 +1957,11 @@ pub const WasmRuntime = struct {
         self.vm.branch_dice = if (self.hypervisor) |hv| hv.active_dice() else null;
         self.vm.spatial = &self.spatial;
         self.vm.chunk = if (self.program) |*program| &program.chunk else &self.chunk;
+        // The profile reads the real world, never a branch (D-360).
+        if (self.vm.profile != null) {
+            self.profile.world = &self.world;
+            self.vm.profile = &self.profile;
+        }
     }
 
     /// Steps one discrete simulation tick across the active scenario spine.
@@ -2545,6 +2593,11 @@ pub fn export_runtime(comptime decks: []const Deck) void {
         // so they cost zero download bytes and leave the capped heap intact.
         var framebuffer: [FRAMEBUFFER_BYTES]u8 = undefined;
         var snapshot_storage: SnapshotStorage = undefined;
+        // The profile the last runtime held, kept through `wasm_init`, so a run started again
+        // (the Studio's Run after an edit) keeps the kept facts with no storage behind it.
+        var profile_stash: std.ArrayListUnmanaged(u8) = .empty;
+        var profile_stash_key: [profile_mod.MAX_KEY]u8 = undefined;
+        var profile_stash_key_len: usize = 0;
 
         fn runtime() ?*WasmRuntime {
             return if (runtime_ready) &global_runtime else null;
@@ -2553,12 +2606,69 @@ pub fn export_runtime(comptime decks: []const Deck) void {
         /// The page passes its seed as two 32-bit halves (D-184); a page that passes only the
         /// scenario sends zeros, which mean the default seed, so older pages are unchanged.
         fn wasm_init(scenario_id: u8, seed_low: u32, seed_high: u32) callconv(.c) void {
-            if (runtime_ready) global_runtime.deinit();
+            if (runtime_ready) {
+                const held = &global_runtime.profile;
+                profile_stash.clearRetainingCapacity();
+                profile_stash_key_len = 0;
+                if (held.key_len > 0 and !held.read_only) {
+                    if (profile_stash.appendSlice(global_heap.allocator(), held.bytes.items)) |_| {
+                        @memcpy(profile_stash_key[0..held.key_len], held.key());
+                        profile_stash_key_len = held.key_len;
+                    } else |_| {}
+                }
+                global_runtime.deinit();
+            }
             runtime_ready = false;
             const given = @as(u64, seed_high) << 32 | seed_low;
             const seed = if (given == 0) dice_mod.DEFAULT_SEED else given;
             global_runtime.init_in_place_with_snapshots(global_heap.allocator(), decks, scenario_id, &framebuffer, seed, &snapshot_storage, false) catch return;
             runtime_ready = true;
+            if (profile_stash_key_len > 0 and std.mem.eql(u8, global_runtime.profile.key(), profile_stash_key[0..profile_stash_key_len]))
+                _ = global_runtime.load_profile(profile_stash.items);
+        }
+
+        /// The running game's profile key (P74-09, D-360); empty when it keeps no relation.
+        /// The page stores the profile under `bespoke.profile.<key>`.
+        fn wasm_profile_key_ptr() callconv(.c) [*]const u8 {
+            const rt = runtime() orelse return @ptrCast(&query_buf);
+            return &rt.profile.key_buf;
+        }
+
+        fn wasm_profile_key_len() callconv(.c) u32 {
+            const rt = runtime() orelse return 0;
+            return rt.profile.key_len;
+        }
+
+        /// Room for a stored profile of `len` bytes; the page writes it there, then calls
+        /// `wasm_profile_load(len)`. Returns 0 when `len` is zero or over the cap.
+        fn wasm_profile_reserve(len: u32) callconv(.c) usize {
+            const rt = runtime() orelse return 0;
+            const ptr = rt.reserve_profile(len) orelse return 0;
+            return @intFromPtr(ptr);
+        }
+
+        /// Lays the reserved profile into the game: 1 when it read, 0 when it was refused.
+        fn wasm_profile_load(len: u32) callconv(.c) u8 {
+            const rt = runtime() orelse return 0;
+            if (len != rt.profile_in.items.len) return 0;
+            return @intFromBool(rt.load_profile(rt.profile_in.items));
+        }
+
+        /// 1 once after a tick changed the kept facts, so the page copies the profile to its storage.
+        fn wasm_profile_changed() callconv(.c) u8 {
+            const rt = runtime() orelse return 0;
+            defer rt.profile.changed = false;
+            return @intFromBool(rt.profile.changed);
+        }
+
+        fn wasm_profile_ptr() callconv(.c) [*]const u8 {
+            const rt = runtime() orelse return @ptrCast(&query_buf);
+            return rt.profile.bytes.items.ptr;
+        }
+
+        fn wasm_profile_len() callconv(.c) u32 {
+            const rt = runtime() orelse return 0;
+            return @intCast(rt.profile.bytes.items.len);
         }
 
         fn wasm_load_scenario(scenario_id: u8) callconv(.c) void {
@@ -2920,6 +3030,13 @@ pub fn export_runtime(comptime decks: []const Deck) void {
     @export(&Exports.wasm_save_ptr, .{ .name = "wasm_save_ptr" });
     @export(&Exports.wasm_save_len, .{ .name = "wasm_save_len" });
     @export(&Exports.wasm_save_reserve, .{ .name = "wasm_save_reserve" });
+    @export(&Exports.wasm_profile_key_ptr, .{ .name = "wasm_profile_key_ptr" });
+    @export(&Exports.wasm_profile_key_len, .{ .name = "wasm_profile_key_len" });
+    @export(&Exports.wasm_profile_reserve, .{ .name = "wasm_profile_reserve" });
+    @export(&Exports.wasm_profile_load, .{ .name = "wasm_profile_load" });
+    @export(&Exports.wasm_profile_changed, .{ .name = "wasm_profile_changed" });
+    @export(&Exports.wasm_profile_ptr, .{ .name = "wasm_profile_ptr" });
+    @export(&Exports.wasm_profile_len, .{ .name = "wasm_profile_len" });
     @export(&Exports.wasm_inspector_open, .{ .name = "wasm_inspector_open" });
     @export(&Exports.wasm_active_verb, .{ .name = "wasm_active_verb" });
     @export(&Exports.wasm_set_verb, .{ .name = "wasm_set_verb" });
@@ -3804,6 +3921,50 @@ test "D-094: the item tray keeps its order, fits the canvas, and uses items alon
         try testing.expect(slot.x >= renderer.INVENTORY_X and slot.x + slot.w <= CANVAS_WIDTH);
         try testing.expectEqual(slot.item, rt.tray_hit(slot.x + 1, slot.y + 1).?);
     }
+}
+
+test "P74-09: the browser runtime takes a stored profile and flags a tick that changed it" {
+    const testing = std.testing;
+    const script =
+        \\scene Quay:
+        \\  cast: Hero
+        \\  props: Key
+        \\  marks: Gate
+        \\  player Hero
+        \\profile "quay"
+        \\kept property Runs(who, n)
+        \\on cue Count(Hero):
+        \\  raise Runs(Hero) by 1
+    ;
+    const decks = [_]Deck{script_deck_with("QUAY", script, .{ .player = "Hero" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+    try testing.expectEqualStrings("quay", rt.profile.key());
+    try testing.expect(rt.vm.profile == &rt.profile);
+    const program = &rt.program.?;
+    _ = try rt.vm.fire_cue(program, "Count", rt.world.lookup_entity("Hero").?, null, null);
+    try rt.step_tick();
+    try rt.step_tick();
+    try testing.expect(rt.profile.changed);
+    const stored = try testing.allocator.dupe(u8, rt.profile.bytes.items);
+    defer testing.allocator.free(stored);
+
+    // A new run of the same game: the page hands the stored profile over.
+    const again = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(again);
+    again.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer again.deinit();
+    again.bind();
+    const at = again.reserve_profile(stored.len).?;
+    @memcpy(at[0..stored.len], stored);
+    try testing.expect(again.load_profile(again.profile_in.items));
+    try testing.expectEqual(@as(?u32, 1), again.world.get_property(again.world.lookup_entity("Hero").?, again.world.lookup_relation("Runs").?));
+    // A damaged one is refused and leaves the profile read only.
+    try testing.expect(!again.load_profile(stored[0 .. stored.len - 1]));
+    try testing.expect(again.profile.read_only);
 }
 
 test "P74-09: a browser scrub keeps a kept relation's facts" {

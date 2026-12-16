@@ -90,7 +90,7 @@ def build(output: Path, browser_check: bool, force: bool = False) -> None:
         page = replace_once(
             page,
             "  const frame = () => { draw(); requestAnimationFrame(frame); };\n"
-            "  setInterval(() => { stepAt = performance.now(); w.wasm_step_tick(); draw(); }, TICK_MS);\n"
+            "  setInterval(() => { stepAt = performance.now(); w.wasm_step_tick(); keepProfile(); draw(); }, TICK_MS);\n"
             "  draw();\n"
             "  requestAnimationFrame(frame);",
             (GAME / "text_ui.js").read_text(encoding="utf-8")
@@ -102,7 +102,7 @@ def build(output: Path, browser_check: bool, force: bool = False) -> None:
             "    document.getElementById('start-prompt').hidden = true;\n"
             "    command.focus();\n"
             "    draw();\n"
-            "    setInterval(() => { stepAt = performance.now(); w.wasm_step_tick(); draw(); }, TICK_MS);\n"
+            "    setInterval(() => { stepAt = performance.now(); w.wasm_step_tick(); keepProfile(); draw(); }, TICK_MS);\n"
             "  }, { once: true });\n"
             "  start.disabled = false;\n"
             "  start.focus();",

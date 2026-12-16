@@ -593,6 +593,10 @@ pub const RenderFrame = struct {
     cues: [16]RenderCue,
     cue_count: usize,
     fact_count: usize,
+    /// Profile entries from another build, kept unread (P74-09, D-360), and whether the profile
+    /// is not being written (damaged, newer, over its caps, or a failed write).
+    profile_unknown: u32 = 0,
+    profile_unsaved: bool = false,
     vector_conduits: [4]RenderVectorConduit = @as([4]RenderVectorConduit, @splat(.{})),
     vector_conduit_count: usize = 0,
     // Multi-character party coordination state (P21-01, D-025)
@@ -957,6 +961,8 @@ pub const DisplayBridge = struct {
         const prev_max_history = self.back_buffer.max_history_tick;
         self.back_buffer.tick = world.current_tick;
         self.back_buffer.fact_count = world.fact_count();
+        self.back_buffer.profile_unknown = if (vm.profile) |p| p.unknown_count else 0;
+        self.back_buffer.profile_unsaved = if (vm.profile) |p| p.read_only or p.over_cap or p.write_failed else false;
         const active_scene_id = scene;
 
         // 1. Capture entities and positions (scoped to active scene if set)

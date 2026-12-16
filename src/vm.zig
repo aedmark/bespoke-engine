@@ -1,4 +1,5 @@
 const std = @import("std");
+const profile_mod = @import("profile.zig");
 const value_mod = @import("value.zig");
 const dice_mod = @import("dice.zig");
 const world_mod = @import("world.zig");
@@ -328,6 +329,9 @@ fn adjusted_value(world: *const World, subj: EntityId, rel: RelationKind, flags:
 pub const VM = struct {
     allocator: std.mem.Allocator,
     world: *World,
+    /// The game's profile, written at each tick's end when kept facts changed (P74-09, D-360).
+    /// Null for a host that keeps no profile; kept facts then last for the session.
+    profile: ?*profile_mod.Profile = null,
     chunk: *const BytecodeChunk,
     spatial: ?*SpatialSystem,
     fibers: std.array_list.Managed(Fiber),

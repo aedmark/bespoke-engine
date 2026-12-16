@@ -13,7 +13,7 @@ const usage = (if (build_options.desktop) "" else "Static CLI: runs scripts head
     \\BeSpoke Engine - Standalone Simulation Spine & Narrative Game DSL
     \\
     \\Usage:
-    \\  bespoke run <script.bespoke | game.bspk> [--headless] [--no-audio] [--dev-hud] [--ticks N] [--input <file>] [--facts] [--seed N] [--root <dir>]
+    \\  bespoke run <script.bespoke | game.bspk> [--headless] [--no-audio] [--dev-hud] [--ticks N] [--input <file>] [--facts] [--seed N] [--root <dir>] [--profile <file>]
     \\  bespoke compile <script.bespoke> -o <game.bspk> [--deps <file.d>] [--root <dir>]
     \\  bespoke check <script.bespoke> [--kind] [--root <dir>]
     \\  bespoke import <art.png> --name <Image> [--frames WxH] [--script <script.bespoke>] [--root <dir>] [-o <file>]
@@ -58,6 +58,7 @@ pub fn main(init: std.process.Init) !void {
     var print_kind = false;
     var deps_file: ?[]const u8 = null;
     var project_root: ?[]const u8 = null;
+    var profile_file: ?[]const u8 = null;
 
     var args = try std.process.Args.Iterator.initAllocator(init.minimal.args, allocator);
     defer args.deinit();
@@ -94,6 +95,8 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, arg, "--seed")) {
             const text = args.next() orelse return fail(stdout, "'--seed' needs a whole number");
             seed = std.fmt.parseInt(u64, text, 10) catch return fail(stdout, "'--seed' needs a whole number");
+        } else if (std.mem.eql(u8, arg, "--profile")) {
+            profile_file = args.next() orelse return fail(stdout, "'--profile' needs the profile file's path");
         } else if (std.mem.eql(u8, arg, "--facts")) {
             print_facts = true;
         } else if (std.mem.eql(u8, arg, "--deps")) {
@@ -192,6 +195,7 @@ pub fn main(init: std.process.Init) !void {
                 .print_facts = print_facts,
                 .seed = seed,
                 .root = project_root,
+                .profile = profile_file,
             }, stdout);
         },
     }

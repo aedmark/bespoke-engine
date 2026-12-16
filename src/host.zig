@@ -220,6 +220,8 @@ pub fn tick(vm: *VM, compiled: *const CompiledProgram) !usize {
     // proofs' hosts stepped it; one `open branch` asked for opens last (D-235).
     try step_branches(vm, compiled);
     vm.queued_handlers = @intCast(vm.cue_spawns - spawns_after_step);
+    // Kept facts this tick changed go to the profile (P74-09, D-360).
+    if (vm.profile) |p| _ = try p.flush();
     return woven;
 }
 

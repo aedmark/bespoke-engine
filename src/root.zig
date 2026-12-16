@@ -17,6 +17,7 @@ pub const mml = @import("mml.zig");
 pub const music_clock = @import("music_clock.zig");
 pub const camera = @import("camera.zig");
 pub const save = @import("save.zig");
+pub const profile = @import("profile.zig");
 pub const wasm = @import("wasm.zig");
 pub const hypervisor = @import("hypervisor.zig");
 pub const temporal_snapshot = @import("temporal_snapshot.zig");
@@ -160,6 +161,7 @@ test "root test imports all modules" {
     _ = @import("camera.zig");
     _ = @import("scaffold.zig");
     _ = @import("save.zig");
+    _ = @import("profile.zig");
     _ = @import("wasm.zig");
     _ = @import("hypervisor.zig");
     _ = @import("temporal_snapshot.zig");

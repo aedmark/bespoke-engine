@@ -177,7 +177,21 @@ pub const RunConfig = struct {
     /// The developer HUD in the window (D-333): status line, timeline, help footer, and log.
     /// Off for a player; `--dev-hud` turns it on, and F8 toggles it while playing.
     dev_hud: bool = false,
+    /// The profile file a game that keeps relations reads and writes (P74-09, D-360). A game in
+    /// the window uses `saves/<key>.profile` without it; a headless run keeps no profile unless
+    /// it is given, so a run's transcript never depends on an earlier run.
+    profile: ?[]const u8 = null,
 };
+
+fn report_profile(stdout: anytype, file: []const u8, outcome: bespoke.profile.FileStore.Loaded, profile: *const bespoke.profile.Profile) !void {
+    switch (outcome) {
+        .fresh => try stdout.print("[Profile] {s}: new\n", .{file}),
+        .file => try stdout.print("[Profile] {s}: read\n", .{file}),
+        .backup => try stdout.print("[Profile] {s}: damaged; read its backup\n", .{file}),
+        .refused => try stdout.print("[Profile] {s}: cannot be read, and is left as it is; kept facts last for this run\n", .{file}),
+    }
+    if (profile.unknown_count > 0) try stdout.print("[Profile] {d} entries from another build are kept unread\n", .{profile.unknown_count});
+}
 
 pub const CheckOptions = struct {
     /// Also print the error's kind (`kind: UnboundVariable`), the part of a diagnostic the 1.0
@@ -694,6 +708,26 @@ fn run_bytes_with_presenter(
     // window's clicks and typed commands act for the returned player (D-064).
     // A script's party may hand the player to another member (D-222).
     var player_entity = try bespoke.host.start_script(&world, &spatial, &vm, &compiled);
+
+    // The profile arrives after the opening and before the first tick, as in the browser, where
+    // the page hands it over once the program has started (P74-09, D-360).
+    var profile = bespoke.profile.Profile.init(allocator);
+    defer profile.deinit();
+    var profile_store: bespoke.profile.FileStore = undefined;
+    {
+        const key = compiled.profile_key();
+        const windowed_run = desktop and !config.is_headless;
+        if (key.len == 0) {
+            if (config.profile != null) try stdout.print("{s}: note: this game keeps no relation, so '--profile' is not read\n", .{path});
+        } else if (config.profile != null or windowed_run) {
+            profile_store = if (config.profile) |file| try bespoke.profile.FileStore.init(io, file) else try bespoke.profile.FileStore.for_key(io, "saves", key);
+            const outcome = try profile_store.load(allocator, &profile, &world, key);
+            profile.world = &world;
+            profile.sink = profile_store.sink();
+            vm.profile = &profile;
+            try report_profile(stdout, profile_store.path(), outcome, &profile);
+        }
+    }
 
     var display_bridge = DisplayBridge.init();
     var repl_instance = Repl.init(&world, &spatial, &vm);
@@ -1470,6 +1504,44 @@ test "D-199: a headless run takes a room-block exit when the player's walk ends 
     const text = output.buffered();
     // The script names no opening scene, so the run reports only the scene the exit leads to.
     try testing.expect(std.mem.indexOf(u8, text, "Scene: Hall") != null);
+}
+
+test "P74-09: a headless run reads and writes the profile it is given, and keeps none otherwise" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
+    defer testing.allocator.free(dir);
+    const file = try std.fs.path.join(testing.allocator, &.{ dir, "t.profile" });
+    defer testing.allocator.free(file);
+    const src =
+        \\scene: Yard
+        \\cast: Hero
+        \\props: Slot1
+        \\marks: Gate
+        \\profile "demo"
+        \\kept relation Unlocked(who, what)
+        \\routine Look(Hero):
+        \\  if Unlocked(Hero, Slot1):
+        \\    say Hero: "Already unlocked."
+        \\  remember Unlocked(Hero, Slot1)
+        \\
+    ;
+    var first_buf: [8192]u8 = undefined;
+    var first: std.Io.Writer = .fixed(&first_buf);
+    try run_bytes(testing.allocator, testing.io, "g.bespoke", src, .{ .ticks = 3, .is_headless = true, .verbose = false, .profile = file }, &first);
+    try testing.expect(std.mem.indexOf(u8, first.buffered(), ": new") != null);
+    try testing.expect(std.mem.indexOf(u8, first.buffered(), "Already unlocked.") == null);
+    var second_buf: [8192]u8 = undefined;
+    var second: std.Io.Writer = .fixed(&second_buf);
+    try run_bytes(testing.allocator, testing.io, "g.bespoke", src, .{ .ticks = 3, .is_headless = true, .verbose = false, .profile = file }, &second);
+    try testing.expect(std.mem.indexOf(u8, second.buffered(), ": read") != null);
+    try testing.expect(std.mem.indexOf(u8, second.buffered(), "Already unlocked.") != null);
+    // Without --profile a headless run starts clean, whatever an earlier run stored.
+    var third_buf: [8192]u8 = undefined;
+    var third: std.Io.Writer = .fixed(&third_buf);
+    try run_bytes(testing.allocator, testing.io, "g.bespoke", src, .{ .ticks = 3, .is_headless = true, .verbose = false }, &third);
+    try testing.expect(std.mem.indexOf(u8, third.buffered(), "Already unlocked.") == null);
 }
 
 test "P15-01: runner checks and compiles external scenario file" {

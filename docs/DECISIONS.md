@@ -4525,7 +4525,7 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** lowering to two `query_property` reads and `gte` (rejected: a missing value would read 0, and `gte` is unsigned); a new opcode (rejected by Q-041: a flag bit costs nothing in 1.x packages that do not use it); reading the right side by the left's sign (rejected: a signed range against an unsigned property would misorder).
 
-## D-360 Kept Relations: Facts No Rollback Undoes (2026-12-16, status: accepted, first part; P74-09, Q-042, amends D-168 point 1, D-275, D-277)
+## D-360 Kept Relations: Facts No Rollback Undoes (2026-12-16, status: accepted, first part; the profile store is D-361; P74-09, Q-042, amends D-168 point 1, D-275, D-277)
 **Context.** T.R.S. keeps its Case Files, an NG+ unlock, and a portrait choice across every run, with a Reset Data action. Before this, UNDO, rewind, RESTORE, and RESTART rolled every fact back. Q-042 chose per-relation keeping with a named profile. Not every rollback passes through `World.restore_state`: the load from another build clears facts by hand, and a clone or branch is built by restoring into a fresh world. A restore also rebuilds entity and relation ids from the snapshot. The maintainer split P74-09 into two commits (2026-12-16): this one keeps facts across every rollback in memory; the second stores the profile (native file, browser storage, Studio memory, headless `--profile`).
 
 **Decision.**
@@ -4538,6 +4538,21 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 **Consequences.** D-168 point 1 now reads: a rewind restores everything except kept facts. D-275's RESTART, RESTORE, and UNDO, and D-277's browser load, keep kept facts likewise. A package without kept relations is byte-identical; one with them needs this release's reader. Until the second part lands, kept facts last only as long as the session: a new program load, an app restart, or a page reload drops them. The far-compile footprint counts kept relations as program data.
 
 **Alternatives:** a kept subject (rejected by Q-042: per relation); a separate store outside World (rejected: against D-003 and D-007); keeping by relation id (rejected: a restore rebuilds ids); a flag each host passes to keep facts on its own restore calls (rejected: every host would have to remember it, and a fresh world needs the opposite).
+
+## D-361 The Profile Keeps Kept Facts Between Sessions (2026-12-16, status: accepted; P74-09 second part, completes D-360)
+**Context.** D-360 kept facts through every rollback but only for the session. The maintainer chose (2026-12-16): a profile file with caps and unknown entries kept and counted on the HUD, written at a tick's end when kept facts changed; `saves/<key>.profile` written atomically with a `.bak`; `bespoke run --profile <file>` headless; browser storage under `bespoke.profile.<key>` for game pages and proof decks; the Studio in memory. The profile is player-editable input, and a browser's storage arrives only after the module has started.
+
+**Decision.**
+1. `src/profile.zig` owns the format: `BSPF`, version 1, the key, then each kept fact by name (subject, relation, relation type, object kind, object name or value, ticks left), and a CRC32 of everything before it. A profile is at most 64 KiB and 4,096 entries; names are 1 to 255 bytes without control characters. `Profile.verify` checks all of it before `load` changes anything.
+2. An entry the running program does not keep (another build's relation, or one whose type changed) is kept byte for byte, written back after the known ones, and counted on the developer HUD (`Profile: N unread`), so a newer build's facts outlive a run of an older one.
+3. `VM.profile` names the host's profile; `host.tick` flushes it at the tick's end. The flush compares an order-independent digest of the kept facts and encodes only on a change. The profile reads the host's real world, never a branch.
+4. A profile that cannot be read (damaged, from a newer version, another key, over the caps) makes the profile read only for the session: kept facts last for the session, and the stored one is never overwritten. The file store reads the `.bak` first. Kept facts that outgrow the caps stay in memory and are not written. The HUD shows `Profile: not saved` for both, and for a failed write.
+5. The profile arrives after the opening and before the first tick on every host, because a browser page can hand it over only once the program has started and named its key. A script reads kept facts in routines and handlers.
+6. Hosts: a game in the window uses `saves/<key>.profile`; a headless run keeps no profile unless `--profile <file>` names one, so a transcript never depends on an earlier run. The browser runtime exports `wasm_profile_key_ptr`, `wasm_profile_key_len`, `wasm_profile_reserve`, `wasm_profile_load`, `wasm_profile_changed`, `wasm_profile_ptr`, and `wasm_profile_len`; the proof decks, the `bespoke init` pages, and The Paper Kingdom's page store it. The browser module keeps the last profile through `wasm_init`, so the Studio, which wires no storage, keeps kept facts for as long as its page is open.
+
+**Consequences.** The D-360 note that kept facts last only for the session no longer holds for these hosts. A proof host on the desktop wires no profile: no proof keeps a relation. Deleting the profile, or clearing the site's storage, starts it afresh; a game's own Reset Data is `forget` lines.
+
+**Alternatives:** a write on every kept change (rejected: many writes in one tick; the tick end is the unit, D-270); loading before the opening (rejected: the browser cannot); overwriting an unreadable profile with an empty one (rejected: loses the player's data on a newer build or a stray byte); dropping unknown entries (rejected: an older build would erase a newer one's facts).
 
 ## Open questions
 

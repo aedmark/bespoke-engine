@@ -4628,22 +4628,32 @@ pub const DisplayWindow = struct {
         self.fill_rect(0, 0, self.width, 48, Color.hud_bg);
         self.draw_line(0, 48, self.width, 48, Color.panel_border);
 
-        var top_buf: [128]u8 = undefined;
+        var top_buf: [160]u8 = undefined;
+        // Kept facts the profile cannot write, or entries from another build it keeps unread
+        // (P74-09, D-360).
+        var profile_buf: [40]u8 = undefined;
+        const profile_note: []const u8 = if (frame.profile_unsaved)
+            " | Profile: not saved"
+        else if (frame.profile_unknown > 0)
+            std.fmt.bufPrint(&profile_buf, " | Profile: {d} unread", .{frame.profile_unknown}) catch ""
+        else
+            "";
         // The browser page has no speed keys, so its HUD does not offer them (jam F9, D-351).
         const speed_hint: []const u8 = if (builtin.cpu.arch.isWasm()) "" else " ([-]/[+] speed)";
         const top_text = if (is_paused)
             std.fmt.bufPrint(
                 &top_buf,
-                "BeSpoke Engine | Tick: {d:>3} | Facts: {d} | [PAUSED] (Space to run, N to step)",
-                .{ frame.tick, frame.fact_count },
+                "BeSpoke Engine | Tick: {d:>3} | Facts: {d}{s} | [PAUSED] (Space to run, N to step)",
+                .{ frame.tick, frame.fact_count, profile_note },
             ) catch "BeSpoke Engine"
         else if (self.current_tick_interval_ms >= 1000)
             std.fmt.bufPrint(
                 &top_buf,
-                "BeSpoke Engine | Tick: {d:>3} | Facts: {d} | [RUNNING {d:.1}s]{s}",
+                "BeSpoke Engine | Tick: {d:>3} | Facts: {d}{s} | [RUNNING {d:.1}s]{s}",
                 .{
                     frame.tick,
                     frame.fact_count,
+                    profile_note,
                     @as(f32, @floatFromInt(self.current_tick_interval_ms)) / 1000.0,
                     speed_hint,
                 },
@@ -4651,10 +4661,11 @@ pub const DisplayWindow = struct {
         else
             std.fmt.bufPrint(
                 &top_buf,
-                "BeSpoke Engine | Tick: {d:>3} | Facts: {d} | [RUNNING {d}ms]{s}",
+                "BeSpoke Engine | Tick: {d:>3} | Facts: {d}{s} | [RUNNING {d}ms]{s}",
                 .{
                     frame.tick,
                     frame.fact_count,
+                    profile_note,
                     self.current_tick_interval_ms,
                     speed_hint,
                 },

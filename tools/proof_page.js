@@ -96,11 +96,42 @@
     } catch (e) { /* a damaged entry is refused by RESTORE */ }
   };
   const keepSave = () => {
+    keepProfile();
     if (typeof exp.wasm_save_changed !== 'function' || !exp.wasm_save_changed()) return;
     const bytes = new Uint8Array(exp.memory.buffer, exp.wasm_save_ptr(), exp.wasm_save_len());
     let text = '';
     for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     try { localStorage.setItem(saveKey, btoa(text)); } catch (e) { /* kept for this visit only */ }
+  };
+  // Kept facts (P74-09, D-360): a game that keeps relations keeps its profile under
+  // bespoke.profile.<key>. The page hands it over once the game has started, before the first
+  // tick, and copies it back when a tick changes it. Blocked storage keeps it for this visit.
+  const profileName = () => {
+    if (typeof exp.wasm_profile_key_len !== 'function') return '';
+    const len = exp.wasm_profile_key_len();
+    if (!len) return '';
+    return 'bespoke.profile.' + new TextDecoder().decode(new Uint8Array(exp.memory.buffer, exp.wasm_profile_key_ptr(), len));
+  };
+  const loadProfile = () => {
+    const name = profileName();
+    if (!name) return;
+    try {
+      const stored = localStorage.getItem(name);
+      if (!stored) return;
+      const bytes = Uint8Array.from(atob(stored), (c) => c.charCodeAt(0));
+      const at = exp.wasm_profile_reserve(bytes.length);
+      if (!at) return;
+      new Uint8Array(exp.memory.buffer, at, bytes.length).set(bytes);
+      exp.wasm_profile_load(bytes.length);
+    } catch (e) { /* a damaged profile is refused and left as it is */ }
+  };
+  const keepProfile = () => {
+    if (typeof exp.wasm_profile_changed !== 'function' || !exp.wasm_profile_changed()) return;
+    const name = profileName();
+    const bytes = new Uint8Array(exp.memory.buffer, exp.wasm_profile_ptr(), exp.wasm_profile_len());
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    try { localStorage.setItem(name, btoa(text)); } catch (e) { /* kept for this visit only */ }
   };
 
   function restart() {
@@ -108,6 +139,7 @@
     // A new game rolls from the clock (D-184); the module keeps the seed through rewinds.
     exp.wasm_init(DECK, Date.now() >>> 0, (Math.random() * 0x100000000) >>> 0);
     enableSaves();
+    loadProfile();
     lastTickTime = performance.now();
     selectVerb(START_VERB);
   }
@@ -312,6 +344,7 @@
     if (exp && exp.wasm_set_animation_clock) exp.wasm_set_animation_clock(Math.floor(now * 60 / 1000) >>> 0);
     if (exp && now - lastTickTime >= TICK_INTERVAL_MS) {
       exp.wasm_step_tick();
+      keepProfile();
       lastTickTime = now;
     }
     if (exp && exp.wasm_set_tick_progress) {

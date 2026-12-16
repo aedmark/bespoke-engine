@@ -52,13 +52,45 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
     } catch (e) { /* a damaged entry is refused by RESTORE */ }
   };
   const keepSave = () => {
+    keepProfile();
     if (typeof w.wasm_save_changed !== 'function' || !w.wasm_save_changed()) return;
     const bytes = new Uint8Array(w.memory.buffer, w.wasm_save_ptr(), w.wasm_save_len());
     let text = '';
     for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     try { localStorage.setItem(saveKey, btoa(text)); } catch (e) { /* kept for this visit only */ }
   };
+  // Kept facts (P74-09, D-360): a game that keeps relations keeps its profile under
+  // bespoke.profile.<key>. The page hands it over once the game has started, before the first
+  // tick, and copies it back when a tick changes it. Blocked storage keeps it for this visit.
+  const profileName = () => {
+    if (typeof w.wasm_profile_key_len !== 'function') return '';
+    const len = w.wasm_profile_key_len();
+    if (!len) return '';
+    return 'bespoke.profile.' + new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.wasm_profile_key_ptr(), len));
+  };
+  const loadProfile = () => {
+    const name = profileName();
+    if (!name) return;
+    try {
+      const stored = localStorage.getItem(name);
+      if (!stored) return;
+      const bytes = Uint8Array.from(atob(stored), (c) => c.charCodeAt(0));
+      const at = w.wasm_profile_reserve(bytes.length);
+      if (!at) return;
+      new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);
+      w.wasm_profile_load(bytes.length);
+    } catch (e) { /* a damaged profile is refused and left as it is */ }
+  };
+  const keepProfile = () => {
+    if (typeof w.wasm_profile_changed !== 'function' || !w.wasm_profile_changed()) return;
+    const name = profileName();
+    const bytes = new Uint8Array(w.memory.buffer, w.wasm_profile_ptr(), w.wasm_profile_len());
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    try { localStorage.setItem(name, btoa(text)); } catch (e) { /* kept for this visit only */ }
+  };
   enableSaves();
+  loadProfile();
   const startMs = performance.now();
   // People and the camera glide between ticks (D-312): the page says how far through the tick
   // it is, counted from the draw that first showed it, over the time left before the timer's
@@ -176,7 +208,7 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
     e.target.textContent = 'Sound: on';
   });
   const frame = () => { draw(); requestAnimationFrame(frame); };
-  setInterval(() => { stepAt = performance.now(); w.wasm_step_tick(); draw(); }, TICK_MS);
+  setInterval(() => { stepAt = performance.now(); w.wasm_step_tick(); keepProfile(); draw(); }, TICK_MS);
   draw();
   requestAnimationFrame(frame);
 });

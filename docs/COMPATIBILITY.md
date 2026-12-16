@@ -8,6 +8,7 @@ BeSpoke reads two kinds of file: packages (`.bspk`, a compiled program) and save
 | --- | --- | ---: | ---: | --- |
 | `.bspk` package | `BSP1` | format 1 | format 1 | `UnsupportedPackageVersion` (another format), `PackageFromBeforeOne` (`BSPB`, before 1.0) |
 | `.sav` save | `BSV1` | version 6 | versions 1 to 6 | `UnsupportedSaveVersion` (another version), `SaveFromBeforeOne` (`BSAV`, before 1.0) |
+| `.profile` profile (P74-09, D-361) | `BSPF` | version 1 | version 1 | `UnsupportedProfileVersion` (a newer version), `InvalidProfile`, `ProfileKeyMismatch`, `ProfileTooLarge`; a profile refused is left as it is and not written for the session |
 
 The command line turns these into a sentence: an unsupported format names the format it found and the one it reads, and a file from before 1.0 says to rebuild the package from its script.
 
@@ -77,6 +78,10 @@ A package is a 16-byte header (magic, format, a CRC32 of the payload, and the pa
 - Phase 72 adds one optional section, `SPCH` (P72-03, D-332), written only when a script declares `speech: click`, `speech: timed`, or `speech: above` (the value 3, 1.13.1, D-352; a 1.10 to 1.13.0 reader refuses it with `InvalidSpeech`); an older reader skips it and shows speech in the message log, which changes no fact. Saves are unchanged. Fixtures: `format-1-speech.bspk` (`format-1-speech.bespoke`) and `format-1-speech-above.bspk` (`format-1-speech-above.bespoke`).
 - Phase 69 (`P69-01`, `D-327`) extends `DRFT` note bytes to `0..7` (`C` through `C5`): 7-note packages are unchanged and load in all 1.x readers, while packages using `C5` (note byte `7`) are refused cleanly by pre-`P69-01` readers with `InvalidDraftNote`. `P69-02` (`D-328`) adds opcodes `echo_draft` (`0x64`) and `echo_notes` (`0x65`); older readers refuse packages using `echo` with `InvalidOpcode`, while `DistaffMode` uses ordinary facts with no package section or save version change. `P69-03` (`D-329`) adds one required section, `DRND`, written only when a script declares `draft ... random` rules; fixed-draft packages keep no `DRND` section, while older readers refuse randomized packages rather than casting placeholders, and resolved notes ride in `#DraftNotes` world facts across saves with no save version change. `P69-04` (`D-330`) adds the `D-180` property relation `Portrait(<Speaker>, <LookOrImage>)` over existing `IMGS` and `LOOK` data with no package section or save version change.
 - A browser build reads the packages its decks embed when it is built and links only the readers of the sections they hold (`package.sections_in`, `load_package_linked`).
+
+## Profiles
+
+A profile holds a game's kept facts by name (D-360, D-361). A later version may add entry fields only behind a new version number, and every release reads every earlier profile version. An entry the reading build does not keep is written back unchanged, so a profile passed between builds loses nothing.
 
 ## Saves
 
