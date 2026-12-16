@@ -1258,7 +1258,9 @@ fn failure_message(err: anyerror) []const u8 {
         error.UnknownMark => "this transition's 'at' names no mark of that scene",
         error.UnknownDoor => "no room has a door of this name: 'walk ... through' names an 'exit' mark of a room",
         error.AmbiguousDoor => "two rooms have a door of this name, so 'walk ... through' cannot tell which; rename one",
-        error.SignedPlaceholder => "this value lies on an axis and can be negative, and a say line cannot print a negative number yet",
+        error.SignedPlaceholder => "this value can be negative (an axis, or a range below 0), and a say line cannot print a negative number yet",
+        error.ValueOutOfRange => "this property has a declared range, and the value must be a whole number inside it",
+        error.InvalidValueBound => "this property already has another range or is an axis; a relation has one range",
         error.UnknownPlaceholder => "a say text names something it cannot fill: use {Relation(Subject)}, {count Relation(a, b)}, a handler's parameter, such as {who}, or a 'text' block's name",
         error.FactPlaceholderSubject => "a fact placeholder reads one subject's value: write {Relation(Subject)}",
         error.PlaceholderNeedsProperty => "a fact placeholder reads a property relation's one value; declare it with 'property', or use {count Relation(a, b)} for a set",
@@ -4110,6 +4112,94 @@ test "P74-01: a fact takes at most two arguments and no more than its declaratio
         \\  say Hero: "Poured."
     );
     try testing.expect(cue.is_valid);
+}
+
+test "P74-06: a range refuses literals outside it, is no axis, and prints only unsigned" {
+    const testing = std.testing;
+    const Case = struct { source: []const u8, kind: []const u8 };
+    const ok = check_source(testing.allocator,
+        \\entity Hero
+        \\property Rep(who, value) from 0 to 100
+        \\property Temp(who, degrees) from -20 to 20
+        \\routine Show(Hero):
+        \\  if Temp(Hero) < 0:
+        \\    say Hero: "Rep {Rep(Hero)}."
+        \\remember Rep(Hero, 100)
+        \\remember Temp(Hero, -20)
+        \\
+    );
+    try testing.expect(ok.is_valid);
+    const cases = [_]Case{
+        // A literal the range cannot hold is the author's mistake (D-357), as on an axis.
+        .{ .kind = "ValueOutOfRange", .source = 
+        \\entity Hero
+        \\property Rep(who, value) from 0 to 100
+        \\remember Rep(Hero, 140)
+        \\
+        },
+        .{ .kind = "ValueOutOfRange", .source = 
+        \\entity Hero
+        \\property Rep(who, value) from 0 to 100
+        \\routine Show(Hero):
+        \\  if Rep(Hero) >= 101:
+        \\    wait 1 ticks
+        \\
+        },
+        .{ .kind = "ValueOutOfRange", .source = 
+        \\entity Hero
+        \\property Rep(who, value) from 0 to 100
+        \\remember Rep(Hero)
+        \\
+        },
+        // A range below 0 is signed, so its value cannot be printed until P74-23.
+        .{ .kind = "SignedPlaceholder", .source = 
+        \\entity Hero
+        \\property Temp(who, degrees) from -20 to 20
+        \\routine Show(Hero):
+        \\  say Hero: "Temp {Temp(Hero)}."
+        \\
+        },
+        // A dilemma weighs axes alone.
+        .{ .kind = "UnknownDilemmaAxis", .source = 
+        \\entity Valerius, Thief
+        \\relation Accused(who)
+        \\property Justice(who, value) from -10 to 10
+        \\axis Mercy between Vengeance and "Condoning Harm"
+        \\dilemma StolenBread:
+        \\  actor Valerius
+        \\  fires Judged
+        \\  requires Accused(Thief)
+        \\  weighs Justice against Mercy
+        \\  strong Justice: "The law is the law." -> Hang
+        \\  moderate Justice: "A night in the cells." -> Jail
+        \\  neutral: "Show me why." -> Wait
+        \\  moderate Mercy: "Pay for the loaf." -> Fine
+        \\  strong Mercy: "Go." -> Pardon
+        \\
+        },
+        .{ .kind = "InvalidValueBound", .source = 
+        \\entity Hero
+        \\property Rep(who, value) from 0 to 100
+        \\property Rep(who, value) from 0 to 50
+        \\
+        },
+    };
+    for (cases) |c| {
+        const res = check_source(testing.allocator, c.source);
+        try testing.expect(!res.is_valid);
+        try testing.expectEqualStrings(c.kind, res.kind());
+    }
+    // A range sits on a property with a value, and its bounds stay in reach.
+    for ([_][]const u8{
+        "entity Hero\nrelation Rep(who, value) from 0 to 100\n",
+        "entity Hero\nproperty Rep(who) from 0 to 100\n",
+        "entity Hero\nproperty Rep(who, value) from 9 to 3\n",
+        "entity Hero\nproperty Rep(who, value) from -1 to 4294967295\n",
+        "entity Hero\nproperty Rep(who, value) from 0 to 4294967296\n",
+    }) |source| {
+        const res = check_source(testing.allocator, source);
+        try testing.expect(!res.is_valid);
+    }
 }
 
 test "P74-05: a fact placeholder needs one subject of a property, and no axis yet" {

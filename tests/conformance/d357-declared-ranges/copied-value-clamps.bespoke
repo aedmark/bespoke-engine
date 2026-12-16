@@ -1,0 +1,24 @@
+# A ranged property clamps a value written at run time: 250 copied in reads 100, and 2 reads 5.
+# pins: D-357
+# ticks: 4
+# input: 0 ring
+# expect line: Keeper: "Trust 100. Floor 5."
+
+scene: Hall
+cast: Hero, Keeper
+marks: Door
+
+property Pledge(who, amount)
+property Low(who, amount)
+property Trust(who, value) from 0 to 100
+property Floor(who, value) from 5 to 9
+command Rings: "ring"
+player Hero
+
+on cue Rings(who) where Pledge(who, n) and Low(who, m):
+  remember Trust(who, n)
+  remember Floor(who, m)
+  say Keeper: "Trust {Trust(who)}. Floor {Floor(who)}."
+
+remember Pledge(Hero, 250)
+remember Low(Hero, 2)

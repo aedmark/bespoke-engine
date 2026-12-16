@@ -1,0 +1,7 @@
+# A literal the range cannot hold is refused at check; only run-time values clamp.
+# pins: D-357
+# expect error: ValueOutOfRange 7:22
+
+entity Hero
+property Trust(who, value) from 0 to 100
+remember Trust(Hero, 140)

@@ -1379,9 +1379,13 @@ pub const VM = struct {
             .compare => |c| {
                 const subj = self.world.lookup_entity(c.pattern.args[0]) orelse return false;
                 const rel = self.world.lookup_relation(c.pattern.relation) orelse return false;
-                const signed = self.world.value_bound(rel) != null;
-                const value = if (signed)
+                const bound = self.world.value_bound(rel);
+                const signed = if (bound) |b| b.signed() else false;
+                // An axis literal lies in -10 to 10; a signed range's in its i32 bounds (D-357).
+                const value: u32 = if (bound != null and bound.?.axis)
                     value_mod.encode_literal(c.value) orelse return false
+                else if (signed)
+                    @bitCast(std.fmt.parseInt(i32, c.value, 10) catch return false)
                 else
                     std.fmt.parseInt(u32, c.value, 10) catch return false;
                 return self.compare_property(subj.to_int(), rel.to_int(), @intFromEnum(c.op) | (if (signed) @as(u8, 4) else 0), value);

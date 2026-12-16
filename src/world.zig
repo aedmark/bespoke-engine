@@ -72,14 +72,28 @@ pub const RelationMeta = struct {
 /// relation ever sees a value outside it. Bounds are program data, not fact data: the compiler
 /// or package loader declares them, the world snapshot does not carry them, and `clone` copies
 /// them so a branch world clamps the same way.
+///
+/// A declared range (P74-06, D-357) is the same clamp without the axis meaning: `axis` is false,
+/// so dilemmas, appeals, and drift never take one for an axis. A range whose minimum is
+/// negative is signed, as an axis is, and both bounds fit an i32; one whose minimum is 0 or
+/// more holds unsigned values up to `maxInt(u32)`, so i64 holds either kind of bound.
 pub const ValueBound = struct {
     relation: RelationKind,
-    min: i32,
-    max: i32,
+    min: i64,
+    max: i64,
+    axis: bool = true,
+
+    /// Whether values are stored as two's complement: every axis, and a range below 0.
+    pub fn signed(self: ValueBound) bool {
+        return self.min < 0;
+    }
 
     pub fn clamp(self: ValueBound, raw: u32) u32 {
-        const value: i32 = @bitCast(raw);
-        return @bitCast(std.math.clamp(value, self.min, self.max));
+        if (self.signed()) {
+            const value: i32 = @bitCast(raw);
+            return @bitCast(@as(i32, @intCast(std.math.clamp(@as(i64, value), self.min, self.max))));
+        }
+        return @intCast(std.math.clamp(@as(i64, raw), self.min, self.max));
     }
 };
 
@@ -353,15 +367,35 @@ pub const World = struct {
     /// range. Declaring the same bound again is a no-op; a different range for the same relation
     /// is an error, because two programs would disagree on what the value means.
     pub fn bound_relation(self: *World, relation: RelationKind, min: i32, max: i32) !void {
-        if (min > max) return error.InvalidValueBound;
-        const meta = self.get_relation_meta(relation) orelse return error.InvalidValueBound;
+        return self.add_bound(.{ .relation = relation, .min = min, .max = max, .axis = true });
+    }
+
+    /// Bounds a number property to a declared range (P74-06, D-357): `from 0 to 100`. A
+    /// negative minimum makes it signed and keeps both bounds inside an i32; otherwise the
+    /// maximum may reach `maxInt(u32)`. Not an axis, and a relation cannot be both.
+    pub fn range_relation(self: *World, relation: RelationKind, min: i64, max: i64) !void {
+        if (min < 0) {
+            if (min < std.math.minInt(i32) or max > std.math.maxInt(i32)) return error.InvalidValueBound;
+        } else if (max > std.math.maxInt(u32)) return error.InvalidValueBound;
+        return self.add_bound(.{ .relation = relation, .min = min, .max = max, .axis = false });
+    }
+
+    fn add_bound(self: *World, bound: ValueBound) !void {
+        if (bound.min > bound.max) return error.InvalidValueBound;
+        const meta = self.get_relation_meta(bound.relation) orelse return error.InvalidValueBound;
         if (meta.rel_type != .property) return error.InvalidValueBound;
-        if (self.value_bound(relation)) |existing| {
-            if (existing.min == min and existing.max == max) return;
+        if (self.value_bound(bound.relation)) |existing| {
+            if (existing.min == bound.min and existing.max == bound.max and existing.axis == bound.axis) return;
             return error.InvalidValueBound;
         }
-        try self.value_bounds.append(self.allocator(), .{ .relation = relation, .min = min, .max = max });
+        try self.value_bounds.append(self.allocator(), bound);
         self.clamp_bounded_facts();
+    }
+
+    /// The axis bound of `relation`, or null when it has none or only a declared range.
+    pub fn axis_bound(self: *const World, relation: RelationKind) ?ValueBound {
+        const bound = self.value_bound(relation) orelse return null;
+        return if (bound.axis) bound else null;
     }
 
     /// The signed range of a bounded relation, or null for an unbounded one (D-144).
@@ -1465,6 +1499,54 @@ test "P31-01: World.clone creates independent deep copy for branch world forking
     try testing.expectEqual(@as(u64, 1), tangent.current_tick);
     try testing.expect(primary.has_fact(hero, in_room, bedroom.to_int()));
     try testing.expectEqual(@as(u64, 0), primary.current_tick);
+}
+
+test "P74-06: a declared range clamps unsigned or signed, and is never an axis" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    const hero = try world.intern_entity("Hero");
+    const rep = try world.intern_relation("Rep", .property);
+    const temp = try world.intern_relation("Temp", .property);
+    const mercy = try world.intern_relation("Mercy", .property);
+    const seen = try world.intern_relation("Seen", .set);
+
+    // Unsigned: a value past 2^31 is a large number, not a negative one, so it clamps to the top.
+    try world.range_relation(rep, 0, 100);
+    try world.remember(hero, rep, 140, 0);
+    try testing.expectEqual(@as(u32, 100), world.get_property(hero, rep).?);
+    try world.remember(hero, rep, 4_000_000_000, 0);
+    try testing.expectEqual(@as(u32, 100), world.get_property(hero, rep).?);
+    try world.range_relation(rep, 0, 100);
+    try testing.expect(world.value_bound(rep) != null);
+    try testing.expect(world.axis_bound(rep) == null);
+    try testing.expect(!world.value_bound(rep).?.signed());
+
+    // A range from 5 lifts a smaller value; one to maxInt(u32) is allowed.
+    const big = try world.intern_relation("Big", .property);
+    try world.range_relation(big, 5, std.math.maxInt(u32));
+    try world.remember(hero, big, 2, 0);
+    try testing.expectEqual(@as(u32, 5), world.get_property(hero, big).?);
+    try world.remember(hero, big, std.math.maxInt(u32), 0);
+    try testing.expectEqual(@as(u32, std.math.maxInt(u32)), world.get_property(hero, big).?);
+
+    // Signed: a negative minimum stores two's complement and clamps both ways.
+    try world.range_relation(temp, -20, 20);
+    try world.remember(hero, temp, @bitCast(@as(i32, -30)), 0);
+    try testing.expectEqual(@as(i32, -20), @as(i32, @bitCast(world.get_property(hero, temp).?)));
+    try testing.expect(world.value_bound(temp).?.signed());
+
+    // Refused: another range, a range on an axis or a set, bounds out of reach.
+    try testing.expectError(error.InvalidValueBound, world.range_relation(rep, 0, 50));
+    try world.bound_relation(mercy, -10, 10);
+    try testing.expectError(error.InvalidValueBound, world.range_relation(mercy, -10, 10));
+    try testing.expectError(error.InvalidValueBound, world.bound_relation(rep, -10, 10));
+    try testing.expectError(error.InvalidValueBound, world.range_relation(seen, 0, 5));
+    const odd = try world.intern_relation("Odd", .property);
+    try testing.expectError(error.InvalidValueBound, world.range_relation(odd, -1, std.math.maxInt(u32)));
+    try testing.expectError(error.InvalidValueBound, world.range_relation(odd, 0, @as(i64, std.math.maxInt(u32)) + 1));
+    try testing.expectError(error.InvalidValueBound, world.range_relation(odd, 9, 3));
+    try testing.expect(world.axis_bound(mercy) != null);
 }
 
 test "P45-01: a bounded property clamps writes, restores, and clones" {

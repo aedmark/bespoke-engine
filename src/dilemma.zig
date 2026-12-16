@@ -212,7 +212,7 @@ pub fn validate(world: *const World, dilemma: Dilemma) Error!void {
     if (dilemma.moderate_at == 0 or dilemma.moderate_at >= dilemma.strong_at or dilemma.strong_at > MAX_TIER_AT) return Error.InvalidDilemma;
     if (dilemma.drift_cap == 0 or dilemma.drift_cap > MAX_DRIFT_CAP) return Error.InvalidDilemma;
     for ([_]RelationKind{ dilemma.axis, dilemma.counter }) |axis| {
-        if (world.value_bound(axis) == null) return Error.InvalidDilemma;
+        if (world.axis_bound(axis) == null) return Error.InvalidDilemma;
     }
     if (dilemma.leans.len > MAX_LEANS) return Error.InvalidDilemma;
     for (dilemma.leans) |lean| {
@@ -221,7 +221,7 @@ pub fn validate(world: *const World, dilemma: Dilemma) Error!void {
     }
     if (dilemma.drifts.len > MAX_DRIFTS) return Error.InvalidDilemma;
     for (dilemma.drifts) |drift| {
-        if (world.value_bound(drift.axis) == null or drift.clause.relation.len == 0) return Error.InvalidDilemma;
+        if (world.axis_bound(drift.axis) == null or drift.clause.relation.len == 0) return Error.InvalidDilemma;
         if (drift.points == 0 or drift.points > MAX_DRIFT or drift.points < -@as(i32, MAX_DRIFT)) return Error.InvalidDilemma;
         if (drift.step == 0 or drift.step > value_mod.MAX_DRIFT_STEP) return Error.InvalidDilemma;
         for ([_]RelationKind{ drift.accumulator, drift.spent }) |rel| {
@@ -525,7 +525,7 @@ fn add_drift(world: *World, dilemma: Dilemma, drift: Drift) !void {
     var spent: u32 = world.get_property(dilemma.entity, drift.spent) orelse 0;
     if (spent >= dilemma.drift_cap) return;
     const per_step: i32 = drift.step;
-    const bound = world.value_bound(drift.axis) orelse return;
+    const bound = world.axis_bound(drift.axis) orelse return;
     var acc: i32 = @as(i32, @bitCast(world.get_property(dilemma.actor, drift.accumulator) orelse 0)) + drift.points;
     var value = value_or_zero(world, dilemma.actor, drift.axis);
     const start_value = value;

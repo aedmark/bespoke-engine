@@ -358,7 +358,12 @@ pub const RelationDecl = struct {
     /// The parameters the declaration lists; 0 when it lists none or the relation is a state
     /// word. A use with more arguments is refused (P74-01).
     arity: u8 = 0,
+    /// `property Rel(subject, value) from A to B` (P74-06, D-357): the declared range.
+    range: ?ValueRange = null,
 };
+
+/// A property's declared range, in the bounds `World.range_relation` takes.
+pub const ValueRange = struct { min: i64, max: i64 };
 
 /// A fact pattern as written, kept until every declaration is read, since a relation may be
 /// declared after its first use (P74-01).
@@ -1389,8 +1394,12 @@ pub const Parser = struct {
                         if (self.current.tag != .comma) arity +|= 1;
                         _ = try self.advance();
                     }
-                    _ = try self.expect(.rparen);
-                    try ast.relations.append(.{ .name = name, .is_property = is_prop, .arity = arity });
+                    const close = try self.expect(.rparen);
+                    var range: ?ValueRange = null;
+                    if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "from") and self.current.line == close.line) {
+                        range = try self.parse_value_range(is_prop, arity);
+                    }
+                    try ast.relations.append(.{ .name = name, .is_property = is_prop, .arity = arity, .range = range });
                 },
                 .kw_remember => {
                     const remember_line: u32 = @intCast(self.current.line);
@@ -3965,6 +3974,26 @@ pub const Parser = struct {
             return self.set_error("expected '{s}', found '{s}'", .{ expected, self.current.slice });
         }
         try self.advance();
+    }
+
+    /// `from A to B` after a property's parameters (P74-06, D-357). A negative minimum makes
+    /// the values signed, so both bounds must fit an i32; otherwise the maximum may reach
+    /// 4,294,967,295, the largest value a fact holds.
+    fn parse_value_range(self: *Parser, is_property: bool, arity: u8) !ValueRange {
+        const from = self.current;
+        if (!is_property or arity != 2) return self.error_at(from, "a range belongs on a property with a subject and a value: property Rel(subject, value) from 0 to 100", .{});
+        try self.advance();
+        const min_tok = try self.expect(.number);
+        _ = try self.expect(.kw_to);
+        const max_tok = try self.expect(.number);
+        const min = std.fmt.parseInt(i64, min_tok.slice, 10) catch return self.error_at(min_tok, "invalid integer '{s}'", .{min_tok.slice});
+        const max = std.fmt.parseInt(i64, max_tok.slice, 10) catch return self.error_at(max_tok, "invalid integer '{s}'", .{max_tok.slice});
+        if (min > max) return self.error_at(max_tok, "a range runs from its lower bound to its higher one; {d} is below {d}", .{ max, min });
+        if (min < 0) {
+            if (min < std.math.minInt(i32)) return self.error_at(min_tok, "a range below 0 reaches at most -2147483648", .{});
+            if (max > std.math.maxInt(i32)) return self.error_at(max_tok, "a range below 0 reaches at most 2147483647", .{});
+        } else if (max > std.math.maxInt(u32)) return self.error_at(max_tok, "a range reaches at most 4294967295", .{});
+        return .{ .min = min, .max = max };
     }
 
     fn take_u32(self: *Parser) !u32 {

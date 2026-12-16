@@ -230,6 +230,11 @@ pub const Section = enum(u8) {
     /// as one conjunction, which almost never holds, so the rule would silently never fire.
     /// Written only when a script uses `or`, so every other package is unchanged.
     or_groups,
+    /// Declared ranges (P74-06, D-357): a u32 count, then per range its relation (u16) and its
+    /// minimum and maximum (i64 each). Required: a reader that skipped it would store values
+    /// past the range, which the script relies on never seeing. Written only when a script
+    /// declares a range, so every other package is unchanged.
+    ranges,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -260,7 +265,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
     "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
-    "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*, "ORGP".*,
+    "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*, "ORGP".*, "RNGE".*,
 };
 
 comptime {
@@ -1387,7 +1392,7 @@ fn read_drifts(allocator: std.mem.Allocator, world: *World, reader: anytype) ![]
     errdefer allocator.free(drifts);
     for (drifts) |*drift| {
         const axis = RelationKind.from_int(try reader.takeInt(u16, .little));
-        if (world.value_bound(axis) == null) return error.InvalidDilemmaConfig;
+        if (world.axis_bound(axis) == null) return error.InvalidDilemmaConfig;
         const points = try reader.takeInt(i32, .little);
         const clause = try read_decision_clause(world, reader);
         const rels = dilemma_mod.drift_relations(world, axis) catch return error.InvalidDilemmaConfig;
@@ -2802,6 +2807,20 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             }
             return true;
         },
+        .ranges => {
+            var count: u32 = 0;
+            for (world.value_bounds.items) |b| if (!b.axis) {
+                count += 1;
+            };
+            if (count == 0) return false;
+            try w.writeInt(u32, count, .little);
+            for (world.value_bounds.items) |b| if (!b.axis) {
+                try w.writeInt(u16, b.relation.to_int(), .little);
+                try w.writeInt(i64, b.min, .little);
+                try w.writeInt(i64, b.max, .little);
+            };
+            return true;
+        },
         .or_groups => {
             var guard_rows: u32 = 0;
             for (compiled.cue_guards.items) |guard| for (guard.clauses) |c| {
@@ -3657,6 +3676,24 @@ pub fn load_package_linked(
         value_mod.validate_all(world, axes.items) catch return error.InvalidAxisConfig;
         try finish(&stream);
     };
+    if (comptime linked.contains(.ranges)) if (table.get(.ranges)) |bytes| {
+        // Untrusted: each range names a property the package declared, with bounds
+        // `World.range_relation` accepts, never an axis (read just above); an empty section is
+        // never written (D-357).
+        var stream: std.Io.Reader = .fixed(bytes);
+        const count = try stream.takeInt(u32, .little);
+        if (count == 0) return error.InvalidRangeConfig;
+        for (0..count) |_| {
+            const rel = try stream.takeInt(u16, .little);
+            const min = try stream.takeInt(i64, .little);
+            const max = try stream.takeInt(i64, .little);
+            if (rel == 0 or rel > world.relation_meta.items.len) return error.InvalidRangeConfig;
+            const relation = world_mod.RelationKind.from_int(rel);
+            if (world.axis_bound(relation) != null) return error.InvalidRangeConfig;
+            world.range_relation(relation, min, max) catch return error.InvalidRangeConfig;
+        }
+        try finish(&stream);
+    };
     var red_lines = std.array_list.Managed(decision_mod.RedLineDeclaration).init(allocator);
     errdefer {
         for (red_lines.items) |*decl| decl.deinit_owned(allocator);
@@ -4315,6 +4352,66 @@ test "P74-04: a far program packs past 64 KiB and loads back unchanged" {
     try testing.expectEqualSlices(u8, code[4..][0..len], loaded.chunk.code.items);
     try testing.expect(loaded.chunk.count() > bytecode_mod.MAX_NEAR_BYTECODE_LEN);
     try testing.expect(std.mem.indexOfScalar(u8, loaded.chunk.code.items, @intFromEnum(Opcode.jump_if_false_far)) != null);
+}
+
+test "P74-06: a declared range rides in RNGE and is checked on load" {
+    const testing = std.testing;
+    var plain = std.array_list.Managed(u8).init(testing.allocator);
+    defer plain.deinit();
+    try package_of(testing.allocator, "entity Hero\nproperty Rep(who, value)\nremember Rep(Hero, 5)\n", &plain);
+    try testing.expect(!(try sections_of(plain.items)).contains(.ranges));
+
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator,
+        \\entity Hero
+        \\axis Mercy between Vengeance and Pity
+        \\property Rep(who, value) from 0 to 100
+        \\property Temp(who, degrees) from -20 to 20
+        \\remember Rep(Hero, 5)
+        \\
+    , &pkg);
+    try testing.expect((try sections_of(pkg.items)).contains(.ranges));
+    try testing.expect(Section.ranges.flags() == SECTION_REQUIRED);
+    {
+        var world = try World.init(testing.allocator, 1024 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(pkg.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        const rep = world.value_bound(world.lookup_relation("Rep").?).?;
+        try testing.expect(!rep.axis);
+        try testing.expectEqual(@as(i64, 100), rep.max);
+        try testing.expect(world.value_bound(world.lookup_relation("Temp").?).?.signed());
+        try testing.expect(world.axis_bound(world.lookup_relation("Mercy").?) != null);
+        const hero = world.lookup_entity("Hero").?;
+        try world.remember(hero, world.lookup_relation("Rep").?, 500, 0);
+        try testing.expectEqual(@as(u32, 100), world.get_property(hero, world.lookup_relation("Rep").?).?);
+    }
+    // Untrusted bytes: bounds out of order, or a range laid on an axis, refuse the package.
+    const rnge = section_slice(pkg.items, .ranges);
+    const saved_min = std.mem.readInt(i64, rnge[6..14], .little);
+    std.mem.writeInt(i64, rnge[6..14], 1000, .little);
+    reseal_for_test(pkg.items);
+    try testing.expectError(error.InvalidRangeConfig, load_for_test(pkg.items));
+    std.mem.writeInt(i64, rnge[6..14], saved_min, .little);
+    reseal_for_test(pkg.items);
+    const saved_rel = std.mem.readInt(u16, rnge[4..6], .little);
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    {
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(pkg.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        loaded.deinit();
+    }
+    std.mem.writeInt(u16, rnge[4..6], world.lookup_relation("Mercy").?.to_int(), .little);
+    reseal_for_test(pkg.items);
+    try testing.expectError(error.InvalidRangeConfig, load_for_test(pkg.items));
+    std.mem.writeInt(u16, rnge[4..6], saved_rel, .little);
 }
 
 fn load_for_test(bytes: []const u8) !CompiledProgram {

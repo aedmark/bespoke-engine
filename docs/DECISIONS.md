@@ -4483,6 +4483,20 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** a new opcode that renders a property or `?` (rejected: a far package already needs this release's reader, but a plain package using placeholders need not); reading a missing value as 0 (rejected by Q-041, which chose `?`); a separate code path per object kind chosen at emit time (rejected: the kind may be fixed by a line after the say).
 
+## D-357 Declared Ranges on Number Properties (2026-12-15, status: accepted; P74-06, Q-041, extends D-144, keeps D-173)
+**Context.** Q-041 asked for `property Rel(subject, value) from 0 to 100`: every write clamps, a negative minimum makes the relation signed, a required package section only when used, axes unchanged. `World`'s `ValueBound` (D-144) clamped as an i32 and every reader took any bound for an axis: dilemmas, appeals, drift, the `-10` to `10` literal encoding, and the signed compare and placeholder checks. An unsigned range clamped as an i32 would turn a value past 2^31 into its minimum.
+
+**Decision.**
+1. `ValueBound` holds i64 bounds and an `axis` flag. `World.bound_relation` lays an axis; `World.range_relation` lays a range. `World.axis_bound` returns only an axis, and dilemmas, appeals, drift, and the axis literal encoding read it. A relation has one bound: a second range that differs, or a range on an axis, is refused (`InvalidValueBound`).
+2. A range whose minimum is below 0 is signed: both bounds fit an i32 and values are two's complement, as on an axis, so it compares signed and its value cannot be printed until P74-23 (`SignedPlaceholder`). A range from 0 or more is unsigned and reaches 4,294,967,295.
+3. A literal outside the range is refused at check (`ValueOutOfRange`), in a `remember` and in a comparison, as an axis refuses one (maintainer, 2026-12-15). A value written at run time (a guard-bound copy, a host write, a loaded save, and later `raise`, `lower`, `roll`, and `pick`) clamps.
+4. The parser accepts the range only on a `property` with two parameters; the bounds run low to high. The range fixes the relation as numbers.
+5. The ranges ride in the required `RNGE` section, written only when a script declares one: a u32 count, then per range its relation (u16) and minimum and maximum (i64 each). The loader reads it after the axes and refuses a range on an axis, an unknown relation, or bounds `range_relation` refuses.
+
+**Consequences.** Packages without a range are byte-identical; one with a range needs this release's reader. Unranged numbers are unchanged; no write path yet produces a value past 4,294,967,295, so saturation waits for P74-07. The inspector prints a signed range as a signed number. Bounds stay program data, copied by `clone` and branch snapshots, not saved (D-144).
+
+**Alternatives:** clamping a literal silently (rejected by the maintainer: a typo such as 1000 for 100 would pass check); letting a range stand where a dilemma names an axis (rejected by the maintainer: dilemma maths assumes `-10` to `10`); a separate bounds table for ranges (rejected: every write already clamps through `ValueBound`, and one table keeps one clamp path).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

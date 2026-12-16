@@ -5519,6 +5519,60 @@ test "P74-03: a number a guard or trigger binds prints as a number in a say line
     try testing.expectEqualStrings("Hero: \"Banked 5.\"", rule.message().?);
 }
 
+test "P74-06: a ranged property clamps a value copied in at run time, and prints it" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    // `Score` is unranged, so 140 is a legal literal there; copying it into `Rep` is a run-time
+    // write, which clamps rather than being refused (D-357).
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Yard
+        \\cast: Hero
+        \\marks: Gate
+        \\property Score(who, value)
+        \\property Rep(who, value) from 0 to 100
+        \\property Floor(who, value) from 10 to 20
+        \\on cue Copy(Hero) where Score(Hero, n):
+        \\  remember Rep(Hero, n)
+        \\  remember Floor(Hero, n)
+        \\on cue Show(Hero):
+        \\  say Hero: "Rep {Rep(Hero)}, floor {Floor(Hero)}."
+        \\on cue Drop(Hero):
+        \\  remember Score(Hero, 3)
+        \\remember Score(Hero, 140)
+        \\remember Rep(Hero, 50)
+    );
+    defer compiled.deinit();
+    const hero = world.lookup_entity("Hero").?;
+    const rep = world.lookup_relation("Rep").?;
+    const floor = world.lookup_relation("Floor").?;
+
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    try testing.expectEqual(@as(u32, 50), world.get_property(hero, rep).?);
+    _ = try vm.fire_cue(&compiled, "Copy", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(u32, 100), world.get_property(hero, rep).?);
+    try testing.expectEqual(@as(u32, 20), world.get_property(hero, floor).?);
+    _ = try vm.fire_cue(&compiled, "Drop", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    _ = try vm.fire_cue(&compiled, "Copy", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(u32, 3), world.get_property(hero, rep).?);
+    try testing.expectEqual(@as(u32, 10), world.get_property(hero, floor).?);
+    _ = try vm.fire_cue(&compiled, "Show", hero, null, null);
+    _ = try tick(&vm, &compiled);
+    var lines: [4]SpeechLine = undefined;
+    try testing.expectEqual(@as(usize, 1), speech_lines(&world, &vm, &lines));
+    try testing.expectEqualStrings("Rep 3, floor 10.", lines[0].text);
+    // A host write clamps too.
+    try world.remember(hero, rep, 9999, 0);
+    try testing.expectEqual(@as(u32, 100), world.get_property(hero, rep).?);
+}
+
 test "P74-05: a fact placeholder says a property's number or thing, and ? when it has none" {
     const compiler = @import("compiler.zig");
     var world = try World.init(testing.allocator, 256 * 1024);

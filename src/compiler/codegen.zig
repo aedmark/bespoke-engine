@@ -1501,6 +1501,12 @@ pub const Codegen = struct {
                     rel.name,
                     if (rel.is_property) .property else .set,
                 );
+            // A range (P74-06, D-357) makes a number property whose every write clamps. A
+            // second declaration with another range is refused, as a second axis range is.
+            if (rel.range) |range| {
+                try mut_self.world.declare_object_kind(declared, .number);
+                mut_self.world.range_relation(declared, range.min, range.max) catch return error.InvalidValueBound;
+            }
             // A name a later engine release adopted stays the script's own (D-180).
             if (reserved_mod.newer_than_language(mut_self.engine_relations, rel.name)) |entry| {
                 mut_self.world.claim_relation(declared);
@@ -3094,7 +3100,7 @@ pub const Codegen = struct {
         var axes: [2]world_mod.RelationKind = undefined;
         for ([_][]const u8{ decl.axis, decl.counter }, 0..) |name, i| {
             const rel = self.world.lookup_relation(name);
-            if (rel == null or self.world.value_bound(rel.?) == null) {
+            if (rel == null or self.world.axis_bound(rel.?) == null) {
                 self.error_context = name;
                 return error.UnknownDilemmaAxis;
             }
@@ -3128,7 +3134,7 @@ pub const Codegen = struct {
         errdefer self.allocator.free(drifts);
         for (decl.drifts, 0..) |source, i| {
             const rel = self.world.lookup_relation(source.axis);
-            if (rel == null or self.world.value_bound(rel.?) == null) {
+            if (rel == null or self.world.axis_bound(rel.?) == null) {
                 self.error_context = source.axis;
                 return error.UnknownDilemmaAxis;
             }
@@ -3150,7 +3156,7 @@ pub const Codegen = struct {
         errdefer self.allocator.free(appeals);
         for (decl.appeals, 0..) |source, i| {
             const rel = self.world.lookup_relation(source.axis);
-            if (rel == null or self.world.value_bound(rel.?) == null) {
+            if (rel == null or self.world.axis_bound(rel.?) == null) {
                 self.error_context = source.axis;
                 return error.UnknownDilemmaAxis;
             }
@@ -3969,7 +3975,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                     return err;
                 };
                 try self.relation_reads.note(self.allocator, c.pattern.relation);
-                const signed = self.axis_bound(c.pattern.relation);
+                const signed = self.signed_value(c.pattern.relation);
                 const value = try self.fact_value(c.pattern.relation, c.value);
                 const mask = try self.emit_pattern_args(c.pattern, false);
                 try self.chunk.emit_query_compare(mask, @intFromEnum(c.op), signed, value);
@@ -4265,7 +4271,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             if (pending.fact) {
                 // A fact placeholder renders a number unless the relation holds things. A
                 // value on an axis is signed, which waits for P74-23 as below.
-                if (self.axis_bound(pending.relation)) {
+                if (self.signed_value(pending.relation)) {
                     self.error_context = pending.context;
                     return error.SignedPlaceholder;
                 }
@@ -4275,7 +4281,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             if (self.world.object_kind(rel) != .number) continue;
             // An axis value is stored as two's complement; printed unsigned it would read
             // 4294967291 for -5. Signed text waits for P74-23.
-            if (self.axis_bound(pending.relation)) {
+            if (self.signed_value(pending.relation)) {
                 self.error_context = pending.context;
                 return error.SignedPlaceholder;
             }
@@ -4507,9 +4513,9 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     /// any other one-argument fact is a state and stores nothing.
     fn fact_object(self: *Codegen, relation: []const u8, args: []const []const u8) !u32 {
         if (args.len > 1) return self.fact_value(relation, args[1]);
-        if (self.axis_bound(relation)) {
+        if (self.bound_of(relation)) |bound| {
             self.error_context = relation;
-            return error.InvalidAxisValue;
+            return if (bound.axis) error.InvalidAxisValue else error.ValueOutOfRange;
         }
         return 0;
     }
@@ -4521,7 +4527,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     fn note_object_kind(self: *Codegen, relation: []const u8, arg: []const u8) !void {
         if (arg.len == 0 or std.mem.eql(u8, arg, "_")) return;
         const kind: world_mod.ObjectKind = blk: {
-            if (self.axis_bound(relation)) break :blk .number;
+            if (self.bounded(relation)) break :blk .number;
             if (self.local_index(arg)) |index| {
                 if (index < CUE_BINDING_BASE or (self.entity_locals != null and self.entity_locals.?.contains(arg))) break :blk .entity;
                 return;
@@ -4544,9 +4550,21 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         };
     }
 
-    fn axis_bound(self: *Codegen, relation: []const u8) bool {
-        const rel = self.world.lookup_relation(relation) orelse return false;
-        return self.world.value_bound(rel) != null;
+    /// Whether `relation` has an axis's or a declared range's bound (D-144, D-357).
+    fn bounded(self: *Codegen, relation: []const u8) bool {
+        return self.bound_of(relation) != null;
+    }
+
+    fn bound_of(self: *Codegen, relation: []const u8) ?world_mod.ValueBound {
+        const rel = self.world.lookup_relation(relation) orelse return null;
+        return self.world.value_bound(rel);
+    }
+
+    /// Whether `relation` stores two's complement values: an axis, or a range below 0. Such a
+    /// value cannot be printed until P74-23, and compares signed.
+    fn signed_value(self: *Codegen, relation: []const u8) bool {
+        const bound = self.bound_of(relation) orelse return false;
+        return bound.signed();
     }
 
     /// The object of a fact written or tested with a literal. On an axis it must be a whole
@@ -4554,11 +4572,24 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     /// compile error rather than a clamp, since the author wrote a value the axis cannot hold
     /// (D-144). Elsewhere it is an entity or an unsigned value, as before.
     fn fact_value(self: *Codegen, relation: []const u8, arg: []const u8) !u32 {
-        if (self.axis_bound(relation)) {
-            return value_mod.encode_literal(arg) orelse {
+        if (self.bound_of(relation)) |bound| {
+            if (bound.axis) {
+                return value_mod.encode_literal(arg) orelse {
+                    self.error_context = arg;
+                    return error.InvalidAxisValue;
+                };
+            }
+            // A declared range (D-357): a literal outside it is the author's mistake and is
+            // refused, as an axis's is; values computed at run time clamp instead.
+            const value = std.fmt.parseInt(i64, arg, 10) catch {
                 self.error_context = arg;
-                return error.InvalidAxisValue;
+                return error.ValueOutOfRange;
             };
+            if (value < bound.min or value > bound.max) {
+                self.error_context = arg;
+                return error.ValueOutOfRange;
+            }
+            return if (bound.signed()) @bitCast(@as(i32, @intCast(value))) else @intCast(value);
         }
         return self.resolve_entity_or_value(arg);
     }
@@ -4735,7 +4766,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     ) !world_mod.PatternTerm {
         try self.note_object_kind(relation, arg);
         const literal = arg.len > 0 and (std.ascii.isDigit(arg[0]) or arg[0] == '-');
-        if (literal and self.axis_bound(relation)) return .{ .constant = try self.fact_value(relation, arg) };
+        if (literal and self.bounded(relation)) return .{ .constant = try self.fact_value(relation, arg) };
         return self.resolve_pattern_term(arg, var_map, next_var);
     }
 

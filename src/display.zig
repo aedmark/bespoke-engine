@@ -407,7 +407,8 @@ fn debug_fact(world: *const World, fact: world_mod.Fact, expired: bool) RenderDe
     }
     // A bounded relation holds a signed value (D-144), never an entity, so the inspector lists
     // it as a number: `Justice 8`, `Mercy -3`.
-    const bounded = world.value_bound(fact.relation) != null;
+    const bound = world.value_bound(fact.relation);
+    const bounded = bound != null;
     if (bounded) value_relation = true;
     const object_name = if (value_relation or fact.object_or_value == 0) null else world.get_entity_name(EntityId.from_int(fact.object_or_value));
     if (object_name) |on| {
@@ -417,7 +418,7 @@ fn debug_fact(world: *const World, fact: world_mod.Fact, expired: bool) RenderDe
         df.object_is_entity = true;
     } else {
         var num_buf: [16]u8 = undefined;
-        const formatted = if (bounded)
+        const formatted = if (bound != null and bound.?.signed())
             std.fmt.bufPrint(&num_buf, "{d}", .{@as(i32, @bitCast(fact.object_or_value))}) catch "?"
         else
             std.fmt.bufPrint(&num_buf, "{d}", .{fact.object_or_value}) catch "?";

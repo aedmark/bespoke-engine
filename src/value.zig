@@ -49,7 +49,7 @@ pub const Axis = struct {
 pub fn validate(world: *const World, axis: Axis) Error!void {
     const meta = world.get_relation_meta(axis.relation) orelse return Error.InvalidAxis;
     if (meta.rel_type != .property) return Error.InvalidAxis;
-    const bound = world.value_bound(axis.relation) orelse return Error.InvalidAxis;
+    const bound = world.axis_bound(axis.relation) orelse return Error.InvalidAxis;
     if (bound.min != MIN or bound.max != MAX) return Error.InvalidAxis;
     for (axis.poles) |pole| {
         if (pole == .none or world.get_entity_name(pole) == null) return Error.InvalidAxis;
@@ -111,7 +111,7 @@ pub fn known_value_name(world: *const World, axis: RelationKind, character: Enti
 pub fn axis_of_entity(world: *const World, entity: EntityId) ?RelationKind {
     const name = world.get_entity_name(entity) orelse return null;
     const relation = world.lookup_relation(name) orelse return null;
-    const bound = world.value_bound(relation) orelse return null;
+    const bound = world.axis_bound(relation) orelse return null;
     if (bound.min != MIN or bound.max != MAX) return null;
     return relation;
 }
