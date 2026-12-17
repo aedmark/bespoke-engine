@@ -1,0 +1,19 @@
+# A prompt line gives the choice set after it a heading and a filled-in body.
+# pins: D-367
+# ticks: 3
+# expect line: Prompt for Hero: [Night Shift] "2 calls are waiting. Which first?"
+# expect line: 1. Take the first call. 2. Take the second call.
+
+scene Nightdesk:
+  cast: Hero, Pilot
+
+property Calls(who)
+
+routine Go(Hero):
+  raise Calls(Hero) by 2
+  wait 1 ticks
+  prompt "Night Shift": "{Calls(Hero)} calls are waiting. Which first?"
+  choice "Take the first call.":
+    say Pilot: "First."
+  choice "Take the second call.":
+    say Pilot: "Second."

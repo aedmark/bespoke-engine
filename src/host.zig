@@ -9378,3 +9378,56 @@ test "P69-03 / D-329: random drafts resolve deterministically, echo, weave, and 
     try testing.expectEqual(open_n, compiled.draft_notes_for(&world2, open).?);
     try testing.expectEqual(invis_n, compiled.draft_notes_for(&world2, invis).?);
 }
+
+test "D-364: a dialogue's choice raises, lowers, and rolls into properties through its parameter" {
+    const compiler = @import("compiler.zig");
+    const source =
+        \\scene Shiftroom:
+        \\  cast: Hero, Charge
+        \\property Rep(who, value) from 0 to 100
+        \\property Calm(who, value) from 0 to 10
+        \\property Dice(who, value)
+        \\remember Rep(Hero, 50)
+        \\remember Calm(Hero, 6)
+        \\dialogue Shift(who):
+        \\  speaker Charge
+        \\  say "Your call."
+        \\  choice "Help.":
+        \\    raise Rep(who) by 3
+        \\    lower Calm(who) by 2
+        \\    roll 4 to 4 into Dice(who)
+        \\  choice "Leave.":
+        \\    lower Rep(who) by 5
+        \\routine Start(Hero):
+        \\  wait 1 ticks
+        \\  talk Shift(Hero)
+    ;
+    for ([_]usize{ 0, 1 }) |pick| {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, source);
+        defer compiled.deinit();
+        var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+        defer vm.deinit();
+        _ = try start_script(&world, &spatial, &vm, &compiled);
+        var ticks: usize = 0;
+        while (dialogue_mod.view(&world) == null and ticks < 6) : (ticks += 1) _ = try tick(&vm, &compiled);
+        try testing.expect(dialogue_mod.view(&world) != null);
+        try testing.expect((try vm.choose(pick)).?.is_scripted());
+        _ = try tick(&vm, &compiled);
+        const hero = world.lookup_entity("Hero").?;
+        const rep = world.get_property(hero, world.lookup_relation("Rep").?).?;
+        const calm = world.get_property(hero, world.lookup_relation("Calm").?).?;
+        if (pick == 0) {
+            try testing.expectEqual(@as(u32, 53), rep);
+            try testing.expectEqual(@as(u32, 4), calm);
+            try testing.expectEqual(@as(u32, 4), world.get_property(hero, world.lookup_relation("Dice").?).?);
+        } else {
+            try testing.expectEqual(@as(u32, 45), rep);
+            try testing.expectEqual(@as(u32, 6), calm);
+            try testing.expect(world.get_property(hero, world.lookup_relation("Dice").?) == null);
+        }
+    }
+}

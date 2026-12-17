@@ -1,0 +1,30 @@
+# A dialogue takes raise, lower, and roll ... into, through its parameters too.
+# pins: D-364
+# ticks: 5
+# expect line: Charge: "Rep 53, calm 5, dice 4."
+# expect line: Choices for Hero: 1. Help. 2. Leave.
+
+scene Shiftroom:
+  cast: Hero, Charge
+
+property Rep(who, value) from 0 to 100
+property Calm(who, value) from 0 to 10
+property Dice(who, value)
+
+remember Rep(Hero, 50)
+
+dialogue Shift(who):
+  speaker Charge
+  raise Rep(who) by 3
+  raise Calm(who) by 7
+  lower Calm(who) by 2
+  roll 4 to 4 into Dice(who)
+  say "Rep {Rep(who)}, calm {Calm(who)}, dice {Dice(who)}."
+  choice "Help.":
+    raise Rep(who) by 3
+  choice "Leave.":
+    lower Rep(who) by 5
+
+routine Start(Hero):
+  wait 1 ticks
+  talk Shift(Hero)

@@ -27,6 +27,7 @@ const reserved = @import("reserved.zig");
 pub const WeaveOutcome = draft_mod.WeaveOutcome;
 
 pub const font = @import("display/font.zig");
+const text_limits = @import("text_limits.zig");
 pub const canvas = @import("display/canvas.zig");
 pub const text_layout = @import("display/text_layout.zig");
 /// Word-wrapped dialogue panel layout shared by the window and the browser (D-077).
@@ -554,10 +555,14 @@ pub const RenderDialogue = struct {
     y: i32 = 0,
     speaker_name: [32]u8 = undefined,
     speaker_name_len: u8 = 0,
-    prompt: [160]u8 = undefined,
-    prompt_len: u8 = 0,
-    /// Room for a long reply; the panel wraps it (D-077).
-    choices: [dialogue_mod.MAX_CHOICES][160]u8 = undefined,
+    prompt: [text_limits.PROMPT_TEXT]u8 = undefined,
+    /// u16: a prompt holds up to 480 bytes (P74-18, D-367).
+    prompt_len: u16 = 0,
+    /// A script prompt's heading (P74-18, D-367); empty when none.
+    heading: [text_limits.PROMPT_HEADING]u8 = undefined,
+    heading_len: u8 = 0,
+    /// Room for a long reply; the panel wraps it (D-077), and a longer one ends in "..." (D-366).
+    choices: [dialogue_mod.MAX_CHOICES][text_limits.CHOICE_TEXT]u8 = undefined,
     choice_lens: [dialogue_mod.MAX_CHOICES]u8 = @as([dialogue_mod.MAX_CHOICES]u8, @splat(0)),
     choice_count: u8 = 0,
     /// Source-order active and pruned branches for the paused inspector (P27-02, D-058).
@@ -570,6 +575,10 @@ pub const RenderDialogue = struct {
 
     pub fn get_prompt(self: *const RenderDialogue) []const u8 {
         return self.prompt[0..self.prompt_len];
+    }
+
+    pub fn get_heading(self: *const RenderDialogue) []const u8 {
+        return self.heading[0..self.heading_len];
     }
 
     pub fn get_choice(self: *const RenderDialogue, index: usize) []const u8 {
@@ -600,7 +609,7 @@ pub const RenderFrame = struct {
     profile_unsaved: bool = false,
     /// The open `ask`'s prompt (P74-10, D-362), which the command bar shows while the ask is
     /// open; empty when none is. Cut to the buffer; the narrated line carries it whole.
-    ask_prompt: [160]u8 = undefined,
+    ask_prompt: [text_limits.ASK_PROMPT]u8 = undefined,
     ask_prompt_len: usize = 0,
     vector_conduits: [4]RenderVectorConduit = @as([4]RenderVectorConduit, @splat(.{})),
     vector_conduit_count: usize = 0,
@@ -788,15 +797,11 @@ fn capture_dialogue(world: *const World, frame: *RenderFrame) void {
     @memcpy(out.speaker_name[0..nlen], speaker_name[0..nlen]);
     out.speaker_name_len = @intCast(nlen);
 
-    const plen = @min(open.prompt.len, out.prompt.len);
-    @memcpy(out.prompt[0..plen], open.prompt[0..plen]);
-    out.prompt_len = @intCast(plen);
+    out.prompt_len = @intCast(text_limits.fit(&out.prompt, open.prompt).len);
+    out.heading_len = @intCast(text_limits.fit(&out.heading, open.heading).len);
 
     for (0..open.count) |i| {
-        const text = open.text(i);
-        const len = @min(text.len, out.choices[i].len);
-        @memcpy(out.choices[i][0..len], text[0..len]);
-        out.choice_lens[i] = @intCast(len);
+        out.choice_lens[i] = @intCast(text_limits.fit(&out.choices[i], open.text(i)).len);
     }
     out.choice_count = @intCast(open.count);
 
@@ -982,9 +987,7 @@ pub const DisplayBridge = struct {
         if (ask_mod.view(world)) |open_ask| {
             // An empty prompt still opens the bar, so it is shown as one space.
             const text = if (open_ask.prompt.len > 0) open_ask.prompt else " ";
-            const n = @min(text.len, self.back_buffer.ask_prompt.len);
-            @memcpy(self.back_buffer.ask_prompt[0..n], text[0..n]);
-            self.back_buffer.ask_prompt_len = n;
+            self.back_buffer.ask_prompt_len = text_limits.fit(&self.back_buffer.ask_prompt, text).len;
         }
         const active_scene_id = scene;
 

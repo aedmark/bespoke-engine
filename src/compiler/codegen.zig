@@ -41,6 +41,7 @@ const walk_area_mod = @import("../walk_area.zig");
 const facing_mod = @import("../facing.zig");
 const height_mod = @import("../height.zig");
 const shake_mod = @import("../shake.zig");
+const text_limits = @import("../text_limits.zig");
 const mml = @import("../mml.zig");
 const music_clock = @import("../music_clock.zig");
 const camera_mod = @import("../camera.zig");
@@ -1032,6 +1033,14 @@ pub const Codegen = struct {
     hearing_room: bool = false,
     /// The `say` text being expanded (D-338), in the source, for an error to point at.
     say_origin: []const u8 = "",
+    /// `speech:` (D-332), read here for the surface a `say` line reaches (D-366).
+    speech_mode: SpeechMode = .log,
+    /// The bytes the surface of the `say` being compiled shows; 0 outside a `say` (D-366).
+    line_limit: usize = 0,
+    /// What that surface is called in a warning (D-366).
+    line_surface: []const u8 = "",
+    /// A `prompt` line waiting for the choice set after it (P74-18, D-367).
+    pending_prompt: ?@FieldType(Stmt, "choice_prompt") = null,
 
     pub fn init(allocator: std.mem.Allocator, world: *World, spatial: ?*SpatialSystem) Codegen {
         return Codegen{
@@ -1213,6 +1222,7 @@ pub const Codegen = struct {
         mut_self.scene_defs = ast.scene_defs.items;
         mut_self.texts = ast.texts.items;
         mut_self.hearing_room = ast.hearing_room orelse false;
+        mut_self.speech_mode = ast.speech orelse .log;
         try mut_self.check_text_cycles();
         // The look names borrow AST text and are checked before compile returns, so the list
         // lives only for this call.
@@ -3369,6 +3379,9 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
 
     fn compile_stmt(self: *Codegen, stmt: Stmt) !void {
         switch (stmt) {
+            // The parser puts a prompt directly before its choice set; the set emits it once
+            // it has begun, since beginning a set clears the last one's prompt (D-367).
+            .choice_prompt => |p| self.pending_prompt = .{ .heading = p.heading, .body = p.body, .line = p.line },
             // The parser replaces every `talk` with its dialogue's lines (D-206); one left here
             // would be a parser bug, refused rather than compiled to nothing.
             .talk => return error.UnexpandedTalk,
@@ -3673,6 +3686,9 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 // one naming a `text` block branches on its rows first (D-338).
                 var leaves: usize = 0;
                 self.say_origin = s.text;
+                self.line_limit = self.say_limit(std.mem.eql(u8, s.speaker, parser_mod.STAGE_SPEAKER));
+                self.line_surface = if (self.line_limit == text_limits.BALLOON_TEXT) "a speech balloon" else if (self.line_limit == text_limits.BOX_TEXT) "a message box" else "the message log";
+                defer self.line_limit = 0;
                 try self.emit_line(s.text, &leaves);
                 // Under `hearing: room` a third argument asks the VM to drop the line when its
                 // speaker stands in another room (D-343); a reader that predates it shows it.
@@ -3772,6 +3788,10 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 defer body_jumps.deinit();
 
                 _ = try self.chunk.emit_op(.choices_begin);
+                if (self.pending_prompt) |p| {
+                    self.pending_prompt = null;
+                    try self.emit_prompt(p.heading, p.body);
+                }
 
                 for (choices, 0..) |choice, source_index| {
                     if (source_index >= dialogue_lifecycle.MAX_CHOICES) {
@@ -3779,6 +3799,13 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                         return error.DialogueTooLarge;
                     }
                     const source_index_u8: u8 = @intCast(source_index);
+                    // Choice text shows as written, so a placeholder would show literally; P74-20
+                    // lifts this when choices read facts (D-366).
+                    if (text_limits.has_placeholder(choice.text)) {
+                        self.error_context = choice.text;
+                        return error.ChoiceTextPlaceholder;
+                    }
+                    try self.warn_long_text(choice.text, choice.text, text_limits.CHOICE_TEXT, "a choice");
                     const text_id = try self.world.intern_entity(choice.text);
                     const FailureJump = struct { jump_pc: usize, failure_text: EntityId };
                     var failures = std.array_list.Managed(FailureJump).init(self.allocator);
@@ -4231,11 +4258,55 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             self.error_context = self.say_origin;
             return error.TooManyTextLines;
         }
+        if (self.line_limit > 0) try self.warn_long_text(self.say_origin, text, self.line_limit, self.line_surface);
         if (std.mem.indexOfScalar(u8, text, '{') != null) {
             try self.emit_text_template(text);
         } else {
             try self.chunk.emit_push_entity(try self.world.intern_entity(text));
         }
+    }
+
+    /// Pushes a prompt's heading (when there is one) and body, each filled in as a `say` line
+    /// is (D-227, D-338, D-356), then `choice_prompt` (P74-18, D-367). Each warns past the
+    /// panel's room for it (D-366).
+    fn emit_prompt(self: *Codegen, heading: ?[]const u8, body: []const u8) !void {
+        defer self.line_limit = 0;
+        if (heading) |h| {
+            var leaves: usize = 0;
+            self.say_origin = h;
+            self.line_limit = text_limits.PROMPT_HEADING;
+            self.line_surface = "a prompt's heading";
+            try self.emit_line(h, &leaves);
+        }
+        var leaves: usize = 0;
+        self.say_origin = body;
+        self.line_limit = text_limits.PROMPT_TEXT;
+        self.line_surface = "a prompt";
+        try self.emit_line(body, &leaves);
+        _ = try self.chunk.emit_op(.choice_prompt);
+        try self.chunk.emit_u8(if (heading != null) 1 else 0);
+    }
+
+    /// The bytes a line shows where the script's `speech:` style puts it (D-332, D-366): the log
+    /// under `speech: log`, a balloon for a speaker's line under `speech: above`, and a message
+    /// box otherwise, which is also where `speech: above` puts narration.
+    fn say_limit(self: *const Codegen, narration: bool) usize {
+        return switch (self.speech_mode) {
+            .log => text_limits.LOG_LINE,
+            .above => if (narration) text_limits.BOX_TEXT else text_limits.BALLOON_TEXT,
+            else => text_limits.BOX_TEXT,
+        };
+    }
+
+    /// Warns once per source line when the literal text of `text` (outside its placeholders)
+    /// passes `limit`, the bytes its surface shows; at run time the rest is cut and the line
+    /// ends in "..." (P74-17, D-366). A warning, not an error: a long line still plays.
+    fn warn_long_text(self: *Codegen, origin: []const u8, text: []const u8, limit: usize, surface: []const u8) !void {
+        const len = text_limits.literal_len(text);
+        if (len <= limit) return;
+        for (self.warnings.items) |w| if (w.context.ptr == origin.ptr) return;
+        const message = try std.fmt.allocPrint(self.allocator, "this text is {d} bytes and {s} shows {d}; the rest is cut and ends in '...'", .{ len, surface, limit });
+        try self.warnings.append(self.allocator, .{ .context = origin, .message = message });
     }
 
     /// Pushes the values a `say` text names and emits `format_text` (D-227). `{count Rel(a, b)}`

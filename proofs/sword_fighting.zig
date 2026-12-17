@@ -422,13 +422,13 @@ fn play_choice(
     var buf: [320]u8 = undefined;
     const result = try bout.choose(vm, selection.action, &buf);
     // Each line waits for a click (D-080); the next round's choices show once all are read.
-    for (result.slice()) |line| window.queue_message(line.speaker, line.text);
+    for (result.slice()) |line| window.queue_or_log(line.speaker, line.text);
     if (result.winner) |winner| {
         _ = try vm.fire_cue(compiled, "WinsDuel", winner, result.loser, null);
         _ = try session.advance();
         var spoken: [4]bespoke.host.SpeechLine = undefined;
         const n = bespoke.host.speech_lines(vm.world, vm, &spoken);
-        for (spoken[0..n]) |line| window.queue_message(line.speaker, line.text);
+        for (spoken[0..n]) |line| window.queue_or_log(line.speaker, line.text);
         try session.record_now();
         return;
     }

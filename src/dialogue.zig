@@ -67,6 +67,8 @@ pub const View = struct {
     display_speaker: EntityId,
     revision: u32,
     prompt: []const u8,
+    /// A script prompt's heading (`prompt "Heading": "Body"`, P74-18, D-367); empty when none.
+    heading: []const u8 = "",
     count: usize,
     texts: [MAX_CHOICES][]const u8,
     actions: [MAX_CHOICES]u32,
@@ -125,6 +127,20 @@ const BranchRelations = struct {
 
 const NAMES = Names{};
 const NAME_BUF_LEN = 192;
+/// A prompt's heading (P74-18, D-367). Interned only by a set that has one, so a script
+/// without headings keeps the relation table, and so its packages and saves, as before.
+const HEADING = "#DialogueHeading";
+
+/// Gives the set `speaker` opened its prompt (P74-18, D-367): `body`, and `heading` when the
+/// script wrote one. Called after `begin`, which clears the last set's prompt.
+pub fn set_prompt(world: *World, speaker: EntityId, heading: ?EntityId, body: EntityId) !void {
+    const r = try relations(world);
+    try world.remember(speaker, r.prompt, body.to_int(), 0);
+    if (heading) |h| {
+        const rel = try world.intern_relation_kind(HEADING, .property, .transient);
+        try world.remember(speaker, rel, h.to_int(), 0);
+    }
+}
 
 /// Interns (idempotently) every relation the lifecycle writes.
 pub fn relations(world: *World) !Relations {
@@ -288,6 +304,9 @@ pub fn view(world: *const World) ?View {
     if (world.get_property(speaker, r.prompt)) |prompt_id| {
         if (prompt_id != 0) out.prompt = world.get_entity_name(EntityId.from_int(prompt_id)) orelse "";
     }
+    if (world.lookup_relation(HEADING)) |rel| if (world.get_property(speaker, rel)) |id| {
+        if (id != 0) out.heading = world.get_entity_name(EntityId.from_int(id)) orelse "";
+    };
 
     for (0..count) |i| {
         const option = option_entity_lookup(world, speaker, i) orelse break;
@@ -371,6 +390,7 @@ pub fn clear_open(world: *World, speaker: EntityId) !void {
     }
     _ = world.forget(speaker, r.open, null);
     _ = world.forget(speaker, r.prompt, null);
+    if (world.lookup_relation(HEADING)) |rel| _ = world.forget(speaker, rel, null);
     _ = world.forget(speaker, r.fiber, null);
     _ = world.forget(speaker, r.end, null);
 }
@@ -506,4 +526,29 @@ test "P32-30: an empty scripted set leaves no dialogue open" {
     try begin(&world, speaker, 3);
     try testing.expectEqual(@as(usize, 0), try finish(&world, speaker, 40));
     try testing.expect(view(&world) == null);
+}
+
+test "P74-18 / D-367: a set's prompt and heading are its own; the next set begins without them" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    const speaker = try world.intern_entity("Instructor");
+    const choice = try world.intern_entity("Open the valve.");
+    // A script without headings never interns the heading relation.
+    try begin(&world, speaker, 7);
+    try set_prompt(&world, speaker, null, try world.intern_entity("Which first?"));
+    try testing.expect(world.lookup_relation(HEADING) == null);
+    try set_prompt(&world, speaker, try world.intern_entity("Night Shift"), try world.intern_entity("Which first?"));
+    try offer(&world, speaker, choice, 100);
+    _ = try finish(&world, speaker, 300);
+    const open = view(&world).?;
+    try testing.expectEqualStrings("Night Shift", open.heading);
+    try testing.expectEqualStrings("Which first?", open.prompt);
+
+    try begin(&world, speaker, 7);
+    try offer(&world, speaker, choice, 100);
+    _ = try finish(&world, speaker, 300);
+    const next = view(&world).?;
+    try testing.expectEqualStrings("", next.heading);
+    try testing.expectEqualStrings("", next.prompt);
 }

@@ -1276,6 +1276,7 @@ fn failure_message(err: anyerror) []const u8 {
         error.TooManyPlaceholders => "a say text names more than eight values",
         error.TextNamesItself => "this 'text' block names itself, directly or through another block's rows",
         error.TooManyTextLines => "this say line's 'text' blocks give it more than 64 possible lines; split the line",
+        error.ChoiceTextPlaceholder => "a choice shows its text as written, so '{...}' would show literally; say the value in a line before the choices",
         error.InvalidProgramText => "could not store this declaration's text",
         error.UnknownSocietyMember => "no society member has this name",
         error.SocietyNeedsSpatialSystem => "this society needs a spatial system",
@@ -4388,4 +4389,77 @@ test "P74-03: a guard-bound value on an axis cannot be printed until signed text
         \\  say Hero: "Gold is {g}."
     );
     try testing.expect(plain.is_valid);
+}
+
+test "P74-17 / D-366: a line past the surface it reaches warns once; a choice placeholder is refused" {
+    const testing = std.testing;
+    const long: [200]u8 = @splat('x');
+    const mid: [300]u8 = @splat('y');
+    // Under `speech: above` a speaker's line reaches a balloon (160) and narration a box (256).
+    const above = "speech: above\nscene Hall:\n  cast: Hero, Pilot\ndialogue Talk:\n  speaker Pilot\n  say \"" ++ long ++ "\"\nroutine Go(Hero):\n  narrate \"" ++ long ++ "\"\n  narrate \"" ++ mid ++ "\"\n  talk Talk\n  talk Talk\n";
+    const a = check_source(testing.allocator, above);
+    try testing.expect(a.is_valid);
+    // The dialogue's line warns once though talked twice; the 200-byte narration fits a box.
+    try testing.expectEqual(@as(usize, 2), a.warning_count);
+    const one = a.warnings[0].message();
+    const two = a.warnings[1].message();
+    const balloon = "200 bytes and a speech balloon shows 160";
+    const box = "300 bytes and a message box shows 256";
+    try testing.expect((std.mem.indexOf(u8, one, balloon) != null and std.mem.indexOf(u8, two, box) != null) or
+        (std.mem.indexOf(u8, two, balloon) != null and std.mem.indexOf(u8, one, box) != null));
+    // Under `speech: log` the same lines fit the log; placeholders are not counted.
+    const log = "scene Hall:\n  cast: Hero, Pilot\nrelation Seen(who)\nroutine Go(Hero):\n  say Pilot: \"" ++ mid ++ "\"\n  say Pilot: \"{count Seen(_)}" ++ @as([500]u8, @splat('z')) ++ "\"\n  choice \"" ++ @as([161]u8, @splat('c')) ++ "\":\n    say Pilot: \"ok\"\n";
+    const l = check_source(testing.allocator, log);
+    try testing.expect(l.is_valid);
+    try testing.expectEqual(@as(usize, 1), l.warning_count);
+    try testing.expect(std.mem.indexOf(u8, l.warnings[0].message(), "161 bytes and a choice shows 160") != null);
+    const refused = check_source(testing.allocator, "scene Hall:\n  cast: Hero, Pilot\nroutine Go(Hero):\n  choice \"Take {n}.\":\n    say Pilot: \"ok\"\n");
+    try testing.expect(!refused.is_valid);
+}
+
+test "P74-18 / D-367: a prompt compiles only where it is written, warns past the panel's room, and stays a usable word" {
+    const testing = std.testing;
+    const head = "scene Hall:\n  cast: Hero, Pilot\nroutine Go(Hero):\n";
+    const choices = "  choice \"Go.\":\n    say Pilot: \"ok\"\n";
+    // A set without a prompt carries no prompt instruction: the program is 7 bytes shorter
+    // (the body's 5-byte push and the 2-byte `choice_prompt`), so older readers load it.
+    var sizes: [2]usize = undefined;
+    for ([_][]const u8{ "", "  prompt \"Which way?\"\n" }, 0..) |prompt, i| {
+        const source = try std.mem.concat(testing.allocator, u8, &.{ head, prompt, choices });
+        defer testing.allocator.free(source);
+        var world = try World.init(testing.allocator, 1024 * 1024);
+        defer world.deinit();
+        var compiled = try compile_source(testing.allocator, &world, null, source);
+        defer compiled.deinit();
+        sizes[i] = compiled.chunk.code.items.len;
+    }
+    try testing.expectEqual(sizes[0] + 7, sizes[1]);
+
+    const long = check_source(testing.allocator, "scene Hall:\n  cast: Hero, Pilot\nroutine Go(Hero):\n  prompt \"" ++ @as([65]u8, @splat('h')) ++ "\": \"" ++ @as([481]u8, @splat('b')) ++ "\"\n" ++ choices);
+    try testing.expect(long.is_valid);
+    try testing.expectEqual(@as(usize, 2), long.warning_count);
+    var saw_heading = false;
+    var saw_body = false;
+    for (long.warnings[0..2]) |w| {
+        if (std.mem.indexOf(u8, w.message(), "65 bytes and a prompt's heading shows 64") != null) saw_heading = true;
+        if (std.mem.indexOf(u8, w.message(), "481 bytes and a prompt shows 480") != null) saw_body = true;
+    }
+    try testing.expect(saw_heading and saw_body);
+
+    // Inside a dialogue, and `prompt` as a command's word.
+    const ok = check_source(testing.allocator,
+        \\scene Hall:
+        \\  cast: Hero, Pilot
+        \\command Prompts: "prompt <thing>"
+        \\dialogue Talk:
+        \\  speaker Pilot
+        \\  prompt "Pilot": "Where to?"
+        \\  choice "North.":
+        \\    say "North it is."
+        \\routine Go(Hero):
+        \\  talk Talk
+        \\
+    );
+    if (!ok.is_valid) std.debug.print("{s}\n", .{ok.message()});
+    try testing.expect(ok.is_valid);
 }

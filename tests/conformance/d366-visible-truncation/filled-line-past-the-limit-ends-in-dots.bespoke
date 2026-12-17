@@ -1,0 +1,14 @@
+# A line whose placeholders fill it past the rendered limit keeps whole characters and ends in "...".
+# pins: D-366
+# ticks: 3
+# expect line: window while the ..."
+# expect no line: Last bell of the shift.
+
+scene Nightdesk:
+  cast: Hero, Pilot
+
+relation Seen(who)
+
+routine Go(Hero):
+  wait 1 ticks
+  say Pilot: "{count Seen(_)} The rain runs down the ward window while the monitors keep their slow count. The rain runs down the ward window while the monitors keep their slow count. The rain runs down the ward window while the monitors keep their slow count. The rain runs down the ward window while the monitors keep their slow count. The rain runs down the ward window while the monitors keep their slow count. The rain runs down the ward window while the monitors keep their slow count. The rain runs down the ward window while the monitors keep their slow count. Last bell of the shift."

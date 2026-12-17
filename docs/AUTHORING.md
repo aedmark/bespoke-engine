@@ -637,7 +637,7 @@ on cue TalksTo(Hero, Guide):
   talk AskGuide
 ```
 
-- A dialogue holds `speaker`, `say`, `choice`, `remember`, `forget`, and `talk` lines; anything else belongs in a handler or routine.
+- A dialogue holds `speaker`, `say`, `prompt` (on the line before a choice, D-367), `choice`, `remember`, `forget`, `raise`, `lower`, `roll ... into`, and `talk` lines, plus the staging lines `wait`, `animate`, `act`, `fire`, and `shake screen`; anything else belongs in a handler or routine.
 - `talk Other` inside a dialogue hands on to another one; a dialogue that talks round to itself is refused.
 
 ### Arriving and leaving

@@ -10,6 +10,7 @@ const ask_mod = @import("../ask.zig");
 const command_mod = @import("../command.zig");
 const state_graph = @import("state_graph.zig");
 const font = @import("font.zig");
+const text_limits = @import("../text_limits.zig");
 const canvas_mod = @import("canvas.zig");
 const image_mod = @import("../image.zig");
 const walk_area_mod = @import("../walk_area.zig");
@@ -1004,8 +1005,12 @@ pub const SpeechBalloon = struct {
     /// The speaker's display name (D-077: `HarbourWarden` is stored as `Harbour Warden`).
     speaker_name: [32]u8,
     speaker_name_len: u8,
-    text: [160]u8,
-    text_len: u8,
+    /// A message's text or a choice set's prompt, up to 480 bytes (P74-18, D-367).
+    text: [text_limits.PROMPT_TEXT]u8,
+    text_len: u16,
+    /// A script prompt's heading (P74-18, D-367); empty when none.
+    heading: [text_limits.PROMPT_HEADING]u8 = undefined,
+    heading_len: u8 = 0,
     ticks_remaining: u32,
     choices: [9][160]u8,
     choice_lens: [9]u8,
@@ -1034,6 +1039,10 @@ pub const SpeechBalloon = struct {
 
     pub fn get_text(self: *const SpeechBalloon) []const u8 {
         return self.text[0..self.text_len];
+    }
+
+    pub fn get_heading(self: *const SpeechBalloon) []const u8 {
+        return self.heading[0..self.heading_len];
     }
 
     pub fn get_choice(self: *const SpeechBalloon, idx: usize) []const u8 {
@@ -1105,11 +1114,11 @@ pub fn get_dialogue_panel(balloon: *const SpeechBalloon, screen_w: i32, screen_h
     var visible: [dialogue_panel.MAX_CHOICES][]const u8 = undefined;
     const count = balloon.visible_choice_count();
     for (0..count) |i| visible[i] = balloon.get_choice(balloon.scroll_offset + i);
-    var l = dialogue_panel.layout_inset(metrics, balloon.get_speaker_name(), balloon.get_text(), visible[0..count], inset, inset);
+    var l = dialogue_panel.layout_headed(metrics, balloon.get_speaker_name(), balloon.get_heading(), balloon.get_text(), visible[0..count], inset, inset);
     // Width from every choice, not only those in view, so scrolling never resizes the panel.
     var all: [dialogue_panel.MAX_CHOICES][]const u8 = undefined;
     for (0..balloon.choice_count) |i| all[i] = balloon.get_choice(i);
-    l.width = dialogue_panel.layout_inset(metrics, balloon.get_speaker_name(), balloon.get_text(), all[0..balloon.choice_count], inset, inset).width;
+    l.width = dialogue_panel.layout_headed(metrics, balloon.get_speaker_name(), balloon.get_heading(), balloon.get_text(), all[0..balloon.choice_count], inset, inset).width;
     return centred_panel(l, if (balloon.choice_count > 6) SCROLLBAR_W else 0, screen_w, screen_h, command_bar);
 }
 
@@ -1589,12 +1598,12 @@ pub const DisplayWindow = struct {
     audio_bridge: *audio_mod.AudioBridge,
     audio_device_opened: bool = false,
     /// The newest line said or shown, as `set_cue_banner` gave it.
-    cue_banner_text: [512]u8 = undefined,
+    cue_banner_text: [text_limits.LOG_LINE]u8 = undefined,
     cue_banner_len: usize = 0,
     /// The message log under the stage (D-099): the last `LOG_LINES` lines, oldest first. Lines
     /// do not time out; a new one pushes the oldest off, so nothing hangs forever or vanishes
     /// before it is read.
-    log_text: [LOG_LINES][512]u8 = undefined,
+    log_text: [LOG_LINES][text_limits.LOG_LINE]u8 = undefined,
     log_len: [LOG_LINES]usize = @as([LOG_LINES]usize, @splat(0)),
     log_count: usize = 0,
     // Phase 11 Inventory In-Hand Selection & Combining (P11-03, D-013)
@@ -2338,9 +2347,9 @@ pub const DisplayWindow = struct {
 
     /// The log alone, for a line that opens its own box (`say` under `speech:`, D-332).
     pub fn log_only(self: *DisplayWindow, text: []const u8) void {
-        const slice = font.truncate_utf8(text, self.cue_banner_text.len);
+        // A line past the log's width ends in "..." (D-366).
+        const slice = text_limits.fit(&self.cue_banner_text, text);
         const len = slice.len;
-        @memcpy(self.cue_banner_text[0..len], slice);
         self.cue_banner_len = len;
         if (len == 0) return;
         if (self.log_count > 0 and std.mem.eql(u8, self.log_line(self.log_count - 1), slice)) return;
@@ -2490,6 +2499,19 @@ pub const DisplayWindow = struct {
         text: []const u8,
         choices: []const []const u8,
     ) void {
+        self.show_dialogue_headed(speaker, speaker_pos, speaker_name, "", text, choices);
+    }
+
+    /// `show_dialogue` with a prompt heading on its own row under the speaker (P74-18, D-367).
+    pub fn show_dialogue_headed(
+        self: *DisplayWindow,
+        speaker: EntityId,
+        speaker_pos: Point,
+        speaker_name: []const u8,
+        heading: []const u8,
+        text: []const u8,
+        choices: []const []const u8,
+    ) void {
         var sb = SpeechBalloon{
             .speaker = speaker,
             .speaker_pos = speaker_pos,
@@ -2511,17 +2533,14 @@ pub const DisplayWindow = struct {
         if (@intFromPtr(shown.ptr) != @intFromPtr(&sb.speaker_name)) @memcpy(sb.speaker_name[0..nlen], shown_fit);
         sb.speaker_name_len = @intCast(nlen);
 
-        const text_fit = font.truncate_utf8(text, sb.text.len);
-        const tlen = text_fit.len;
-        @memcpy(sb.text[0..tlen], text_fit);
-        sb.text_len = @intCast(tlen);
+        // Cut lines end in "..." (D-366); the frame has cut them already, so this matters only
+        // for a proof's own call.
+        sb.text_len = @intCast(text_limits.fit(&sb.text, text).len);
+        sb.heading_len = @intCast(text_limits.fit(&sb.heading, heading).len);
 
         for (choices, 0..) |c_text, i| {
             if (i >= 9) break;
-            const c_fit = font.truncate_utf8(c_text, sb.choices[i].len);
-            const clen = c_fit.len;
-            @memcpy(sb.choices[i][0..clen], c_fit);
-            sb.choice_lens[i] = @intCast(clen);
+            sb.choice_lens[i] = @intCast(text_limits.fit(&sb.choices[i], c_text).len);
             sb.choice_count += 1;
         }
 
@@ -2537,10 +2556,11 @@ pub const DisplayWindow = struct {
                 const count: usize = @intCast(frame.dialogue.choice_count);
                 for (0..count) |i| choices[i] = frame.dialogue.get_choice(i);
                 const pt = world_to_screen(frame.dialogue.x, frame.dialogue.y, self.width, self.height);
-                self.show_dialogue(
+                self.show_dialogue_headed(
                     frame.dialogue.speaker,
                     pt,
                     frame.dialogue.get_speaker_name(),
+                    frame.dialogue.get_heading(),
                     frame.dialogue.get_prompt(),
                     choices[0..count],
                 );
@@ -2576,6 +2596,16 @@ pub const DisplayWindow = struct {
     /// Queues a click-through message (D-080). `speaker` is an entity name or empty.
     pub fn queue_message(self: *DisplayWindow, speaker: []const u8, text: []const u8) void {
         self.messages.push(speaker, text);
+        if (self.messages.pending()) self.hovered_choice = null;
+    }
+
+    /// Queues a message that has not been logged yet (a duel's exchange); one dropped for a
+    /// full queue goes to the log instead, so no line is lost unseen (P74-17, D-366).
+    pub fn queue_or_log(self: *DisplayWindow, speaker: []const u8, text: []const u8) void {
+        if (self.messages.push_or_drop(speaker, text)) {
+            var buf: [text_limits.LOG_LINE]u8 = undefined;
+            self.log_only(beats_mod.log_form(speaker, text, &buf));
+        }
         if (self.messages.pending()) self.hovered_choice = null;
     }
 
@@ -4659,16 +4689,24 @@ pub const DisplayWindow = struct {
         self.fill_rect(0, 0, self.width, 48, Color.hud_bg);
         self.draw_line(0, 48, self.width, 48, Color.panel_border);
 
-        var top_buf: [160]u8 = undefined;
+        var top_buf: [224]u8 = undefined;
         // Kept facts the profile cannot write, or entries from another build it keeps unread
         // (P74-09, D-360).
         var profile_buf: [40]u8 = undefined;
-        const profile_note: []const u8 = if (frame.profile_unsaved)
+        const profile_part: []const u8 = if (frame.profile_unsaved)
             " | Profile: not saved"
         else if (frame.profile_unknown > 0)
             std.fmt.bufPrint(&profile_buf, " | Profile: {d} unread", .{frame.profile_unknown}) catch ""
         else
             "";
+        // Message boxes past the queue of eight are dropped, never blocking a tick; the log
+        // keeps each line, and the developer sees how many boxes went (P74-17, D-366).
+        var note_buf: [80]u8 = undefined;
+        const dropped = (self.talk_messages orelse &self.messages).dropped;
+        const profile_note: []const u8 = if (dropped > 0)
+            std.fmt.bufPrint(&note_buf, "{s} | Boxes dropped: {d}", .{ profile_part, dropped }) catch profile_part
+        else
+            profile_part;
         // The browser page has no speed keys, so its HUD does not offer them (jam F9, D-351).
         const speed_hint: []const u8 = if (builtin.cpu.arch.isWasm()) "" else " ([-]/[+] speed)";
         const top_text = if (is_paused)
@@ -5053,6 +5091,8 @@ pub const DisplayWindow = struct {
                 const y = r.y + row.y;
                 switch (row.kind) {
                     .speaker => self.draw_text(row.text, x, y, 2, accent),
+                    // A heading reads as a title: the speaker's accent, set apart from the body.
+                    .heading => self.draw_text(row.text, x, y, 2, Color{ .r = 146, .g = 64, .b = 14 }),
                     .hint => self.draw_text(row.text, x, y, 2, Color{ .r = 120, .g = 53, .b = 15 }),
                     .prompt => self.draw_text(row.text, x, y, 2, ink),
                     .choice => {
@@ -7948,4 +7988,30 @@ test "D-333: the player HUD hides the status line, timeline, help footer, and lo
     win.toggle_dev_hud();
     win.toggle_dev_hud();
     try testing.expect(win.log_visible);
+}
+
+test "P74-17 / D-366: the desktop log marks a cut line and logs a dropped message" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+    win.log_only(&@as([700]u8, @splat('l')));
+    const line = win.log_line(win.log_count - 1);
+    try testing.expectEqual(text_limits.LOG_LINE, line.len);
+    try testing.expect(std.mem.endsWith(u8, line, "..."));
+    for (0..text_limits.MESSAGE_QUEUE) |_| win.queue_message("Rival", "En garde.");
+    win.queue_or_log("Rival", "Too slow.");
+    try testing.expectEqual(@as(u32, 1), win.messages.dropped);
+    try testing.expectEqualStrings("Rival: Too slow.", win.log_line(win.log_count - 1));
+}
+
+test "P74-18 / D-367: the desktop panel shows a prompt's heading on its own row" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+    win.show_dialogue_headed(.none, .{ .x = 0, .y = 0 }, "Pilot", "Night Shift", "Which call first?", &.{ "The first.", "The second." });
+    const panel = get_dialogue_panel(&win.active_balloon.?, 1280, 720, false);
+    const rows = panel.layout.slice();
+    try testing.expectEqual(dialogue_panel.RowKind.heading, rows[1].kind);
+    try testing.expectEqualStrings("Night Shift", rows[1].text);
+    try testing.expectEqualStrings("Which call first?", rows[2].text);
 }

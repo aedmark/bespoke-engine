@@ -155,6 +155,8 @@ pub const SnapshotError = error{
     UnsupportedVersion,
     ChecksumMismatch,
     CapacityExceeded,
+    /// A snapshot that leaves out the program's names (P74-15, D-365) met a World holding fewer.
+    ProgramNamesMismatch,
 };
 
 /// The relational state database and entity registry for BeSpoke Engine.
@@ -1005,6 +1007,33 @@ pub const World = struct {
     /// Writes a complete deterministic memory snapshot of the World state to a writer.
     /// Serializes current tick, entity & relation names, and SoA fact column slices.
     pub fn save_state(self: *const World, writer: anytype) !void {
+        return self.write_snapshot(writer, 0);
+    }
+
+    /// `save_state` without the first `program_names` entity names: the names the program
+    /// interned at load, which no later tick changes or removes, so a browser rewind moment
+    /// need not carry them (P74-15, D-365). The header still counts every name. Only
+    /// `restore_state_after` with the same count reads it back; saves keep the full form.
+    pub fn save_state_after(self: *const World, writer: anytype, program_names: u32) !void {
+        if (program_names > self.entity_names.items.len) return SnapshotError.ProgramNamesMismatch;
+        return self.write_snapshot(writer, program_names);
+    }
+
+    /// A CRC-32 of the first `count` entity names, each with its length, so a moment written
+    /// against one program's names is never laid over another's (P74-15, D-365).
+    pub fn names_checksum(self: *const World, count: u32) ?u32 {
+        if (count > self.entity_names.items.len) return null;
+        var hasher = std.hash.Crc32.init();
+        for (self.entity_names.items[0..count]) |name| {
+            var len: [2]u8 = undefined;
+            std.mem.writeInt(u16, &len, @intCast(name.len), .little);
+            hasher.update(&len);
+            hasher.update(name);
+        }
+        return hasher.final();
+    }
+
+    fn write_snapshot(self: *const World, writer: anytype, names_from: u32) !void {
         var hasher = std.hash.Crc32.init();
 
         const slice = self.facts.slice();
@@ -1040,8 +1069,8 @@ pub const World = struct {
         try writer.writeAll(objects_bytes);
         try writer.writeAll(expirations_bytes);
 
-        // Write entity names
-        for (self.entity_names.items) |name| {
+        // Write entity names, past any the reader already holds (`save_state_after`).
+        for (self.entity_names.items[names_from..]) |name| {
             const len: u16 = @intCast(name.len);
             try writer.writeInt(u16, len, .little);
             try writer.writeAll(name);
@@ -1064,6 +1093,18 @@ pub const World = struct {
 
     /// Restores the complete World state from a reader.
     pub fn restore_state(self: *World, reader: anytype) !void {
+        return self.read_snapshot(reader, 0);
+    }
+
+    /// Reads a `save_state_after` snapshot: the first `program_names` names are this World's
+    /// own, and the snapshot holds the rest. The caller checks `names_checksum` first; this
+    /// refuses a World with fewer names before changing anything (P74-15, D-365).
+    pub fn restore_state_after(self: *World, reader: anytype, program_names: u32) !void {
+        if (program_names > self.entity_names.items.len) return SnapshotError.ProgramNamesMismatch;
+        return self.read_snapshot(reader, program_names);
+    }
+
+    fn read_snapshot(self: *World, reader: anytype, names_kept: u32) !void {
         // Kept facts never roll back (P74-09, D-360): taken by name before the snapshot replaces
         // the names, and laid over the snapshot's own once it has.
         var kept = try self.capture_kept(self.backing_allocator);
@@ -1089,6 +1130,7 @@ pub const World = struct {
         if (header.facts_len > self.facts.capacity or header.relation_count > std.math.maxInt(u16)) {
             return SnapshotError.CapacityExceeded;
         }
+        if (header.entity_count < names_kept) return SnapshotError.ProgramNamesMismatch;
 
         const flen: usize = header.facts_len;
         var tmp_facts: std.MultiArrayList(Fact) = .empty;
@@ -1123,7 +1165,7 @@ pub const World = struct {
             for (tmp_entities.items) |name| self.backing_allocator.free(name);
             tmp_entities.deinit(self.backing_allocator);
         }
-        for (0..header.entity_count) |_| {
+        for (0..header.entity_count - names_kept) |_| {
             const len = try reader.takeInt(u16, .little);
             const buf = try self.backing_allocator.alloc(u8, len);
             errdefer self.backing_allocator.free(buf);
@@ -1164,9 +1206,12 @@ pub const World = struct {
         // Reuse existing interned name slices from `self.fba` so repeated restores do not exhaust
         // the fixed arena; only names not already interned are duplicated into `self.allocator()`.
         const alloc = self.allocator();
-        const resolved_entities = try self.backing_allocator.alloc([]const u8, tmp_entities.items.len);
+        // The kept program names are this World's own slices, which live in its arena for its
+        // whole life, so they stay valid while the registry is rebuilt below.
+        const resolved_entities = try self.backing_allocator.alloc([]const u8, header.entity_count);
         defer self.backing_allocator.free(resolved_entities);
-        for (tmp_entities.items, resolved_entities) |name, *out| {
+        @memcpy(resolved_entities[0..names_kept], self.entity_names.items[0..names_kept]);
+        for (tmp_entities.items, resolved_entities[names_kept..]) |name, *out| {
             out.* = self.entity_map.getKey(name) orelse try alloc.dupe(u8, name);
         }
         const resolved_relations = try self.backing_allocator.alloc([]const u8, tmp_relations.items.len);
@@ -1906,4 +1951,41 @@ test "find_all_matches_capped stops at limit and returns TooManyMatches" {
     try testing.expectEqual(@as(usize, 5), ok_rows.len);
 
     try testing.expectError(error.TooManyMatches, world.find_all_matches_capped(testing.allocator, &clauses, 4));
+}
+
+test "P74-15 / D-365: a snapshot after the program's names reads back over them and refuses a World with fewer" {
+    const testing = std.testing;
+    var world = try World.initWithMaxFacts(testing.allocator, 64 * 1024, 64);
+    defer world.deinit();
+    const hero = try world.intern_entity("Hero");
+    const lamp = try world.intern_entity("Lamp");
+    const lit = try world.intern_relation("Lit", .set);
+    const program: u32 = @intCast(world.entity_names.items.len);
+    const late = try world.intern_entity("#text:Late");
+    try world.remember(lamp, lit, late.to_int(), 0);
+
+    var buf: [4096]u8 = undefined;
+    var full: std.Io.Writer = .fixed(&buf);
+    try world.save_state(&full);
+    const full_len = full.end;
+    var after: std.Io.Writer = .fixed(&buf);
+    try world.save_state_after(&after, program);
+    try testing.expectEqual(full_len - (2 + "Hero".len) - (2 + "Lamp".len), after.end);
+
+    _ = try world.intern_entity("#text:Gone");
+    var reader: std.Io.Reader = .fixed(buf[0..after.end]);
+    try world.restore_state_after(&reader, program);
+    try testing.expect(world.lookup_entity("#text:Gone") == null);
+    try testing.expectEqual(late, world.lookup_entity("#text:Late").?);
+    try testing.expectEqual(hero, world.lookup_entity("Hero").?);
+    try testing.expect(world.has_fact(lamp, lit, late.to_int()));
+
+    // A World holding fewer names than the snapshot left out is refused, and stays as it was.
+    var small = try World.initWithMaxFacts(testing.allocator, 64 * 1024, 64);
+    defer small.deinit();
+    _ = try small.intern_entity("Hero");
+    var again: std.Io.Reader = .fixed(buf[0..after.end]);
+    try testing.expectError(SnapshotError.ProgramNamesMismatch, small.restore_state_after(&again, program));
+    try testing.expectEqual(@as(usize, 1), small.entity_names.items.len);
+    try testing.expect(small.names_checksum(2) == null);
 }

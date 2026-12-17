@@ -15,6 +15,7 @@ const duel_mod = @import("duel.zig");
 const bout_mod = @import("bout.zig");
 const hypervisor_mod = @import("hypervisor.zig");
 const dialogue_panel = @import("display/dialogue_panel.zig");
+const text_limits = @import("text_limits.zig");
 
 /// One declared duel and the bout that plays it (P50-11, D-226), built on first use.
 pub const DuelSlot = struct {
@@ -1154,8 +1155,9 @@ pub const VM = struct {
             const value = EntityId.from_int(values[0]);
             if (ask_mod.text_of(self.world.get_entity_name(value) orelse "") != null) return value;
         }
-        var out: [512]u8 = undefined;
+        var out: [text_limits.RENDERED_LINE]u8 = undefined;
         var len: usize = 0;
+        var cut = false;
         var next: usize = 0;
         var i: usize = 0;
         while (i < text.len) : (i += 1) {
@@ -1170,9 +1172,21 @@ pub const VM = struct {
                 next += 1;
                 i += 1;
             }
-            const n = @min(piece.len, out.len - len);
-            @memcpy(out[len..][0..n], piece[0..n]);
-            len += n;
+            if (piece.len > out.len - len) {
+                const room = out.len - len;
+                @memcpy(out[len..][0..room], piece[0..room]);
+                len = out.len;
+                cut = true;
+                break;
+            }
+            @memcpy(out[len..][0..piece.len], piece);
+            len += piece.len;
+        }
+        // A filled line past the limit keeps whole characters and ends in "..." (D-366).
+        if (cut) {
+            const kept = text_limits.utf8_prefix(out[0..len], out.len - text_limits.MARKER.len);
+            @memcpy(out[kept.len..][0..text_limits.MARKER.len], text_limits.MARKER);
+            len = kept.len + text_limits.MARKER.len;
         }
         return self.world.intern_entity(out[0..len]);
     }
@@ -2319,6 +2333,14 @@ pub const VM = struct {
                     try self.emitted_cues.append(.{ .cue_id = SAY_CUE, .args = .{ stage.to_int(), (try self.said_text(prompt)).to_int(), 0, 0 }, .arg_count = 2 });
                     f.state = .{ .waiting_dialogue = {} };
                     return;
+                },
+                .choice_prompt => {
+                    // The set was begun just before, so the prompt is its own (P74-18, D-367).
+                    const flags = try read_u8(code, &f.pc);
+                    if (flags & ~@as(u8, 1) != 0) return error.InvalidOperand;
+                    const body = try self.said_text(EntityId.from_int(try f.pop()));
+                    const heading: ?EntityId = if (flags & 1 != 0) try self.said_text(EntityId.from_int(try f.pop())) else null;
+                    try dialogue_mod.set_prompt(self.world, f.owner, heading, body);
                 },
                 .choices_end, .choices_end_far => {
                     const end_pc: u32 = if (op == .choices_end) try read_u16(code, &f.pc) else try read_u32(code, &f.pc);

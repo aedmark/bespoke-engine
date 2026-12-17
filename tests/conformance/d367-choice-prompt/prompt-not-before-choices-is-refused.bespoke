@@ -1,0 +1,10 @@
+# A prompt belongs to the choice set on the next line; anywhere else it is refused.
+# pins: D-367
+# expect error: UnexpectedToken 9:3
+
+scene Nightdesk:
+  cast: Hero, Pilot
+
+routine Go(Hero):
+  prompt "Which first?"
+  say Pilot: "Nothing to choose."

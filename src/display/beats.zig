@@ -8,11 +8,22 @@
 const std = @import("std");
 const dialogue_panel = @import("dialogue_panel.zig");
 const font = @import("font.zig");
+const limits = @import("../text_limits.zig");
 
-/// Messages one queue holds. A host queues a few per event; more are dropped, not failed.
-pub const CAPACITY: usize = 8;
-pub const SPEAKER_LEN: usize = 32;
-pub const TEXT_LEN: usize = 256;
+/// Messages one queue holds. A host queues a few per event; more are dropped and counted, not
+/// failed (D-366). The sizes are the shared display limits (`text_limits.zig`).
+pub const CAPACITY: usize = limits.MESSAGE_QUEUE;
+pub const SPEAKER_LEN: usize = limits.SPEAKER_NAME;
+pub const TEXT_LEN: usize = limits.BOX_TEXT;
+
+/// `Speaker: text`, or the text alone for narration: how a dropped message reads in the log.
+pub fn log_form(speaker: []const u8, text: []const u8, buf: []u8) []const u8 {
+    if (speaker.len == 0) return limits.fit(buf, text);
+    var raw_buf: [SPEAKER_LEN]u8 = undefined;
+    var name_buf: [SPEAKER_LEN]u8 = undefined;
+    const name = limits.fit(&name_buf, dialogue_panel.display_name(speaker, &raw_buf));
+    return std.fmt.bufPrint(buf, "{s}: {s}", .{ name, text }) catch limits.fit(buf, text);
+}
 
 /// What the panel's last row says while a message shows.
 pub const HINT = "Click or press Enter to continue";
@@ -53,27 +64,38 @@ pub const Beats = struct {
     /// `speech: timed` (D-332): boxes close on their own, so they show no "click to continue"
     /// hint. Set by the host from the script; `clear` keeps it, since it belongs to the game.
     timed: bool = false,
+    /// Messages dropped because the queue was full (P74-17, D-366). The log still has each
+    /// line; the developer HUD shows the count. `clear` resets it with the queue.
+    dropped: u32 = 0,
 
     /// Queues one message. `speaker` is an entity name or empty; it is stored as a display name
-    /// (`HarbourWarden` reads `Harbour Warden`, D-077). Text longer than `TEXT_LEN` is cut; empty text
-    /// and a full queue are ignored, so a host never fails a tick over a message.
+    /// (`HarbourWarden` reads `Harbour Warden`, D-077). Text longer than `TEXT_LEN` is cut and
+    /// ends in "..." (D-366); empty text is ignored, and a full queue counts the message as
+    /// dropped, so a host never fails a tick over a message.
     pub fn push(self: *Beats, speaker: []const u8, text: []const u8) void {
-        if (text.len == 0 or self.count == CAPACITY) return;
+        _ = self.push_or_drop(speaker, text);
+    }
+
+    /// `push`, saying whether the message was dropped for a full queue, so a host that has not
+    /// logged the line yet can log it instead (D-366).
+    pub fn push_or_drop(self: *Beats, speaker: []const u8, text: []const u8) bool {
+        if (text.len == 0) return false;
+        if (self.count == CAPACITY) {
+            self.dropped +|= 1;
+            return true;
+        }
         const slot = &self.items[(self.head + self.count) % CAPACITY];
         slot.* = .{};
         var name_buf: [SPEAKER_LEN]u8 = undefined;
-        const shown = font.truncate_utf8(dialogue_panel.display_name(speaker, &name_buf), SPEAKER_LEN);
-        slot.speaker_len = shown.len;
-        @memcpy(slot.speaker_buf[0..slot.speaker_len], shown);
+        slot.speaker_len = limits.fit(&slot.speaker_buf, dialogue_panel.display_name(speaker, &name_buf)).len;
         // A cut entity name would match nobody, so it is left empty rather than truncated.
         if (speaker.len <= SPEAKER_LEN) {
             slot.who_len = speaker.len;
             @memcpy(slot.who_buf[0..slot.who_len], speaker);
         }
-        const text_fit = font.truncate_utf8(text, TEXT_LEN);
-        slot.text_len = text_fit.len;
-        @memcpy(slot.text_buf[0..slot.text_len], text_fit);
+        slot.text_len = limits.fit(&slot.text_buf, text).len;
         self.count += 1;
+        return false;
     }
 
     /// The message showing now.
@@ -125,6 +147,7 @@ pub const Beats = struct {
     pub fn clear(self: *Beats) void {
         self.head = 0;
         self.count = 0;
+        self.dropped = 0;
         self.shown_since = null;
     }
 };
@@ -200,4 +223,26 @@ test "D-332: timed boxes show no continue hint" {
     q.timed = true;
     q.clear();
     try testing.expectEqualStrings("", q.hint());
+}
+
+test "P74-17 / D-366: a long message ends in dots, and a ninth is dropped and counted" {
+    const testing = std.testing;
+    var q = Beats{};
+    var long: [300]u8 = undefined;
+    for (0..60) |k| @memcpy(long[k * 5 ..][0..5], "word ");
+    q.push("", &long);
+    const shown = q.front().?.text();
+    try testing.expectEqual(TEXT_LEN, shown.len);
+    try testing.expect(std.mem.endsWith(u8, shown, "..."));
+    for (0..CAPACITY - 1) |_| q.push("Hero", "Hello.");
+    try testing.expectEqual(@as(u32, 0), q.dropped);
+    try testing.expect(q.push_or_drop("Hero", "One too many."));
+    q.push("Hero", "And another.");
+    try testing.expectEqual(@as(u32, 2), q.dropped);
+    try testing.expectEqual(CAPACITY, q.count);
+    var buf: [64]u8 = undefined;
+    try testing.expectEqualStrings("Harbour Warden: Mind the rope.", log_form("HarbourWarden", "Mind the rope.", &buf));
+    try testing.expectEqualStrings("The tide turns.", log_form("", "The tide turns.", &buf));
+    q.clear();
+    try testing.expectEqual(@as(u32, 0), q.dropped);
 }

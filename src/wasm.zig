@@ -26,6 +26,7 @@ const audio_mod = @import("audio.zig");
 const hypervisor_mod = @import("hypervisor.zig");
 pub const TemporalHypervisor = hypervisor_mod.TemporalHypervisor;
 const display_mod = @import("display.zig");
+const text_limits = @import("text_limits.zig");
 const music_clock = @import("music_clock.zig");
 /// Key codes the page sends for the state inspector's named keys: the DOM's own `keyCode`
 /// values, since the runtime's key event carries one byte (D-070). Letters arrive as ASCII.
@@ -473,7 +474,7 @@ pub const WasmRuntime = struct {
     hypervisor: ?*TemporalHypervisor = null,
 
     /// Long enough for a spoken line with its speaker; drawn wrapped over two rows (D-077).
-    banner_buf: [512]u8 = @as([512]u8, @splat(0)),
+    banner_buf: [text_limits.LOG_LINE]u8 = @as([text_limits.LOG_LINE]u8, @splat(0)),
     /// The `game over` prompt has been shown for this ending (jam F10, D-351); cleared when the
     /// game is no longer over, so a RESTART or UNDO and a second ending show it again.
     game_over_shown: bool = false,
@@ -492,11 +493,17 @@ pub const WasmRuntime = struct {
     owns_snapshots: bool = false,
     snapshot_lens: [MAX_WASM_SNAPSHOTS]usize = @as([MAX_WASM_SNAPSHOTS]usize, @splat(0)),
     snapshot_ticks: [MAX_WASM_SNAPSHOTS]u64 = @as([MAX_WASM_SNAPSHOTS]u64, @splat(0)),
-    /// Set when a moment did not fit its slot (D-238). The banner carries it to the player, and
-    /// the proof-deck test fails on it, so a deck cannot ship with a silently short history.
+    /// Set when a moment did not fit its slot (D-238). The banner carries it to the player once,
+    /// recording pauses until a load or restart clears it (D-363), and the proof-deck test fails
+    /// on it, so a deck cannot ship with a silently short history.
     snapshot_overflowed: bool = false,
     snapshot_head: usize = 0,
     snapshot_count: usize = 0,
+    /// How many entity names the program interned at load, and their checksum (P74-15, D-365).
+    /// A moment leaves those names out and stores both numbers; a rewind lays it over the live
+    /// names only when they still match, so a moment never meets another build's names.
+    program_names: u32 = 0,
+    program_names_crc: u32 = 0,
 
     /// The frame the page shows: 1280x720 RGBA8888 (D-097). Borrowed from the host in the
     /// browser build; allocated by `init` otherwise.
@@ -656,10 +663,9 @@ pub const WasmRuntime = struct {
 
     /// The banner and log alone, for a line that opens its own box (`say`, D-332).
     fn log_banner(self: *WasmRuntime, msg: []const u8) void {
-        const len = @min(msg.len, self.banner_buf.len);
-        @memcpy(self.banner_buf[0..len], msg[0..len]);
-        self.banner_len = len;
-        self.window.log_only(msg[0..len]);
+        const shown = text_limits.fit(&self.banner_buf, msg);
+        self.banner_len = shown.len;
+        self.window.log_only(shown);
     }
 
     pub fn get_banner(self: *const WasmRuntime) []const u8 {
@@ -750,10 +756,12 @@ pub const WasmRuntime = struct {
         self.max_history_tick = 0;
         self.snapshot_head = 0;
         self.snapshot_count = 0;
+        self.snapshot_overflowed = false;
 
         if (self.decks.len > 0) try self.decks[self.deck_index].load(self);
         if (self.endings == null) self.endings = host_mod.Endings.init(self.allocator);
         try self.endings.?.begin(&self.vm);
+        self.mark_program_names(@intCast(self.world.entity_names.items.len));
         self.record_snapshot();
         self.render_frame();
     }
@@ -840,6 +848,7 @@ pub const WasmRuntime = struct {
         self.max_history_tick = 0;
         self.snapshot_head = 0;
         self.snapshot_count = 0;
+        self.snapshot_overflowed = false;
         if (self.endings) |*e| e.turn.held = false;
         return phrase_mod.text(&self.world, .game_restored);
     }
@@ -1768,12 +1777,12 @@ pub const WasmRuntime = struct {
             // the winner's handler speaks on the tick after the duel ends.
             var buf: [320]u8 = undefined;
             const result = (try host_mod.answer_duel(&self.vm, program, selection.action, &buf)) orelse return;
-            for (result.slice()) |line| self.queue_message(line.speaker, line.text);
+            for (result.slice()) |line| self.queue_or_log(line.speaker, line.text);
             if (result.winner != null) {
                 try self.step_tick();
                 var spoken: [4]host_mod.SpeechLine = undefined;
                 const n = host_mod.speech_lines(self.active_world(), &self.vm, &spoken);
-                for (spoken[0..n]) |line| self.queue_message(line.speaker, line.text);
+                for (spoken[0..n]) |line| self.queue_or_log(line.speaker, line.text);
             }
             self.record_snapshot();
         }
@@ -1831,16 +1840,26 @@ pub const WasmRuntime = struct {
         self.messages.push(speaker, text);
     }
 
+    /// Queues a message that has not been logged yet (a duel's exchange); one dropped for a
+    /// full queue goes to the log instead, so no line is lost unseen (P74-17, D-366).
+    pub fn queue_or_log(self: *WasmRuntime, speaker: []const u8, text: []const u8) void {
+        if (self.messages.push_or_drop(speaker, text)) {
+            var buf: [text_limits.LOG_LINE]u8 = undefined;
+            self.log_banner(beats_mod.log_form(speaker, text, &buf));
+        }
+    }
+
     /// Records the whole run into the next slot: the world, then the walking agents and the
     /// VM with its dice in the save's own form, then the branch (D-184), so a scrub restores
     /// routines and rolls as they were.
     pub fn record_snapshot(self: *WasmRuntime) void {
+        // After one moment outgrows its slot, recording pauses until a load or restart: a run
+        // only grows its names and facts, so each later moment would serialize up to a slot's
+        // bytes for nothing and repeat the notice every tick (P74-14, D-363).
+        if (self.snapshot_overflowed) return;
         var writer: std.Io.Writer = .fixed(self.snapshot_scratch);
         const recorded = blk: {
-            self.world.save_state(&writer) catch break :blk false;
-            save_mod.write_spatial_state(&writer, &self.spatial, save_mod.SAVE_VERSION) catch break :blk false;
-            save_mod.write_vm_state(&writer, &self.vm, save_mod.SAVE_VERSION) catch break :blk false;
-            if (self.hypervisor) |hv| write_temporal(hv, &writer) catch break :blk false;
+            self.write_moment(&writer) catch break :blk false;
             break :blk true;
         };
         if (!recorded) {
@@ -1863,23 +1882,48 @@ pub const WasmRuntime = struct {
         }
     }
 
+    /// Notes the names the program holds now as its own (P74-15, D-365): `count` from the
+    /// start of the registry, which later ticks only add to. A count past the registry, which
+    /// no caller passes, marks none.
+    fn mark_program_names(self: *WasmRuntime, count: u32) void {
+        if (self.world.names_checksum(count)) |crc| {
+            self.program_names = count;
+            self.program_names_crc = crc;
+        } else {
+            self.program_names = 0;
+            self.program_names_crc = self.world.names_checksum(0).?;
+        }
+    }
+
+    /// One rewind moment: the program-name count and checksum, the world without those names,
+    /// the walking agents and the VM in the save's form, then the branch (D-184, D-365).
+    pub fn write_moment(self: *WasmRuntime, writer: *std.Io.Writer) !void {
+        try writer.writeInt(u32, self.program_names, .little);
+        try writer.writeInt(u32, self.program_names_crc, .little);
+        try self.world.save_state_after(writer, self.program_names);
+        try save_mod.write_spatial_state(writer, &self.spatial, save_mod.SAVE_VERSION);
+        try save_mod.write_vm_state(writer, &self.vm, save_mod.SAVE_VERSION);
+        if (self.hypervisor) |hv| try write_temporal(hv, writer, self.program_names);
+    }
+
     /// The hypervisor's part of a snapshot (D-071): whether a branch is live, its world, and the
     /// countdown and collapse state. The browser keeps its own compact form, because its slots
     /// are small and its branch is restored in place rather than re-read into a new World.
-    fn write_temporal(hv: *TemporalHypervisor, writer: anytype) !void {
+    fn write_temporal(hv: *TemporalHypervisor, writer: anytype, program_names: u32) !void {
         try writer.writeByte(@intFromBool(hv.branch_world != null));
-        if (hv.branch_world) |*branch| try branch.save_state(writer);
+        // A branch is cloned from the primary world, so it opens with the same program names.
+        if (hv.branch_world) |*branch| try branch.save_state_after(writer, program_names);
         try writer.writeInt(u64, hv.ticks_elapsed, .little);
         try writer.writeByte(@intFromEnum(hv.collapse_state));
         if (hv.branch_world != null) try (hv.branch_dice orelse return error.InvalidSnapshot).write(writer);
     }
 
-    fn read_temporal(self: *WasmRuntime, hv: *TemporalHypervisor, reader: anytype) !void {
+    fn read_temporal(self: *WasmRuntime, hv: *TemporalHypervisor, reader: anytype, program_names: u32) !void {
         const had_branch = (try reader.takeByte()) != 0;
         if (had_branch) {
             // A rewind to before a collapse brings the branch back: clone a world to restore over.
             if (hv.branch_world == null) hv.branch_world = try self.world.clone(self.allocator);
-            try hv.branch_world.?.restore_state(reader);
+            try hv.branch_world.?.restore_state_after(reader, program_names);
         } else if (hv.branch_world) |*branch| {
             branch.deinit();
             hv.branch_world = null;
@@ -1915,12 +1959,20 @@ pub const WasmRuntime = struct {
             const reroll = if (self.compiled_program()) |program| program.rewinds_reroll else false;
             const dice = self.vm.dice;
             const live_branch_dice = if (self.hypervisor) |hv| hv.branch_dice else null;
-            self.world.restore_state(&fbs) catch return;
+            // The moment's program names must be the ones live now, checked before anything is
+            // restored (P74-15, D-365).
+            const names = fbs.takeInt(u32, .little) catch return;
+            const crc = fbs.takeInt(u32, .little) catch return;
+            if (self.world.names_checksum(names) != crc) {
+                self.notice("That moment belongs to an older build.");
+                return;
+            }
+            self.world.restore_state_after(&fbs, names) catch return;
             save_mod.read_spatial_state(&fbs, &self.spatial, save_mod.SAVE_VERSION) catch return;
             save_mod.read_vm_state(&fbs, &self.vm, save_mod.SAVE_VERSION) catch return;
             if (reroll) self.vm.dice = dice;
             if (self.hypervisor) |hv| {
-                self.read_temporal(hv, &fbs) catch {
+                self.read_temporal(hv, &fbs, names) catch {
                     self.notice("Could not restore the tangent world here.");
                     return;
                 };
@@ -4033,7 +4085,9 @@ test "D-235: a scrub whose tangent world cannot be read rebinds the VM to the re
     // A snapshot written before the branch opened, cut just after its "no branch" byte, so the
     // tangent section is freed and then fails to read.
     var writer: std.Io.Writer = .fixed(&rt.snapshot_bufs[0]);
-    rt.world.save_state(&writer) catch return error.TestUnexpectedResult;
+    writer.writeInt(u32, rt.program_names, .little) catch return error.TestUnexpectedResult;
+    writer.writeInt(u32, rt.program_names_crc, .little) catch return error.TestUnexpectedResult;
+    rt.world.save_state_after(&writer, rt.program_names) catch return error.TestUnexpectedResult;
     save_mod.write_spatial_state(&writer, &rt.spatial, save_mod.SAVE_VERSION) catch return error.TestUnexpectedResult;
     save_mod.write_vm_state(&writer, &rt.vm, save_mod.SAVE_VERSION) catch return error.TestUnexpectedResult;
     writer.writeByte(0) catch return error.TestUnexpectedResult;
@@ -5283,4 +5337,296 @@ test "D-333: a game starts with the player HUD; replies open boxes unless it use
         defer rt.deinit();
         try testing.expect(rt.window.dev_hud and rt.window.log_visible);
     }
+}
+
+test "P74-14 / D-363: an outgrown moment is noticed once and pauses recording until a load or restart" {
+    const testing = std.testing;
+    const decks = [_]Deck{script_deck("QUAY", "scene Quay:\n  cast: Hero\n  marks: Steps\n\nroutine Wait(Hero):\n  wait 1 ticks\n")};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    _ = try rt.save_now();
+    const kept = rt.snapshot_count;
+    try testing.expect(kept > 0 and !rt.snapshot_overflowed);
+
+    // Three long names outgrow one 128 KiB slot.
+    const long = try testing.allocator.alloc(u8, 50_000);
+    defer testing.allocator.free(long);
+    for (0..3) |i| {
+        @memset(long, 'A' + @as(u8, @intCast(i)));
+        _ = try rt.world.intern_entity(long);
+    }
+    rt.record_snapshot();
+    try testing.expect(rt.snapshot_overflowed);
+    try testing.expectEqualStrings("This moment is too large to keep for rewinding.", rt.get_banner());
+    try testing.expectEqual(kept, rt.snapshot_count);
+
+    // The next moment is skipped without a second notice.
+    rt.notice("Walking to Steps...");
+    rt.record_snapshot();
+    try testing.expectEqualStrings("Walking to Steps...", rt.get_banner());
+    try testing.expectEqual(kept, rt.snapshot_count);
+
+    // A load clears the pause, and the restored run records again.
+    _ = try rt.restore_saved();
+    try testing.expect(!rt.snapshot_overflowed);
+    rt.record_snapshot();
+    try testing.expect(!rt.snapshot_overflowed);
+    try testing.expectEqual(@as(usize, 1), rt.snapshot_count);
+
+    // So does a restart.
+    for (0..3) |i| {
+        @memset(long, 'a' + @as(u8, @intCast(i)));
+        _ = try rt.world.intern_entity(long);
+    }
+    rt.record_snapshot();
+    try testing.expect(rt.snapshot_overflowed);
+    try rt.load_deck(0);
+    try testing.expect(!rt.snapshot_overflowed);
+    try testing.expectEqual(@as(usize, 1), rt.snapshot_count);
+}
+
+/// Writes a script shaped like T.R.S. as Phase 74's scoping measured it (2026-12-13): 196 events
+/// of three choices each, about 160 KB of prose, three ranged stats, and 109 kept case files.
+/// Every line is distinct, so each one interns its own name as the port's would (D-007).
+fn trs_sized_script(gpa: std.mem.Allocator) ![]u8 {
+    const words = [_][]const u8{ "the", "night", "shift", "ward", "nurse", "monitor", "alarm", "quiet", "family", "chart", "breath", "corridor", "doctor", "pager", "rain", "window", "coffee", "hands", "voice", "silence" };
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    errdefer out.deinit();
+    const w = &out.writer;
+    try w.writeAll("speech: log\nprofile \"trs-measure\"\n\nscene Shiftroom:\n  cast: Player, Charge\n  marks: Desk\n\n");
+    try w.writeAll("property Rep(who, value) from 0 to 100\nproperty Mask(who, value) from 0 to 100\nproperty Stress(who, value) from 0 to 100\nrelation Seen(event)\nkept relation CaseFile(slot)\n\n");
+    // Each event is a block of the shift's routine; a `dialogue` run by `talk` compiles to the
+    // same lines in place (D-206), so the measure holds for either form.
+    try w.writeAll("remember Rep(Player, 50)\nremember Mask(Player, 50)\nremember Stress(Player, 10)\n\nroutine Shift(Player):\n  wait 1 ticks\n");
+    for (1..197) |n| {
+        for (0..2) |line| {
+            try w.print("  say Charge: \"Event {d}, part {d}:", .{ n, line });
+            var len: usize = 0;
+            var k: usize = n * 7 + line;
+            while (len < 180) : (k += 1) {
+                const word = words[(k * 13 + n) % words.len];
+                try w.print(" {s}", .{word});
+                len += word.len + 1;
+            }
+            try w.writeAll(".\"\n");
+        }
+        for (0..3) |c| {
+            try w.print("  choice \"Option {d} of event {d}: {s} the {s}.\":\n", .{ c + 1, n, words[(n + c) % words.len], words[(n * 3 + c) % words.len] });
+            const stat = [_][]const u8{ "Rep", "Mask", "Stress" };
+            try w.print("    raise {s}(Player) by {d}\n", .{ stat[c], (n + c) % 5 + 1 });
+            try w.print("    lower {s}(Player) by {d}\n", .{ stat[(c + 1) % 3], (n * c) % 4 + 1 });
+            try w.print("    remember Seen(Case{d})\n", .{n});
+            if (n <= 109 and c == 0) try w.print("    remember CaseFile(Case{d})\n", .{n});
+            try w.print("    say Charge: \"Outcome {d} of event {d}: the {s} and the {s} settle, and the {s} goes on.\"\n", .{ c + 1, n, words[(n + c * 5) % words.len], words[(n * 2 + c) % words.len], words[(n + 11) % words.len] });
+        }
+    }
+    return out.toOwnedSlice();
+}
+
+test "P74-16 / P74-15: a T.R.S.-sized program fits the browser runtime's World arena, heap, and rewind slots" {
+    const testing = std.testing;
+    const source = try trs_sized_script(testing.allocator);
+    defer testing.allocator.free(source);
+
+    var built: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer built.deinit();
+    {
+        var world = try World.init(testing.allocator, 4 * 1024 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var compiled = try compiler_mod.compile_source(testing.allocator, &world, &spatial, source);
+        defer compiled.deinit();
+        try package_mod.save_package(testing.allocator, &built.writer, &compiled, &world, &spatial);
+    }
+    const Handed = struct {
+        var bytes: []const u8 = &.{};
+        fn load(rt: *WasmRuntime) anyerror!void {
+            try rt.load_package_bytes(bytes);
+        }
+    };
+    Handed.bytes = built.written();
+
+    var capped = CappedAllocator{ .child = testing.allocator, .limit = 64 * 1024 * 1024 };
+    const decks = [_]Deck{.{ .title = "TRS", .load = Handed.load }};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(capped.allocator(), &decks, 0);
+    defer rt.deinit();
+
+    // The browser borrows the frame and the rewinding slots from static memory; a test runtime
+    // allocates both, so they come off the heap figure.
+    const fixed: usize = (if (rt.owns_framebuffer) rt.framebuffer.len else 0) + (if (rt.owns_snapshots) @as(usize, @sizeOf(SnapshotStorage)) else 0);
+    const arena_loaded = rt.world.fba.end_index;
+    const overflowed_at_load = rt.snapshot_overflowed;
+    var name_bytes: usize = 0;
+    for (rt.world.entity_names.items) |name| name_bytes += name.len;
+    const heap_loaded = capped.used - fixed;
+
+    const moment = try testing.allocator.alloc(u8, 4 * 1024 * 1024);
+    defer testing.allocator.free(moment);
+    var moment_max: usize = 0;
+    var full_max: usize = 0;
+    var arena_max = arena_loaded;
+    var heap_max = heap_loaded;
+    var answered: usize = 0;
+    var ticks: usize = 0;
+    while (answered < 196 and ticks < 4000) : (ticks += 1) {
+        if (dialogue_mod.view(rt.active_world()) != null) {
+            try rt.answer(answered % 3);
+            answered += 1;
+        } else try rt.step_tick();
+        var writer: std.Io.Writer = .fixed(moment);
+        try rt.write_moment(&writer);
+        moment_max = @max(moment_max, writer.end);
+        var full: std.Io.Writer = .fixed(moment);
+        try rt.world.save_state(&full);
+        full_max = @max(full_max, full.end);
+        arena_max = @max(arena_max, rt.world.fba.end_index);
+        heap_max = @max(heap_max, capped.used - fixed);
+    }
+    // Measured 2026-12-16: the empty World takes 221,472 bytes (the preallocated fact rows), the
+    // loaded program 654,453 of 1 MiB, and play adds about 2 KB; the heap holds 1.48 MB of
+    // 16 MiB. A full World snapshot is 158,098 bytes, 149,549 of them the program's names; a
+    // rewind moment leaves those out (P74-15, D-365) and is 5,211 bytes, so every slot fills.
+    // The bounds leave room for the port to grow and fail if the runtime's own share does.
+    try testing.expect(arena_max < 768 * 1024);
+    try testing.expect(heap_max < 4 * 1024 * 1024);
+    try testing.expect(!overflowed_at_load and !rt.snapshot_overflowed);
+    try testing.expectEqual(MAX_WASM_SNAPSHOTS, rt.snapshot_count);
+    try testing.expect(full_max > 128 * 1024 and moment_max < 32 * 1024);
+    try testing.expectEqual(@as(usize, 196), answered);
+}
+
+test "P74-15 / D-365: a rewind moment leaves out the program's names, restores later ones, and refuses another build's" {
+    const testing = std.testing;
+    const decks = [_]Deck{script_deck("QUAY", "scene Quay:\n  cast: Hero, Pilot\n  marks: Steps\n\nroutine Wait(Hero):\n  wait 1 ticks\n")};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    const program_names: u32 = @intCast(rt.world.entity_names.items.len);
+    try testing.expectEqual(program_names, rt.program_names);
+    try testing.expectEqual(rt.world.names_checksum(program_names).?, rt.program_names_crc);
+
+    // A name interned after load rides in the moment; the program's names do not.
+    _ = try rt.world.intern_entity("#text:Mara");
+    try rt.step_tick();
+    const slot = (rt.snapshot_head + MAX_WASM_SNAPSHOTS - 1) % MAX_WASM_SNAPSHOTS;
+    const moment = rt.snapshot_bufs[slot][0..rt.snapshot_lens[slot]];
+    try testing.expect(std.mem.indexOf(u8, moment, "#text:Mara") != null);
+    try testing.expect(std.mem.indexOf(u8, moment, "Pilot") == null);
+    const at = rt.clock();
+
+    // A later name goes when the rewind returns to the moment, and the program's stay.
+    try rt.step_tick();
+    try rt.step_tick();
+    _ = try rt.world.intern_entity("#text:Later");
+    rt.scrub_to_tick(at);
+    try testing.expectEqual(at, rt.clock());
+    try testing.expect(rt.world.lookup_entity("#text:Later") == null);
+    try testing.expect(rt.world.lookup_entity("#text:Mara") != null);
+    try testing.expect(rt.world.lookup_entity("Pilot") != null);
+
+    // A moment whose checksum names other program names is refused before the World changes.
+    try rt.step_tick();
+    const tick = rt.clock();
+    const facts = rt.world.fact_count();
+    std.mem.writeInt(u32, rt.snapshot_bufs[slot][4..8], rt.program_names_crc ^ 1, .little);
+    rt.scrub_to_tick(at);
+    try testing.expectEqualStrings("That moment belongs to an older build.", rt.get_banner());
+    try testing.expectEqual(tick, rt.clock());
+    try testing.expectEqual(facts, rt.world.fact_count());
+}
+
+test "P74-15 / D-365: a branch world's moment leaves out the program's names and restores the branch" {
+    const testing = std.testing;
+    const script =
+        \\scene Quay:
+        \\  cast: Hero
+        \\  props: Key
+        \\  marks: Gate, Altar
+        \\  player Hero
+        \\branch Trial:
+        \\  for Hero
+        \\  keystone Key
+        \\  converge at Quay Altar
+        \\  lasts 50 ticks
+        \\open branch Trial
+    ;
+    const decks = [_]Deck{script_deck_with("QUAY", script, .{ .player = "Hero" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+    const hv = rt.hypervisor.?;
+    try testing.expect(hv.branch_world != null);
+
+    // A name the branch interns after load rides in the branch's part of the moment.
+    _ = try hv.branch_world.?.intern_entity("#text:Echo");
+    rt.record_snapshot();
+    const slot = (rt.snapshot_head + MAX_WASM_SNAPSHOTS - 1) % MAX_WASM_SNAPSHOTS;
+    const moment = rt.snapshot_bufs[slot][0..rt.snapshot_lens[slot]];
+    try testing.expect(std.mem.indexOf(u8, moment, "#text:Echo") != null);
+    try testing.expect(std.mem.indexOf(u8, moment, "Altar") == null);
+    // Keep only that moment, so the scrub takes it.
+    @memcpy(rt.snapshot_bufs[0][0..moment.len], moment);
+    rt.snapshot_lens[0] = moment.len;
+    rt.snapshot_ticks[0] = rt.clock();
+    rt.snapshot_count = 1;
+    rt.snapshot_head = 1;
+    const at = rt.clock();
+
+    try rt.step_tick();
+    _ = try hv.branch_world.?.intern_entity("#text:Later");
+    rt.scrub_to_tick(at);
+    const branch = &hv.branch_world.?;
+    try testing.expect(branch.lookup_entity("#text:Echo") != null);
+    try testing.expect(branch.lookup_entity("#text:Later") == null);
+    try testing.expect(branch.lookup_entity("Altar") != null);
+}
+
+test "P74-17 / D-366: the browser marks a cut choice and banner, and logs a dropped message" {
+    const testing = std.testing;
+    const choice_text = "Option " ++ @as([170]u8, @splat('c'));
+    const decks = [_]Deck{script_deck("QUAY", "scene Quay:\n  cast: Hero, Pilot\n  marks: Steps\n\nroutine Ask(Hero):\n  wait 1 ticks\n  choice \"" ++ choice_text ++ "\":\n    say Pilot: \"Done.\"\n")};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    var ticks: usize = 0;
+    while (dialogue_mod.view(rt.active_world()) == null and ticks < 5) : (ticks += 1) try rt.step_tick();
+    const shown = rt.capture().dialogue.get_choice(0);
+    try testing.expectEqual(text_limits.CHOICE_TEXT, shown.len);
+    try testing.expect(std.mem.startsWith(u8, shown, "Option cc") and std.mem.endsWith(u8, shown, "..."));
+
+    rt.notice(&@as([600]u8, @splat('b')));
+    try testing.expectEqual(text_limits.LOG_LINE, rt.get_banner().len);
+    try testing.expect(std.mem.endsWith(u8, rt.get_banner(), "..."));
+
+    for (0..text_limits.MESSAGE_QUEUE) |_| rt.queue_message("Pilot", "Steady.");
+    rt.queue_or_log("Pilot", "Touche.");
+    try testing.expectEqual(@as(u32, 1), rt.messages.dropped);
+    try testing.expectEqualStrings("Pilot: Touche.", rt.get_banner());
+}
+
+test "P74-18 / D-367: the browser frame and panel carry a script prompt's heading and body" {
+    const testing = std.testing;
+    const decks = [_]Deck{script_deck("QUAY", "scene Quay:\n  cast: Hero, Pilot\n  marks: Steps\n\nroutine Ask(Hero):\n  wait 1 ticks\n  prompt \"Night Shift\": \"Two calls wait. Which first?\"\n  choice \"The first.\":\n    say Pilot: \"Done.\"\n")};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    var ticks: usize = 0;
+    while (dialogue_mod.view(rt.active_world()) == null and ticks < 5) : (ticks += 1) try rt.step_tick();
+    const frame = rt.capture();
+    try testing.expectEqualStrings("Night Shift", frame.dialogue.get_heading());
+    try testing.expectEqualStrings("Two calls wait. Which first?", frame.dialogue.get_prompt());
+    // Choosing closes the set, and the next set begun without a prompt shows none.
+    _ = try rt.answer(0);
+    try rt.step_tick();
+    try testing.expect(dialogue_mod.view(rt.active_world()) == null);
 }

@@ -1453,6 +1453,13 @@ pub const StoryReport = struct {
         }
         if (bespoke.dialogue.view(world)) |open| {
             if (self.dialogue_revision == null or self.dialogue_revision.? != open.revision) {
+                // A set's prompt prints before its choices, its heading in brackets (D-367); a
+                // set without one prints as it always has.
+                if (open.prompt.len > 0) {
+                    try out.print("[Tick {d:>3}] Prompt for {s}: ", .{ tick, world.get_entity_name(open.display_speaker) orelse "?" });
+                    if (open.heading.len > 0) try out.print("[{s}] ", .{open.heading});
+                    try out.print("\"{s}\"\n", .{open.prompt});
+                }
                 try out.print("[Tick {d:>3}] Choices for {s}:", .{ tick, world.get_entity_name(open.display_speaker) orelse "?" });
                 for (0..open.count) |i| try out.print(" {d}. {s}", .{ i + 1, open.text(i) });
                 try out.writeAll("\n");

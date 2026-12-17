@@ -208,6 +208,25 @@ speech: click
 - The log keeps every line in every style. Headless runs ignore the style.
 - Games start with the player HUD (D-333): the log under the stage shows only with the developer HUD (F8) or in a `speech: log` game. Under `click` or `timed`, replies such as LOOK text and "Nothing happens." open boxes too, with no speaker. A game has one speech style; a second `speech:` line is a compile error. `speech` stays usable as a name.
 
+### How much of a line shows (P74-17, D-366)
+
+Each surface shows a set number of bytes of a line (`src/text_limits.zig`). A longer line is cut on a whole character and ends in `...`, so a reader sees that something is missing.
+
+| Surface | Bytes |
+| --- | --- |
+| Message box (`click`, `timed`, and narration or an off-stage speaker under `above`) | 256 |
+| Speech balloon (`above`) | 160, then three wrapped lines |
+| Message log and banner | 512 |
+| A choice in the dialogue panel | 160 |
+| A choice set's prompt (D-367) | 480 |
+| A prompt's heading (D-367) | 64 |
+| An `ask` prompt | 160 |
+| A line after its placeholders are filled in | 512 |
+| A speaker's name over a box | 32 |
+
+- `bespoke check` warns when a `say` or `narrate` line's literal text (its text outside `{...}` placeholders, since a placeholder may print nothing) passes the surface the script's `speech:` style sends it to, and when a choice's text passes 160. A line in a dialogue warns once, however often it is talked.
+- Eight message boxes wait at most. A ninth is dropped, never holding the clock: its line is in the log already (or is logged then, for a duel's exchange), and the developer HUD (F8) counts the dropped boxes.
+
 ## Hearing (P73-06, D-343)
 
 By default every `say` line is heard wherever its speaker stands. One line limits a person's lines to the room on stage:
@@ -279,6 +298,8 @@ include "acts/one.bespoke"
 - The set is World state: `DialogueOpen`, `DialogueOption`, `DialogueBody`, `DialogueFiber`, `DialogueEnd`, `DialogueRevision`, and `DialogueChosen` facts survive snapshots and rewinds. Hosts that create choices at runtime use `VM.open_generated_dialogue`, whose options carry an opaque action id instead of a compiled body; `VM.choose` returns that action and no fiber is involved.
 - A host presents an NPC as the speaker with `VM.set_dialogue_speaker(owner, npc)`. The set stays keyed by `owner`, the fiber's entity, so selection is unambiguous.
 - A choice whose guard names a relation the script declares but nothing writes (no `remember` anywhere, not an engine relation) can never be offered, and `bespoke check` warns, naming the choice; a `not` guard on such a relation always holds, which also warns (P47-04, D-204). Scripts with societies or degradations are not checked.
+- A `prompt` line directly before a choice set gives the panel a prompt over the choices (P74-18, D-367): `prompt "Which way?"`, or with a heading on its own row under the speaker, `prompt "Night Shift": "{Calls(Hero)} calls are waiting. Which first?"`. Both are filled in as a `say` line is. A `prompt` anywhere but the line before a choice is refused; a set without one shows none, even after a set that had one.
+- A choice shows its text as written, so `{...}` in choice text is refused at check (`ChoiceTextPlaceholder`, D-366); say the value in a line before the choices. Choice text past 160 bytes warns and is cut with `...`.
 - Keep each spoken line and choice within 60 characters (`dialogue_panel.MAX_COLUMNS`, D-084); a choice's `[n] ` number counts toward it. The panel fits its width to the text and wraps longer lines, so a short line reads at a glance.
 
 ```bespoke
@@ -307,7 +328,7 @@ on cue TalksTo(Hero, Guide):
   talk AskGuide
 ```
 
-- A dialogue holds `speaker <Name>` (once, first), `say "<text>"` (the speaker's) or `say <Name>: "<text>"`, `choice` with its `if` and `where` guards and nested lines, `remember`, `forget`, `talk <Other>` to hand on to another dialogue, and mid-dialogue staging lines: `wait`, `animate`, `act`, `fire`, and `shake screen` (`D-323`). Anything else is an error naming the line; walks and other routine statements stay in handlers and routines.
+- A dialogue holds `speaker <Name>` (once, first), `say "<text>"` (the speaker's) or `say <Name>: "<text>"`, `prompt` on the line before a choice (D-367), `choice` with its `if` and `where` guards and nested lines, `remember`, `forget`, the number writes `raise`, `lower`, and `roll ... into` (`D-364`), `talk <Other>` to hand on to another dialogue, and mid-dialogue staging lines: `wait`, `animate`, `act`, `fire`, and `shake screen` (`D-323`). Anything else is an error naming the line; walks and other routine statements stay in handlers and routines.
 - A `say` without a name in a dialogue with no `speaker` line is an error. A dialogue is declared once.
 - `talk` that names no dialogue is an error at the `talk`, and so is a `talk` that leads back to a dialogue already running (a dialogue may not talk round to itself).
 - `talk` is a word of the language only when a name follows it on the line, so `talk` stays usable as a name.

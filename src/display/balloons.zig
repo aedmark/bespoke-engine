@@ -7,12 +7,13 @@
 
 const std = @import("std");
 const font = @import("font.zig");
+const limits = @import("../text_limits.zig");
 const talk = @import("talk.zig");
 
 /// Balloons held at once; a fifth line drops the oldest, as a crowd talking over itself would.
 pub const CAPACITY: usize = 4;
 pub const WHO_LEN: usize = 32;
-pub const TEXT_LEN: usize = 160;
+pub const TEXT_LEN: usize = limits.BALLOON_TEXT;
 /// Text scale of a balloon, its widest line in pixels, and how many lines it keeps. A longer
 /// line is cut with "..." so one speech cannot cover the stage.
 pub const SCALE: i32 = 2;
@@ -61,9 +62,8 @@ pub const Balloons = struct {
         slot.* = .{};
         slot.who_len = who.len;
         @memcpy(slot.who_buf[0..who.len], who);
-        const fit = font.truncate_utf8(text, TEXT_LEN);
-        slot.text_len = fit.len;
-        @memcpy(slot.text_buf[0..fit.len], fit);
+        // A line past the balloon's bytes ends in "..." as one past its three lines does (D-366).
+        slot.text_len = limits.fit(&slot.text_buf, text).len;
         self.count += 1;
         return true;
     }
@@ -253,4 +253,13 @@ test "P72-04: balloons keep the newest four and drop each after its line's talk 
     try std.testing.expectEqual(CAPACITY, bs.count);
     bs.expire(100 + talk.MIN_FRAMES + LINGER_FRAMES);
     try std.testing.expectEqual(@as(usize, 0), bs.count);
+}
+
+test "P74-17 / D-366: a line past the balloon's bytes is kept ending in dots" {
+    const testing = std.testing;
+    var bs = Balloons{};
+    _ = bs.push("Hero", &@as([200]u8, @splat('x')));
+    const kept = bs.items[0].text();
+    try testing.expectEqual(TEXT_LEN, kept.len);
+    try testing.expect(std.mem.endsWith(u8, kept, "..."));
 }

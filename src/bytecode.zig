@@ -216,6 +216,11 @@ pub const Opcode = enum(u8) {
     /// as `Rel(S, #text:<answer>)`. While another fiber's ask is open it leaves the stack as
     /// it is and tries again next tick.
     ask = 0x71,
+    /// `prompt "Body"` or `prompt "Heading": "Body"` before a choice set (P74-18, D-367). One
+    /// flags byte: bit 0 set when a heading was pushed; every other bit must be clear. Pops the
+    /// body, then the heading when there is one, and gives the set just begun its prompt.
+    /// Emitted only after `choices_begin`, and only for a set that has a prompt.
+    choice_prompt = 0x72,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -330,6 +335,11 @@ pub fn validate(code: []const u8) ValidationError!void {
             .push_local, .forget, .query_has => try skip_bytes(code, &pc, 1),
             .push_relation => try skip_bytes(code, &pc, 2),
             .push_const, .push_entity, .remember, .transition_scene, .choose_path, .start_routine, .watch, .open_branch, .echo_draft => try skip_bytes(code, &pc, 4),
+            .choice_prompt => {
+                if (pc >= code.len) return error.TruncatedBytecode;
+                if (code[pc] & ~@as(u8, 1) != 0) return error.InvalidOperand;
+                pc += 1;
+            },
             .echo_notes => {
                 if (code.len - pc < draft_mod.DRAFT_LEN) return error.TruncatedBytecode;
                 for (code[pc .. pc + draft_mod.DRAFT_LEN]) |b| {
@@ -753,6 +763,17 @@ test "P74-07: validate reads adjust's flags and divisor, refusing unknown bits a
     try testing.expectError(error.InvalidOperand, validate(&.{ op, 8, 1, 0, 0, 0, ret }));
     try testing.expectError(error.InvalidOperand, validate(&.{ op, 0, 0, 0, 0, 0, ret }));
     try testing.expectError(error.TruncatedBytecode, validate(&.{ op, 0, 1, 0 }));
+}
+
+test "P74-18: choice_prompt is 0x72 and takes one flags byte with bit 0 only" {
+    const testing = std.testing;
+    const op = @intFromEnum(Opcode.choice_prompt);
+    const ret = @intFromEnum(Opcode.ret);
+    try testing.expectEqual(@as(u8, 0x72), op);
+    try validate(&.{ op, 0, ret });
+    try validate(&.{ op, 1, ret });
+    try testing.expectError(error.InvalidOperand, validate(&.{ op, 2, ret }));
+    try testing.expectError(error.TruncatedBytecode, validate(&.{op}));
 }
 
 test "P74-10: ask is 0x71 and takes no operands" {

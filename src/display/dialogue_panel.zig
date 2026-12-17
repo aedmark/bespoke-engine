@@ -8,8 +8,14 @@ const font = @import("font.zig");
 const world_mod = @import("../world.zig");
 const ask_mod = @import("../ask.zig");
 
-/// Rows one panel may hold. Nine choices of four rows, a speaker, and a prompt of four rows fit.
-pub const MAX_ROWS: usize = 48;
+/// Rows one panel may hold: a speaker, a heading of two rows, a prompt of `PROMPT_ROWS`, and
+/// nine choices of four rows (P74-18, D-367).
+pub const MAX_ROWS: usize = 52;
+/// Rows a prompt may wrap to. A 480-byte prompt (`text_limits.PROMPT_TEXT`) needs ten at the 52
+/// columns a portrait leaves; two more absorb word breaks, so a prompt is never cut by rows.
+pub const PROMPT_ROWS: usize = 12;
+/// Rows a heading may wrap to: 64 bytes (`text_limits.PROMPT_HEADING`) at 52 columns or more.
+pub const HEADING_ROWS: usize = 2;
 /// Choices one panel lays out; matches `dialogue.MAX_CHOICES`.
 pub const MAX_CHOICES: usize = 9;
 /// The longest row a panel shows, in characters, a choice's `[n] ` number included. Longer
@@ -45,6 +51,8 @@ pub const Metrics = struct {
 
 pub const RowKind = enum {
     speaker,
+    /// A script prompt's heading, under the speaker (P74-18, D-367).
+    heading,
     prompt,
     choice,
     /// The continue hint under a click-through message (D-080).
@@ -259,6 +267,12 @@ pub fn layout(m: Metrics, speaker: []const u8, prompt: []const u8, choices: []co
 /// Variant of `layout` reserving a `(inset_w, inset_h)` portrait frame on the left inside the
 /// panel padding (P69-04, D-330).
 pub fn layout_inset(m: Metrics, speaker: []const u8, prompt: []const u8, choices: []const []const u8, inset_w: i32, inset_h: i32) Layout {
+    return layout_headed(m, speaker, "", prompt, choices, inset_w, inset_h);
+}
+
+/// Variant of `layout_inset` with a prompt heading on its own rows between the speaker and the
+/// prompt (P74-18, D-367). An empty `heading` adds no row.
+pub fn layout_headed(m: Metrics, speaker: []const u8, heading: []const u8, prompt: []const u8, choices: []const []const u8, inset_w: i32, inset_h: i32) Layout {
     var out = Layout{};
     const cw = font.char_width(m.scale);
     // "[9] " is four characters; numbers never exceed one digit (MAX_CHOICES is 9).
@@ -276,7 +290,14 @@ pub fn layout_inset(m: Metrics, speaker: []const u8, prompt: []const u8, choices
         y += m.line_h;
     }
 
-    var parts: [8][]const u8 = undefined;
+    var heads: [HEADING_ROWS][]const u8 = undefined;
+    const heading_rows = wrap(heading, m.columns(extra), &heads);
+    for (heads[0..heading_rows]) |part| {
+        out.push(.{ .kind = .heading, .text = part, .x = text_x, .y = y });
+        y += m.line_h;
+    }
+
+    var parts: [PROMPT_ROWS][]const u8 = undefined;
     const prompt_rows = wrap(prompt, m.columns(extra), &parts);
     for (parts[0..prompt_rows]) |part| {
         out.push(.{ .kind = .prompt, .text = part, .x = text_x, .y = y });
@@ -284,7 +305,7 @@ pub fn layout_inset(m: Metrics, speaker: []const u8, prompt: []const u8, choices
     }
 
     const count = @min(choices.len, MAX_CHOICES);
-    if (count > 0 and (speaker.len > 0 or prompt_rows > 0)) y += m.gap;
+    if (count > 0 and (speaker.len > 0 or heading_rows > 0 or prompt_rows > 0)) y += m.gap;
     for (choices[0..count], 0..) |text, i| {
         out.choice_top[i] = y - @divTrunc(m.gap, 2);
         const rows = wrap(text, m.columns(extra + out.indent), &parts);
@@ -494,4 +515,24 @@ test "D-332: a message with an empty hint lays out no hint row" {
     try testing.expectEqual(with.row_count - 1, without.row_count);
     for (without.slice()) |row| try testing.expect(row.kind != .hint);
     try testing.expect(without.height < with.height);
+}
+
+test "P74-18 / D-367: a heading sits between the speaker and the prompt, and a 480-byte prompt keeps every word" {
+    const testing = std.testing;
+    var body_buf: [480]u8 = undefined;
+    for (&body_buf, 0..) |*b, i| b.* = if (i % 8 == 7) ' ' else 'w';
+    const l = layout_headed(Metrics.desktop, "Elder", "Night Shift", &body_buf, &.{ "Ask.", "Leave." }, 96, 96);
+    const rows = l.slice();
+    try testing.expectEqual(RowKind.speaker, rows[0].kind);
+    try testing.expectEqual(RowKind.heading, rows[1].kind);
+    try testing.expectEqualStrings("Night Shift", rows[1].text);
+    try testing.expectEqual(RowKind.prompt, rows[2].kind);
+    var kept: usize = 0;
+    for (rows) |row| if (row.kind == .prompt) {
+        kept += std.mem.count(u8, row.text, "w");
+    };
+    try testing.expectEqual(@as(usize, 420), kept);
+    // No heading, no row: the panel lays out as before.
+    const plain = layout_headed(Metrics.desktop, "Elder", "", "Welcome.", &.{"Ask."}, 0, 0);
+    try testing.expectEqual(RowKind.prompt, plain.slice()[1].kind);
 }

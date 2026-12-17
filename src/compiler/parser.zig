@@ -160,6 +160,13 @@ pub const Stmt = union(enum) {
     /// `ask Player "prompt" into Rel` or `into Rel(S)` (P74-10, D-362): the next typed line
     /// answers, stored as an entity named `#text:<answer>`. `into Rel` stores on the entity
     /// asked, so `target.args` always holds the subject.
+    /// `prompt "Body"` or `prompt "Heading": "Body"` on the line before a choice set (P74-18,
+    /// D-367). The parser places it directly before the set's `choice_block`.
+    choice_prompt: struct {
+        heading: ?[]const u8 = null,
+        body: []const u8,
+        line: u32,
+    },
     ask: struct {
         asked: []const u8,
         prompt: []const u8,
@@ -2525,6 +2532,38 @@ pub const Parser = struct {
     /// `narrate "words"` (P73-05, D-340): a `say` by the stage, which hosts show as plain text.
     /// Null, consuming nothing, when `start` is not `narrate` followed by quoted words on its
     /// line, so `narrate is lit` stays a state of a thing called narrate.
+    /// `prompt "Body"` or `prompt "Heading": "Body"` (P74-18, D-367). Matched only when a quoted
+    /// string follows on the line, so `prompt` stays usable as a name; the next line must be
+    /// the first choice of the set the prompt belongs to.
+    fn take_prompt(self: *Parser, start: Token) !?Stmt {
+        if (!std.mem.eql(u8, start.slice, "prompt") or self.current.slice.ptr != start.slice.ptr) return null;
+        if (!self.name_follows_string(start)) return null;
+        try self.advance();
+        const first = (try self.expect(.string_literal)).slice;
+        var stmt: Stmt = .{ .choice_prompt = .{ .body = first, .line = @intCast(start.line) } };
+        if (self.current.tag == .colon and self.current.line == start.line) {
+            try self.advance();
+            stmt.choice_prompt.heading = first;
+            stmt.choice_prompt.body = (try self.expect(.string_literal)).slice;
+        }
+        if (self.current.tag != .kw_choice) return self.error_at(start, "a 'prompt' goes on the line just before its choices", .{});
+        return stmt;
+    }
+
+    /// Whether a quoted string follows `start` on its line, looked at without consuming it.
+    fn name_follows_string(self: *Parser, start: Token) bool {
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        defer {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+        }
+        self.advance() catch return false;
+        return self.current.tag == .string_literal and self.current.line == start.line;
+    }
+
     fn take_narrate(self: *Parser, start: Token) !?Stmt {
         if (!std.mem.eql(u8, start.slice, "narrate") or self.current.slice.ptr != start.slice.ptr) return null;
         const save_lexer = self.lexer.*;
@@ -3453,6 +3492,9 @@ pub const Parser = struct {
                 },
                 .kw_wait => try list.append(try self.parse_wait_stmt()),
                 .kw_animate => try list.append(try self.parse_animate_stmt()),
+                // Number writes change facts as `remember` does, and the Studio editor keeps
+                // every dialogue line as text (D-323), so they belong here too (D-364).
+                .kw_roll => try list.append(try self.parse_roll_into()),
                 .kw_choice => {
                     var choices = std.array_list.Managed(DialogueChoice).init(self.allocator);
                     while (self.current.tag == .kw_choice) {
@@ -3482,7 +3524,15 @@ pub const Parser = struct {
                         try list.append(talk);
                         continue;
                     }
+                    if (try self.take_adjust(at)) |stmt| {
+                        try list.append(stmt);
+                        continue;
+                    }
                     if (try self.take_narrate(at)) |stmt| {
+                        try list.append(stmt);
+                        continue;
+                    }
+                    if (try self.take_prompt(at)) |stmt| {
                         try list.append(stmt);
                         continue;
                     }
@@ -3516,9 +3566,9 @@ pub const Parser = struct {
                         continue;
                     }
                     if (std.mem.eql(u8, at.slice, "speaker")) return self.error_at(at, "dialogue '{s}' names its speaker once, on its first line", .{dialogue});
-                    return self.error_at(at, "a dialogue holds 'say', 'choice', 'remember', 'forget', 'talk', and staging lines ('wait', 'animate', 'act', 'fire', 'shake screen'); '{s}' belongs in a handler or routine", .{at.slice});
+                    return self.error_at(at, "a dialogue holds 'say', 'prompt', 'choice', 'remember', 'forget', 'raise', 'lower', 'roll ... into', 'talk', and staging lines ('wait', 'animate', 'act', 'fire', 'shake screen'); '{s}' belongs in a handler or routine", .{at.slice});
                 },
-                else => return self.error_at(at, "a dialogue holds 'say', 'choice', 'remember', 'forget', 'talk', and staging lines ('wait', 'animate', 'act', 'fire', 'shake screen'); '{s}' belongs in a handler or routine", .{at.slice}),
+                else => return self.error_at(at, "a dialogue holds 'say', 'prompt', 'choice', 'remember', 'forget', 'raise', 'lower', 'roll ... into', 'talk', and staging lines ('wait', 'animate', 'act', 'fire', 'shake screen'); '{s}' belongs in a handler or routine", .{at.slice}),
             }
         }
         return list.toOwnedSlice();
@@ -7266,6 +7316,10 @@ pub const Parser = struct {
                     // `narrate "words"` (P73-05, D-340) is `say Scene: "words"`: the stage speaks,
                     // shown without a name. `narrate` is a word, as `fire` is.
                     if (try self.take_narrate(start)) |stmt| {
+                        try list.append(stmt);
+                        continue;
+                    }
+                    if (try self.take_prompt(start)) |stmt| {
                         try list.append(stmt);
                         continue;
                     }
