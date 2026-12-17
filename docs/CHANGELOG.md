@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Signed values in text (P74-23, D-372):** a placeholder on an axis or a range below 0 prints `-2` or `3` in `say` lines, choices, prompts, and the status line, where check refused it before. Fixed: a listed choice over numbers in a routine (D-369) printed each number as the thing with that id.
 - **New runs and Reset Data (P74-22, D-371):** RESTART fires `Restarted(<Player>)` after it goes back to the start of play, keeping kept facts and saves, so `on cue Restarted(who):` does a new run's setup. `forget everything about Player` forgets what the script declared about a thing, kept facts included.
 - **Pick a match (P74-21, D-370):** `pick z where Zone(z) weighted by Weight(z) into Current(Player)` draws one match from the run's dice, uniform or by a weight property where a missing weight is 0. One argument may read a property, so `pick e where Unseen(Current(Player), e) into Next(Player)` draws from the zone just picked. With nothing to draw, the target is forgotten. A pick or a listed choice reads at most 256 matches.
 - **Choices read facts and list them (P74-20, D-369):** a choice's text fills in placeholders as a `say` line does. `choice "{Label(f)}" where CaseFile(Player, f) from Page(Player) take 7` offers one choice per match, in the order the script names the things, with `f` bound in the choice's body. `from` and `take` page a long list. A package using either needs this release.

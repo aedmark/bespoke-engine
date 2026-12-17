@@ -1063,6 +1063,10 @@ pub const Codegen = struct {
     stack_known: bool = true,
     /// The relations the script declares, for `forget everything about` (P74-22, D-371).
     script_relations: []const parser_mod.RelationDecl = &.{},
+    /// The variables of the listed choices being compiled (D-369): bound by a pattern though
+    /// a routine's slot for one sits below `CUE_BINDING_BASE`.
+    choice_vars: [16][]const u8 = undefined,
+    choice_var_count: u8 = 0,
     /// Expanded choices whose bodies enclose the code being compiled; each holds one slot.
     bound_depth: u8 = 0,
     /// A `prompt` line waiting for the choice set after it (P74-18, D-367).
@@ -3933,10 +3937,12 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                         self.locals = &map;
                         self.binding_patterns = patterns;
                         self.bound_depth += 1;
+                        try self.push_choice_var(e.variable);
                         defer {
                             self.locals = saved;
                             self.binding_patterns = saved_patterns;
                             self.bound_depth -= 1;
+                            self.choice_var_count -= 1;
                         }
                         for (choice.body) |s| try self.compile_stmt(s);
                         _ = try self.chunk.emit_op(.pop);
@@ -4423,6 +4429,21 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         if (open_take) |i| out[i].?.take = @intCast(dialogue_lifecycle.MAX_CHOICES - fixed_offers);
     }
 
+    /// Whether the local `name` at `index` is bound by a pattern, so it may hold a number:
+    /// a guard's or trigger's binding (P74-03), or a listed choice's variable (D-369). Below
+    /// `CUE_BINDING_BASE` a handler's slots are its cue arguments, which are things.
+    fn pattern_bound(self: *const Codegen, name: []const u8, index: u8) bool {
+        if (index >= CUE_BINDING_BASE) return true;
+        for (self.choice_vars[0..self.choice_var_count]) |v| if (std.mem.eql(u8, v, name)) return true;
+        return false;
+    }
+
+    fn push_choice_var(self: *Codegen, name: []const u8) !void {
+        if (self.choice_var_count == self.choice_vars.len) return error.NestingTooDeep;
+        self.choice_vars[self.choice_var_count] = name;
+        self.choice_var_count += 1;
+    }
+
     /// A copy of the locals with `variable` in the next slot: above a handler's eleven bound
     /// places when it has them (D-161), above the routine's empty stack otherwise, and above
     /// each enclosing expanded choice's slot (D-369).
@@ -4474,9 +4495,11 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             const saved_patterns = self.binding_patterns;
             self.locals = &map;
             self.binding_patterns = patterns;
+            try self.push_choice_var(e.variable);
             defer {
                 self.locals = saved;
                 self.binding_patterns = saved_patterns;
+                self.choice_var_count -= 1;
             }
             try self.emit_choice_text(choice.text);
             try offers.append(.{ .at = try self.emit_offer_text(@intCast(source_index), true), .choice = source_index });
@@ -4660,10 +4683,13 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 kinds |= @as(u8, 1) << @intCast(count);
                 // A variable a guard or trigger binds as an object may hold a number. Its bit was
                 // always "entity", so `{n}` bound by `Gold(Hero, n)` printed the entity whose id
-                // was n (P74-03). Which it is waits until every relation's kind is known.
-                if (index >= CUE_BINDING_BASE) {
+                // was n (P74-03). Which it is waits until every relation's kind is known, except
+                // a signed one, rendered here as text (D-372).
+                if (self.pattern_bound(inner, index)) {
                     if (self.object_binding(self.unbind(inner))) |relation| {
-                        try pending_numbers.append(.{ .relation = relation, .bit = count, .context = inner });
+                        if (self.signed_value(relation)) {
+                            _ = try self.chunk.emit_op(.format_signed);
+                        } else try pending_numbers.append(.{ .relation = relation, .bit = count, .context = inner });
                     }
                 }
             } else if (!std.mem.eql(u8, self.unbind(inner), inner)) {
@@ -4800,8 +4826,14 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         const missing = try self.emit_jump(.jump_if_false);
         _ = try self.emit_pattern_args(pat, false);
         _ = try self.chunk.emit_op(.query_property);
-        try self.chunk.emit_format_text(try self.world.intern_entity("{}"), 1, 0);
-        try self.number_placeholders.append(self.allocator, .{ .relation = pat.relation, .bit = 0, .context = inner, .kinds_at = self.chunk.count() - 1, .fact = true });
+        // A range below 0 or an axis is known from its declaration, before any body, so a
+        // signed value is rendered here; others wait for the relation's kind (D-372).
+        if (self.signed_value(pat.relation)) {
+            _ = try self.chunk.emit_op(.format_signed);
+        } else {
+            try self.chunk.emit_format_text(try self.world.intern_entity("{}"), 1, 0);
+            try self.number_placeholders.append(self.allocator, .{ .relation = pat.relation, .bit = 0, .context = inner, .kinds_at = self.chunk.count() - 1, .fact = true });
+        }
         const done = try self.emit_jump(.jump);
         try self.patch_jump(missing, self.chunk.count());
         try self.chunk.emit_push_entity(try self.world.intern_entity("?"));
@@ -4825,21 +4857,11 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             const rel = self.world.lookup_relation(pending.relation) orelse continue;
             if (pending.fact) {
                 // A fact placeholder renders a number unless the relation holds things. A
-                // value on an axis is signed, which waits for P74-23 as below.
-                if (self.signed_value(pending.relation)) {
-                    self.error_context = pending.context;
-                    return error.SignedPlaceholder;
-                }
+                // signed relation never waits here: it renders through `format_signed` (D-372).
                 if (self.world.object_kind(rel) == .entity) self.chunk.code.items[pending.kinds_at] |= 1;
                 continue;
             }
             if (self.world.object_kind(rel) != .number) continue;
-            // An axis value is stored as two's complement; printed unsigned it would read
-            // 4294967291 for -5. Signed text waits for P74-23.
-            if (self.signed_value(pending.relation)) {
-                self.error_context = pending.context;
-                return error.SignedPlaceholder;
-            }
             self.chunk.code.items[pending.kinds_at] &= ~(@as(u8, 1) << @intCast(pending.bit));
         }
     }
@@ -5084,7 +5106,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         const kind: world_mod.ObjectKind = blk: {
             if (self.bounded(relation)) break :blk .number;
             if (self.local_index(arg)) |index| {
-                if (index < CUE_BINDING_BASE or (self.entity_locals != null and self.entity_locals.?.contains(arg))) break :blk .entity;
+                if (!self.pattern_bound(arg, index) or (self.entity_locals != null and self.entity_locals.?.contains(arg))) break :blk .entity;
                 return;
             }
             if (std.mem.eql(u8, arg, "true") or std.mem.eql(u8, arg, "false")) break :blk .number;
@@ -5143,15 +5165,12 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                     self.error_context = names.subject;
                     return error.StatusSubject;
                 }
-                if (self.signed_value(names.relation)) {
-                    self.error_context = inner;
-                    return error.SignedPlaceholder;
-                }
                 try self.relation_reads.note(self.allocator, names.relation);
                 if (self.world.object_kind(rel) == .entity) {
                     unknown = true;
                 } else if (self.bound_of(names.relation)) |bound| {
-                    widest += @max(digit_count(bound.min), digit_count(bound.max));
+                    // A negative end prints its minus sign (D-372).
+                    widest += @max(digit_count(bound.min) + @intFromBool(bound.min < 0), digit_count(bound.max));
                 } else widest += 10;
                 i = close + 1;
                 continue;

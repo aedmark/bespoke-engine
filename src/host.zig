@@ -9743,3 +9743,64 @@ test "P74-22 / D-371: forget everything about skips a relation the engine shares
     try testing.expectEqual(@as(?u32, null), world.get_property(pilot, world.lookup_relation("Gold").?));
     try testing.expectEqual(@as(?u32, 2), world.get_property(world.lookup_entity("Hero").?, world.lookup_relation("Gold").?));
 }
+
+test "P74-23 / D-372: signed values print with a minus sign in say, choices, and bound variables; listed numbers print as numbers" {
+    const compiler = @import("compiler.zig");
+    const source =
+        \\scene Shiftroom:
+        \\  cast: Hero, Charge
+        \\property Temp(who, degrees) from -20 to 20
+        \\axis Mercy between Cruelty and Weakness
+        \\relation Many(who, n)
+        \\property Took(who, n)
+        \\remember Temp(Hero, -7)
+        \\remember Mercy(Hero, -2)
+        \\remember Many(Hero, 3)
+        \\remember Many(Hero, 15)
+        \\routine Start(Hero):
+        \\  wait 1 ticks
+        \\  say Hero: "Temp {Temp(Hero)}."
+        \\  fire Asks(Hero)
+        \\  wait 1 ticks
+        \\  choice "Cool to {Temp(Hero)}" if Temp(Hero, -7):
+        \\    remember Temp(Hero, 4)
+        \\  choice "Take {n}" where Many(Hero, n) take 2:
+        \\    remember Took(Hero, n)
+        \\on cue Asks(Hero) where Mercy(Hero, m):
+        \\  say Hero: "Mercy is {m}."
+        \\
+    ;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, source);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    var said = std.array_list.Managed(u8).init(testing.allocator);
+    defer said.deinit();
+    var lines: [16]SpeechLine = undefined;
+    var ticks: usize = 0;
+    while (dialogue_mod.view(&world) == null and ticks < 8) : (ticks += 1) {
+        _ = try tick(&vm, &compiled);
+        const count = speech_lines(&world, &vm, &lines);
+        for (lines[0..count]) |sl| {
+            var one: [256]u8 = undefined;
+            try said.appendSlice(format_speech_line(&world, sl, &one));
+            try said.append('|');
+        }
+    }
+    try testing.expect(std.mem.indexOf(u8, said.items, "Temp -7.") != null);
+    try testing.expect(std.mem.indexOf(u8, said.items, "Mercy is -2.") != null);
+    const set = dialogue_mod.view(&world).?;
+    try testing.expectEqual(@as(usize, 3), set.count);
+    try testing.expectEqualStrings("Cool to -7", set.text(0));
+    // A routine's listed number reads as a number, not as the thing with that id (D-369).
+    try testing.expectEqualStrings("Take 3", set.text(1));
+    try testing.expectEqualStrings("Take 15", set.text(2));
+    try testing.expect((try vm.choose(2)).?.is_scripted());
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(?u32, 15), world.get_property(world.lookup_entity("Hero").?, world.lookup_relation("Took").?));
+}

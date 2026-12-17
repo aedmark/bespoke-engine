@@ -2417,6 +2417,13 @@ pub const VM = struct {
                     const bound: ?u32 = if (flags & 1 != 0) try f.pop() else null;
                     try dialogue_mod.offer_bound(self.world, f.owner, try self.said_text(text), body_pc, source_index, bound);
                 },
+                .format_signed => {
+                    // A text entity, as a fact placeholder's `{}` render is (D-356); `-5`
+                    // derives to itself, since a digit splits from a letter only.
+                    var buf: [12]u8 = undefined;
+                    const text = std.fmt.bufPrint(&buf, "{d}", .{@as(i32, @bitCast(try f.pop()))}) catch unreachable;
+                    try f.push((try self.world.intern_entity(text)).to_int());
+                },
                 .pick_into => {
                     const rel_raw = try read_u16(code, &f.pc);
                     const flags = try read_u8(code, &f.pc);

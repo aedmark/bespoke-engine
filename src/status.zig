@@ -64,8 +64,12 @@ fn value_text(world: *const World, inner: []const u8, dest: []u8) []const u8 {
     const subject = world.lookup_entity(names.subject) orelse return copy(dest, "?");
     const value = world.get_property(subject, rel) orelse return copy(dest, "?");
     if (world.object_kind(rel) != .entity) {
-        var buf: [10]u8 = undefined;
-        return copy(dest, std.fmt.bufPrint(&buf, "{d}", .{value}) catch "?");
+        var buf: [12]u8 = undefined;
+        // A range below 0 or an axis stores two's complement (D-144), printed with its minus
+        // sign (P74-23, D-372).
+        const signed = if (world.value_bound(rel)) |bound| bound.signed() else false;
+        const text = if (signed) std.fmt.bufPrint(&buf, "{d}", .{@as(i32, @bitCast(value))}) else std.fmt.bufPrint(&buf, "{d}", .{value});
+        return copy(dest, text catch "?");
     }
     const thing = world_mod.EntityId.from_int(value);
     if (world.display_text(thing)) |shown| return copy(dest, shown);
@@ -122,4 +126,21 @@ test "P74-19 / D-368: a scene's own line wins, none turns it off, and values fil
     try testing.expectEqual(text_limits.STATUS_COLUMNS, cut.len);
     try testing.expect(std.mem.endsWith(u8, cut, "ss..."));
     try testing.expectEqualStrings(@as([76]u8, @splat('t'))[0..], format(&world, &@as([76]u8, @splat('t')), &out));
+}
+
+test "P74-23 / D-372: a status line prints a signed range's value with its minus sign" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    const hero = try world.intern_entity("Hero");
+    const mood = try world.intern_relation_kind("Mood", .property, .number);
+    try world.range_relation(mood, -5, 5);
+    const gold = try world.intern_relation_kind("Gold", .property, .number);
+    try world.remember(hero, mood, @bitCast(@as(i32, -3)), 0);
+    try world.remember(hero, gold, 4000000000, 0);
+    var out: [text_limits.STATUS_TEXT]u8 = undefined;
+    // An unsigned property past 2^31 still reads as itself.
+    try testing.expectEqualStrings("MOOD -3 GOLD 4000000000", format(&world, "MOOD {Mood(Hero)} GOLD {Gold(Hero)}", &out));
+    try world.remember(hero, mood, 2, 0);
+    try testing.expectEqualStrings("MOOD 2", format(&world, "MOOD {Mood(Hero)}", &out));
 }

@@ -1,0 +1,24 @@
+# A value on a range below 0, or an axis, prints with its minus sign wherever a placeholder
+# fills: say lines, choices, and the status line.
+# pins: D-372
+# ticks: 3
+# expect line: Hero: "Temp -7, mercy -2."
+# expect line: Choices for Hero: 1. Warm up from -7
+# expect line: Status: TEMP -7
+
+status: "TEMP {Temp(Hero)}"
+
+scene Nightdesk:
+  cast: Hero, Pilot
+
+property Temp(who, degrees) from -20 to 20
+axis Mercy between Cruelty and Weakness
+
+remember Temp(Hero, -7)
+remember Mercy(Hero, -2)
+
+routine Go(Hero):
+  wait 1 ticks
+  say Hero: "Temp {Temp(Hero)}, mercy {Mercy(Hero)}."
+  choice "Warm up from {Temp(Hero)}":
+    raise Temp(Hero) by 10

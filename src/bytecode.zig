@@ -238,6 +238,9 @@ pub const Opcode = enum(u8) {
     /// the target subject; writes one match drawn from the run's dice, or forgets the target
     /// when no match has weight.
     pick_into = 0x76,
+    /// P74-23 (D-372): no operands. Pops a value stored as two's complement and pushes a text
+    /// entity of it in decimal, `-5` or `3`, for a placeholder on a signed relation.
+    format_signed = 0x77,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -345,6 +348,7 @@ pub fn validate(code: []const u8) ValidationError!void {
             .gte,
             .not,
             .query_property,
+            .format_signed,
             .yield,
             .wait_ticks,
             .walk_to,
@@ -833,6 +837,13 @@ test "P74-20: offer_choice_text and query_nth validate their operands" {
     try testing.expectError(error.TruncatedBytecode, validate(&.{ far, 5, 0, 0, 0, 0 }));
     try validate(&.{ nth, 1, 0, 3, ret });
     try testing.expectError(error.InvalidOperand, validate(&.{ nth, 1, 0, 4, ret }));
+}
+
+test "P74-23: format_signed is 0x77 and takes no operands" {
+    const testing = std.testing;
+    const op = @intFromEnum(Opcode.format_signed);
+    try testing.expectEqual(@as(u8, 0x77), op);
+    try validate(&.{ op, @intFromEnum(Opcode.ret) });
 }
 
 test "P74-21: pick_into is 0x76 and ties its weight relation to its weighted flag" {

@@ -1258,7 +1258,6 @@ fn failure_message(err: anyerror) []const u8 {
         error.UnknownMark => "this transition's 'at' names no mark of that scene",
         error.UnknownDoor => "no room has a door of this name: 'walk ... through' names an 'exit' mark of a room",
         error.AmbiguousDoor => "two rooms have a door of this name, so 'walk ... through' cannot tell which; rename one",
-        error.SignedPlaceholder => "this value can be negative (an axis, or a range below 0), and a say line cannot print a negative number yet",
         error.NumberTargetSubject => "raise, lower, and roll into name one subject, such as Rep(Hero), and so does a property used as an amount",
         error.NumberNeedsProperty => "raise, lower, roll into, and their amounts need a property that holds numbers",
         error.AskTargetSubject => "an ask answers into one subject's property, such as into Name or into Name(Hero)",
@@ -1280,6 +1279,7 @@ fn failure_message(err: anyerror) []const u8 {
         error.StatusRelation => "a status line reads a property the script declares; this one is not declared",
         error.StatusSubject => "a status line reads a thing the script declares; this one is not declared",
         error.StatusTooWide => "this status line can fill past 76 columns at its widest values; shorten it or declare narrower ranges ('from A to B')",
+        error.NestingTooDeep => "listed choices nest more than 16 deep",
         error.PickVariable => "'pick' names a new lowercase variable, such as 'pick e where Unseen(Work, e) into Next(Player)'",
         error.PickPattern => "a pick's pattern names its variable once, with at most one other argument: a thing, a handler's parameter, or a property such as Current(Player)",
         error.PickTarget => "'pick' writes a property of one thing, such as 'into Next(Player)'",
@@ -4288,14 +4288,6 @@ test "P74-06: a range refuses literals outside it, is no axis, and prints only u
         \\remember Rep(Hero)
         \\
         },
-        // A range below 0 is signed, so its value cannot be printed until P74-23.
-        .{ .kind = "SignedPlaceholder", .source = 
-        \\entity Hero
-        \\property Temp(who, degrees) from -20 to 20
-        \\routine Show(Hero):
-        \\  say Hero: "Temp {Temp(Hero)}."
-        \\
-        },
         // A dilemma weighs axes alone.
         .{ .kind = "UnknownDilemmaAxis", .source = 
         \\entity Valerius, Thief
@@ -4375,11 +4367,11 @@ test "P74-05: a fact placeholder needs one subject of a property, and no axis ye
         \\  say Hero: "Mercy {Mercy(Hero)}."
         \\
     );
-    try testing.expect(!axis.is_valid);
-    try testing.expectEqualStrings("SignedPlaceholder", axis.kind());
+    // An axis value prints signed since P74-23 (D-372).
+    try testing.expect(axis.is_valid);
 }
 
-test "P74-03: a guard-bound value on an axis cannot be printed until signed text exists" {
+test "P74-03 / D-372: a guard-bound value on an axis prints, as an unsigned one does" {
     const testing = std.testing;
     const signed = check_source(testing.allocator,
         \\axis Mercy between Cruelty and Weakness
@@ -4390,9 +4382,8 @@ test "P74-03: a guard-bound value on an axis cannot be printed until signed text
         \\on cue Asks(Hero) where Mercy(Hero, m):
         \\  say Hero: "Mercy is {m}."
     );
-    try testing.expect(!signed.is_valid);
-    try testing.expectEqualStrings("SignedPlaceholder", signed.kind());
-    // An unsigned number bound the same way is fine.
+    try testing.expect(signed.is_valid);
+    // An unsigned number bound the same way is fine too.
     const plain = check_source(testing.allocator,
         \\scene: Hall
         \\cast: Hero
@@ -4489,7 +4480,6 @@ test "P74-19 / D-368: a status line is checked for its shape, its names, and its
         .{ .body = "status: \"{Gold(Nobody)}\"\n", .kind = "StatusSubject" },
         .{ .body = "status: \"{Gould(Hero)}\"\n", .kind = "StatusRelation" },
         .{ .body = "status: \"{Seen(Hero)}\"\n", .kind = "PlaceholderNeedsProperty" },
-        .{ .body = "status: \"{Mood(Hero)}\"\n", .kind = "SignedPlaceholder" },
         .{ .body = "status: none\n", .kind = "UnexpectedToken" },
         .{ .body = "status: \"a\"\nstatus: \"b\"\n", .kind = "UnexpectedToken" },
         .{ .body = "  status: \"a\"\n  status: none\n", .kind = "UnexpectedToken" },
@@ -4581,4 +4571,17 @@ test "P74-22 / D-371: forget everything about names one thing" {
     try testing.expect(!refused.is_valid);
     // `_` is not a name, so the parser refuses it before codegen sees the line.
     try testing.expectEqualStrings("UnexpectedToken", refused.kind());
+}
+
+test "P74-23 / D-372: a status line's widest fill counts a negative range's minus sign" {
+    const testing = std.testing;
+    const head = "entity Hero\nproperty Mood(who, value) from -5 to 5\nscene Hall:\n  cast: Hero\n";
+    // 74 columns of text and "-5" fill 76, the most a status line shows; one more is too wide,
+    // which a count without the sign would miss.
+    const fits = head ++ "status: \"" ++ @as([74]u8, @splat('m')) ++ "{Mood(Hero)}\"\n";
+    const wide = head ++ "status: \"" ++ @as([75]u8, @splat('m')) ++ "{Mood(Hero)}\"\n";
+    try testing.expect(check_source(testing.allocator, fits).is_valid);
+    const refused = check_source(testing.allocator, wide);
+    try testing.expect(!refused.is_valid);
+    try testing.expectEqualStrings("StatusTooWide", refused.kind());
 }
