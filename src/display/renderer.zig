@@ -4741,6 +4741,12 @@ pub const DisplayWindow = struct {
             ) catch "BeSpoke Engine";
         const status_col = if (is_paused) Color.status_paused else Color.status_running;
         self.draw_text(top_text, 20, 16, 2, status_col);
+        } else if (frame.status_len > 0) {
+            // The player's status line takes the developer line's band (P74-19, D-368): an
+            // overlay on the art's top rows, so no room, walk box, or hit test moves.
+            self.fill_rect(0, 0, self.width, 48, Color.hud_bg);
+            self.draw_line(0, 48, self.width, 48, Color.panel_border);
+            self.draw_text(frame.get_status(), 20, 16, 2, Color.status_running);
         }
 
         // 6-host. The theme's own HUD elements, above the status bar (D-041)
@@ -8014,4 +8020,33 @@ test "P74-18 / D-367: the desktop panel shows a prompt's heading on its own row"
     try testing.expectEqual(dialogue_panel.RowKind.heading, rows[1].kind);
     try testing.expectEqualStrings("Night Shift", rows[1].text);
     try testing.expectEqualStrings("Which call first?", rows[2].text);
+}
+
+test "P74-19 / D-368: the player's status line takes the HUD band only when the frame has one" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+    win.dev_hud = false;
+    const frame = try testing.allocator.create(RenderFrame);
+    defer testing.allocator.destroy(frame);
+    frame.* = std.mem.zeroes(RenderFrame);
+    const rgb = struct {
+        fn at(w: *DisplayWindow, x: i32, y: i32) [3]u8 {
+            const i: usize = @intCast((y * 1280 + x) * 4);
+            return w.canvas.?.pixels[i..][0..3].*;
+        }
+    };
+    win.render_frame(frame, false);
+    const bare = rgb.at(&win, 1000, 4);
+    const line = "REP 7 | MASK 3";
+    @memcpy(frame.status[0..line.len], line);
+    frame.status_len = line.len;
+    win.render_frame(frame, false);
+    try testing.expect(!std.mem.eql(u8, &bare, &rgb.at(&win, 1000, 4)));
+    // The band ends at row 48; the stage below is untouched.
+    try testing.expectEqual(rgb.at(&win, 1000, 60), blk: {
+        frame.status_len = 0;
+        win.render_frame(frame, false);
+        break :blk rgb.at(&win, 1000, 60);
+    });
 }

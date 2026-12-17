@@ -32,6 +32,11 @@ pub const RENDERED_LINE: usize = 512;
 pub const SPEAKER_NAME: usize = 32;
 /// Message boxes waiting at once; a later one is dropped and counted, never blocking a tick.
 pub const MESSAGE_QUEUE: usize = 8;
+/// A status line's columns: one scale-2 row of the 1280-pixel stage inside its 20-pixel
+/// margins holds 77; one is left for the cut marker's breathing room (P74-19, D-368).
+pub const STATUS_COLUMNS: usize = 76;
+/// A status line's bytes: four per column covers any UTF-8 character.
+pub const STATUS_TEXT: usize = STATUS_COLUMNS * 4;
 
 /// The longest prefix of `text` within `max_bytes` that ends on a whole UTF-8 character.
 pub fn utf8_prefix(text: []const u8, max_bytes: usize) []const u8 {

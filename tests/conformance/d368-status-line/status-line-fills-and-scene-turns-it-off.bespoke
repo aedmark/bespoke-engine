@@ -1,0 +1,25 @@
+# The game's status line fills from facts as they change, and a scene's `status: none` hides it.
+# pins: D-368
+# ticks: 4
+# expect line: Status: REP 0 | MASK 3 | CHILD ?
+# expect line: Status: REP 2 | MASK 3 | CHILD ?
+# expect line: Status: (none)
+
+status: "REP {Rep(Hero)} | MASK {Mask(Hero)} | CHILD {Child(Hero)}"
+
+scene Desk:
+  cast: Hero
+scene Stairs:
+  status: none
+
+property Rep(who, value) from 0 to 99
+property Mask(who, value)
+property Child(who, value)
+
+routine Go(Hero):
+  remember Rep(Hero, 0)
+  remember Mask(Hero, 3)
+  wait 1 ticks
+  raise Rep(Hero) by 2
+  wait 1 ticks
+  transition to scene Stairs

@@ -1276,6 +1276,10 @@ fn failure_message(err: anyerror) []const u8 {
         error.TooManyPlaceholders => "a say text names more than eight values",
         error.TextNamesItself => "this 'text' block names itself, directly or through another block's rows",
         error.TooManyTextLines => "this say line's 'text' blocks give it more than 64 possible lines; split the line",
+        error.StatusPlaceholder => "a status line reads properties: write each value as '{Rel(Subject)}'",
+        error.StatusRelation => "a status line reads a property the script declares; this one is not declared",
+        error.StatusSubject => "a status line reads a thing the script declares; this one is not declared",
+        error.StatusTooWide => "this status line can fill past 76 columns at its widest values; shorten it or declare narrower ranges ('from A to B')",
         error.ChoiceTextPlaceholder => "a choice shows its text as written, so '{...}' would show literally; say the value in a line before the choices",
         error.InvalidProgramText => "could not store this declaration's text",
         error.UnknownSocietyMember => "no society member has this name",
@@ -4462,4 +4466,42 @@ test "P74-18 / D-367: a prompt compiles only where it is written, warns past the
     );
     if (!ok.is_valid) std.debug.print("{s}\n", .{ok.message()});
     try testing.expect(ok.is_valid);
+}
+
+test "P74-19 / D-368: a status line is checked for its shape, its names, and its widest fill" {
+    const testing = std.testing;
+    const head = "entity Hero\nproperty Gold(who, value)\nproperty Rank(who, value) from 0 to 9\nproperty Home(who, place)\nrelation Seen(who)\nproperty Mood(who, value) from -5 to 5\nscene Hall:\n  cast: Hero\n";
+    const Case = struct { body: []const u8, kind: []const u8 };
+    const cases = [_]Case{
+        .{ .body = "status: \"{count Seen(_)}\"\n", .kind = "StatusPlaceholder" },
+        .{ .body = "status: \"{Gold(Nobody)}\"\n", .kind = "StatusSubject" },
+        .{ .body = "status: \"{Gould(Hero)}\"\n", .kind = "StatusRelation" },
+        .{ .body = "status: \"{Seen(Hero)}\"\n", .kind = "PlaceholderNeedsProperty" },
+        .{ .body = "status: \"{Mood(Hero)}\"\n", .kind = "SignedPlaceholder" },
+        .{ .body = "status: none\n", .kind = "UnexpectedToken" },
+        .{ .body = "status: \"a\"\nstatus: \"b\"\n", .kind = "UnexpectedToken" },
+        .{ .body = "  status: \"a\"\n  status: none\n", .kind = "UnexpectedToken" },
+        // Eight unranged numbers are 80 digits at their widest.
+        .{ .body = "status: \"{Gold(Hero)}{Gold(Hero)}{Gold(Hero)}{Gold(Hero)}{Gold(Hero)}{Gold(Hero)}{Gold(Hero)}{Gold(Hero)}\"\n", .kind = "StatusTooWide" },
+    };
+    for (cases) |c| {
+        const source = try std.mem.concat(testing.allocator, u8, &.{ head, c.body });
+        defer testing.allocator.free(source);
+        const res = check_source(testing.allocator, source);
+        if (res.is_valid or !std.mem.eql(u8, c.kind, res.kind())) {
+            std.debug.print("case {s}: got {s}\n", .{ c.body, if (res.is_valid) "valid" else res.kind() });
+            return error.TestUnexpectedResult;
+        }
+    }
+    // A ranged number counts its widest bound: 76 columns exactly is accepted.
+    const fits = check_source(testing.allocator, head ++ "status: \"" ++ @as([65]u8, @splat('r')) ++ "{Rank(Hero)}{Gold(Hero)}\"\n");
+    try testing.expect(fits.is_valid);
+    try testing.expectEqual(@as(usize, 0), fits.warning_count);
+    const over = check_source(testing.allocator, head ++ "status: \"" ++ @as([66]u8, @splat('r')) ++ "{Rank(Hero)}{Gold(Hero)}\"\n");
+    try testing.expect(!over.is_valid);
+    // A thing's name has no known width, so it warns; `status` stays a usable word.
+    const thing = check_source(testing.allocator, head ++ "status: \"AT {Home(Hero)}\"\ncommand Stat: \"status <thing>\"\nroutine Go(Hero):\n  remember Home(Hero, Hall)\n");
+    try testing.expect(thing.is_valid);
+    try testing.expectEqual(@as(usize, 1), thing.warning_count);
+    try testing.expect(std.mem.indexOf(u8, thing.warnings[0].message(), "names a thing") != null);
 }

@@ -475,6 +475,12 @@ pub const RoomDecl = struct {
     walk_tos: []const RoomWalkTo = &.{},
 };
 
+/// A `status:` line (P74-19, D-368): its template as written, or null for `status: none`.
+pub const StatusDecl = struct {
+    text: ?[]const u8,
+    line: u32,
+};
+
 pub const SceneDef = struct {
     name: []const u8,
     cast: std.array_list.Managed([]const u8),
@@ -484,6 +490,8 @@ pub const SceneDef = struct {
     backdrop: ?Token = null,
     /// `layers: <Image>` (P60-02, D-279): the layer image's name as written.
     layers: ?Token = null,
+    /// `status: "..."` or `status: none` indented under the scene (P74-19, D-368).
+    status: ?StatusDecl = null,
     /// The `scene` line and the last line of its `cast:`, `props:`, `marks:`, and `backdrop:`
     /// lines, in the expanded text; the room editor adds a first room block after `end_line`
     /// (D-200).
@@ -1050,6 +1058,8 @@ pub const AST = struct {
     turn_clock: ?bool = null,
     /// `speech: click`, `timed`, `above`, or `log` (P72-03, D-332, P72-04, D-352): where `say` lines are shown.
     speech: ?SpeechMode = null,
+    /// The game's `status:` line at the top level (P74-19, D-368).
+    status: ?StatusDecl = null,
     /// `hearing: room` (P73-06, D-343): a person's line is heard only in the room on stage.
     hearing_room: ?bool = null,
     /// `name <Thing>: "<text>"` lines (P48-09, D-179).
@@ -2089,6 +2099,30 @@ pub const Parser = struct {
                         try self.advance();
                         if (ast.speech != null) return self.error_at(start, "a game has one speech style; 'speech:' is declared twice", .{});
                         ast.speech = mode;
+                        continue;
+                    }
+                    // `status: "..."` (P74-19, D-368): at column 1 the game's line; indented, the
+                    // line of the scene above it, which may also say `status: none`. A plain word
+                    // before a colon, as `speech` is.
+                    if (std.mem.eql(u8, start.slice, "status") and self.current.tag == .colon and self.current.line == start.line) {
+                        try self.advance();
+                        const value = self.current;
+                        const off = value.tag == .identifier and std.mem.eql(u8, value.slice, "none");
+                        if (value.line != start.line or (value.tag != .string_literal and !off))
+                            return self.error_at(value, "'status:' takes a quoted line or 'none'", .{});
+                        try self.advance();
+                        const decl = StatusDecl{ .text = if (off) null else value.slice, .line = @intCast(start.line) };
+                        if (start.col == 1) {
+                            if (off) return self.error_at(value, "'status: none' turns a scene's line off; a game without one declares none", .{});
+                            if (ast.status != null) return self.error_at(start, "a game has one status line; 'status:' is declared twice", .{});
+                            ast.status = decl;
+                        } else {
+                            if (ast.scene_defs.items.len == 0) return self.error_at(start, "an indented 'status:' belongs to a scene; put it under a 'scene:' line", .{});
+                            const scene = &ast.scene_defs.items[ast.scene_defs.items.len - 1];
+                            if (scene.status != null) return self.error_at(start, "scene '{s}' declares a status line twice", .{scene.name});
+                            scene.status = decl;
+                            scene.end_line = @max(scene.end_line, decl.line);
+                        }
                         continue;
                     }
                     // `hearing: room` or `hearing: everywhere` (P73-06, D-343). A plain word before

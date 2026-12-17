@@ -52,6 +52,7 @@ pub const ListWriter = @import("list_writer.zig").ListWriter;
 pub const dialogue = @import("dialogue.zig");
 pub const ask = @import("ask.zig");
 pub const text_limits = @import("text_limits.zig");
+pub const status = @import("status.zig");
 
 // Supported root conveniences. New host code otherwise uses the namespaces above.
 pub const World = world.World;
@@ -153,6 +154,7 @@ test "root test imports all modules" {
     _ = @import("dialogue.zig");
     _ = @import("ask.zig");
     _ = @import("text_limits.zig");
+    _ = @import("status.zig");
     _ = @import("spatial.zig");
     _ = @import("compiler.zig");
     _ = @import("display.zig");

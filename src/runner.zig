@@ -1435,6 +1435,9 @@ fn announce_scene(world: *const World, window: anytype, scene: []const u8) void 
 pub const StoryReport = struct {
     scene: ?bespoke.EntityId = null,
     dialogue_revision: ?u32 = null,
+    /// The status line last printed (P74-19, D-368), so a line prints only when it changes.
+    status: [bespoke.text_limits.STATUS_TEXT]u8 = undefined,
+    status_len: usize = 0,
 
     pub fn report(self: *StoryReport, world: *const World, vm: *const VM, out: anytype) !void {
         const tick = world.current_tick;
@@ -1442,6 +1445,16 @@ pub const StoryReport = struct {
             try out.print("[Tick {d:>3}] Scene: {s}\n", .{ tick, world.get_entity_name(scene) orelse "?" });
             self.scene = scene;
         };
+        if (vm.status_lines.len > 0) {
+            const scene_name = if (vm.current_scene) |s| world.get_entity_name(s) orelse "" else "";
+            var buf: [bespoke.text_limits.STATUS_TEXT]u8 = undefined;
+            const line: []const u8 = if (bespoke.status.pick(vm.status_lines, scene_name)) |t| bespoke.status.format(world, t, &buf) else "";
+            if (!std.mem.eql(u8, line, self.status[0..self.status_len])) {
+                try out.print("[Tick {d:>3}] Status: {s}\n", .{ tick, if (line.len > 0) line else "(none)" });
+                @memcpy(self.status[0..line.len], line);
+                self.status_len = line.len;
+            }
+        }
         for (vm.emitted_cues.items) |cue| {
             if (cue.cue_id != bespoke.host.SAY_CUE_ID or cue.arg_count < 2) continue;
             // A declared `name` reads as written (D-179); otherwise the transcript keeps the raw

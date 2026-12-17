@@ -193,6 +193,24 @@ on cue Surveys(Operator):
 - Blocks are written into the line as it compiles, one branch per row: no new opcode or package section, so a compiled game loads in every 1.x reader. `text` stays usable as a name.
 - Only `say` lines read blocks; `look` lines, `respond` tables, and phrases do not.
 
+## Status line (P74-19, D-368)
+
+A game may show one line of its numbers across the top of the stage:
+
+```bespoke
+status: "REP {Rep(Player)} | MASK {Mask(Player)} | CHILD {Child(Player)}"
+
+scene Stairwell:
+  status: none
+scene Office:
+  status: "Office | REP {Rep(Player)}"
+```
+
+- `status:` at the start of a line is the game's; indented under a scene, it is that scene's own line, or `status: none` to show nothing there. A game declares at most one, and so does each scene.
+- Each placeholder is `{Rel(Subject)}`: a property and a declared thing. It shows the subject's number, or a thing's shown name, or `?` while the fact is missing; values update every frame. Other placeholders (`{count ...}`, a parameter) are refused (`StatusPlaceholder`), as are an undeclared property (`StatusRelation`) or thing (`StatusSubject`) and a signed range (`SignedPlaceholder`, until P74-23).
+- The line holds 76 columns. Check counts the widest it can fill: its own text, a ranged number's widest bound (`from 0 to 99` is two digits), and ten digits for an unranged number. Past 76 it is refused (`StatusTooWide`). A thing's name has no known width, so such a line warns, and at run time a line past 76 ends in `...`.
+- It is drawn over the top of the art, in the band the developer HUD's line uses; under F8 the developer line takes the band instead. A headless run prints `Status: ...` whenever the line changes.
+
 ## Speech boxes and balloons (P72-03, D-332, P72-04, D-352)
 
 A game's `say` lines go to the message log under the stage by default. One line chooses message boxes instead:
@@ -223,6 +241,7 @@ Each surface shows a set number of bytes of a line (`src/text_limits.zig`). A lo
 | An `ask` prompt | 160 |
 | A line after its placeholders are filled in | 512 |
 | A speaker's name over a box | 32 |
+| A status line (D-368) | 76 columns |
 
 - `bespoke check` warns when a `say` or `narrate` line's literal text (its text outside `{...}` placeholders, since a placeholder may print nothing) passes the surface the script's `speech:` style sends it to, and when a choice's text passes 160. A line in a dialogue warns once, however often it is talked.
 - Eight message boxes wait at most. A ninth is dropped, never holding the clock: its line is in the log already (or is logged then, for a duel's exchange), and the developer HUD (F8) counts the dropped boxes.

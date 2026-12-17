@@ -42,6 +42,7 @@ const facing_mod = @import("../facing.zig");
 const height_mod = @import("../height.zig");
 const shake_mod = @import("../shake.zig");
 const text_limits = @import("../text_limits.zig");
+const status_mod = @import("../status.zig");
 const mml = @import("../mml.zig");
 const music_clock = @import("../music_clock.zig");
 const camera_mod = @import("../camera.zig");
@@ -217,6 +218,10 @@ pub const CompiledProgram = struct {
     /// `speech:` (P72-03, D-332): where hosts show `say` lines. Presentation only, so it is not
     /// part of the fingerprint and a save loads across a change of it.
     speech: SpeechMode = .log,
+    /// `status:` lines (P74-19, D-368): the game's (empty scene) and each scene's own, in the
+    /// optional `STAT` package section. Presentation only, so not part of the fingerprint.
+    /// Strings are owned by `chunk.allocator`.
+    status_lines: std.ArrayListUnmanaged(status_mod.Line) = .empty,
     /// `profile "<key>"` (P74-09, D-360): the store kept relations live in; empty when the
     /// script names none. The kept relations themselves are in the World.
     profile_key_buf: [parser_mod.MAX_PROFILE_KEY]u8 = undefined,
@@ -238,6 +243,11 @@ pub const CompiledProgram = struct {
     }
 
     pub fn deinit(self: *CompiledProgram) void {
+        for (self.status_lines.items) |line| {
+            self.chunk.allocator.free(line.scene);
+            if (line.text) |t| self.chunk.allocator.free(t);
+        }
+        self.status_lines.deinit(self.chunk.allocator);
         for (self.exits.items) |e| for ([_][]const u8{ e.scene, e.mark, e.to_scene, e.to_mark }) |text| self.chunk.allocator.free(text);
         self.exits.deinit(self.chunk.allocator);
         self.art.deinit_owned(self.chunk.allocator);
@@ -2025,6 +2035,8 @@ pub const Codegen = struct {
         for (ast.phrases.items) |decl| try mut_self.world.set_phrase(decl.key, decl.text);
 
         try mut_self.settle_number_placeholders();
+        if (ast.status) |decl| try mut_self.check_status(decl.text.?);
+        for (ast.scene_defs.items) |scene| if (scene.status) |decl| if (decl.text) |text| try mut_self.check_status(text);
         for (mut_self.look_uses.items) |name| {
             const known = for (ast.art.looks) |look| {
                 if (std.mem.eql(u8, look.name, name)) break true;
@@ -2179,6 +2191,12 @@ pub const Codegen = struct {
         if (mut_self.world.lookup_relation(facing_mod.FACES_RELATION) != null and reserved_mod.engine_may_use(mut_self.world, facing_mod.FACES_RELATION)) try facing_mod.intern(mut_self.world);
         // Every walk in a room with a floor routes over it (D-287).
         if (mut_self.spatial) |sp| try sp.set_floors(&art);
+        var status_lines: std.ArrayListUnmanaged(status_mod.Line) = .empty;
+        if (ast.status) |decl| try status_lines.append(mut_self.chunk.allocator, .{ .scene = try mut_self.chunk.allocator.dupe(u8, ""), .text = try mut_self.chunk.allocator.dupe(u8, decl.text.?) });
+        for (ast.scene_defs.items) |scene| if (scene.status) |decl| try status_lines.append(mut_self.chunk.allocator, .{
+            .scene = try mut_self.chunk.allocator.dupe(u8, scene.name),
+            .text = if (decl.text) |t| try mut_self.chunk.allocator.dupe(u8, t) else null,
+        });
         var profile_buf: [parser_mod.MAX_PROFILE_KEY]u8 = undefined;
         var profile_len: u8 = 0;
         if (ast.profile) |p| {
@@ -2228,6 +2246,7 @@ pub const Codegen = struct {
             .rewinds_reroll = ast.rewinds_reroll,
             .turn_clock = ast.turn_clock orelse false,
             .speech = ast.speech orelse .log,
+            .status_lines = status_lines,
             .profile_key_buf = profile_buf,
             .profile_key_len = profile_len,
             .fingerprint = fold_exits(program_fingerprint(mut_self.chunk.code.items, mut_self.world), mut_self.exits.items),
@@ -4797,6 +4816,72 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     /// Whether `relation` has an axis's or a declared range's bound (D-144, D-357).
     fn bounded(self: *Codegen, relation: []const u8) bool {
         return self.bound_of(relation) != null;
+    }
+
+    /// Checks a `status:` template (P74-19, D-368). Each placeholder is `{Rel(Subject)}` on a
+    /// property and a declared thing, read as P74-05's are. The widest the line can fill is its
+    /// literal columns plus each value's widest: a ranged number's widest bound, an unranged
+    /// number's ten digits. Past `STATUS_COLUMNS` it is refused; a thing's or a text's name has
+    /// no known width, so such a line warns instead, and run time cuts it with "...".
+    fn check_status(self: *Codegen, text: []const u8) !void {
+        var widest: usize = 0;
+        var unknown = false;
+        var i: usize = 0;
+        while (i < text.len) {
+            const step = @min(std.unicode.utf8ByteSequenceLength(text[i]) catch 1, text.len - i);
+            if (text[i] == '{') {
+                const close = std.mem.indexOfScalarPos(u8, text, i, '}') orelse {
+                    self.error_context = text;
+                    return error.StatusPlaceholder;
+                };
+                const inner = text[i + 1 .. close];
+                const names = status_mod.fact_names(inner) orelse {
+                    self.error_context = inner;
+                    return error.StatusPlaceholder;
+                };
+                const rel = self.world.lookup_relation(names.relation) orelse {
+                    self.error_context = names.relation;
+                    return error.StatusRelation;
+                };
+                if ((self.world.get_relation_meta(rel) orelse return error.StatusRelation).rel_type != .property) {
+                    self.error_context = names.relation;
+                    return error.PlaceholderNeedsProperty;
+                }
+                if (self.world.lookup_entity(names.subject) == null) {
+                    self.error_context = names.subject;
+                    return error.StatusSubject;
+                }
+                if (self.signed_value(names.relation)) {
+                    self.error_context = inner;
+                    return error.SignedPlaceholder;
+                }
+                try self.relation_reads.note(self.allocator, names.relation);
+                if (self.world.object_kind(rel) == .entity) {
+                    unknown = true;
+                } else if (self.bound_of(names.relation)) |bound| {
+                    widest += @max(digit_count(bound.min), digit_count(bound.max));
+                } else widest += 10;
+                i = close + 1;
+                continue;
+            }
+            widest += 1;
+            i += step;
+        }
+        if (widest > text_limits.STATUS_COLUMNS) {
+            self.error_context = text;
+            return error.StatusTooWide;
+        }
+        if (unknown) {
+            const message = try std.fmt.allocPrint(self.allocator, "this status line names a thing, whose width is not known until it shows; past {d} columns it is cut and ends in '...'", .{text_limits.STATUS_COLUMNS});
+            try self.warnings.append(self.allocator, .{ .context = text, .message = message });
+        }
+    }
+
+    fn digit_count(value: i64) usize {
+        var n: u64 = @abs(value);
+        var count: usize = 1;
+        while (n >= 10) : (n /= 10) count += 1;
+        return count;
     }
 
     fn bound_of(self: *Codegen, relation: []const u8) ?world_mod.ValueBound {

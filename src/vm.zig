@@ -16,6 +16,7 @@ const bout_mod = @import("bout.zig");
 const hypervisor_mod = @import("hypervisor.zig");
 const dialogue_panel = @import("display/dialogue_panel.zig");
 const text_limits = @import("text_limits.zig");
+const status_mod = @import("status.zig");
 
 /// One declared duel and the bout that plays it (P50-11, D-226), built on first use.
 pub const DuelSlot = struct {
@@ -346,6 +347,9 @@ pub const VM = struct {
     societies: std.ArrayListUnmanaged(society_mod.Society) = .empty,
     /// Borrowed program declarations. Vessel state lives entirely in the active World.
     degradations: []const container_mod.Declaration = &.{},
+    /// The program's `status:` lines (P74-19, D-368), borrowed from it as `degradations` is;
+    /// frame capture formats the current scene's line. Presentation only.
+    status_lines: []const status_mod.Line = &.{},
     current_scene: ?EntityId = null,
     /// The scene a script's own `transition to scene` statement named this tick, for the host
     /// to bring its player along (`host.follow_transition`, P49-07, D-208). A host calling
@@ -972,6 +976,7 @@ pub const VM = struct {
     /// Registers all reactive simulation rules from a compiled program (P8-02, P10-02, D-010, D-012).
     pub fn load_compiled_rules(self: *VM, compiled: anytype) !void {
         self.degradations = compiled.degradations.items;
+        self.status_lines = compiled.status_lines.items;
         for (compiled.reactive_rules.items) |r| {
             const edge: ReactiveEdge = switch (r.edge) {
                 .rising => .rising,

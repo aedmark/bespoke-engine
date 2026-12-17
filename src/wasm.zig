@@ -5630,3 +5630,15 @@ test "P74-18 / D-367: the browser frame and panel carry a script prompt's headin
     try rt.step_tick();
     try testing.expect(dialogue_mod.view(rt.active_world()) == null);
 }
+
+test "P74-19 / D-368: the browser frame carries the scene's status line, filled from facts" {
+    const testing = std.testing;
+    const decks = [_]Deck{script_deck("QUAY", "status: \"GOLD {Gold(Hero)}\"\nscene Quay:\n  cast: Hero, Pilot\n  marks: Steps\n\nproperty Gold(who, value)\n\nroutine Go(Hero):\n  remember Gold(Hero, 4)\n")};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    try rt.step_tick();
+    try rt.step_tick();
+    try testing.expectEqualStrings("GOLD 4", rt.capture().get_status());
+}

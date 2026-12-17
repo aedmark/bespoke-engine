@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **A status line (P74-19, D-368):** `status: "REP {Rep(Player)} | ..."` shows a game's numbers across the top of the stage, filled from facts every frame; a scene may declare its own line or `status: none`. Check refuses a line that could pass 76 columns. The developer HUD's line replaces it under F8.
 - **A prompt over a choice set (P74-18, D-367):** `prompt "Body"` or `prompt "Heading": "Body"` on the line before a script's choices shows the question, and a heading on its own row, in the dialogue panel above the answers. A prompt holds 480 bytes and a heading 64; placeholders fill in as in `say`. A package with a prompt needs this release.
 - **Cut text shows (P74-17, D-366):** a line too long for its message box, balloon, choice, prompt, or log line now ends in `...` instead of stopping mid-word, and `bespoke check` warns about such a line, measured against where the game's `speech:` style shows it. `{...}` in choice text is refused at check, since a choice shows its text as written. A ninth message box waiting at once is dropped as before, but its line reaches the log and the developer HUD counts it.
 - **Rewind for games with a lot of text (P74-15, D-365):** a browser rewind moment no longer copies the script's own lines and names, which never change, so a game with about 150 KB of prose keeps its rewind: a moment of 158 KB is now about 5 KB. A moment from another build of the game is refused with "That moment belongs to an older build."

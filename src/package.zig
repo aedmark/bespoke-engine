@@ -5,6 +5,7 @@ const phrase_mod = @import("phrase.zig");
 const spatial_mod = @import("spatial.zig");
 const bytecode_mod = @import("bytecode.zig");
 const codegen_mod = @import("compiler/codegen.zig");
+const status_mod = @import("status.zig");
 const parser_mod = @import("compiler/parser.zig");
 const draft_mod = @import("draft.zig");
 const society_mod = @import("society.zig");
@@ -53,6 +54,8 @@ pub const PACKAGE_FORMAT: u32 = 1;
 pub const MAX_PACKAGE_PAYLOAD_SIZE: u32 = 64 * 1024 * 1024;
 /// Upper bound on cast entries a package may declare; a larger count is corrupt input.
 const MAX_CAST: u32 = 4096;
+/// The most status lines a package may hold: the game's and one per scene, well under this.
+const MAX_STATUS_LINES: u16 = 4096;
 /// The most display names a package may hold; a larger count is corrupt input.
 const MAX_DISPLAY_NAMES: usize = 4096;
 /// Upper bounds on package section counts so corrupt streams fail fast without huge allocations.
@@ -239,6 +242,11 @@ pub const Section = enum(u8) {
     /// and each kept relation (u16). Required: a reader that skipped it would roll kept facts
     /// back on UNDO, rewind, RESTORE, and RESTART. Written only when a script keeps a relation.
     kept,
+    /// Status lines (P74-19, D-368): a u16 count, then per line its scene (a u16-length string,
+    /// empty for the game's line), a byte (1 for a template, 0 for `status: none`), and the
+    /// template when there is one. Optional: a reader that skips it runs the game without the
+    /// line, which nothing in the simulation reads. Written only when a script declares one.
+    status,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -248,7 +256,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets, .speech => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets, .speech, .status => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -269,7 +277,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
     "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
-    "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*, "ORGP".*, "RNGE".*, "KEPT".*,
+    "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*, "ORGP".*, "RNGE".*, "KEPT".*, "STAT".*,
 };
 
 comptime {
@@ -2696,6 +2704,7 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
         .speech => return compiled.speech != .log and try done(w.writeByte(@intFromEnum(compiled.speech))),
+        .status => return used(compiled.status_lines.items.len) and try done(write_status(w, compiled.status_lines.items)),
         .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
         .branches => {
             if (compiled.branches.items.len == 0) return false;
@@ -2915,6 +2924,51 @@ fn read_exits(allocator: std.mem.Allocator, reader: anytype, world: *const World
         }
     }
     return list;
+}
+
+fn write_status(w: anytype, lines: []const status_mod.Line) !void {
+    try w.writeInt(u16, @intCast(lines.len), .little);
+    for (lines) |line| {
+        try write_str(w, line.scene);
+        try w.writeByte(@intFromBool(line.text != null));
+        if (line.text) |t| try write_str(w, t);
+    }
+}
+
+/// Reads the status lines. Untrusted: each scene is a scene the package named (or empty for the
+/// game's line, at most once and never `none`), and a template is only ever formatted into a
+/// fixed buffer, so its text needs no further check.
+fn read_status(allocator: std.mem.Allocator, reader: anytype, world: *const World) !std.ArrayListUnmanaged(status_mod.Line) {
+    var list: std.ArrayListUnmanaged(status_mod.Line) = .empty;
+    errdefer free_status(allocator, &list);
+    const count = try reader.takeInt(u16, .little);
+    if (count > MAX_STATUS_LINES) return error.InvalidStatusLine;
+    try list.ensureTotalCapacity(allocator, count);
+    var game_lines: usize = 0;
+    for (0..count) |_| {
+        const scene = try read_str(allocator, reader);
+        errdefer allocator.free(scene);
+        const has_text = switch (try reader.takeByte()) {
+            0 => false,
+            1 => true,
+            else => return error.InvalidStatusLine,
+        };
+        if (scene.len == 0) {
+            game_lines += 1;
+            if (game_lines > 1 or !has_text) return error.InvalidStatusLine;
+        } else if (world.lookup_entity(scene) == null) return error.InvalidStatusLine;
+        const text: ?[]const u8 = if (has_text) try read_str(allocator, reader) else null;
+        list.appendAssumeCapacity(.{ .scene = scene, .text = text });
+    }
+    return list;
+}
+
+fn free_status(allocator: std.mem.Allocator, list: *std.ArrayListUnmanaged(status_mod.Line)) void {
+    for (list.items) |line| {
+        allocator.free(line.scene);
+        if (line.text) |t| allocator.free(t);
+    }
+    list.deinit(allocator);
 }
 
 fn free_exits(allocator: std.mem.Allocator, list: *std.ArrayListUnmanaged(spatial_mod.Exit)) void {
@@ -3930,6 +3984,13 @@ pub fn load_package_linked(
         if (speech == .log) return error.InvalidSpeech;
         try finish(&stream);
     };
+    var status_lines: std.ArrayListUnmanaged(status_mod.Line) = .empty;
+    errdefer free_status(allocator, &status_lines);
+    if (comptime linked.contains(.status)) if (table.get(.status)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        status_lines = try read_status(allocator, &stream, world);
+        try finish(&stream);
+    };
     var spell_prop: EntityId = .none;
     if (comptime linked.contains(.spell_prop)) if (table.get(.spell_prop)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
@@ -4195,6 +4256,7 @@ pub fn load_package_linked(
         .profile_key_len = profile_len,
         .turn_clock = turn_clock,
         .speech = speech,
+        .status_lines = status_lines,
         .fingerprint = fingerprint,
         .art = art,
         .exits = exits,
@@ -7452,4 +7514,65 @@ test "D-332: compatibility fixture format-1-speech.bspk loads its speech style" 
     var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
     defer loaded.deinit();
     try testing.expectEqual(codegen_mod.SpeechMode.click, loaded.speech);
+}
+
+test "P74-19 / D-368: status lines ride in an optional STAT section that an older reader skips" {
+    const testing = std.testing;
+    {
+        var plain = std.array_list.Managed(u8).init(testing.allocator);
+        defer plain.deinit();
+        try package_of(testing.allocator, "entity Hero\n", &plain);
+        const table = try read_section_table(plain.items[@sizeOf(PackageHeader)..]);
+        try testing.expect(table.get(.status) == null);
+    }
+    var bytes = std.array_list.Managed(u8).init(testing.allocator);
+    defer bytes.deinit();
+    try package_of(testing.allocator, "status: \"GOLD {Gold(Hero)}\"\nscene Quay:\n  cast: Hero\n  status: none\nscene Pier:\n  status: \"Pier\"\nproperty Gold(who, value)\n", &bytes);
+    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
+    const stat = table.get(.status).?;
+    const header_at = @intFromPtr(stat.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
+    try testing.expectEqualStrings("STAT", bytes.items[header_at..][0..4]);
+    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    {
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        const lines = loaded.status_lines.items;
+        try testing.expectEqual(@as(usize, 3), lines.len);
+        try testing.expectEqualStrings("GOLD {Gold(Hero)}", status_mod.pick(lines, "Dock").?);
+        try testing.expect(status_mod.pick(lines, "Quay") == null);
+        try testing.expectEqualStrings("Pier", status_mod.pick(lines, "Pier").?);
+    }
+    {
+        const unknown = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(unknown);
+        @memcpy(unknown[header_at..][0..4], "STA9");
+        reseal_for_test(unknown);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(unknown);
+        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        defer loaded.deinit();
+        try testing.expectEqual(@as(usize, 0), loaded.status_lines.items.len);
+    }
+    {
+        // A scene the package never named is refused.
+        const bad = try testing.allocator.dupe(u8, bytes.items);
+        defer testing.allocator.free(bad);
+        const at = std.mem.indexOf(u8, bad[header_at..], "Pier").? + header_at;
+        @memcpy(bad[at..][0..4], "Peer");
+        reseal_for_test(bad);
+        var world = try World.init(testing.allocator, 256 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bad);
+        try testing.expectError(error.InvalidStatusLine, load_package(testing.allocator, &stream, &world, &spatial));
+    }
 }

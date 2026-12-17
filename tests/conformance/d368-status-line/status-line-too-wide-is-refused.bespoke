@@ -1,0 +1,7 @@
+# A status line that can fill past 76 columns at its widest values is refused.
+# pins: D-368
+# expect error: StatusTooWide 7:10
+
+entity Hero
+property Score(who, value)
+status: "SCORE {Score(Hero)} {Score(Hero)} {Score(Hero)} {Score(Hero)} {Score(Hero)} {Score(Hero)} {Score(Hero)}"

@@ -28,6 +28,7 @@ pub const WeaveOutcome = draft_mod.WeaveOutcome;
 
 pub const font = @import("display/font.zig");
 const text_limits = @import("text_limits.zig");
+const status_mod = @import("status.zig");
 pub const canvas = @import("display/canvas.zig");
 pub const text_layout = @import("display/text_layout.zig");
 /// Word-wrapped dialogue panel layout shared by the window and the browser (D-077).
@@ -607,6 +608,10 @@ pub const RenderFrame = struct {
     /// is not being written (damaged, newer, over its caps, or a failed write).
     profile_unknown: u32 = 0,
     profile_unsaved: bool = false,
+    /// The current scene's status line, formatted from facts (P74-19, D-368); empty when the
+    /// scene shows none. Drawn in the HUD band while the developer HUD is off.
+    status: [text_limits.STATUS_TEXT]u8 = undefined,
+    status_len: u16 = 0,
     /// The open `ask`'s prompt (P74-10, D-362), which the command bar shows while the ask is
     /// open; empty when none is. Cut to the buffer; the narrated line carries it whole.
     ask_prompt: [text_limits.ASK_PROMPT]u8 = undefined,
@@ -709,6 +714,10 @@ pub const RenderFrame = struct {
     /// Whether an ask is open, so the command bar takes the next line as its answer.
     pub fn asking(self: *const RenderFrame) bool {
         return self.ask_prompt_len > 0;
+    }
+
+    pub fn get_status(self: *const RenderFrame) []const u8 {
+        return self.status[0..self.status_len];
     }
 
     pub fn get_current_scene(self: *const RenderFrame) []const u8 {
@@ -990,6 +999,13 @@ pub const DisplayBridge = struct {
             self.back_buffer.ask_prompt_len = text_limits.fit(&self.back_buffer.ask_prompt, text).len;
         }
         const active_scene_id = scene;
+        self.back_buffer.status_len = 0;
+        if (vm.status_lines.len > 0) {
+            const scene_name = if (scene) |s| world.get_entity_name(s) orelse "" else "";
+            if (status_mod.pick(vm.status_lines, scene_name)) |template| {
+                self.back_buffer.status_len = @intCast(status_mod.format(world, template, &self.back_buffer.status).len);
+            }
+        }
 
         // 1. Capture entities and positions (scoped to active scene if set)
         const usable_rel = world.lookup_relation(command_mod.USABLE_RELATION);
