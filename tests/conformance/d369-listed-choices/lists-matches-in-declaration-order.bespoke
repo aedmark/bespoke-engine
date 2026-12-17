@@ -1,0 +1,21 @@
+# A choice whose where names a new variable offers one choice per match, in the order the
+# things were declared (S2 before S10), and at most `take` of them.
+# pins: D-369
+# ticks: 3
+# expect line: Choices for Hero: 1. Entry S 1 2. Entry S 2 3. Entry S 10 4. Back
+
+scene Nightdesk:
+  cast: Hero, Pilot
+
+entity S1, S2, S3, S10, S11, S12
+relation CaseFile(who, entry)
+
+routine Read(Hero):
+  remember CaseFile(Hero, S10)
+  remember CaseFile(Hero, S2)
+  remember CaseFile(Hero, S1)
+  wait 1 ticks
+  choice "Entry {f}" where CaseFile(Hero, f) take 3:
+    say Hero: "Read."
+  choice "Back":
+    say Hero: "Back."

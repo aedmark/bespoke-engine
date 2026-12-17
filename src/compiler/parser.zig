@@ -347,6 +347,10 @@ pub const DialogueChoice = struct {
     text: []const u8,
     guard: ?Expr = null,
     where_patterns: []const FactPattern = &[_]FactPattern{},
+    /// `from <n>` after a `where` that binds a variable: matches to skip (P74-20, D-369).
+    from: ?NumberTerm = null,
+    /// `take <n>` after such a `where`: the most matches offered, 1 to 9 (P74-20, D-369).
+    take: ?u8 = null,
     body: []const Stmt,
     /// The `choice` line, in the expanded text, for the dialogue map (P47-04, D-204).
     line: u32 = 0,
@@ -1485,6 +1489,7 @@ pub const Parser = struct {
                             try self.advance();
                             try self.parse_where_clauses(&where_patterns, false);
                         }
+                        const window = try self.parse_choice_window(choice_line);
                         _ = try self.expect(.colon);
                         _ = try self.expect(.indent);
                         const body = try self.parse_stmt_list();
@@ -1493,6 +1498,8 @@ pub const Parser = struct {
                             .text = text,
                             .guard = guard,
                             .where_patterns = try where_patterns.toOwnedSlice(),
+                            .from = window.from,
+                            .take = window.take,
                             .body = body,
                             .line = choice_line,
                         });
@@ -3545,11 +3552,12 @@ pub const Parser = struct {
                             try self.advance();
                             try self.parse_where_clauses(&where_patterns, false);
                         }
+                        const window = try self.parse_choice_window(choice_line);
                         _ = try self.expect(.colon);
                         _ = try self.expect(.indent);
                         const body = try self.parse_dialogue_lines(dialogue, speaker);
                         _ = try self.expect(.dedent);
-                        try choices.append(.{ .text = text, .guard = guard, .where_patterns = try where_patterns.toOwnedSlice(), .body = body, .line = choice_line });
+                        try choices.append(.{ .text = text, .guard = guard, .where_patterns = try where_patterns.toOwnedSlice(), .from = window.from, .take = window.take, .body = body, .line = choice_line });
                     }
                     try list.append(.{ .choice_block = try choices.toOwnedSlice() });
                 },
@@ -7009,6 +7017,7 @@ pub const Parser = struct {
                             try self.advance();
                             try self.parse_where_clauses(&where_patterns, false);
                         }
+                        const window = try self.parse_choice_window(choice_line);
                         _ = try self.expect(.colon);
                         _ = try self.expect(.indent);
                         const body = try self.parse_stmt_list();
@@ -7017,6 +7026,8 @@ pub const Parser = struct {
                             .text = text,
                             .guard = guard,
                             .where_patterns = try where_patterns.toOwnedSlice(),
+                            .from = window.from,
+                            .take = window.take,
                             .body = body,
                             .line = choice_line,
                         });
@@ -7606,6 +7617,28 @@ pub const Parser = struct {
             if (divisor == 0) return self.error_at(tok, "a divisor is a whole number from 1 to 4294967295", .{});
         }
         return Stmt{ .adjust = .{ .target = target, .lower = lower, .amount = amount, .scale = scale, .divisor = divisor, .line = @intCast(start.line), .col = @intCast(start.col) } };
+    }
+
+    /// `from <n>` and `take <n>` after a choice's `where` (P74-20, D-369), each optional and on
+    /// the choice's line. Plain words, so neither is reserved.
+    const ChoiceWindow = struct { from: ?NumberTerm = null, take: ?u8 = null };
+
+    fn parse_choice_window(self: *Parser, line: u32) !ChoiceWindow {
+        var out: ChoiceWindow = .{};
+        if (self.current.tag == .identifier and self.current.line == line and std.mem.eql(u8, self.current.slice, "from")) {
+            try self.advance();
+            out.from = try self.parse_number_term();
+        }
+        if (self.current.tag == .identifier and self.current.line == line and std.mem.eql(u8, self.current.slice, "take")) {
+            try self.advance();
+            const tok = self.current;
+            if (tok.tag != .number) return self.error_at(tok, "'take' needs a whole number from 1 to 9", .{});
+            const n = std.fmt.parseInt(u8, tok.slice, 10) catch 0;
+            if (n < 1 or n > 9) return self.error_at(tok, "'take' needs a whole number from 1 to 9", .{});
+            try self.advance();
+            out.take = n;
+        }
+        return out;
     }
 
     fn parse_number_term(self: *Parser) !NumberTerm {

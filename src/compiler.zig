@@ -1280,7 +1280,10 @@ fn failure_message(err: anyerror) []const u8 {
         error.StatusRelation => "a status line reads a property the script declares; this one is not declared",
         error.StatusSubject => "a status line reads a thing the script declares; this one is not declared",
         error.StatusTooWide => "this status line can fill past 76 columns at its widest values; shorten it or declare narrower ranges ('from A to B')",
-        error.ChoiceTextPlaceholder => "a choice shows its text as written, so '{...}' would show literally; say the value in a line before the choices",
+        error.ChoiceEachPattern => "a choice lists the matches of one fact with one new variable, such as 'where CaseFile(Player, f)'",
+        error.ChoiceWindowWithoutMatch => "'from' and 'take' need a 'where' that names a new variable to list, such as 'where CaseFile(Player, f)'",
+        error.ChoiceEachTake => "a set with more than one listed choice gives each one a 'take'",
+        error.ChoiceEachHere => "a choice that lists matches needs its own stack; a 'when' body that reads no variable, or an 'interrupt with' body, runs on another routine's, so list from a routine or a handler",
         error.InvalidProgramText => "could not store this declaration's text",
         error.UnknownSocietyMember => "no society member has this name",
         error.SocietyNeedsSpatialSystem => "this society needs a spatial system",
@@ -4417,8 +4420,11 @@ test "P74-17 / D-366: a line past the surface it reaches warns once; a choice pl
     try testing.expect(l.is_valid);
     try testing.expectEqual(@as(usize, 1), l.warning_count);
     try testing.expect(std.mem.indexOf(u8, l.warnings[0].message(), "161 bytes and a choice shows 160") != null);
+    // P74-20 (D-369) fills choice text in as a `say` line is, so `{n}`, which names nothing a
+    // line can fill, is refused as it would be in `say`.
     const refused = check_source(testing.allocator, "scene Hall:\n  cast: Hero, Pilot\nroutine Go(Hero):\n  choice \"Take {n}.\":\n    say Pilot: \"ok\"\n");
     try testing.expect(!refused.is_valid);
+    try testing.expectEqualStrings("UnknownPlaceholder", refused.kind());
 }
 
 test "P74-18 / D-367: a prompt compiles only where it is written, warns past the panel's room, and stays a usable word" {
@@ -4504,4 +4510,32 @@ test "P74-19 / D-368: a status line is checked for its shape, its names, and its
     try testing.expect(thing.is_valid);
     try testing.expectEqual(@as(usize, 1), thing.warning_count);
     try testing.expect(std.mem.indexOf(u8, thing.warnings[0].message(), "names a thing") != null);
+}
+
+test "P74-20 / D-369: a listed choice is refused where its variable has no slot or the set cannot fit" {
+    const testing = std.testing;
+    const head = "scene Hall:\n  cast: Hero, Pilot\nentity S1\nrelation CaseFile(who, entry)\nrelation Pair(a, b)\n";
+    const Case = struct { body: []const u8, kind: []const u8 };
+    const cases = [_]Case{
+        .{ .body = "routine Go(Hero):\n  choice \"{a}\" where Pair(a, b):\n    say Pilot: \"x\"\n", .kind = "ChoiceEachPattern" },
+        .{ .body = "routine Go(Hero):\n  choice \"{f}\" where CaseFile(Hero, f) and CaseFile(Pilot, g):\n    say Pilot: \"x\"\n", .kind = "ChoiceEachPattern" },
+        .{ .body = "routine Go(Hero):\n  choice \"{f}\" where CaseFile(Hero, f):\n    say Pilot: \"x\"\n  choice \"{g}\" where CaseFile(Pilot, g):\n    say Pilot: \"y\"\n", .kind = "ChoiceEachTake" },
+        .{ .body = "routine Go(Hero):\n  choice \"{f}\" where CaseFile(Hero, f) take 9:\n    say Pilot: \"x\"\n  choice \"Back\":\n    say Pilot: \"y\"\n", .kind = "DialogueTooLarge" },
+        .{ .body = "routine Go(Hero):\n  choice \"Look\" from 2:\n    say Pilot: \"x\"\n", .kind = "ChoiceWindowWithoutMatch" },
+        .{ .body = "when CaseFile(Hero, S1):\n  interrupt Hero with:\n    choice \"{f}\" where CaseFile(Hero, f):\n      say Pilot: \"x\"\n", .kind = "ChoiceEachHere" },
+    };
+    for (cases) |c| {
+        const source = try std.mem.concat(testing.allocator, u8, &.{ head, c.body });
+        defer testing.allocator.free(source);
+        const res = check_source(testing.allocator, source);
+        if (res.is_valid or !std.mem.eql(u8, c.kind, res.kind())) {
+            std.debug.print("case {s}: got {s} {s}\n", .{ c.body, if (res.is_valid) "valid" else res.kind(), if (res.is_valid) "" else res.message() });
+            return error.TestUnexpectedResult;
+        }
+    }
+    // Eight offers and a Back fill the set exactly; a missing `take` is what the set leaves.
+    const fits = check_source(testing.allocator, head ++ "routine Go(Hero):\n  choice \"{f}\" where CaseFile(Hero, f) take 8:\n    say Pilot: \"x\"\n  choice \"Back\":\n    say Pilot: \"y\"\n");
+    try testing.expect(fits.is_valid);
+    const open = check_source(testing.allocator, head ++ "routine Go(Hero):\n  choice \"{f}\" where CaseFile(Hero, f):\n    say Pilot: \"x\"\n  choice \"Back\":\n    say Pilot: \"y\"\n");
+    try testing.expect(open.is_valid);
 }

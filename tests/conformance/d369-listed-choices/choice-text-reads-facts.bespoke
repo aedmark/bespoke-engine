@@ -1,0 +1,15 @@
+# A choice's text is filled in from facts as the set opens.
+# pins: D-369
+# ticks: 3
+# expect line: Choices for Hero: 1. Pay 4 coins.
+
+scene Nightdesk:
+  cast: Hero, Pilot
+
+property Toll(who, value)
+
+routine Go(Hero):
+  remember Toll(Pilot, 4)
+  wait 1 ticks
+  choice "Pay {Toll(Pilot)} coins.":
+    say Pilot: "Done."

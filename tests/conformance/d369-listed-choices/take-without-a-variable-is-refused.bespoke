@@ -1,0 +1,12 @@
+# `from` and `take` list the matches of a variable; without one they are refused.
+# pins: D-369
+# expect error: ChoiceWindowWithoutMatch 11:11
+
+scene Nightdesk:
+  cast: Hero, Pilot
+
+relation Seen(who)
+
+routine Go(Hero):
+  choice "Look" where Seen(Hero) take 3:
+    say Pilot: "Done."

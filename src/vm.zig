@@ -184,6 +184,12 @@ const CueArguments = struct {
     bindings: [8]u32 = @splat(0),
 };
 
+comptime {
+    // Codegen places an expanded choice's variable just above these (D-369).
+    const probe = CueArguments{ .pc = 0 };
+    if (probe.args.len + probe.bindings.len != bytecode_mod.CUE_LOCAL_SLOTS) @compileError("CUE_LOCAL_SLOTS must match CueArguments");
+}
+
 pub const Fiber = struct {
     id: FiberId,
     owner: EntityId,
@@ -1144,6 +1150,24 @@ pub const VM = struct {
     /// The text a host shows for a said line: a line that is one typed answer and nothing
     /// else (P74-10, D-362) is said as the answer's text, since hosts read a line's name as
     /// it stands. Any other line is itself.
+    /// The `index`th value (from 0) of the variable in `Rel(fixed, v)` (`object`) or
+    /// `Rel(v, fixed)`, in ascending order, or 0 when there are fewer (P74-20, D-369). Things
+    /// are numbered as the script first names them, so ascending is declaration order: S2
+    /// before S10. Facts are unique, so no value repeats for one fixed argument.
+    fn nth_match(self: *VM, rel: RelationKind, object: bool, fixed: ?u32, index: u32) !u32 {
+        var values = std.array_list.Managed(u32).init(self.allocator);
+        defer values.deinit();
+        const fixed_id: ?EntityId = if (fixed) |v| EntityId.from_int(v) else null;
+        var it = if (object) self.world.query(fixed_id, rel, null) else self.world.query(null, rel, if (fixed) |v| v else null);
+        while (it.next()) |fact| {
+            const value = if (object) fact.object_or_value else fact.subject.to_int();
+            if (std.mem.indexOfScalar(u32, values.items, value) == null) try values.append(value);
+        }
+        if (index >= values.items.len) return 0;
+        std.mem.sort(u32, values.items, {}, std.sort.asc(u32));
+        return values.items[index];
+    }
+
     fn said_text(self: *VM, line: EntityId) !EntityId {
         const text = ask_mod.text_of(self.world.get_entity_name(line) orelse return line) orelse return line;
         return self.world.intern_entity(text);
@@ -1327,6 +1351,10 @@ pub const VM = struct {
                 if (f.id == selection.fiber_id) {
                     f.pc = @intCast(selection.body_pc);
                     f.state = .{ .ready = {} };
+                    // An expanded choice's body reads its match as the next local (D-369): the
+                    // set suspended at a statement boundary, so this lands in the slot codegen
+                    // gave the variable, and the body pops it when it ends.
+                    if (selection.bound) |value| try f.push(value);
                     break;
                 }
             }
@@ -2338,6 +2366,27 @@ pub const VM = struct {
                     try self.emitted_cues.append(.{ .cue_id = SAY_CUE, .args = .{ stage.to_int(), (try self.said_text(prompt)).to_int(), 0, 0 }, .arg_count = 2 });
                     f.state = .{ .waiting_dialogue = {} };
                     return;
+                },
+                .offer_choice_text, .offer_choice_text_far => {
+                    const body_pc: u32 = if (op == .offer_choice_text) try read_u16(code, &f.pc) else try read_u32(code, &f.pc);
+                    if (body_pc > code.len) return error.InvalidJumpTarget;
+                    const source_index = try read_u8(code, &f.pc);
+                    const flags = try read_u8(code, &f.pc);
+                    if (flags & ~@as(u8, 1) != 0) return error.InvalidOperand;
+                    const text = EntityId.from_int(try f.pop());
+                    const bound: ?u32 = if (flags & 1 != 0) try f.pop() else null;
+                    try dialogue_mod.offer_bound(self.world, f.owner, try self.said_text(text), body_pc, source_index, bound);
+                },
+                .query_nth => {
+                    const rel_raw = try read_u16(code, &f.pc);
+                    const flags = try read_u8(code, &f.pc);
+                    if (flags & ~@as(u8, 3) != 0) return error.InvalidOperand;
+                    const index = try f.pop();
+                    const fixed: ?u32 = if (flags & 2 != 0) null else try f.pop();
+                    if (rel_raw == 0) return error.InvalidOperand;
+                    const rel = RelationKind.from_int(rel_raw);
+                    if (self.world.get_relation_meta(rel) == null) return error.InvalidOperand;
+                    try f.push(try self.nth_match(rel, flags & 1 != 0, fixed, index));
                 },
                 .choice_prompt => {
                     // The set was begun just before, so the prompt is its own (P74-18, D-367).

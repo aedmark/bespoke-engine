@@ -9431,3 +9431,86 @@ test "D-364: a dialogue's choice raises, lowers, and rolls into properties throu
         }
     }
 }
+
+test "P74-20 / D-369: a listed choice's body reads its match, in a routine and in a handler with locals" {
+    const compiler = @import("compiler.zig");
+    const source =
+        \\scene Shiftroom:
+        \\  cast: Hero, Charge
+        \\entity S1, S2, S10
+        \\relation CaseFile(who, entry)
+        \\property Picked(who, entry)
+        \\property After(who, value)
+        \\remember CaseFile(Hero, S10)
+        \\remember CaseFile(Hero, S2)
+        \\remember CaseFile(Charge, S1)
+        \\remember CaseFile(Charge, S10)
+        \\routine Start(Hero):
+        \\  wait 1 ticks
+        \\  choice "Read {f}" where CaseFile(Hero, f) take 2:
+        \\    remember Picked(Hero, f)
+        \\  remember After(Hero, 1)
+        \\  choice "Plain":
+        \\    remember After(Hero, 3)
+        \\  wait 1 ticks
+        \\  choice "Again {g}" where CaseFile(Hero, g) from 1 take 1:
+        \\    remember Picked(Hero, g)
+        \\  fire Answers(Charge, Hero)
+        \\on cue Answers(Charge, caller):
+        \\  choice "Show {f} to {caller}" where CaseFile(Charge, f):
+        \\    remember Picked(caller, f)
+        \\    remember After(Charge, 2)
+        \\
+    ;
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, source);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    var ticks: usize = 0;
+    while (dialogue_mod.view(&world) == null and ticks < 6) : (ticks += 1) _ = try tick(&vm, &compiled);
+    const first = dialogue_mod.view(&world).?;
+    try testing.expectEqual(@as(usize, 2), first.count);
+    try testing.expectEqualStrings("Read S 2", first.text(0));
+    try testing.expectEqualStrings("Read S 10", first.text(1));
+    // S2: neither a value left on the stack nor one left on a reused option could then pass
+    // for the later set's S10.
+    try testing.expect((try vm.choose(0)).?.is_scripted());
+    _ = try tick(&vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    const charge = world.lookup_entity("Charge").?;
+    const picked = world.lookup_relation("Picked").?;
+    const after = world.lookup_relation("After").?;
+    try testing.expectEqual(world.lookup_entity("S2").?.to_int(), world.get_property(hero, picked).?);
+    // The match was dropped as the body ended, so the routine's next lines ran as before.
+    try testing.expectEqual(@as(?u32, 1), world.get_property(hero, after));
+    // A plain choice in the option slot a match used carries none, and a later listed set
+    // reads its own match from the same slot (D-369).
+    ticks = 0;
+    while (dialogue_mod.view(&world) == null and ticks < 6) : (ticks += 1) _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Plain", dialogue_mod.view(&world).?.text(0));
+    try testing.expect((try vm.choose(0)).?.is_scripted());
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(?u32, 3), world.get_property(hero, after));
+    ticks = 0;
+    while (dialogue_mod.view(&world) == null and ticks < 6) : (ticks += 1) _ = try tick(&vm, &compiled);
+    try testing.expectEqualStrings("Again S 10", dialogue_mod.view(&world).?.text(0));
+    try testing.expect((try vm.choose(0)).?.is_scripted());
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(world.lookup_entity("S10").?.to_int(), world.get_property(hero, picked).?);
+
+    // The handler reads its parameter and the match, one slot above its eleven bound places.
+    ticks = 0;
+    while (dialogue_mod.view(&world) == null and ticks < 6) : (ticks += 1) _ = try tick(&vm, &compiled);
+    const second = dialogue_mod.view(&world).?;
+    try testing.expectEqual(@as(usize, 2), second.count);
+    try testing.expectEqualStrings("Show S 1 to Hero", second.text(0));
+    try testing.expect((try vm.choose(0)).?.is_scripted());
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(world.lookup_entity("S1").?.to_int(), world.get_property(hero, picked).?);
+    try testing.expectEqual(@as(?u32, 2), world.get_property(charge, after));
+}

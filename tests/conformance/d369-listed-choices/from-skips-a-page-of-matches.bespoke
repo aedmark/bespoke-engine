@@ -1,0 +1,24 @@
+# `from` skips that many matches, read from a property, so a script pages a long list.
+# pins: D-369
+# ticks: 3
+# expect line: Choices for Pilot: 1. Entry S 10 2. Entry S 11 3. More
+# expect no line: Entry S 12
+
+scene Nightdesk:
+  cast: Hero, Pilot
+
+entity S1, S2, S3, S10, S11, S12
+relation CaseFile(who, entry)
+property Page(who, value)
+
+routine Pages(Pilot):
+  remember CaseFile(Pilot, S12)
+  remember CaseFile(Pilot, S11)
+  remember CaseFile(Pilot, S10)
+  remember CaseFile(Pilot, S1)
+  remember Page(Pilot, 1)
+  wait 1 ticks
+  choice "Entry {f}" where CaseFile(Pilot, f) from Page(Pilot) take 2:
+    say Pilot: "Read."
+  choice "More":
+    raise Page(Pilot) by 2

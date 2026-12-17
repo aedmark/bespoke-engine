@@ -47,6 +47,8 @@ pub const Selection = struct {
     fiber_id: u32,
     body_pc: u32,
     action: u32,
+    /// The value an expanded choice was offered for (P74-20, D-369); its body reads it.
+    bound: ?u32 = null,
 
     /// True when the selection resumes a compiled choice body rather than a host action.
     pub fn is_scripted(self: Selection) bool {
@@ -127,6 +129,22 @@ const BranchRelations = struct {
 
 const NAMES = Names{};
 const NAME_BUF_LEN = 192;
+/// An expanded choice's bound value, on its option (P74-20, D-369); interned only when used.
+const BOUND = "#DialogueBound";
+
+/// Appends one choice offered for `bound`, the match an expanded choice was written for
+/// (P74-20, D-369), and records its source-order branch as `offer_inspected` does.
+pub fn offer_bound(world: *World, speaker: EntityId, text: EntityId, body_pc: u32, source_index: usize, bound: ?u32) !void {
+    const r = try relations(world);
+    const index = world.get_property(speaker, r.open) orelse 0;
+    try offer_inspected(world, speaker, text, body_pc, source_index);
+    if (bound) |value| {
+        const option = try option_entity(world, speaker, index);
+        const rel = try world.intern_relation_kind(BOUND, .property, .transient);
+        try world.remember(option, rel, value, 0);
+    }
+}
+
 /// A prompt's heading (P74-18, D-367). Interned only by a set that has one, so a script
 /// without headings keeps the relation table, and so its packages and saves, as before.
 const HEADING = "#DialogueHeading";
@@ -219,6 +237,9 @@ pub fn offer(world: *World, speaker: EntityId, text: EntityId, body_pc: u32) !vo
     try world.remember(option, r.option, text.to_int(), 0);
     try world.remember(option, r.body, body_pc, 0);
     try world.remember(option, r.action, 0, 0);
+    // Option entities are reused set after set, so an earlier expanded choice's value must
+    // not reach this one (D-369).
+    if (world.lookup_relation(BOUND)) |rel| _ = world.forget(option, rel, null);
     try world.remember(speaker, r.open, count + 1, 0);
 }
 
@@ -351,6 +372,7 @@ pub fn choose(world: *World, speaker: EntityId, index: usize) !?Selection {
     const body_pc = world.get_property(option, r.body) orelse 0;
     const action = world.get_property(option, r.action) orelse 0;
     const fiber = world.get_property(speaker, r.fiber) orelse 0;
+    const bound: ?u32 = if (world.lookup_relation(BOUND)) |rel| world.get_property(option, rel) else null;
 
     try clear_open(world, speaker);
     _ = world.forget(speaker, r.speaker, null);
@@ -362,6 +384,7 @@ pub fn choose(world: *World, speaker: EntityId, index: usize) !?Selection {
         .fiber_id = fiber,
         .body_pc = body_pc,
         .action = action,
+        .bound = bound,
     };
 }
 

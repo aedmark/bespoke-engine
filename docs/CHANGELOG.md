@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Choices read facts and list them (P74-20, D-369):** a choice's text fills in placeholders as a `say` line does. `choice "{Label(f)}" where CaseFile(Player, f) from Page(Player) take 7` offers one choice per match, in the order the script names the things, with `f` bound in the choice's body. `from` and `take` page a long list. A package using either needs this release.
 - **A status line (P74-19, D-368):** `status: "REP {Rep(Player)} | ..."` shows a game's numbers across the top of the stage, filled from facts every frame; a scene may declare its own line or `status: none`. Check refuses a line that could pass 76 columns. The developer HUD's line replaces it under F8.
 - **A prompt over a choice set (P74-18, D-367):** `prompt "Body"` or `prompt "Heading": "Body"` on the line before a script's choices shows the question, and a heading on its own row, in the dialogue panel above the answers. A prompt holds 480 bytes and a heading 64; placeholders fill in as in `say`. A package with a prompt needs this release.
 - **Cut text shows (P74-17, D-366):** a line too long for its message box, balloon, choice, prompt, or log line now ends in `...` instead of stopping mid-word, and `bespoke check` warns about such a line, measured against where the game's `speech:` style shows it. `{...}` in choice text is refused at check, since a choice shows its text as written. A ninth message box waiting at once is dropped as before, but its line reaches the log and the developer HUD counts it.

@@ -1049,6 +1049,12 @@ pub const Codegen = struct {
     line_limit: usize = 0,
     /// What that surface is called in a warning (D-366).
     line_surface: []const u8 = "",
+    /// Whether the body being compiled starts its own stack, so an expanded choice's variable
+    /// has a known slot (P74-20, D-369): false in a `when` rule body that reads no row and in an
+    /// `interrupt with` body, which run on top of the fiber they interrupt.
+    stack_known: bool = true,
+    /// Expanded choices whose bodies enclose the code being compiled; each holds one slot.
+    bound_depth: u8 = 0,
     /// A `prompt` line waiting for the choice set after it (P74-18, D-367).
     pending_prompt: ?@FieldType(Stmt, "choice_prompt") = null,
 
@@ -1899,6 +1905,10 @@ pub const Codegen = struct {
             defer mut_self.locals = null;
             defer mut_self.entity_locals = null;
             defer mut_self.binding_patterns = &.{};
+            // A rule body that reads its row starts with its own locals; one that does not runs
+            // on whatever stack its target fiber had (D-369).
+            mut_self.stack_known = mut_self.locals != null;
+            defer mut_self.stack_known = true;
             if (rule.body.len > 0 and rule.body[0] == .interrupt_with) {
                 const iw = rule.body[0].interrupt_with;
                 target_entity = try mut_self.resolve_entity(iw.entity);
@@ -3678,11 +3688,14 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 {
                     const saved_locals = self.locals;
                     const saved_entity_locals = self.entity_locals;
+                    const saved_known = self.stack_known;
                     self.locals = null;
                     self.entity_locals = null;
+                    self.stack_known = false;
                     defer {
                         self.locals = saved_locals;
                         self.entity_locals = saved_entity_locals;
+                        self.stack_known = saved_known;
                     }
                     for (iw.body) |s| {
                         try self.compile_stmt(s);
@@ -3799,8 +3812,13 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 // A choice set emits a pruned option table first, then one body per eligible
                 // choice. The VM stores the table as World facts and suspends; selection
                 // resumes the fiber at the chosen body. Bodies jump past the whole set.
-                var offer_pcs = std.array_list.Managed(usize).init(self.allocator);
+                // Each offer's body-pc operand, with the choice whose body it names.
+                const BodyRef = struct { at: usize, choice: usize };
+                var offer_pcs = std.array_list.Managed(BodyRef).init(self.allocator);
                 defer offer_pcs.deinit();
+                const expansions = try self.allocator.alloc(?Expansion, choices.len);
+                defer self.allocator.free(expansions);
+                try self.plan_expansions(choices, expansions);
                 var body_pcs = std.array_list.Managed(usize).init(self.allocator);
                 defer body_pcs.deinit();
                 var body_jumps = std.array_list.Managed(usize).init(self.allocator);
@@ -3818,14 +3836,10 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                         return error.DialogueTooLarge;
                     }
                     const source_index_u8: u8 = @intCast(source_index);
-                    // Choice text shows as written, so a placeholder would show literally; P74-20
-                    // lifts this when choices read facts (D-366).
-                    if (text_limits.has_placeholder(choice.text)) {
-                        self.error_context = choice.text;
-                        return error.ChoiceTextPlaceholder;
-                    }
-                    try self.warn_long_text(choice.text, choice.text, text_limits.CHOICE_TEXT, "a choice");
+                    const filled = text_limits.has_placeholder(choice.text);
+                    if (!filled) try self.warn_long_text(choice.text, choice.text, text_limits.CHOICE_TEXT, "a choice");
                     const text_id = try self.world.intern_entity(choice.text);
+                    const expansion = expansions[source_index];
                     const FailureJump = struct { jump_pc: usize, failure_text: EntityId };
                     var failures = std.array_list.Managed(FailureJump).init(self.allocator);
                     defer failures.deinit();
@@ -3835,20 +3849,29 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                         const pc = try self.emit_jump(.jump_if_false);
                         try failures.append(.{ .jump_pc = pc, .failure_text = try self.guard_failure_text(guard) });
                     }
-                    for (choice.where_patterns) |pattern| {
+                    for (choice.where_patterns, 0..) |pattern, p| {
+                        if (expansion) |e| if (e.pattern == p) continue;
                         try self.compile_expr(.{ .has_fact = pattern });
                         const pc = try self.emit_jump(.jump_if_false);
                         try failures.append(.{ .jump_pc = pc, .failure_text = try self.guard_failure_text(.{ .has_fact = pattern }) });
                     }
 
-                    const offer_pc = if (self.far) far: {
-                        const pc = try self.chunk.emit_op(.offer_choice_inspected_far);
-                        try self.chunk.emit_u32(text_id.to_int());
-                        try self.chunk.emit_u32(0);
-                        try self.chunk.emit_u8(source_index_u8);
-                        break :far pc;
-                    } else try self.chunk.emit_offer_choice_inspected(text_id, 0, source_index_u8);
-                    try offer_pcs.append(offer_pc);
+                    if (expansion) |e| {
+                        try self.emit_expansion(choice, e, source_index, &offer_pcs);
+                    } else if (filled) {
+                        // A choice whose text names values is filled in as the set opens (D-369).
+                        try self.emit_choice_text(choice.text);
+                        try offer_pcs.append(.{ .at = try self.emit_offer_text(source_index_u8, false), .choice = source_index });
+                    } else {
+                        const offer_pc = if (self.far) far: {
+                            const pc = try self.chunk.emit_op(.offer_choice_inspected_far);
+                            try self.chunk.emit_u32(text_id.to_int());
+                            try self.chunk.emit_u32(0);
+                            try self.chunk.emit_u8(source_index_u8);
+                            break :far pc;
+                        } else try self.chunk.emit_offer_choice_inspected(text_id, 0, source_index_u8);
+                        try offer_pcs.append(.{ .at = offer_pc + 5, .choice = source_index });
+                    }
                     const success_jump = try self.emit_jump(.jump);
 
                     var rejection_exits = std.array_list.Managed(usize).init(self.allocator);
@@ -3871,16 +3894,37 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 const choices_end_pc = self.chunk.count();
                 try self.emit_target(.choices_end, 0);
 
-                for (choices) |choice| {
+                for (choices, 0..) |choice, i| {
                     try body_pcs.append(self.chunk.count());
-                    for (choice.body) |s| try self.compile_stmt(s);
+                    if (expansions[i]) |e| {
+                        // The VM pushed the match as the choice was taken (D-369); the body
+                        // reads it as a local and drops it at the end.
+                        var map = try self.bound_locals(e.variable);
+                        defer map.deinit();
+                        const saved = self.locals;
+                        const saved_patterns = self.binding_patterns;
+                        const patterns = try self.with_binding(choice.where_patterns[e.pattern]);
+                        defer self.allocator.free(patterns);
+                        self.locals = &map;
+                        self.binding_patterns = patterns;
+                        self.bound_depth += 1;
+                        defer {
+                            self.locals = saved;
+                            self.binding_patterns = saved_patterns;
+                            self.bound_depth -= 1;
+                        }
+                        for (choice.body) |s| try self.compile_stmt(s);
+                        _ = try self.chunk.emit_op(.pop);
+                    } else {
+                        for (choice.body) |s| try self.compile_stmt(s);
+                    }
                     const jump_pc = try self.emit_jump(.jump);
                     try body_jumps.append(jump_pc);
                 }
 
                 const end_pc = self.chunk.count();
                 try self.patch_target(choices_end_pc + 1, end_pc);
-                for (offer_pcs.items, body_pcs.items) |offer_pc, body_pc| try self.patch_target(offer_pc + 5, body_pc);
+                for (offer_pcs.items) |ref| try self.patch_target(ref.at, body_pcs.items[ref.choice]);
                 for (body_jumps.items) |jump_pc| {
                     try self.patch_jump(jump_pc, end_pc);
                 }
@@ -4283,6 +4327,162 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         } else {
             try self.chunk.emit_push_entity(try self.world.intern_entity(text));
         }
+    }
+
+    /// The match a choice lists (P74-20, D-369): its `where` pattern, the variable that pattern
+    /// binds, and the slice of matches it offers.
+    const Expansion = struct {
+        pattern: usize,
+        variable: []const u8,
+        /// True when the variable is the pattern's object, `Rel(S, v)`; else its subject.
+        object: bool,
+        /// The other argument, or null for `Rel(v)`.
+        fixed: ?[]const u8,
+        take: u8,
+    };
+
+    /// Finds each choice's expansion and checks the set fits nine offers. A `where` argument
+    /// that is a lowercase name no local binds is the choice's variable: one pattern may name
+    /// one, and `from` and `take` need one. A listed choice without `take` offers what the set
+    /// leaves; only one may leave it out.
+    fn plan_expansions(self: *Codegen, choices: []const parser_mod.DialogueChoice, out: []?Expansion) !void {
+        var fixed_offers: usize = 0;
+        var open_take: ?usize = null;
+        for (choices, 0..) |choice, i| {
+            out[i] = null;
+            for (choice.where_patterns, 0..) |pat, p| {
+                var variable: ?[]const u8 = null;
+                var at: usize = 0;
+                for (pat.args, 0..) |arg, a| {
+                    if (!is_variable_name(arg) or self.local_index(arg) != null) continue;
+                    if (variable != null or out[i] != null) {
+                        self.error_context = arg;
+                        return error.ChoiceEachPattern;
+                    }
+                    variable = arg;
+                    at = a;
+                }
+                const v = variable orelse continue;
+                if (!self.stack_known) {
+                    self.error_context = v;
+                    return error.ChoiceEachHere;
+                }
+                out[i] = .{
+                    .pattern = p,
+                    .variable = v,
+                    .object = at == 1,
+                    .fixed = if (pat.args.len == 2) pat.args[1 - at] else null,
+                    .take = choice.take orelse 0,
+                };
+            }
+            if (out[i] == null) {
+                if (choice.from != null or choice.take != null) {
+                    self.error_context = choice.text;
+                    return error.ChoiceWindowWithoutMatch;
+                }
+                fixed_offers += 1;
+            } else if (choice.take) |t| {
+                fixed_offers += t;
+            } else {
+                if (open_take != null) {
+                    self.error_context = choice.text;
+                    return error.ChoiceEachTake;
+                }
+                open_take = i;
+            }
+        }
+        if (fixed_offers > dialogue_lifecycle.MAX_CHOICES or (open_take != null and fixed_offers >= dialogue_lifecycle.MAX_CHOICES)) {
+            self.error_context = choices[0].text;
+            return error.DialogueTooLarge;
+        }
+        if (open_take) |i| out[i].?.take = @intCast(dialogue_lifecycle.MAX_CHOICES - fixed_offers);
+    }
+
+    /// A copy of the locals with `variable` in the next slot: above a handler's eleven bound
+    /// places when it has them (D-161), above the routine's empty stack otherwise, and above
+    /// each enclosing expanded choice's slot (D-369).
+    fn bound_locals(self: *Codegen, variable: []const u8) !std.StringHashMap(u8) {
+        var map = if (self.locals) |l| try l.clone() else std.StringHashMap(u8).init(self.allocator);
+        errdefer map.deinit();
+        const base: u8 = if (self.locals != null) bytecode_mod.CUE_LOCAL_SLOTS else 0;
+        try map.put(variable, base + self.bound_depth);
+        return map;
+    }
+
+    /// The patterns that bind the code being compiled, plus `pattern`, so `{v}` reads the
+    /// listed match as a number or a thing by its relation (P74-03).
+    fn with_binding(self: *Codegen, pattern: parser_mod.FactPattern) ![]const parser_mod.FactPattern {
+        const out = try self.allocator.alloc(parser_mod.FactPattern, self.binding_patterns.len + 1);
+        @memcpy(out[0..self.binding_patterns.len], self.binding_patterns);
+        out[self.binding_patterns.len] = pattern;
+        return out;
+    }
+
+    /// Up to `take` offers of one listed choice (D-369). Each asks for the nth match from
+    /// `from` in declaration order (`query_nth`), stops at the first missing one, fills the text
+    /// with the match bound, and offers it with the match beneath the text.
+    fn emit_expansion(self: *Codegen, choice: parser_mod.DialogueChoice, e: Expansion, source_index: usize, offers: anytype) !void {
+        const pat = choice.where_patterns[e.pattern];
+        const rel = try self.resolve_relation(pat.relation);
+        try self.relation_reads.note(self.allocator, pat.relation);
+        var map = try self.bound_locals(e.variable);
+        defer map.deinit();
+        const patterns = try self.with_binding(pat);
+        defer self.allocator.free(patterns);
+        var exhausted = std.array_list.Managed(usize).init(self.allocator);
+        defer exhausted.deinit();
+        for (0..e.take) |k| {
+            if (e.fixed) |name| {
+                if (self.local_index(name)) |slot| try self.chunk.emit_push_local(slot) else try self.chunk.emit_push_entity(try self.resolve_entity(name));
+            }
+            try self.chunk.emit_push_const(@intCast(k));
+            if (choice.from) |from| {
+                _ = try self.emit_number_term(from);
+                _ = try self.chunk.emit_op(.add);
+            }
+            _ = try self.chunk.emit_op(.query_nth);
+            try self.chunk.emit_u16(rel.to_int());
+            try self.chunk.emit_u8(@as(u8, if (e.object) 1 else 0) | @as(u8, if (e.fixed == null) 2 else 0));
+            _ = try self.chunk.emit_op(.dup);
+            try exhausted.append(try self.emit_jump(.jump_if_false));
+            const saved = self.locals;
+            const saved_patterns = self.binding_patterns;
+            self.locals = &map;
+            self.binding_patterns = patterns;
+            defer {
+                self.locals = saved;
+                self.binding_patterns = saved_patterns;
+            }
+            try self.emit_choice_text(choice.text);
+            try offers.append(.{ .at = try self.emit_offer_text(@intCast(source_index), true), .choice = source_index });
+        }
+        const done = try self.emit_jump(.jump);
+        const pop_pc = self.chunk.count();
+        for (exhausted.items) |pc| try self.patch_jump(pc, pop_pc);
+        _ = try self.chunk.emit_op(.pop);
+        try self.patch_jump(done, self.chunk.count());
+    }
+
+    /// Pushes a choice's filled-in text, as a `say` line is filled in (D-227, D-356), warning
+    /// once past what the panel shows (D-366).
+    fn emit_choice_text(self: *Codegen, text: []const u8) !void {
+        defer self.line_limit = 0;
+        var leaves: usize = 0;
+        self.say_origin = text;
+        self.line_limit = text_limits.CHOICE_TEXT;
+        self.line_surface = "a choice";
+        try self.emit_line(text, &leaves);
+    }
+
+    /// Emits `offer_choice_text` (or its far twin) with a body pc to patch; returns where the
+    /// body pc sits.
+    fn emit_offer_text(self: *Codegen, source_index: u8, bound: bool) !usize {
+        const op: Opcode = if (self.far) .offer_choice_text_far else .offer_choice_text;
+        const at = (try self.chunk.emit_op(op)) + 1;
+        if (self.far) try self.chunk.emit_u32(0) else try self.chunk.emit_u16(0);
+        try self.chunk.emit_u8(source_index);
+        try self.chunk.emit_u8(@intFromBool(bound));
+        return at;
     }
 
     /// Pushes a prompt's heading (when there is one) and body, each filled in as a `say` line

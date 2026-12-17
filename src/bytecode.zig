@@ -221,6 +221,18 @@ pub const Opcode = enum(u8) {
     /// body, then the heading when there is one, and gives the set just begun its prompt.
     /// Emitted only after `choices_begin`, and only for a set that has a prompt.
     choice_prompt = 0x72,
+    /// A choice whose text is filled in at run time (P74-20, D-369). Operands: u16 body pc, u8
+    /// source index, u8 flags (bit 0: a bound value sits under the text; other bits refused).
+    /// Pops the rendered text, then the bound value when flagged, and offers the choice; the
+    /// bound value is pushed again when the choice is taken, for its body to read as a local.
+    offer_choice_text = 0x73,
+    /// `offer_choice_text` with a u32 body pc (P74-04).
+    offer_choice_text_far = 0x74,
+    /// The nth match of `Rel(S, v)` or `Rel(v, ...)` in declaration order (P74-20, D-369).
+    /// Operands: u16 relation, u8 flags (bit 0: the variable is the object, else the subject;
+    /// bit 1: no fixed argument is pushed; other bits refused). Pops the index, then the fixed
+    /// argument unless bit 1, and pushes the match's value, or 0 when there are fewer matches.
+    query_nth = 0x75,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -246,6 +258,9 @@ pub const ADJUST_FLAGS: u8 = ADJUST_LOWER | ADJUST_AMOUNT_SIGNED | ADJUST_SCALE_
 pub const MAX_NEAR_BYTECODE_LEN: usize = std.math.maxInt(u16);
 /// Fixed slot capacity of `EmittedCue.args`.
 pub const MAX_CUE_ARGS: u8 = 4;
+/// Stack places a handler that reads its locals starts with: three arguments and eight guard
+/// bindings (D-161). An expanded choice's variable takes the next place (P74-20, D-369).
+pub const CUE_LOCAL_SLOTS: u8 = 11;
 
 pub const ValidationError = error{
     BytecodeTooLarge,
@@ -449,6 +464,20 @@ pub fn validate(code: []const u8) ValidationError!void {
                 try skip_bytes(code, &pc, 1);
             },
             .reject_choice => try skip_bytes(code, &pc, 9),
+            .offer_choice_text, .offer_choice_text_far => {
+                const body_pc: usize = if (op == .offer_choice_text) try take_u16(code, &pc) else try take_u32(code, &pc);
+                if (body_pc > code.len) return error.InvalidJumpTarget;
+                try skip_bytes(code, &pc, 1);
+                if (pc >= code.len) return error.TruncatedBytecode;
+                if (code[pc] & ~@as(u8, 1) != 0) return error.InvalidOperand;
+                pc += 1;
+            },
+            .query_nth => {
+                try skip_bytes(code, &pc, 2);
+                if (pc >= code.len) return error.TruncatedBytecode;
+                if (code[pc] & ~@as(u8, 3) != 0) return error.InvalidOperand;
+                pc += 1;
+            },
         }
     }
 }
@@ -763,6 +792,24 @@ test "P74-07: validate reads adjust's flags and divisor, refusing unknown bits a
     try testing.expectError(error.InvalidOperand, validate(&.{ op, 8, 1, 0, 0, 0, ret }));
     try testing.expectError(error.InvalidOperand, validate(&.{ op, 0, 0, 0, 0, 0, ret }));
     try testing.expectError(error.TruncatedBytecode, validate(&.{ op, 0, 1, 0 }));
+}
+
+test "P74-20: offer_choice_text and query_nth validate their operands" {
+    const testing = std.testing;
+    const ret = @intFromEnum(Opcode.ret);
+    const text = @intFromEnum(Opcode.offer_choice_text);
+    const far = @intFromEnum(Opcode.offer_choice_text_far);
+    const nth = @intFromEnum(Opcode.query_nth);
+    try testing.expectEqual(@as(u8, 0x73), text);
+    try testing.expectEqual(@as(u8, 0x74), far);
+    try testing.expectEqual(@as(u8, 0x75), nth);
+    try validate(&.{ text, 5, 0, 0, 1, ret });
+    try testing.expectError(error.InvalidJumpTarget, validate(&.{ text, 7, 0, 0, 1, ret }));
+    try testing.expectError(error.InvalidOperand, validate(&.{ text, 5, 0, 0, 2, ret }));
+    try validate(&.{ far, 7, 0, 0, 0, 0, 0, ret });
+    try testing.expectError(error.TruncatedBytecode, validate(&.{ far, 5, 0, 0, 0, 0 }));
+    try validate(&.{ nth, 1, 0, 3, ret });
+    try testing.expectError(error.InvalidOperand, validate(&.{ nth, 1, 0, 4, ret }));
 }
 
 test "P74-18: choice_prompt is 0x72 and takes one flags byte with bit 0 only" {
