@@ -1,0 +1,27 @@
+# pick draws among a pattern's matches; a match with no weight is never drawn, and the
+# pattern's other argument may read a property, so two picks draw a zone and then its event.
+# pins: D-370
+# ticks: 3
+# expect line: Hero: "Zone Work, event E 1."
+
+scene Nightdesk:
+  cast: Hero, Pilot
+
+entity Work, Home, E1, E2
+relation Zone(z)
+relation Unseen(zone, event)
+property Weight(z, value)
+property Current(who, zone)
+property Next(who, event)
+
+remember Zone(Work)
+remember Zone(Home)
+remember Weight(Work, 3)
+remember Unseen(Work, E1)
+remember Unseen(Home, E2)
+
+routine Draw(Hero):
+  wait 1 ticks
+  pick z where Zone(z) weighted by Weight(z) into Current(Hero)
+  pick e where Unseen(Current(Hero), e) into Next(Hero)
+  say Hero: "Zone {Current(Hero)}, event {Next(Hero)}."

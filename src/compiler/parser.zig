@@ -157,6 +157,19 @@ pub const Stmt = union(enum) {
         line: u32,
         col: u32,
     },
+    /// `pick v where Rel(...) [weighted by W(v)] into Rel(S)` (P74-21, D-370): one match of
+    /// the pattern, drawn from the run's dice, into a property.
+    pick_into: struct {
+        variable: []const u8,
+        pattern: FactPattern,
+        /// The pattern's other argument when it reads a property, as in
+        /// `Unseen(Current(Player), e)`; that argument's text is the read's relation.
+        read: ?FactPattern = null,
+        weight: ?FactPattern = null,
+        target: FactPattern,
+        line: u32,
+        col: u32,
+    },
     /// `ask Player "prompt" into Rel` or `into Rel(S)` (P74-10, D-362): the next typed line
     /// answers, stored as an entity named `#text:<answer>`. `into Rel` stores on the entity
     /// asked, so `target.args` always holds the subject.
@@ -7185,6 +7198,10 @@ pub const Parser = struct {
                         try list.append(stmt);
                         continue;
                     }
+                    if (try self.take_pick(start)) |stmt| {
+                        try list.append(stmt);
+                        continue;
+                    }
                     if (std.mem.eql(u8, start.slice, "echo")) {
                         try self.advance();
                         if (self.current.tag == .kw_is or self.current.tag == .kw_are) {
@@ -7649,6 +7666,62 @@ pub const Parser = struct {
         }
         if (self.current.tag != .identifier) return self.error_at(self.current, "expected a whole number or a property, such as 5 or Boost(Hero)", .{});
         return .{ .fact = try self.parse_fact_pattern() };
+    }
+
+    /// `pick v where Rel(...) [weighted by W(v)] into Rel(S)` (P74-21, D-370). Null, consuming
+    /// nothing, unless `pick` is followed on its line by a name and `where`, so `pick` stays
+    /// usable as a name. One pattern argument may read a property, `Rel(Current(Player), v)`.
+    fn take_pick(self: *Parser, start: Token) !?Stmt {
+        if (!std.mem.eql(u8, start.slice, "pick") or self.current.slice.ptr != start.slice.ptr) return null;
+        const save_lexer = self.lexer.*;
+        const save_current = self.current;
+        const save_last = self.last_line;
+        try self.advance();
+        const var_tok = self.current;
+        const is_pick = var_tok.tag == .identifier and var_tok.line == start.line and blk: {
+            try self.advance();
+            break :blk std.mem.eql(u8, self.current.slice, "where") and self.current.line == start.line;
+        };
+        if (!is_pick) {
+            self.lexer.* = save_lexer;
+            self.current = save_current;
+            self.last_line = save_last;
+            return null;
+        }
+        try self.advance();
+        const rel_tok = try self.expect(.identifier);
+        _ = try self.expect(.lparen);
+        var args = std.array_list.Managed([]const u8).init(self.allocator);
+        var read: ?FactPattern = null;
+        while (self.current.tag != .rparen and self.current.tag != .eof) {
+            const arg = try self.expect(.identifier);
+            if (self.current.tag == .lparen) {
+                if (read != null) return self.error_at(arg, "a pick's pattern may read one property, such as Unseen(Current(Player), e)", .{});
+                read = try self.finish_fact_pattern(arg.slice);
+            }
+            try args.append(arg.slice);
+            if (self.current.tag == .comma) try self.advance();
+        }
+        _ = try self.expect(.rparen);
+        if (args.items.len == 0) return self.error_at(rel_tok, "fact pattern '{s}' expects at least one argument", .{rel_tok.slice});
+        try self.fact_uses.append(self.allocator, .{ .relation = rel_tok.slice, .count = args.items.len, .at = rel_tok, .third = null });
+        var weight: ?FactPattern = null;
+        if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "weighted")) {
+            try self.advance();
+            try self.take_word("by");
+            weight = try self.parse_fact_pattern();
+        }
+        try self.take_word("into");
+        const target = try self.parse_fact_pattern();
+        return Stmt{ .pick_into = .{
+            .variable = var_tok.slice,
+            .pattern = .{ .relation = rel_tok.slice, .args = try args.toOwnedSlice() },
+            .read = read,
+            .weight = weight,
+            .target = target,
+            .line = @intCast(start.line),
+            .col = @intCast(start.col),
+        } };
     }
 
     /// `ask Player "prompt" into Rel` or `into Rel(S)` (P74-10, D-362). Null, consuming

@@ -233,6 +233,11 @@ pub const Opcode = enum(u8) {
     /// bit 1: no fixed argument is pushed; other bits refused). Pops the index, then the fixed
     /// argument unless bit 1, and pushes the match's value, or 0 when there are fewer matches.
     query_nth = 0x75,
+    /// P74-21 (D-370): u16 relation, u8 flags (`PICK_*`), u16 weight relation (0 unless
+    /// weighted). Pops the fixed argument (unless `PICK_NO_FIXED`), the target relation, and
+    /// the target subject; writes one match drawn from the run's dice, or forgets the target
+    /// when no match has weight.
+    pick_into = 0x76,
 };
 
 /// The most values one `say` text may name (D-227).
@@ -258,6 +263,12 @@ pub const ADJUST_FLAGS: u8 = ADJUST_LOWER | ADJUST_AMOUNT_SIGNED | ADJUST_SCALE_
 pub const MAX_NEAR_BYTECODE_LEN: usize = std.math.maxInt(u16);
 /// Fixed slot capacity of `EmittedCue.args`.
 pub const MAX_CUE_ARGS: u8 = 4;
+/// `pick_into` flags (P74-21, D-370): the variable is the pattern's object; the pattern has no
+/// other argument; a weight relation follows; its values are signed, so a negative one is 0.
+pub const PICK_OBJECT: u8 = 1;
+pub const PICK_NO_FIXED: u8 = 2;
+pub const PICK_WEIGHTED: u8 = 4;
+pub const PICK_WEIGHT_SIGNED: u8 = 8;
 /// Stack places a handler that reads its locals starts with: three arguments and eight guard
 /// bindings (D-161). An expanded choice's variable takes the next place (P74-20, D-369).
 pub const CUE_LOCAL_SLOTS: u8 = 11;
@@ -477,6 +488,18 @@ pub fn validate(code: []const u8) ValidationError!void {
                 if (pc >= code.len) return error.TruncatedBytecode;
                 if (code[pc] & ~@as(u8, 3) != 0) return error.InvalidOperand;
                 pc += 1;
+            },
+            .pick_into => {
+                try skip_bytes(code, &pc, 2);
+                if (pc + 3 > code.len) return error.TruncatedBytecode;
+                const flags = code[pc];
+                const weight = std.mem.readInt(u16, code[pc + 1 ..][0..2], .little);
+                if (flags & ~@as(u8, 15) != 0) return error.InvalidOperand;
+                // A weight relation comes with the weighted flag and only then, and signed
+                // weights only with a weight.
+                if ((flags & PICK_WEIGHTED != 0) != (weight != 0)) return error.InvalidOperand;
+                if (flags & PICK_WEIGHT_SIGNED != 0 and flags & PICK_WEIGHTED == 0) return error.InvalidOperand;
+                pc += 3;
             },
         }
     }
@@ -810,6 +833,20 @@ test "P74-20: offer_choice_text and query_nth validate their operands" {
     try testing.expectError(error.TruncatedBytecode, validate(&.{ far, 5, 0, 0, 0, 0 }));
     try validate(&.{ nth, 1, 0, 3, ret });
     try testing.expectError(error.InvalidOperand, validate(&.{ nth, 1, 0, 4, ret }));
+}
+
+test "P74-21: pick_into is 0x76 and ties its weight relation to its weighted flag" {
+    const testing = std.testing;
+    const ret = @intFromEnum(Opcode.ret);
+    const pick = @intFromEnum(Opcode.pick_into);
+    try testing.expectEqual(@as(u8, 0x76), pick);
+    try validate(&.{ pick, 1, 0, 3, 0, 0, ret });
+    try validate(&.{ pick, 1, 0, 4 | 8, 2, 0, ret });
+    try testing.expectError(error.InvalidOperand, validate(&.{ pick, 1, 0, 16, 0, 0, ret }));
+    try testing.expectError(error.InvalidOperand, validate(&.{ pick, 1, 0, 4, 0, 0, ret }));
+    try testing.expectError(error.InvalidOperand, validate(&.{ pick, 1, 0, 0, 2, 0, ret }));
+    try testing.expectError(error.InvalidOperand, validate(&.{ pick, 1, 0, 8, 0, 0, ret }));
+    try testing.expectError(error.TruncatedBytecode, validate(&.{ pick, 1, 0, 4, 2 }));
 }
 
 test "P74-18: choice_prompt is 0x72 and takes one flags byte with bit 0 only" {

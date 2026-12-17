@@ -335,6 +335,10 @@ fn adjusted_value(world: *const World, subj: EntityId, rel: RelationKind, flags:
     return if (signed) @bitCast(@as(i32, @intCast(result))) else @intCast(result);
 }
 
+/// The most matches one listed choice or `pick` reads (P74-20, P74-21, D-370): above it the
+/// statement is refused with `TooManyMatches`.
+pub const MAX_MATCHES: usize = 256;
+
 pub const VM = struct {
     allocator: std.mem.Allocator,
     world: *World,
@@ -1155,17 +1159,53 @@ pub const VM = struct {
     /// are numbered as the script first names them, so ascending is declaration order: S2
     /// before S10. Facts are unique, so no value repeats for one fixed argument.
     fn nth_match(self: *VM, rel: RelationKind, object: bool, fixed: ?u32, index: u32) !u32 {
-        var values = std.array_list.Managed(u32).init(self.allocator);
-        defer values.deinit();
+        var buf: [MAX_MATCHES]u32 = undefined;
+        const values = try self.matches_of(rel, object, fixed, &buf);
+        return if (index < values.len) values[index] else 0;
+    }
+
+    /// The distinct values a pattern's variable takes, ascending: in declaration order for
+    /// things (ids are handed out as the script names them), by value for numbers. The one
+    /// enumerator behind listed choices (D-369) and `pick` (D-370). Past `MAX_MATCHES` the
+    /// statement is refused rather than drawing from or listing a silent prefix.
+    fn matches_of(self: *VM, rel: RelationKind, object: bool, fixed: ?u32, out: *[MAX_MATCHES]u32) ![]u32 {
+        var n: usize = 0;
         const fixed_id: ?EntityId = if (fixed) |v| EntityId.from_int(v) else null;
         var it = if (object) self.world.query(fixed_id, rel, null) else self.world.query(null, rel, if (fixed) |v| v else null);
         while (it.next()) |fact| {
             const value = if (object) fact.object_or_value else fact.subject.to_int();
-            if (std.mem.indexOfScalar(u32, values.items, value) == null) try values.append(value);
+            if (std.mem.indexOfScalar(u32, out[0..n], value) != null) continue;
+            if (n == MAX_MATCHES) return error.TooManyMatches;
+            out[n] = value;
+            n += 1;
         }
-        if (index >= values.items.len) return 0;
-        std.mem.sort(u32, values.items, {}, std.sort.asc(u32));
-        return values.items[index];
+        std.mem.sort(u32, out[0..n], {}, std.sort.asc(u32));
+        return out[0..n];
+    }
+
+    /// One draw among `matches` (P74-21, D-370): uniform, or by each match's weight, where a
+    /// missing or negative weight is 0. Null when no match has weight; the dice roll only
+    /// when one does.
+    fn draw_match(self: *VM, matches: []const u32, weight_rel: ?RelationKind, signed: bool) !?u32 {
+        var weights: [MAX_MATCHES]u32 = undefined;
+        var total: u64 = 0;
+        for (matches, 0..) |m, i| {
+            var w: u32 = 1;
+            if (weight_rel) |wr| {
+                w = self.world.get_property(EntityId.from_int(m), wr) orelse 0;
+                if (signed and @as(i32, @bitCast(w)) < 0) w = 0;
+            }
+            weights[i] = w;
+            total += w;
+        }
+        if (total == 0) return null;
+        if (total > std.math.maxInt(u32)) return error.PickWeightTooLarge;
+        var r = self.active_dice().roll(@intCast(total));
+        for (matches, weights[0..matches.len]) |m, w| {
+            if (r <= w) return m;
+            r -= w;
+        }
+        unreachable;
     }
 
     fn said_text(self: *VM, line: EntityId) !EntityId {
@@ -2376,6 +2416,25 @@ pub const VM = struct {
                     const text = EntityId.from_int(try f.pop());
                     const bound: ?u32 = if (flags & 1 != 0) try f.pop() else null;
                     try dialogue_mod.offer_bound(self.world, f.owner, try self.said_text(text), body_pc, source_index, bound);
+                },
+                .pick_into => {
+                    const rel_raw = try read_u16(code, &f.pc);
+                    const flags = try read_u8(code, &f.pc);
+                    const weight_raw = try read_u16(code, &f.pc);
+                    if (flags & ~@as(u8, 15) != 0) return error.InvalidOperand;
+                    const fixed: ?u32 = if (flags & bytecode_mod.PICK_NO_FIXED != 0) null else try f.pop();
+                    const target = RelationKind.from_int(try to_u16_operand(try f.pop()));
+                    const subject = EntityId.from_int(try f.pop());
+                    if (rel_raw == 0 or self.world.get_relation_meta(RelationKind.from_int(rel_raw)) == null) return error.InvalidOperand;
+                    const weight_rel: ?RelationKind = if (flags & bytecode_mod.PICK_WEIGHTED != 0) RelationKind.from_int(weight_raw) else null;
+                    if (weight_rel) |wr| if (self.world.get_relation_meta(wr) == null) return error.InvalidOperand;
+                    var buf: [MAX_MATCHES]u32 = undefined;
+                    const matches = try self.matches_of(RelationKind.from_int(rel_raw), flags & bytecode_mod.PICK_OBJECT != 0, fixed, &buf);
+                    if (try self.draw_match(matches, weight_rel, flags & bytecode_mod.PICK_WEIGHT_SIGNED != 0)) |value| {
+                        try self.world.remember(subject, target, value, 0);
+                    } else {
+                        _ = self.world.forget(subject, target, null);
+                    }
                 },
                 .query_nth => {
                     const rel_raw = try read_u16(code, &f.pc);

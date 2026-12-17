@@ -660,6 +660,7 @@ pub fn written_relations(allocator: std.mem.Allocator, ast: *const parser_mod.AS
                 .remember => |r| try set.put(r.relation, {}),
                 .adjust => |a| try set.put(a.target.relation, {}),
                 .roll_into => |r| try set.put(r.target.relation, {}),
+                .pick_into => |p| try set.put(p.target.relation, {}),
                 .ask => |a| try set.put(a.target.relation, {}),
                 .loop_stmt => |b| try remembers(set, b),
                 .if_stmt => |x| {
@@ -3486,6 +3487,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 }
                 try self.chunk.emit_remember(0);
             },
+            .pick_into => |p| try self.compile_pick(p),
             .ask => |a| {
                 // `ask` (P74-10, D-362): subject, relation, and the prompt as a `say` renders
                 // it, then `ask`, which narrates the prompt itself when the ask opens, so a
@@ -4461,6 +4463,73 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         for (exhausted.items) |pc| try self.patch_jump(pc, pop_pc);
         _ = try self.chunk.emit_op(.pop);
         try self.patch_jump(done, self.chunk.count());
+    }
+
+    /// `pick v where Rel(...) [weighted by W(v)] into Rel(S)` (P74-21, D-370): pushes the
+    /// target's subject and relation, then the pattern's other argument (a thing, a local, or a
+    /// property's value), then `pick_into`, which draws among the matches in declaration order.
+    fn compile_pick(self: *Codegen, p: @FieldType(parser_mod.Stmt, "pick_into")) !void {
+        self.error_context = p.variable;
+        if (!is_variable_name(p.variable) or self.local_index(p.variable) != null) return error.PickVariable;
+        const pat = p.pattern;
+        var at: ?usize = null;
+        for (pat.args, 0..) |arg, i| if (std.mem.eql(u8, arg, p.variable)) {
+            if (at != null) return error.PickPattern;
+            at = i;
+        };
+        self.error_context = pat.relation;
+        if (pat.args.len > 2 or at == null) return error.PickPattern;
+        const fixed: ?[]const u8 = if (pat.args.len == 2) pat.args[1 - at.?] else null;
+        if (fixed) |name| if (p.read == null and (std.mem.eql(u8, name, "_") or (is_variable_name(name) and self.local_index(name) == null))) {
+            self.error_context = name;
+            return error.PickPattern;
+        };
+        const rel = try self.resolve_relation(pat.relation);
+        try self.relation_reads.note(self.allocator, pat.relation);
+
+        // The target: one subject, a property, and not kept, since a kept fact outlives the
+        // rewind that replays the draw (D-360).
+        const target = p.target;
+        self.error_context = target.relation;
+        if (target.args.len != 1 or std.mem.eql(u8, target.args[0], "_")) return error.PickTarget;
+        const target_rel = try self.resolve_relation(target.relation);
+        const is_property = if (self.world.get_relation_meta(target_rel)) |meta| meta.rel_type == .property else false;
+        if (!is_property) return error.PickTarget;
+        if (self.world.is_kept_name(target.relation)) return error.PickIntoKept;
+        try self.relation_writes.note(self.allocator, target.relation);
+        if (at.? == 0) try self.world.declare_object_kind(target_rel, .entity) else try self.world.declare_object_kind(target_rel, self.world.object_kind(rel));
+
+        var flags: u8 = 0;
+        if (at.? == 1) flags |= bytecode_mod.PICK_OBJECT;
+        if (fixed == null) flags |= bytecode_mod.PICK_NO_FIXED;
+        var weight_rel: u16 = 0;
+        if (p.weight) |w| {
+            self.error_context = w.relation;
+            if (w.args.len != 1 or !std.mem.eql(u8, w.args[0], p.variable)) return error.PickWeight;
+            weight_rel = (try self.number_property(w.relation)).to_int();
+            try self.relation_reads.note(self.allocator, w.relation);
+            flags |= bytecode_mod.PICK_WEIGHTED;
+            if (self.signed_value(w.relation)) flags |= bytecode_mod.PICK_WEIGHT_SIGNED;
+        }
+
+        try self.emit_entity_arg(target.args[0], try self.entity_arg(target.args[0]));
+        try self.chunk.emit_push_relation(target_rel);
+        if (p.read) |r| {
+            self.error_context = r.relation;
+            if (r.args.len != 1 or std.mem.eql(u8, r.args[0], "_")) return error.PickRead;
+            const read_rel = try self.resolve_relation(r.relation);
+            const read_property = if (self.world.get_relation_meta(read_rel)) |meta| meta.rel_type == .property else false;
+            if (!read_property) return error.PickRead;
+            try self.relation_reads.note(self.allocator, r.relation);
+            _ = try self.emit_pattern_args(r, false);
+            _ = try self.chunk.emit_op(.query_property);
+        } else if (fixed) |name| {
+            try self.emit_entity_arg(name, try self.entity_arg(name));
+        }
+        _ = try self.chunk.emit_op(.pick_into);
+        try self.chunk.emit_u16(rel.to_int());
+        try self.chunk.emit_u8(flags);
+        try self.chunk.emit_u16(weight_rel);
     }
 
     /// Pushes a choice's filled-in text, as a `say` line is filled in (D-227, D-356), warning

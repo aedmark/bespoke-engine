@@ -1280,6 +1280,12 @@ fn failure_message(err: anyerror) []const u8 {
         error.StatusRelation => "a status line reads a property the script declares; this one is not declared",
         error.StatusSubject => "a status line reads a thing the script declares; this one is not declared",
         error.StatusTooWide => "this status line can fill past 76 columns at its widest values; shorten it or declare narrower ranges ('from A to B')",
+        error.PickVariable => "'pick' names a new lowercase variable, such as 'pick e where Unseen(Work, e) into Next(Player)'",
+        error.PickPattern => "a pick's pattern names its variable once, with at most one other argument: a thing, a handler's parameter, or a property such as Current(Player)",
+        error.PickTarget => "'pick' writes a property of one thing, such as 'into Next(Player)'",
+        error.PickIntoKept => "'pick' cannot write a kept property: a rewind replays the draw but keeps the kept fact",
+        error.PickWeight => "'weighted by' reads a number property of the picked thing, such as 'weighted by Weight(z)'",
+        error.PickRead => "a pick's pattern reads a property of one thing, such as Current(Player)",
         error.ChoiceEachPattern => "a choice lists the matches of one fact with one new variable, such as 'where CaseFile(Player, f)'",
         error.ChoiceWindowWithoutMatch => "'from' and 'take' need a 'where' that names a new variable to list, such as 'where CaseFile(Player, f)'",
         error.ChoiceEachTake => "a set with more than one listed choice gives each one a 'take'",
@@ -4538,4 +4544,33 @@ test "P74-20 / D-369: a listed choice is refused where its variable has no slot 
     try testing.expect(fits.is_valid);
     const open = check_source(testing.allocator, head ++ "routine Go(Hero):\n  choice \"{f}\" where CaseFile(Hero, f):\n    say Pilot: \"x\"\n  choice \"Back\":\n    say Pilot: \"y\"\n");
     try testing.expect(open.is_valid);
+}
+
+test "P74-21 / D-370: pick refuses a bound or doubled variable, a kept or set target, and a stray weight" {
+    const testing = std.testing;
+    const head = "scene Hall:\n  cast: Hero, Pilot\nprofile \"hall\"\nentity S1\nrelation Zone(z)\nrelation Pair(a, b)\nproperty Weight(z, value)\nproperty Got(who, z)\nkept property Kept(who, z)\nrelation Flag(who, z)\nproperty Name(who, z)\n";
+    const Case = struct { body: []const u8, kind: []const u8 };
+    const cases = [_]Case{
+        .{ .body = "routine Go(Hero):\n  pick z where Pair(z, z) into Got(Hero)\n", .kind = "PickPattern" },
+        .{ .body = "routine Go(Hero):\n  pick z where Pair(z, y) into Got(Hero)\n", .kind = "PickPattern" },
+        .{ .body = "routine Go(Hero):\n  pick z where Pair(Hero, S1) into Got(Hero)\n", .kind = "PickPattern" },
+        .{ .body = "routine Go(Hero):\n  pick z where Zone(z) into Kept(Hero)\n", .kind = "PickIntoKept" },
+        .{ .body = "routine Go(Hero):\n  pick z where Zone(z) into Flag(Hero)\n", .kind = "PickTarget" },
+        .{ .body = "routine Go(Hero):\n  pick z where Zone(z) weighted by Weight(Hero) into Got(Hero)\n", .kind = "PickWeight" },
+        .{ .body = "routine Go(Hero):\n  pick z where Pair(Flag(Hero), z) into Got(Hero)\n", .kind = "PickRead" },
+        .{ .body = "on cue Ask(Hero, z):\n  pick z where Zone(z) into Got(Hero)\n", .kind = "PickVariable" },
+    };
+    for (cases) |c| {
+        const source = try std.mem.concat(testing.allocator, u8, &.{ head, c.body });
+        defer testing.allocator.free(source);
+        const res = check_source(testing.allocator, source);
+        if (res.is_valid or !std.mem.eql(u8, c.kind, res.kind())) {
+            std.debug.print("case {s}: got {s} {s}\n", .{ c.body, if (res.is_valid) "valid" else res.kind(), if (res.is_valid) "" else res.message() });
+            return error.TestUnexpectedResult;
+        }
+    }
+    // A handler's parameter may be the fixed argument, and `pick` stays usable as a name.
+    const ok = check_source(testing.allocator, head ++ "on cue Ask(Hero, who):\n  pick z where Pair(who, z) weighted by Weight(z) into Got(who)\n");
+    if (!ok.is_valid) std.debug.print("{s}\n", .{ok.message()});
+    try testing.expect(ok.is_valid);
 }

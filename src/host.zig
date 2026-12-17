@@ -9514,3 +9514,116 @@ test "P74-20 / D-369: a listed choice's body reads its match, in a routine and i
     try testing.expectEqual(world.lookup_entity("S1").?.to_int(), world.get_property(hero, picked).?);
     try testing.expectEqual(@as(?u32, 2), world.get_property(charge, after));
 }
+
+test "P74-21 / D-370: pick draws by weight, skips weight 0, reads a property argument, and forgets on an empty set" {
+    const compiler = @import("compiler.zig");
+    const source =
+        \\scene Shiftroom:
+        \\  cast: Hero, Charge
+        \\entity Work, Home, Body, E1, E2, E10
+        \\relation Zone(z)
+        \\relation Unseen(zone, event)
+        \\property Weight(z, value) from -5 to 9
+        \\property Current(who, zone)
+        \\property Next(who, event)
+        \\remember Zone(Work)
+        \\remember Zone(Home)
+        \\remember Zone(Body)
+        \\remember Weight(Work, 5)
+        \\remember Weight(Home, 2)
+        \\remember Weight(Body, -3)
+        \\remember Unseen(Work, E10)
+        \\remember Unseen(Work, E2)
+        \\remember Unseen(Home, E1)
+        \\routine Draw(Hero):
+        \\  wait 1 ticks
+        \\  loop:
+        \\    pick z where Zone(z) weighted by Weight(z) into Current(Hero)
+        \\    pick e where Unseen(Current(Hero), e) into Next(Hero)
+        \\    wait 1 ticks
+        \\
+    ;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, source);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    const current = world.lookup_relation("Current").?;
+    const next = world.lookup_relation("Next").?;
+    const work = world.lookup_entity("Work").?.to_int();
+    const home = world.lookup_entity("Home").?.to_int();
+    var works: usize = 0;
+    var homes: usize = 0;
+    var e2_first: usize = 0;
+    for (0..700) |_| {
+        _ = try tick(&vm, &compiled);
+        const zone = world.get_property(hero, current).?;
+        const event = world.get_property(hero, next).?;
+        // Body has a negative weight, which counts as 0, so it is never drawn.
+        try testing.expect(zone == work or zone == home);
+        if (zone == work) {
+            works += 1;
+            if (event == world.lookup_entity("E2").?.to_int()) e2_first += 1 else try testing.expectEqual(world.lookup_entity("E10").?.to_int(), event);
+        } else {
+            homes += 1;
+            try testing.expectEqual(world.lookup_entity("E1").?.to_int(), event);
+        }
+    }
+    // 5 to 2 over 700 draws expects 500 Work; a fair draw lands within 70 of it.
+    try testing.expect(works > 430 and works < 570);
+    try testing.expectEqual(@as(usize, 700), works + homes);
+    // The event pick is uniform between Work's two events.
+    try testing.expect(e2_first > works / 2 - 60 and e2_first < works / 2 + 60);
+
+    // Once every zone weighs 0, the zone pick forgets Current, so the event pick reads no zone
+    // and forgets Next too; neither rolls.
+    try world.remember(world.lookup_entity("Work").?, world.lookup_relation("Weight").?, 0, 0);
+    try world.remember(world.lookup_entity("Home").?, world.lookup_relation("Weight").?, 0, 0);
+    _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(?u32, null), world.get_property(hero, current));
+    try testing.expectEqual(@as(?u32, null), world.get_property(hero, next));
+}
+
+test "P74-21 / D-370: pick draws among 256 matches and is refused past them" {
+    const compiler = @import("compiler.zig");
+    const source =
+        \\scene Shiftroom:
+        \\  cast: Hero, Charge
+        \\relation Many(who, n)
+        \\property Got(who, n)
+        \\routine Draw(Hero):
+        \\  wait 1 ticks
+        \\  pick n where Many(Hero, n) into Got(Hero)
+        \\
+    ;
+    for ([_]u32{ 256, 257 }) |count| {
+        var world = try World.init(testing.allocator, 1024 * 1024);
+        defer world.deinit();
+        var spatial = SpatialSystem.init(testing.allocator);
+        defer spatial.deinit();
+        var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, source);
+        defer compiled.deinit();
+        var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+        defer vm.deinit();
+        _ = try start_script(&world, &spatial, &vm, &compiled);
+        const hero = world.lookup_entity("Hero").?;
+        for (0..count) |i| try world.remember(hero, world.lookup_relation("Many").?, @intCast(i + 1), 0);
+        var failed = false;
+        for (0..3) |_| _ = tick(&vm, &compiled) catch |err| {
+            try testing.expectEqual(error.TooManyMatches, err);
+            failed = true;
+            break;
+        };
+        try testing.expectEqual(count > 256, failed);
+        if (!failed) {
+            const got = world.get_property(hero, world.lookup_relation("Got").?).?;
+            try testing.expect(got >= 1 and got <= 256);
+        }
+    }
+}

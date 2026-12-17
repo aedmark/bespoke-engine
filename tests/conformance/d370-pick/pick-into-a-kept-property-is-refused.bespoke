@@ -1,0 +1,13 @@
+# A kept fact outlives the rewind that replays a draw, so pick cannot write one.
+# pins: D-370
+# expect error: PickIntoKept 13:29
+
+scene Nightdesk:
+  cast: Hero, Pilot
+
+profile "nightdesk"
+relation Zone(z)
+kept property Last(who, zone)
+
+routine Draw(Hero):
+  pick z where Zone(z) into Last(Hero)

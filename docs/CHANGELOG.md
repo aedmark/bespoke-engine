@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Pick a match (P74-21, D-370):** `pick z where Zone(z) weighted by Weight(z) into Current(Player)` draws one match from the run's dice, uniform or by a weight property where a missing weight is 0. One argument may read a property, so `pick e where Unseen(Current(Player), e) into Next(Player)` draws from the zone just picked. With nothing to draw, the target is forgotten. A pick or a listed choice reads at most 256 matches.
 - **Choices read facts and list them (P74-20, D-369):** a choice's text fills in placeholders as a `say` line does. `choice "{Label(f)}" where CaseFile(Player, f) from Page(Player) take 7` offers one choice per match, in the order the script names the things, with `f` bound in the choice's body. `from` and `take` page a long list. A package using either needs this release.
 - **A status line (P74-19, D-368):** `status: "REP {Rep(Player)} | ..."` shows a game's numbers across the top of the stage, filled from facts every frame; a scene may declare its own line or `status: none`. Check refuses a line that could pass 76 columns. The developer HUD's line replaces it under F8.
 - **A prompt over a choice set (P74-18, D-367):** `prompt "Body"` or `prompt "Heading": "Body"` on the line before a script's choices shows the question, and a heading on its own row, in the dialogue panel above the answers. A prompt holds 480 bytes and a heading 64; placeholders fill in as in `say`. A package with a prompt needs this release.
