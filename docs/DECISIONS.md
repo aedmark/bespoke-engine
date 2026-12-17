@@ -4260,6 +4260,8 @@ A broadcaster seeking to report unarrested crimes selects the nearest unaware en
 
 **Consequences.** `wait until roll ...` now resumes in packages built by any 1.x compiler, on readers with this change; a reader from 1.11 or earlier still never ends it. No golden changed, since no script used compound conditions.
 
+**Correction (2026-12-16, P74-13).** Point 4 says a reader from 1.11 or earlier refuses the package with `InvalidOpcode`. It refuses it at load with `InvalidBytecode`: the loader reports every `bytecode.validate` failure but size by that name (`src/package.zig`). The decision is unchanged.
+
 ## D-336 `else if` Chains and the `if P` / `if not P` Warning (2026-12-12, status: accepted; P73-02, extends D-271)
 
 **Context.** An `if` took one `else:` (D-271), so a third case nested an `if` inside it. Scripts wrote `if P:` then `if not P:` instead: 195 such pairs across the proofs, scenarios, and scripts. When the first block forgets P (or the reverse), the second runs too: The Paper Kingdom answered "extinguish match" with "You shake out the match." and then "It isn't lit." (jam F11 found the same in its own game).
@@ -4414,6 +4416,8 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 **Consequences.** Spec, guide task index, compatibility notes, and a compat fixture (`format-1-compare`) say so; seven conformance cases pin the operators, the missing value, the signed axis, the wait, the choice guard, and three refusals. Breaking the signed flag and an operator each made cases fail. No shipped script changes: the one `points of` (Grog) and the Paper Kingdom ladder are counts and totals, and the exact-value tests (`Volume(CupA, 0)`) are equality, which stays. Not part of this item: printing a stored number in a `say` line, and arithmetic on a number (`remember Gold(Hero, ...)` can only set a fixed value).
 
 **Alternatives:** `<=`/`>=` only (no `>` or `<`, leaving a "greater than" to `>= N+1`); a missing value reading as 0 (`<= 3` would hold for someone with no Gold); refusing axes (negative values left to exact tests); lowering to existing opcodes (`query_has` with `points of`), which cannot say "at most" and misorders axes; `when` and `where` terms (a package format change like D-349).
+
+**Correction (2026-12-16, P74-13).** The format note says a reader from 1.12 or earlier refuses the package by `InvalidOpcode` at load. The loader reports it as `InvalidBytecode`, its name for every `bytecode.validate` failure but size (`src/package.zig`). The decision is unchanged.
 
 ## D-351 Starter and Browser Page Friction From the Jam Game (2026-12-13, status: accepted; P72-05, extends D-194, D-275, D-332, D-333)
 **Context.** Building The Purser's Ledger with the 1.9.0 starter (jam F1 to F15) left seven open items on `main`: a failed `bespoke init --engine ../x` named no path (F1); the starter's `zig build test` read scripts and art at run time, so Zig cached a passing run after a script broke (F2); every headless run ended with a rewind self-test from the proof era, printing "REWINDING TO TICK 2" then "Tick 3" (F3); the starter's `.gitignore` lacked `dist/` (F4); the packer refused to replace its own earlier output (F8); the browser HUD advertised `[-]/[+] speed` keys the page ignores (F9); and after `game over` the page showed the ending and nothing else, with the clock still counting (F10).
