@@ -784,6 +784,13 @@ pub const PORTRAIT_RELATION = "Portrait";
 
 /// A lowercase first letter marks a variable wherever a name of a thing can stand (D-037,
 /// D-161). `true` and `false` are values, not names.
+/// A relation the engine shares with a script that declares it: a 1.0 author-facing name
+/// (P48-10). A name a later release adopted is the script's own once declared (D-180).
+fn is_engine_relation(name: []const u8) bool {
+    for (reserved_mod.AUTHOR_FACING) |entry| if (std.mem.eql(u8, entry.name, name)) return !entry.since.newer_than(reserved_mod.LANGUAGE);
+    return false;
+}
+
 pub fn is_variable_name(name: []const u8) bool {
     if (name.len == 0 or !std.ascii.isLower(name[0])) return false;
     return !std.mem.eql(u8, name, "true") and !std.mem.eql(u8, name, "false");
@@ -1054,6 +1061,8 @@ pub const Codegen = struct {
     /// has a known slot (P74-20, D-369): false in a `when` rule body that reads no row and in an
     /// `interrupt with` body, which run on top of the fiber they interrupt.
     stack_known: bool = true,
+    /// The relations the script declares, for `forget everything about` (P74-22, D-371).
+    script_relations: []const parser_mod.RelationDecl = &.{},
     /// Expanded choices whose bodies enclose the code being compiled; each holds one slot.
     bound_depth: u8 = 0,
     /// A `prompt` line waiting for the choice set after it (P74-18, D-367).
@@ -1527,6 +1536,7 @@ pub const Codegen = struct {
         }
 
         // 2. Intern declared relations
+        mut_self.script_relations = ast.relations.items;
         for (ast.relations.items) |rel| {
             try mut_self.check_relation_name(rel.name);
             try mut_self.check_thing_name(rel.name);
@@ -3488,6 +3498,19 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 try self.chunk.emit_remember(0);
             },
             .pick_into => |p| try self.compile_pick(p),
+            .forget_subject => |fs| {
+                // P74-22 (D-371): one `forget Rel(S)` per relation the script declares, kept
+                // ones included, so the line needs no new opcode. A 1.0 engine relation a script
+                // also names (`Looks`, `Knows`, ...) stays, since the engine shares it (D-180).
+                const subj = try self.entity_arg(fs.subject);
+                for (self.script_relations) |decl| {
+                    if (is_engine_relation(decl.name)) continue;
+                    try self.emit_entity_arg(fs.subject, subj);
+                    try self.chunk.emit_push_relation(try self.resolve_relation(decl.name));
+                    _ = try self.chunk.emit_op(.forget);
+                    try self.chunk.emit_u8(0);
+                }
+            },
             .ask => |a| {
                 // `ask` (P74-10, D-362): subject, relation, and the prompt as a `say` renders
                 // it, then `ask`, which narrates the prompt itself when the ask opens, so a

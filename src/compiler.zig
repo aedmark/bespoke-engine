@@ -4574,3 +4574,11 @@ test "P74-21 / D-370: pick refuses a bound or doubled variable, a kept or set ta
     if (!ok.is_valid) std.debug.print("{s}\n", .{ok.message()});
     try testing.expect(ok.is_valid);
 }
+
+test "P74-22 / D-371: forget everything about names one thing" {
+    const testing = std.testing;
+    const refused = check_source(testing.allocator, "scene Hall:\n  cast: Hero, Pilot\nproperty Gold(who, n)\nroutine Go(Hero):\n  forget everything about _\n");
+    try testing.expect(!refused.is_valid);
+    // `_` is not a name, so the parser refuses it before codegen sees the line.
+    try testing.expectEqualStrings("UnexpectedToken", refused.kind());
+}

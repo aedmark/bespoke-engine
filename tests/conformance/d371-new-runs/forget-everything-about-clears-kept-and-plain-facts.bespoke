@@ -1,0 +1,22 @@
+# forget everything about a thing forgets its facts in every relation the script declares,
+# kept ones included, so a Reset Data handler is one line.
+# pins: D-371
+# ticks: 3
+# expect line: Hero: "Before: 1 files, mood 4."
+# expect line: Hero: "After: 0 files, mood ?."
+
+scene Nightdesk:
+  cast: Hero, Pilot
+
+profile "nightdesk"
+entity E1
+kept relation CaseFile(who, entry)
+property Mood(who, value)
+
+routine Go(Hero):
+  wait 1 ticks
+  remember CaseFile(Hero, E1)
+  remember Mood(Hero, 4)
+  say Hero: "Before: {count CaseFile(Hero, _)} files, mood {Mood(Hero)}."
+  forget everything about Hero
+  say Hero: "After: {count CaseFile(Hero, _)} files, mood {Mood(Hero)}."

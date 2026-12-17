@@ -136,6 +136,12 @@ pub const Stmt = union(enum) {
         relation: []const u8,
         args: []const []const u8,
     },
+    /// `forget everything about <Subject>` (P74-22, D-371).
+    forget_subject: struct {
+        subject: []const u8,
+        line: u32,
+        col: u32,
+    },
     /// `raise Rel(S) by A [scaled by X / N]` and `lower ...` (P74-07, D-358).
     adjust: struct {
         target: FactPattern,
@@ -3539,11 +3545,7 @@ pub const Parser = struct {
                     try list.append(.{ .say = .{ .speaker = who, .text = text, .line = @intCast(at.line), .dialogue = true } });
                 },
                 .kw_remember => try list.append(try self.parse_remember_stmt()),
-                .kw_forget => {
-                    try self.advance();
-                    const pat = try self.parse_fact_pattern();
-                    try list.append(.{ .forget = .{ .relation = pat.relation, .args = pat.args } });
-                },
+                .kw_forget => try list.append(try self.parse_forget_stmt()),
                 .kw_wait => try list.append(try self.parse_wait_stmt()),
                 .kw_animate => try list.append(try self.parse_animate_stmt()),
                 // Number writes change facts as `remember` does, and the Studio editor keeps
@@ -6989,14 +6991,7 @@ pub const Parser = struct {
                 .kw_remember => {
                     try list.append(try self.parse_remember_stmt());
                 },
-                .kw_forget => {
-                    try self.advance();
-                    const pat = try self.parse_fact_pattern();
-                    try list.append(.{ .forget = .{
-                        .relation = pat.relation,
-                        .args = pat.args,
-                    } });
-                },
+                .kw_forget => try list.append(try self.parse_forget_stmt()),
                 .kw_now => {
                     try list.append(try self.parse_now_stmt());
                 },
@@ -7757,6 +7752,21 @@ pub const Parser = struct {
             break :blk .{ .relation = rel_tok.slice, .args = args };
         };
         return Stmt{ .ask = .{ .asked = asked_tok.slice, .prompt = prompt, .target = target, .line = @intCast(start.line), .col = @intCast(start.col) } };
+    }
+
+    /// `forget Rel(...)`, or `forget everything about <Subject>` (P74-22, D-371). A relation
+    /// name starts with a capital, so the lowercase `everything` cannot be one.
+    fn parse_forget_stmt(self: *Parser) !Stmt {
+        const start = self.current;
+        try self.advance();
+        if (self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "everything")) {
+            try self.advance();
+            try self.take_word("about");
+            const subject = try self.parse_name();
+            return .{ .forget_subject = .{ .subject = subject, .line = @intCast(start.line), .col = @intCast(start.col) } };
+        }
+        const pat = try self.parse_fact_pattern();
+        return .{ .forget = .{ .relation = pat.relation, .args = pat.args } };
     }
 
     /// `roll NdM into Rel(S)` or `roll A to B into Rel(S)` (P74-07, D-358).

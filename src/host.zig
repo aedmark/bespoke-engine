@@ -477,6 +477,7 @@ pub fn run_turn(
     if (reply.ending) |ending| {
         if (try endings.carry_out(vm, ending)) |text| {
             reply.text = if (text.len == 0) null else text;
+            if (ending == .restart) _ = try vm.fire_cue(compiled, RESTARTED_CUE, actor, null, null);
         } else if (!vm.offers_restore) {
             // RESTORE where the host keeps no saves asks again (D-275).
             reply.ending = null;
@@ -495,6 +496,10 @@ pub const BRANCH_EXPIRED_RELATION = "BranchExpired";
 pub const BRANCH_RESOLVES_CUE = "BranchResolves";
 /// Fired in the real world after a branch tears: `BranchExpires(<Branch>)` (D-235).
 pub const BRANCH_EXPIRES_CUE = "BranchExpires";
+/// Fired after RESTART has put the run back at the start of play: `Restarted(<Player>)`
+/// (P74-22, D-371). The opening does not run again, so kept facts stay as they are; this is
+/// where a script does what differs on a new run.
+pub const RESTARTED_CUE = "Restarted";
 /// The most facts one branch's `keep` lines copy back (D-235).
 const MAX_KEPT_FACTS: usize = 32;
 
@@ -9626,4 +9631,115 @@ test "P74-21 / D-370: pick draws among 256 matches and is refused past them" {
             try testing.expect(got >= 1 and got <= 256);
         }
     }
+}
+
+test "P74-22 / D-371: RESTART fires Restarted once over the start of play, and forget everything about clears a thing's own facts" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, world_mod.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const script =
+        \\clock: turns
+        \\entity Scene
+        \\player Hero
+        \\command Jumps: "jump"
+        \\command Wipes: "wipe"
+        \\profile "night"
+        \\scene Hall:
+        \\  cast: Hero
+        \\  marks: M
+        \\kept property Runs(who, n)
+        \\kept relation Filed(who, n)
+        \\property Gold(who, n)
+        \\remember Gold(Hero, 3)
+        \\transition to scene Hall
+        \\on cue Jumps(Hero):
+        \\  remember Filed(Hero, 7)
+        \\  lower Gold(Hero) by 1
+        \\  game over "You fall."
+        \\on cue Restarted(who):
+        \\  raise Runs(who) by 1
+        \\on cue Wipes(Hero):
+        \\  forget everything about Hero
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const hero = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    var endings = Endings.init(testing.allocator);
+    defer endings.deinit();
+    try endings.begin(&vm);
+    var interp = command_mod.Interpreter{};
+    var buf: [512]u8 = undefined;
+    const runs = world.lookup_relation("Runs").?;
+    const gold = world.lookup_relation("Gold").?;
+    const filed = world.lookup_relation("Filed").?;
+
+    // The first run starts without the cue.
+    try testing.expectEqual(@as(?u32, null), world.get_property(hero, runs));
+    for (0..2) |run| {
+        _ = try run_turn(&vm, &compiled, &interp, &endings, hero, "jump", &buf);
+        for (0..3) |_| _ = try tick(&vm, &compiled);
+        try testing.expect(game_over(&world));
+        try testing.expectEqual(@as(?u32, 2), world.get_property(hero, gold));
+        _ = try run_turn(&vm, &compiled, &interp, &endings, hero, "restart", &buf);
+        for (0..3) |_| _ = try tick(&vm, &compiled);
+        // Gold is back at the start of play; the kept count rose once per restart, and the
+        // kept fact written in the lost run stays.
+        try testing.expect(!game_over(&world));
+        try testing.expectEqual(@as(?u32, 3), world.get_property(hero, gold));
+        try testing.expectEqual(@as(?u32, @intCast(run + 1)), world.get_property(hero, runs));
+        try testing.expect(world.has_fact(hero, filed, 7));
+    }
+
+    // Reset Data: every relation the script declares, kept or not, and nothing the engine
+    // keeps for the player on stage.
+    const on_stage = world.fact_count();
+    _ = try run_turn(&vm, &compiled, &interp, &endings, hero, "wipe", &buf);
+    for (0..3) |_| _ = try tick(&vm, &compiled);
+    try testing.expectEqual(@as(?u32, null), world.get_property(hero, runs));
+    try testing.expectEqual(@as(?u32, null), world.get_property(hero, gold));
+    try testing.expect(!world.has_fact(hero, filed, 7));
+    // Exactly the three script facts went; the engine's own facts stay.
+    try testing.expectEqual(on_stage - 3, world.fact_count());
+}
+
+test "P74-22 / D-371: forget everything about skips a relation the engine shares and takes one the script owns" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene Hall:
+        \\  cast: Hero, Pilot
+        \\entity Plan, North
+        \\relation Knows(who, what)
+        \\relation Faces(who, way)
+        \\property Gold(who, n)
+        \\remember Knows(Pilot, Plan)
+        \\remember Faces(Pilot, North)
+        \\remember Gold(Pilot, 4)
+        \\remember Gold(Hero, 2)
+        \\routine Go(Hero):
+        \\  wait 1 ticks
+        \\  forget everything about Pilot
+        \\
+    );
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    for (0..3) |_| _ = try tick(&vm, &compiled);
+    const pilot = world.lookup_entity("Pilot").?;
+    // Knows is a 1.0 engine relation the script shares, so it stays; Faces came in 1.6, so a
+    // script that declares it owns it (D-180), and it goes with Gold. Hero's facts stay.
+    try testing.expect(world.has_fact(pilot, world.lookup_relation("Knows").?, world.lookup_entity("Plan").?.to_int()));
+    try testing.expect(!world.has_fact(pilot, world.lookup_relation("Faces").?, world.lookup_entity("North").?.to_int()));
+    try testing.expectEqual(@as(?u32, null), world.get_property(pilot, world.lookup_relation("Gold").?));
+    try testing.expectEqual(@as(?u32, 2), world.get_property(world.lookup_entity("Hero").?, world.lookup_relation("Gold").?));
 }
