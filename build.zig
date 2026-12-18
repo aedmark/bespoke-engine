@@ -706,6 +706,10 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("bench/browser.zig"),
             .target = wasm_target,
             .optimize = .ReleaseFast,
+            // `bench/run.js` compiles the module on the page's main thread, which Chrome
+            // refuses past 8 MB. With debug info it reached 8.6 MB in 1.14.0; stripped it is
+            // about 2 MB, and the timings are the same code.
+            .strip = true,
         }),
     });
     const fast_wasm_core = b.createModule(.{
