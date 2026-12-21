@@ -1,0 +1,9 @@
+# `waits` comes last on a button line, after the key.
+# pins: D-373
+# expect error: UnexpectedToken 9:1
+
+scene: Office
+cast: Player
+marks: Desk
+
+button Helps: "Help" waits key E

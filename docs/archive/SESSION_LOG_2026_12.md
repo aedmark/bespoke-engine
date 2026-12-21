@@ -1,6 +1,9 @@
 # Session Log Archive: December 2026
 
-Sessions 139 and 145 moved from `docs/HANDOFF.md` on 2026-12-02, Sessions 146 and 147 on 2026-12-05, Sessions 148 and 149 on 2026-12-06, and Session 150 on 2026-12-13. Session 161 on 2026-12-13, Session 162 on 2026-12-17. Note: session log numbers jump from 139 to 145 because Sessions 140 through 144 happened on standalone feature branches or prior consolidation passes without separate `HANDOFF.md` entries.
+Sessions 139 and 145 moved from `docs/HANDOFF.md` on 2026-12-02, Sessions 146 and 147 on 2026-12-05, Sessions 148 and 149 on 2026-12-06, and Session 150 on 2026-12-13. Session 161 on 2026-12-13, Session 162 on 2026-12-17, Session 163 on 2026-12-21. Note: session log numbers jump from 139 to 145 because Sessions 140 through 144 happened on standalone feature branches or prior consolidation passes without separate `HANDOFF.md` entries.
+
+### Session 163 (2026-12-13)
+- **`D-348` task index and `else` / `and` rewrite (P73-10; `docs/AUTHORING.md`, 20 scripts under `proofs/scripts/` and `scenarios/`).** The rewrite tool lives in the session scratchpad, not the repository; its rule is in D-348. Gotchas: the first scan counted one order of pair (182) and missed 150 more, so 334 pairs changed, not the 182 the scope named; 19 pairs stay because the first block waits, walks, or changes the tested relation; the packages change (an `else` is a jump), so byte comparison no longer proves a rewrite and the goldens, game tests, and `bespoke check` do. A new `bespoke` block in the guide must compile whole; a fragment is fenced as `text`. The tool's `if` merge needs the outer body to be only the inner `if`, so a comment line between them stops it.
 
 ### Session 162 (2026-12-12)
 - **Phase 73 roadmapped (P73-01 to P73-12).** A readability review of the script language (spec, `bespoke check` probes, counts over 40 scripts) became ten items; the maintainer split P73-11 (`or` in `when`/`where`) and P73-12 (number comparison) out of P73-01.

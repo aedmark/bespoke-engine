@@ -286,6 +286,9 @@ pub const ButtonDecl = struct {
     label: []const u8,
     /// An uppercase letter that presses it too, or 0 for none.
     key: u8 = 0,
+    /// `waits` (P74-26, D-373): while a choice set is open the button does nothing, so a set a
+    /// routine waits on is never closed under it. Without it a press closes the set (D-221).
+    waits: bool = false,
 
     pub fn deinit_owned(self: *ButtonDecl, allocator: std.mem.Allocator) void {
         allocator.free(self.cue);

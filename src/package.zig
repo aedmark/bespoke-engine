@@ -247,6 +247,10 @@ pub const Section = enum(u8) {
     /// template when there is one. Optional: a reader that skips it runs the game without the
     /// line, which nothing in the simulation reads. Written only when a script declares one.
     status,
+    /// Buttons that wait while a choice set is open (P74-26, D-373): a byte count, then each
+    /// button's index in `BTNS` (a byte, ascending). Required: a reader that skipped it would
+    /// close a set a routine waits on, stranding the routine. Written only when a button waits.
+    button_waits,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -278,6 +282,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
     "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
     "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*, "ORGP".*, "RNGE".*, "KEPT".*, "STAT".*,
+    "BTWT".*,
 };
 
 comptime {
@@ -2756,6 +2761,14 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             for (compiled.party.items) |member| try w.writeInt(u32, member.to_int(), .little);
             return true;
         },
+        .button_waits => {
+            var count: u8 = 0;
+            for (compiled.buttons.items) |b| count += @intFromBool(b.waits);
+            if (count == 0) return false;
+            try w.writeByte(count);
+            for (compiled.buttons.items, 0..) |b, i| if (b.waits) try w.writeByte(@intCast(i));
+            return true;
+        },
         .buttons => {
             if (compiled.buttons.items.len == 0) return false;
             try w.writeByte(@intCast(compiled.buttons.items.len));
@@ -4084,6 +4097,20 @@ pub fn load_package_linked(
         }
         try finish(&stream);
     };
+    if (comptime linked.contains(.button_waits)) if (table.get(.button_waits)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        // Untrusted: at least one index, each a button BTNS declared, ascending so none repeats.
+        const count = try stream.takeByte();
+        if (count == 0 or count > buttons.items.len) return error.InvalidButton;
+        var next: usize = 0;
+        for (0..count) |_| {
+            const index = try stream.takeByte();
+            if (index < next or index >= buttons.items.len) return error.InvalidButton;
+            buttons.items[index].waits = true;
+            next = index + 1;
+        }
+        try finish(&stream);
+    };
     var verbsets: std.ArrayListUnmanaged(command_mod.VerbSetDecl) = .empty;
     errdefer {
         for (verbsets.items) |*vs| vs.deinit_owned(allocator);
@@ -5223,6 +5250,31 @@ test "D-222: a party rides in an optional PRTY section, and a repeated member is
         var stream: std.Io.Reader = .fixed(bad);
         try testing.expectError(error.InvalidParty, load_package(testing.allocator, &stream, &world, &spatial));
     }
+}
+
+test "D-373: waiting buttons ride in a required BTWT section, written only when a button waits" {
+    const testing = std.testing;
+    var plain = std.array_list.Managed(u8).init(testing.allocator);
+    defer plain.deinit();
+    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\nbutton Spits: \"Spit\" key P\n", &plain);
+    try testing.expect(!(try sections_of(plain.items)).contains(.button_waits));
+
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\nbutton Spits: \"Spit\" key P\nbutton Helps: \"Help\" waits\n", &pkg);
+    try testing.expect((try sections_of(pkg.items)).contains(.button_waits));
+    try testing.expect(Section.button_waits.flags() == SECTION_REQUIRED);
+    {
+        var loaded = try load_for_test(pkg.items);
+        defer loaded.deinit();
+        try testing.expect(!loaded.buttons.items[0].waits);
+        try testing.expect(loaded.buttons.items[1].waits);
+    }
+    // An index past the last button is refused.
+    const waits = section_slice(pkg.items, .button_waits);
+    waits[1] = 2;
+    reseal_for_test(pkg.items);
+    try testing.expectError(error.InvalidButton, load_for_test(pkg.items));
 }
 
 test "D-221: buttons ride in an optional BTNS section, and a bad key is refused" {

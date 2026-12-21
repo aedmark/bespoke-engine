@@ -2125,7 +2125,7 @@ pub const Codegen = struct {
             errdefer a.free(cue);
             const label = try a.dupe(u8, bd.label);
             errdefer a.free(label);
-            try mut_self.buttons.append(a, .{ .cue = cue, .label = label, .key = bd.key });
+            try mut_self.buttons.append(a, .{ .cue = cue, .label = label, .key = bd.key, .waits = bd.waits });
         }
         for (ast.verbsets.items) |vsd| {
             const a = mut_self.chunk.allocator;

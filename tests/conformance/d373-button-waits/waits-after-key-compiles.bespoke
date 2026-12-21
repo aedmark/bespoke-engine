@@ -1,0 +1,17 @@
+# A button may end with `waits`, after its key; its cue is handled as any other.
+# pins: D-373
+# ticks: 2
+# expect fact: Ready(Player)
+
+scene: Office
+cast: Player
+marks: Desk
+
+relation Ready(who)
+player Player
+button Helps: "Help" key E waits
+button Quits: "Quit" waits
+remember Ready(Player)
+
+on cue Helps(Player):
+  say Player: "Help."

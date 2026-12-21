@@ -1016,9 +1016,12 @@ fn run_bytes_with_presenter(
                     }
                 },
                 .press_button => |index| {
-                    if (try bespoke.host.press_button(&vm, &compiled, player_entity, index)) {
-                        should_step_now = true;
-                    } else window.set_cue_banner(bespoke.phrase.text(&world, .nothing_happens), 120);
+                    // A waiting button ignores the press while a choice set is open (D-373).
+                    if (!bespoke.host.button_waits(&world, &compiled, index)) {
+                        if (try bespoke.host.press_button(&vm, &compiled, player_entity, index)) {
+                            should_step_now = true;
+                        } else window.set_cue_banner(bespoke.phrase.text(&world, .nothing_happens), 120);
+                    }
                 },
                 .typed_command => |typed| {
                     var reply_buf: [160]u8 = undefined;

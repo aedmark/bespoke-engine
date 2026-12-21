@@ -511,7 +511,8 @@ Each of these is a declaration a script carries; [`script_spec.md`](script_spec.
 | Values in text | `narrate "{who} plays {card}."`, `"{count Played(_, _)} of 12 played"` | A line names a handler's parameter or counts facts, read as it is said (D-227) |
 | Text that depends on the world | `text LampState:` with `if Lit(Lamp): "lit"` and `else: "cold"` rows; `say Hero: "The lamp is {LampState}."` | One line for every state instead of an `if` tree that repeats the line; the first row that holds gives the words (D-338) |
 | Firing a cue | `fire Spits(Tamsin)` in a handler or a choice body | Runs another handler on the next tick, so a menu's choice can do what a button or a typed command does (D-223) |
-| Buttons | `button Spits: "Spit" key P` | A button beside the stage, on the page, in the Studio, and as a desktop key, that fires the cue for the player (D-221) |
+| Buttons | `button Spits: "Spit" key P` | A button beside the stage, on the page, in the Studio, and as a desktop key, that fires the cue for the player and closes an open choice set (D-221) |
+| A button that waits | `button Helps: "Help" key E waits` | Does nothing while a choice set is open, so a menu button never ends a choice a routine waits on (D-373) |
 | Agendas | `agenda` | An actor who pursues and intercepts another |
 | Goals and hints | `goal` | The next need, phrased from what the character knows |
 | Paths | `path` | Mutually exclusive approaches to a scene, chosen by the host |

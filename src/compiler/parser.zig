@@ -2048,8 +2048,8 @@ pub const Parser = struct {
                         try ast.initial_stmts.append(stmt);
                         continue;
                     }
-                    // `button <Cue>: "<Label>" [key <K>]` (P50-24, D-221), matched like `speed`, so
-                    // `button` stays a usable name.
+                    // `button <Cue>: "<Label>" [key <K>] [waits]` (P50-24, D-221; `waits` P74-26,
+                    // D-373), matched like `speed`, so `button` stays a usable name.
                     if (std.mem.eql(u8, start.slice, "button") and self.current.line == start.line and self.current.tag == .identifier) {
                         const cue = (try self.expect(.identifier)).slice;
                         if (self.current.tag != .colon) return self.error_at(start, "button '{s}' needs a label, such as 'button {s}: \"Open\"'", .{ cue, cue });
@@ -2066,12 +2066,18 @@ pub const Parser = struct {
                             if (!command_mod.ButtonDecl.valid_key(key)) return self.error_at(start, "button '{s}' cannot take the key {c}: H, I, N, R, and S belong to the page", .{ cue, key });
                             try self.advance();
                         }
+                        var waits = false;
+                        if (self.current.line == start.line and self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "waits")) {
+                            waits = true;
+                            try self.advance();
+                        }
+                        if (self.current.line == start.line and self.current.tag != .eof) return self.error_at(start, "button '{s}' takes a label, then 'key <K>', then 'waits'; nothing else", .{cue});
                         if (ast.buttons.items.len == command_mod.MAX_BUTTONS) return self.error_at(start, "a script has at most {d} buttons", .{command_mod.MAX_BUTTONS});
                         for (ast.buttons.items) |prior| {
                             if (std.mem.eql(u8, prior.cue, cue)) return self.error_at(start, "button '{s}' is declared twice", .{cue});
                             if (key != 0 and prior.key == key) return self.error_at(start, "buttons '{s}' and '{s}' share the key {c}", .{ prior.cue, cue, key });
                         }
-                        try ast.buttons.append(self.allocator, .{ .cue = cue, .label = label, .key = key });
+                        try ast.buttons.append(self.allocator, .{ .cue = cue, .label = label, .key = key, .waits = waits });
                         continue;
                     }
                     if (std.mem.eql(u8, start.slice, "phrase") and self.current.line == start.line and self.current.tag == .identifier) {

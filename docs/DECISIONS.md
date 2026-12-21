@@ -4742,6 +4742,19 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 **Consequences.**
 - A package that prints a signed value needs this release's reader. Such a script was refused before, so no existing package changes.
 - Tests: `src/bytecode.zig`, `src/status.zig`, `src/compiler.zig`, and `src/host.zig`, plus `tests/conformance/d372-signed-text/`.
+## D-373 A Button May Wait While a Choice Set Is Open (2026-12-21, status: accepted; P74-26, amends D-221)
+
+**Context.** D-221 has a button close an open dialogue offer before it fires its cue, which the Pip-Spitting Green relies on: Spit closes the judge's offer and spits. Closing forgets the set and the link to the routine waiting on it (`dialogue.clear_open`), so that routine never resumes. The T.R.S. port (P74-12) wanted SCI's menu bar (Case Files, Help, Reset Data) as buttons, and a press during an event would end the event mid-turn. The maintainer chose an opt-in word on 2026-12-21 over making every button leave the set open or making every button wait.
+
+**Decision.**
+1. `button <Cue>: "<Label>" [key <K>] [waits]`. A waiting button does nothing while a choice set is open: `host.press_button` returns false without firing, and `host.button_waits(world, compiled, index)` tells a host so, which then says nothing and takes no tick. Once no set is open it presses as D-221 says. An unmarked button keeps D-221.
+2. The browser runtime exports `wasm_button_waiting(i)`; the showcase wrapper, the `bespoke init` page, and the Studio's play window disable the button while it is 1. The desktop window ignores the key.
+3. The waiting buttons ride in a required `BTWT` section, a count then each button's index in `BTNS`, ascending. Required because a reader that skipped it would close the set and strand the routine; written only when a button waits, so every other package is byte-identical.
+
+**Consequences.** No shipped script changes and no golden moves; the Green keeps D-221's close. Words after a button's key other than `waits` are now an error at the line rather than the start of the next statement. Pinned by host, package, and parser tests and a conformance case.
+
+**Alternatives:** every button leaves the set open and fires alongside (rejected: reverses D-221 for the Green, and a button that opens its own set while one is open needs a further rule); every button waits (D-221's rejected alternative, rejected again: the Green's Spit could not be pressed during the judge's offer).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

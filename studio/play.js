@@ -182,6 +182,9 @@ function createPlay(desk, screen, hooks) {
   let tickSpan = TICK_MS;
   let stepAt = 0;
 
+  // The script's buttons as drawn, for draw() to disable a waiting one (D-373).
+  let ownButtons = [];
+
   function draw() {
     guard((m) => {
       if (m.wasm_set_tick_progress) {
@@ -195,6 +198,12 @@ function createPlay(desk, screen, hooks) {
       image.data.set(new Uint8Array(m.memory.buffer, m.wasm_framebuffer_ptr(), m.wasm_framebuffer_len()));
       ctx.putImageData(image, 0, 0);
       P.tick = m.wasm_get_tick();
+      // A button declared `waits` is disabled while a choice set is open (P74-26, D-373).
+      if (m.wasm_button_waiting) ownButtons.forEach((g, i) => {
+        const off = m.wasm_button_waiting(i) === 1;
+        g.disabled = off;
+        g.classList.toggle('disabled', off);
+      });
     });
     updateStatus();
   }
@@ -406,12 +415,13 @@ function createPlay(desk, screen, hooks) {
     const parts = [row];
     // The script's own buttons (P50-24, D-221), as the game page shows them.
     const buttons = scriptButtons();
+    ownButtons = [];
     if (buttons.length) {
       const own = document.createElement('div');
       own.className = 'row';
       buttons.forEach((b, i) => {
         const g = desk.button(win, `button:${i}`, b.key ? `${b.label} [${b.key}]` : b.label);
-        if (!live) { g.disabled = true; g.classList.add('disabled'); }
+        if (!live) { g.disabled = true; g.classList.add('disabled'); } else ownButtons.push(g);
         own.appendChild(g);
       });
       parts.push(own);

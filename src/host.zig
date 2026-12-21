@@ -2429,12 +2429,24 @@ fn has_wide_room(art: *const @import("image.zig").Art) bool {
     return false;
 }
 
+/// Whether pressing the script's `index`-th button now would do nothing because it waits
+/// (P74-26, D-373): it is declared `waits` and a choice set is open. A host shows such a button
+/// disabled and ignores a press of it, saying nothing and taking no tick.
+pub fn button_waits(world: *const World, compiled: *const CompiledProgram, index: usize) bool {
+    if (index >= compiled.buttons.items.len) return false;
+    return compiled.buttons.items[index].waits and dialogue_mod.view(world) != null;
+}
+
 /// Presses the script's `index`-th `button` for `actor` (P50-24, D-221): an open dialogue offer
-/// closes, as for any action of the player's own, and the button's cue fires with `actor`.
-/// Returns whether a handler answered; the host then takes a tick, as for a typed command.
+/// closes, as for any action of the player's own, and the button's cue fires with `actor`. A
+/// button declared `waits` does nothing while a set is open, so a routine waiting on the set is
+/// never stranded (P74-26, D-373); check `button_waits` first to tell that apart from a cue no
+/// handler answers. Returns whether a handler answered; the host then takes a tick, as for a
+/// typed command.
 pub fn press_button(vm: *VM, compiled: *const CompiledProgram, actor: EntityId, index: usize) !bool {
     if (index >= compiled.buttons.items.len) return error.UnknownButton;
     if (input_locked(vm.world)) return false;
+    if (button_waits(vm.world, compiled, index)) return false;
     if (dialogue_mod.view(vm.world)) |open| try dialogue_mod.clear_open(vm.world, open.speaker);
     return (try vm.fire_cue(compiled, compiled.buttons.items[index].cue, actor, null, null)) != null;
 }
@@ -5067,6 +5079,54 @@ test "D-221: a button closes an open offer and fires its cue for the player" {
     try testing.expectError(error.UnknownButton, press_button(&vm, &compiled, tamsin, 2));
 }
 
+test "D-373: a button that waits leaves an open choice set and its routine alone; an unmarked one still closes it" {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
+        \\scene: Office
+        \\cast: Player
+        \\marks: Desk
+        \\relation Helped(who)
+        \\relation Answered(who)
+        \\player Player
+        \\button Helps: "Help" key E waits
+        \\button Quits: "Quit"
+        \\on cue Helps(Player):
+        \\  remember Helped(Player)
+        \\routine Asks(Player):
+        \\  choice "Yes":
+        \\    remember Answered(Player)
+        \\  choice "No":
+        \\    stop
+    );
+    defer compiled.deinit();
+    try testing.expect(compiled.buttons.items[0].waits);
+    try testing.expect(!compiled.buttons.items[1].waits);
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const player = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(dialogue_mod.view(&world) != null);
+    // While the set is open the waiting button does nothing: no cue, the set and its routine stay.
+    try testing.expect(button_waits(&world, &compiled, 0));
+    try testing.expect(!button_waits(&world, &compiled, 1));
+    try testing.expect(!try press_button(&vm, &compiled, player, 0));
+    _ = try tick(&vm, &compiled);
+    try testing.expect(dialogue_mod.view(&world) != null);
+    try testing.expect(!world.has_fact(player, world.lookup_relation("Helped").?, null));
+    _ = try vm.choose(0);
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(player, world.lookup_relation("Answered").?, null));
+    // With no set open it presses as any button does.
+    try testing.expect(!button_waits(&world, &compiled, 0));
+    try testing.expect(try press_button(&vm, &compiled, player, 0));
+    _ = try tick(&vm, &compiled);
+    try testing.expect(world.has_fact(player, world.lookup_relation("Helped").?, null));
+}
+
 test "D-221: button lines are checked as they are read" {
     const compiler = @import("compiler.zig");
     const cases = [_]struct { line: []const u8, words: []const u8 }{
@@ -5076,6 +5136,8 @@ test "D-221: button lines are checked as they are read" {
         .{ .line = "button Spits: \"A label far too long for a button\"", .words = "a label is 1 to 24" },
         .{ .line = "button Spits: \"Spit\"\nbutton Spits: \"Again\"", .words = "declared twice" },
         .{ .line = "button Spits: \"Spit\" key P\nbutton Waves: \"Wave\" key P", .words = "share the key P" },
+        .{ .line = "button Spits: \"Spit\" waits key P", .words = "then 'waits'; nothing else" },
+        .{ .line = "button Spits: \"Spit\" stays", .words = "then 'waits'; nothing else" },
     };
     for (cases) |case| {
         const source = try std.fmt.allocPrint(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\n{s}\n", .{case.line});

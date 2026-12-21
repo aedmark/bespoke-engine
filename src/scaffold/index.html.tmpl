@@ -99,7 +99,11 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   let tickAt = startMs;
   let tickSpan = TICK_MS;
   let stepAt = startMs;
+  // The script's buttons, kept so each draw can disable a `waits` button while a choice set is
+  // open (P74-26, D-373).
+  const scriptButtons = [];
   const draw = () => {
+    if (w.wasm_button_waiting) scriptButtons.forEach((b, i) => { b.disabled = w.wasm_button_waiting(i) === 1; });
     if (w.wasm_set_tick_progress) {
       const now = performance.now();
       const tick = w.wasm_get_tick();
@@ -125,6 +129,7 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
     b.textContent = code ? `${label} [${String.fromCharCode(code)}]` : label;
     b.addEventListener('click', () => { w.wasm_press_button(i); draw(); });
     if (code) buttonKeys[String.fromCharCode(code)] = i;
+    scriptButtons.push(b);
     document.getElementById('controls').append(' ', b);
   }
   // Named keys reach the state inspector as their DOM keyCodes; other keys as characters.

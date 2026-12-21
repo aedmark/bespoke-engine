@@ -2123,6 +2123,8 @@ pub const WasmRuntime = struct {
         const program = if (self.program) |*p| p else return;
         if (index >= program.buttons.items.len or self.player_entity == .none) return;
         self.bind();
+        // A waiting button ignores the press while a choice set is open (D-373): no banner, no tick.
+        if (host_mod.button_waits(&self.world, program, index)) return;
         self.approach = null;
         if (try host_mod.press_button(&self.vm, program, self.player_entity, index)) {
             try self.step_tick();
@@ -2969,6 +2971,13 @@ pub fn export_runtime(comptime decks: []const Deck) void {
             return 0;
         }
 
+        /// 1 while pressing button `i` would do nothing because it waits for an open choice set
+        /// (P74-26, D-373); a page shows it disabled.
+        fn wasm_button_waiting(i: u8) callconv(.c) u8 {
+            if (runtime()) |rt| if (rt.program) |*p| return @intFromBool(host_mod.button_waits(&rt.world, p, i));
+            return 0;
+        }
+
         /// Presses button `i` for the player and takes the tick that answers it.
         fn wasm_press_button(i: u8) callconv(.c) void {
             if (runtime()) |rt| {
@@ -3107,6 +3116,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
     @export(&Exports.wasm_button_count, .{ .name = "wasm_button_count" });
     @export(&Exports.wasm_button_label, .{ .name = "wasm_button_label" });
     @export(&Exports.wasm_button_key, .{ .name = "wasm_button_key" });
+    @export(&Exports.wasm_button_waiting, .{ .name = "wasm_button_waiting" });
     @export(&Exports.wasm_press_button, .{ .name = "wasm_press_button" });
     @export(&Exports.wasm_audio_render, .{ .name = "wasm_audio_render" });
     @export(&Exports.wasm_audio_sample_rate, .{ .name = "wasm_audio_sample_rate" });

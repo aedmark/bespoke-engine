@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Buttons that wait (P74-26, D-373):** `button Helps: "Help" key E waits` does nothing while a choice set is open, and the pages show it disabled, so a menu button never ends a choice a routine waits on. Other buttons still close an open set (D-221). A package with a waiting button needs this release; one without is unchanged.
+
 ## 1.14.0 - 2026-12-17
 
 - **Signed values in text (P74-23, D-372):** a placeholder on an axis or a range below 0 prints `-2` or `3` in `say` lines, choices, prompts, and the status line, where check refused it before. Fixed: a listed choice over numbers in a routine (D-369) printed each number as the thing with that id.

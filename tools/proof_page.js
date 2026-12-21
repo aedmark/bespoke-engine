@@ -68,6 +68,13 @@
     const pixels = new Uint8ClampedArray(exp.memory.buffer, exp.wasm_framebuffer_ptr(), exp.wasm_framebuffer_len());
     ctx.putImageData(new ImageData(pixels, 1280, 720), 0, 0);
     syncVerbButtons();
+    syncScriptButtons();
+  }
+
+  // A button declared `waits` is disabled while a choice set is open (P74-26, D-373).
+  function syncScriptButtons() {
+    if (!exp.wasm_button_waiting) return;
+    scriptButtons.forEach((b, i) => { b.disabled = exp.wasm_button_waiting(i) === 1; });
   }
 
   function selectVerb(index) {
