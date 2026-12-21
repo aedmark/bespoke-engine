@@ -9804,3 +9804,104 @@ test "P74-23 / D-372: signed values print with a minus sign in say, choices, and
     _ = try tick(&vm, &compiled);
     try testing.expectEqual(@as(?u32, 15), world.get_property(world.lookup_entity("Hero").?, world.lookup_relation("Took").?));
 }
+
+/// Loads a compatibility fixture package as a 1.14.0 host would (D-172).
+fn load_fixture(path: []const u8, world: *World, spatial: *SpatialSystem) !CompiledProgram {
+    const package = @import("package.zig");
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(testing.io, path, testing.allocator, .limited(1024 * 1024));
+    defer testing.allocator.free(bytes);
+    var stream: std.Io.Reader = .fixed(bytes);
+    return package.load_package(testing.allocator, &stream, world, spatial);
+}
+
+test "1.14.0: compatibility fixture format-1-port.bspk loads and runs every near form Phase 74 added" {
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try load_fixture("tests/fixtures/compat/format-1-port.bspk", &world, &spatial);
+    defer compiled.deinit();
+    // STAT and KEPT, read back.
+    try testing.expectEqualStrings("port", compiled.profile_key());
+    try testing.expectEqual(@as(usize, 1), compiled.status_lines.items.len);
+    try testing.expect(world.is_kept(world.lookup_relation("Unlocked").?));
+
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    var said = std.array_list.Managed(u8).init(testing.allocator);
+    defer said.deinit();
+    var lines: [16]SpeechLine = undefined;
+    var ticks: usize = 0;
+    while (dialogue_mod.view(&world) == null and ticks < 8) : (ticks += 1) {
+        _ = try tick(&vm, &compiled);
+        const count = speech_lines(&world, &vm, &lines);
+        for (lines[0..count]) |sl| {
+            var one: [256]u8 = undefined;
+            try said.appendSlice(format_speech_line(&world, sl, &one));
+        }
+    }
+    const hero = world.lookup_entity("Hero").?;
+    const rel = struct {
+        fn of(w: *World, name: []const u8) world_mod.RelationKind {
+            return w.lookup_relation(name).?;
+        }
+    };
+    // RNGE clamps `raise` (adjust) at 10; forget_any took every Holds(_, S1).
+    try testing.expectEqual(@as(?u32, 10), world.get_property(hero, rel.of(&world, "Rep")));
+    try testing.expectEqual(@as(?u32, 2), world.get_property(hero, rel.of(&world, "Mask")));
+    try testing.expect(!world.has_fact(hero, rel.of(&world, "Holds"), world.lookup_entity("S1").?.to_int()));
+    try testing.expect(!world.has_fact(world.lookup_entity("Pilot").?, rel.of(&world, "Holds"), world.lookup_entity("S1").?.to_int()));
+    // pick_into drew the one weighted zone; the comparison held; format_signed printed -3.
+    try testing.expectEqual(world.lookup_entity("Work").?.to_int(), world.get_property(hero, rel.of(&world, "Current")).?);
+    try testing.expect(std.mem.indexOf(u8, said.items, "Mood -3, zone Work.") != null);
+    // choice_prompt, query_nth from 1, and offer_choice_text in declaration order.
+    const set = dialogue_mod.view(&world).?;
+    try testing.expectEqualStrings("Case File", set.heading);
+    try testing.expectEqualStrings("Which entry?", set.prompt);
+    try testing.expectEqual(@as(usize, 2), set.count);
+    try testing.expectEqualStrings("Read S 2", set.text(0));
+    try testing.expectEqualStrings("Read S 10", set.text(1));
+    try testing.expect((try vm.choose(1)).?.is_scripted());
+    for (0..3) |_| _ = try tick(&vm, &compiled);
+    try testing.expectEqual(world.lookup_entity("S10").?.to_int(), world.get_property(hero, rel.of(&world, "Picked")).?);
+    // ask opened and takes the next typed line.
+    try testing.expect(asking(&world));
+    _ = try answer_ask(&vm, "Ada");
+    for (0..2) |_| _ = try tick(&vm, &compiled);
+    try testing.expect(!asking(&world));
+    try testing.expect(world.get_property(hero, rel.of(&world, "Name")) != null);
+}
+
+test "1.14.0: compatibility fixture format-1-far.bspk loads past 64 KiB and runs its far forms" {
+    const bytecode = @import("bytecode.zig");
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try load_fixture("tests/fixtures/compat/format-1-far.bspk", &world, &spatial);
+    defer compiled.deinit();
+    try testing.expect(compiled.chunk.code.items.len > bytecode.MAX_NEAR_BYTECODE_LEN);
+    const hero = world.lookup_entity("Hero").?;
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    _ = try tick(&vm, &compiled);
+    var buf: [128]u8 = undefined;
+    var skipped = SpeechLog.init(&buf);
+    skipped.collect(&world, &vm);
+    try testing.expectEqualStrings("Hero: \"Skipped.\"", skipped.message().?);
+    _ = try vm.fire_cue(&compiled, "Go", hero, null, null);
+    var ticks: usize = 0;
+    while (dialogue_mod.view(&world) == null and ticks < 6) : (ticks += 1) _ = try tick(&vm, &compiled);
+    const set = dialogue_mod.view(&world).?;
+    try testing.expectEqual(@as(usize, 2), set.count);
+    try testing.expectEqualStrings("Rest", set.text(0));
+    try testing.expectEqualStrings("Walk 4 steps", set.text(1));
+    try testing.expect((try vm.choose(1)).?.is_scripted());
+    _ = try tick(&vm, &compiled);
+    var buf2: [128]u8 = undefined;
+    var walked = SpeechLog.init(&buf2);
+    walked.collect(&world, &vm);
+    try testing.expectEqualStrings("Hero: \"Walking.\"", walked.message().?);
+}

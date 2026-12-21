@@ -1,0 +1,48 @@
+# Compatibility fixture: the near forms 1.14.0 added for the T.R.S. port (P74-02 to P74-23).
+# Sections RNGE, KEPT, and STAT; opcodes forget_any, adjust, ask, choice_prompt,
+# offer_choice_text, query_nth, pick_into, and format_signed. Do not edit: regenerate only to
+# add a fixture beside it.
+profile "port"
+status: "REP {Rep(Hero)} MOOD {Mood(Hero)}"
+
+scene Office:
+  cast: Hero, Pilot
+
+entity S1, S2, S10, Work, Home
+property Rep(who, value) from 0 to 10
+property Mood(who, value) from -5 to 5
+property Mask(who, value)
+property Weight(z, value)
+property Current(who, zone)
+property Picked(who, entry)
+property Name(who, text)
+relation Zone(z)
+relation CaseFile(who, entry)
+relation Holds(who, what)
+kept relation Unlocked(who, what)
+
+remember Rep(Hero, 8)
+remember Mask(Hero, 3)
+remember Mood(Hero, -3)
+remember Zone(Work)
+remember Zone(Home)
+remember Weight(Work, 1)
+remember CaseFile(Hero, S10)
+remember CaseFile(Hero, S2)
+remember CaseFile(Hero, S1)
+remember Holds(Pilot, S1)
+remember Holds(Hero, S1)
+
+routine Go(Hero):
+  wait 1 ticks
+  raise Rep(Hero) by 5
+  lower Mask(Hero) by 1
+  forget Holds(_, S1)
+  pick z where Zone(z) weighted by Weight(z) into Current(Hero)
+  if Rep(Hero) >= Mask(Hero):
+    say Hero: "Mood {Mood(Hero)}, zone {Current(Hero)}."
+  remember Unlocked(Hero, S1)
+  prompt "Case File": "Which entry?"
+  choice "Read {f}" where CaseFile(Hero, f) from 1 take 2:
+    remember Picked(Hero, f)
+  ask Hero "Your name?" into Name

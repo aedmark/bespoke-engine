@@ -3,7 +3,7 @@
 Item IDs are permanent: `P<phase>-<nn>`. Never renumber; append new items at the end of their phase.
 `[ ]` open · `[~]` in progress · `[x]` done · `[-]` dropped.
 
-Phases 1 through 41 and 43 through 50 are complete and archived in [the November 2026 roadmap archive](docs/archive/ROADMAP_2026_11.md). Phases 51 through 71 and 73 and the completed items of 42 are archived in [the December 2026 roadmap archive](docs/archive/ROADMAP_2026_12.md). Phase 42 retains `P42-07` while Windows waits on a contributor.
+Phases 1 through 41 and 43 through 50 are complete and archived in [the November 2026 roadmap archive](docs/archive/ROADMAP_2026_11.md). Phases 51 through 73 and the completed items of 42 are archived in [the December 2026 roadmap archive](docs/archive/ROADMAP_2026_12.md). Phase 42 retains `P42-07` while Windows waits on a contributor.
 
 What recent phases taught:
 - Phase 34 (loose ends): deferrals inside finished items were real work, and each browser deck exposed host gaps (startup routines, lock-aware walks, typed command bars).
@@ -39,22 +39,11 @@ What recent phases taught:
 - Phase 70 ([Studio authoring ergonomics](docs/archive/ROADMAP_2026_12.md#phase-70-studio-authoring-ergonomics-for-18-and-19-forms)): non-destructive Play/Room inspection toggles and byte-exact structured line emitters let Studio surface depth, interactive music, sidekick/stage UI, and mid-dialogue staging without inventing separate file formats.
 - Phase 71 ([Signal 47 expansion](docs/archive/ROADMAP_2026_12.md#phase-71-signal-47-expansion-18-and-19-engine-showcase)): the flagship game stayed pure `.bespoke` under the page budget by using each 1.8 and 1.9 form where the story needed it; the budget (D-306, D-341) was the real design constraint.
 - Phase 73 ([script readability](docs/archive/ROADMAP_2026_12.md#phase-73-script-readability)): a review of the reference scripts and a real jam game found the language straying from stage directions in places the spec called fine; fixes went in as additions under the 1.0 freeze (D-173), each choosing between a warning, a new form, and a preferred spelling, and the cost of a new opcode or required section was always that older engines refuse the package by name, never run it wrongly.
+- Phase 72 ([external jam game](docs/archive/ROADMAP_2026_12.md#phase-72-external-jam-game-in-bespoke)): one game built only through `bespoke init`, a release pin, and the Studio found fifteen frictions no internal proof had (F1 to F15); each went upstream as a language, starter, or page fix, and the speech styles came from its first playtest.
 
 ## Post-1.0 Maintenance and Optional Extensions
 
 Goal (maintainer): maintain BeSpoke on Linux desktop and browser targets (with macOS CI on generated projects), keeping 1.x `.bspk` and `.sav` compatibility intact while evaluating optional extensions below.
-
-## Phase 72: External Jam Game in BeSpoke
-
-Goal (maintainer, 2026-12-10): build and ship a standalone jam-scale game strictly as an external user via `bespoke init` and BeSpoke Studio to test real authoring ergonomics end to end.
-
-- [x] P72-01 External project bootstrap (done 2026-12-11 in `../bespoke_jam/`, on the `v1.11.0` pin): scaffold a fresh repository with `bespoke init` pinned to the published engine release tag (`v1.9.0`+), exercising multi-file `include` layout, PNG asset imports, and Studio disk folder editing.
-- [x] P72-02 Complete jam game build and release (The Purser's Ledger, played at https://aedmark.github.io/pursers-ledger/): scope, implement, playtest, and publish a complete playable single-file HTML jam entry outside the engine tree, logging language, Studio, and diagnostic friction found during real production.
-- [x] P72-03 Fold learnings back upstream (done through Phase 73 and P72-05; F1 to F15 are all answered): turn confirmed authoring, compiler diagnostic, Studio, and onboarding (`FIRST_GAME.md`, `AUTHORING.md`) improvements from the jam postmortem into scoped fixes or roadmap items.
-  - Done in this item: speech boxes, `speech: click | timed | log` (D-332), from the first playtest; the player HUD by default with F8 for the developer HUD (D-333); the command bar under the verb bar with placeholder help (D-334).
-- [x] P72-05 Starter and page friction left from the jam (F1 to F4, F8 to F10), carved from P72-03. Done 2026-12-13 as the maintainer chose (D-351): `bespoke init` names the engine path it looked for, the starter's `zig build test` reruns when a script or image changes, the headless rewind footer is gone, the starter ignores `dist/` and the packer takes `--force`, a browser game that is over stops its clock and shows the RESTART prompt, and the browser HUD no longer advertises speed keys it does not have (F9 stays a desktop feature).
-- [x] P72-04 Speech over the speaker's head. Done 2026-12-13 as the maintainer chose (D-352): `speech: above`, a further `speech:` style that draws each `say` line over its speaker (wrapped, clamped to the room, stacked where two overlap, off-stage and narration lines in a timed box), in the browser and desktop hosts and, as P72-06 found, in the Studio play window, which runs the same browser runtime.
-- [x] P72-06 Speech balloons in the Studio play window (done 2026-12-13). D-352 said the window was not covered; it is, because it runs the engine's browser runtime. `studio_smoke.js` now runs the Lamplighter example and fails when no balloon fill pixels appear on the play canvas.
 
 ## Phase 74: Engine Gaps From the T.R.S. Port
 

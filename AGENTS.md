@@ -54,7 +54,7 @@ Do not manufacture ceremony: typo-only or mechanical changes do not need a decis
 
 ## Working agreement
 
-- Default branch: `main`. Work happens on `main` only (maintainer, 2026-12-13): do not create branches; commit and push only when asked.
+- Default branch: `main`. Work happens on `main` only (maintainer, 2026-12-13): do not create branches; commit and push only when asked. After a push, read its CI run (`gh run list --limit 3`); a red job on `main` is reported before the next item (1.14.0 shipped over six red runs of one job).
 - Commit format: Imperative present tense, referencing roadmap IDs where applicable.
 - Release scheme: Semantic versioning (current release: `1.14.0`).
 
@@ -155,5 +155,5 @@ Engine and language terms (fact, routine, expiry tick, branch world, proof, deck
 - Scenes in depth (Phase 61, D-292 to D-294): paint the backdrop and its layer image in `tools/draw_art.py`; keep each prop's point at its area's centre and give it a `walk to` line (D-295) rather than a mark placed so a walk to it stays in the room; give every mark a default walkway that clears the no-go footprints; leave a crowd room behind any free-standing block. Check walks to every prop and door in Chrome.
 - Game behaviour belongs in the script: a deck or proof hook doing what a script cannot is a language gap. Propose a general form and let the maintainer choose it, rather than adding a proof-shaped hook (Phase 50, D-213).
 - Pages: after an engine or proof change, follow the [showcase build sequence](docs/TESTING.md#showcase-build). A plain `zig build` leaves the browser modules stale, and `--check` compares pages against those stale modules, so it still passes.
-- New tests: a silent `zig build test-*` run does not show a new test ran. Break it once, see it fail, then restore it.
+- New tests: a silent `zig build test-*` run does not show a new test ran. Break it once, see it fail, then restore it. A break that does not compile proves nothing; rewrite it until it builds and fails a test.
 - Compatibility fixtures: `.gitignore` ignores `*.sav`, so a new save fixture needs `git add -f`.
