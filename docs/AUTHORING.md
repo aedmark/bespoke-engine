@@ -723,7 +723,7 @@ on cue Uses(Maren, Stairwell):
   transition to scene Belfry at StairTop
 ```
 
-- `player Maren` names the actor clicks and typed commands act for. Without it the player is the actor of the first routine. The player must be in some scene's cast.
+- `player Maren` names the actor clicks and typed commands act for. Without it the player is the actor of the first routine. The player must be in some scene's cast. `player Maren unseen` is first person: Maren is never drawn and never walks, and every verb acts from where she stands (D-375).
 - `look <Prop>: "text"` is what LOOK says of a prop when no `LooksAt` handler answers, by click or typed. The prop must be in some scene's `props:` line. (`look <Name>: <Image>`, with an image after the colon, is an appearance; see Pixel art.)
 - `transition to scene X at Mark` places the player on that mark of X after the tick, rather than X's first mark (D-208), and moves them there even when they are already in X.
 

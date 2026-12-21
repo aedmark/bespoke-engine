@@ -1,0 +1,9 @@
+# Only `unseen` may follow a quoted player's name.
+# pins: D-375
+# expect error: UnexpectedToken 9:1
+
+scene: Office
+cast: "Reader"
+marks: Desk
+
+player "Reader" unseen loudly

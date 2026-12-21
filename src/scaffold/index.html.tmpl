@@ -14,7 +14,7 @@
 <body>
 <canvas id="stage" width="1280" height="720"></canvas>
 <p id="controls"><button id="sound" type="button">Sound: off</button></p>
-<p>Click a mark to walk. Right-click changes the verb. H asks for a hint, and the number keys answer a dialogue.</p>
+<p id="help">Click a mark to walk. Right-click changes the verb. H asks for a hint, and the number keys answer a dialogue.</p>
 <p class="dev">For the developer: F8 shows the engine's HUD (status, timeline, key help, and log). Space pauses, N steps, R rewinds, and I opens the state inspector: arrows select, Enter centres, Backspace goes back, Home resets, F filters.</p>
 <script>
 // Loads {{name}}.wasm (the engine's browser runtime with the game's compiled script) and drives it:
@@ -31,6 +31,10 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   const w = instance.exports;
   // A new game rolls from the clock; the seed stays with the run through rewinds (D-184).
   w.wasm_init(0, Date.now() >>> 0, (Math.random() * 0x100000000) >>> 0);
+  // A first-person game never walks (D-375), so its help names clicking things instead.
+  if (w.wasm_player_unseen && w.wasm_player_unseen() === 1) {
+    document.getElementById('help').textContent = 'Click something to act on it. Right-click changes the verb. H asks for a hint, and the number keys answer a dialogue.';
+  }
 
   // Browser saves (P59-07, D-277): the runtime keeps one saved game, and the page keeps it in
   // localStorage so typed SAVE and RESTORE (and RESTORE after the end) outlast a reload. A page

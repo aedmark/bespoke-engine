@@ -948,6 +948,8 @@ fn run_bytes_with_presenter(
                 .walk_player => |wp_id| {
                     // A scripted beat or an ended game takes no click (D-274, D-275).
                     if (bespoke.host.input_locked(&world)) continue;
+                    // An unseen player never walks from a click (D-375).
+                    if (bespoke.host.player_unseen(&compiled, player_entity)) continue;
                     // A walk over to act on something ends without arriving (D-220).
                     // A click on a walk area's floor walks on past the mark to its spot (D-282).
                     const spot = window.take_walk_spot();
@@ -1121,7 +1123,9 @@ fn run_bytes_with_presenter(
                             if (act.verb_index < vs.verbs.len) {
                                 const v = vs.verbs[act.verb_index];
                                 if (has_drafts) distaff.target = frame.hotspots[act.hotspot_index].entity;
-                                const res = try runner_act_cue(&world, &vm, &compiled, player_entity, v.cue, frame.hotspots[act.hotspot_index].entity);
+                                var fallback_buf: [256]u8 = undefined;
+                                const hs = frame.hotspots[act.hotspot_index];
+                                const res = try runner_act_cue(&world, &vm, &compiled, player_entity, v.cue, hs.entity, hs.get_examine_text(), &fallback_buf);
                                 if (res.fired) {
                                     should_step_now = true;
                                 } else if (res.text) |t| {
@@ -1142,7 +1146,8 @@ fn run_bytes_with_presenter(
                                 const target = frame.entities[act.actor_index].entity;
                                 if (has_drafts) distaff.target = target;
                                 if (!v.at_range) try bespoke.host.face_each_other(&world, &spatial, player_entity, target);
-                                const res = try runner_act_cue(&world, &vm, &compiled, player_entity, v.cue, target);
+                                var fallback_buf: [256]u8 = undefined;
+                                const res = try runner_act_cue(&world, &vm, &compiled, player_entity, v.cue, target, null, &fallback_buf);
                                 if (res.fired) {
                                     should_step_now = true;
                                 } else if (res.text) |t| {
@@ -1410,6 +1415,7 @@ fn sync_runner_party(
     var party_buf: [bespoke.display.MAX_PARTY_MEMBERS]bespoke.EntityId = undefined;
     display_bridge.set_party(bespoke.host.active_party(world, compiled, &party_buf));
     if (player_entity != .none) display_bridge.set_active_character(player_entity);
+    display_bridge.player_unseen = bespoke.host.player_unseen(compiled, player_entity);
 }
 
 fn sync_runner_distaff(
@@ -1933,22 +1939,25 @@ fn runner_act(
         return .{ .fired = true, .text = runner_narrate(world, actor, verb, .none, target, narration_buf) };
     }
     if (bespoke.command.response_for(compiled.responses.items, cue, target, null)) |text| return .{ .fired = false, .text = text };
-    if (verb == .look_at) {
-        if (examine_text) |et| {
-            const tname = world.get_entity_name(target) orelse "";
-            if (et.len > 0 and !std.mem.eql(u8, et, tname)) {
-                var nbuf: [48]u8 = undefined;
-                const dname = bespoke.display.dialogue_panel.entity_name(world, target, &nbuf) orelse tname;
-                const msg = std.fmt.bufPrint(fallback_buf, "{s}: \"{s}\"", .{ dname, et }) catch et;
-                return .{ .fired = false, .text = msg };
-            }
-        }
-    }
+    if (verb == .look_at) if (look_line_reply(world, target, examine_text, fallback_buf)) |msg| return .{ .fired = false, .text = msg };
     return .{ .fired = false, .text = bespoke.phrase.text(world, .nothing_happens) };
 }
 
+/// A prop's `look` line as LOOK shows it, `Name: "text"`, or null when it has none of its own (a
+/// prop's examine text defaults to its name). Shared by the stock LOOK and a verb set's `LooksAt`
+/// verb, so the two answer an unhandled look alike (D-374).
+fn look_line_reply(world: *World, target: bespoke.EntityId, examine_text: ?[]const u8, buf: []u8) ?[]const u8 {
+    const et = examine_text orelse return null;
+    const tname = world.get_entity_name(target) orelse "";
+    if (et.len == 0 or std.mem.eql(u8, et, tname)) return null;
+    var nbuf: [48]u8 = undefined;
+    const dname = bespoke.display.dialogue_panel.entity_name(world, target, &nbuf) orelse tname;
+    return std.fmt.bufPrint(buf, "{s}: \"{s}\"", .{ dname, et }) catch et;
+}
+
 /// Fires a custom `verbset` cue for `actor` on `target` (P68-01, D-319), falling back to
-/// `respond` tables and the `"Nothing happens."` phrase.
+/// `respond` tables, then for a `LooksAt` verb the prop's `look` line (D-374), then the
+/// `"Nothing happens."` phrase.
 fn runner_act_cue(
     world: *World,
     vm: *VM,
@@ -1956,6 +1965,8 @@ fn runner_act_cue(
     actor: bespoke.EntityId,
     cue: []const u8,
     target: bespoke.EntityId,
+    examine_text: ?[]const u8,
+    fallback_buf: []u8,
 ) !RunnerActOutcome {
     if (actor == .none) return .{};
     if (bespoke.host.table_answers_first(vm, compiled, actor, cue, target, null) == null and
@@ -1964,6 +1975,7 @@ fn runner_act_cue(
         return .{ .fired = true };
     }
     if (bespoke.command.response_for(compiled.responses.items, cue, target, null)) |text| return .{ .fired = false, .text = text };
+    if (std.mem.eql(u8, cue, "LooksAt")) if (look_line_reply(world, target, examine_text, fallback_buf)) |msg| return .{ .fired = false, .text = msg };
     return .{ .fired = false, .text = bespoke.phrase.text(world, .nothing_happens) };
 }
 
@@ -2031,6 +2043,40 @@ test "P48-05: runner verb helper fires handlers, falls back to examine text or N
     const unhandled_take = try runner_act(&world, &vm, &compiled, courier, .pick_up, chest, null, bespoke.EntityId.none, &narration_buf, &fallback_buf);
     try testing.expect(!unhandled_take.fired);
     try testing.expectEqualStrings("Nothing happens.", unhandled_take.text.?);
+}
+
+test "D-374: a verb set's LooksAt verb reads a prop's look line, and another verb does not" {
+    const testing = std.testing;
+    const script =
+        \\scene: Meadow
+        \\cast: Courier
+        \\props: OakChest
+        \\marks: Milestone
+        \\
+        \\routine Idle(Courier):
+        \\  wait 10 ticks
+        \\
+    ;
+    var world = try World.init(testing.allocator, bespoke.world.DEFAULT_ARENA_SIZE);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try bespoke.compile_source(testing.allocator, &world, &spatial, script);
+    defer compiled.deinit();
+    var vm = VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    vm.spatial = &spatial;
+    const courier = world.lookup_entity("Courier").?;
+    const chest = world.lookup_entity("OakChest").?;
+    var buf: [256]u8 = undefined;
+
+    const look = try runner_act_cue(&world, &vm, &compiled, courier, "LooksAt", chest, "An iron-bound travelling chest.", &buf);
+    try testing.expect(!look.fired);
+    try testing.expectEqualStrings("Oak Chest: \"An iron-bound travelling chest.\"", look.text.?);
+    // With only the default name as its text, it says "Nothing happens.", as the stock LOOK does.
+    try testing.expectEqualStrings("Nothing happens.", (try runner_act_cue(&world, &vm, &compiled, courier, "LooksAt", chest, "OakChest", &buf)).text.?);
+    // Another verb never reads the look line.
+    try testing.expectEqualStrings("Nothing happens.", (try runner_act_cue(&world, &vm, &compiled, courier, "Sniffs", chest, "An iron-bound travelling chest.", &buf)).text.?);
 }
 
 test "P49-06: compile --deps lists the script, its includes, and its images, escaping spaces" {

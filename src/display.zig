@@ -625,6 +625,9 @@ pub const RenderFrame = struct {
     /// The character the player controls, when the host names one (D-092): the window walks it
     /// to what the player acts on before handing the action to the host.
     player: ?EntityId = null,
+    /// `player <Name> unseen` (D-375): the window never draws `player`, never hits it, and
+    /// never walks it, so `player_on_stage` answers null and every action happens at once.
+    player_unseen: bool = false,
     // Distaff staff HUD for musical drafts (P22-02, D-029)
     distaff: RenderDistaff = .{},
     // Executable dialogue channel (P32-30, D-046)
@@ -884,6 +887,8 @@ pub const DisplayBridge = struct {
     status_hook: ?StatusHook = null,
     distaff: ?*const DistaffInput = null,
     active_player_character: ?EntityId = null,
+    /// Set by the host from its program's `player_unseen` (D-375).
+    player_unseen: bool = false,
     active_party_index: ?usize = null,
     party: [MAX_PARTY_MEMBERS]EntityId = @as([MAX_PARTY_MEMBERS]EntityId, @splat(EntityId.from_int(0))),
     party_count: usize = 0,
@@ -1188,6 +1193,7 @@ pub const DisplayBridge = struct {
         // longer guesses one from a list of proof characters (P32-03b).
         const player_id = self.active_player_character;
         self.back_buffer.player = player_id;
+        self.back_buffer.player_unseen = self.player_unseen and player_id != null;
         if (player_id) |pid| {
             if (world.lookup_relation("InInventory")) |inv_rel| {
                 var it_inv = world.query(pid, inv_rel, null);

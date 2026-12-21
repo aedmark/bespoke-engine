@@ -1984,13 +1984,25 @@ pub const Parser = struct {
                         ast.profile = .{ .entity = "", .text = tok.slice, .line = @intCast(start.line) };
                         continue;
                     }
-                    // `player <Name>` (P50-14, D-214), matched like `name`, so `player` stays a usable name.
+                    // `player <Name> [unseen]` (P50-14, D-214; D-375), matched like `name`, so `player`
+                    // stays a usable name. `unseen` is the text, so the AST needs no new field.
                     if (std.mem.eql(u8, start.slice, "player") and self.current.line == start.line and
                         (self.current.tag == .identifier or self.current.tag == .string_literal))
                     {
-                        const who = try self.parse_name();
+                        var who = try self.parse_name();
                         if (ast.player != null) return self.error_at(start, "the player is named twice", .{});
-                        ast.player = .{ .entity = who, .text = "", .line = @intCast(start.line) };
+                        // An unquoted name runs to the line's end, so a closing `unseen` word is
+                        // taken back off it; after a quoted name it is the next token.
+                        var unseen = false;
+                        if (std.mem.endsWith(u8, who, " unseen")) {
+                            unseen = true;
+                            who = who[0 .. who.len - " unseen".len];
+                        } else if (self.current.line == start.line and self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "unseen")) {
+                            unseen = true;
+                            try self.advance();
+                        }
+                        if (self.current.line == start.line and self.current.tag != .eof) return self.error_at(start, "'player {s}' takes only 'unseen' after the name", .{who});
+                        ast.player = .{ .entity = who, .text = if (unseen) "unseen" else "", .line = @intCast(start.line) };
                         continue;
                     }
                     // `speed <Actor> <N>` (P50-07, D-215).

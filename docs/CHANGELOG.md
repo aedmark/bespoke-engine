@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **First-person games (P74-28, D-375):** `player Reader unseen` never draws, labels, or walks the player; every verb acts from where it stands, and WALK clicks do nothing. The `bespoke init` page's help then reads "Click something to act on it." (`wasm_player_unseen`). An older engine draws and walks the player as before.
+- **A verb set's Look reads look lines (P74-27, D-374):** a `verbset` verb on `LooksAt` now shows a prop's `look` line, as the stock LOOK does, instead of "Nothing happens.".
 - **Buttons that wait (P74-26, D-373):** `button Helps: "Help" key E waits` does nothing while a choice set is open, and the pages show it disabled, so a menu button never ends a choice a routine waits on. Other buttons still close an open set (D-221). A package with a waiting button needs this release; one without is unchanged.
 
 ## 1.14.0 - 2026-12-17

@@ -1094,7 +1094,8 @@ pub const WasmRuntime = struct {
             return self.act_now_verb(target, examine, .none, null, true);
         }
         const custom_idx: ?u8 = if (item == .none and active_vs != null) self.active_custom_verb else null;
-        const at_range = if (custom_idx) |ci| active_vs.?.verbs[ci].at_range else (item == .none and self.active_verb == .look_at);
+        // An unseen player (D-375) acts on everything from where it stands.
+        const at_range = frame.player_unseen or if (custom_idx) |ci| active_vs.?.verbs[ci].at_range else (item == .none and self.active_verb == .look_at);
         // Walk to the person or prop first (D-092); LOOK and `at range` act from where the player stands.
         if (!at_range and self.player_entity != .none and target != self.player_entity) {
             // A person in a scene with walk areas is reached beside them, on the floor (D-284).
@@ -1363,6 +1364,15 @@ pub const WasmRuntime = struct {
                         if (run_tick and self.turn_clock()) try self.step_tick();
                         return .cue_fired;
                     }
+                    // A verb set's own LOOK reads a prop's `look` line as the stock LOOK does (D-374).
+                    const look_cue = (if (self.decks.len > 0) self.decks[self.deck_index].cues else VerbCues{}).look;
+                    if (std.mem.eql(u8, v.cue, look_cue)) if (examine) |text| {
+                        var ex_buf: [48]u8 = undefined;
+                        const name = world.get_entity_name(target) orelse "";
+                        self.set_banner(if (std.mem.eql(u8, text, name)) dialogue_panel.named(world, name, &ex_buf) else text);
+                        if (run_tick and self.turn_clock()) try self.step_tick();
+                        return .hotspot_inspected;
+                    };
                     self.set_banner(phrase_mod.text(world, .nothing_happens));
                     if (run_tick and self.turn_clock()) try self.step_tick();
                     return .cue_fired;
@@ -2288,7 +2298,7 @@ pub const WasmRuntime = struct {
                 const marks = frame.waypoints[0..frame.waypoint_count];
 
                 // 3. With WALK, marks come first.
-                if (active_vs == null and !frame.hud_hidden and self.active_verb == .walk) {
+                if (active_vs == null and !frame.hud_hidden and !frame.player_unseen and self.active_verb == .walk) {
                     if (renderer.hit_test_waypoint(self.window.stage_point(ev.x, ev.y).x, self.window.stage_point(ev.x, ev.y).y, marks, CANVAS_WIDTH, CANVAS_HEIGHT)) |wp_id| {
                         if (self.player_entity != .none) {
                             self.approach = null;
@@ -2353,7 +2363,7 @@ pub const WasmRuntime = struct {
                 }
 
                 // 6. Marks with any other stock verb: a walk.
-                if (active_vs == null and !frame.hud_hidden) if (renderer.hit_test_waypoint(self.window.stage_point(ev.x, ev.y).x, self.window.stage_point(ev.x, ev.y).y, marks, CANVAS_WIDTH, CANVAS_HEIGHT)) |wp_id| {
+                if (active_vs == null and !frame.hud_hidden and !frame.player_unseen) if (renderer.hit_test_waypoint(self.window.stage_point(ev.x, ev.y).x, self.window.stage_point(ev.x, ev.y).y, marks, CANVAS_WIDTH, CANVAS_HEIGHT)) |wp_id| {
                     if (self.player_entity != .none) {
                         if ((try self.plan_walk(wp_id)) or !self.spatial.waypoint_blocked(self.active_world(), wp_id)) self.walk_banner(wp_id) else self.notice("That way is blocked.");
                         return .walk_issued;
@@ -2363,7 +2373,7 @@ pub const WasmRuntime = struct {
                 // 7. With WALK, open ground in a scene with walk areas: the floor point it picks,
                 // past the mark nearest it with a clear line (P60-05, D-282), on the stage the
                 // desktop window takes ground clicks on.
-                if (active_vs == null and !frame.hud_hidden and self.active_verb == .walk and self.player_entity != .none and ev.y >= 72 and ev.y < CANVAS_HEIGHT - 76) {
+                if (active_vs == null and !frame.hud_hidden and !frame.player_unseen and self.active_verb == .walk and self.player_entity != .none and ev.y >= 72 and ev.y < CANVAS_HEIGHT - 76) {
                     if (renderer.walk_area_target(frame, self.window.art, self.window.stage_point(ev.x, ev.y).x, self.window.stage_point(ev.x, ev.y).y, CANVAS_WIDTH, CANVAS_HEIGHT)) |t| {
                         self.approach = null;
                         const planned = if (t.spot) |spot| blk: {
@@ -2515,6 +2525,7 @@ pub const WasmRuntime = struct {
         b.set_party(if (self.program) |*p| host_mod.active_party(self.active_world(), p, &party_buf) else &.{});
         b.active_player_character = if (self.player_entity != .none) self.player_entity else null;
         if (self.player_entity != .none) b.set_active_character(self.player_entity);
+        b.player_unseen = if (self.program) |*p| host_mod.player_unseen(p, self.player_entity) else false;
         b.distaff = if (self.has_drafts()) &self.distaff else null;
         self.bind();
         if (self.watched()) |scene| {
@@ -2978,6 +2989,13 @@ pub fn export_runtime(comptime decks: []const Deck) void {
             return 0;
         }
 
+        /// 1 when the game is first person (`player <Name> unseen`, D-375): nothing walks, so a
+        /// page's help says so instead of "Click a mark to walk".
+        fn wasm_player_unseen() callconv(.c) u8 {
+            if (runtime()) |rt| if (rt.program) |*p| return @intFromBool(host_mod.player_unseen(p, rt.player_entity));
+            return 0;
+        }
+
         /// Presses button `i` for the player and takes the tick that answers it.
         fn wasm_press_button(i: u8) callconv(.c) void {
             if (runtime()) |rt| {
@@ -3117,6 +3135,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
     @export(&Exports.wasm_button_label, .{ .name = "wasm_button_label" });
     @export(&Exports.wasm_button_key, .{ .name = "wasm_button_key" });
     @export(&Exports.wasm_button_waiting, .{ .name = "wasm_button_waiting" });
+    @export(&Exports.wasm_player_unseen, .{ .name = "wasm_player_unseen" });
     @export(&Exports.wasm_press_button, .{ .name = "wasm_press_button" });
     @export(&Exports.wasm_audio_render, .{ .name = "wasm_audio_render" });
     @export(&Exports.wasm_audio_sample_rate, .{ .name = "wasm_audio_sample_rate" });
@@ -4813,6 +4832,91 @@ test "P68-01 / D-319: browser runtime switches to custom verbset by Verbs fact, 
     _ = try rt.vm.fire_cue(&rt.program.?, "Restores", rt.player_entity, null, null);
     try rt.step_tick();
     try testing.expect(rt.sync_verbset(rt.capture()) == null);
+}
+
+test "D-374: a verb set's LooksAt verb reads a prop's look line in the browser" {
+    const testing = std.testing;
+    const script =
+        \\scene Reef:
+        \\  cast: Hero
+        \\  props: Rope
+        \\  marks: Bottom
+        \\  player Hero
+        \\room Reef:
+        \\  mark Bottom at 60 120
+        \\  prop Rope at 220 110
+        \\look Rope: "A frayed rope, green with weed."
+        \\verbset Seated:
+        \\  verb LooksAt: "LOOK" at range
+        \\  verb Grab: "GRAB" at range
+        \\remember Verbs(Seated)
+    ;
+    const decks = [_]Deck{script_deck_with("REEF", script, .{ .player = "Hero" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+
+    const frame = rt.capture();
+    try testing.expect(rt.sync_verbset(frame) != null);
+    const pt = renderer.prop_anchor(rt.window.art, frame.hotspots[0], CANVAS_WIDTH, CANVAS_HEIGHT);
+    try testing.expectEqual(BrowserActionTag.hotspot_inspected, try rt.dispatch_event(.{ .kind = .pointer_down, .x = pt.x, .y = pt.y }));
+    try testing.expectEqualStrings("A frayed rope, green with weed.", rt.get_banner());
+
+    // GRAB has no handler and no look line of its own: "Nothing happens."
+    try testing.expectEqual(BrowserActionTag.verb_changed, try rt.dispatch_event(.{ .kind = .right_click }));
+    try testing.expectEqual(BrowserActionTag.cue_fired, try rt.dispatch_event(.{ .kind = .pointer_down, .x = pt.x, .y = pt.y }));
+    try testing.expectEqualStrings("Nothing happens.", rt.get_banner());
+}
+
+test "D-375: an unseen player is not drawn or hit, never walks from a click, and acts in place" {
+    const testing = std.testing;
+    const script =
+        \\scene Reef:
+        \\  cast: Hero
+        \\  props: Rope
+        \\  marks: Bottom, Ledge
+        \\  player Hero unseen
+        \\room Reef:
+        \\  mark Bottom at 40 150
+        \\  mark Ledge at 280 150
+        \\  prop Rope at 280 110
+        \\on cue Uses(Hero, Rope):
+        \\  remember Grabbed(Rope)
+    ;
+    const decks = [_]Deck{script_deck_with("REEF", script, .{ .player = "Hero" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+
+    const frame = rt.capture();
+    try testing.expect(frame.player_unseen);
+    try testing.expect(renderer.player_on_stage(frame) == null);
+    // A click where the player stands hits no one.
+    const hero = for (frame.entities[0..frame.entity_count], 0..) |e, i| {
+        if (e.entity == rt.player_entity) break i;
+    } else unreachable;
+    const at = renderer.get_entity_screen_pos(hero, frame.entities[0..frame.entity_count], CANVAS_WIDTH, CANVAS_HEIGHT);
+    try testing.expect(renderer.hit_test_actor_in(at.x, at.y, frame, CANVAS_WIDTH, CANVAS_HEIGHT, rt.window.art) == null);
+
+    // WALK on the far mark starts no walk.
+    var ledge = frame.waypoints[0];
+    for (frame.waypoints[0..frame.waypoint_count]) |wp| if (wp.x > ledge.x) {
+        ledge = wp;
+    };
+    const mark_at = renderer.world_to_screen(ledge.x, ledge.y, CANVAS_WIDTH, CANVAS_HEIGHT);
+    _ = try rt.dispatch_event(.{ .kind = .pointer_down, .x = mark_at.x, .y = mark_at.y });
+    try testing.expect(!rt.spatial.is_moving(rt.player_entity));
+
+    // USE on the far prop fires at once, from where the player is.
+    rt.active_verb = .use_with;
+    const pt = renderer.prop_anchor(rt.window.art, frame.hotspots[0], CANVAS_WIDTH, CANVAS_HEIGHT);
+    try testing.expectEqual(BrowserActionTag.cue_fired, try rt.dispatch_event(.{ .kind = .pointer_down, .x = pt.x, .y = pt.y }));
+    try testing.expect(!rt.spatial.is_moving(rt.player_entity));
+    try testing.expect(rt.world.has_fact(rt.world.lookup_entity("Rope").?, rt.world.lookup_relation("Grabbed").?, null));
 }
 
 test "P68-02 / D-320: HudHidden passes clicks through hidden verb bar and fires direct modal Uses" {

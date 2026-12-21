@@ -186,6 +186,10 @@ pub const CompiledProgram = struct {
     /// The script's `player` line (P50-14, D-214), or none: hosts then use the first routine's
     /// actor. Carried in the optional `PLYR` package section.
     player: EntityId = .none,
+    /// `player <Name> unseen` (D-375): a first-person game. Hosts never draw the player, never
+    /// let a click hit or walk it, and act on what it clicks from where it stands. Carried in
+    /// the optional `UNSN` package section.
+    player_unseen: bool = false,
     /// The spellbook's `at` prop (D-231), or none: USE or TALK on it opens the engine's word
     /// menu, and casts fire at it. Carried in the optional `SPAT` package section.
     spell_prop: EntityId = .none,
@@ -2230,6 +2234,7 @@ pub const Codegen = struct {
         }
         return CompiledProgram{
             .player = player,
+            .player_unseen = player != .none and if (ast.player) |p| std.mem.eql(u8, p.text, "unseen") else false,
             .spell_prop = spell_prop,
             .branches = branches,
             .speeds = mut_self.speeds,

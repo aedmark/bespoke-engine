@@ -1268,7 +1268,9 @@ fn dispatch_command_body(vm: *VM, compiled: *const CompiledProgram, actor: Entit
         reply.fired = try fire_room_hook(vm, compiled, "NotHere", actor, room, command.b);
         return reply;
     }
-    if (std.mem.eql(u8, command.cue, "WalksTo")) {
+    // An unseen player never walks (D-375): a typed walk does nothing, and a verb acts in place.
+    const walks = !player_unseen(compiled, actor);
+    if (!walks) {} else if (std.mem.eql(u8, command.cue, "WalksTo")) {
         if (vm.spatial) |sp| {
             // A prop's walk-to point on a floor ends the walk on it (D-295).
             if (prop_spot(sp, command_room(vm, actor), command.a)) |r| {
@@ -2432,6 +2434,13 @@ fn has_wide_room(art: *const @import("image.zig").Art) bool {
 /// Whether pressing the script's `index`-th button now would do nothing because it waits
 /// (P74-26, D-373): it is declared `waits` and a choice set is open. A host shows such a button
 /// disabled and ignores a press of it, saying nothing and taking no tick.
+/// True when `actor` is the unseen player of a first-person game (`player <Name> unseen`,
+/// D-375): hosts never draw it or let a click hit it, and it never walks, by click or by a typed
+/// line, so it acts on what it names from where it stands.
+pub fn player_unseen(compiled: *const CompiledProgram, actor: EntityId) bool {
+    return compiled.player_unseen and actor != .none and actor == compiled.player;
+}
+
 pub fn button_waits(world: *const World, compiled: *const CompiledProgram, index: usize) bool {
     if (index >= compiled.buttons.items.len) return false;
     return compiled.buttons.items[index].waits and dialogue_mod.view(world) != null;
@@ -5077,6 +5086,49 @@ test "D-221: a button closes an open offer and fires its cue for the player" {
     // A button no handler answers fires nothing; an index past the last is an error.
     try testing.expect(!try press_button(&vm, &compiled, tamsin, 1));
     try testing.expectError(error.UnknownButton, press_button(&vm, &compiled, tamsin, 2));
+}
+
+fn unseen_case(unseen: bool) !struct { fired: bool, walking: bool } {
+    const compiler = @import("compiler.zig");
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    const head =
+        \\scene Office:
+        \\  cast: Reader
+        \\  props: Lamp
+        \\  marks: Chair, Shelf
+        \\room Office:
+        \\  mark Chair at 40 150
+        \\  mark Shelf at 280 150
+        \\  prop Lamp at 280 120
+        \\relation Lit(thing)
+        \\on cue Uses(Reader, Lamp):
+        \\  remember Lit(Lamp)
+        \\
+    ;
+    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, if (unseen) head ++ "player Reader unseen\n" else head ++ "player Reader\n");
+    defer compiled.deinit();
+    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
+    defer vm.deinit();
+    const reader = try start_script(&world, &spatial, &vm, &compiled);
+    try testing.expectEqual(unseen, player_unseen(&compiled, reader));
+    var interp = command_mod.Interpreter{};
+    var buf: [256]u8 = undefined;
+    _ = try run_command(&vm, &compiled, &interp, reader, "walk to shelf", &buf);
+    const walked = spatial.is_moving(reader);
+    _ = try run_command(&vm, &compiled, &interp, reader, "use lamp", &buf);
+    _ = try tick(&vm, &compiled);
+    return .{ .fired = world.has_fact(world.lookup_entity("Lamp").?, world.lookup_relation("Lit").?, null), .walking = walked or spatial.is_moving(reader) };
+}
+
+test "D-375: an unseen player acts on a typed line in place and never walks; a seen one walks" {
+    const unseen = try unseen_case(true);
+    try testing.expect(unseen.fired);
+    try testing.expect(!unseen.walking);
+    const seen = try unseen_case(false);
+    try testing.expect(seen.walking);
 }
 
 test "D-373: a button that waits leaves an open choice set and its routine alone; an unmarked one still closes it" {

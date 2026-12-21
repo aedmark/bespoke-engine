@@ -132,7 +132,7 @@ def build(output: Path, browser_check: bool, force: bool = False) -> None:
             "    master.gain.value = Number(volume.value) / 100;\n"
             "    node.connect(warmth).connect(master).connect(audio.destination);",
         )
-        help_start = page.index("<p>Click a mark to walk.")
+        help_start = page.index('<p id="help">Click a mark to walk.')
         help_end = page.index("</p>", help_start) + len("</p>")
         page = page[:help_start] + "</fieldset>\n</main>" + page[help_end:]
         web.write_text(page, encoding="utf-8")

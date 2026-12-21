@@ -4755,6 +4755,28 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** every button leaves the set open and fires alongside (rejected: reverses D-221 for the Green, and a button that opens its own set while one is open needs a further rule); every button waits (D-221's rejected alternative, rejected again: the Green's Spit could not be pressed during the judge's offer).
 
+## D-374 A Verb Set's LooksAt Reads Look Lines (2026-12-21, status: accepted; P74-27, amends D-319)
+
+**Context.** D-214's `look <Prop>: "<text>"` answers the stock LOOK when no `LooksAt` handler does. A `verbset` verb whose cue is `LooksAt` fell back only to `respond` tables and "Nothing happens.", so a game that swapped the stock bar for its own Look lost every look line. The T.R.S. port (P74-12) found it when it dropped WALK and TAKE; the maintainer called it a bug on 2026-12-21.
+
+**Decision.** After `respond` tables, a verb set's `LooksAt` verb shows the prop's look line exactly as that host's stock LOOK does: the desktop as `Name: "text"` (sharing `look_line_reply` with the stock path), the browser as the text, or the prop's name in words when it has no line. Other verb set cues never read look lines.
+
+**Consequences.** No package, save, or golden change. Pinned by a desktop and a browser test.
+
+## D-375 An Unseen Player for First-Person Games (2026-12-21, status: accepted; P74-28)
+
+**Context.** Every host drew the player with its name and walked it to what a click named. The T.R.S. port is first person (rm003.sc hides ego), and a transparent sprite still drew the player's name and walked it. The maintainer chose a `player` line word on 2026-12-21 over a general `Unseen(<Thing>)` fact.
+
+**Decision.**
+1. `player <Name> unseen`. `CompiledProgram.player_unseen` holds it; `host.player_unseen(compiled, actor)` is true for that player only.
+2. Hosts set `DisplayBridge.player_unseen`, and the frame's `player_unseen` makes the renderer skip the player's sprite, token, and label, `hit_test_actor_in` skip it, and `player_on_stage` answer null, so every desktop approach acts at once. The desktop runner ignores `walk_player`; the browser treats every action as at range and ignores mark and floor walk clicks.
+3. Typed lines do not walk an unseen player: `WalksTo` does nothing and an interactive verb acts in place.
+4. An optional `UNSN` section (one byte, 1) carries it, refused without a `PLYR` player. Optional because a reader that skips it only draws and walks the player, which nothing in the simulation reads.
+
+**Consequences.** Packages without the word are byte-identical. The player still has a spot and a mark, so scene and room logic is unchanged. Pinned by host, browser, package, and conformance tests.
+
+**Alternatives:** an `Unseen(<Thing>)` fact for any cast member or prop (rejected for now: hiding is general but not walking needs its own rule, and nothing else asked for it); a transparent sprite (the port's first try; the name label and walks stayed).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

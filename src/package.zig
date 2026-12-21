@@ -251,6 +251,10 @@ pub const Section = enum(u8) {
     /// button's index in `BTNS` (a byte, ascending). Required: a reader that skipped it would
     /// close a set a routine waits on, stranding the routine. Written only when a button waits.
     button_waits,
+    /// `player <Name> unseen` (D-375): one byte, 1. Optional: a reader that skips it draws the
+    /// player and walks it to what it clicks, which nothing in the simulation reads. Written
+    /// only for an unseen player, and refused without a `PLYR` player.
+    player_unseen,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -260,7 +264,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets, .speech, .status => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets, .speech, .status, .player_unseen => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -282,7 +286,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
     "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
     "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*, "ORGP".*, "RNGE".*, "KEPT".*, "STAT".*,
-    "BTWT".*,
+    "BTWT".*, "UNSN".*,
 };
 
 comptime {
@@ -2708,6 +2712,7 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         },
         .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
+        .player_unseen => return compiled.player_unseen and try done(w.writeByte(1)),
         .speech => return compiled.speech != .log and try done(w.writeByte(@intFromEnum(compiled.speech))),
         .status => return used(compiled.status_lines.items.len) and try done(write_status(w, compiled.status_lines.items)),
         .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
@@ -3989,6 +3994,14 @@ pub fn load_package_linked(
         if (world.get_entity_name(player) == null) return error.InvalidPlayer;
         try finish(&stream);
     };
+    var player_unseen = false;
+    if (comptime linked.contains(.player_unseen)) if (table.get(.player_unseen)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        // Untrusted: the one byte is 1, and an unseen player needs a player.
+        if (try stream.takeByte() != 1 or player == .none) return error.InvalidPlayer;
+        player_unseen = true;
+        try finish(&stream);
+    };
     var speech: codegen_mod.SpeechMode = .log;
     if (comptime linked.contains(.speech)) if (table.get(.speech)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
@@ -4288,6 +4301,7 @@ pub fn load_package_linked(
         .art = art,
         .exits = exits,
         .player = player,
+        .player_unseen = player_unseen,
         .spell_prop = spell_prop,
         .branches = branches,
         .speeds = speeds,
@@ -5275,6 +5289,30 @@ test "D-373: waiting buttons ride in a required BTWT section, written only when 
     waits[1] = 2;
     reseal_for_test(pkg.items);
     try testing.expectError(error.InvalidButton, load_for_test(pkg.items));
+}
+
+test "D-375: an unseen player rides in an optional UNSN section, refused without a player" {
+    const testing = std.testing;
+    var plain = std.array_list.Managed(u8).init(testing.allocator);
+    defer plain.deinit();
+    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\nplayer Tamsin\n", &plain);
+    try testing.expect(!(try sections_of(plain.items)).contains(.player_unseen));
+
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\nplayer Tamsin unseen\n", &pkg);
+    try testing.expect((try sections_of(pkg.items)).contains(.player_unseen));
+    try testing.expect(Section.player_unseen.flags() == 0);
+    {
+        var loaded = try load_for_test(pkg.items);
+        defer loaded.deinit();
+        try testing.expect(loaded.player_unseen);
+    }
+    // Any byte but 1 is refused.
+    const unseen = section_slice(pkg.items, .player_unseen);
+    unseen[0] = 2;
+    reseal_for_test(pkg.items);
+    try testing.expectError(error.InvalidPlayer, load_for_test(pkg.items));
 }
 
 test "D-221: buttons ride in an optional BTNS section, and a bad key is refused" {

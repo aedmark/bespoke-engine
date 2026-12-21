@@ -668,6 +668,7 @@ fn hit_test_actor_impl(
 ) ?usize {
     for (entities, 0..) |e, idx| {
         if (is_part(art, e.entity)) continue;
+        if (frame) |f| if (is_unseen_player(f, e.entity)) continue;
         const pt = get_entity_screen_pos(idx, entities, screen_w, screen_h);
         // A sprite or active look answers anywhere in its frame and still at the disc on its spot
         // below it; its parts answer as it does (D-181).
@@ -1498,7 +1499,17 @@ fn resting_player_at(frame: *const RenderFrame) ?image_mod.ArtPoint {
     return art_point(p.x, p.y);
 }
 
+/// True for the unseen player of a first-person game (D-375), whom the window neither draws
+/// nor lets a click hit.
+fn is_unseen_player(frame: *const RenderFrame, entity: EntityId) bool {
+    const pid = frame.player orelse return false;
+    return frame.player_unseen and pid.to_int() == entity.to_int();
+}
+
+/// The player as drawn on stage, or null when it is not there. An unseen player (D-375) is
+/// never there, so every approach acts at once and no walk starts from a click.
 pub fn player_on_stage(frame: *const RenderFrame) ?RenderEntity {
+    if (frame.player_unseen) return null;
     const pid = frame.player orelse return null;
     for (frame.entities[0..frame.entity_count]) |e| {
         if (e.entity.to_int() == pid.to_int()) return e;
@@ -4565,6 +4576,7 @@ pub const DisplayWindow = struct {
         for (actor_order[0..actor_count]) |idx| {
             const e = frame.entities[idx];
             if (is_part(self.art, e.entity)) continue;
+            if (is_unseen_player(frame, e.entity)) continue;
             const name = words(e.get_name());
             if (self.canvas) |*cv| cv.rect_name = e.get_name();
             const layout = get_entity_screen_layout(idx, frame.entities[0..frame.entity_count], self.width, self.height);

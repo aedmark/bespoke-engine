@@ -1,0 +1,12 @@
+# `player <Name> unseen` names a first-person player; the rest of the game runs as before.
+# pins: D-375
+# ticks: 2
+# expect fact: Ready(Reader)
+
+scene: Office
+cast: Reader
+marks: Desk
+
+relation Ready(who)
+player Reader unseen
+remember Ready(Reader)
