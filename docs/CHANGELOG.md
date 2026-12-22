@@ -4,11 +4,16 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.15.0 - 2026-12-22
+
+- **`me` and `self` in typed commands (P74-25, D-378):** `me`, `self`, `myself`, and `yourself` name the person typing in any `<thing>` slot, so `hug me` needs no phrase of its own. A thing, an alias, or a script's own phrase with the word still wins. `look Hero: "..."` on the player answers LOOK AT ME, and the engine's own verbs do nothing to the player.
+- **A log that fades (P74-29, D-379):** `log: fades` fades the message log ten seconds after its newest line; the next line brings it back. L or the page's Log button hides and shows it, and replies open message boxes while it is hidden. Other games keep their log as it was. Pages can call `wasm_log_state` and `wasm_toggle_log`.
 - **Line breaks in text (P74-24, D-377):** `\n` in quoted text breaks the line, and `\n\n` leaves an empty row, in message boxes, prompts, and choices; balloons and the log break too but skip empty rows. A name, a label, a status line, or an `ask` prompt refuses one at check, and check warns when the breaks pass the rows a surface shows. A quoted string that runs onto the next script line now reads as one space there; it used to keep the source's indentation. An older engine shows a gap where a break is.
 - **Centred cards (P74-30, D-376):** `cards: centred` puts a game's dialogue panels and message boxes in the middle of the stage; other games keep them at the bottom.
 - **First-person games (P74-28, D-375):** `player Reader unseen` never draws, labels, or walks the player; every verb acts from where it stands, and WALK clicks do nothing. The `bespoke init` page's help then reads "Click something to act on it." (`wasm_player_unseen`). An older engine draws and walks the player as before.
 - **A verb set's Look reads look lines (P74-27, D-374):** a `verbset` verb on `LooksAt` now shows a prop's `look` line, as the stock LOOK does, instead of "Nothing happens.".
 - **Buttons that wait (P74-26, D-373):** `button Helps: "Help" key E waits` does nothing while a choice set is open, and the pages show it disabled, so a menu button never ends a choice a routine waits on. Other buttons still close an open set (D-221). A package with a waiting button needs this release; one without is unchanged.
+- **Narration boxes have no name:** a `narrate` or `say Scene:` line in a message box no longer shows "Scene" as its speaker, as the log never did.
 
 ## 1.14.0 - 2026-12-17
 

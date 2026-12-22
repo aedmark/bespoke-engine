@@ -1,0 +1,9 @@
+# A log that another speech style hides has nothing to fade.
+# pins: D-379
+# expect error: UnexpectedToken 8:1
+
+scene: Office
+cast: Reader
+marks: Desk
+log: fades
+speech: click

@@ -1270,7 +1270,9 @@ fn dispatch_command_body(vm: *VM, compiled: *const CompiledProgram, actor: Entit
     }
     // An unseen player never walks (D-375): a typed walk does nothing, and a verb acts in place.
     const walks = !player_unseen(compiled, actor);
-    if (!walks) {} else if (std.mem.eql(u8, command.cue, "WalksTo")) {
+    // Nor does anyone walk to themself, `go to me` (D-378).
+    const to_self = (if (std.mem.eql(u8, command.cue, "WalksTo")) command.a else approach_target(command)) == actor;
+    if (!walks or to_self) {} else if (std.mem.eql(u8, command.cue, "WalksTo")) {
         if (vm.spatial) |sp| {
             // A prop's walk-to point on a floor ends the walk on it (D-295).
             if (prop_spot(sp, command_room(vm, actor), command.a)) |r| {
@@ -1555,6 +1557,9 @@ fn default_command_reply_into(vm: *VM, actor: EntityId, command: command_mod.Com
     var w: std.Io.Writer = .fixed(out_buf);
     var name_a: [64]u8 = undefined;
     var name_b: [64]u8 = undefined;
+    // The engine's own verbs treat a target as a thing: `take me` must not put the player in
+    // their own hands (P74-25, D-378). A script handler or `respond` line has answered by now.
+    if (command.a == actor or command.b == actor) return null;
 
     if (std.mem.eql(u8, command.cue, "LooksAt")) {
         const target = command.a orelse return null;
@@ -10018,4 +10023,57 @@ test "1.14.0: compatibility fixture format-1-far.bspk loads past 64 KiB and runs
     var walked = SpeechLog.init(&buf2);
     walked.collect(&world, &vm);
     try testing.expectEqualStrings("Hero: \"Walking.\"", walked.message().?);
+}
+
+test "P74-25 / D-378: me and self name the player in any slot, and engine verbs never act on them" {
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = spatial_mod.SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try @import("compiler.zig").compile_source(testing.allocator, &world, &spatial,
+        \\scene Den:
+        \\  cast: Hero, Oswin
+        \\  props: Lamp
+        \\  marks: Rug
+        \\player Hero
+        \\look Hero: "Tired eyes."
+        \\relation Portable(thing)
+        \\relation Hugged(who, whom)
+        \\relation Asked(who, whom, topic)
+        \\remember Portable(Hero)
+        \\remember Portable(Lamp)
+        \\command Hugs: "hug <thing>"
+        \\on cue Hugs(who, whom):
+        \\  remember Hugged(who, whom)
+    );
+    defer compiled.deinit();
+    var vm = VM.init(testing.allocator, &world, &compiled.chunk);
+    defer vm.deinit();
+    vm.spatial = &spatial;
+    _ = try start_script(&world, &spatial, &vm, &compiled);
+    const hero = world.lookup_entity("Hero").?;
+    const lamp = world.lookup_entity("Lamp").?;
+    var interp = command_mod.Interpreter{};
+    var buf: [256]u8 = undefined;
+    for ([_][]const u8{ "hug me", "hug self", "hug myself", "hug yourself" }) |line| {
+        const got = interpret_command(&vm, &compiled, &interp, hero, line, &buf);
+        try testing.expectEqual(hero, got.command.a.?);
+    }
+    // "it" stays the last thing named.
+    _ = interpret_command(&vm, &compiled, &interp, hero, "hug lamp", &buf);
+    _ = interpret_command(&vm, &compiled, &interp, hero, "hug me", &buf);
+    try testing.expectEqual(lamp, interpret_command(&vm, &compiled, &interp, hero, "hug it", &buf).command.a.?);
+    // The player's look line answers; the engine's own verbs do nothing to them.
+    const look = try run_command(&vm, &compiled, &interp, hero, "look at me", &buf);
+    try testing.expect(look.fired);
+    _ = try tick(&vm, &compiled);
+    var lines: [4]SpeechLine = undefined;
+    try testing.expectEqual(@as(usize, 1), speech_lines(&world, &vm, &lines));
+    try testing.expectEqualStrings("Tired eyes.", lines[0].text);
+    for ([_][]const u8{ "take me", "drop me", "go to me", "put lamp on me", "sit on me", "smell me" }) |line| {
+        const reply = try run_command(&vm, &compiled, &interp, hero, line, &buf);
+        try testing.expect(!reply.fired and !reply.walking);
+        try testing.expectEqualStrings("Nothing happens.", reply.text.?);
+    }
+    try testing.expect(!actor_holds(&world, hero, hero));
 }

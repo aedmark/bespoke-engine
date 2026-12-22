@@ -225,6 +225,8 @@ pub const CompiledProgram = struct {
     /// `cards: centred` (P74-30, D-376): hosts centre dialogue and message cards in the stage
     /// rather than on its bottom edge. Presentation only, in the optional `CRDS` section.
     cards_centred: bool = false,
+    /// `log: fades` (P74-29, D-379): the message log fades once read, and L hides and shows it.
+    log_fades: bool = false,
     /// `status:` lines (P74-19, D-368): the game's (empty scene) and each scene's own, in the
     /// optional `STAT` package section. Presentation only, so not part of the fingerprint.
     /// Strings are owned by `chunk.allocator`.
@@ -2290,6 +2292,7 @@ pub const Codegen = struct {
             .turn_clock = ast.turn_clock orelse false,
             .speech = ast.speech orelse .log,
             .cards_centred = ast.cards_centred orelse false,
+            .log_fades = ast.log_fades orelse false,
             .status_lines = status_lines,
             .profile_key_buf = profile_buf,
             .profile_key_len = profile_len,

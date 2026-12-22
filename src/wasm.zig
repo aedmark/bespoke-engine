@@ -967,6 +967,7 @@ pub const WasmRuntime = struct {
         // (D-333).
         self.window.set_dev_hud(self.window.dev_hud, program.speech == .log);
         self.window.cards_centred = program.cards_centred;
+        self.window.set_log_fades(program.log_fades);
         self.vm.deinit();
         self.vm = VM.init(self.allocator, &self.world, &program.chunk);
         self.vm.spatial = &self.spatial;
@@ -1806,7 +1807,8 @@ pub const WasmRuntime = struct {
     fn show_story(self: *WasmRuntime) void {
         var lines: [16]host_mod.SpeechLine = undefined;
         const count = host_mod.speech_lines(self.active_world(), &self.vm, &lines);
-        const boxed = self.speech() != .log;
+        // A log the player hid (P74-29, D-379) boxes its lines as `speech: click` does.
+        const boxed = self.speech() != .log or !self.window.log_visible;
         for (lines[0..count]) |line| {
             var buf: [512]u8 = undefined;
             const shown = host_mod.format_speech_line(self.active_world(), line, &buf);
@@ -1823,10 +1825,10 @@ pub const WasmRuntime = struct {
         return if (self.program) |*p| p.speech else .log;
     }
 
-    /// Under `speech: click` a waiting message holds the clock, so a line cannot scroll away
+    /// Under `speech: click`, or with the log hidden by the player (D-379), a waiting message holds the clock, so a line cannot scroll away
     /// while the player reads it and nothing happens behind the box (D-332).
     pub fn reading(self: *const WasmRuntime) bool {
-        return self.speech() == .click and self.messages.pending();
+        return (self.speech() == .click or (self.speech() == .log and !self.window.log_visible)) and self.messages.pending();
     }
 
     /// Whether the page's timer advances the clock now: not paused, the clock runs (D-188), no
@@ -2441,6 +2443,10 @@ pub const WasmRuntime = struct {
                         self.is_paused = !self.is_paused;
                         return .pause_toggled;
                     },
+                    'l', 'L' => {
+                        self.window.toggle_log();
+                        return .none;
+                    },
                     'n', 'N' => {
                         try self.step_tick();
                         return .tick_stepped;
@@ -2769,9 +2775,23 @@ pub fn export_runtime(comptime decks: []const Deck) void {
             }
         }
 
-        /// Sets the animation clock to the 60 Hz display frames shown since the page started
-        /// (P46-03, D-152). The page derives it from elapsed time, so a fast monitor or a
-        /// redraw on input does not speed animations up.
+        /// The message log's switch (P74-29, D-379): 0 when this game has none, 1 while the log
+        /// is on (shown or faded), 2 while the player has it hidden. The L key flips it.
+        fn wasm_log_state() callconv(.c) u8 {
+            const rt = runtime() orelse return 0;
+            if (!rt.window.log_toggles()) return 0;
+            return if (rt.window.log_hidden) 2 else 1;
+        }
+
+        /// Shows or hides the log, as the L key does; for a page's button, which must work while
+        /// the command bar has the keyboard.
+        fn wasm_toggle_log() callconv(.c) void {
+            if (runtime()) |rt| {
+                rt.window.toggle_log();
+                rt.render_frame();
+            }
+        }
+
         /// F8 on a page (D-333): shows or hides the developer HUD.
         fn wasm_toggle_dev_hud() callconv(.c) void {
             if (runtime()) |rt| {
@@ -2780,6 +2800,9 @@ pub fn export_runtime(comptime decks: []const Deck) void {
             }
         }
 
+        /// Sets the animation clock to the 60 Hz display frames shown since the page started
+        /// (P46-03, D-152). The page derives it from elapsed time, so a fast monitor or a
+        /// redraw on input does not speed animations up.
         fn wasm_set_animation_clock(frames: u32) callconv(.c) void {
             if (runtime()) |rt| rt.window.animation_clock = frames;
         }
@@ -3136,6 +3159,8 @@ pub fn export_runtime(comptime decks: []const Deck) void {
     @export(&Exports.wasm_button_label, .{ .name = "wasm_button_label" });
     @export(&Exports.wasm_button_key, .{ .name = "wasm_button_key" });
     @export(&Exports.wasm_button_waiting, .{ .name = "wasm_button_waiting" });
+    @export(&Exports.wasm_log_state, .{ .name = "wasm_log_state" });
+    @export(&Exports.wasm_toggle_log, .{ .name = "wasm_toggle_log" });
     @export(&Exports.wasm_player_unseen, .{ .name = "wasm_player_unseen" });
     @export(&Exports.wasm_press_button, .{ .name = "wasm_press_button" });
     @export(&Exports.wasm_audio_render, .{ .name = "wasm_audio_render" });
@@ -4833,6 +4858,33 @@ test "P68-01 / D-319: browser runtime switches to custom verbset by Verbs fact, 
     _ = try rt.vm.fire_cue(&rt.program.?, "Restores", rt.player_entity, null, null);
     try rt.step_tick();
     try testing.expect(rt.sync_verbset(rt.capture()) == null);
+}
+
+test "P74-29 / D-379: hiding a fading log boxes speech and holds the clock; other games have no switch" {
+    const testing = std.testing;
+    const body = "scene: Quay\ncast: Hero, Rook\nmarks: Pier\nroutine Talk(Rook):\n  wait 2 ticks\n  say Rook: \"Tide's in.\"\n  wait 1 ticks\n  say Rook: \"Tide's out.\"\n";
+    inline for (.{ body, "log: fades\n" ++ body }, 0..) |source, i| {
+        const decks = [_]Deck{script_deck("QUAY", source)};
+        const rt = try testing.allocator.create(WasmRuntime);
+        defer testing.allocator.destroy(rt);
+        rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+        defer rt.deinit();
+        rt.bind();
+        try testing.expectEqual(i == 1, rt.window.log_toggles());
+        _ = try rt.dispatch_event(.{ .kind = .key_down, .key_code = 'l' });
+        try testing.expectEqual(i == 1, rt.window.log_hidden);
+        while (std.mem.indexOf(u8, rt.get_banner(), "Tide's in.") == null and rt.clock() < 8) try rt.step_tick();
+        try testing.expectEqual(i == 1, rt.messages.pending());
+        try testing.expectEqual(i == 1, rt.reading());
+        if (i == 0) continue;
+        // The box carries its speaker, as under `speech: click`.
+        try testing.expectEqualStrings("Rook", rt.messages.front().?.speaker());
+        _ = try rt.dispatch_event(.{ .kind = .key_down, .key_code = 13 });
+        _ = try rt.dispatch_event(.{ .kind = .key_down, .key_code = 'L' });
+        try testing.expect(rt.window.log_visible);
+        while (std.mem.indexOf(u8, rt.get_banner(), "Tide's out.") == null and rt.clock() < 12) try rt.step_tick();
+        try testing.expect(!rt.messages.pending());
+    }
 }
 
 test "D-374: a verb set's LooksAt verb reads a prop's look line in the browser" {

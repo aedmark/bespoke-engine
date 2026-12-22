@@ -1,0 +1,12 @@
+# A look line for the player beside an unguarded handler for the same look: one of them could
+# never run, so the script is refused.
+# pins: D-378
+# expect error: UnexpectedToken 10:1
+
+scene Den:
+  cast: Hero
+
+player Hero
+look Hero: "Tired eyes."
+on cue LooksAt(Hero, Hero):
+  narrate "Never mind."

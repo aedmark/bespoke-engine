@@ -18,7 +18,7 @@ pub const TEXT_LEN: usize = limits.BOX_TEXT;
 
 /// `Speaker: text`, or the text alone for narration: how a dropped message reads in the log.
 pub fn log_form(speaker: []const u8, text: []const u8, buf: []u8) []const u8 {
-    if (speaker.len == 0) return limits.fit(buf, text);
+    if (speaker.len == 0 or std.mem.eql(u8, speaker, STAGE)) return limits.fit(buf, text);
     var raw_buf: [SPEAKER_LEN]u8 = undefined;
     var name_buf: [SPEAKER_LEN]u8 = undefined;
     const name = limits.fit(&name_buf, dialogue_panel.display_name(speaker, &raw_buf));
@@ -52,6 +52,9 @@ pub const Beat = struct {
         return self.text_buf[0..self.text_len];
     }
 };
+
+/// The narrator of `say Scene:` and `narrate`, `parser.STAGE_SPEAKER`.
+const STAGE = "Scene";
 
 pub const Beats = struct {
     items: [CAPACITY]Beat = undefined,
@@ -87,7 +90,8 @@ pub const Beats = struct {
         const slot = &self.items[(self.head + self.count) % CAPACITY];
         slot.* = .{};
         var name_buf: [SPEAKER_LEN]u8 = undefined;
-        slot.speaker_len = limits.fit(&slot.speaker_buf, dialogue_panel.display_name(speaker, &name_buf)).len;
+        // The stage narrates without a name (D-340), as in the log.
+        if (!std.mem.eql(u8, speaker, STAGE)) slot.speaker_len = limits.fit(&slot.speaker_buf, dialogue_panel.display_name(speaker, &name_buf)).len;
         // A cut entity name would match nobody, so it is left empty rather than truncated.
         if (speaker.len <= SPEAKER_LEN) {
             slot.who_len = speaker.len;
@@ -245,4 +249,15 @@ test "P74-17 / D-366: a long message ends in dots, and a ninth is dropped and co
     try testing.expectEqualStrings("The tide turns.", log_form("", "The tide turns.", &buf));
     q.clear();
     try testing.expectEqual(@as(u32, 0), q.dropped);
+}
+
+test "D-340: a narrated message shows no speaker" {
+    var beats = Beats{};
+    beats.push("Scene", "The tide turns.");
+    beats.push("Rook", "It does.");
+    try std.testing.expectEqualStrings("", beats.front().?.speaker());
+    _ = beats.advance();
+    try std.testing.expectEqualStrings("Rook", beats.front().?.speaker());
+    var buf: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("The tide turns.", log_form("Scene", "The tide turns.", &buf));
 }

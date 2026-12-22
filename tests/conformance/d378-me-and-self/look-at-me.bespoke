@@ -1,0 +1,18 @@
+# `me` names the player in a typed command, and `look <Player>:` answers LOOK AT ME.
+# pins: D-378
+# ticks: 4
+# input: 1 look at me
+# input: 2 hug myself
+# expect line: Scene: "Tired eyes."
+# expect fact: Hugged(Hero, Hero)
+
+scene Den:
+  cast: Hero
+
+player Hero
+look Hero: "Tired eyes."
+relation Hugged(who, whom)
+command Hugs: "hug <thing>"
+
+on cue Hugs(who, whom):
+  remember Hugged(who, whom)

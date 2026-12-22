@@ -4804,6 +4804,35 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** break where the quoted string breaks (long text could then not be wrapped in the source for tidiness); a `|` marker (text could no longer show a bar).
 
+## D-378 `me` and `self` Name the Player (2026-12-22, status: accepted; P74-25, extends D-057, D-214, and D-263)
+
+**Context.** `look at me` and `hug me` answered `I don't know the word "me".`, and an alias on the player did nothing, because the actor is never in its own scope. The T.R.S. port wrote each self-verb as separate phrases. The maintainer chose on 2026-12-21 that every game understands the words, in every slot, with no opt-in.
+
+**Decision.**
+1. `me`, `self`, `myself`, and `yourself`, each alone in a slot, resolve to the actor when nothing in scope answers to the word (`Interpreter.resolve_phrase`). A thing named or aliased so wins, and a script's own frame wins because script frames match first.
+2. The words are never "unknown", never become `it`, and never answer a which-one question, whose candidates do not include the player.
+3. The built-in verbs treat a target as a thing, so `default_command_reply_into` answers nothing when either target is the actor: `take me` must not put the player in their own hands. `go to me` plans no walk. Handlers, `respond` lines, and rooms' hooks run as for any target.
+4. `look <Player>: "text"` is accepted for the player and party members. They have no hotspot to carry examine text, so the parser adds the handler `on cue LooksAt(<Player>, <Player>): narrate "text"`, which every host and package already carries. As an exact handler it beats a general one; beside an unguarded exact handler it is refused with both named, since one could never run.
+
+**Consequences.** No section, opcode, or format change. LOOK AT ME takes a tick, as a handler does and a prop's `look` line does not. A party member's line answers only their own LOOK AT ME, not another member's look at them. An `alias` on the player still does nothing.
+
+**Alternatives:** an opt-in line (every game wants the words); putting the actor in scope (`take all` and GWIM would then consider the player).
+
+## D-379 A Message Log That Fades and Hides (2026-12-22, status: accepted; P74-29, extends D-333)
+
+**Context.** A `speech: log` game always shows the log (D-333), so the T.R.S. office kept its last lines over the room. The maintainer chose a script line, about ten seconds, and the L key with a page button on 2026-12-21, with a hidden log staying hidden until the player shows it.
+
+**Decision.**
+1. `log: fades` or `log: stays` (the default), once a game, held in `CompiledProgram.log_fades` and an optional `LOGF` section. `fades` under another `speech:` style is a compile error.
+2. The log stays whole for `LOG_SHOW_FRAMES` (600) display frames after its newest line was first drawn and fades over `LOG_FADE_FRAMES` (60). Every line restarts the wait, one equal to the newest included, since it is an answer to something. The clock is `animation_clock`, so nothing reaches the World, a save, or a golden.
+3. A faded log is still the place replies go: it opens no boxes and keeps its room in the layout, so an open card does not move as the log fades.
+4. L, or the page's Log button (`wasm_toggle_log`, `wasm_log_state`), hides the log while any of it shows and otherwise brings it back. Hidden, it gives up its room, replies and `say` lines open message boxes, and a box holds the clock as under `speech: click`. New lines do not bring it back; the choice also survives a restart, and is not saved.
+5. A script's own `key L` button keeps the key: buttons match first on every host. F8's developer HUD shows the log over the player's choice.
+
+**Consequences.** Games without the line are unchanged. The Studio's play window and the proof pages have the key where they pass keys through, and no Log button.
+
+**Alternatives:** fading in every `speech: log` game (changes finished games); a new line bringing a hidden log back (the player asked for it to be gone).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -1084,6 +1084,9 @@ pub const AST = struct {
     speech: ?SpeechMode = null,
     /// `cards: centred` or `cards: bottom` (P74-30, D-376): where dialogue and message cards sit.
     cards_centred: ?bool = null,
+    /// `log: fades` (true) or `log: stays` (P74-29, D-379), and its line.
+    log_fades: ?bool = null,
+    log_line: u32 = 0,
     /// The game's `status:` line at the top level (P74-19, D-368).
     status: ?StatusDecl = null,
     /// `hearing: room` (P73-06, D-343): a person's line is heard only in the room on stage.
@@ -2168,6 +2171,18 @@ pub const Parser = struct {
                         ast.cards_centred = centred;
                         continue;
                     }
+                    // `log: fades` or `log: stays` (P74-29, D-379), matched as `cards` is.
+                    if (std.mem.eql(u8, start.slice, "log") and self.current.tag == .colon and self.current.line == start.line) {
+                        try self.advance();
+                        const which = self.current;
+                        const fades: ?bool = if (which.tag != .identifier or which.line != start.line) null else if (std.mem.eql(u8, which.slice, "fades")) true else if (std.mem.eql(u8, which.slice, "stays")) false else null;
+                        if (fades == null) return self.error_at(which, "'log:' is 'fades' or 'stays'", .{});
+                        try self.advance();
+                        if (ast.log_fades != null) return self.error_at(start, "'log:' is declared twice", .{});
+                        ast.log_fades = fades;
+                        ast.log_line = @intCast(start.line);
+                        continue;
+                    }
                     // `status: "..."` (P74-19, D-368): at column 1 the game's line; indented, the
                     // line of the scene above it, which may also say `status: none`. A plain word
                     // before a colon, as `speech` is.
@@ -2400,6 +2415,9 @@ pub const Parser = struct {
 
         try self.check_limits();
         try self.check_player_and_looks(&ast);
+        try self.add_self_looks(&ast);
+        if (ast.log_fades) |fades| if (fades and (ast.speech orelse .log) != .log)
+            return self.error_line(ast.log_line, "'log: fades' needs 'speech: log'; under another speech style the log is already hidden", .{});
         try self.resolve_art(&ast);
         try self.resolve_rooms(&ast);
         try self.resolve_layers(&ast);
@@ -6285,6 +6303,34 @@ pub const Parser = struct {
         try self.limit_lines.append(self.allocator, .{ .kind = kind, .value = value, .at = start });
     }
 
+    /// Whether a `player` or `party` line names `name`.
+    fn is_player_name(ast: *const AST, name: []const u8) bool {
+        if (ast.player) |p| if (std.mem.eql(u8, p.entity, name)) return true;
+        for (ast.party.items) |who| if (std.mem.eql(u8, who, name)) return true;
+        return false;
+    }
+
+    /// `look <Player>: "text"` answers LOOK AT ME (P74-25, D-378). The player is no prop, so the
+    /// line stands for `on cue LooksAt(<Player>, <Player>): narrate "text"`. As the exact handler
+    /// it beats a general `LooksAt(who, thing)`; an unguarded exact one of the script's own beside
+    /// it is refused. Added last, so the script's guarded ones go first.
+    fn add_self_looks(self: *Parser, ast: *AST) !void {
+        for (ast.look_texts.items) |lt| {
+            if (!is_player_name(ast, lt.entity)) continue;
+            for (ast.cue_handlers.items) |h| {
+                if (!std.mem.eql(u8, h.cue_name, "LooksAt") or h.params.len != 2 or h.where_patterns.len > 0) continue;
+                if (!std.mem.eql(u8, h.params[0], lt.entity) or !std.mem.eql(u8, h.params[1], lt.entity)) continue;
+                return self.error_line(lt.line, "look {s} and 'on cue LooksAt({s}, {s})' both answer LOOK AT ME; keep one", .{ lt.entity, lt.entity, lt.entity });
+            }
+            const params = try self.allocator.alloc([]const u8, 2);
+            params[0] = lt.entity;
+            params[1] = lt.entity;
+            const body = try self.allocator.alloc(Stmt, 1);
+            body[0] = .{ .say = .{ .speaker = STAGE_SPEAKER, .text = lt.text, .line = lt.line } };
+            try ast.cue_handlers.append(.{ .cue_name = "LooksAt", .params = params, .where_patterns = &.{}, .body = body, .line = lt.line });
+        }
+    }
+
     /// Every counted item against its limit, in source order of the items, so the first one
     /// past a limit is the one named.
     /// The player is in some scene's cast, and LOOK text belongs to some scene's prop (D-214).
@@ -6302,7 +6348,8 @@ pub const Parser = struct {
             } else return self.error_line(p.line, "player '{s}' is not in the party", .{p.entity});
         };
         for (ast.look_texts.items) |lt| {
-            if (!listed_in(ast, lt.entity, .props)) return self.error_line(lt.line, "LOOK text names '{s}', which is no scene's prop", .{lt.entity});
+            if (is_player_name(ast, lt.entity)) continue;
+            if (!listed_in(ast, lt.entity, .props)) return self.error_line(lt.line, "LOOK text names '{s}', which is no scene's prop and not the player", .{lt.entity});
         }
         // A region groups scenes and is not one itself (P59-03, D-273).
         for (ast.regions.items) |rg| {

@@ -56,7 +56,7 @@ Do not manufacture ceremony: typo-only or mechanical changes do not need a decis
 
 - Default branch: `main`. Work happens on `main` only (maintainer, 2026-12-13): do not create branches; commit and push only when asked. After a push, read its CI run (`gh run list --limit 3`); a red job on `main` is reported before the next item (1.14.0 shipped over six red runs of one job).
 - Commit format: Imperative present tense, referencing roadmap IDs where applicable.
-- Release scheme: Semantic versioning (current release: `1.14.0`).
+- Release scheme: Semantic versioning (current release: `1.15.0`).
 
 Never force-push, rewrite shared history, or delete production data without explicit permission.
 

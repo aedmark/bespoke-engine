@@ -1,0 +1,12 @@
+# `log: fades` changes how the log shows only; the game runs as before.
+# pins: D-379
+# ticks: 2
+# expect fact: Ready(Reader)
+
+scene: Office
+cast: Reader
+marks: Desk
+
+relation Ready(who)
+log: fades
+remember Ready(Reader)

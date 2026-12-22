@@ -690,11 +690,17 @@ pub fn resolve(world: *const World, aliases: []const AliasDecl, scope: *const Sc
     return .{ .many = .{ .items = found, .len = @min(n, found.len) } };
 }
 
+/// Words that name whoever types the command, in any slot (P74-25, D-378).
+pub fn is_self_word(word: []const u8) bool {
+    return contains(&.{ "me", "self", "myself", "yourself" }, word);
+}
+
 /// True when the word names something: a frame word, a preposition, or a word of an entity in
 /// scope. Used to report the first unknown word.
 pub fn known_word(world: *const World, aliases: []const AliasDecl, scope: *const Scope, frames: []const Frame, word: []const u8) bool {
     if (is_preposition(word)) return true;
     if (std.mem.eql(u8, word, "it") or std.mem.eql(u8, word, "again") or std.mem.eql(u8, word, "g")) return true;
+    if (is_self_word(word)) return true;
     if (is_multi_word(word)) return true;
     for (frames) |f| for (f.slice()) |e| switch (e) {
         .word => |w| if (word_matches_literal(w, word)) return true,
@@ -1052,14 +1058,15 @@ pub const Interpreter = struct {
         if (matched == null) {
             if (self.pending) |*p| {
                 if (p.candidate_count > 0) {
-                    var narrowed = Scope{ .actor = scope.actor };
+                    // No actor: "me" does not answer which key was meant.
+                    var narrowed = Scope{};
                     for (p.candidates[0..p.candidate_count]) |c| narrowed.add(c, .none);
                     switch (self.resolve_phrase(world, aliases, &narrowed, words)) {
                         .one => |entity| {
                             p.resolved[p.open_slot] = entity;
                             const command = Command{ .cue = "", .a = p.resolved[0], .b = if (p.slots > 1) p.resolved[1] else null };
                             const out = self.finish(command);
-                            self.record_target(out.command);
+                            self.record_target(out.command, scope.actor);
                             return out;
                         },
                         else => {},
@@ -1070,7 +1077,7 @@ pub const Interpreter = struct {
                             p.resolved[p.open_slot] = entity;
                             const command = Command{ .cue = "", .a = p.resolved[0], .b = if (p.slots > 1) p.resolved[1] else null };
                             const out = self.finish(command);
-                            self.record_target(out.command);
+                            self.record_target(out.command, scope.actor);
                             return out;
                         },
                         .many => |amb| {
@@ -1118,7 +1125,7 @@ pub const Interpreter = struct {
             const out = self.resolve_multi_clause(world, aliases, frames, scope, m.frame.cue, m.phrases[0], second);
             switch (out) {
                 .command => |cmd| {
-                    if (cmd.extra_len == 0) self.record_target(cmd);
+                    if (cmd.extra_len == 0) self.record_target(cmd, scope.actor);
                     if (allow_replay and input.len <= MAX_INPUT) {
                         @memcpy(self.last_input[0..input.len], input);
                         self.last_input_len = input.len;
@@ -1165,7 +1172,7 @@ pub const Interpreter = struct {
             }
         }
         const cmd = Command{ .cue = m.frame.cue, .a = resolved[0], .b = resolved[1] };
-        self.record_target(cmd);
+        self.record_target(cmd, scope.actor);
         if (allow_replay and input.len <= MAX_INPUT) {
             @memcpy(self.last_input[0..input.len], input);
             self.last_input_len = input.len;
@@ -1265,11 +1272,16 @@ pub const Interpreter = struct {
             }
             return .none;
         }
-        return resolve(world, aliases, scope, phrase);
+        const found = resolve(world, aliases, scope, phrase);
+        // A thing or an alias in scope that answers to the word wins (D-378).
+        if (found == .none and phrase.len == 1 and scope.actor != .none and is_self_word(phrase[0])) return .{ .one = scope.actor };
+        return found;
     }
 
-    fn record_target(self: *Interpreter, cmd: Command) void {
+    fn record_target(self: *Interpreter, cmd: Command, actor: EntityId) void {
         const target = cmd.a orelse return;
+        // "it" stays the last thing named, never the player (D-378).
+        if (target == actor) return;
         if (std.mem.eql(u8, cmd.cue, "WalksTo") or
             std.mem.eql(u8, cmd.cue, "Surveys") or
             std.mem.eql(u8, cmd.cue, "Inventory") or
@@ -1304,7 +1316,7 @@ pub const Interpreter = struct {
             if (inc.slots == 0) {
                 if (gwim_candidate(world, scope, f.cue)) |target| {
                     const cmd = Command{ .cue = f.cue, .a = target, .inferred = true };
-                    self.record_target(cmd);
+                    self.record_target(cmd, scope.actor);
                     if (allow_replay and input.len <= MAX_INPUT) {
                         @memcpy(self.last_input[0..input.len], input);
                         self.last_input_len = input.len;
@@ -2419,4 +2431,23 @@ test "P57-04: find_absent_target and sync_holdings pronoun continuity" {
     // Explicit set_pronoun updates `it` cleanly too.
     interp.set_pronoun(key);
     try testing.expectEqual(key, interp.last_target.?);
+}
+
+test "P74-25 / D-378: an alias in scope wins over me, and me does not answer which one" {
+    var world = try World.init(testing.allocator, 256 * 1024);
+    defer world.deinit();
+    const hero = try world.intern_entity("Hero");
+    const doll = try world.intern_entity("Doll");
+    const brass = try world.intern_entity("BrassKey");
+    const iron = try world.intern_entity("IronKey");
+    var scope = Scope{ .actor = hero };
+    for ([_]EntityId{ doll, brass, iron }) |e| scope.include(e, hero);
+    const frames = [_]Frame{try parse_frame("Hugs", "hug <thing>")};
+    var interp = Interpreter{};
+    const phrases = [_][]const u8{"self"};
+    const aliases = [_]AliasDecl{.{ .entity = doll, .phrases = &phrases }};
+    try testing.expectEqual(doll, interp.interpret(&world, &aliases, &frames, &scope, "hug self").command.a.?);
+    try testing.expectEqual(hero, interp.interpret(&world, &aliases, &frames, &scope, "hug me").command.a.?);
+    try testing.expect(interp.interpret(&world, &.{}, &frames, &scope, "hug key") == .ambiguous);
+    try testing.expect(interp.interpret(&world, &.{}, &frames, &scope, "me") != .command);
 }

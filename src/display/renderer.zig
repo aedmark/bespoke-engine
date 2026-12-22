@@ -1082,6 +1082,10 @@ pub const SCROLLBAR_W: i32 = 14;
 pub const LOG_LINES: usize = 3;
 /// The band's rows live in `display.band`, which the text layout reads too (P43-05).
 pub const LOG_ROWS: usize = band.LOG_ROWS;
+/// Under `log: fades` (P74-29, D-379) the log stays whole for ten seconds of 60 Hz display
+/// frames after its newest line, then fades out over one more.
+pub const LOG_SHOW_FRAMES: u64 = 600;
+pub const LOG_FADE_FRAMES: u64 = 60;
 pub const LOG_ROW: i32 = band.LOG_ROW;
 
 /// One drawn row of the message log: its text and the age of the line it belongs to (0 for
@@ -1357,6 +1361,13 @@ pub fn fit_with_ellipsis(text: []const u8, max_w: i32, scale: i32, buf: []u8) []
     return buf[0 .. head.len + 3];
 }
 
+
+/// `col` at `alpha` of its own opacity.
+fn faded(col: Color, alpha: u8) Color {
+    var out = col;
+    out.a = @intCast(@as(u32, col.a) * alpha / 255);
+    return out;
+}
 
 /// An action on a person or prop, held while the player walks to `wp` beside it (D-092).
 pub const Approach = struct {
@@ -1707,6 +1718,13 @@ pub const DisplayWindow = struct {
     log_visible: bool = true,
     /// A `speech: log` game shows its log with or without the developer HUD (D-333).
     log_always: bool = true,
+    /// `log: fades` (P74-29, D-379): the log fades once its newest line has been up
+    /// `LOG_SHOW_FRAMES`, and the player may hide it. Off, the log stays.
+    log_fades: bool = false,
+    /// The player hid the log with L; replies open message boxes until they show it again.
+    log_hidden: bool = false,
+    /// The display frame the newest line was first drawn on; null until it is.
+    log_since: ?u64 = null,
 
     pub fn init(io: std.Io, title: [:0]const u8, width: i32, height: i32) !DisplayWindow {
         return init_with_audio(io, title, width, height, true);
@@ -2375,6 +2393,8 @@ pub const DisplayWindow = struct {
         const len = slice.len;
         self.cue_banner_len = len;
         if (len == 0) return;
+        // A line brings a faded log back, one equal to the newest included.
+        self.log_since = null;
         if (self.log_count > 0 and std.mem.eql(u8, self.log_line(self.log_count - 1), slice)) return;
         if (self.log_count == LOG_LINES) {
             for (1..LOG_LINES) |i| {
@@ -2642,14 +2662,51 @@ pub const DisplayWindow = struct {
     /// `speech: log` game, whose log always shows (`log_always`).
     pub fn toggle_dev_hud(self: *DisplayWindow) void {
         self.dev_hud = !self.dev_hud;
-        self.log_visible = self.dev_hud or self.log_always;
+        self.settle_log();
+    }
+
+    fn settle_log(self: *DisplayWindow) void {
+        self.log_visible = self.dev_hud or (self.log_always and !self.log_hidden);
+    }
+
+    /// Whether the player may hide the log now: a `log: fades` game under its player HUD. The
+    /// developer HUD always shows the log.
+    pub fn log_toggles(self: *const DisplayWindow) bool {
+        return self.log_fades and self.log_always and !self.dev_hud;
+    }
+
+    /// L (P74-29, D-379): hides the log while any of it shows, else brings it back whole.
+    pub fn toggle_log(self: *DisplayWindow) void {
+        if (!self.log_toggles()) return;
+        self.log_hidden = !self.log_hidden and self.log_opacity() > 0;
+        self.log_since = null;
+        self.settle_log();
+    }
+
+    /// Sets `log: fades` from the host's program.
+    pub fn set_log_fades(self: *DisplayWindow, on: bool) void {
+        self.log_fades = on;
+        if (!on) self.log_hidden = false;
+        self.settle_log();
+    }
+
+    /// How much of the log shows, 0 to 255, on the display clock. A clock set back starts the
+    /// wait again.
+    fn log_opacity(self: *const DisplayWindow) u8 {
+        if (!self.log_toggles()) return 255;
+        const since = self.log_since orelse return 255;
+        if (self.animation_clock < since) return 255;
+        const age = self.animation_clock - since;
+        if (age <= LOG_SHOW_FRAMES) return 255;
+        if (age >= LOG_SHOW_FRAMES + LOG_FADE_FRAMES) return 0;
+        return @intCast((LOG_SHOW_FRAMES + LOG_FADE_FRAMES - age) * 255 / LOG_FADE_FRAMES);
     }
 
     /// The player HUD or the developer HUD (D-333), from the host's start.
     pub fn set_dev_hud(self: *DisplayWindow, on: bool, log_always: bool) void {
         self.dev_hud = on;
         self.log_always = log_always;
-        self.log_visible = on or log_always;
+        self.settle_log();
     }
 
     /// `speech: above` (P72-04, D-352): draws `text` over the entity named `who` for its talk
@@ -4052,6 +4109,10 @@ pub const DisplayWindow = struct {
                             self.show_debug_overlay = !self.show_debug_overlay;
                             return .toggle_debug;
                         },
+                        c.SDLK_l => if (self.log_toggles()) {
+                            self.toggle_log();
+                            return .toggle_debug;
+                        },
                         c.SDLK_F8 => {
                             self.toggle_dev_hud();
                             return .toggle_debug;
@@ -5053,16 +5114,19 @@ pub const DisplayWindow = struct {
         const log_edge = self.log_right(frame.distaff.enabled);
         const log_text_width = log_edge - 24;
         var log: [LOG_ROWS]LogRow = undefined;
-        const log_n = if (self.log_visible) self.log_rows_for(&log, log_text_width) else 0;
+        if (self.log_since == null or self.animation_clock < self.log_since.?) self.log_since = self.animation_clock;
+        // A faded log keeps its room (`log_reserve`), so an open card does not move as it goes.
+        const log_alpha = self.log_opacity();
+        const log_n = if (self.log_visible and log_alpha > 0) self.log_rows_for(&log, log_text_width) else 0;
         if (log_n > 0) {
             const bottom = self.log_bottom();
             const top = bottom - self.log_reserve_for(log_text_width);
             const log_fill_width = if (frame.distaff.enabled) log_edge - 16 else self.width - 32;
-            self.fill_rect(16, top, log_fill_width, bottom - top, Color.hud_bg);
+            self.fill_rect(16, top, log_fill_width, bottom - top, faded(Color.hud_bg, log_alpha));
             const shades = [_]Color{ Color{ .r = 100, .g = 116, .b = 139 }, Color.hud_subtext, Color.hud_text };
             for (log[0..log_n], 0..) |row, i| {
                 const y = top + 3 + @as(i32, @intCast(i)) * LOG_ROW + 2;
-                self.draw_text_fit(row.text, 24, y, log_text_width, 2, shades[shades.len - 1 - @min(row.age, shades.len - 1)]);
+                self.draw_text_fit(row.text, 24, y, log_text_width, 2, faded(shades[shades.len - 1 - @min(row.age, shades.len - 1)], log_alpha));
             }
         }
         }
@@ -8117,4 +8181,60 @@ test "P74-24 / D-377: the log breaks a line at its newline and skips empty rows;
     try testing.expectEqualStrings("Fine.", panel.layout.rows[0].text);
     try testing.expectEqualStrings("", panel.layout.rows[1].text);
     try testing.expectEqualStrings("Not fine.", panel.layout.rows[2].text);
+}
+
+test "P74-29 / D-379: a fading log fades ten seconds after its newest line, and L hides it for boxes" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+    const frame = try testing.allocator.create(RenderFrame);
+    defer testing.allocator.destroy(frame);
+    frame.* = std.mem.zeroes(RenderFrame);
+    const Look = struct {
+        fn at(w: *DisplayWindow, f: *const RenderFrame, clock: u64) [3]u8 {
+            w.animation_clock = clock;
+            w.render_frame(f, false);
+            const i: usize = @intCast(((w.log_bottom() - 3) * 1280 + 900) * 4);
+            return w.canvas.?.pixels[i..][0..3].*;
+        }
+    };
+    win.set_dev_hud(false, true);
+    const bare = Look.at(&win, frame, 0);
+    win.set_cue_banner("The tide turns.", 0);
+    const shown = Look.at(&win, frame, 100);
+    try testing.expect(!std.mem.eql(u8, &bare, &shown));
+    // Without `log: fades` it stays, and L does nothing.
+    try testing.expectEqual(shown, Look.at(&win, frame, 5000));
+    win.toggle_log();
+    try testing.expect(win.log_visible);
+
+    win.set_log_fades(true);
+    win.set_cue_banner("The tide turns.", 0);
+    try testing.expectEqual(shown, Look.at(&win, frame, 6000));
+    try testing.expectEqual(shown, Look.at(&win, frame, 6000 + LOG_SHOW_FRAMES));
+    const reserve = win.log_reserve();
+    const half = Look.at(&win, frame, 6000 + LOG_SHOW_FRAMES + LOG_FADE_FRAMES / 2);
+    try testing.expect(!std.mem.eql(u8, &half, &shown) and !std.mem.eql(u8, &half, &bare));
+    try testing.expectEqual(bare, Look.at(&win, frame, 6000 + LOG_SHOW_FRAMES + LOG_FADE_FRAMES));
+    try testing.expectEqual(reserve, win.log_reserve());
+    // A faded log takes lines, not boxes, and a line brings it back; so does L.
+    win.set_cue_banner("The tide turns.", 0);
+    try testing.expect(!win.messages.pending());
+    try testing.expectEqual(shown, Look.at(&win, frame, 7000));
+    _ = Look.at(&win, frame, 9000);
+    win.toggle_log();
+    try testing.expect(!win.log_hidden);
+    try testing.expectEqual(shown, Look.at(&win, frame, 9001));
+    // Hidden, a reply opens a box and the log stays away until L.
+    win.toggle_log();
+    try testing.expect(win.log_hidden and !win.log_visible);
+    win.set_cue_banner("A gull lands.", 0);
+    try testing.expect(win.messages.pending() and !win.log_visible);
+    // The developer HUD shows the log over the player's choice, and gives it back.
+    win.toggle_dev_hud();
+    try testing.expect(win.log_visible);
+    win.toggle_dev_hud();
+    try testing.expect(!win.log_visible);
+    win.toggle_log();
+    try testing.expect(win.log_visible);
 }

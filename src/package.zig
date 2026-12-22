@@ -259,6 +259,8 @@ pub const Section = enum(u8) {
     /// cards on the stage's bottom edge, which nothing in the simulation reads. Written only for
     /// a game that centres them.
     cards_centred,
+    /// `log: fades` (P74-29, D-379); a reader without it keeps the log on screen.
+    log_fades,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -268,7 +270,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets, .speech, .status, .player_unseen, .cards_centred => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets, .speech, .status, .player_unseen, .cards_centred, .log_fades => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -290,7 +292,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
     "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
     "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*, "ORGP".*, "RNGE".*, "KEPT".*, "STAT".*,
-    "BTWT".*, "UNSN".*, "CRDS".*,
+    "BTWT".*, "UNSN".*, "CRDS".*, "LOGF".*,
 };
 
 comptime {
@@ -2718,6 +2720,7 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
         .player_unseen => return compiled.player_unseen and try done(w.writeByte(1)),
         .cards_centred => return compiled.cards_centred and try done(w.writeByte(1)),
+        .log_fades => return compiled.log_fades and try done(w.writeByte(1)),
         .speech => return compiled.speech != .log and try done(w.writeByte(@intFromEnum(compiled.speech))),
         .status => return used(compiled.status_lines.items.len) and try done(write_status(w, compiled.status_lines.items)),
         .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
@@ -4023,6 +4026,14 @@ pub fn load_package_linked(
         cards_centred = true;
         try finish(&stream);
     };
+    var log_fades = false;
+    if (comptime linked.contains(.log_fades)) if (table.get(.log_fades)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        // Untrusted: the one byte is 1.
+        if (try stream.takeByte() != 1) return error.InvalidSpeech;
+        log_fades = true;
+        try finish(&stream);
+    };
     var status_lines: std.ArrayListUnmanaged(status_mod.Line) = .empty;
     errdefer free_status(allocator, &status_lines);
     if (comptime linked.contains(.status)) if (table.get(.status)) |bytes| {
@@ -4310,6 +4321,7 @@ pub fn load_package_linked(
         .turn_clock = turn_clock,
         .speech = speech,
         .cards_centred = cards_centred,
+        .log_fades = log_fades,
         .status_lines = status_lines,
         .fingerprint = fingerprint,
         .art = art,
@@ -5347,6 +5359,29 @@ test "D-376: centred cards ride in an optional CRDS section, written only when a
         try testing.expect(loaded.cards_centred);
     }
     const byte = section_slice(pkg.items, .cards_centred);
+    byte[0] = 0;
+    reseal_for_test(pkg.items);
+    try testing.expectError(error.InvalidSpeech, load_for_test(pkg.items));
+}
+
+test "D-379: a fading log rides in an optional LOGF section, written only when a game asks for it" {
+    const testing = std.testing;
+    var plain = std.array_list.Managed(u8).init(testing.allocator);
+    defer plain.deinit();
+    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\nlog: stays\n", &plain);
+    try testing.expect(!(try sections_of(plain.items)).contains(.log_fades));
+
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\nlog: fades\n", &pkg);
+    try testing.expect((try sections_of(pkg.items)).contains(.log_fades));
+    try testing.expect(Section.log_fades.flags() == 0);
+    {
+        var loaded = try load_for_test(pkg.items);
+        defer loaded.deinit();
+        try testing.expect(loaded.log_fades);
+    }
+    const byte = section_slice(pkg.items, .log_fades);
     byte[0] = 0;
     reseal_for_test(pkg.items);
     try testing.expectError(error.InvalidSpeech, load_for_test(pkg.items));

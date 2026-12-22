@@ -834,6 +834,7 @@ fn run_bytes_with_presenter(
         // The player HUD unless asked; a `speech: log` game keeps its log (D-333).
         window.set_dev_hud(config.dev_hud, compiled.speech == .log);
         window.cards_centred = compiled.cards_centred;
+        window.set_log_fades(compiled.log_fades);
         display_bridge.attach_audio_bridge(window.audio_bridge);
         if (script_music.has_scores()) window.audio_bridge.set_soundtrack(&script_music.soundtrack);
 
@@ -844,6 +845,7 @@ fn run_bytes_with_presenter(
         try stdout.print("   - [N]:                   Single-step Simulation Tick\n", .{});
         try stdout.print("   - [F1 / D]:              Toggle Debug Inspector\n", .{});
         try stdout.print("   - [F8]:                  Toggle Developer HUD (status, timeline, help, log)\n", .{});
+        if (compiled.log_fades) try stdout.print("   - [L]:                   Show / Hide the message log\n", .{});
         try stdout.print("   - [Tab / ` / C]:         Toggle Live REPL Console Drawer\n", .{});
         try stdout.print("   - [Esc / Close]:         Exit\n\n", .{});
 
@@ -1342,7 +1344,7 @@ fn run_bytes_with_presenter(
             // and stops with the player (D-188).
             const clock_runs = !compiled.turn_clock or (player_entity != .none and spatial.is_moving(player_entity));
             // Under `speech: click` a waiting message holds the clock while the player reads (D-332).
-            const reading = compiled.speech == .click and window.has_messages();
+            const reading = (compiled.speech == .click or (compiled.speech == .log and !window.log_visible)) and window.has_messages();
             window.messages.timed = compiled.speech == .timed or compiled.speech == .above;
             // An open ask holds the clock until it is answered (P74-10, D-362).
             const asking = bespoke.host.asking(&world);
@@ -1376,7 +1378,7 @@ fn run_bytes_with_presenter(
                         const shown = bespoke.host.format_speech_line(&world, line, &speech_buf);
                         // `speech: click` or `timed` opens a message box per line (D-332); the log
                         // keeps the line either way.
-                        if (compiled.speech != .log) {
+                        if (compiled.speech != .log or !window.log_visible) {
                             window.log_only(shown);
                             if (compiled.speech == .above and window.say_above(line.speaker, line.text)) {} else window.queue_message(line.speaker, line.text);
                         } else window.set_cue_banner(shown, 160);

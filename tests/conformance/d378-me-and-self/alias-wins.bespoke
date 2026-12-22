@@ -1,0 +1,26 @@
+# A thing that answers to the word keeps it, and a script's own command does too.
+# pins: D-378
+# ticks: 5
+# input: 1 hug self
+# input: 2 hug me
+# input: 3 hug it
+# expect fact: Hugged(Hero, Doll)
+# expect no fact: Hugged(Hero, Hero)
+# expect fact: Shy(Hero)
+
+scene Den:
+  cast: Hero
+  props: Doll
+  marks: Rug
+
+player Hero
+alias Doll: "self"
+relation Hugged(who, whom)
+relation Shy(who)
+command Shies: "hug me"
+command Hugs: "hug <thing>"
+
+on cue Shies(who):
+  remember Shy(who)
+on cue Hugs(who, whom):
+  remember Hugged(who, whom)
