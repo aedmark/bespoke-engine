@@ -13,6 +13,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 - **First-person games (P74-28, D-375):** `player Reader unseen` never draws, labels, or walks the player; every verb acts from where it stands, and WALK clicks do nothing. The `bespoke init` page's help then reads "Click something to act on it." (`wasm_player_unseen`). An older engine draws and walks the player as before.
 - **A verb set's Look reads look lines (P74-27, D-374):** a `verbset` verb on `LooksAt` now shows a prop's `look` line, as the stock LOOK does, instead of "Nothing happens.".
 - **Buttons that wait (P74-26, D-373):** `button Helps: "Help" key E waits` does nothing while a choice set is open, and the pages show it disabled, so a menu button never ends a choice a routine waits on. Other buttons still close an open set (D-221). A package with a waiting button needs this release; one without is unchanged.
+- **A stray number key no longer restarts a game:** on a page with one game, pressing 1 with no question open started the game over, and the next kept fact then replaced the stored profile. The key now does nothing there, and a game started again on its page keeps its profile. Every page built with `bespoke init` was affected; rebuild it with this release.
 - **Narration boxes have no name:** a `narrate` or `say Scene:` line in a message box no longer shows "Scene" as its speaker, as the log never did.
 
 ## 1.14.0 - 2026-12-17

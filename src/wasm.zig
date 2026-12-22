@@ -981,7 +981,16 @@ pub const WasmRuntime = struct {
         // A game that keeps relations starts with an empty profile; the page's stored one, or
         // the one the last run held, arrives before the first tick (P74-09, D-360).
         if (program.profile_key().len > 0) {
-            try self.profile.load(&self.world, program.profile_key(), "");
+            // The same game started again in this runtime keeps the profile it held. Starting empty
+            // would let the next kept fact replace the stored profile with almost nothing.
+            const same = std.mem.eql(u8, self.profile.key(), program.profile_key());
+            const refused = same and self.profile.read_only;
+            const unsent = same and self.profile.changed;
+            const held = try self.allocator.dupe(u8, if (same and !refused) self.profile.bytes.items else "");
+            defer self.allocator.free(held);
+            try self.profile.load(&self.world, program.profile_key(), held);
+            self.profile.read_only = refused;
+            self.profile.changed = unsent;
             self.profile.world = &self.world;
             self.vm.profile = &self.profile;
         } else {
@@ -2486,6 +2495,9 @@ pub const WasmRuntime = struct {
                                 return if (try self.switch_member(idx)) .party_switched else .none;
                             }
                         }
+                        // The keys choose between decks. A game on its own has none to choose, and
+                        // a number pressed as a question closes must not start it over.
+                        if (self.decks.len < 2) return .none;
                         if (idx >= self.decks.len or !self.decks[idx].keyed) return .none;
                         try self.load_deck(idx);
                         return .scenario_switched;
@@ -4082,6 +4094,43 @@ test "P74-09: the browser runtime takes a stored profile and flags a tick that c
     // A damaged one is refused and leaves the profile read only.
     try testing.expect(!again.load_profile(stored[0 .. stored.len - 1]));
     try testing.expect(again.profile.read_only);
+}
+
+test "P74-09: a number key never restarts a lone game, and a game started again keeps its profile" {
+    const testing = std.testing;
+    const script =
+        \\scene Quay:
+        \\  cast: Hero
+        \\  props: Key
+        \\  marks: Gate
+        \\  player Hero
+        \\profile "quay"
+        \\kept property Runs(who, n)
+        \\on cue Count(Hero):
+        \\  raise Runs(Hero) by 1
+    ;
+    const decks = [_]Deck{script_deck_with("QUAY", script, .{ .player = "Hero" })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+    _ = try rt.vm.fire_cue(&rt.program.?, "Count", rt.world.lookup_entity("Hero").?, null, null);
+    try rt.step_tick();
+    try rt.step_tick();
+    const clock = rt.clock();
+    try testing.expect(clock > 0);
+    try testing.expectEqual(BrowserActionTag.none, try rt.dispatch_event(.{ .kind = .key_down, .key_code = '1' }));
+    try testing.expectEqual(clock, rt.clock());
+
+    try rt.load_deck(0);
+    try testing.expectEqual(@as(?u32, 1), rt.world.get_property(rt.world.lookup_entity("Hero").?, rt.world.lookup_relation("Runs").?));
+    // The page has not read the change yet, so it is still told of it.
+    try testing.expect(rt.profile.changed);
+    // A refused profile stays refused, so nothing is written over it.
+    try testing.expect(!rt.load_profile("damaged"));
+    try rt.load_deck(0);
+    try testing.expect(rt.profile.read_only);
 }
 
 test "P74-09: a browser scrub keeps a kept relation's facts" {
