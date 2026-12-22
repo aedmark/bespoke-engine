@@ -16,6 +16,8 @@ Changes: [CHANGELOG.md](CHANGELOG.md). Older sessions: [archive/](archive/README
 
 _Last updated: 2026-12-22 (release 1.15.1, session 173)._
 
+**Open:** `P75-02`, a pause button and key for players, with its choices to settle in the roadmap item. **Deferred:** `P75-01`, a rewind the script triggers, waits for a game that needs it; its open choices are in the roadmap item.
+
 **Phase 74 (T.R.S. port):** every item is done; Q-040 to Q-046 are answered. The port, `P74-12`, runs in its own project, `../trs_bespoke/` (plan in its `PORT.md`, no remote). `../TRS_SCI/` is the SCI original, another Zone, read only. Not done: a compatibility fixture for the 1.15.0 sections (`BTWT`, `UNSN`, `CRDS`, `LOGF`), and the PORT.md "possible engine items" (arithmetic in a condition, answering a choice from `--input`).
 
 **Where things stand:** BeSpoke (`Engine-as-Spine`) runs a deterministic pure-Zig bytecode VM over a contiguous `MultiArrayList(Fact)` store, `BSP1` format-1 packages, and `BSV1` version 1 to 6 saves, with SDL2 desktop (`19/19` proofs windowed) and `wasm32-freestanding` browser hosts (`30` showcase pages including BeSpoke Studio's `27` built-in examples, `302` conformance cases).
