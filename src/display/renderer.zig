@@ -2443,7 +2443,7 @@ pub const DisplayWindow = struct {
         return @max(144, panel.x - 12);
     }
 
-    /// The log's rows, top to bottom. Lines are wrapped at spaces to the band's width. The
+    /// The log's rows, top to bottom. Lines are wrapped at breaks and spaces to the band's width. The
     /// newest line takes up to `LOG_ROWS` rows (its last row cut with "..." if it needs more);
     /// older lines follow above it while every row of theirs fits, so no line shows in part.
     fn log_rows(self: *const DisplayWindow, out: *[LOG_ROWS]LogRow) usize {
@@ -2459,7 +2459,7 @@ pub const DisplayWindow = struct {
         while (age < self.log_count) : (age += 1) {
             const line = self.log_line(self.log_count - 1 - age);
             var wrapped: [LOG_ROWS + 1][]const u8 = undefined;
-            var n = dialogue_panel.wrap(line, columns, &wrapped);
+            var n = dialogue_panel.wrap_tight(line, columns, &wrapped);
             if (age == 0 and n > LOG_ROWS) {
                 // The last row keeps the rest of the line, which drawing cuts with "...".
                 const start = @intFromPtr(wrapped[LOG_ROWS - 1].ptr) - @intFromPtr(line.ptr);
@@ -4213,6 +4213,12 @@ pub const DisplayWindow = struct {
         if (self.canvas) |*cv| cv.draw_circle_outline(cx, cy, radius, col);
     }
 
+    /// A panel row at scale 2, with "..." after it when the panel left text out (P74-24).
+    fn draw_row(self: *DisplayWindow, row: dialogue_panel.Row, x: i32, y: i32, col: Color) void {
+        if (row.text.len > 0) self.draw_text(row.text, x, y, 2, col);
+        if (row.cut) self.draw_text(text_limits.MARKER, x + font.text_width(row.text, 2), y, 2, col);
+    }
+
     /// Draws `text` within `max_w` pixels (D-091): at `scale` if it fits, else one size smaller,
     /// else cut with "..." so it never runs past its bar.
     fn draw_text_fit(self: *DisplayWindow, text: []const u8, x: i32, y: i32, max_w: i32, scale: i32, col: Color) void {
@@ -5086,7 +5092,7 @@ pub const DisplayWindow = struct {
                     .hint => Color{ .r = 120, .g = 53, .b = 15 },
                     else => ink,
                 };
-                self.draw_text(row.text, r.x + row.x, r.y + row.y, 2, col);
+                self.draw_row(row, r.x + row.x, r.y + row.y, col);
             }
         } else if (self.active_balloon) |*b| {
             const live_p = display_mod.portrait_of(frame, b.speaker);
@@ -5126,11 +5132,11 @@ pub const DisplayWindow = struct {
                 const x = r.x + row.x;
                 const y = r.y + row.y;
                 switch (row.kind) {
-                    .speaker => self.draw_text(row.text, x, y, 2, accent),
+                    .speaker => self.draw_row(row, x, y, accent),
                     // A heading reads as a title: the speaker's accent, set apart from the body.
-                    .heading => self.draw_text(row.text, x, y, 2, Color{ .r = 146, .g = 64, .b = 14 }),
-                    .hint => self.draw_text(row.text, x, y, 2, Color{ .r = 120, .g = 53, .b = 15 }),
-                    .prompt => self.draw_text(row.text, x, y, 2, ink),
+                    .heading => self.draw_row(row, x, y, Color{ .r = 146, .g = 64, .b = 14 }),
+                    .hint => self.draw_row(row, x, y, Color{ .r = 120, .g = 53, .b = 15 }),
+                    .prompt => self.draw_row(row, x, y, ink),
                     .choice => {
                         const actual_idx = b.scroll_offset + row.choice;
                         const is_hovered = self.hovered_choice != null and self.hovered_choice.? == actual_idx;
@@ -5140,7 +5146,7 @@ pub const DisplayWindow = struct {
                             const num = std.fmt.bufPrint(&num_buf, "[{d}]", .{actual_idx + 1}) catch "[?]";
                             self.draw_text(num, x - panel.layout.indent, y, 2, col);
                         }
-                        self.draw_text(row.text, x, y, 2, col);
+                        self.draw_row(row, x, y, col);
                     },
                 }
             }
@@ -8095,4 +8101,20 @@ test "P74-30 / D-376: cards sit on the stage's bottom edge, or in its middle for
     // A card too tall to centre clear of the log and bars sits no lower than on the bottom edge.
     const tall = DialoguePanel{ .rect = .{ .x = 0, .y = 0, .w = 100, .h = 600 }, .layout = undefined, .scrollbar_w = 0 };
     try testing.expectEqual(win.place_card(tall).rect.y, @max(76, @min(60, lift_panel(tall, win.log_reserve()).rect.y)));
+}
+
+test "P74-24 / D-377: the log breaks a line at its newline and skips empty rows; a box keeps them" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+    win.log_only("Fine.\n\n\n Not fine.");
+    var rows: [LOG_ROWS]LogRow = undefined;
+    try testing.expectEqual(@as(usize, 2), win.log_rows(&rows));
+    try testing.expectEqualStrings("Fine.", rows[0].text);
+    try testing.expectEqualStrings("Not fine.", rows[1].text);
+    win.queue_message("", "Fine.\n\n Not fine.");
+    const panel = get_message_panel(win.messages.front().?, 1280, 720, false);
+    try testing.expectEqualStrings("Fine.", panel.layout.rows[0].text);
+    try testing.expectEqualStrings("", panel.layout.rows[1].text);
+    try testing.expectEqualStrings("Not fine.", panel.layout.rows[2].text);
 }

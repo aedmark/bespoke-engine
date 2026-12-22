@@ -4424,6 +4424,56 @@ test "P74-17 / D-366: a line past the surface it reaches warns once; a choice pl
     try testing.expectEqualStrings("UnknownPlaceholder", refused.kind());
 }
 
+test "P74-24 / D-377: one-row text refuses a line break, and check warns past the rows a surface shows" {
+    const testing = std.testing;
+    const head = "scene Hall:\n  cast: Hero, Pilot\n  props: Lamp\n";
+    for ([_][2][]const u8{
+        .{ "name Pilot: \"Old\\nPilot\"\n", "a name shows" },
+        .{ "scene Loft: \"The\\nLoft\"\n  cast: Rook\n", "a name shows" },
+        .{ "status: \"One\\nTwo\"\n", "a status line shows" },
+        .{ "button Help: \"He\\nlp\"\n", "a button label shows" },
+        .{ "verbset Water:\n  verb Swims: \"SW\\nIM\"\n", "a verb label shows" },
+        .{ "verbset Water:\n  verb Swims: \"SWIM\" word \"sw\\nim\"\n", "a verb's phrase shows" },
+        .{ "property Said(who, text)\nroutine Go(Hero):\n  ask Hero \"Your\\nname?\" into Said\n", "an 'ask' prompt shows" },
+    }) |case| {
+        const source = try std.mem.concat(testing.allocator, u8, &.{ head, case[0] });
+        defer testing.allocator.free(source);
+        const got = check_source(testing.allocator, source);
+        try testing.expect(!got.is_valid);
+        try testing.expect(std.mem.indexOf(u8, got.message(), case[1]) != null);
+        try testing.expect(std.mem.indexOf(u8, got.message(), "cannot hold a line break (\\n)") != null);
+    }
+    // A balloon drops the empty line, so three lines fit and a fourth warns; a choice of six
+    // rows, its empty one counted, warns too.
+    const tall = check_source(testing.allocator, "speech: above\n" ++ head ++
+        "routine Go(Hero):\n  say Pilot: \"a\\n\\nb\\nc\"\n  say Pilot: \"a\\nb\\nc\\nd\"\n  choice \"a\\n\\nb\\nc\\nd\\ne\":\n    say Pilot: \"ok\"\n");
+    try testing.expect(tall.is_valid);
+    try testing.expectEqual(@as(usize, 2), tall.warning_count);
+    for (tall.warnings[0..2]) |w| {
+        const m = w.message();
+        try testing.expect(std.mem.indexOf(u8, m, "breaks into 4 rows and a speech balloon shows 3") != null or
+            std.mem.indexOf(u8, m, "breaks into 6 rows and a choice shows 5") != null);
+    }
+}
+
+test "P74-24 / D-377: look lines, reply tables, phrases, and hints store their breaks" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var spatial = SpatialSystem.init(testing.allocator);
+    defer spatial.deinit();
+    var compiled = try compile_source(testing.allocator, &world, &spatial, "scene Hall:\n  cast: Hero\n  props: Lamp\n  marks: Door\n" ++
+        "look Lamp: \"Lit.\\nWarm.\"\nphrase NothingHappens: \"No.\\nNothing.\"\nrespond Lamp:\n  Takes: \"Hot.\\nToo hot.\"\n");
+    defer compiled.deinit();
+    try testing.expectEqualStrings("Hot.\nToo hot.", compiled.responses.items[0].text);
+    try testing.expectEqualStrings("No.\nNothing.", @import("phrase.zig").text(&world, .nothing_happens));
+    const lamp = world.lookup_entity("Lamp").?;
+    const seen = for (spatial.hotspots.items) |*hs| {
+        if (hs.entity == lamp) break hs.examine_text;
+    } else "";
+    try testing.expectEqualStrings("Lit.\nWarm.", seen);
+}
+
 test "P74-18 / D-367: a prompt compiles only where it is written, warns past the panel's room, and stays a usable word" {
     const testing = std.testing;
     const head = "scene Hall:\n  cast: Hero, Pilot\nroutine Go(Hero):\n";

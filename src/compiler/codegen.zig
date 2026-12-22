@@ -1064,6 +1064,8 @@ pub const Codegen = struct {
     line_limit: usize = 0,
     /// What that surface is called in a warning (D-366).
     line_surface: []const u8 = "",
+    /// The rows that surface shows, or 0 where the log keeps going past them (P74-24).
+    line_rows: usize = 0,
     /// Whether the body being compiled starts its own stack, so an expanded choice's variable
     /// has a known slot (P74-20, D-369): false in a `when` rule body that reads no row and in an
     /// `interrupt with` body, which run on top of the fiber they interrupt.
@@ -2064,7 +2066,11 @@ pub const Codegen = struct {
             const entity = mut_self.world.lookup_entity(decl.entity) orelse return error.NameForUnknownThing;
             try mut_self.world.set_display_name(entity, decl.text);
         }
-        for (ast.phrases.items) |decl| try mut_self.world.set_phrase(decl.key, decl.text);
+        for (ast.phrases.items) |decl| {
+            const text = try text_limits.authored(mut_self.allocator, decl.text);
+            defer mut_self.allocator.free(text);
+            try mut_self.world.set_phrase(decl.key, text);
+        }
 
         try mut_self.settle_number_placeholders();
         if (ast.status) |decl| try mut_self.check_status(decl.text.?);
@@ -2113,7 +2119,11 @@ pub const Codegen = struct {
         // A prop's LOOK text replaces the name its hotspot was given (D-214); the parser has
         // checked every one names a scene's prop.
         if (mut_self.spatial) |sp| for (ast.look_texts.items) |lt| {
-            if (mut_self.world.lookup_entity(lt.entity)) |ent| _ = try sp.set_examine_text(ent, lt.text);
+            if (mut_self.world.lookup_entity(lt.entity)) |ent| {
+                const text = try text_limits.authored(mut_self.allocator, lt.text);
+                defer mut_self.allocator.free(text);
+                _ = try sp.set_examine_text(ent, text);
+            }
         };
         for (ast.party.items) |who| {
             try mut_self.party.append(mut_self.chunk.allocator, mut_self.world.lookup_entity(who) orelse continue);
@@ -2167,7 +2177,7 @@ pub const Codegen = struct {
             const entity = mut_self.world.lookup_entity(rd.entity) orelse try mut_self.intern_entity_checked(rd.entity);
             const cue = try a.dupe(u8, rd.cue);
             errdefer a.free(cue);
-            const text = try a.dupe(u8, rd.text);
+            const text = try text_limits.authored(a, rd.text);
             errdefer a.free(text);
             try mut_self.responses.append(a, .{ .entity = entity, .cue = cue, .text = text });
         }
@@ -2646,6 +2656,19 @@ pub const Codegen = struct {
         return layers_mod.line_crosses(img, colours, wa.pos, wb.pos);
     }
 
+    /// Interns script text as players read it, its breaks and folds applied (P74-24, D-377).
+    fn intern_shown(self: *Codegen, text: []const u8) !EntityId {
+        const shown = try text_limits.authored(self.allocator, text);
+        defer self.allocator.free(shown);
+        return self.world.intern_entity(shown);
+    }
+
+    fn intern_shown_text(self: *Codegen, text: []const u8) ![]const u8 {
+        const shown = try text_limits.authored(self.allocator, text);
+        defer self.allocator.free(shown);
+        return self.intern_program_text(shown);
+    }
+
     fn intern_program_text(self: *Codegen, text_value: []const u8) ![]const u8 {
         const entity = try self.world.intern_entity(text_value);
         return self.world.get_entity_name(entity) orelse return error.InvalidProgramText;
@@ -2845,18 +2868,18 @@ pub const Codegen = struct {
         for (decl.pairs, 0..) |source, i| {
             const variants = try self.allocator.alloc([]const u8, source.variants.len);
             errdefer self.allocator.free(variants);
-            for (source.variants, 0..) |variant, vi| variants[vi] = try self.intern_program_text(variant);
+            for (source.variants, 0..) |variant, vi| variants[vi] = try self.intern_shown_text(variant);
             pairs[i] = .{
                 .name = try self.intern_program_text(source.name),
-                .challenge = try self.intern_program_text(source.challenge),
-                .reply = try self.intern_program_text(source.reply),
+                .challenge = try self.intern_shown_text(source.challenge),
+                .reply = try self.intern_shown_text(source.reply),
                 .variants = variants,
             };
             built_pairs += 1;
         }
         const fallbacks = try self.allocator.alloc([]const u8, decl.fallbacks.len);
         errdefer self.allocator.free(fallbacks);
-        for (decl.fallbacks, 0..) |line, i| fallbacks[i] = try self.intern_program_text(line);
+        for (decl.fallbacks, 0..) |line, i| fallbacks[i] = try self.intern_shown_text(line);
         const stages = try self.allocator.alloc(duel_mod.Stage, decl.fatigue_stages.len);
         errdefer self.allocator.free(stages);
         for (decl.fatigue_stages, 0..) |source, i| stages[i] = .{
@@ -2881,7 +2904,7 @@ pub const Codegen = struct {
         for (decl.stumped, 0..) |source, i| {
             const lines = try self.allocator.alloc([]const u8, source.lines.len);
             errdefer self.allocator.free(lines);
-            for (source.lines, 0..) |line, li| lines[li] = try self.intern_program_text(line);
+            for (source.lines, 0..) |line, li| lines[li] = try self.intern_shown_text(line);
             stumped[i] = .{ .fighter = try self.intern_entity_checked(source.fighter), .lines = lines };
             built_stumped += 1;
         }
@@ -3079,7 +3102,7 @@ pub const Codegen = struct {
                 self.error_context = source.name;
                 return error.InvalidGoal;
             };
-            hints[j] = .{ .tier = tier, .text = try self.allocator.dupe(u8, hint.text) };
+            hints[j] = .{ .tier = tier, .text = try text_limits.authored(self.allocator, hint.text) };
             made += 1;
         }
         return .{
@@ -3211,7 +3234,7 @@ pub const Codegen = struct {
                 self.error_context = source.action;
                 return error.DilemmaCrossesRedLine;
             }
-            responses[i] = .{ .line = try self.world.intern_entity(source.line), .action = action };
+            responses[i] = .{ .line = try self.intern_shown(source.line), .action = action };
         }
         const clauses = try self.allocator.alloc(decision_mod.Clause, decl.clauses.len);
         errdefer self.allocator.free(clauses);
@@ -3758,6 +3781,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 self.say_origin = s.text;
                 self.line_limit = self.say_limit(std.mem.eql(u8, s.speaker, parser_mod.STAGE_SPEAKER));
                 self.line_surface = if (self.line_limit == text_limits.BALLOON_TEXT) "a speech balloon" else if (self.line_limit == text_limits.BOX_TEXT) "a message box" else "the message log";
+                self.line_rows = if (self.line_limit == text_limits.BALLOON_TEXT) text_limits.BALLOON_ROWS else if (self.line_limit == text_limits.BOX_TEXT) text_limits.BOX_ROWS else 0;
                 defer self.line_limit = 0;
                 try self.emit_line(s.text, &leaves);
                 // Under `hearing: room` a third argument asks the VM to drop the line when its
@@ -3875,8 +3899,8 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                     }
                     const source_index_u8: u8 = @intCast(source_index);
                     const filled = text_limits.has_placeholder(choice.text);
-                    if (!filled) try self.warn_long_text(choice.text, choice.text, text_limits.CHOICE_TEXT, "a choice");
-                    const text_id = try self.world.intern_entity(choice.text);
+                    if (!filled) try self.warn_long_text(choice.text, choice.text, text_limits.CHOICE_TEXT, text_limits.CHOICE_ROWS, "a choice");
+                    const text_id = try self.intern_shown(choice.text);
                     const expansion = expansions[source_index];
                     const FailureJump = struct { jump_pc: usize, failure_text: EntityId };
                     var failures = std.array_list.Managed(FailureJump).init(self.allocator);
@@ -4361,11 +4385,11 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             self.error_context = self.say_origin;
             return error.TooManyTextLines;
         }
-        if (self.line_limit > 0) try self.warn_long_text(self.say_origin, text, self.line_limit, self.line_surface);
+        if (self.line_limit > 0) try self.warn_long_text(self.say_origin, text, self.line_limit, self.line_rows, self.line_surface);
         if (std.mem.indexOfScalar(u8, text, '{') != null) {
             try self.emit_text_template(text);
         } else {
-            try self.chunk.emit_push_entity(try self.world.intern_entity(text));
+            try self.chunk.emit_push_entity(try self.intern_shown(text));
         }
     }
 
@@ -4595,6 +4619,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         self.say_origin = text;
         self.line_limit = text_limits.CHOICE_TEXT;
         self.line_surface = "a choice";
+        self.line_rows = text_limits.CHOICE_ROWS;
         try self.emit_line(text, &leaves);
     }
 
@@ -4619,12 +4644,14 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             self.say_origin = h;
             self.line_limit = text_limits.PROMPT_HEADING;
             self.line_surface = "a prompt's heading";
+            self.line_rows = text_limits.HEADING_ROWS;
             try self.emit_line(h, &leaves);
         }
         var leaves: usize = 0;
         self.say_origin = body;
         self.line_limit = text_limits.PROMPT_TEXT;
         self.line_surface = "a prompt";
+        self.line_rows = text_limits.BOX_ROWS;
         try self.emit_line(body, &leaves);
         _ = try self.chunk.emit_op(.choice_prompt);
         try self.chunk.emit_u8(if (heading != null) 1 else 0);
@@ -4644,11 +4671,19 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     /// Warns once per source line when the literal text of `text` (outside its placeholders)
     /// passes `limit`, the bytes its surface shows; at run time the rest is cut and the line
     /// ends in "..." (P74-17, D-366). A warning, not an error: a long line still plays.
-    fn warn_long_text(self: *Codegen, origin: []const u8, text: []const u8, limit: usize, surface: []const u8) !void {
-        const len = text_limits.literal_len(text);
-        if (len <= limit) return;
+    fn warn_long_text(self: *Codegen, origin: []const u8, text: []const u8, limit: usize, rows: usize, surface: []const u8) !void {
+        const shown = try text_limits.authored(self.allocator, text);
+        defer self.allocator.free(shown);
+        const len = text_limits.literal_len(shown);
+        // A balloon and a heading drop empty rows (P74-24, D-377); the rest show them.
+        const lines = text_limits.break_rows(shown, rows > text_limits.BALLOON_ROWS);
+        const too_tall = rows > 0 and lines > rows;
+        if (len <= limit and !too_tall) return;
         for (self.warnings.items) |w| if (w.context.ptr == origin.ptr) return;
-        const message = try std.fmt.allocPrint(self.allocator, "this text is {d} bytes and {s} shows {d}; the rest is cut and ends in '...'", .{ len, surface, limit });
+        const message = if (len <= limit)
+            try std.fmt.allocPrint(self.allocator, "this text breaks into {d} rows and {s} shows {d}; the rest is cut and ends in '...'", .{ lines, surface, rows })
+        else
+            try std.fmt.allocPrint(self.allocator, "this text is {d} bytes and {s} shows {d}; the rest is cut and ends in '...'", .{ len, surface, limit });
         try self.warnings.append(self.allocator, .{ .context = origin, .message = message });
     }
 
@@ -4713,7 +4748,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             count += 1;
             i = close;
         }
-        try self.chunk.emit_format_text(try self.world.intern_entity(template.items), count, kinds);
+        try self.chunk.emit_format_text(try self.intern_shown(template.items), count, kinds);
         // The kinds byte is the last one `format_text` wrote.
         for (pending_numbers.items) |pending| {
             var placed = pending;

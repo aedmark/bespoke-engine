@@ -1472,7 +1472,7 @@ pub const StoryReport = struct {
             const speaker = bespoke.EntityId.from_int(cue.args[0]);
             const name = world.display_text(speaker) orelse world.get_entity_name(speaker) orelse "Someone";
             const text = world.get_entity_name(bespoke.EntityId.from_int(cue.args[1])) orelse "";
-            try out.print("[Tick {d:>3}] {s}: \"{s}\"\n", .{ tick, name, text });
+            try out.print("[Tick {d:>3}] {s}: \"{f}\"\n", .{ tick, name, one_line(text) });
         }
         if (bespoke.dialogue.view(world)) |open| {
             if (self.dialogue_revision == null or self.dialogue_revision.? != open.revision) {
@@ -1480,17 +1480,22 @@ pub const StoryReport = struct {
                 // set without one prints as it always has.
                 if (open.prompt.len > 0) {
                     try out.print("[Tick {d:>3}] Prompt for {s}: ", .{ tick, world.get_entity_name(open.display_speaker) orelse "?" });
-                    if (open.heading.len > 0) try out.print("[{s}] ", .{open.heading});
-                    try out.print("\"{s}\"\n", .{open.prompt});
+                    if (open.heading.len > 0) try out.print("[{f}] ", .{one_line(open.heading)});
+                    try out.print("\"{f}\"\n", .{one_line(open.prompt)});
                 }
                 try out.print("[Tick {d:>3}] Choices for {s}:", .{ tick, world.get_entity_name(open.display_speaker) orelse "?" });
-                for (0..open.count) |i| try out.print(" {d}. {s}", .{ i + 1, open.text(i) });
+                for (0..open.count) |i| try out.print(" {d}. {f}", .{ i + 1, one_line(open.text(i)) });
                 try out.writeAll("\n");
                 self.dialogue_revision = open.revision;
             }
         } else self.dialogue_revision = null;
     }
 };
+
+/// Spoken text for the transcript, which holds one event per line (P74-24).
+fn one_line(text: []const u8) bespoke.text_limits.OneLine {
+    return .{ .text = text };
+}
 
 /// The actor the stock window acts for (D-064); see `host.player_actor`.
 pub const player_actor = bespoke.host.player_actor;

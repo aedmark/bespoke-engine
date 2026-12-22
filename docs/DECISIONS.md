@@ -4787,6 +4787,23 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** centre every game's cards (rejected by the maintainer: T.R.S. only).
 
+## D-377 `\n` Breaks a Line of Text (2026-12-21, status: accepted; P74-24, amends D-366 and D-367)
+
+**Context.** Text had no line break, so five T.R.S. strings that pause on blank lines were joined with a space. The roadmap item said a string ends at its script line; it does not. A quoted string could run over several lines, keeping the newline and the source's indentation in the text, where nothing drew them as a break. No script in the repository or the port used that, or a backslash in text. The maintainer chose the spelling and the treatment of small surfaces on 2026-12-21.
+
+**Decision.**
+1. `\n` in quoted text is a line break, and the only escape; every other backslash stays an ordinary character. The compiler applies it where it stores text (`text_limits.authored`), so the AST keeps the source's own slice for diagnostics and the Studio.
+2. A string that runs onto the next script line reads as one space there, so wrapping the source never breaks the shown text.
+3. Message boxes, prompts, and choices show breaks and empty rows. Balloons, the log, and a prompt's heading break the line and skip empty rows.
+4. Text that shows on one row (names, button and verb labels, a verb's phrase, `status:`, an `ask` prompt) refuses a break at check.
+5. Rows are display limits beside D-366's bytes: 12 for a box or prompt, 5 for a choice, 3 for a balloon, 2 for a heading. The panel used to drop rows past its limit silently; it now ends the last one in `...`. Check warns when a text's own breaks already pass the limit; wrapping depends on the panel's width, so check does not count it.
+6. A break is a newline byte in text the package already carries: no section, opcode, or format change. An older reader draws a gap.
+7. Transcripts print a break as `\n`, keeping one event per line.
+
+**Consequences.** Goldens are unchanged. `MAX_ROWS` rises from 52 to 61 (choices from four rows to five, and the hint's row counted). Pinned by unit tests in `text_limits`, the panel, the balloons, the log, and the compiler, and by conformance cases.
+
+**Alternatives:** break where the quoted string breaks (long text could then not be wrapped in the source for tidiness); a `|` marker (text could no longer show a bar).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -7,15 +7,19 @@ const std = @import("std");
 const font = @import("font.zig");
 const world_mod = @import("../world.zig");
 const ask_mod = @import("../ask.zig");
+const limits = @import("../text_limits.zig");
 
 /// Rows one panel may hold: a speaker, a heading of two rows, a prompt of `PROMPT_ROWS`, and
-/// nine choices of four rows (P74-18, D-367).
-pub const MAX_ROWS: usize = 52;
+/// nine choices of `CHOICE_ROWS`, and the hint (P74-18, D-367; P74-24, D-377).
+pub const MAX_ROWS: usize = 1 + HEADING_ROWS + PROMPT_ROWS + MAX_CHOICES * CHOICE_ROWS + 1;
 /// Rows a prompt may wrap to. A 480-byte prompt (`text_limits.PROMPT_TEXT`) needs ten at the 52
-/// columns a portrait leaves; two more absorb word breaks, so a prompt is never cut by rows.
-pub const PROMPT_ROWS: usize = 12;
+/// columns a portrait leaves; two more absorb word breaks, so only a prompt with line breaks of its own
+/// can pass it, and that one ends in "..." (P74-24, D-377).
+pub const PROMPT_ROWS: usize = limits.BOX_ROWS;
 /// Rows a heading may wrap to: 64 bytes (`text_limits.PROMPT_HEADING`) at 52 columns or more.
-pub const HEADING_ROWS: usize = 2;
+pub const HEADING_ROWS: usize = limits.HEADING_ROWS;
+/// Rows one choice may wrap to: 160 bytes at 48 columns, one more for word breaks.
+pub const CHOICE_ROWS: usize = limits.CHOICE_ROWS;
 /// Choices one panel lays out; matches `dialogue.MAX_CHOICES`.
 pub const MAX_CHOICES: usize = 9;
 /// The longest row a panel shows, in characters, a choice's `[n] ` number included. Longer
@@ -69,6 +73,14 @@ pub const Row = struct {
     choice: u8 = 0,
     /// The first row of a choice carries its number, drawn as `[n]` in the indent.
     numbered: bool = false,
+    /// Text was left out after this row: it is drawn with "..." after it.
+    cut: bool = false,
+
+    /// Pixels the row takes, its cut marker included.
+    pub fn text_width(self: Row, scale: i32) i32 {
+        const marker: []const u8 = if (self.cut) limits.MARKER else "";
+        return font.text_width(self.text, scale) + font.text_width(marker, scale);
+    }
 };
 
 pub const Layout = struct {
@@ -93,7 +105,7 @@ pub const Layout = struct {
     /// Sets `width` from the widest row.
     fn fit(self: *Layout, m: Metrics) void {
         var widest: i32 = self.text_x;
-        for (self.slice()) |row| widest = @max(widest, row.x + font.text_width(row.text, m.scale));
+        for (self.slice()) |row| widest = @max(widest, row.x + row.text_width(m.scale));
         self.width = @min(m.width, widest + m.pad);
     }
 
@@ -116,12 +128,55 @@ pub const Layout = struct {
         self.rows[self.row_count] = row;
         self.row_count += 1;
     }
+
+    /// Marks the last row pushed as cut when `rows` stop before the end of `text`, trimming it
+    /// so the "..." stays within `columns`.
+    fn mark_cut(self: *Layout, text: []const u8, rows: []const []const u8, columns: usize) void {
+        if (self.row_count == 0 or !was_cut(text, rows)) return;
+        const row = &self.rows[self.row_count - 1];
+        row.text = font.prefix_chars_fit(row.text, columns -| limits.MARKER.len, row.text.len);
+        row.cut = true;
+    }
 };
 
-/// Splits `text` into rows of at most `columns` codepoints, breaking at spaces and splitting a
-/// word only when it alone is longer than a row. Writes slices of `text` to `out`; returns how
-/// many it wrote, stopping when `out` is full.
+/// Splits `text` into rows of at most `columns` codepoints, breaking at newlines (P74-24) and
+/// spaces and splitting a word only when it alone is longer than a row. An empty line is an
+/// empty row. Writes slices of `text` to `out`; returns how many it wrote, stopping when `out`
+/// is full.
 pub fn wrap(text: []const u8, columns: usize, out: [][]const u8) usize {
+    return wrap_lines(text, columns, out, true);
+}
+
+/// `wrap` without the empty rows, for a surface too small to spend a row on a pause.
+pub fn wrap_tight(text: []const u8, columns: usize, out: [][]const u8) usize {
+    return wrap_lines(text, columns, out, false);
+}
+
+fn wrap_lines(text: []const u8, columns: usize, out: [][]const u8, blanks: bool) usize {
+    var count: usize = 0;
+    var it = std.mem.splitScalar(u8, std.mem.trim(u8, text, " \n"), '\n');
+    while (it.next()) |line| {
+        if (count == out.len) break;
+        const n = wrap_one(line, columns, out[count..]);
+        count += n;
+        if (n == 0 and blanks and it.buffer.len > 0) {
+            // A slice of the text, not "", so `was_cut` can place it.
+            out[count] = line[0..0];
+            count += 1;
+        }
+    }
+    return count;
+}
+
+/// Whether `rows`, wrapped from `text`, stop before its end.
+fn was_cut(text: []const u8, rows: []const []const u8) bool {
+    if (rows.len == 0) return false;
+    const body = std.mem.trim(u8, text, " \n");
+    const last = rows[rows.len - 1];
+    return @intFromPtr(last.ptr) + last.len < @intFromPtr(body.ptr) + body.len;
+}
+
+fn wrap_one(text: []const u8, columns: usize, out: [][]const u8) usize {
     const cols = @max(columns, 1);
     var count: usize = 0;
     var rest = std.mem.trim(u8, text, " ");
@@ -291,11 +346,12 @@ pub fn layout_headed(m: Metrics, speaker: []const u8, heading: []const u8, promp
     }
 
     var heads: [HEADING_ROWS][]const u8 = undefined;
-    const heading_rows = wrap(heading, m.columns(extra), &heads);
+    const heading_rows = wrap_tight(heading, m.columns(extra), &heads);
     for (heads[0..heading_rows]) |part| {
         out.push(.{ .kind = .heading, .text = part, .x = text_x, .y = y });
         y += m.line_h;
     }
+    out.mark_cut(heading, heads[0..heading_rows], m.columns(extra));
 
     var parts: [PROMPT_ROWS][]const u8 = undefined;
     const prompt_rows = wrap(prompt, m.columns(extra), &parts);
@@ -303,12 +359,13 @@ pub fn layout_headed(m: Metrics, speaker: []const u8, heading: []const u8, promp
         out.push(.{ .kind = .prompt, .text = part, .x = text_x, .y = y });
         y += m.line_h;
     }
+    out.mark_cut(prompt, parts[0..prompt_rows], m.columns(extra));
 
     const count = @min(choices.len, MAX_CHOICES);
     if (count > 0 and (speaker.len > 0 or heading_rows > 0 or prompt_rows > 0)) y += m.gap;
     for (choices[0..count], 0..) |text, i| {
         out.choice_top[i] = y - @divTrunc(m.gap, 2);
-        const rows = wrap(text, m.columns(extra + out.indent), &parts);
+        const rows = wrap(text, m.columns(extra + out.indent), parts[0..CHOICE_ROWS]);
         for (parts[0..@max(rows, 1)], 0..) |part, r| {
             out.push(.{
                 .kind = .choice,
@@ -320,6 +377,7 @@ pub fn layout_headed(m: Metrics, speaker: []const u8, heading: []const u8, promp
             });
             y += m.line_h;
         }
+        out.mark_cut(text, parts[0..rows], m.columns(extra + out.indent));
         out.choice_bottom[i] = y + @divTrunc(m.gap, 2);
         y += m.gap;
     }
@@ -535,4 +593,32 @@ test "P74-18 / D-367: a heading sits between the speaker and the prompt, and a 4
     // No heading, no row: the panel lays out as before.
     const plain = layout_headed(Metrics.desktop, "Elder", "", "Welcome.", &.{"Ask."}, 0, 0);
     try testing.expectEqual(RowKind.prompt, plain.slice()[1].kind);
+}
+
+test "P74-24: wrap breaks at newlines, keeps or drops empty rows, and a panel marks rows it cannot hold" {
+    const testing = std.testing;
+    var out: [8][]const u8 = undefined;
+    const text = "You were just fine!\n\n\n You are not fine.\n";
+    try testing.expectEqual(@as(usize, 4), wrap(text, 40, &out));
+    try testing.expectEqualStrings("You were just fine!", out[0]);
+    try testing.expectEqualStrings("", out[1]);
+    try testing.expectEqualStrings("", out[2]);
+    try testing.expectEqualStrings("You are not fine.", out[3]);
+    try testing.expectEqual(@as(usize, 2), wrap_tight(text, 40, &out));
+    try testing.expectEqualStrings("You are not fine.", out[1]);
+
+    const m = Metrics.desktop;
+    const whole = layout_message(m, "", text, "");
+    try testing.expectEqual(@as(usize, 4), whole.row_count);
+    try testing.expect(!whole.rows[3].cut);
+    try testing.expectEqual(whole.rows[0].y + 3 * m.line_h, whole.rows[3].y);
+
+    // Fourteen lines in a panel of twelve rows: the twelfth says that more was written.
+    const tall = layout_message(m, "", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14", "");
+    try testing.expectEqual(PROMPT_ROWS, tall.row_count);
+    try testing.expect(tall.rows[PROMPT_ROWS - 1].cut);
+    try testing.expect(!tall.rows[PROMPT_ROWS - 2].cut);
+    const pick = layout(m, "", "", &.{"a\nb\nc\nd\ne\nf"});
+    try testing.expectEqual(CHOICE_ROWS, pick.row_count);
+    try testing.expect(pick.rows[CHOICE_ROWS - 1].cut);
 }

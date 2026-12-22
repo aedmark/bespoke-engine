@@ -13,6 +13,7 @@ const hint_mod = @import("../hint.zig");
 const value_mod = @import("../value.zig");
 const limits_mod = @import("../limits.zig");
 const spell_mod = @import("../spell.zig");
+const text_limits = @import("../text_limits.zig");
 const command_mod = @import("../command.zig");
 const duel_mod = @import("../duel.zig");
 const phrase_mod = @import("../phrase.zig");
@@ -1418,6 +1419,14 @@ pub const Parser = struct {
         return try self.parse_name();
     }
 
+    /// The quoted text that fits one row wherever it shows (a name, a label, the status line, an
+    /// `ask` prompt), where a line break has no row to go to (P74-24, D-377).
+    fn take_one_row(self: *Parser, comptime what: []const u8) ![]const u8 {
+        const tok = try self.expect(.string_literal);
+        if (text_limits.has_break(tok.slice)) return self.error_at(tok, what ++ " shows on one row, so it cannot hold a line break (\\n)", .{});
+        return tok.slice;
+    }
+
     /// The walker in a `walk` line: a name, stopping before the word `through` (D-342). A
     /// one-word name stays a slice of the source, as `parse_name` leaves it.
     fn take_walker_name(self: *Parser) ![]const u8 {
@@ -1855,7 +1864,7 @@ pub const Parser = struct {
                     // the scene's header (D-216), stored as a `name` line would store it.
                     if (self.current.tag == .string_literal and self.current.line == scene_line) {
                         const shown = self.current;
-                        const text = (try self.expect(.string_literal)).slice;
+                        const text = try self.take_one_row("a name");
                         if (text.len == 0) return self.error_at(shown, "scene '{s}' needs a name to show, or no quotes at all", .{name});
                         for (ast.display_names.items) |prior| {
                             if (std.mem.eql(u8, prior.entity, name)) return self.error_at(shown, "'{s}' is named twice", .{name});
@@ -1958,7 +1967,7 @@ pub const Parser = struct {
                         const thing = self.current;
                         const entity = try self.parse_name();
                         _ = try self.expect(.colon);
-                        const text = (try self.expect(.string_literal)).slice;
+                        const text = try self.take_one_row("a name");
                         if (text.len == 0) return self.error_at(thing, "'{s}' needs a name to show, such as name {s}: \"...\"", .{ entity, entity });
                         for (ast.display_names.items) |prior| {
                             if (std.mem.eql(u8, prior.entity, entity)) return self.error_at(thing, "'{s}' is named twice", .{entity});
@@ -2069,7 +2078,7 @@ pub const Parser = struct {
                         if (self.current.tag != .colon) return self.error_at(start, "button '{s}' needs a label, such as 'button {s}: \"Open\"'", .{ cue, cue });
                         try self.advance();
                         if (self.current.tag != .string_literal) return self.error_at(start, "button '{s}' needs a label in quotes", .{cue});
-                        const label = (try self.expect(.string_literal)).slice;
+                        const label = try self.take_one_row("a button label");
                         if (label.len == 0 or label.len > command_mod.MAX_BUTTON_LABEL) return self.error_at(start, "button '{s}' label is {d} characters; a label is 1 to {d}", .{ cue, label.len, command_mod.MAX_BUTTON_LABEL });
                         var key: u8 = 0;
                         if (self.current.line == start.line and self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "key")) {
@@ -2168,6 +2177,7 @@ pub const Parser = struct {
                         const off = value.tag == .identifier and std.mem.eql(u8, value.slice, "none");
                         if (value.line != start.line or (value.tag != .string_literal and !off))
                             return self.error_at(value, "'status:' takes a quoted line or 'none'", .{});
+                        if (!off and text_limits.has_break(value.slice)) return self.error_at(value, "a status line shows on one row, so it cannot hold a line break (\\n)", .{});
                         try self.advance();
                         const decl = StatusDecl{ .text = if (off) null else value.slice, .line = @intCast(start.line) };
                         if (start.col == 1) {
@@ -2875,7 +2885,7 @@ pub const Parser = struct {
             if (self.current.line != at.line or self.current.tag != .string_literal) {
                 return self.error_at(at, "verb '{s}' needs a label in quotes", .{cue});
             }
-            const label = (try self.expect(.string_literal)).slice;
+            const label = try self.take_one_row("a verb label");
             if (label.len == 0 or label.len > command_mod.MAX_VERB_LABEL) {
                 return self.error_at(at, "verb '{s}' label is {d} characters; a label is 1 to {d}", .{ cue, label.len, command_mod.MAX_VERB_LABEL });
             }
@@ -2885,7 +2895,7 @@ pub const Parser = struct {
                 if (self.current.line != at.line or self.current.tag != .string_literal) {
                     return self.error_at(at, "verb '{s}' 'word' needs a phrase in quotes", .{cue});
                 }
-                word = (try self.expect(.string_literal)).slice;
+                word = try self.take_one_row("a verb's phrase");
                 if (word.len == 0 or word.len > command_mod.MAX_VERB_WORD) {
                     return self.error_at(at, "verb '{s}' phrase is {d} characters; a phrase is 1 to {d}", .{ cue, word.len, command_mod.MAX_VERB_WORD });
                 }
@@ -7771,7 +7781,7 @@ pub const Parser = struct {
             self.last_line = save_last;
             return null;
         }
-        const prompt = (try self.expect(.string_literal)).slice;
+        const prompt = try self.take_one_row("an 'ask' prompt");
         if (!(self.current.tag == .identifier and std.mem.eql(u8, self.current.slice, "into") and self.current.line == start.line))
             return self.error_at(self.current, "'ask' needs 'into' and a property, such as ask {s} \"What is your name?\" into Name", .{asked_tok.slice});
         try self.advance();

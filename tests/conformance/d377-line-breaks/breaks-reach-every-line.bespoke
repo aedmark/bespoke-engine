@@ -1,0 +1,32 @@
+# `\n` in quoted text is a line break, shown in the transcript as written; `\n\n` leaves an empty
+# line. A string that runs onto the next script line reads as one space there, and any other
+# backslash is an ordinary character.
+# pins: D-377
+# ticks: 3
+# expect line: Rook: "One.\nTwo."
+# expect line: Scene: "Fine.\n\nNot fine, Calm."
+# expect line: Rook: "A long line kept tidy."
+# expect line: Rook: "Up \ down."
+# expect line: Prompt for Rook: [Dusk] "The bell rings.\nWell?"
+# expect line: Choices for Rook: 1. Stay.\nWait.
+
+scene Yard:
+  cast: Hero, Rook
+
+property Mood(who, state)
+remember Mood(Rook, Calm)
+
+dialogue Bell:
+  speaker Rook
+  prompt "Dusk": "The bell rings.\nWell?"
+  choice "Stay.\nWait.":
+    say "Good."
+
+routine Talk(Rook):
+  wait 1 ticks
+  say Rook: "One.\nTwo."
+  narrate "Fine.\n\nNot fine, {Mood(Rook)}."
+  say Rook: "A long line
+      kept tidy."
+  say Rook: "Up \ down."
+  talk Bell

@@ -229,6 +229,21 @@ speech: click
 - Games start with the player HUD (D-333): the log under the stage shows only with the developer HUD (F8) or in a `speech: log` game. Under `click` or `timed`, replies such as LOOK text and "Nothing happens." open boxes too, with no speaker. A game has one speech style; a second `speech:` line is a compile error. `speech` stays usable as a name.
 - `cards: centred` (P74-30, D-376) puts dialogue panels and click-through message boxes in the middle of the stage instead of on its bottom edge, still never over the log or the bars; `cards: bottom`, the default, keeps them there. A game says it once. Presentation only, in the optional `CRDS` section; a reader that skips it puts the cards at the bottom.
 
+### Line breaks (P74-24, D-377)
+
+`\n` inside quoted text breaks the line there, and `\n\n` leaves an empty row, for a pause:
+
+```bespoke
+narrate "You were just fine!\n\nYou are not fine."
+```
+
+- It works wherever players read sentences: `say`, `narrate`, a `prompt` and its heading, a choice, a `text` block's row, `look` and `respond` lines, `phrase` lines, `game over`, hints, and duel and dilemma lines. Spaces at either side of a break are not drawn.
+- Message boxes, prompts, and choices show empty rows. A balloon, the message log, and a prompt's heading break the line but skip empty rows, since they are small.
+- A name, a button or verb label, a verb's phrase, a `status:` line, and an `ask` prompt each show on one row, so a break in one is a compile error.
+- A quoted string may also run onto the next script line, which keeps long text tidy: the source's line end and indentation read as one space. Only `\n` breaks the shown line.
+- Any other backslash is an ordinary character; there is no other escape.
+- A headless run prints a break as `\n`, so each event stays on one line.
+
 ### How much of a line shows (P74-17, D-366)
 
 Each surface shows a set number of bytes of a line (`src/text_limits.zig`). A longer line is cut on a whole character and ends in `...`, so a reader sees that something is missing.
@@ -247,6 +262,7 @@ Each surface shows a set number of bytes of a line (`src/text_limits.zig`). A lo
 | A status line (D-368) | 76 columns |
 
 - `bespoke check` warns when a `say` or `narrate` line's literal text (its text outside `{...}` placeholders, since a placeholder may print nothing) passes the surface the script's `speech:` style sends it to, and when a choice's text passes 160. A line in a dialogue warns once, however often it is talked.
+- Rows are limited too (P74-24, D-377): a message box or a prompt shows 12, a choice 5, a balloon 3, a prompt's heading 2. Text with more ends in `...`, and check warns when the text's own breaks already pass them.
 - Eight message boxes wait at most. A ninth is dropped, never holding the clock: its line is in the log already (or is logged then, for a duel's exchange), and the developer HUD (F8) counts the dropped boxes.
 
 ## Hearing (P73-06, D-343)

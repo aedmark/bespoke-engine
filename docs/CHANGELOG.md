@@ -4,6 +4,7 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Line breaks in text (P74-24, D-377):** `\n` in quoted text breaks the line, and `\n\n` leaves an empty row, in message boxes, prompts, and choices; balloons and the log break too but skip empty rows. A name, a label, a status line, or an `ask` prompt refuses one at check, and check warns when the breaks pass the rows a surface shows. A quoted string that runs onto the next script line now reads as one space there; it used to keep the source's indentation. An older engine shows a gap where a break is.
 - **Centred cards (P74-30, D-376):** `cards: centred` puts a game's dialogue panels and message boxes in the middle of the stage; other games keep them at the bottom.
 - **First-person games (P74-28, D-375):** `player Reader unseen` never draws, labels, or walks the player; every verb acts from where it stands, and WALK clicks do nothing. The `bespoke init` page's help then reads "Click something to act on it." (`wasm_player_unseen`). An older engine draws and walks the player as before.
 - **A verb set's Look reads look lines (P74-27, D-374):** a `verbset` verb on `LooksAt` now shows a prop's `look` line, as the stock LOOK does, instead of "Nothing happens.".

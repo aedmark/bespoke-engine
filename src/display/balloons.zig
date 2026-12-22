@@ -101,29 +101,31 @@ pub const Wrapped = struct {
     cut: bool = false,
 };
 
-/// Breaks `text` at spaces into lines no wider than `MAX_WIDTH` pixels at `SCALE`, at most
+/// Breaks `text` at newlines and spaces into lines no wider than `MAX_WIDTH` pixels at `SCALE`, at most
 /// `MAX_LINES`; a word wider than a line is split where it overflows. The last line of a cut
 /// text ends in "..." in `ellipsis_buf`.
 pub fn wrap(text: []const u8, ellipsis_buf: *[TEXT_LEN + 3]u8) Wrapped {
     var out = Wrapped{};
     const max_chars: usize = @intCast(@divTrunc(MAX_WIDTH, font.char_width(SCALE)));
-    var rest = std.mem.trim(u8, text, " ");
+    // Newlines break a row (P74-24); empty lines are skipped, since a balloon has three rows.
+    var rest = std.mem.trim(u8, text, " \n");
     while (rest.len > 0) {
         if (out.count == MAX_LINES) {
             out.cut = true;
             break;
         }
-        var end = @min(rest.len, max_chars);
+        const line = rest[0 .. std.mem.indexOfScalar(u8, rest, '\n') orelse rest.len];
+        var end = @min(line.len, max_chars);
         // Never split a UTF-8 sequence; a code point's bytes after the first start 10xxxxxx.
-        while (end > 0 and end < rest.len and (rest[end] & 0xC0) == 0x80) end -= 1;
-        if (end < rest.len) {
+        while (end > 0 and end < line.len and (rest[end] & 0xC0) == 0x80) end -= 1;
+        if (end < line.len) {
             if (std.mem.lastIndexOfScalar(u8, rest[0..end], ' ')) |sp| {
                 if (sp > 0) end = sp;
             }
         }
         out.lines[out.count] = std.mem.trimEnd(u8, rest[0..end], " ");
         out.count += 1;
-        rest = std.mem.trimStart(u8, rest[end..], " ");
+        rest = std.mem.trimStart(u8, rest[end..], " \n");
     }
     if (out.cut) {
         const last = out.lines[MAX_LINES - 1];
@@ -262,4 +264,16 @@ test "P74-17 / D-366: a line past the balloon's bytes is kept ending in dots" {
     const kept = bs.items[0].text();
     try testing.expectEqual(TEXT_LEN, kept.len);
     try testing.expect(std.mem.endsWith(u8, kept, "..."));
+}
+
+test "P74-24: a balloon breaks at a newline and spends no row on an empty line" {
+    var buf: [TEXT_LEN + 3]u8 = undefined;
+    const w = wrap("Close enough.\n\n\n Goodbye.", &buf);
+    try std.testing.expectEqual(@as(usize, 2), w.count);
+    try std.testing.expectEqualStrings("Close enough.", w.lines[0]);
+    try std.testing.expectEqualStrings("Goodbye.", w.lines[1]);
+    try std.testing.expect(!w.cut);
+    const four = wrap("One\nTwo\nThree\nFour", &buf);
+    try std.testing.expect(four.cut);
+    try std.testing.expectEqualStrings("Three...", four.lines[2]);
 }

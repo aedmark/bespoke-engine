@@ -1,0 +1,7 @@
+# A name shows on one row, so a line break in it is refused at its quotes.
+# pins: D-377
+# expect error: UnexpectedToken 7:12
+
+scene Yard:
+  cast: Rook
+name Rook: "Old\nRook"
