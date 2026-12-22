@@ -1081,6 +1081,8 @@ pub const AST = struct {
     turn_clock: ?bool = null,
     /// `speech: click`, `timed`, `above`, or `log` (P72-03, D-332, P72-04, D-352): where `say` lines are shown.
     speech: ?SpeechMode = null,
+    /// `cards: centred` or `cards: bottom` (P74-30, D-376): where dialogue and message cards sit.
+    cards_centred: ?bool = null,
     /// The game's `status:` line at the top level (P74-19, D-368).
     status: ?StatusDecl = null,
     /// `hearing: room` (P73-06, D-343): a person's line is heard only in the room on stage.
@@ -2143,6 +2145,18 @@ pub const Parser = struct {
                         try self.advance();
                         if (ast.speech != null) return self.error_at(start, "a game has one speech style; 'speech:' is declared twice", .{});
                         ast.speech = mode;
+                        continue;
+                    }
+                    // `cards: centred` or `cards: bottom` (P74-30, D-376), a plain word before a colon
+                    // as `speech` is, so `cards` stays usable as a name.
+                    if (std.mem.eql(u8, start.slice, "cards") and self.current.tag == .colon and self.current.line == start.line) {
+                        try self.advance();
+                        const which = self.current;
+                        const centred: ?bool = if (which.tag != .identifier or which.line != start.line) null else if (std.mem.eql(u8, which.slice, "centred")) true else if (std.mem.eql(u8, which.slice, "bottom")) false else null;
+                        if (centred == null) return self.error_at(which, "'cards:' is 'centred' or 'bottom'", .{});
+                        try self.advance();
+                        if (ast.cards_centred != null) return self.error_at(start, "'cards:' is declared twice", .{});
+                        ast.cards_centred = centred;
                         continue;
                     }
                     // `status: "..."` (P74-19, D-368): at column 1 the game's line; indented, the

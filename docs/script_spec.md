@@ -227,6 +227,7 @@ speech: click
 - `log`: the default; lines appear in the log only.
 - The log keeps every line in every style. Headless runs ignore the style.
 - Games start with the player HUD (D-333): the log under the stage shows only with the developer HUD (F8) or in a `speech: log` game. Under `click` or `timed`, replies such as LOOK text and "Nothing happens." open boxes too, with no speaker. A game has one speech style; a second `speech:` line is a compile error. `speech` stays usable as a name.
+- `cards: centred` (P74-30, D-376) puts dialogue panels and click-through message boxes in the middle of the stage instead of on its bottom edge, still never over the log or the bars; `cards: bottom`, the default, keeps them there. A game says it once. Presentation only, in the optional `CRDS` section; a reader that skips it puts the cards at the bottom.
 
 ### How much of a line shows (P74-17, D-366)
 

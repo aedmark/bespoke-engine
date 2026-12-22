@@ -1,0 +1,12 @@
+# `cards: centred` moves the cards only; the game runs as before.
+# pins: D-376
+# ticks: 2
+# expect fact: Ready(Reader)
+
+scene: Office
+cast: Reader
+marks: Desk
+
+relation Ready(who)
+cards: centred
+remember Ready(Reader)

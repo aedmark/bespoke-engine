@@ -143,6 +143,7 @@ on cue Uses(Hero, Door):
 | Answer a verb on a prop in one line | `respond Door:` with `Takes: "..."` rows, and `look Door: "..."` | [Verb responses](script_spec.md#verb-responses-p59-02-d-272) |
 | Reuse one conversation for several people | `dialogue Ask(who):` and `talk Ask(Ines)` | [Dialogue blocks](script_spec.md#dialogue-blocks-p47-15-d-206) |
 | Show lines in click-through boxes, or over the speaker's head | `speech: click`, `speech: timed`, or `speech: above` | [Speech boxes and balloons](script_spec.md#speech-boxes-and-balloons-p72-03-d-332-p72-04-d-352) |
+| Centre dialogue and message cards in the stage | `cards: centred` | [Speech boxes and balloons](script_spec.md#speech-boxes-and-balloons-p72-03-d-332-p72-04-d-352) |
 | Give a speaker a close-up | `portrait Operator: OperatorPortrait` | [Pixel art](script_spec.md#pixel-art-p46-03-d-152-d-155-d-166) |
 
 ```bespoke

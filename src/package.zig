@@ -255,6 +255,10 @@ pub const Section = enum(u8) {
     /// player and walks it to what it clicks, which nothing in the simulation reads. Written
     /// only for an unseen player, and refused without a `PLYR` player.
     player_unseen,
+    /// `cards: centred` (P74-30, D-376): one byte, 1. Optional: a reader that skips it puts the
+    /// cards on the stage's bottom edge, which nothing in the simulation reads. Written only for
+    /// a game that centres them.
+    cards_centred,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -264,7 +268,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets, .speech, .status, .player_unseen => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets, .speech, .status, .player_unseen, .cards_centred => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -286,7 +290,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
     "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
     "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*, "ORGP".*, "RNGE".*, "KEPT".*, "STAT".*,
-    "BTWT".*, "UNSN".*,
+    "BTWT".*, "UNSN".*, "CRDS".*,
 };
 
 comptime {
@@ -2713,6 +2717,7 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
         .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
         .player_unseen => return compiled.player_unseen and try done(w.writeByte(1)),
+        .cards_centred => return compiled.cards_centred and try done(w.writeByte(1)),
         .speech => return compiled.speech != .log and try done(w.writeByte(@intFromEnum(compiled.speech))),
         .status => return used(compiled.status_lines.items.len) and try done(write_status(w, compiled.status_lines.items)),
         .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
@@ -4010,6 +4015,14 @@ pub fn load_package_linked(
         if (speech == .log) return error.InvalidSpeech;
         try finish(&stream);
     };
+    var cards_centred = false;
+    if (comptime linked.contains(.cards_centred)) if (table.get(.cards_centred)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        // Untrusted: the one byte is 1.
+        if (try stream.takeByte() != 1) return error.InvalidSpeech;
+        cards_centred = true;
+        try finish(&stream);
+    };
     var status_lines: std.ArrayListUnmanaged(status_mod.Line) = .empty;
     errdefer free_status(allocator, &status_lines);
     if (comptime linked.contains(.status)) if (table.get(.status)) |bytes| {
@@ -4296,6 +4309,7 @@ pub fn load_package_linked(
         .profile_key_len = profile_len,
         .turn_clock = turn_clock,
         .speech = speech,
+        .cards_centred = cards_centred,
         .status_lines = status_lines,
         .fingerprint = fingerprint,
         .art = art,
@@ -5313,6 +5327,29 @@ test "D-375: an unseen player rides in an optional UNSN section, refused without
     unseen[0] = 2;
     reseal_for_test(pkg.items);
     try testing.expectError(error.InvalidPlayer, load_for_test(pkg.items));
+}
+
+test "D-376: centred cards ride in an optional CRDS section, written only when a game centres them" {
+    const testing = std.testing;
+    var plain = std.array_list.Managed(u8).init(testing.allocator);
+    defer plain.deinit();
+    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\ncards: bottom\n", &plain);
+    try testing.expect(!(try sections_of(plain.items)).contains(.cards_centred));
+
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\ncards: centred\n", &pkg);
+    try testing.expect((try sections_of(pkg.items)).contains(.cards_centred));
+    try testing.expect(Section.cards_centred.flags() == 0);
+    {
+        var loaded = try load_for_test(pkg.items);
+        defer loaded.deinit();
+        try testing.expect(loaded.cards_centred);
+    }
+    const byte = section_slice(pkg.items, .cards_centred);
+    byte[0] = 0;
+    reseal_for_test(pkg.items);
+    try testing.expectError(error.InvalidSpeech, load_for_test(pkg.items));
 }
 
 test "D-221: buttons ride in an optional BTNS section, and a bad key is refused" {

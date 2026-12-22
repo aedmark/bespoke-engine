@@ -833,6 +833,7 @@ fn run_bytes_with_presenter(
 
         // The player HUD unless asked; a `speech: log` game keeps its log (D-333).
         window.set_dev_hud(config.dev_hud, compiled.speech == .log);
+        window.cards_centred = compiled.cards_centred;
         display_bridge.attach_audio_bridge(window.audio_bridge);
         if (script_music.has_scores()) window.audio_bridge.set_soundtrack(&script_music.soundtrack);
 

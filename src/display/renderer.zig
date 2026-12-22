@@ -1096,6 +1096,15 @@ fn lift_panel(panel: DialoguePanel, reserve: i32) DialoguePanel {
     return p;
 }
 
+/// A card centred top to bottom in a `screen_h` frame (D-376), still never above the timeline
+/// and never lower than `lift_panel` would put it, so it stays clear of the log and the bars.
+fn centre_panel(panel: DialoguePanel, reserve: i32, screen_h: i32) DialoguePanel {
+    const lowest = lift_panel(panel, reserve).rect.y;
+    var p = panel;
+    p.rect.y = @max(76, @min(@divTrunc(screen_h - p.rect.h, 2), lowest));
+    return p;
+}
+
 fn centred_panel(l: dialogue_panel.Layout, scrollbar_w: i32, screen_w: i32, screen_h: i32, command_bar: bool) DialoguePanel {
     const w = l.width + scrollbar_w;
     // The command bar sits under the verb bar (D-334), so it no longer lifts the panel.
@@ -1690,6 +1699,9 @@ pub const DisplayWindow = struct {
     /// On here so offscreen windows and render goldens keep drawing it; a host turns it off
     /// unless the game or proof asks for it, and F8 toggles it while playing.
     dev_hud: bool = true,
+    /// `cards: centred` (P74-30, D-376): dialogue and message cards sit in the middle of the
+    /// stage instead of on its bottom edge. A host sets it from its program.
+    cards_centred: bool = false,
     /// Whether the message log under the stage is drawn (D-333). A host shows it with the
     /// developer HUD or for a `speech: log` game; otherwise replies open message boxes.
     log_visible: bool = true,
@@ -2589,8 +2601,14 @@ pub const DisplayWindow = struct {
     }
 
     /// The panel geometry for `balloon` in this window, leaving room for the command bar.
+    /// Where a dialogue or message card sits: on the stage's bottom edge, clear of the log
+    /// (D-080), or centred in the stage for a `cards: centred` game (D-376).
+    pub fn place_card(self: *const DisplayWindow, panel: DialoguePanel) DialoguePanel {
+        return if (self.cards_centred) centre_panel(panel, self.log_reserve(), self.height) else lift_panel(panel, self.log_reserve());
+    }
+
     pub fn dialogue_panel_for(self: *const DisplayWindow, balloon: *const SpeechBalloon) DialoguePanel {
-        return lift_panel(get_dialogue_panel(balloon, self.width, self.height, self.bar_on() and !self.show_console), self.log_reserve());
+        return self.place_card(get_dialogue_panel(balloon, self.width, self.height, self.bar_on() and !self.show_console));
     }
 
     /// A person's pose with talking set (D-298): standing while their line's time runs or while
@@ -5051,7 +5069,7 @@ pub const DisplayWindow = struct {
         if (self.messages.front()) |beat| {
             const pname = display_mod.portrait_named(frame, beat.who());
             const inset_px: i32 = if (pname != null and has_portrait_art(self.art, pname.?)) DIALOGUE_PORTRAIT_PX else 0;
-            const panel = lift_panel(get_message_panel_inset(beat, self.messages.hint(), self.width, self.height, self.bar_on() and !self.show_console, inset_px), self.log_reserve());
+            const panel = self.place_card(get_message_panel_inset(beat, self.messages.hint(), self.width, self.height, self.bar_on() and !self.show_console, inset_px));
             const r = panel.rect;
             const ink = Color{ .r = 28, .g = 25, .b = 23 };
             const accent = Color{ .r = 180, .g = 83, .b = 9 };
@@ -8061,4 +8079,20 @@ test "P74-19 / D-368: the player's status line takes the HUD band only when the 
         win.render_frame(frame, false);
         break :blk rgb.at(&win, 1000, 60);
     });
+}
+
+test "P74-30 / D-376: cards sit on the stage's bottom edge, or in its middle for cards: centred" {
+    const testing = std.testing;
+    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer win.deinit();
+    win.show_dialogue_headed(.none, .{ .x = 0, .y = 0 }, "Pilot", "Night Shift", "Which call first?", &.{ "The first.", "The second." });
+    const bottom = win.dialogue_panel_for(&win.active_balloon.?).rect;
+    win.cards_centred = true;
+    const centred = win.dialogue_panel_for(&win.active_balloon.?).rect;
+    try testing.expectEqual(bottom.x, centred.x);
+    try testing.expectEqual(@divTrunc(720 - centred.h, 2), centred.y);
+    try testing.expect(centred.y < bottom.y);
+    // A card too tall to centre clear of the log and bars sits no lower than on the bottom edge.
+    const tall = DialoguePanel{ .rect = .{ .x = 0, .y = 0, .w = 100, .h = 600 }, .layout = undefined, .scrollbar_w = 0 };
+    try testing.expectEqual(win.place_card(tall).rect.y, @max(76, @min(60, lift_panel(tall, win.log_reserve()).rect.y)));
 }

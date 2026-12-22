@@ -1,0 +1,9 @@
+# `cards:` takes `centred` or `bottom`.
+# pins: D-376
+# expect error: UnexpectedToken 9:8
+
+scene: Office
+cast: Reader
+marks: Desk
+
+cards: middle

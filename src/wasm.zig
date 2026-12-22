@@ -966,6 +966,7 @@ pub const WasmRuntime = struct {
         // A `speech: log` game keeps its log with the player HUD; otherwise replies open boxes
         // (D-333).
         self.window.set_dev_hud(self.window.dev_hud, program.speech == .log);
+        self.window.cards_centred = program.cards_centred;
         self.vm.deinit();
         self.vm = VM.init(self.allocator, &self.world, &program.chunk);
         self.vm.spatial = &self.spatial;

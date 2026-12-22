@@ -4777,6 +4777,16 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** an `Unseen(<Thing>)` fact for any cast member or prop (rejected for now: hiding is general but not walking needs its own rule, and nothing else asked for it); a transparent sprite (the port's first try; the name label and walks stayed).
 
+## D-376 A Game May Centre Its Cards (2026-12-21, status: accepted; P74-30, amends D-080)
+
+**Context.** Dialogue panels and click-through messages are centred across the stage and sit on its bottom edge, above the log and the bars (D-080). In the T.R.S. port's office a card covers the desk and leaves the room's top empty. The maintainer wanted the cards centred for T.R.S. only, not for every game, and chose the line `cards: centred` on 2026-12-21.
+
+**Decision.** `cards: centred` or `cards: bottom` (the default), once a game. `CompiledProgram.cards_centred` holds it and both hosts copy it to `DisplayWindow.cards_centred`; `place_card` centres a card top to bottom in the frame, never above the timeline and never lower than the bottom placement, so it stays clear of the log and the bars. Both the dialogue panel and the message box, and the choice hit-tests that read the same rectangle, go through it. An optional `CRDS` section (one byte, 1) carries it.
+
+**Consequences.** Packages and render goldens without the line are unchanged. Pinned by a renderer test, a package test, and conformance cases.
+
+**Alternatives:** centre every game's cards (rejected by the maintainer: T.R.S. only).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
