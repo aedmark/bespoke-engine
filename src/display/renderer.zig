@@ -1710,6 +1710,8 @@ pub const DisplayWindow = struct {
     /// On here so offscreen windows and render goldens keep drawing it; a host turns it off
     /// unless the game or proof asks for it, and F8 toggles it while playing.
     dev_hud: bool = true,
+    /// The game opened with the developer HUD, so F8 hiding it leaves the clock keys on (D-380).
+    clock_keys_always: bool = true,
     /// `cards: centred` (P74-30, D-376): dialogue and message cards sit in the middle of the
     /// stage instead of on its bottom edge. A host sets it from its program.
     cards_centred: bool = false,
@@ -2665,6 +2667,12 @@ pub const DisplayWindow = struct {
         self.settle_log();
     }
 
+    /// Whether the keys that pause, step, rewind, and scrub answer (D-380): while the developer
+    /// HUD shows, or in a game that opened with it, whose page buttons press the same keys.
+    pub fn clock_keys(self: *const DisplayWindow) bool {
+        return self.dev_hud or self.clock_keys_always;
+    }
+
     fn settle_log(self: *DisplayWindow) void {
         self.log_visible = self.dev_hud or (self.log_always and !self.log_hidden);
     }
@@ -2705,6 +2713,7 @@ pub const DisplayWindow = struct {
     /// The player HUD or the developer HUD (D-333), from the host's start.
     pub fn set_dev_hud(self: *DisplayWindow, on: bool, log_always: bool) void {
         self.dev_hud = on;
+        self.clock_keys_always = on;
         self.log_always = log_always;
         self.settle_log();
     }
@@ -4082,6 +4091,12 @@ pub const DisplayWindow = struct {
                         }
                     }
 
+                    // The clock is a developer's tool: a player who types without focusing the bar
+                    // must not rewind the run (D-380).
+                    if (!self.clock_keys()) switch (sym) {
+                        c.SDLK_SPACE, c.SDLK_n, c.SDLK_r, c.SDLK_LEFT, c.SDLK_RIGHT => return .none,
+                        else => {},
+                    };
                     switch (sym) {
                         c.SDLK_SPACE => action = .toggle_pause,
                         c.SDLK_n => action = .step_tick,
@@ -6373,6 +6388,13 @@ test "P32-02c: a host key binding returns its action before the engine's own key
 
     // Without a theme, an unbound letter does nothing and the engine keeps its own keys.
     try testing.expectEqual(UserAction.none, Press.key(&window, &frame, c.SDLK_s));
+    // A player's game has no clock keys until F8 shows the developer HUD (D-380).
+    window.set_dev_hud(false, false);
+    for ([_]c_int{ c.SDLK_SPACE, c.SDLK_n, c.SDLK_r, c.SDLK_LEFT, c.SDLK_RIGHT }) |sym|
+        try testing.expectEqual(UserAction.none, Press.key(&window, &frame, sym));
+    window.toggle_dev_hud();
+    try testing.expectEqual(UserAction.rewind, Press.key(&window, &frame, c.SDLK_r));
+    window.set_dev_hud(true, false);
     try testing.expectEqual(UserAction.step_tick, Press.key(&window, &frame, c.SDLK_n));
 
     const theme = Theme{ .keys = &.{

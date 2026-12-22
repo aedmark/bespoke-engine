@@ -4833,6 +4833,19 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** fading in every `speech: log` game (changes finished games); a new line bringing a hidden log back (the player asked for it to be gone).
 
+## D-380 The Clock Keys Belong to the Developer HUD (2026-12-22, status: accepted; extends D-333)
+
+**Context.** D-333 hid the timeline and the key help from players but left the keys: Space paused, N stepped, and R rewound to the first tick. Playing the T.R.S. port, a line typed without first focusing the command bar ("turn on computer") rewound the run at its R. The maintainer chose on 2026-12-22 to turn the keys off for players.
+
+**Decision.**
+1. Space, N, and R do nothing unless `DisplayWindow.clock_keys` holds: the developer HUD shows, or the game opened with it. On the desktop the Left and Right arrows, which scrub and pause, follow the same rule; otherwise a player could pause with an arrow and have no key to resume.
+2. A game that opens with the HUD keeps the keys when F8 hides it. The proof pages' and the Studio's Pause, Step, and Rewind buttons press these keys.
+3. Space still closes a message box. H, I, F8, the desktop's P drawer and speed keys are unchanged, and `HINRS` stay reserved from script buttons, since the keys return under F8.
+
+**Consequences.** A player pauses with I in the browser or P on the desktop. A run paused under F8 stays paused when F8 hides the HUD. Signal 47's parity check now presses F8 before R, and checks that R alone does nothing.
+
+**Alternatives:** gating on the visible HUD alone (breaks the Studio's and proofs' buttons after F8); focusing the command bar on any letter (takes the script's button keys away).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

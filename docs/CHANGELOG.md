@@ -4,6 +4,10 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+## 1.15.1 - 2026-12-22
+
+- **Players have no clock keys (D-380):** Space, N, R, and the desktop's Left and Right arrows pause, step, rewind, and scrub only while the developer HUD shows (F8), so a player who types "read" without pressing Enter first no longer rewinds the run. Space still closes a message box. The proofs, the Studio, and `bespoke run --dev-hud` open with the HUD and keep the keys. A game page needs rebuilding to get this.
+
 ## 1.15.0 - 2026-12-22
 
 - **`me` and `self` in typed commands (P74-25, D-378):** `me`, `self`, `myself`, and `yourself` name the person typing in any `<thing>` slot, so `hug me` needs no phrase of its own. A thing, an alias, or a script's own phrase with the word still wins. `look Hero: "..."` on the player answers LOOK AT ME, and the engine's own verbs do nothing to the player.

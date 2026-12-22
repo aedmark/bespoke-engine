@@ -2447,6 +2447,12 @@ pub const WasmRuntime = struct {
                     '1'...'9' => return .none,
                     else => {},
                 };
+                // The clock is a developer's tool: a player who types without focusing the bar must
+                // not rewind the run (D-380).
+                if (!self.window.clock_keys()) switch (ev.key_code) {
+                    ' ', 'n', 'N', 'r', 'R' => return .none,
+                    else => {},
+                };
                 switch (ev.key_code) {
                     ' ' => {
                         self.is_paused = !self.is_paused;
@@ -3328,8 +3334,11 @@ test "P19-02: Browser event bridge maps mouse, keyboard, and touch events to BeS
     try testing.expectEqual(BrowserActionTag.walk_issued, walk_res);
 
     // 5. Keyboard 'n' steps tick, 's' triggers catalyst, and timeline click scrubs back to Tick 0
+    // (`n` is a clock key, so the developer HUD shows for it, D-380).
+    rt.window.toggle_dev_hud();
     _ = try rt.dispatch_event(.{ .kind = .key_down, .key_code = 'n' });
     try testing.expectEqual(@as(u64, 1), rt.world.current_tick);
+    rt.window.toggle_dev_hud();
 
     const cat_res = try rt.dispatch_event(.{ .kind = .key_down, .key_code = 's' });
     try testing.expectEqual(BrowserActionTag.catalyst_triggered, cat_res);
@@ -4094,6 +4103,42 @@ test "P74-09: the browser runtime takes a stored profile and flags a tick that c
     // A damaged one is refused and leaves the profile read only.
     try testing.expect(!again.load_profile(stored[0 .. stored.len - 1]));
     try testing.expect(again.profile.read_only);
+}
+
+test "D-380: the clock keys answer only with the developer HUD, or in a game that opens with it" {
+    const testing = std.testing;
+    const script = "scene: Quay\ncast: Hero\nmarks: Pier\n";
+    const decks = [_]Deck{
+        script_deck_with("PLAYER", script, .{ .player = "Hero" }),
+        script_deck_with("PROOF", script, .{ .player = "Hero", .dev_hud = true }),
+    };
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+    const Key = struct {
+        fn press(r: *WasmRuntime, code: u32) !BrowserActionTag {
+            return r.dispatch_event(.{ .kind = .key_down, .key_code = @intCast(code) });
+        }
+    };
+    for (0..3) |_| try rt.step_tick();
+    for ("rRnN ") |code| try testing.expectEqual(BrowserActionTag.none, try Key.press(rt, code));
+    try testing.expectEqual(@as(u32, 3), rt.clock());
+    try testing.expect(!rt.is_paused);
+    // Space still reads a message.
+    rt.queue_message("", "A gull lands.");
+    try testing.expectEqual(BrowserActionTag.message_dismissed, try Key.press(rt, ' '));
+    rt.window.toggle_dev_hud();
+    try testing.expectEqual(BrowserActionTag.tick_stepped, try Key.press(rt, 'n'));
+    try testing.expectEqual(BrowserActionTag.rewound, try Key.press(rt, 'r'));
+    rt.window.toggle_dev_hud();
+    try testing.expectEqual(BrowserActionTag.none, try Key.press(rt, 'n'));
+    // A game that opens with the HUD keeps its keys when F8 hides it.
+    try rt.load_deck(1);
+    rt.window.toggle_dev_hud();
+    try testing.expect(!rt.window.dev_hud);
+    try testing.expectEqual(BrowserActionTag.tick_stepped, try Key.press(rt, 'n'));
 }
 
 test "P74-09: a number key never restarts a lone game, and a game started again keeps its profile" {

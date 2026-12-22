@@ -841,8 +841,8 @@ fn run_bytes_with_presenter(
         try stdout.print("\n>>> OPENED GRAPHICAL DISPLAY WINDOW (1280x720) <<<\n", .{});
         try stdout.print("   - [Left Click Waypoint]: Direct actor to walk\n", .{});
         try stdout.print("   - [Left Click Prop]:     Examine scene hotspot\n", .{});
-        try stdout.print("   - [Space]:               Pause / Resume Simulation\n", .{});
-        try stdout.print("   - [N]:                   Single-step Simulation Tick\n", .{});
+        try stdout.print("   - [Space]:               Pause / Resume Simulation (with the developer HUD)\n", .{});
+        try stdout.print("   - [N]:                   Single-step Simulation Tick (with the developer HUD)\n", .{});
         try stdout.print("   - [F1 / D]:              Toggle Debug Inspector\n", .{});
         try stdout.print("   - [F8]:                  Toggle Developer HUD (status, timeline, help, log)\n", .{});
         if (compiled.log_fades) try stdout.print("   - [L]:                   Show / Hide the message log\n", .{});

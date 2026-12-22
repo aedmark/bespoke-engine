@@ -65,7 +65,7 @@ The four gaps (order follows their dependencies):
 
 The port, and what it still needs:
 - [x] P74-11 Decide the port's remaining needs. Done 2026-12-13: the maintainer answered Q-044 and Q-045 and took every need as engine work, as P74-13 to P74-23.
-- [x] P74-12 The T.R.S. port itself, in its own repository pinned to a release (maintainer). Friction found there returned here as `P74-24` to `P74-30`. Done 2026-12-22: `../trs_bespoke/` is 1.0.0, pinned to `v1.15.0`.
+- [x] P74-12 The T.R.S. port itself, in its own repository pinned to a release (maintainer). Friction found there returned here as `P74-24` to `P74-30`. Done 2026-12-22: `../trs_bespoke/` is 1.0.1, pinned to `v1.15.1`.
 
 From Q-044 and Q-045 (maintainer, 2026-12-13; details still open are listed in Q-046):
 - [x] P74-13 Correct `docs/COMPATIBILITY.md`: a reader refuses a package with an opcode it does not know as `InvalidBytecode` at load (`src/package.zig:3088-3091` maps every validate failure but size to it), not `InvalidOpcode`, which is the run-time name. Every later opcode item cites the rule. Done 2026-12-16: every package-load mention in `docs/COMPATIBILITY.md`, `docs/script_spec.md`, and `docs/SECURITY.md` now names `InvalidBytecode`, and D-335 and D-350 carry dated Correction notes; the `src/package.zig` test that loads byte 0xFF in `CODE` already pins it.
