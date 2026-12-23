@@ -99,7 +99,7 @@ Status: planned; the maintainer settled its choices on 2026-12-23 (D-382). P76-0
 Goal (maintainer, 2026-12-23: 2.0 is about the player's experience): a game made with BeSpoke feels finished to the person playing it, in the browser and on the desktop, before its author styles anything. The language and format cleanup supports that goal and does not lead it.
 
 The bridge, 1.16 (the last planned 1.x minor release):
-- [ ] P76-01 Release 1.16: the player's pause and the desktop P menu fix (P75-02, D-381), and a located `bespoke check` warning for each spelling 2.0 removes (P76-08), as the deprecation policy requires at least one release before (D-108). The warnings need room: `CheckResult` holds four today (D-347).
+- [ ] P76-01 Release 1.16: the player's pause and the desktop P menu fix (P75-02, D-381), and a located `bespoke check` warning for each spelling 2.0 removes (P76-08), as the deprecation policy requires at least one release before (D-108). Built 2026-12-23: both parts are on hand and unreleased (D-383). Left: the desktop pass by hand (section 2.0 of the release runbook), then the release.
 
 The player shell:
 - [ ] P76-02 One game menu, the same in the browser and on the desktop: Resume, Save, Load, Restart, Sound, Help. Today the desktop P menu is a save manager with a developer's State tab in it, and the browser has a pause sign and typed SAVE. The State tab moves behind the developer HUD. A few save slots in both, typed SAVE writing the first; a script may reword the menu and leave entries out, with no custom layout.

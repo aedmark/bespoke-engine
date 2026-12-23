@@ -4878,6 +4878,16 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** leading with the language cleanup; one browser save; a page script loaded from its own file (breaks the single-file page); reading 1.x saves (carries six save versions and every section into the new format).
 
+## D-383 1.16 Warns at Each Spelling 2.0 Removes (2026-12-23, status: accepted; P76-01, follows D-108, D-347, D-382)
+
+**Context.** D-347 kept ten alternate spellings with no warning, since removing them would break 1.x scripts and a check held four warnings. D-382 removes them in 2.0, and D-108 asks for a release that warns first.
+
+**Decision.** The parser notes each alternate where it reads it, and `check_source` reports them after every other warning, so old spellings never crowd out a possible mistake. Each message names the spelling, the release that removes it, and its replacement. A check keeps 32 warnings and counts the rest in `warnings_dropped`. A comma between facts warns in a cue guard's and a choice's `where` as well as in `when`, since one parser reads all three. A score's `while` keeps `!`, its only negation. `during Name:` does not warn: D-347 does not list it.
+
+**Consequences.** No syntax, bytecode, package, or save change. `bespoke check` still exits 0 on a script with warnings. The conformance cases and compatibility fixtures keep the old spellings, which 1.x still accepts. No shipped script uses one.
+
+**Alternatives:** one warning per spelling with a count (hides where the others are); a separate list for old spellings (each host would read two).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -165,6 +165,9 @@ pub const CheckWarning = struct {
     }
 };
 
+/// How many warnings one check keeps (D-383); 32 is about 13 KB, held by value.
+pub const max_check_warnings = 32;
+
 pub const CheckResult = struct {
     is_valid: bool,
     line: u32 = 0,
@@ -180,9 +183,12 @@ pub const CheckResult = struct {
     /// The error's name, such as `UnboundVariable` (D-173): with the line and column, the part
     /// of a diagnostic 1.0 promises. The message wording may improve in 1.x.
     kind_name: []const u8 = "",
-    /// Warnings from a script that compiles (P48-10, D-180): the first four, each owning its text.
-    warnings: [4]CheckWarning = undefined,
+    /// Warnings from a script that compiles (P48-10, D-180), each owning its text: what may be a
+    /// mistake first, then spellings 2.0 removes (D-383), so old spellings never crowd one out.
+    warnings: [max_check_warnings]CheckWarning = undefined,
     warning_count: usize = 0,
+    /// Warnings past the ones kept, so a report can say it is not the whole list.
+    warnings_dropped: usize = 0,
     entity_count: usize = 0,
     routine_count: usize = 0,
     rule_count: usize = 0,
@@ -194,6 +200,22 @@ pub const CheckResult = struct {
         res.message_len = @min(text.len, res.message_buf.len);
         @memcpy(res.message_buf[0..res.message_len], text[0..res.message_len]);
         return res;
+    }
+
+    /// Copies one warning in, or counts it once the list is full. `line` is in the expanded text.
+    fn add_warning(self: *CheckResult, expanded: includes.Expanded, line: u32, column: u32, text: []const u8) void {
+        if (self.warning_count == self.warnings.len) {
+            self.warnings_dropped += 1;
+            return;
+        }
+        const at = expanded.locate(line);
+        const w = &self.warnings[self.warning_count];
+        w.* = .{ .line = at.line, .column = column };
+        w.file_len = @min(at.file.len, w.file_buf.len);
+        @memcpy(w.file_buf[0..w.file_len], at.file[0..w.file_len]);
+        w.len = @min(text.len, w.text.len);
+        @memcpy(w.text[0..w.len], text[0..w.len]);
+        self.warning_count += 1;
     }
 
     fn with_kind(self: CheckResult, err: anyerror) CheckResult {
@@ -1182,17 +1204,10 @@ pub fn check_source_against(allocator: std.mem.Allocator, source: []const u8, fi
         .bytecode_len = compiled.chunk.count(),
     };
     for (cg.warnings.items) |w| {
-        if (result.warning_count == result.warnings.len) break;
         const pos = source_position(text, w.context);
-        const at = expanded.locate(pos[0]);
-        var line = &result.warnings[result.warning_count];
-        line.* = .{ .line = at.line, .column = pos[1] };
-        line.file_len = @min(at.file.len, line.file_buf.len);
-        @memcpy(line.file_buf[0..line.file_len], at.file[0..line.file_len]);
-        line.len = @min(w.message.len, line.text.len);
-        @memcpy(line.text[0..line.len], w.message[0..line.len]);
-        result.warning_count += 1;
+        result.add_warning(expanded, pos[0], pos[1], w.message);
     }
+    for (parse.old_spellings.items) |o| result.add_warning(expanded, o.line, o.column, o.message);
     return result;
 }
 
@@ -3132,7 +3147,7 @@ test "D-335: a wait until whose condition lowers to jumps takes its own opcode" 
 test "D-336: 'if P' then 'if not P' warns only when the first branch can change P" {
     const testing = std.testing;
     const src =
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\props: Match
         \\relation Lit(thing)
@@ -3175,7 +3190,7 @@ test "D-336: 'if P' then 'if not P' warns only when the first branch can change 
 test "D-339: a name that does nothing warns, with the near name when there is one" {
     const testing = std.testing;
     const src =
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\marks: Gate, Well
         \\entity Lamp
@@ -3205,6 +3220,8 @@ test "D-339: a name that does nothing warns, with the near name when there is on
         .{ .line = 18, .column = 16, .text = "no scene has a mark 'Nowhere', so this walk goes to the first mark" },
         .{ .line = 19, .column = 16, .text = "no scene has a mark 'Wel', so this walk goes to the first mark; did you mean 'Well'?" },
         .{ .line = 8, .column = 16, .text = "'Lmap' is declared nowhere and used only here; did you mean 'Lamp'?" },
+        .{ .line = 10, .column = 9, .text = "'Haro' is declared nowhere and used only here; did you mean 'Hero'?" },
+        .{ .line = 12, .column = 8, .text = "nothing fires 'Usse', so this handler never runs; did you mean 'Uses'?" },
     };
     try testing.expectEqual(want.len, res.warning_count);
     for (want, res.warnings[0..res.warning_count]) |w, got| {
@@ -3212,30 +3229,12 @@ test "D-339: a name that does nothing warns, with the near name when there is on
         try testing.expectEqual(w.line, got.line);
         try testing.expectEqual(w.column, got.column);
     }
-
-    // The speaker and the cue, past the four warnings a check keeps, in a script of their own.
-    const rest =
-        \\scene: Yard
-        \\cast: Hero
-        \\entity Lamp
-        \\on cue Uses(Hero, Lamp):
-        \\  say Haro: "Bright."
-        \\on cue Usse(Hero, Lamp):
-        \\  say Hero: "Never runs."
-        \\
-    ;
-    const more = check_source(testing.allocator, rest);
-    try testing.expectEqual(@as(usize, 2), more.warning_count);
-    try testing.expectEqualStrings("'Haro' is declared nowhere and used only here; did you mean 'Hero'?", more.warnings[0].message());
-    try testing.expectEqual(@as(u32, 5), more.warnings[0].line);
-    try testing.expectEqualStrings("nothing fires 'Usse', so this handler never runs; did you mean 'Uses'?", more.warnings[1].message());
-    try testing.expectEqual(@as(u32, 6), more.warnings[1].line);
 }
 
 test "D-339: a relation the engine writes, or one the script writes anywhere, does not warn" {
     const testing = std.testing;
     const src =
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\marks: Gate
         \\entity Lamp, Box
@@ -4634,4 +4633,97 @@ test "P74-23 / D-372: a status line's widest fill counts a negative range's minu
     const refused = check_source(testing.allocator, wide);
     try testing.expect(!refused.is_valid);
     try testing.expectEqualStrings("StatusTooWide", refused.kind());
+}
+
+test "P76-01: a spelling 2.0 removes warns where it is written, and still compiles" {
+    const testing = std.testing;
+    const src =
+        \\scene: Yard
+        \\cast: Hero, Scout
+        \\props: Lamp
+        \\relation Lit(thing)
+        \\relation Held(who, thing)
+        \\verb Uses(Hero, Lamp):
+        \\  remember Held[Hero, Lamp]
+        \\  remember Lit(Lamp)
+        \\  say Scene: "Light."
+        \\  if !Lit(Lamp):
+        \\    transition to scene: Yard
+        \\when currently Lamp is Lit:
+        \\  say Hero: "On."
+        \\when Lamp stops being Lit:
+        \\  say Hero: "Off."
+        \\when Held(Hero, Lamp), Lit(Lamp):
+        \\  say Hero: "Both."
+        \\on cue Drops(Hero, Lamp):
+        \\  forget Lit(Lamp)
+        \\  resume watching
+        \\
+    ;
+    const res = check_source(testing.allocator, src);
+    try testing.expectEqualStrings("", res.message());
+    try testing.expect(res.is_valid);
+    const Want = struct { line: u32, column: u32, says: []const u8 };
+    const want = [_]Want{
+        .{ .line = 1, .column = 6, .says = "write 'scene Name:'" },
+        .{ .line = 6, .column = 1, .says = "write 'on cue'" },
+        .{ .line = 7, .column = 16, .says = "write 'Rel(A, B)'" },
+        .{ .line = 9, .column = 3, .says = "write 'narrate" },
+        .{ .line = 10, .column = 6, .says = "write 'not'" },
+        .{ .line = 11, .column = 24, .says = "write 'transition to scene Name'" },
+        .{ .line = 12, .column = 6, .says = "write 'when X is Y'" },
+        .{ .line = 14, .column = 17, .says = "write 'when X stops Y'" },
+        .{ .line = 16, .column = 22, .says = "write 'and'" },
+        .{ .line = 20, .column = 3, .says = "write 'done'" },
+    };
+    try testing.expectEqual(want.len, res.warning_count);
+    for (want, res.warnings[0..res.warning_count]) |w, got| {
+        try testing.expect(std.mem.indexOf(u8, got.message(), w.says) != null);
+        try testing.expect(std.mem.indexOf(u8, got.message(), "BeSpoke 2.0 removes") != null);
+        try testing.expectEqual(w.line, got.line);
+        try testing.expectEqual(w.column, got.column);
+    }
+
+    // The same script in the preferred spellings warns of nothing and compiles to the same bytes.
+    const now =
+        \\scene Yard:
+        \\cast: Hero, Scout
+        \\props: Lamp
+        \\relation Lit(thing)
+        \\relation Held(who, thing)
+        \\on cue Uses(Hero, Lamp):
+        \\  remember Held(Hero, Lamp)
+        \\  remember Lit(Lamp)
+        \\  narrate "Light."
+        \\  if not Lit(Lamp):
+        \\    transition to scene Yard
+        \\when Lamp is Lit:
+        \\  say Hero: "On."
+        \\when Lamp stops Lit:
+        \\  say Hero: "Off."
+        \\when Held(Hero, Lamp) and Lit(Lamp):
+        \\  say Hero: "Both."
+        \\on cue Drops(Hero, Lamp):
+        \\  forget Lit(Lamp)
+        \\  done
+        \\
+    ;
+    const same = check_source(testing.allocator, now);
+    try testing.expectEqual(@as(usize, 0), same.warning_count);
+    try testing.expectEqual(res.bytecode_len, same.bytecode_len);
+}
+
+test "P76-01: a possible mistake is reported ahead of old spellings, and a full list says so" {
+    const testing = std.testing;
+    var src: std.ArrayList(u8) = .empty;
+    defer src.deinit(testing.allocator);
+    try src.appendSlice(testing.allocator, "scene: Yard\ncast: Hero\non cue Uses(Hero):\n");
+    for (0..40) |_| try src.appendSlice(testing.allocator, "  say Scene: \"Tick.\"\n");
+    try src.appendSlice(testing.allocator, "  say Haro: \"Late.\"\n");
+    const res = check_source(testing.allocator, src.items);
+    try testing.expect(res.is_valid);
+    try testing.expectEqual(@as(usize, max_check_warnings), res.warning_count);
+    try testing.expect(std.mem.indexOf(u8, res.warnings[0].message(), "'Haro'") != null);
+    // One mistake, one heading, and forty lines make 42.
+    try testing.expectEqual(@as(usize, 42 - max_check_warnings), res.warnings_dropped);
 }

@@ -1750,6 +1750,7 @@
       if (!r.valid) items.push({ ...r, tag: 'error' });
       for (const w of r.warnings) items.push({ ...w, tag: 'warning' });
       if (!items.length) out.push(line(fit(`No problems in ${r.main}.`, n)));
+      if (r.dropped > 0) out.push(line(fit(`${r.dropped} more not shown; fix these first.`, n)));
       const list = document.createElement('div');
       list.className = 'list';
       for (const it of items) {

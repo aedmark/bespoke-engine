@@ -236,6 +236,10 @@ pub fn check_file_with(allocator: std.mem.Allocator, io: std.Io, path: []const u
         try write_diagnostic_text(stdout, w.message());
         try stdout.print("\n", .{});
     }
+    if (res.warnings_dropped > 0) {
+        try write_diagnostic_text(stdout, path);
+        try stdout.print(": {d} more warning(s) not shown; fix these and check again\n", .{res.warnings_dropped});
+    }
     if (res.is_valid) {
         try stdout.print("[check] '", .{});
         try write_diagnostic_text(stdout, path);

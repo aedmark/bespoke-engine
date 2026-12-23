@@ -16,7 +16,7 @@ Changes: [CHANGELOG.md](CHANGELOG.md). Older sessions: [archive/](archive/README
 
 _Last updated: 2026-12-22 (release 1.15.1, session 173)._
 
-**2.0 is planned, not started:** Phase 76 in the roadmap (the player's experience, `D-382`). `P76-01`, the 1.16 release with its warnings, comes first.
+**2.0 is planned, not started:** Phase 76 in the roadmap (the player's experience, `D-382`). `P76-01`, the 1.16 release, comes first: the pause and the old-spelling warnings (`D-383`) are built, and it waits for a desktop pass by hand (release runbook, section 2.0).
 
 **Unreleased:** `P75-02` (`D-381`), a pause for players, and a fix for a 1.15.1 fault: `bespoke run` stays paused after the P menu closes or a save loads. T.R.S. keeps its own copy of the page, so it needs the Pause button added when its pin moves. **Deferred:** `P75-01`, a rewind the script triggers, waits for a game that needs it; its open choices are in the roadmap item.
 

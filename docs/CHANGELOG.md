@@ -4,6 +4,8 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **Warnings for spellings 2.0 removes (P76-01, D-383):** `bespoke check` and the Studio point at each one and say what to write instead: `verb` handlers, `Rel[A, B]`, `!` for `not`, `scene: Name`, `transition to scene: Name`, `resume ...`, a comma between facts, `when currently`, `stops being`, and `say Scene:`. Nothing is refused, and each still means the same in every 1.x release. The earliest release without them is 2.0.
+- **A check lists up to 32 warnings,** up from four, and says how many more there are. A script with several mistakes may show warnings it hid before.
 - **A pause for players (P75-02, D-381):** P, or the page's new Pause button, stops the clock, the music, and the art, and shows a "Paused" sign with a Resume button; clicks and commands wait. It takes no turn and is not saved. `clock: turns` games have none in the browser, and a script button with `key P` keeps its key. Pages call two new exports, `wasm_pause_state` and `wasm_toggle_pause`; a page made by `bespoke init` before this needs its button added by hand, though P works once its module is rebuilt.
 - **Fixed: closing the desktop's P menu resumes the game.** In 1.15.1, `bespoke run` stayed paused after the P menu closed or a save was loaded, and a player had no key to go on (D-380 had moved Space to the developer HUD). F8, then Space, is the way out in 1.15.1.
 

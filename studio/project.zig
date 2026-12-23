@@ -2062,7 +2062,9 @@ pub const Project = struct {
             try w.string(warn.message());
             try w.raw("}");
         }
-        try w.raw("],\"scenes\":");
+        try w.raw("],\"dropped\":");
+        try w.number(res.warnings_dropped);
+        try w.raw(",\"scenes\":");
         try w.number(res.scene_count);
         try w.raw(",\"routines\":");
         try w.number(res.routine_count);

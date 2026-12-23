@@ -47,6 +47,22 @@ zig build && zig build proofs
 
 Start each proof with `zig-out/bin/bespoke-proofs --<flag>`. Before playing one, run it once with `--headless </dev/null` and read its last lines: that is the ending the window should reach.
 
+### 2.0 The player's pause on the desktop (1.16, about five minutes)
+
+1.15.1 left a desktop player paused with no way on, and no automated check saw it. Play this in a real window, with sound:
+
+```bash
+zig build && zig-out/bin/bespoke run scenarios/signal_47/main.bespoke
+```
+
+- [ ] Press P while the room is moving and music plays. The save drawer opens, headed "PAUSED"; the room and the music stop.
+- [ ] Close the drawer. The room and the music go on, with no other key pressed.
+- [ ] Press P, save to a slot, and close the drawer. The game goes on.
+- [ ] Play for a few seconds, press P, and load that slot. The game goes on from the save without F8 or Space.
+- [ ] Press F5, play on, then press F9. The game goes back to the F5 moment and keeps running.
+- [ ] With no drawer or console open, press Space, N, and R. The clock neither pauses, steps, nor rewinds.
+- [ ] Open the console with `` ` ``, type `open trap` and press Enter. The P in the words does not open the drawer.
+
 ### 2.1 Controls every proof shares
 
 | Key | Action |
