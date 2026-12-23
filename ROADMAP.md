@@ -92,6 +92,34 @@ From Q-044 and Q-045 (maintainer, 2026-12-13; details still open are listed in Q
 - [ ] P75-01 A rewind the script triggers (requested by the maintainer, 2026-12-22, for later). Pausing, stepping, and rewinding are developer controls (D-380) until a game uses them as a mechanic, and a script has no way to ask for one: `open branch` runs a copy forward (D-235), and nothing returns the real world to an earlier tick. Give a handler or routine a statement for it, `rewind 10 ticks` as a sketch, so the script decides when it is allowed and what it costs. Start when a game needs it. Settle with the maintainer first: the spelling, and whether it can also name a moment the script marked; what happens past the oldest recorded moment, since the browser and the desktop keep different histories and a headless run or test must agree with both; what the statement's own handler does after the world it ran in is gone; how the cost and the memory of a rewind survive it (`kept` facts do today, D-360, but they also reach the profile on disk); the dice (`rewinds reroll`, D-184); and a rewind inside a branch world or across its opening. Single-step stays a developer control.
 - [x] P75-02 A pause for players (requested by the maintainer, 2026-12-22: most games have a pause button). D-380 took Space from players, which leaves the desktop's P drawer (Save, Load, Resume, Quit) and, in the browser, only the I inspector, a developer's tool that happens to stop the clock. Give every game page a Pause button and a key, with a plain "Paused" sign on the stage, and the same sign and key on the desktop. A pause stops the clock and nothing else: it is not a turn, writes no fact, and is not saved. Done 2026-12-23 as the maintainer chose (D-381): P and a page button, a sign with Resume in the browser, the desktop's P menu, music held, and none in a `clock: turns` game; also fixed the desktop P menu, which in 1.15.1 left the game paused.
 
+## Phase 76: BeSpoke 2.0, the Player's Experience
+
+Status: planned; the maintainer settled its choices on 2026-12-23 (D-382). P76-01 comes first.
+
+Goal (maintainer, 2026-12-23: 2.0 is about the player's experience): a game made with BeSpoke feels finished to the person playing it, in the browser and on the desktop, before its author styles anything. The language and format cleanup supports that goal and does not lead it.
+
+The bridge, 1.16 (the last planned 1.x minor release):
+- [ ] P76-01 Release 1.16: the player's pause and the desktop P menu fix (P75-02, D-381), and a located `bespoke check` warning for each spelling 2.0 removes (P76-08), as the deprecation policy requires at least one release before (D-108). The warnings need room: `CheckResult` holds four today (D-347).
+
+The player shell:
+- [ ] P76-02 One game menu, the same in the browser and on the desktop: Resume, Save, Load, Restart, Sound, Help. Today the desktop P menu is a save manager with a developer's State tab in it, and the browser has a pause sign and typed SAVE. The State tab moves behind the developer HUD. A few save slots in both, typed SAVE writing the first; a script may reword the menu and leave entries out, with no custom layout.
+- [ ] P76-03 Sound settings a player can reach: a music and an effects volume, kept between visits. Today a page offers sound on or off, and `bespoke run` offers no volume.
+- [ ] P76-04 The page as a part the engine supplies. `bespoke init` copies a whole page into each game, so a page improvement reaches a made game only by hand (T.R.S. needs P75-02's button added that way), and the repository keeps separate page scripts for the starter, the text starter, the proofs, and The Paper Kingdom. The engine ships the script that loads, draws, saves, plays sound, and reads keys; a game's page holds its title, its words, and its style. The script is built into the game's page, which stays one file.
+- [ ] P76-05 Playing on a phone: the menu, the verbs, typed commands, and choices all work by touch at 375 CSS pixels, checked by the page tests. Text drawn in the 1280x720 stage shrinks with it; settle a readable minimum first.
+
+Better defaults:
+- [ ] P76-06 What a game shows when its script says nothing. `log: fades` becomes the default, and `log: stays` keeps the old one; cards stay at the bottom.
+- [ ] P76-07 An opening and an ending every game has: a title card with Start and Continue, which also gives the browser the click it needs before sound may play, and an ending card with Restart and Load in place of a typed prompt.
+
+Supporting work:
+- [ ] P76-08 One spelling for each form: remove the alternates D-347 lists, each with an error that names the replacement, and a `bespoke` command that rewrites an old script.
+- [ ] P76-09 A new package format that folds the optional and required sections 1.x added into the core ones and retires twin opcodes where one form serves. Do it last, once P76-02 to P76-08 have settled what a package carries. Profiles (`BSPF`, kept facts) stay readable, so a player keeps what they unlocked. 2.0 refuses 1.x packages and saves by name.
+
+Ready to release:
+- [ ] P76-10 T.R.S. and Signal 47 run on 2.0 from their own projects, the release hand-test pass is completed with its results recorded, and one person outside the project has made a small game with a 2.0 preview and reported what stopped them.
+
+Not in 2.0: a rewrite, 3D, and the script-triggered rewind (P75-01) unless a game needs it.
+
 ## Phase 42: Release Preparation (Deferred Item)
 
 - [ ] P42-07 Windows as a release target, once a contributor who uses Windows maintains it (D-143). Restore the template's Windows CI job, make the engine's SDL2 translation find MSYS2 headers through `--search-prefix`, and add Windows to the release hand-test. Deferred 2026-11-21 by the maintainer.
