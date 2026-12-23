@@ -60,6 +60,7 @@ zig build && zig-out/bin/bespoke run scenarios/signal_47/main.bespoke
 - [ ] Press P, save to a slot, and close the drawer. The game goes on.
 - [ ] Play for a few seconds, press P, and load that slot. The game goes on from the save without F8 or Space.
 - [ ] Press F5, play on, then press F9. The game goes back to the F5 moment and keeps running.
+- [ ] Stay in the Observation Deck for thirty seconds. The music comes round every ten seconds with no stumble on the first beat.
 - [ ] With no drawer or console open, press Space, N, and R. The clock neither pauses, steps, nor rewinds.
 - [ ] Open the console with `` ` ``, type `open trap` and press Enter. The P in the words does not open the drawer.
 

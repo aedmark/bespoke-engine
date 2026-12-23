@@ -18,7 +18,7 @@ _Last updated: 2026-12-22 (release 1.15.1, session 173)._
 
 **2.0 is planned, not started:** Phase 76 in the roadmap (the player's experience, `D-382`). `P76-01`, the 1.16 release, comes first: the pause and the old-spelling warnings (`D-383`) are built, and it waits for a desktop pass by hand (release runbook, section 2.0).
 
-**Unreleased:** `P75-02` (`D-381`), a pause for players, and a fix for a 1.15.1 fault: `bespoke run` stays paused after the P menu closes or a save loads. T.R.S. keeps its own copy of the page, so it needs the Pause button added when its pin moves. **Deferred:** `P75-01`, a rewind the script triggers, waits for a game that needs it; its open choices are in the roadmap item.
+**Unreleased:** a fix for marked scores that hiccuped at their loop point (`ChiptuneSynth.follow_world`, `PassLength`); `P75-02` (`D-381`), a pause for players, and a fix for a 1.15.1 fault: `bespoke run` stays paused after the P menu closes or a save loads. T.R.S. keeps its own copy of the page, so it needs the Pause button added when its pin moves. **Deferred:** `P75-01`, a rewind the script triggers, waits for a game that needs it; its open choices are in the roadmap item.
 
 **Phase 74 (T.R.S. port):** every item is done; Q-040 to Q-046 are answered. The port, `P74-12`, runs in its own project, `../trs_bespoke/` (plan in its `PORT.md`, no remote). `../TRS_SCI/` is the SCI original, another Zone, read only. Not done: a compatibility fixture for the 1.15.0 sections (`BTWT`, `UNSN`, `CRDS`, `LOGF`), and the PORT.md "possible engine items" (arithmetic in a condition, answering a choice from `--input`).
 

@@ -1801,14 +1801,61 @@ pub const ChiptuneSynth = struct {
         if (report.track != self.current_track or self.mml.score == null or !report.positioned) return;
         self.mml.followed = true;
         const ahead = self.world_samples * report.tempo * (mml.TICKS_PER_WHOLE / 4) / (@as(u64, self.sample_rate) * 60);
-        const target: u32 = @intCast(@min(@as(u64, report.tick) + ahead, std.math.maxInt(u32)));
-        if (self.mml.looping == report.looping) {
-            const here = self.mml.pass_tick;
-            const drift = if (here > target) here - target else target - here;
-            if (drift <= mml.TICKS_PER_WHOLE / 4) return;
-        }
-        self.seek_mml(report.looping, target);
+        const length = PassLength.of(self.mml.score.?);
+        const target = length.place(report.looping, @as(u64, report.tick) + ahead);
+        const here = length.place(self.mml.looping, self.mml.pass_tick);
+        if (length.apart(here, target) <= mml.TICKS_PER_WHOLE / 4) return;
+        self.seek_mml(target.looping, target.tick);
     }
+
+    /// How long a score's first pass and its loop pass are, to compare places across the loop
+    /// point: the last tick of a pass and the first of the next are neighbours. A mark at the
+    /// top of a loop is read there while the world's clock, a moment behind, is still in the
+    /// pass before, or while the time since its report runs past the end.
+    const PassLength = struct {
+        first: u64 = 0,
+        /// 0 when the score plays once.
+        loop: u64 = 0,
+
+        const Place = struct { looping: bool, tick: u32 };
+
+        fn of(score: *const MmlScore) PassLength {
+            var out = PassLength{};
+            for (score.parts) |part| {
+                var all: u64 = 0;
+                var again: u64 = 0;
+                for (part.events, 0..) |e, i| {
+                    all += e.ticks();
+                    if (part.loop_start) |l| if (i >= l) {
+                        again += e.ticks();
+                    };
+                }
+                out.first = @max(out.first, all);
+                out.loop = @max(out.loop, again);
+            }
+            return out;
+        }
+
+        /// A tick past a pass's end, carried into the loop pass it falls in.
+        fn place(self: PassLength, looping: bool, tick: u64) Place {
+            if (self.loop > 0 and (looping or tick >= self.first)) {
+                const into = if (looping) tick else tick - self.first;
+                return .{ .looping = true, .tick = @intCast(@min(into % self.loop, std.math.maxInt(u32))) };
+            }
+            return .{ .looping = looping, .tick = @intCast(@min(tick, std.math.maxInt(u32))) };
+        }
+
+        /// Ticks between two places, the short way round the loop.
+        fn apart(self: PassLength, a: Place, b: Place) u64 {
+            if (a.looping != b.looping) {
+                const intro = if (a.looping) b else a;
+                const loop = if (a.looping) a else b;
+                return (self.first -| intro.tick) + loop.tick;
+            }
+            const d: u64 = if (a.tick > b.tick) a.tick - b.tick else b.tick - a.tick;
+            return if (a.looping and self.loop > d) @min(d, self.loop - d) else d;
+        }
+    };
 
     /// Plays the score from its top, silently reading every tick up to the pass and tick asked
     /// for; the notes sounding there then sound from their start.
@@ -3927,6 +3974,33 @@ test "D-300: the synthesizer stays within a beat of the world's clock and jumps 
     u.follow_clock(.{ .track = 3, .looping = false, .tick = 300, .tempo = 120 });
     run_to_tick(&u, 60);
     try testing.expectEqual(@as(u32, 60), u.mml.pass_tick);
+}
+
+test "D-300: a score with a mark at its loop point loops without a cut while the world keeps pace" {
+    var f = MmlFixture{};
+    defer f.deinit();
+    // Signal 47's StationHum in outline: four bars at t96 are ten seconds, looped from the top.
+    try f.init(.{ "t96 l4 L !A a r e r a r e r !B g r d r g r d r", "l8 L [a r e a r e r e]4", "l1 L a g f e", "" });
+    const second = 44_100;
+    // The world reports once a second, on time or late by up to a third of one.
+    for ([_]usize{ 0, 400, 14_700 }) |late| {
+        var alone = f.synth();
+        var led = f.synth();
+        led.follow_clock(.{ .track = 0, .looping = false, .tick = 0, .tempo = 96 });
+        var a: [2]i16 = undefined;
+        var b: [2]i16 = undefined;
+        for (0..second * 32) |i| {
+            if (i > second and i % second == late) {
+                // t96 is 76.8 ticks a second, and a pass is 768.
+                const at: u32 = @intCast(i / second * 768 / 10);
+                led.follow_clock(.{ .track = 0, .looping = at >= 768, .tick = at % 768, .tempo = 96 });
+            }
+            alone.render_stereo(&a, 100, 100, 100);
+            led.render_stereo(&b, 100, 100, 100);
+            try testing.expectEqual(a, b);
+        }
+        try testing.expect(led.mml.looping);
+    }
 }
 
 test "D-302: at a mark the synthesizer takes the jump the world armed, with or without a position" {
