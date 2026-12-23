@@ -16,6 +16,10 @@ function run(file, args) {
 
 function verifyBrowser() {
   start.click();
+  pause.click();
+  if (timer || !input.disabled) throw new Error('Pause did not stop the watch');
+  pause.click();
+  if (!timer || input.disabled) throw new Error('Resume did not start the watch again');
   clearInterval(timer);
   const submit = text => { input.value = text; form.requestSubmit(); };
   for (let i = 0; i < 8; i++) tick();

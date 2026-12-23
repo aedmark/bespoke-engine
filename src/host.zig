@@ -3208,7 +3208,7 @@ pub const Session = struct {
     /// step was requested. Consumes the step request and restarts the interval.
     pub fn tick_due(self: *Session) bool {
         const now = now_ms(self.window);
-        const due = self.step_requested or (!self.is_paused and self.clock_runs() and now - self.last_tick_ms >= self.window.current_tick_interval_ms);
+        const due = self.step_requested or (!self.is_paused and !self.window.holds_clock() and self.clock_runs() and now - self.last_tick_ms >= self.window.current_tick_interval_ms);
         if (due) {
             self.step_requested = false;
             self.last_tick_ms = now;
@@ -7033,6 +7033,13 @@ test "D-283: in a real-time game a walk the player asks for resumes the clock a 
     try testing.expect(session.is_paused);
     try testing.expect(try session.walk_player(spatial.graph.find_waypoint("Pier").?));
     try testing.expect(!session.is_paused);
+
+    // The P menu holds the clock while it is open, and closing it is enough to go on (D-381).
+    session.last_tick_ms = 0;
+    window.show_save_drawer = true;
+    try testing.expect(!session.tick_due());
+    window.show_save_drawer = false;
+    try testing.expect(session.tick_due());
 }
 
 test "P48-25: Timeline.restore_run rebinds VM and only keeps branch_dice across identical branch seeds" {

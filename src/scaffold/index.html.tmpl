@@ -117,8 +117,19 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
     const text = `Log: ${state === 2 ? 'off' : 'on'}${'L' in buttonKeys ? '' : ' [L]'}`;
     if (logButton.textContent !== text) logButton.textContent = text;
   };
+  // The player's pause (P75-02, D-381). P flips it too, unless the script gives P to a button of
+  // its own. A `clock: turns` game has none: its clock already waits for the player.
+  const pauseButton = document.createElement('button');
+  pauseButton.type = 'button';
+  const syncPause = () => {
+    const state = w.wasm_pause_state ? w.wasm_pause_state() : 0;
+    pauseButton.hidden = state === 0;
+    const text = `${state === 2 ? 'Resume' : 'Pause'}${'P' in buttonKeys ? '' : ' [P]'}`;
+    if (pauseButton.textContent !== text) pauseButton.textContent = text;
+  };
   const draw = () => {
     syncLog();
+    syncPause();
     if (w.wasm_button_waiting) scriptButtons.forEach((b, i) => { b.disabled = w.wasm_button_waiting(i) === 1; });
     if (w.wasm_set_tick_progress) {
       const now = performance.now();
@@ -149,6 +160,8 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   }
   logButton.addEventListener('click', () => { w.wasm_toggle_log(); draw(); });
   document.getElementById('controls').append(' ', logButton);
+  pauseButton.addEventListener('click', () => { w.wasm_toggle_pause(); draw(); });
+  document.getElementById('sound').after(' ', pauseButton);
   // Named keys reach the state inspector as their DOM keyCodes; other keys as characters.
   const NAMED = { ArrowLeft: 37, ArrowRight: 39, Enter: 13, Backspace: 8, Home: 36 };
   window.addEventListener('keydown', (e) => {

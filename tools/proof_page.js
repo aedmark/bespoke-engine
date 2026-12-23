@@ -12,6 +12,13 @@
   const btnNext = document.querySelector('#btn-next');
   const btnRestart = document.querySelector('#btn-restart');
   const btnSound = document.querySelector('#btn-sound');
+  // The player's pause (P75-02, D-381), beside the sound button; hidden in a game whose clock
+  // already waits for the player.
+  const btnPause = document.createElement('button');
+  btnPause.type = 'button';
+  btnPause.id = 'btn-pause';
+  btnPause.hidden = true;
+  btnSound.before(btnPause);
   const verbButtons = [...document.querySelectorAll('[data-verb]')];
   // A page's own buttons for its deck's one-off actions (D-095), such as Spit: data-action is
   // the deck's number for it, data-key an optional key that presses it.
@@ -55,6 +62,23 @@
     return bytes;
   }
 
+  function syncPauseButton() {
+    const state = exp.wasm_pause_state();
+    btnPause.hidden = state === 0;
+    const text = state === 2 ? 'Resume' : 'Pause';
+    // A script button that holds P keeps it, so the label does not offer the key.
+    const taken = scriptButtons.some((b) => b.dataset.key === 'p');
+    const shows = text + (taken ? '' : ' P');
+    if (btnPause.dataset.shows === shows) return;
+    btnPause.dataset.shows = shows;
+    btnPause.textContent = taken ? text : `${text} `;
+    if (!taken) {
+      const kbd = document.createElement('kbd');
+      kbd.textContent = 'P';
+      btnPause.append(kbd);
+    }
+  }
+
   // The verb bar in the canvas and the buttons under it select the same verb. The canvas
   // keeps the truth (taking an item in hand selects USE), so the buttons follow it each frame.
   function syncVerbButtons() {
@@ -68,6 +92,7 @@
     const pixels = new Uint8ClampedArray(exp.memory.buffer, exp.wasm_framebuffer_ptr(), exp.wasm_framebuffer_len());
     ctx.putImageData(new ImageData(pixels, 1280, 720), 0, 0);
     syncVerbButtons();
+    syncPauseButton();
     syncScriptButtons();
   }
 
@@ -308,6 +333,10 @@
       // [Space]: Pause, as the desktop window's key does; a waiting message took it above.
       event.preventDefault();
       key(32);
+    } else if (event.key === 'p' || event.key === 'P') {
+      // [P]: the player's pause; the runtime leaves the key to a script button that holds it.
+      event.preventDefault();
+      key(112);
     } else if (event.key === 'r' || event.key === 'R') {
       // [R]: Rewind to tick 0, as the desktop window's key does.
       event.preventDefault();
@@ -334,6 +363,11 @@
 
   btnNext.addEventListener('click', () => {
     if (exp && !(exp.wasm_dialogue_open && exp.wasm_dialogue_open()) && !(exp.wasm_message_pending && exp.wasm_message_pending())) key(83);
+  });
+  btnPause.addEventListener('click', () => {
+    if (!exp) return;
+    exp.wasm_toggle_pause();
+    draw();
   });
   btnRestart.addEventListener('click', restart);
   btnSound.addEventListener('click', () => {

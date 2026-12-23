@@ -1157,6 +1157,15 @@ pub fn hit_test_dialogue_panel(mouse_x: i32, mouse_y: i32, balloon: *const Speec
     return balloon.scroll_offset + visible;
 }
 
+/// The Resume button on the "Paused" sign (P75-02, D-381), sized for a thumb on a scaled page.
+pub fn pause_resume_rect(screen_w: i32, screen_h: i32) Rect {
+    return .{ .x = @divTrunc(screen_w - 320, 2), .y = @divTrunc(screen_h - 80, 2) + 20, .w = 320, .h = 80 };
+}
+
+pub fn hit_test_pause_resume(x: i32, y: i32, screen_w: i32, screen_h: i32) bool {
+    return pause_resume_rect(screen_w, screen_h).contains(x, y);
+}
+
 /// Computes screen bounding rectangle for the Pause & Save/Load Drawer modal (P17-03, D-020).
 pub fn get_save_drawer_rect(screen_w: i32, screen_h: i32) Rect {
     const w = @min(760, screen_w - 40);
@@ -1712,6 +1721,11 @@ pub const DisplayWindow = struct {
     dev_hud: bool = true,
     /// The game opened with the developer HUD, so F8 hiding it leaves the clock keys on (D-380).
     clock_keys_always: bool = true,
+    /// The player paused the game (P75-02, D-381). Kept on the display, never the World's: it takes no
+    /// turn and is not saved.
+    player_paused: bool = false,
+    /// The game's own button holds P, so the "Paused" sign does not offer the key.
+    pause_key_taken: bool = false,
     /// `cards: centred` (P74-30, D-376): dialogue and message cards sit in the middle of the
     /// stage instead of on its bottom edge. A host sets it from its program.
     cards_centred: bool = false,
@@ -2239,11 +2253,15 @@ pub const DisplayWindow = struct {
         is_paused: *bool,
         temporal: ?*hypervisor_mod.TemporalHypervisor,
     ) bool {
+        // A load pauses for whoever has a key to run the clock again; a player does not (D-381).
+        const load_pauses = self.clock_keys();
+        const paused_note: []const u8 = if (load_pauses) " [PAUSED]" else "";
         switch (action) {
             .toggle_save_drawer => {
-                if (self.show_save_drawer) {
-                    is_paused.* = true;
-                }
+                // The open menu holds the clock itself (`holds_clock`), so closing it resumes. A
+                // player has no key for a developer's pause left behind it, so closing ends that
+                // too (D-381).
+                if (!self.show_save_drawer and !self.clock_keys()) is_paused.* = false;
                 return true;
             },
             .quick_save => {
@@ -2269,14 +2287,14 @@ pub const DisplayWindow = struct {
                 else
                     self.save_manager.quick_load(world, spatial, vm);
                 if (loaded) |res| {
-                    is_paused.* = true;
+                    is_paused.* = load_pauses;
                     display_bridge.capture_frame(world, spatial, vm);
                     display_bridge.swap();
                     var buf: [128]u8 = undefined;
                     const msg = if (res.recovered_from_backup)
                         std.fmt.bufPrint(&buf, "⚠ Primary corrupted! Recovered Quick-Save (.bak) at Tick {d}!", .{res.metadata.current_tick}) catch "Recovered Quick-Save!"
                     else
-                        std.fmt.bufPrint(&buf, "<<< Quick-Loaded ({s}, Tick {d}) [PAUSED] <<<", .{ res.metadata.get_scene_name(), res.metadata.current_tick }) catch "Quick-Loaded!";
+                        std.fmt.bufPrint(&buf, "<<< Quick-Loaded ({s}, Tick {d}){s} <<<", .{ res.metadata.get_scene_name(), res.metadata.current_tick, paused_note }) catch "Quick-Loaded!";
                     self.notice(msg, 120);
                     self.play_sfx(.alert);
                     self.show_save_drawer = false;
@@ -2314,16 +2332,16 @@ pub const DisplayWindow = struct {
                 else
                     self.save_manager.load_slot(slot_id, world, spatial, vm);
                 if (loaded) |res| {
-                    is_paused.* = true;
+                    is_paused.* = load_pauses;
                     display_bridge.capture_frame(world, spatial, vm);
                     display_bridge.swap();
                     var buf: [128]u8 = undefined;
                     const msg = if (res.recovered_from_backup)
                         std.fmt.bufPrint(&buf, "⚠ Slot #{d} corrupted! Recovered from .bak at Tick {d}!", .{ slot_id, res.metadata.current_tick }) catch "Recovered from backup!"
                     else if (slot_id == 0)
-                        std.fmt.bufPrint(&buf, "<<< Loaded Quick-Save ({s}, Tick {d}) [PAUSED] <<<", .{ res.metadata.get_scene_name(), res.metadata.current_tick }) catch "Loaded!"
+                        std.fmt.bufPrint(&buf, "<<< Loaded Quick-Save ({s}, Tick {d}){s} <<<", .{ res.metadata.get_scene_name(), res.metadata.current_tick, paused_note }) catch "Loaded!"
                     else
-                        std.fmt.bufPrint(&buf, "<<< Loaded Slot #{d} ({s}, Tick {d}) [PAUSED] <<<", .{ slot_id, res.metadata.get_scene_name(), res.metadata.current_tick }) catch "Loaded Slot!";
+                        std.fmt.bufPrint(&buf, "<<< Loaded Slot #{d} ({s}, Tick {d}){s} <<<", .{ slot_id, res.metadata.get_scene_name(), res.metadata.current_tick, paused_note }) catch "Loaded Slot!";
                     self.notice(msg, 120);
                     self.play_sfx(.alert);
                     self.show_save_drawer = false;
@@ -2665,6 +2683,12 @@ pub const DisplayWindow = struct {
     pub fn toggle_dev_hud(self: *DisplayWindow) void {
         self.dev_hud = !self.dev_hud;
         self.settle_log();
+    }
+
+    /// Whether the clock, the music, and the display's animations wait for the player: the game
+    /// is paused, or the desktop's P menu is open (P75-02, D-381).
+    pub fn holds_clock(self: *const DisplayWindow) bool {
+        return self.player_paused or self.show_save_drawer;
     }
 
     /// Whether the keys that pause, step, rewind, and scrub answer (D-380): while the developer
@@ -4380,6 +4404,7 @@ pub const DisplayWindow = struct {
         }
 
         // Trigger procedural music and cue audio reactions (P16-01, P16-03, D-019)
+        self.audio_bridge.hold_music(self.holds_clock());
         self.audio_bridge.process_scene_and_cues(frame.get_current_scene(), frame.get_current_score());
         display_mod.follow_music_clock(self.audio_bridge, frame.get_music_score(), frame.music_clock, frame.music_armed, frame.music_layers, frame.music_fades);
 
@@ -4821,7 +4846,13 @@ pub const DisplayWindow = struct {
             profile_part;
         // The browser page has no speed keys, so its HUD does not offer them (jam F9, D-351).
         const speed_hint: []const u8 = if (builtin.cpu.arch.isWasm()) "" else " ([-]/[+] speed)";
-        const top_text = if (is_paused)
+        const top_text = if (self.player_paused)
+            std.fmt.bufPrint(
+                &top_buf,
+                "BeSpoke Engine | Tick: {d:>3} | Facts: {d}{s} | [PAUSED] (P to run)",
+                .{ frame.tick, frame.fact_count, profile_note },
+            ) catch "BeSpoke Engine"
+        else if (is_paused)
             std.fmt.bufPrint(
                 &top_buf,
                 "BeSpoke Engine | Tick: {d:>3} | Facts: {d}{s} | [PAUSED] (Space to run, N to step)",
@@ -4851,7 +4882,7 @@ pub const DisplayWindow = struct {
                     speed_hint,
                 },
             ) catch "BeSpoke Engine";
-        const status_col = if (is_paused) Color.status_paused else Color.status_running;
+        const status_col = if (is_paused or self.player_paused) Color.status_paused else Color.status_running;
         self.draw_text(top_text, 20, 16, 2, status_col);
         } else if (frame.status_len > 0) {
             // The player's status line takes the developer line's band (P74-19, D-368): an
@@ -5375,7 +5406,7 @@ pub const DisplayWindow = struct {
             // Header Banner
             self.fill_rect(drect.x + 4, drect.y + 4, drect.w - 8, 30, Color{ .r = 22, .g = 32, .b = 54 });
             self.draw_text_fit(
-                "=== PAUSE & PERSISTENT SAVE / LOAD MANAGER (P / Esc: Resume | Tab: Mode | 0-8: Slot | F5/F9: Quick) ===",
+                "=== PAUSED: SAVE / LOAD MANAGER (P / Esc: Resume | Tab: Mode | 0-8: Slot | F5/F9: Quick) ===",
                 drect.x + 16,
                 drect.y + 14,
                 drect.w - 32,
@@ -5551,6 +5582,8 @@ pub const DisplayWindow = struct {
             }
         }
 
+        if (self.player_paused) self.draw_pause_sign();
+
         // 12b. The theme's overlays, above everything else (D-041)
         if (self.canvas) |*cv| cv.rect_kind = .overlay;
         if (self.theme) |t| if (t.overlay) |draw| draw(&self.canvas.?, frame);
@@ -5560,6 +5593,20 @@ pub const DisplayWindow = struct {
         if (fade_phase == .in) self.darken_stage(fade_phase.in.num, fade_phase.in.den);
 
         self.show_frame();
+    }
+
+    /// The "Paused" sign and its Resume button over the dimmed stage (P75-02, D-381).
+    fn draw_pause_sign(self: *DisplayWindow) void {
+        self.fill_rect(0, 0, self.width, self.height, Color{ .r = 5, .g = 8, .b = 18, .a = 150 });
+        const button = pause_resume_rect(self.width, self.height);
+        const sign = Rect{ .x = button.x - 60, .y = button.y - 100, .w = button.w + 120, .h = button.h + 130 };
+        self.fill_rect(sign.x, sign.y, sign.w, sign.h, Color{ .r = 12, .g = 19, .b = 34, .a = 250 });
+        self.draw_rect_outline(sign.x, sign.y, sign.w, sign.h, Color.wp_hover);
+        self.draw_text("Paused", sign.x + @divTrunc(sign.w - font.text_width("Paused", 5), 2), sign.y + 32, 5, Color.white);
+        self.fill_rect(button.x, button.y, button.w, button.h, Color{ .r = 22, .g = 101, .b = 52 });
+        self.draw_rect_outline(button.x, button.y, button.w, button.h, Color.status_running);
+        const label: []const u8 = if (self.pause_key_taken) "Resume" else "Resume [P]";
+        self.draw_text(label, button.x + @divTrunc(button.w - font.text_width(label, 3), 2), button.y + @divTrunc(button.h - font.FONT_HEIGHT * 3, 2), 3, Color.white);
     }
 
     fn show_frame(self: *DisplayWindow) void {
@@ -5572,7 +5619,8 @@ pub const DisplayWindow = struct {
             if (self.renderer != null) {
                 self.present();
                 // One shown frame: the desktop loop presents at the display rate (D-152).
-                self.animation_clock +%= 1;
+                // A paused game's art, balloons, and timed boxes wait with its clock (D-381).
+                if (!self.holds_clock()) self.animation_clock +%= 1;
             }
         }
     }
@@ -6060,6 +6108,19 @@ test "P17-03: save/load drawer layout, slot and tab hit testing, and handle_save
     try testing.expect(win.handle_save_action(.{ .load_slot = 2 }, &world, &spatial, &vm, &bridge, &is_paused));
     try testing.expectEqual(@as(u64, 2), world.current_tick);
     try testing.expect(is_paused);
+
+    // D-381: a player has no key to run a paused clock, so a load leaves it running, and the
+    // P menu holds the clock only while it is open.
+    win.set_dev_hud(false, false);
+    try testing.expect(win.handle_save_action(.{ .load_slot = 2 }, &world, &spatial, &vm, &bridge, &is_paused));
+    try testing.expect(!is_paused and !win.holds_clock());
+    win.show_save_drawer = true;
+    try testing.expect(win.handle_save_action(.toggle_save_drawer, &world, &spatial, &vm, &bridge, &is_paused));
+    try testing.expect(win.holds_clock());
+    is_paused = true;
+    win.show_save_drawer = false;
+    try testing.expect(win.handle_save_action(.toggle_save_drawer, &world, &spatial, &vm, &bridge, &is_paused));
+    try testing.expect(!is_paused and !win.holds_clock());
 }
 
 test "P21-01: party portrait layout and hit-testing" {

@@ -266,6 +266,26 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
           `Signal 47 rewind failed (tick ${rewound.before} -> ${rewound.after}; snapshot may have overflowed)`);
         console.log('ok  signal_47: open the emergency locker through the stage command bar and rewind with R');
 
+        // The player's pause (P75-02, D-381): the page's button stops the clock, a click on the
+        // stage waits, and P goes on.
+        await cdp.send('Page.navigate', { url });
+        await waitFor('a running Signal 47', () => evaluate('window.parityWasm?.wasm_get_tick() >= 1'));
+        const paused = await evaluate(`(async () => {
+          const w = window.parityWasm;
+          const button = [...document.querySelectorAll('#controls button')].find(b => b.textContent === 'Pause [P]');
+          button.click();
+          const before = w.wasm_get_tick();
+          (${canvasClick})(100, 300);
+          await new Promise(done => setTimeout(done, 2500));
+          const held = w.wasm_get_tick() === before && w.wasm_pause_state() === 2 && button.textContent === 'Resume [P]';
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', bubbles: true }));
+          return { before, held, state: w.wasm_pause_state() };
+        })()`);
+        assert(paused.held, 'Pause did not hold the Signal 47 clock');
+        assert.equal(paused.state, 1, 'P did not resume Signal 47');
+        await waitFor('the clock after a pause', () => evaluate(`window.parityWasm.wasm_get_tick() > ${paused.before}`));
+        console.log('ok  signal_47: the Pause button holds the clock and P resumes');
+
         // Clicks on the stage itself, as a player plays: USE on the canvas verb bar, then the
         // Emergency Locker twice. The first click walks over and opens it; the second takes
         // the Spare Fuse, which the item tray then draws. The native stage tests in

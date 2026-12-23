@@ -1139,6 +1139,10 @@ pub const ChiptuneSynth = struct {
     fade_step: [mml.FadeParam.COUNT]u32 = @splat(0),
     fade_line: [mml.FadeParam.COUNT]u8 = @splat(0),
 
+    /// The game is paused (P75-02, D-381): the music stops where it stands and goes on from
+    /// there, while sound effects, such as a menu's click, still play.
+    held: bool = false,
+
     // Track Crossfade
     fade_level: i32 = 32767, // 0..32767
     is_fading_out: bool = false,
@@ -2015,7 +2019,7 @@ pub const ChiptuneSynth = struct {
             }
 
             // 1. Advance BGM Step Sequencer (an MML track runs its own clock instead)
-            if (self.current_track != null and self.mml.score == null) {
+            if (!self.held and self.current_track != null and self.mml.score == null) {
                 const step_count = @min(@as(usize, self.active_pattern.step_count), BGM_STEPS);
                 if (step_count > 0) {
                     self.step_sample_counter += 1;
@@ -2062,7 +2066,7 @@ pub const ChiptuneSynth = struct {
             }
 
             // Track crossfade handling
-            if (self.is_fading_out) {
+            if (self.held) {} else if (self.is_fading_out) {
                 self.fade_level -= 32;
                 if (self.fade_level <= 0) {
                     self.fade_level = 0;
@@ -2075,7 +2079,7 @@ pub const ChiptuneSynth = struct {
                 if (self.fade_level > 32767) self.fade_level = 32767;
             }
 
-            if (self.mml.score != null) {
+            if (!self.held and self.mml.score != null) {
                 self.mml_clock_step();
                 self.mml_apply_envelopes();
                 self.step_layers();
@@ -2085,7 +2089,7 @@ pub const ChiptuneSynth = struct {
             // 2. Synthesize BGM Channels
             var bgm_sample: i32 = 0;
 
-            if (self.current_track != null and self.fade_level > 0) {
+            if (!self.held and self.current_track != null and self.fade_level > 0) {
                 // Bass (Triangle)
                 if (self.bass_env > 0) {
                     const raw = eval_triangle(self.bass_phase);
@@ -2251,6 +2255,9 @@ pub const AudioBridge = struct {
     sfx_volume: u8 = 85,
     bgm_volume: u8 = 75,
 
+    /// Whether the music is held for a pause; the audio thread copies it to the synthesizer.
+    music_held: bool = false,
+
     audio_enabled: bool = false,
     last_scene_hash: u32 = 0,
     /// The track the last scene and score chose, and the world clock last sent (D-300).
@@ -2342,6 +2349,14 @@ pub const AudioBridge = struct {
     /// Stops background music.
     pub fn stop_bgm(self: *AudioBridge) void {
         self.push(.stop_bgm);
+    }
+
+    /// Stops the music where it stands, or lets it go on (P75-02, D-381). Hosts call it every
+    /// frame, so it is a flag rather than an event that a full queue could drop.
+    pub fn hold_music(self: *AudioBridge, held: bool) void {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        self.music_held = held;
     }
 
     /// Sets master output volume (0..100).
@@ -2451,6 +2466,7 @@ pub const AudioBridge = struct {
             master_vol = self.master_volume;
             sfx_vol = self.sfx_volume;
             bgm_vol = self.bgm_volume;
+            self.synth.held = self.music_held;
         }
 
         // 2. Dispatch soundtrack switch and events to synthesis engine outside lock
@@ -4083,4 +4099,30 @@ test "D-305: the world's fades scale a part's volume, the tempo, and the key, an
     try testing.expectEqual(@as(i64, 100_000) << 8, v.fade_at[2]);
     run_to_tick(&v, 49);
     try testing.expectEqual(@as(i64, 10_000) << 8, v.fade_at[2]);
+}
+
+test "P75-02: held music stops where it stands and goes on from there" {
+    var played = ChiptuneSynth.init();
+    var paused = ChiptuneSynth.init();
+    const music = [_]Music{.{ .name = "Quay", .pattern = test_pattern(120, 60) }};
+    const st = Soundtrack{ .tracks = &music };
+    for ([_]*ChiptuneSynth{ &played, &paused }) |s| {
+        s.set_soundtrack(&st);
+        s.set_track(0);
+    }
+    var a: [4096]i16 = undefined;
+    var b: [4096]i16 = undefined;
+    for (0..20) |_| {
+        played.render_stereo(&a, 100, 100, 100);
+        paused.render_stereo(&b, 100, 100, 100);
+    }
+    try testing.expectEqualSlices(i16, &a, &b);
+    paused.held = true;
+    for (0..3) |_| paused.render_stereo(&b, 100, 100, 100);
+    for (b) |s| try testing.expectEqual(@as(i16, 0), s);
+    paused.held = false;
+    played.render_stereo(&a, 100, 100, 100);
+    paused.render_stereo(&b, 100, 100, 100);
+    try testing.expect(std.mem.indexOfNone(i16, &a, &.{0}) != null);
+    try testing.expectEqualSlices(i16, &a, &b);
 }

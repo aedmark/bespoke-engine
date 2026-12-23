@@ -1348,7 +1348,7 @@ fn run_bytes_with_presenter(
             window.messages.timed = compiled.speech == .timed or compiled.speech == .above;
             // An open ask holds the clock until it is answered (P74-10, D-362).
             const asking = bespoke.host.asking(&world);
-            if (!is_paused and clock_runs and !reading and !asking and (now - last_tick_time >= window.current_tick_interval_ms)) {
+            if (!is_paused and !window.holds_clock() and clock_runs and !reading and !asking and (now - last_tick_time >= window.current_tick_interval_ms)) {
                 should_step_now = true;
                 last_tick_time = now;
             }

@@ -4,6 +4,9 @@ User-visible changes to the BeSpoke Engine, newest first.
 
 ## Unreleased
 
+- **A pause for players (P75-02, D-381):** P, or the page's new Pause button, stops the clock, the music, and the art, and shows a "Paused" sign with a Resume button; clicks and commands wait. It takes no turn and is not saved. `clock: turns` games have none in the browser, and a script button with `key P` keeps its key. Pages call two new exports, `wasm_pause_state` and `wasm_toggle_pause`; a page made by `bespoke init` before this needs its button added by hand, though P works once its module is rebuilt.
+- **Fixed: closing the desktop's P menu resumes the game.** In 1.15.1, `bespoke run` stayed paused after the P menu closed or a save was loaded, and a player had no key to go on (D-380 had moved Space to the developer HUD). F8, then Space, is the way out in 1.15.1.
+
 ## 1.15.1 - 2026-12-22
 
 - **Players have no clock keys (D-380):** Space, N, R, and the desktop's Left and Right arrows pause, step, rewind, and scrub only while the developer HUD shows (F8), so a player who types "read" without pressing Enter first no longer rewinds the run. Space still closes a message box. The proofs, the Studio, and `bespoke run --dev-hud` open with the HUD and keep the keys. A game page needs rebuilding to get this.

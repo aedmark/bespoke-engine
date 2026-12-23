@@ -97,6 +97,7 @@ For every proof: reach the ending, then check the shared items in 2.3 at least o
 
 - [ ] **Window scaling:** resize the window and maximise it; the stage scales without stretching text off screen.
 - [ ] **Verbs:** right click cycles all five verbs; the cursor label follows.
+- [ ] **Player's pause (D-381):** in `bespoke run` without `--dev-hud`, P opens the menu and the clock and music stop; closing it resumes both. Loading a save leaves the game running.
 - [ ] **Pause and step:** Space pauses; N advances exactly one tick (the tick counter moves by 1).
 - [ ] **Speed:** `-` and `=` change the speed; the HUD shows the change.
 - [ ] **Scrub:** pause, scrub back ten ticks with Left, then forward with Right. The stage replays exactly. Scrub back, then act: the future timeline is truncated and a new one starts.

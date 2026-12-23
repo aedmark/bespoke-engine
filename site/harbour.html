@@ -21,6 +21,7 @@ button, input, summary { min-height: 44px; }
   <form id="form">
     <label for="command">Command</label><input id="command" maxlength="160" autocomplete="off" disabled>
     <button id="send" disabled>Send</button>
+    <button id="pause" type="button" hidden>Pause</button>
   </form>
   <p>Start with <kbd>look</kbd> or <kbd>read tide board</kbd>. Use <kbd>go forward</kbd> and <kbd>go back</kbd>.</p>
   <details id="map">
@@ -55,6 +56,7 @@ function drain() {
 function tick() {
   if (!harbour.harbour_tick()) {
     clearInterval(timer);
+    pause.hidden = true;
     line('The harbour watch could not advance.', 'story');
     return;
   }
@@ -76,12 +78,26 @@ form.addEventListener('submit', e => {
   if (!harbour.harbour_command(encoded.length)) line('The harbour watch could not process that command.', 'story');
   drain();
 });
+// The page's own timer is the watch's clock, so a pause stops the timer (P75-02, D-381).
+const pause = document.getElementById('pause');
+pause.addEventListener('click', () => {
+  if (timer) {
+    clearInterval(timer);
+    timer = undefined;
+  } else timer = setInterval(tick, 1000);
+  const paused = !timer;
+  pause.textContent = paused ? 'Resume' : 'Pause';
+  input.disabled = send.disabled = paused;
+  input.placeholder = paused ? 'Paused' : '';
+  if (!paused) input.focus();
+});
 start.addEventListener('click', () => {
   if (!harbour.harbour_init()) {
     line('The harbour watch could not start.', 'story');
     return;
   }
   start.hidden = true;
+  pause.hidden = false;
   input.disabled = send.disabled = false;
   input.focus();
   drain();

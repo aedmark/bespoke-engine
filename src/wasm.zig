@@ -437,6 +437,8 @@ pub const WasmRuntime = struct {
     active_custom_verb: u8 = 0,
     last_verbset: EntityId = .none,
     is_paused: bool = false,
+    /// Display frames the page counted while the player had the game paused (D-381).
+    paused_frames: u64 = 0,
     hovered_x: i32 = 0,
     hovered_y: i32 = 0,
     player_entity: EntityId = .none,
@@ -753,6 +755,7 @@ pub const WasmRuntime = struct {
         self.active_custom_verb = 0;
         self.last_verbset = .none;
         self.is_paused = false;
+        self.window.player_paused = false;
         self.max_history_tick = 0;
         self.snapshot_head = 0;
         self.snapshot_count = 0;
@@ -1843,7 +1846,66 @@ pub const WasmRuntime = struct {
     /// Whether the page's timer advances the clock now: not paused, the clock runs (D-188), no
     /// `speech: click` box waits to be read (D-332), and no ask waits for an answer (P74-10).
     pub fn timer_ticks(self: *WasmRuntime) bool {
-        return !self.is_paused and self.clock_runs() and !self.reading() and !host_mod.game_over(self.active_world()) and !host_mod.asking(self.active_world());
+        return !self.is_paused and !self.window.player_paused and self.clock_runs() and !self.reading() and !host_mod.game_over(self.active_world()) and !host_mod.asking(self.active_world());
+    }
+
+    /// Whether the player may pause (P75-02, D-381): the clock runs by itself. A `clock: turns`
+    /// game already waits for the player, and an ended game has no clock left to stop.
+    pub fn pause_offered(self: *WasmRuntime) bool {
+        return !self.turn_clock() and !host_mod.game_over(self.active_world());
+    }
+
+    /// The player's pause, from the P key, the page's button, or the sign's Resume. Nothing in
+    /// the World changes: it is no turn, and a save or a rewind never sees it.
+    pub fn toggle_player_pause(self: *WasmRuntime) void {
+        self.window.player_paused = !self.window.player_paused and self.pause_offered();
+    }
+
+    /// Whether the script gave P to a button of its own, which then keeps it (D-221).
+    fn pause_key_taken(self: *const WasmRuntime) bool {
+        const program = if (self.program) |*p| p else return false;
+        for (program.buttons.items) |b| if (b.key == 'P') return true;
+        return false;
+    }
+
+    /// The display clock from the page's, less the frames spent paused, so animations, talk, and
+    /// timed boxes go on from where they stopped (D-381).
+    pub fn set_animation_clock(self: *WasmRuntime, frames: u64) void {
+        if (frames < self.paused_frames) self.paused_frames = 0;
+        if (self.window.player_paused and frames >= self.window.animation_clock) {
+            self.paused_frames = frames - self.window.animation_clock;
+        } else self.window.animation_clock = frames - self.paused_frames;
+    }
+
+    /// An event while the game is paused: only what resumes it, and a developer's keys. Clicks
+    /// and commands wait, so nothing happens behind the sign.
+    fn paused_event(self: *WasmRuntime, ev: BrowserInputEvent) ?BrowserActionTag {
+        switch (ev.kind) {
+            .touch_start, .pointer_down => if (renderer.hit_test_pause_resume(ev.x, ev.y, CANVAS_WIDTH, CANVAS_HEIGHT)) {
+                self.toggle_player_pause();
+                return .pause_toggled;
+            },
+            // The command bar may still hold the keyboard, and its page sends characters.
+            .key_down, .char => {
+                const resumes = switch (ev.key_code) {
+                    'p', 'P' => !self.pause_key_taken(),
+                    // The Studio's and the proofs' Pause button presses Space.
+                    ' ' => self.window.clock_keys(),
+                    else => false,
+                };
+                if (resumes) {
+                    self.toggle_player_pause();
+                    self.is_paused = false;
+                    return .pause_toggled;
+                }
+                if (self.window.clock_keys()) switch (ev.key_code) {
+                    'n', 'N', 'r', 'R', 'i', 'I' => return null,
+                    else => {},
+                };
+            },
+            else => {},
+        }
+        return .none;
     }
 
     /// Under `speech: timed` the box showing now closes once its speaker would stop talking
@@ -2144,6 +2206,7 @@ pub const WasmRuntime = struct {
     pub fn press_button(self: *WasmRuntime, index: usize) !void {
         const program = if (self.program) |*p| p else return;
         if (index >= program.buttons.items.len or self.player_entity == .none) return;
+        if (self.window.player_paused) return;
         self.bind();
         // A waiting button ignores the press while a choice set is open (D-373): no banner, no tick.
         if (host_mod.button_waits(&self.world, program, index)) return;
@@ -2158,7 +2221,7 @@ pub const WasmRuntime = struct {
 
     /// Runs the deck's page action `id` (D-095); a deck without one ignores it.
     pub fn deck_action(self: *WasmRuntime, id: u8) !void {
-        if (self.decks.len == 0) return;
+        if (self.decks.len == 0 or self.window.player_paused) return;
         const run = self.decks[self.deck_index].on_action orelse return;
         self.bind();
         try run(self, id);
@@ -2185,6 +2248,9 @@ pub const WasmRuntime = struct {
     }
 
     fn route_event(self: *WasmRuntime, ev: BrowserInputEvent) !BrowserActionTag {
+        if (self.window.player_paused and !self.inspector_open) {
+            if (self.paused_event(ev)) |tag| return tag;
+        }
         switch (ev.kind) {
             .pointer_move, .touch_move => {
                 self.hovered_x = ev.x;
@@ -2437,6 +2503,12 @@ pub const WasmRuntime = struct {
                     }
                     if (ev.key_code != 'r' and ev.key_code != 'R') return .none;
                 }
+                // P pauses (P75-02, D-381), over a waiting box or question too, unless a button of
+                // the script's holds the key.
+                if ((ev.key_code == 'p' or ev.key_code == 'P') and !self.pause_key_taken()) {
+                    self.toggle_player_pause();
+                    return if (self.window.player_paused) .pause_toggled else .none;
+                }
                 // A waiting message takes Enter, Space, or the solve key as "continue" (D-080);
                 // the number keys cannot answer the choices it hides.
                 if (self.messages.pending()) switch (ev.key_code) {
@@ -2612,7 +2684,8 @@ pub const WasmRuntime = struct {
         w.messages.timed = self.speech() == .timed or self.speech() == .above;
         w.sync_dialogue_balloon(frame);
 
-        if (self.inspector_open or self.watching_other_scene()) {
+        w.pause_key_taken = self.pause_key_taken();
+        if (self.inspector_open or w.player_paused or self.watching_other_scene()) {
             w.hovered_choice = null;
             w.hovered_wp = null;
             w.hovered_hotspot = null;
@@ -2810,6 +2883,23 @@ pub fn export_runtime(comptime decks: []const Deck) void {
             }
         }
 
+        /// The player's pause (P75-02, D-381): 0 when this game has none (a `clock: turns` game,
+        /// or one that has ended), 1 while it runs, 2 while it is paused.
+        fn wasm_pause_state() callconv(.c) u8 {
+            const rt = runtime() orelse return 0;
+            if (rt.window.player_paused) return 2;
+            return if (rt.pause_offered()) 1 else 0;
+        }
+
+        /// Pauses or resumes, as the P key does; for a page's button, which must work while the
+        /// command bar has the keyboard or the script holds P.
+        fn wasm_toggle_pause() callconv(.c) void {
+            if (runtime()) |rt| {
+                rt.toggle_player_pause();
+                rt.render_frame();
+            }
+        }
+
         /// F8 on a page (D-333): shows or hides the developer HUD.
         fn wasm_toggle_dev_hud() callconv(.c) void {
             if (runtime()) |rt| {
@@ -2822,7 +2912,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
         /// (P46-03, D-152). The page derives it from elapsed time, so a fast monitor or a
         /// redraw on input does not speed animations up.
         fn wasm_set_animation_clock(frames: u32) callconv(.c) void {
-            if (runtime()) |rt| rt.window.animation_clock = frames;
+            if (runtime()) |rt| rt.set_animation_clock(frames);
         }
 
         /// How far through the tick the page's clock stands, in thousandths (D-312). A page
@@ -2890,7 +2980,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
 
         /// True while a command bar has the keyboard, so a page holds back its own shortcuts.
         fn wasm_command_bar_focused() callconv(.c) u8 {
-            if (runtime()) |rt| return @intFromBool(rt.command_bar_on() and rt.window.command_bar_focused);
+            if (runtime()) |rt| return @intFromBool(rt.command_bar_on() and rt.window.command_bar_focused and !rt.window.player_paused);
             return 0;
         }
 
@@ -3027,7 +3117,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
         /// 1 while pressing button `i` would do nothing because it waits for an open choice set
         /// (P74-26, D-373); a page shows it disabled.
         fn wasm_button_waiting(i: u8) callconv(.c) u8 {
-            if (runtime()) |rt| if (rt.program) |*p| return @intFromBool(host_mod.button_waits(&rt.world, p, i));
+            if (runtime()) |rt| if (rt.program) |*p| return @intFromBool(rt.window.player_paused or host_mod.button_waits(&rt.world, p, i));
             return 0;
         }
 
@@ -3144,7 +3234,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
         /// Returns 1 on success, 0 if no runtime is active, the length is invalid, or dispatch fails.
         fn wasm_submit_command(len: u32) callconv(.c) u8 {
             const rt = runtime() orelse return 0;
-            if (len > query_buf.len) return 0;
+            if (len > query_buf.len or rt.window.player_paused) return 0;
             var line_buf: [256]u8 = undefined;
             @memcpy(line_buf[0..len], query_buf[0..len]);
             rt.submit_command(line_buf[0..len]) catch return 0;
@@ -3179,6 +3269,8 @@ pub fn export_runtime(comptime decks: []const Deck) void {
     @export(&Exports.wasm_button_waiting, .{ .name = "wasm_button_waiting" });
     @export(&Exports.wasm_log_state, .{ .name = "wasm_log_state" });
     @export(&Exports.wasm_toggle_log, .{ .name = "wasm_toggle_log" });
+    @export(&Exports.wasm_pause_state, .{ .name = "wasm_pause_state" });
+    @export(&Exports.wasm_toggle_pause, .{ .name = "wasm_toggle_pause" });
     @export(&Exports.wasm_player_unseen, .{ .name = "wasm_player_unseen" });
     @export(&Exports.wasm_press_button, .{ .name = "wasm_press_button" });
     @export(&Exports.wasm_audio_render, .{ .name = "wasm_audio_render" });
@@ -4139,6 +4231,79 @@ test "D-380: the clock keys answer only with the developer HUD, or in a game tha
     rt.window.toggle_dev_hud();
     try testing.expect(!rt.window.dev_hud);
     try testing.expectEqual(BrowserActionTag.tick_stepped, try Key.press(rt, 'n'));
+}
+
+test "P75-02: a player's pause holds the clock and every act until it is resumed" {
+    const testing = std.testing;
+    const body = "scene: Quay\ncast: Hero\nmarks: Pier\nbutton Wave: \"Wave\"\non cue Wave(Hero):\n  say Hero: \"Hello.\"\n";
+    const decks = [_]Deck{
+        script_deck_with("QUAY", body, .{ .player = "Hero", .command_bar = true }),
+        script_deck_with("TURNS", "clock: turns\n" ++ body, .{ .player = "Hero" }),
+        script_deck_with("OWN P", "scene: Quay\ncast: Hero\nmarks: Pier\nbutton Wave: \"Pray\" key P\non cue Wave(Hero):\n  say Hero: \"Hello.\"\n", .{ .player = "Hero" }),
+        script_deck_with("PROOF", body, .{ .player = "Hero", .dev_hud = true }),
+    };
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+    const Do = struct {
+        fn key(r: *WasmRuntime, code: u8) !BrowserActionTag {
+            return r.dispatch_event(.{ .kind = .key_down, .key_code = code });
+        }
+    };
+    rt.set_animation_clock(100);
+    try testing.expect(rt.timer_ticks());
+    try testing.expectEqual(BrowserActionTag.pause_toggled, try Do.key(rt, 'p'));
+    try testing.expect(rt.window.player_paused and !rt.timer_ticks());
+    // Nothing behind the sign answers, and nothing in the world has changed.
+    const facts = rt.world.fact_count();
+    for ("1hinr \r") |code| try testing.expectEqual(BrowserActionTag.none, try Do.key(rt, code));
+    try rt.press_button(0);
+    const well = rt.projection().point(0, 0);
+    try testing.expectEqual(BrowserActionTag.none, try rt.dispatch_event(.{ .kind = .pointer_down, .x = 40, .y = 600 }));
+    try testing.expectEqual(BrowserActionTag.none, try rt.dispatch_event(.{ .kind = .right_click, .x = well.x, .y = well.y }));
+    try testing.expectEqual(@as(u64, 0), rt.clock());
+    try testing.expectEqual(facts, rt.world.fact_count());
+    // The display clock waits, then goes on from where it stood.
+    rt.set_animation_clock(400);
+    try testing.expectEqual(@as(u64, 100), rt.window.animation_clock);
+    // The sign draws, and its Resume button resumes.
+    rt.render_frame();
+    try testing.expect(rt.audio.music_held);
+    const button = renderer.pause_resume_rect(CANVAS_WIDTH, CANVAS_HEIGHT);
+    const green = rt.pixel(button.x + 4, button.y + 4);
+    try testing.expectEqual(@as(u8, 101), green.g);
+    try testing.expectEqual(BrowserActionTag.pause_toggled, try rt.dispatch_event(.{ .kind = .pointer_down, .x = button.x + 5, .y = button.y + 5 }));
+    try testing.expect(rt.timer_ticks());
+    rt.render_frame();
+    try testing.expect(!rt.audio.music_held);
+    rt.set_animation_clock(410);
+    try testing.expectEqual(@as(u64, 110), rt.window.animation_clock);
+    // P is a letter in the command bar; paused from the page's button, it resumes even there.
+    rt.window.command_bar_focused = true;
+    _ = try rt.dispatch_event(.{ .kind = .char, .key_code = 'p' });
+    try testing.expect(!rt.window.player_paused);
+    rt.toggle_player_pause();
+    try testing.expectEqual(BrowserActionTag.pause_toggled, try Do.key(rt, 'p'));
+    try testing.expect(!rt.window.player_paused);
+
+    // A turn game already waits, so it offers no pause; the next game starts running.
+    rt.toggle_player_pause();
+    try rt.load_deck(1);
+    try testing.expect(!rt.window.player_paused and !rt.pause_offered());
+    try testing.expectEqual(BrowserActionTag.none, try Do.key(rt, 'p'));
+    // A button of the script's own keeps P; the page's button still pauses.
+    try rt.load_deck(2);
+    try testing.expectEqual(BrowserActionTag.none, try Do.key(rt, 'p'));
+    rt.toggle_player_pause();
+    try testing.expectEqual(BrowserActionTag.none, try Do.key(rt, 'p'));
+    try testing.expect(rt.window.player_paused);
+    // A host with the developer HUD resumes with Space, which its Pause button presses.
+    try rt.load_deck(3);
+    _ = try Do.key(rt, 'p');
+    try testing.expectEqual(BrowserActionTag.pause_toggled, try Do.key(rt, ' '));
+    try testing.expect(rt.timer_ticks());
 }
 
 test "P74-09: a number key never restarts a lone game, and a game started again keeps its profile" {

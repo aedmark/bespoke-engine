@@ -4846,6 +4846,22 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** gating on the visible HUD alone (breaks the Studio's and proofs' buttons after F8); focusing the command bar on any letter (takes the script's button keys away).
 
+## D-381 A Pause for Players (2026-12-23, status: accepted; corrects D-380)
+
+**Context.** D-380 took Space from players. In the browser that left only the I inspector, a developer's tool, to stop the clock. On the desktop it left a fault: the P menu and a load both set the host's pause, and only Space cleared it, so in 1.15.1 a player who opened the menu could not go on. D-380's line that a player pauses with P on the desktop was wrong. The maintainer asked for a pause button ("Most games have a pause button") and took the suggested choices.
+
+**Decision.**
+1. P and a Pause button on the page pause and resume. The canvas shows a "Paused" sign with a Resume button. The desktop keeps its P menu as the sign, and closing the menu resumes.
+2. The pause stops the clock, the music (which goes on from where it stood), and the display clock that art, talk, and timed boxes count on. Clicks, commands, and buttons wait.
+3. It is window state, apart from the developer's pause: no turn, no fact, not saved. A new game or a restart starts running.
+4. A `clock: turns` game offers none in the browser. Its clock already waits for the player, so the declaration it has serves, and no new line turns the pause off. An ended game offers none either.
+5. P is not reserved. A script button that holds P keeps it, and the page's button still pauses.
+6. A load pauses only where Space can run the clock again (`clock_keys`). Under those keys Space also ends a player's pause, since the Studio's and the proofs' Pause buttons press it.
+
+**Consequences.** Two exports, `wasm_pause_state` and `wasm_toggle_pause`. The Harbour, whose page owns its clock, stops its own timer. A page copied from an older starter gets the P key with a rebuilt module, and the button when its page is updated.
+
+**Alternatives:** showing the desktop's save menu in the browser (the page keeps one typed save, D-277); a script line to hide the pause (the turn clock already says it); one pause shared with the developer's (closing the P menu would end a developer's pause).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
