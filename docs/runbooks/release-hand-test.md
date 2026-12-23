@@ -49,6 +49,8 @@ Start each proof with `zig-out/bin/bespoke-proofs --<flag>`. Before playing one,
 
 ### 2.0 The player's pause on the desktop (1.16, about five minutes)
 
+Passed for 1.16.0 (maintainer, 2026-12-23).
+
 1.15.1 left a desktop player paused with no way on, and no automated check saw it. Play this in a real window, with sound:
 
 ```bash
