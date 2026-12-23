@@ -845,6 +845,11 @@ fn run_bytes_with_presenter(
         try stdout.print("\n>>> OPENED GRAPHICAL DISPLAY WINDOW (1280x720) <<<\n", .{});
         try stdout.print("   - [Left Click Waypoint]: Direct actor to walk\n", .{});
         try stdout.print("   - [Left Click Prop]:     Examine scene hotspot\n", .{});
+        // A script button with `key P` keeps the key, so P opens no menu there (D-381).
+        const script_takes_p = for (compiled.buttons.items) |b| {
+            if (b.key == 'P') break true;
+        } else false;
+        if (!script_takes_p) try stdout.print("   - [P]:                   Pause, with the save and load menu\n", .{});
         try stdout.print("   - [Space]:               Pause / Resume Simulation (with the developer HUD)\n", .{});
         try stdout.print("   - [N]:                   Single-step Simulation Tick (with the developer HUD)\n", .{});
         try stdout.print("   - [F1 / D]:              Toggle Debug Inspector\n", .{});
