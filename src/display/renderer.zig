@@ -219,6 +219,8 @@ pub const UserAction = union(enum) {
     toggle_menu,
     restart,
     toggle_sound,
+    /// A volume on the menu's Sound page moved; the synthesizer already has it (P76-03, D-385).
+    set_volume,
     save_slot: u8,
     load_slot: u8,
     quick_save,
@@ -1608,8 +1610,6 @@ pub const DisplayWindow = struct {
     menu: menu_mod.GameMenu = .{},
     /// The browser's host says what its page can do; the desktop window answers for itself.
     menu_host_offers: bool = false,
-    /// The volume to go back to when the menu turns the sound on again.
-    sound_volume: u8 = 80,
     /// Shows the engine's `#` bookkeeping in the State page and debug overlay (D-180). Off by
     /// default; the State page's E key flips it, and a host may set it.
     show_engine_facts: bool = false,
@@ -1759,7 +1759,7 @@ pub const DisplayWindow = struct {
             }
         }
 
-        return DisplayWindow{
+        var opened = DisplayWindow{
             .window = window,
             .renderer = renderer,
             .texture = texture,
@@ -1775,6 +1775,8 @@ pub const DisplayWindow = struct {
             .save_manager = sm,
             .current_tick_interval_ms = vm_mod.DEFAULT_TICK_INTERVAL_MS,
         };
+        if (audio_opened) opened.read_sound();
+        return opened;
     }
 
     /// Creates a window that draws only into its canvas (P32-02a, P36-03). It needs no display
@@ -4129,6 +4131,7 @@ pub const DisplayWindow = struct {
 
         // Trigger procedural music and cue audio reactions (P16-01, P16-03, D-019)
         self.audio_bridge.hold_music(self.holds_clock());
+        self.audio_bridge.preview_music(self.menu.open and self.menu.page == .sound);
         self.audio_bridge.process_scene_and_cues(frame.get_current_scene(), frame.get_current_score());
         display_mod.follow_music_clock(self.audio_bridge, frame.get_music_score(), frame.music_clock, frame.music_armed, frame.music_layers, frame.music_fades);
 
@@ -5138,6 +5141,7 @@ pub const DisplayWindow = struct {
     /// what this window can do. The browser's host sets its own offers.
     fn sync_menu(self: *DisplayWindow) void {
         for (&self.menu.occupied, 0..) |*held, i| held.* = self.save_manager.slots[i].occupied;
+        self.menu.offers.music = if (self.audio_bridge.soundtrack) |st| st.tracks.len > 0 else false;
         if (!self.menu_host_offers) {
             self.menu.offers.slots = menu_mod.SLOTS;
             self.menu.offers.quit = true;
@@ -5163,6 +5167,8 @@ pub const DisplayWindow = struct {
     }
 
     fn menu_action(self: *DisplayWindow, choice: menu_mod.Choice) UserAction {
+        // The new volume first, so the click answers at the volume just chosen.
+        if (choice == .volume) self.apply_sound();
         self.play_sfx(.click);
         return switch (choice) {
             .none => .none,
@@ -5171,6 +5177,7 @@ pub const DisplayWindow = struct {
             .load => |slot| .{ .load_slot = slot },
             .restart => .restart,
             .sound => .toggle_sound,
+            .volume => .set_volume,
             .quit => .quit,
         };
     }
@@ -5183,6 +5190,8 @@ pub const DisplayWindow = struct {
         return switch (sym) {
             Keys.up => self.menu_action(self.menu.input(.up)),
             Keys.down => self.menu_action(self.menu.input(.down)),
+            Keys.left => self.menu_action(self.menu.input(.left)),
+            Keys.right => self.menu_action(self.menu.input(.right)),
             Keys.enter, Keys.kp_enter => self.menu_action(self.menu.input(.enter)),
             Keys.escape => self.menu_action(self.menu.input(.back)),
             key('p') => self.menu_action(self.menu.input(.close)),
@@ -5200,13 +5209,34 @@ pub const DisplayWindow = struct {
         return self.menu_action(self.menu.click(x, y, self.width, self.height));
     }
 
-    /// The desktop window turns its own sound on and off; the browser's page owns its sound.
+    /// The desktop window turns its own sound on and off and keeps the player's choice beside
+    /// the saves; the browser's page owns both.
     fn desktop_menu(self: *DisplayWindow, action: UserAction) UserAction {
-        if (action != .toggle_sound) return action;
-        self.menu.sound_on = !self.menu.sound_on;
-        if (!self.menu.sound_on) self.sound_volume = self.audio_bridge.master_volume;
-        self.audio_bridge.set_master_volume(if (self.menu.sound_on) self.sound_volume else 0);
+        switch (action) {
+            .toggle_sound => {
+                self.menu.sound.on = !self.menu.sound.on;
+                self.apply_sound();
+            },
+            .set_volume => {},
+            else => return action,
+        }
+        // Settings that cannot be written still hold for this visit.
+        if (comptime builtin.os.tag != .freestanding) self.menu.sound.write(self.save_manager.io, self.save_manager.save_dir) catch {};
         return .none;
+    }
+
+    /// The sound the player chose last time (P76-03, D-385).
+    fn read_sound(self: *DisplayWindow) void {
+        self.menu.sound = audio_mod.PlayerSound.read(self.save_manager.io, self.save_manager.save_dir);
+        self.apply_sound();
+    }
+
+    /// Passes the menu's sound settings to the synthesizer. A browser's page starts and stops
+    /// its own sound, so there the switch mutes nothing here.
+    pub fn apply_sound(self: *DisplayWindow) void {
+        var player = self.menu.sound;
+        if (self.menu_host_offers) player.on = true;
+        self.audio_bridge.set_player_sound(player);
     }
 
     /// The game menu (P76-02, D-384): a title, a status line, and one row for each choice.
@@ -5237,6 +5267,8 @@ pub const DisplayWindow = struct {
                     self.draw_row_text(line, r);
                 },
                 .confirm => self.draw_row_text(self.menu.label(if (self.menu.page == .confirm_save) .save else .restart), r),
+                .sound_switch => self.draw_row_text(self.menu.sound_label(), r),
+                .volume => |volume| self.draw_menu_volume(volume, r),
                 .back => self.draw_row_text(self.menu.words(.menu_back), r),
                 .slot => |slot| self.draw_menu_slot(slot, r),
             }
@@ -5255,6 +5287,24 @@ pub const DisplayWindow = struct {
     fn draw_row_text(self: *DisplayWindow, text: []const u8, r: menu_mod.Rect) void {
         const scale: i32 = if (r.h >= 40) 3 else 2;
         self.draw_centred(text, r.y + @divTrunc(r.h - font.FONT_HEIGHT * scale, 2), r, scale, Color.white);
+    }
+
+    /// A volume: its name, then a minus, a cell for each step, and a plus.
+    fn draw_menu_volume(self: *DisplayWindow, volume: menu_mod.Volume, r: menu_mod.Rect) void {
+        const bar = menu_mod.Slider.of(r);
+        const scale: i32 = if (r.h >= 40) 3 else 2;
+        const mid = r.y + @divTrunc(r.h - font.FONT_HEIGHT * scale, 2);
+        // Volumes can be set with the sound off; the row reads as waiting for it.
+        const lit = if (self.menu.sound.on) Color.white else Color.hud_subtext;
+        self.draw_text_fit(self.menu.volume_label(volume), r.x + 16, mid, bar.minus.x - r.x - 24, scale, lit);
+        self.draw_centred("-", mid, bar.minus, scale, lit);
+        self.draw_centred("+", mid, bar.plus, scale, lit);
+        const level = self.menu.level(volume);
+        for (1..audio_mod.VOLUME_STEPS + 1) |step| {
+            const cell = bar.cell(@intCast(step));
+            if (step <= level) self.fill_rect(cell.x, cell.y, cell.w, cell.h, lit);
+            self.draw_rect_outline(cell.x, cell.y, cell.w, cell.h, Color.hud_subtext);
+        }
     }
 
     /// A save slot: its number, the picture kept with it, the room, and how long it had run.
@@ -6874,6 +6924,52 @@ test "P48-25: prop band probe, Look-only hit testing, area-only parts, and E tog
     try std.testing.expectEqual(state_graph.Filter.Kind.all, win.inspector_filter.kind);
 }
 
+test "P76-03: the desktop keeps the player's sound between visits, and its music plays while it is set" {
+    const testing = std.testing;
+    var tmp_dir = testing.tmpDir(.{});
+    defer tmp_dir.cleanup();
+    const base_path = try tmp_dir.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
+    defer testing.allocator.free(base_path);
+    var sm = try save_mod.SaveManager.init(testing.allocator, testing.io, base_path);
+    defer sm.deinit();
+    const frame = std.mem.zeroes(RenderFrame);
+    const music = [_]audio_mod.Music{.{ .name = "Quay", .pattern = std.mem.zeroes(audio_mod.BgmPattern) }};
+    const st = audio_mod.Soundtrack{ .tracks = &music };
+    {
+        var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+        defer win.deinit();
+        win.attach_save_manager(&sm);
+        win.audio_bridge.audio_enabled = true;
+        win.audio_bridge.set_soundtrack(&st);
+        const Do = struct {
+            fn keys(w: *DisplayWindow, f: *const RenderFrame, codes: []const Keycode) !void {
+                for (codes) |code| try testing.expectEqual(UserAction.none, w.desktop_menu(w.menu_key(f, code)));
+            }
+        };
+        _ = win.open_menu(.main);
+        win.render_frame(&frame, false);
+        try testing.expect(win.audio_bridge.music_held and !win.audio_bridge.music_preview);
+        // Resume, Save, Load, Sound.
+        try Do.keys(&win, &frame, &.{ Keys.down, Keys.down, Keys.down, Keys.enter });
+        try testing.expectEqual(menu_mod.Page.sound, win.menu.page);
+        win.render_frame(&frame, false);
+        try testing.expect(win.audio_bridge.music_preview);
+        try Do.keys(&win, &frame, &.{ Keys.enter, Keys.down, Keys.left, Keys.left, Keys.down, Keys.left });
+        try testing.expectEqual(audio_mod.PlayerSound{ .on = false, .music = 8, .effects = 9 }, win.audio_bridge.player);
+        // Off is off whatever the game's own volume, which stays as it was.
+        try testing.expectEqual(@as(u8, 80), win.audio_bridge.master_volume);
+        _ = win.menu_key(&frame, key('p'));
+        win.render_frame(&frame, false);
+        try testing.expect(!win.audio_bridge.music_preview and !win.audio_bridge.music_held);
+    }
+    var next = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
+    defer next.deinit();
+    next.attach_save_manager(&sm);
+    next.read_sound();
+    try testing.expectEqual(audio_mod.PlayerSound{ .on = false, .music = 8, .effects = 9 }, next.audio_bridge.player);
+    try testing.expect(!next.menu.sound.on);
+}
+
 test "P76-02: the menu's text stays inside its panel on every page" {
     const testing = std.testing;
     var tmp_dir = testing.tmpDir(.{});
@@ -6903,7 +6999,7 @@ test "P76-02: the menu's text stays inside its panel on every page" {
         win.attach_save_manager(&sm);
         win.menu.world = &world;
         win.menu.offers.restart = true;
-        for ([_]menu_mod.Page{ .main, .save, .load, .confirm_restart, .confirm_save, .help }) |page| {
+        for ([_]menu_mod.Page{ .main, .save, .load, .confirm_restart, .confirm_save, .sound, .help }) |page| {
             win.menu.show(page);
             if (page == .main) win.menu.say("[Game saved.]");
             var probe = canvas_mod.TextProbe{};

@@ -1153,6 +1153,17 @@ pub const ChiptuneSynth = struct {
         return synth;
     }
 
+    /// Puts the music back where `before` has it. Effects sounding now play on.
+    fn go_back_to(self: *ChiptuneSynth, before: *const ChiptuneSynth) void {
+        const now = self.*;
+        self.* = before.*;
+        self.held = now.held;
+        self.sfx_voices = now.sfx_voices;
+        self.motif_notes = now.motif_notes;
+        self.motif_pos = now.motif_pos;
+        self.motif_wait = now.motif_wait;
+    }
+
     /// Replaces the active soundtrack and clears any BGM, MML, or host SFX state referencing the prior one.
     pub fn set_soundtrack(self: *ChiptuneSynth, soundtrack: ?*const Soundtrack) void {
         self.soundtrack = soundtrack;
@@ -2291,6 +2302,74 @@ const SpinLock = struct {
     }
 };
 
+/// The steps of a player's volume: 0 is silent, `VOLUME_STEPS` the game's own mix.
+pub const VOLUME_STEPS: u8 = 10;
+
+/// The sound a player chose (P76-03, D-385): on or off, and a volume each for the music and the
+/// effects. It scales the mix a game set and never replaces it. A setting of the player's, not
+/// of the run: no save, rewind, or restart touches it.
+pub const PlayerSound = struct {
+    on: bool = true,
+    music: u8 = VOLUME_STEPS,
+    effects: u8 = VOLUME_STEPS,
+
+    /// The desktop's file, beside the game's saves; a page keeps the same three in its storage.
+    pub const FILE = "sound.txt";
+    const MAX_TEXT = 256;
+
+    /// Reads `sound on`, `music 7`, `effects 10`, one to a line. A player can edit the file, so
+    /// a line that is not one of these is passed over and its setting stays as it was.
+    pub fn parse(text: []const u8) PlayerSound {
+        var self = PlayerSound{};
+        var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+        while (lines.next()) |line| {
+            var words = std.mem.tokenizeScalar(u8, line, ' ');
+            const name = words.next() orelse continue;
+            const value = words.next() orelse continue;
+            if (std.mem.eql(u8, name, "sound")) {
+                if (std.mem.eql(u8, value, "on")) self.on = true;
+                if (std.mem.eql(u8, value, "off")) self.on = false;
+                continue;
+            }
+            const level = std.fmt.parseInt(u8, value, 10) catch continue;
+            if (level > VOLUME_STEPS) continue;
+            if (std.mem.eql(u8, name, "music")) self.music = level;
+            if (std.mem.eql(u8, name, "effects")) self.effects = level;
+        }
+        return self;
+    }
+
+    pub fn format(self: PlayerSound, buf: []u8) ![]const u8 {
+        return std.fmt.bufPrint(buf, "sound {s}\nmusic {d}\neffects {d}\n", .{ if (self.on) "on" else "off", self.music, self.effects });
+    }
+
+    /// The settings kept in `dir`; the defaults when there are none to read.
+    pub fn read(io: std.Io, dir: []const u8) PlayerSound {
+        var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+        const path = std.fmt.bufPrint(&path_buf, "{s}/" ++ FILE, .{dir}) catch return .{};
+        var buf: [MAX_TEXT]u8 = undefined;
+        return parse(std.Io.Dir.cwd().readFile(io, path, &buf) catch return .{});
+    }
+
+    /// Writes them through a temporary file, so a stop halfway leaves the old ones whole.
+    pub fn write(self: PlayerSound, io: std.Io, dir: []const u8) !void {
+        const cwd = std.Io.Dir.cwd();
+        try cwd.createDirPath(io, dir);
+        var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+        var tmp_buf: [std.fs.max_path_bytes]u8 = undefined;
+        const path = try std.fmt.bufPrint(&path_buf, "{s}/" ++ FILE, .{dir});
+        const tmp = try std.fmt.bufPrint(&tmp_buf, "{s}/" ++ FILE ++ ".tmp", .{dir});
+        var text: [MAX_TEXT]u8 = undefined;
+        try cwd.writeFile(io, .{ .sub_path = tmp, .data = try self.format(&text) });
+        errdefer cwd.deleteFile(io, tmp) catch {};
+        try cwd.rename(tmp, cwd, path, io);
+    }
+
+    fn scale(volume: u8, level: u8) u8 {
+        return @intCast(@as(u32, volume) * @min(level, VOLUME_STEPS) / VOLUME_STEPS);
+    }
+};
+
 pub const AudioBridge = struct {
     mutex: SpinLock = .{},
     event_queue: [MAX_AUDIO_EVENTS]AudioEvent = undefined,
@@ -2302,8 +2381,15 @@ pub const AudioBridge = struct {
     sfx_volume: u8 = 85,
     bgm_volume: u8 = 75,
 
+    /// What the player chose, over the game's own volumes above (P76-03, D-385).
+    player: PlayerSound = .{},
+
     /// Whether the music is held for a pause; the audio thread copies it to the synthesizer.
     music_held: bool = false,
+    /// Held music plays anyway, so a player hears the volume they are setting. The synthesizer as
+    /// it stood is kept, and put back when this ends, so the game's music goes on from its pause.
+    music_preview: bool = false,
+    before_preview: ?ChiptuneSynth = null,
 
     audio_enabled: bool = false,
     last_scene_hash: u32 = 0,
@@ -2406,6 +2492,19 @@ pub const AudioBridge = struct {
         self.music_held = held;
     }
 
+    /// Lets held music sound while the player sets its volume (P76-03, D-385).
+    pub fn preview_music(self: *AudioBridge, on: bool) void {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        self.music_preview = on;
+    }
+
+    pub fn set_player_sound(self: *AudioBridge, player: PlayerSound) void {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        self.player = player;
+    }
+
     /// Sets master output volume (0..100).
     pub fn set_master_volume(self: *AudioBridge, volume: u8) void {
         self.mutex.lock();
@@ -2495,6 +2594,8 @@ pub const AudioBridge = struct {
         var bgm_vol: u8 = 0;
         var soundtrack_changed = false;
         var next_soundtrack: ?*const Soundtrack = null;
+        var player = PlayerSound{};
+        var preview = false;
 
         {
             self.mutex.lock();
@@ -2513,10 +2614,17 @@ pub const AudioBridge = struct {
             master_vol = self.master_volume;
             sfx_vol = self.sfx_volume;
             bgm_vol = self.bgm_volume;
-            self.synth.held = self.music_held;
+            player = self.player;
+            preview = self.music_preview;
+            self.synth.held = self.music_held and !preview;
         }
 
         // 2. Dispatch soundtrack switch and events to synthesis engine outside lock
+        if (soundtrack_changed) self.before_preview = null;
+        if (!preview) if (self.before_preview) |*before| {
+            self.synth.go_back_to(before);
+            self.before_preview = null;
+        };
         if (soundtrack_changed) {
             self.synth.set_soundtrack(next_soundtrack);
         }
@@ -2552,8 +2660,16 @@ pub const AudioBridge = struct {
             }
         }
 
+        // After the events, so the state put back later has them.
+        if (preview and self.before_preview == null) self.before_preview = self.synth;
+
         // 3. Render audio synthesis into PCM buffer using synchronized volume snapshots
-        self.synth.render_stereo(buffer, master_vol, sfx_vol, bgm_vol);
+        self.synth.render_stereo(
+            buffer,
+            if (player.on) master_vol else 0,
+            PlayerSound.scale(sfx_vol, player.effects),
+            PlayerSound.scale(bgm_vol, player.music),
+        );
     }
 };
 
@@ -4199,4 +4315,78 @@ test "P75-02: held music stops where it stands and goes on from there" {
     paused.render_stereo(&b, 100, 100, 100);
     try testing.expect(std.mem.indexOfNone(i16, &a, &.{0}) != null);
     try testing.expectEqualSlices(i16, &a, &b);
+}
+
+test "P76-03: a player's volumes scale the game's own mix, each its own part" {
+    const music = [_]Music{.{ .name = "Quay", .pattern = test_pattern(120, 60) }};
+    const st = Soundtrack{ .tracks = &music };
+    const Heard = struct {
+        /// The loudest sample of the music alone, or of a click alone.
+        fn peak(soundtrack: ?*const Soundtrack, click: bool, player: PlayerSound) u32 {
+            var bridge = AudioBridge.init();
+            bridge.set_soundtrack(soundtrack);
+            if (soundtrack != null) bridge.set_track(0);
+            if (click) bridge.enqueue_sfx(.click);
+            bridge.set_player_sound(player);
+            var pcm: [8192]i16 = undefined;
+            var top: u32 = 0;
+            for (0..4) |_| {
+                bridge.render_samples(&pcm);
+                for (pcm) |x| top = @max(top, @abs(x));
+            }
+            return top;
+        }
+    };
+    const full = Heard.peak(&st, false, .{});
+    const click = Heard.peak(null, true, .{});
+    try testing.expect(full > 100 and click > 100);
+    // Half is about half; none is silence; and neither touches the other.
+    const half = Heard.peak(&st, false, .{ .music = 5 });
+    try testing.expect(half > full * 4 / 10 and half < full * 6 / 10);
+    try testing.expectEqual(@as(u32, 0), Heard.peak(&st, false, .{ .music = 0 }));
+    try testing.expectEqual(full, Heard.peak(&st, false, .{ .effects = 0 }));
+    try testing.expectEqual(@as(u32, 0), Heard.peak(null, true, .{ .effects = 0 }));
+    try testing.expectEqual(click, Heard.peak(null, true, .{ .music = 0 }));
+    try testing.expectEqual(@as(u32, 0), Heard.peak(&st, true, .{ .on = false }));
+}
+
+test "P76-03: held music sounds while its volume is set, then goes on from where it was held" {
+    const music = [_]Music{.{ .name = "Quay", .pattern = test_pattern(120, 60) }};
+    const st = Soundtrack{ .tracks = &music };
+    var plain = AudioBridge.init();
+    var tried = AudioBridge.init();
+    var a: [4096]i16 = undefined;
+    var b: [4096]i16 = undefined;
+    for ([_]*AudioBridge{ &plain, &tried }) |bridge| {
+        bridge.set_soundtrack(&st);
+        bridge.set_track(0);
+    }
+    for (0..20) |_| {
+        plain.render_samples(&a);
+        tried.render_samples(&b);
+    }
+    tried.hold_music(true);
+    tried.render_samples(&b);
+    try testing.expect(std.mem.indexOfNone(i16, &b, &.{0}) == null);
+    tried.preview_music(true);
+    var heard = false;
+    for (0..7) |_| {
+        tried.render_samples(&b);
+        if (std.mem.indexOfNone(i16, &b, &.{0}) != null) heard = true;
+    }
+    try testing.expect(heard);
+    tried.preview_music(false);
+    tried.render_samples(&b);
+    try testing.expect(std.mem.indexOfNone(i16, &b, &.{0}) == null);
+    tried.hold_music(false);
+    plain.render_samples(&a);
+    tried.render_samples(&b);
+    try testing.expectEqualSlices(i16, &a, &b);
+}
+
+test "P76-03: the sound file reads back, and a line that is damaged changes nothing" {
+    var buf: [PlayerSound.MAX_TEXT]u8 = undefined;
+    const chosen = PlayerSound{ .on = false, .music = 0, .effects = 7 };
+    try testing.expectEqual(chosen, PlayerSound.parse(try chosen.format(&buf)));
+    try testing.expectEqual(PlayerSound{ .music = 3 }, PlayerSound.parse("music 3\r\neffects 11\nsound maybe\nmusic\neffects -1\n\xff\x00"));
 }

@@ -1936,11 +1936,21 @@ pub const WasmRuntime = struct {
     /// What the menu may offer here: the slots and the sound are the page's to say.
     fn sync_menu(self: *WasmRuntime) void {
         self.read_slots();
+        self.window.audio_bridge = &self.audio;
         const menu = &self.window.menu;
         const program = self.compiled_program();
         menu.offers.slots = if (program != null) self.slots_kept else 0;
         menu.offers.restart = self.decks.len > 0;
         host_mod.sync_menu(menu, self.active_world(), program, self.player_entity);
+    }
+
+    /// The volumes a page kept (P76-03, D-385); past the top step is the top step.
+    pub fn set_volumes(self: *WasmRuntime, music: u32, effects: u32) void {
+        const top = audio_mod.VOLUME_STEPS;
+        self.window.audio_bridge = &self.audio;
+        self.window.menu.sound.music = @intCast(@min(music, top));
+        self.window.menu.sound.effects = @intCast(@min(effects, top));
+        self.window.apply_sound();
     }
 
     /// Carries out what the menu picked.
@@ -2016,9 +2026,11 @@ pub const WasmRuntime = struct {
                     // A script button that holds P keeps it here too.
                     'p', 'P' => if (self.pause_key_taken()) return .none else renderer.key('p'),
                     '1'...'9', 13, 27 => code,
-                    // The DOM's numbers for the arrows are also two characters, `&` and `(`.
+                    // The DOM's numbers for the arrows are also characters, such as `&` and `(`.
                     38 => if (ev.kind == .char) return .none else renderer.Keys.up,
                     40 => if (ev.kind == .char) return .none else renderer.Keys.down,
+                    37 => if (ev.kind == .char) return .none else renderer.Keys.left,
+                    39 => if (ev.kind == .char) return .none else renderer.Keys.right,
                     else => return .none,
                 };
                 const tag = try self.menu_choice(w.menu_key(self.capture(), sym));
@@ -3169,8 +3181,23 @@ pub fn export_runtime(comptime decks: []const Deck) void {
         fn wasm_set_sound(on: u8) callconv(.c) void {
             if (runtime()) |rt| {
                 rt.window.menu.offers.sound = true;
-                rt.window.menu.sound_on = on != 0;
+                rt.window.menu.sound.on = on != 0;
             }
+        }
+
+        /// The volumes the page kept from the last visit, 0 to 10 (P76-03, D-385); call it after
+        /// each `wasm_init`. Without it both are at 10, the game's own mix.
+        fn wasm_set_volumes(music: u32, effects: u32) callconv(.c) void {
+            if (runtime()) |rt| rt.set_volumes(music, effects);
+        }
+
+        /// The volumes as the menu left them, for the page to keep.
+        fn wasm_music_volume() callconv(.c) u32 {
+            return if (runtime()) |rt| rt.window.menu.sound.music else audio_mod.VOLUME_STEPS;
+        }
+
+        fn wasm_effects_volume() callconv(.c) u32 {
+            return if (runtime()) |rt| rt.window.menu.sound.effects else audio_mod.VOLUME_STEPS;
         }
 
         /// 1 once after the menu's Sound was picked. A page asks inside the click or key it just
@@ -3401,6 +3428,9 @@ pub fn export_runtime(comptime decks: []const Deck) void {
     @export(&Exports.wasm_save_changed, .{ .name = "wasm_save_changed" });
     @export(&Exports.wasm_save_select, .{ .name = "wasm_save_select" });
     @export(&Exports.wasm_set_sound, .{ .name = "wasm_set_sound" });
+    @export(&Exports.wasm_set_volumes, .{ .name = "wasm_set_volumes" });
+    @export(&Exports.wasm_music_volume, .{ .name = "wasm_music_volume" });
+    @export(&Exports.wasm_effects_volume, .{ .name = "wasm_effects_volume" });
     @export(&Exports.wasm_sound_asked, .{ .name = "wasm_sound_asked" });
     @export(&Exports.wasm_save_ptr, .{ .name = "wasm_save_ptr" });
     @export(&Exports.wasm_save_len, .{ .name = "wasm_save_len" });
@@ -4531,9 +4561,20 @@ test "P76-02: the browser's menu keeps four games, restarts, and asks the page f
     try testing.expect(rt.window.menu.open and rt.window.menu.status().len > 0);
     try testing.expectEqual(@as(i64, 1), Do.coins(rt));
 
-    // Sound is the page's: the menu only asks.
-    _ = try rt.menu_choice(.toggle_sound);
+    // Sound is the page's: the menu's switch only asks.
+    rt.window.menu.close();
+    try Do.keys(rt, &.{ 'p', down, down, down, down, enter, enter });
     try testing.expect(rt.sound_asked);
+    // P76-03: the volumes are the engine's. Effects sit under the switch, as this game has no
+    // music, and the page's kept ones hold until the player moves them.
+    rt.set_volumes(4, 200);
+    try testing.expectEqual(@as(u8, 4), rt.audio.player.music);
+    try testing.expectEqual(@as(u8, 10), rt.audio.player.effects);
+    rt.window.menu.sound.on = false;
+    try Do.keys(rt, &.{ down, 37, 37, 39 });
+    try testing.expectEqual(@as(u8, 9), rt.audio.player.effects);
+    // The page stops its own sound, so the switch never mutes the synthesizer as well.
+    try testing.expect(rt.audio.player.on);
 
     // Restart asks first, goes back to the start of play, fires `Restarted`, and keeps the saves.
     rt.window.menu.close();

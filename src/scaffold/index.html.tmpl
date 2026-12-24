@@ -227,21 +227,46 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   let audio = null;
   let pump = null;
   const soundButton = document.getElementById('sound');
+  // The player's sound (P76-03, D-385): on or off, and the menu's two volumes, 0 to 10, kept in
+  // localStorage between visits.
+  const soundKey = 'bespoke-sound:' + location.pathname;
+  let kept = {};
+  try { kept = JSON.parse(localStorage.getItem(soundKey)) || {}; } catch (e) { /* none kept */ }
+  const level = (v) => (Number.isInteger(v) && v >= 0 && v <= 10 ? v : 10);
+  if (w.wasm_set_volumes) w.wasm_set_volumes(level(kept.music), level(kept.effects));
+  // Sound that was on last time starts at the first click or key, since a browser allows none
+  // before it.
+  let wanted = kept.on === true;
+  const soundText = () => JSON.stringify({
+    on: audio !== null || wanted,
+    music: w.wasm_music_volume ? w.wasm_music_volume() : 10,
+    effects: w.wasm_effects_volume ? w.wasm_effects_volume() : 10,
+  });
+  let soundKept = soundText();
+  const keepSound = () => {
+    const text = soundText();
+    if (text === soundKept) return;
+    soundKept = text;
+    try { localStorage.setItem(soundKey, text); } catch (e) { /* kept for this visit only */ }
+  };
   // The page's button and the menu's Sound turn the same sound on and off.
   const showSound = () => {
     soundButton.textContent = `Sound: ${audio ? 'on' : 'off'}`;
     if (w.wasm_set_sound) w.wasm_set_sound(audio ? 1 : 0);
   };
   const toggleSound = async () => {
+    wanted = false;
     if (audio) {
       clearInterval(pump);
       audio.close();
       audio = null;
       showSound();
+      keepSound();
       return;
     }
     audio = new AudioContext({ sampleRate: w.wasm_audio_sample_rate() });
     showSound();
+    keepSound();
     // A data: URL loads from file:// too, where a Blob URL's opaque origin is refused.
     await audio.audioWorklet.addModule('data:text/javascript;charset=utf-8,' + encodeURIComponent(PLAYER));
     const node = new AudioWorkletNode(audio, 'bespoke-engine', { numberOfInputs: 0, outputChannelCount: [2] });
@@ -262,11 +287,22 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   };
   soundButton.addEventListener('click', toggleSound);
   showSound();
+  // On the window, so it runs after the game's and the button's own handlers, which may have
+  // turned the sound on or off already.
+  const startWanted = () => {
+    if (wanted && navigator.userActivation && !navigator.userActivation.isActive) return;
+    window.removeEventListener('click', startWanted);
+    window.removeEventListener('keydown', startWanted);
+    if (wanted) toggleSound();
+  };
+  window.addEventListener('click', startWanted);
+  window.addEventListener('keydown', startWanted);
   // After a click or a key: a save the menu wrote goes to storage, and a sound it asked for
   // starts now, since a browser starts sound only from the player's own click or key.
   const acted = () => {
     keepSave();
     if (w.wasm_sound_asked && w.wasm_sound_asked()) toggleSound();
+    keepSound();
     draw();
   };
   const frame = () => { draw(); requestAnimationFrame(frame); };

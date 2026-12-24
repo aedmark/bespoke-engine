@@ -877,6 +877,8 @@ phrase MenuHelpText: "Click to walk. Talk to everyone twice."
 
 Restart goes back to the start of play and fires `Restarted(<Player>)`, so a game that keeps facts between runs answers it there.
 
+Sound opens a music and an effects volume (D-385). They scale the levels your scores and effects are written at, and the full setting is your own mix, so balance the game there. The player's choice is kept between visits and is never part of a save.
+
 ### Saves across updates
 
 Every save records which build of the game wrote it (P48-08, D-162). A player's save loads into the same build; a later build refuses it, and the window says the slot is from another version. Declare `save version N` at the top of the script. When a patch fixes something without changing what saved facts mean, keep the number: the new build loads older saves, keeping their facts (matched by name) and restarting every routine from its beginning, and a `when` rule whose condition already holds does not fire again. Write routines so they can pick up from the facts. Raise the number when old saves should no longer load. Each relation holds either entities or numbers in its second slot, never both.

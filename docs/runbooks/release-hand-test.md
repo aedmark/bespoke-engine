@@ -60,7 +60,9 @@ zig build && zig-out/bin/bespoke run scenarios/signal_47/main.bespoke
 - [ ] Press P while the room is moving and music plays. The menu opens, headed "Paused"; the room and the music stop. It lists Resume, Save, Load, Restart, Sound, Help, and Quit, and no State.
 - [ ] Press P again. The room and the music go on, with no other key pressed.
 - [ ] Press P, save to slot 2, and read "[Game saved.]". Save to it again: it asks first. Resume; the game goes on.
-- [ ] Pick Sound twice with the mouse: the music is gone after resuming, then back at its old volume.
+- [ ] Pick Sound. The music plays while this page is open. Lower Music with the left arrow and Effects with the mouse: each changes alone, and each step clicks at the effects volume. At no cells it is silent.
+- [ ] Turn the sound off and on with its switch: silence, then the same volumes. Close the menu; the music goes on from where it stopped.
+- [ ] Quit and run the game again: the volumes are as you left them.
 - [ ] Pick Restart, then Restart again. The game is back at its start and running, and slot 2 still loads.
 - [ ] Play for a few seconds, press P, and load that slot. The game goes on from the save without F8 or Space.
 - [ ] Press F5, play on, then press F9. The game goes back to the F5 moment and keeps running.

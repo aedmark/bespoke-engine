@@ -173,12 +173,32 @@
     try { localStorage.setItem(name, btoa(text)); } catch (e) { /* kept for this visit only */ }
   };
 
+  // The player's sound (P76-03, D-385): on or off, and the menu's two volumes, 0 to 10, kept in
+  // localStorage between visits. Sound that was on last time starts at the first click or key,
+  // since a browser allows none before it.
+  const soundKey = 'bespoke-sound:' + location.pathname;
+  const volume = (v) => (Number.isInteger(v) && v >= 0 && v <= 10 ? v : 10);
+  let soundKept = '';
+  let sound = {};
+  try { sound = JSON.parse(localStorage.getItem(soundKey)) || {}; } catch (e) { /* none kept */ }
+  sound = { on: sound.on === true, music: volume(sound.music), effects: volume(sound.effects) };
+  soundKept = JSON.stringify(sound);
+  let soundWanted = sound.on;
+  const keepSound = () => {
+    sound = { on: soundOn || soundWanted, music: exp.wasm_music_volume(), effects: exp.wasm_effects_volume() };
+    const text = JSON.stringify(sound);
+    if (text === soundKept) return;
+    soundKept = text;
+    try { localStorage.setItem(soundKey, text); } catch (e) { /* kept for this visit only */ }
+  };
+
   function restart() {
     if (!exp) return;
     // A new game rolls from the clock (D-184); the module keeps the seed through rewinds.
     exp.wasm_init(DECK, Date.now() >>> 0, (Math.random() * 0x100000000) >>> 0);
     enableSaves();
     exp.wasm_set_sound(soundOn ? 1 : 0);
+    exp.wasm_set_volumes(sound.music, sound.effects);
     loadProfile();
     lastTickTime = performance.now();
     selectVerb(START_VERB);
@@ -197,6 +217,7 @@
   function acted() {
     keepSave();
     if (exp.wasm_sound_asked()) toggleSound();
+    keepSound();
   }
 
   // The engine's own synthesizer: the proof's soundtrack and effects, played through an
@@ -304,7 +325,7 @@
     }
     // The open menu takes every key, over the page's and the game's own.
     if (exp.wasm_pause_state() === 2 && !exp.wasm_inspector_open()) {
-      const named = { ArrowUp: 38, ArrowDown: 40, Enter: 13, Escape: 27 }[event.key];
+      const named = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Enter: 13, Escape: 27 }[event.key];
       const code = named || (event.key.length === 1 ? event.key.charCodeAt(0) : 0);
       if (code) {
         event.preventDefault();
@@ -400,11 +421,23 @@
   btnSound.addEventListener('click', toggleSound);
   function toggleSound() {
     if (!exp) return;
+    soundWanted = false;
     soundOn = !soundOn;
     exp.wasm_set_sound(soundOn ? 1 : 0);
     btnSound.textContent = soundOn ? 'Sound: on' : 'Sound: off';
     if (soundOn) startSound(); else stopSound();
+    keepSound();
   }
+  // On the window, so it runs after the game's and the button's own handlers, which may have
+  // turned the sound on or off already.
+  function startWanted() {
+    if (!exp || (soundWanted && navigator.userActivation && !navigator.userActivation.isActive)) return;
+    window.removeEventListener('click', startWanted);
+    window.removeEventListener('keydown', startWanted);
+    if (soundWanted) toggleSound();
+  }
+  window.addEventListener('click', startWanted);
+  window.addEventListener('keydown', startWanted);
   verbButtons.forEach((button, index) => button.addEventListener('click', () => selectVerb(index)));
   actionButtons.forEach((button) => button.addEventListener('click', () => deckAction(button)));
 

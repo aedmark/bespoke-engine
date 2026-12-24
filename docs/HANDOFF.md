@@ -16,7 +16,7 @@ Changes: [CHANGELOG.md](CHANGELOG.md). Older sessions: [archive/](archive/README
 
 _Last updated: 2026-12-23 (release 1.16.0, session 174)._
 
-**2.0 is under way:** Phase 76 in the roadmap (the player's experience, `D-382`). `P76-01`, the 1.16 bridge, and `P76-02`, one game menu in both hosts (`src/display/menu.zig`, `D-384`), are done; `P76-03`, sound settings, comes next. The menu was played in the browser, not yet by hand in a desktop window (release runbook, section 2.0).
+**2.0 is under way:** Phase 76 in the roadmap (the player's experience, `D-382`). `P76-01`, the 1.16 bridge, `P76-02`, one game menu in both hosts (`src/display/menu.zig`, `D-384`), and `P76-03`, music and effects volumes kept between visits (`audio.PlayerSound`, `D-385`), are done; `P76-04`, the page as a part the engine supplies, comes next. The menu was played in the browser, not yet by hand in a desktop window (release runbook, section 2.0).
 
 **T.R.S.:** 1.1.0 is pinned to `v1.16.0` and has the Pause button on its own copy of the page; the maintainer uploads it by hand. **Deferred:** `P75-01`, a rewind the script triggers, waits for a game that needs it; its open choices are in the roadmap item.
 
@@ -28,7 +28,7 @@ _Last updated: 2026-12-23 (release 1.16.0, session 174)._
 
 | Suite | Result |
 | --- | --- |
-| Unreleased, `P76-02` (`2026-12-23`, `D-384`) | The same suites as `1.15.0` below pass, and T.R.S. passes its own tests against this engine; each new menu test was broken once and failed. In the browser, Signal 47's menu was played by keys and mouse: save, load after a reload, sound, restart, help. The menu in a desktop window by hand was not run. |
+| Unreleased, `P76-02` and `P76-03` (`2026-12-23`, `D-384`, `D-385`) | The same suites as `1.15.0` below pass, and T.R.S. passes its own tests against this engine; each new menu test was broken once and failed. In the browser, Signal 47's menu was played by keys and mouse: save, load after a reload, sound, restart, help, and both volumes, which came back after a reload with the sound. The menu in a desktop window by hand was not run. |
 | Release `1.16.0` (`2026-12-23`, `D-381` to `D-383`) | The same suites as `1.15.0` below pass, and T.R.S. builds and passes its own tests against this engine. The maintainer passed the desktop check by hand (release runbook, section 2.0). The rest of the release hand-test pass was not run. |
 | Release `1.15.1` (`2026-12-22`, `D-380`) | The same suites as `1.15.0` below pass (`302/302` conformance; the new clock-key tests each broken once and failed); in the browser, R, N, and Space do nothing in a T.R.S. session until F8. The desktop window by hand and the release hand-test pass were not run. |
 | Release `1.15.0` (`2026-12-22`, `D-373` to `D-379`) | `version-check`, `zig build test`, `test-conformance` (`302/302`), `test-template`, `test-fuzz`, `rebuild_site.py`, `build_site.py --check`, `build_studio.py --check`, web budgets, `check_wasm.js`, `wasm_smoke.js`, `check_tutorial.py`, Python unit tests, `manual.py check`, `check_docs.py`, Chrome showcase parity, layout, touch targets, and `studio_smoke.js`, the Linux archives with `check_linux_release.py`, and the browser archive's `SHA256SUMS`, all pass (Linux x86_64). T.R.S. was played in the browser: the log fading, L, LOOK AT ME, and boxes with the log hidden. The desktop window by hand and the release hand-test pass were not run. |
@@ -63,6 +63,7 @@ _Last updated: 2026-12-23 (release 1.16.0, session 174)._
 ## Session log
 
 ### Session 174 (2026-12-23)
+- **`P76-03`, sound settings (`D-385`).** The menu holds the music, so its volume had nothing to be heard by; the Sound page plays from a copy of the synthesizer and puts the original back. `P76-04` should fold the two copies of the page's sound code into one.
 - **`P76-02`, one game menu (`D-384`).** It replaces the desktop's save drawer and the browser's pause sign; the browser keeps four saves. The proofs' render goldens changed only because the developer footer and paused status line name their keys rightly, and the two inspector scenes show Esc. Pages route every key to an open menu before their own shortcuts.
 - **2.0 planned and `1.16.0` released.** `P75-02` (`D-381`), Phase 76 (`D-382`), old-spelling warnings (`D-383`), and the loop-point fix: a synthesizer slightly ahead of the world read the two as a whole pass apart and struck the first beat twice.
 

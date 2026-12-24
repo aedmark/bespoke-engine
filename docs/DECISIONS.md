@@ -4904,6 +4904,22 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** a menu in each page's HTML (two menus again, and none on the desktop); a `menu:` block in the script (new syntax for what a phrase already does); eight slots (more rows than fit at a size a finger can press).
 
+## D-385 A Music and an Effects Volume, Kept Outside the Run (2026-12-23, status: accepted; P76-03, follows D-384, D-381)
+
+**Context.** A page offered sound on or off, and `bespoke run` offered no volume. Both forgot the choice at the end of a visit.
+
+**Decision.** The menu's Sound opens a page: the on and off switch, Music, Effects, and Back. Each volume has ten steps above silence.
+- **A player's volume scales the game's mix and never replaces it** (`AudioBridge.player`, a `PlayerSound`). Step 10, the default, is the mix as it was, sample for sample, so a player can turn a game down but not past what its author set.
+- **It belongs to the player, not the run.** No save, rewind, restart, or `Restarted` handler touches it, and a script cannot read it.
+- **Held music plays while the Sound page is open,** or a player would set its volume in silence. The synthesizer's state is kept when the page opens and put back when it closes, so the game's music goes on from its pause and a marked score stays with its clock (D-300). Effects need nothing: each step clicks at the new volume.
+- **Kept for each game.** The desktop writes `sound.txt` beside the saves, three lines a player can read and edit; a page keeps the same three in `localStorage` under `bespoke-sound:<path>`. Both are untrusted: a value that is not a step is passed over.
+- **Sound that was on last time comes back at the first click or key** in a browser, which allows none before one.
+- **A game with no music has no Music row.** `phrase MenuSound: ""` leaves the whole page out, and an empty `MenuMusic` or `MenuEffects` leaves out one row.
+
+**Consequences.** No syntax, section, or save version. Three new exports, `wasm_set_volumes`, `wasm_music_volume`, and `wasm_effects_volume`. A page that calls none of them still has working volumes for the visit.
+
+**Alternatives:** one master volume (a player who turns down the music loses the cues); a volume for all games on a site (games are mixed differently); storing it in the profile (D-360 is the game's kept facts, and only games that keep some have one).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

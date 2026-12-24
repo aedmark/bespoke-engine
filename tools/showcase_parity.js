@@ -304,6 +304,25 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
         await evaluate("localStorage.removeItem('bespoke-save:' + location.pathname + ':2')");
         console.log(`ok  signal_47: the menu saves to slot 2 and loads it after a reload (tick ${loaded.tick})`);
 
+        // The menu's Sound page (P76-03, D-385): Music two steps down and Effects one, by keys,
+        // kept by the page and back after a reload with no Sound button pressed.
+        const volumes = () => evaluate(`({
+          music: window.parityWasm.wasm_music_volume(),
+          effects: window.parityWasm.wasm_effects_volume(),
+          kept: localStorage.getItem('bespoke-sound:' + location.pathname),
+        })`);
+        await menuKeys(['p', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter',
+          'ArrowDown', 'ArrowLeft', 'ArrowLeft', 'ArrowDown', 'ArrowLeft', 'p']);
+        const quieter = await volumes();
+        assert.deepEqual([quieter.music, quieter.effects], [8, 9], 'the Sound page did not set the Signal 47 volumes');
+        assert.equal(quieter.kept, '{"on":false,"music":8,"effects":9}', 'the page did not keep the volumes');
+        await cdp.send('Page.navigate', { url });
+        await waitFor('a reloaded Signal 47', () => evaluate('window.parityWasm?.wasm_get_tick() >= 1'));
+        const back = await volumes();
+        assert.deepEqual([back.music, back.effects], [8, 9], 'the volumes did not come back after a reload');
+        await evaluate("localStorage.removeItem('bespoke-sound:' + location.pathname)");
+        console.log('ok  signal_47: the menu sets music and effects volumes, and a reload keeps them');
+
         // Clicks on the stage itself, as a player plays: USE on the canvas verb bar, then the
         // Emergency Locker twice. The first click walks over and opens it; the second takes
         // the Spare Fuse, which the item tray then draws. The native stage tests in

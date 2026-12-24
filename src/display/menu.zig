@@ -9,6 +9,7 @@ const std = @import("std");
 const world_mod = @import("../world.zig");
 const phrase_mod = @import("../phrase.zig");
 const command_mod = @import("../command.zig");
+const audio_mod = @import("../audio.zig");
 const World = world_mod.World;
 
 /// Save slots a player sees. The first is also the one a typed SAVE and the desktop's F5 write.
@@ -25,12 +26,16 @@ pub const Page = enum {
     /// Asked first, because each throws away something the player cannot get back.
     confirm_restart,
     confirm_save,
+    /// Sound on or off, and the two volumes (P76-03, D-385).
+    sound,
     help,
     /// The state inspector (D-058), a developer's page: offered only with the developer HUD.
     state,
 };
 
-pub const Row = union(enum) { entry: Entry, slot: u8, confirm, back };
+pub const Row = union(enum) { entry: Entry, slot: u8, confirm, sound_switch, volume: Volume, back };
+
+pub const Volume = enum { music, effects };
 
 /// What a key or a click picked. The menu has already closed or changed page itself.
 pub const Choice = union(enum) {
@@ -40,7 +45,10 @@ pub const Choice = union(enum) {
     save: u8,
     load: u8,
     restart,
+    /// The sound was turned on or off; the host does it, since a browser's page owns its sound.
     sound,
+    /// `GameMenu.sound` holds a new volume.
+    volume,
     quit,
 };
 
@@ -50,13 +58,15 @@ pub const Offers = struct {
     slots: u8 = 0,
     restart: bool = false,
     sound: bool = false,
+    /// The game has music, so its volume is worth a row.
+    music: bool = false,
     state: bool = false,
     quit: bool = false,
 };
 
 pub const Rect = struct { x: i32, y: i32, w: i32, h: i32 };
 
-pub const Input = enum { up, down, enter, back, close };
+pub const Input = enum { up, down, left, right, enter, back, close };
 
 pub const GameMenu = struct {
     open: bool = false,
@@ -67,7 +77,8 @@ pub const GameMenu = struct {
     world: ?*const World = null,
     /// The game has ended, so there is nothing to save.
     over: bool = false,
-    sound_on: bool = true,
+    /// What the player chose. The window passes it to the synthesizer.
+    sound: audio_mod.PlayerSound = .{},
     /// Which slots hold a game, refreshed by the window before each key, click, and draw.
     occupied: [SLOTS]bool = @splat(false),
     /// A `clock: turns` game counts a slot's time in turns.
@@ -91,12 +102,32 @@ pub const GameMenu = struct {
             .save => self.words(.menu_save),
             .load => self.words(.menu_load),
             .restart => self.words(.menu_restart),
-            .sound => self.words(if (self.sound_on) .menu_sound_on else .menu_sound_off),
+            .sound => self.words(.menu_sound),
             .help => self.words(.menu_help),
             .quit => self.words(.menu_quit),
             // A developer's page, so not a phrase.
             .state => "State",
         };
+    }
+
+    pub fn sound_label(self: *const GameMenu) []const u8 {
+        return self.words(if (self.sound.on) .menu_sound_on else .menu_sound_off);
+    }
+
+    pub fn volume_label(self: *const GameMenu, volume: Volume) []const u8 {
+        return self.words(if (volume == .music) .menu_music else .menu_effects);
+    }
+
+    pub fn level(self: *const GameMenu, volume: Volume) u8 {
+        return if (volume == .music) self.sound.music else self.sound.effects;
+    }
+
+    fn set_level(self: *GameMenu, volume: Volume, to: u8) Choice {
+        const at = if (volume == .music) &self.sound.music else &self.sound.effects;
+        const next = @min(to, audio_mod.VOLUME_STEPS);
+        if (at.* == next) return .none;
+        at.* = next;
+        return .volume;
     }
 
     /// Whether the game leaves Save (or Load) in. Leaving one out turns off its keys and its
@@ -139,6 +170,20 @@ pub const GameMenu = struct {
                 buf[0] = .confirm;
                 buf[1] = .back;
                 n = 2;
+            },
+            .sound => {
+                // A switch with one of its two words left out could not say what it would do.
+                if (self.words(.menu_sound_on).len > 0 and self.words(.menu_sound_off).len > 0) {
+                    buf[n] = .sound_switch;
+                    n += 1;
+                }
+                for (std.enums.values(Volume)) |volume| {
+                    if (self.volume_label(volume).len == 0 or (volume == .music and !self.offers.music)) continue;
+                    buf[n] = .{ .volume = volume };
+                    n += 1;
+                }
+                buf[n] = .back;
+                n += 1;
             },
             .help => {
                 buf[0] = .back;
@@ -187,6 +232,11 @@ pub const GameMenu = struct {
                 const at = @min(self.selected, list.len - 1);
                 self.selected = if (in == .down) (at + 1) % list.len else (at + list.len - 1) % list.len;
             },
+            .left, .right => if (self.selected < list.len and list[self.selected] == .volume) {
+                const volume = list[self.selected].volume;
+                const now = self.level(volume);
+                return self.set_level(volume, if (in == .right) now + 1 else now -| 1);
+            },
             .enter => if (self.selected < list.len) return self.pick(list[self.selected]),
             .back => {
                 if (self.page == .main or self.page == .state) return self.leave();
@@ -220,7 +270,7 @@ pub const GameMenu = struct {
                 .restart => self.go(.confirm_restart),
                 .help => self.go(.help),
                 .state => self.go(.state),
-                .sound => return .sound,
+                .sound => self.go(.sound),
                 .quit => return .quit,
             },
             .slot => |slot| {
@@ -235,6 +285,9 @@ pub const GameMenu = struct {
                 self.close();
                 return .restart;
             },
+            .sound_switch => return .sound,
+            // Left, right, or a click on its bar sets a volume; Enter has nothing to pick.
+            .volume => {},
             .back => self.go(if (self.page == .confirm_save) .save else .main),
         }
         return .none;
@@ -278,7 +331,14 @@ pub const GameMenu = struct {
         const at = self.row_at(x, y, screen_w, screen_h) orelse return .none;
         self.selected = at;
         var buf: [MAX_ROWS]Row = undefined;
-        return self.pick(self.rows(&buf)[at]);
+        const row = self.rows(&buf)[at];
+        if (row != .volume) return self.pick(row);
+        const bar = Slider.of(self.row_rect(at, screen_w, screen_h));
+        const now = self.level(row.volume);
+        if (x < bar.minus.x) return .none;
+        if (x < bar.cells.x) return self.set_level(row.volume, now -| 1);
+        if (x >= bar.plus.x) return self.set_level(row.volume, now + 1);
+        return self.set_level(row.volume, @intCast(1 + @divTrunc((x - bar.cells.x) * audio_mod.VOLUME_STEPS, bar.cells.w)));
     }
 
     /// The heading of the page.
@@ -288,6 +348,7 @@ pub const GameMenu = struct {
             .save => self.words(.menu_save),
             .load => self.words(.menu_load),
             .help => self.words(.menu_help),
+            .sound => self.words(.menu_sound),
             .confirm_restart => self.words(.menu_restart_ask),
             .confirm_save => self.words(.menu_save_over),
         };
@@ -306,6 +367,32 @@ pub const GameMenu = struct {
         else
             std.fmt.bufPrint(&num, "{d}:{d:0>2}", .{ tick / 60, tick % 60 }) catch return "";
         return phrase_mod.fill(self.words(.menu_played), &.{.{ .slot = "time", .value = t }}, buf) catch "";
+    }
+};
+
+/// A volume row's bar, on the row's right: a minus, one cell for each step, and a plus.
+pub const Slider = struct {
+    minus: Rect,
+    cells: Rect,
+    plus: Rect,
+
+    pub fn of(r: Rect) Slider {
+        const side: i32 = 48;
+        const x = r.x + @divTrunc(r.w * 2, 5);
+        const right = r.x + r.w - side;
+        return .{
+            .minus = .{ .x = x, .y = r.y, .w = side, .h = r.h },
+            .cells = .{ .x = x + side, .y = r.y, .w = right - x - side, .h = r.h },
+            .plus = .{ .x = right, .y = r.y, .w = side, .h = r.h },
+        };
+    }
+
+    /// The cell for `step`, 1 to `VOLUME_STEPS`.
+    pub fn cell(self: Slider, step: u8) Rect {
+        const steps: i32 = audio_mod.VOLUME_STEPS;
+        const left = @divTrunc(self.cells.w * (step - 1), steps);
+        const right = @divTrunc(self.cells.w * step, steps);
+        return .{ .x = self.cells.x + left + 2, .y = self.cells.y + 8, .w = right - left - 4, .h = @max(self.cells.h - 16, 1) };
     }
 };
 
@@ -388,7 +475,7 @@ test "P76-02: every row of every page is inside the frame and a click lands on i
     var buf: [MAX_ROWS]Row = undefined;
     for ([_][2]i32{ .{ 1280, 720 }, .{ 640, 360 } }) |size| {
         for (std.enums.values(Page)) |page| {
-            var menu = GameMenu{ .page = page, .offers = .{ .slots = SLOTS, .restart = true, .sound = true, .state = true, .quit = true } };
+            var menu = GameMenu{ .page = page, .offers = .{ .slots = SLOTS, .restart = true, .sound = true, .music = true, .state = true, .quit = true } };
             const box = menu.panel(size[0], size[1]);
             try testing.expect(box.x >= 0 and box.y >= 0 and box.y + box.h <= size[1]);
             var bottom = box.y;
@@ -410,4 +497,53 @@ test "P76-02: a slot's time reads as a clock or as turns" {
     try testing.expectEqualStrings("1:00:05 played", menu.slot_time(3605, &buf));
     menu.turns = true;
     try testing.expectEqualStrings("45 turns", menu.slot_time(45, &buf));
+}
+
+test "P76-03: the Sound page's rows are the game's, and keys and clicks set each volume" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var buf: [MAX_ROWS]Row = undefined;
+    var menu = GameMenu{ .world = &world, .offers = .{ .sound = true, .music = true } };
+    menu.show(.main);
+    try testing.expectEqual(Choice.none, menu.pick(.{ .entry = .sound }));
+    try testing.expectEqual(Page.sound, menu.page);
+    try testing.expectEqual(@as(usize, 4), menu.rows(&buf).len);
+    try testing.expectEqual(Choice.sound, menu.input(.enter));
+
+    // The keys stop at each end and say when nothing changed.
+    _ = menu.input(.down);
+    try testing.expectEqual(Choice.none, menu.input(.right));
+    try testing.expectEqual(Choice.volume, menu.input(.left));
+    try testing.expectEqual(@as(u8, 9), menu.sound.music);
+    try testing.expectEqual(audio_mod.VOLUME_STEPS, menu.sound.effects);
+    for (0..12) |_| _ = menu.input(.left);
+    try testing.expectEqual(@as(u8, 0), menu.sound.music);
+    try testing.expectEqual(Choice.none, menu.input(.left));
+
+    // A click on a cell sets that step; the ends step by one; the word alone does nothing.
+    for ([_][2]i32{ .{ 1280, 720 }, .{ 640, 360 } }) |size| {
+        const r = menu.row_rect(2, size[0], size[1]);
+        const bar = Slider.of(r);
+        const y = r.y + @divTrunc(r.h, 2);
+        for (1..audio_mod.VOLUME_STEPS + 1) |step| {
+            const c = bar.cell(@intCast(step));
+            menu.sound.effects = 0;
+            try testing.expectEqual(Choice.volume, menu.click(c.x + @divTrunc(c.w, 2), y, size[0], size[1]));
+            try testing.expectEqual(@as(u8, @intCast(step)), menu.sound.effects);
+            try testing.expect(c.x >= bar.cells.x and c.x + c.w <= bar.plus.x);
+        }
+        try testing.expectEqual(Choice.none, menu.click(bar.plus.x + 5, y, size[0], size[1]));
+        try testing.expectEqual(Choice.volume, menu.click(bar.minus.x + 5, y, size[0], size[1]));
+        try testing.expectEqual(@as(u8, 9), menu.sound.effects);
+        try testing.expectEqual(Choice.none, menu.click(r.x + 5, y, size[0], size[1]));
+    }
+
+    // A game with no music has no row for it, and a script leaves a row out as it does an entry.
+    menu.offers.music = false;
+    try testing.expectEqual(@as(usize, 3), menu.rows(&buf).len);
+    try world.set_phrase("MenuEffects", "");
+    try testing.expectEqual(@as(usize, 2), menu.rows(&buf).len);
+    try world.set_phrase("MenuSound", "");
+    try testing.expect(!menu.shows(.sound));
 }
