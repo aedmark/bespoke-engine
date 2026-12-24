@@ -4937,6 +4937,22 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** a script file served beside the page (two files, and a page opened from disk loses it); the script inside the module (a page must run code it fetched as data, which a content policy may refuse); a template that `init` rewrites on demand (it would overwrite the author's words and style); custom elements (a second way to name parts, for no gain).
 
+## D-387 The Phone Panel (2026-12-24, status: accepted; P76-05, follows D-382, D-384, D-386)
+
+**Context.** The window is one 1280x720 frame, drawn once for both hosts (D-097), and a page shrinks it to fit. On a 375 px screen Signal 47's picture is 362 px wide: a 16-pixel row of its text is 4.6 CSS px tall and a menu row about 17, so a player can neither read the game nor hit its rows. A tap on the drawn command bar brings up no keyboard, since no field holds the focus.
+
+**Decision.** Settle a readable minimum, and under it say the same things in the page's own text.
+- **A row of drawn text must measure at least 9 CSS px,** which is a picture 720 px wide. Under that the page shows the phone panel beneath the picture. A narrow window on a desktop gets it too. A device with only a finger (`hover: none`, `pointer: coarse`) has the panel at any width, since nothing else brings up its keyboard: a phone held sideways, or a tablet.
+- **The panel holds the window's words and buttons:** the menu, the log, an open dialogue and its choices, a message box, the verbs, what is carried, the party, the notes, a hint, and a field for typed commands. Its text is 16 px, below which a phone's browser zooms in on a field, and its controls are at least 44 px (P42-06).
+- **The engine supplies the rows, and the page draws them.** `src/phone_panel.zig` lists what the window shows, in the window's wording and with the script's phrases; pressing a row does what a click on the drawn thing does. The page holds no rule about what a game offers.
+- **A finger's tap reaches a little.** A tap on the picture that meets nothing acts on the nearest thing within 22 CSS px, half of the 44 px a control must measure. A tap on a drawn dialogue does nothing, since its choices are too small to aim at and are in the panel.
+- **The picture is unchanged.** No golden moves, and a wide screen with a mouse has no panel.
+- **A text-first page** already has its words and a real field, so the panel shows there only with the menu, or beside a picture that takes clicks.
+
+**Consequences.** No syntax, section, or save version. Four new exports (`docs/API.md`) and five new phrases (`HelpTap`, `TouchContinue`, `TouchType`, `TouchSend`, `TouchHint`). A game gets the panel when it is rebuilt with the engine's page script; a page with its own copy of the script stays as it was. The words appear twice on a phone, once too small to read. Held sideways, a phone's picture can be taller than its screen (Signal 47's is 782 by 440 px on 812 by 375), so the player scrolls to the panel. The Harbour page has real text and controls of its own.
+
+**Alternatives:** larger text in the frame (at three times the size the band, verbs, and menu no longer fit, and both hosts would move); a second frame laid out for phones (two layouts to keep, and every game's art to place twice); hiding the drawn words on a phone (the art is composed around them, and the frame would differ by device); page controls written by hand in each page (the five drifted scripts D-386 ended).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

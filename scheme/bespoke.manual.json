@@ -1576,6 +1576,7 @@
             "dispatch_event normalizes browser pointer_down, pointer_move, right_click, key_down, and touch events into walk_to motor intents, verb selection, cue firing, item use, catalyst triggers, [H] hint steps, and timeline scrubbing, hit-testing with the desktop layout.",
             "The engine synthesizer plays in the browser (D-071): the runtime's AudioBridge renders the script's scores or a deck's soundtrack, and the page pulls stereo samples with wasm_audio_render into Web Audio. A deck can own a TemporalHypervisor whose live branch the VM, story, and inspector follow and the timeline records; draft decks play notes on C to B.",
             "I opens the state inspector (D-070, D-098): the desktop State page itself, with the clock paused and the desktop's keys (including E for # engine relations) sent as DOM key codes.",
+            "On a screen where the frame's text would measure under 9 CSS px a row, or on a touch-only device, the page shows the phone panel: src/phone_panel.zig lists the window's words and buttons as rows, the engine's page script draws them as page text with 44 px controls, and wasm_panel_press does what a click on the drawn thing does (D-387). A finger's tap goes through wasm_on_tap, which reaches the nearest thing within 22 CSS px.",
             "Script decks (wasm.script_deck_with) compile a game's or a proof's script in the browser, start it with host.start_script, and tick through host.tick. Verbs on people and props fire LooksAt, TalksTo, Takes, or Uses for the deck's player; the number keys answer an open dialogue; the stage shows only the current scene, as on desktop (D-066, D-069).",
             "The showcase gives each proof its own page (D-122); build_site.py embeds bespoke-proofs.wasm into all nineteen. The homepage loads no proof runtime. tools/wasm_smoke.js exercises both modules in Node."
           ],
@@ -1588,6 +1589,7 @@
             {"label": "Architectural Decision D-047", "target": "docs/DECISIONS.md#d-047", "kind": "decision"},
             {"label": "Architectural Decision D-097", "target": "docs/DECISIONS.md#d-097", "kind": "decision"},
             {"label": "Shared Canvas", "target": "src/display/canvas.zig", "kind": "source"},
+            {"label": "Phone Panel Rows", "target": "src/phone_panel.zig", "kind": "source"},
             {"label": "Proof Decks", "target": "proofs/wasm_deck.zig", "kind": "source"},
             {"label": "Zig Wasm32 Build Step", "target": "build.zig", "kind": "source"},
             {"label": "Site Showcase Generator", "target": "tools/build_site.py", "kind": "source"},

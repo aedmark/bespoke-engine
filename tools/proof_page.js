@@ -61,7 +61,9 @@ window.bespokePage = (() => {
     // keeps the truth (taking an item in hand selects USE), so the buttons follow it each frame.
     drawn({ w }) {
       const active = w.wasm_active_verb();
-      verbButtons.forEach((button, i) => button.classList.toggle('active', i === active));
+      // On a phone the engine's panel has the verbs, so the page's own row steps aside (P76-05).
+      const phone = document.documentElement.classList.contains('bespoke-phone');
+      verbButtons.forEach((button, i) => { button.classList.toggle('active', i === active); button.hidden = phone; });
     },
     // One module holds every deck, so a key a deck does not use must not reach the runtime,
     // where a number would load another proof. Every key ends here.

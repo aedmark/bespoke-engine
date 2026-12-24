@@ -114,6 +114,18 @@ pub const GameMenu = struct {
         return self.words(if (self.sound.on) .menu_sound_on else .menu_sound_off);
     }
 
+    /// What a row says, but for a slot or a volume, which say more than one thing.
+    pub fn row_label(self: *const GameMenu, row: Row) []const u8 {
+        return switch (row) {
+            .entry => |entry| self.label(entry),
+            .confirm => self.label(if (self.page == .confirm_save) .save else .restart),
+            .sound_switch => self.sound_label(),
+            .volume => |volume| self.volume_label(volume),
+            .back => self.words(.menu_back),
+            .slot => "",
+        };
+    }
+
     pub fn volume_label(self: *const GameMenu, volume: Volume) []const u8 {
         return self.words(if (volume == .music) .menu_music else .menu_effects);
     }
@@ -122,7 +134,7 @@ pub const GameMenu = struct {
         return if (volume == .music) self.sound.music else self.sound.effects;
     }
 
-    fn set_level(self: *GameMenu, volume: Volume, to: u8) Choice {
+    pub fn set_level(self: *GameMenu, volume: Volume, to: u8) Choice {
         const at = if (volume == .music) &self.sound.music else &self.sound.effects;
         const next = @min(to, audio_mod.VOLUME_STEPS);
         if (at.* == next) return .none;
@@ -396,8 +408,8 @@ pub const Slider = struct {
     }
 };
 
-/// Room for the title and the status line, for the help text, and below the rows. Rows are tall
-/// enough to touch when a page shows the 1280-pixel frame at phone width (P76-05 checks that).
+/// Room for the title and the status line, for the help text, and below the rows. On a phone,
+/// where a row here is under 20 CSS pixels tall, the page's panel has the same rows (D-387).
 const HEAD: i32 = 104;
 const FOOT: i32 = 18;
 const GAP: i32 = 8;

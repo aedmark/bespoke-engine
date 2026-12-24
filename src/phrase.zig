@@ -86,6 +86,11 @@ pub const Key = enum {
     help_typed,
     help_choose,
     help_menu,
+    help_tap,
+    touch_continue,
+    touch_type,
+    touch_send,
+    touch_hint,
 };
 
 pub const Entry = struct {
@@ -181,6 +186,12 @@ pub const ENTRIES = [_]Entry{
     .{ .name = "HelpTyped", .english = "Type what you want to do, and press Enter." },
     .{ .name = "HelpChoose", .english = "Press a number, or click, to answer a question." },
     .{ .name = "HelpMenu", .english = "Press P to open and close this menu." },
+    // The phone panel (P76-05, D-387), whose Help is one line for a player with no mouse.
+    .{ .name = "HelpTap", .english = "Pick a verb, then tap something in the picture." },
+    .{ .name = "TouchContinue", .english = "Continue" },
+    .{ .name = "TouchType", .english = "Type a command" },
+    .{ .name = "TouchSend", .english = "Send" },
+    .{ .name = "TouchHint", .english = "Hint" },
 };
 
 comptime {

@@ -1346,7 +1346,7 @@ phrase HintRoom: "Seek out the {room}."
 - `phrase <Key>: "<text>"` replaces one sentence the engine writes. The text may use the key's placeholders, in any order, and no others; an unknown key is refused with a suggestion. A build has one language.
 - Text may be any UTF-8. The built-in 5x7 font draws printable ASCII, Latin-1 Supplement (`U+00A0` to `U+00FF`), common Latin Extended-A letters, and typographic punctuation (en and em dashes, curly quotes, ellipsis, and the euro sign) on both the desktop window and the browser canvas; unsupported characters render as `?`, and text measurement and truncation count characters rather than bytes (`D-179`, `P48-21`).
 - The game menu reads phrases (P76-02, D-384): `MenuTitle`, `MenuResume`, `MenuSave`, `MenuLoad`, `MenuRestart`, `MenuSound`, `MenuSoundOn`, `MenuSoundOff`, `MenuMusic`, `MenuEffects`, `MenuHelp`, `MenuQuit`, `MenuBack`, `MenuRestartAsk`, `MenuSaveOver`, `MenuSlotEmpty`, `MenuSlotDamaged`, `MenuPlayed` (`{time}`), and `MenuTurns` (`{turns}`), with `SaveFailed` for a save that could not be kept. **An entry with no text is left out:** `phrase MenuSave: ""` removes Save, its keys (F2, F5), and the typed word SAVE; `MenuLoad` does the same for loading, though RESTORE still answers after `game over`. `MenuResume` and `MenuBack` must keep some text. `MenuSound` with no text leaves out the Sound page, and `MenuMusic` or `MenuEffects` one volume on it; a game with no scores shows no Music row (P76-03, D-385). A script cannot read or set a player's volumes. The menu's layout is the engine's.
-- The Help page lists `HelpWalk`, `HelpClick`, `HelpVerb`, `HelpType`, `HelpChoose`, and `HelpMenu`, those that hold for the game, then the script's button keys; a text-first game's page holds `HelpTyped` alone; a line with no text is left out, and `MenuHelpText` replaces the whole page.
+- The Help page lists `HelpWalk`, `HelpClick`, `HelpVerb`, `HelpType`, `HelpChoose`, and `HelpMenu`, those that hold for the game, then the script's button keys; a text-first game's page holds `HelpTyped` alone; on a phone `HelpTap` stands for the lines about the mouse and keys (D-387); a line with no text is left out, and `MenuHelpText` replaces the whole page.
 - Other window chrome (cancellations, developer key hints, debug) stays fixed English. The desktop window's own "You can't get there from here." when a click's walk is blocked is window feedback and does not read `CannotGetThere`.
 - `name` and `phrase` are not reserved words.
 
@@ -1415,6 +1415,11 @@ phrase HintRoom: "Seek out the {room}."
 | `HelpTyped` | Type what you want to do, and press Enter. | none |
 | `HelpChoose` | Press a number, or click, to answer a question. | none |
 | `HelpMenu` | Press P to open and close this menu. | none |
+| `HelpTap` | Pick a verb, then tap something in the picture. | none |
+| `TouchContinue` | Continue | none |
+| `TouchType` | Type a command | none |
+| `TouchSend` | Send | none |
+| `TouchHint` | Hint | none |
 
 ### Rooms (P47-11, D-198, D-199)
 

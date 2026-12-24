@@ -176,6 +176,11 @@ jobs:
         env:
           CHROME: google-chrome
         run: node tools/browser_smoke.js --touch-targets
+      - name: Play by touch at phone width (P76-05)
+        timeout-minutes: 4
+        env:
+          CHROME: google-chrome
+        run: node tools/browser_smoke.js --phone
       - name: Check Studio examples against the showcase export (P66-04)
         timeout-minutes: 4
         env:

@@ -9,12 +9,14 @@
   canvas { margin-top: 16px; width: min(96vw, 1280px); image-rendering: pixelated; border: 1px solid #2c3442; }
   p { max-width: 640px; text-align: center; }
   p.dev { color: #7c8698; font-size: 12px; }
+  .bespoke-phone p.dev { display: none; }
+  button { min-height: 44px; padding: 0 12px; }
 </style>
 </head>
 <body>
 <canvas id="stage" width="1280" height="720"></canvas>
 <p id="controls"><button id="sound" type="button">Sound: off</button></p>
-<p id="help" data-first-person="Click something to act on it. Right-click changes the verb. H asks for a hint, and the number keys answer a dialogue.">Click a mark to walk. Right-click changes the verb. H asks for a hint, and the number keys answer a dialogue.</p>
+<p id="help" data-phone="Pick a verb, then tap something in the picture." data-first-person="Click something to act on it. Right-click changes the verb. H asks for a hint, and the number keys answer a dialogue.">Click a mark to walk. Right-click changes the verb. H asks for a hint, and the number keys answer a dialogue.</p>
 <p class="dev">For the developer: F8 shows the engine's HUD (status, timeline, key help, and log), and while it shows, Space pauses, N steps, and R rewinds. I opens the state inspector: arrows select, Enter centres, Backspace goes back, Home resets, F filters.</p>
 <!-- `zig build web` puts the engine's page script in the tag below. It finds the parts of this
      page by their ids; the engine's docs/API.md, "The page script", lists them. -->

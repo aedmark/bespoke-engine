@@ -196,7 +196,7 @@ Open `site/index.html` from `file://`, then again over HTTP (`python3 -m http.se
 - [ ] AUDIO on: music and effects play; AUDIO off: silence.
 - [ ] Fire Escape: the three buttons fill, light, and throw water; the door survives when the water arrives in time.
 - [ ] The three diagrams render in light and dark mode.
-- [ ] **Phone width:** in responsive mode at 375 px, nothing scrolls sideways; the canvas fits; tabs remain usable. Try a real phone if you have one, including touch on the canvas.
+- [ ] **Phone width:** in responsive mode at 375 px, nothing scrolls sideways; the canvas fits; tabs remain usable. Try a real phone if you have one: on Signal 47, the text and buttons under the picture (P76-05) open the menu, pick a verb, answer a choice, and bring up the keyboard to type, and a tap on a door in the picture walks to it.
 - [ ] Leave a deck running for ten minutes; the page stays responsive and memory in the task manager does not climb without limit.
 
 ## 7. Export and Offline Caching

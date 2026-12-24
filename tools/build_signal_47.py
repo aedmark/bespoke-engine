@@ -59,11 +59,6 @@ def build(output: Path, browser_check: bool, force: bool = False) -> None:
         web = project / "web" / "index.html"
         page = web.read_text(encoding="utf-8")
         page = replace_once(page, "<title>signal_47</title>", "<title>Signal 47 - BeSpoke Engine</title>")
-        page = replace_once(
-            page,
-            "  p { max-width: 640px; text-align: center; }",
-            "  p { max-width: 640px; text-align: center; }\n  button { min-height: 44px; padding: 0 12px; }",
-        )
         web.write_text(page, encoding="utf-8")
 
         run(cli, "check", "scripts/main.bespoke", "--root", ".", cwd=project)

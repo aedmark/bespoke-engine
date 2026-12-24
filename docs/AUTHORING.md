@@ -73,6 +73,8 @@ window.bespokePage = {
 <script data-bespoke="harbour.wasm"></script>
 ```
 
+On a phone the picture's own words are too small to read, so the script shows them again beneath it, with buttons for a finger and a field for typing (`P76-05`, `D-387`). You write nothing for this. To match your page, give `#phone-panel`, `#phone-panel button`, and `#phone-panel input` your colours, and use `.bespoke-phone` for what should differ on a phone, such as a line about the mouse to hide. Try it by narrowing the browser's window.
+
 ### Move an older page to the engine's script
 
 A page made before `bespoke page` holds its own copy of the script and keeps working. To move it over:

@@ -2898,6 +2898,81 @@ pub const DisplayWindow = struct {
         return null;
     }
 
+    /// The sentence over the verb bar: the verb, the item in hand, and what is under the pointer.
+    /// Null when there is nothing to say. The phone panel shows it too (P76-05, D-387).
+    pub fn action_sentence(self: *const DisplayWindow, frame: *const RenderFrame, active_vs: ?*const command_mod.VerbSetDecl, buf: []u8) ?[]const u8 {
+        var sentence: ?[]const u8 = null;
+        const held_name: ?[]const u8 = if (self.selected_inventory_item) |sel_idx|
+            (if (sel_idx < frame.inventory_count) words(frame.inventory[sel_idx].get_name()) else null)
+        else
+            self.selected_tool_name(frame);
+
+        if (held_name) |sel_name| {
+            if (self.selected_inventory_item != null and self.hovered_party_member != null) {
+                const p_idx = self.hovered_party_member.?;
+                if (p_idx < frame.party_count) {
+                    const target_name = words(frame.party[p_idx].get_name());
+                    if (p_idx == frame.active_party_index) {
+                        sentence = std.fmt.bufPrint(buf, "[IN HAND: {s}] (Current character)", .{sel_name}) catch null;
+                    } else {
+                        sentence = std.fmt.bufPrint(buf, "Give {s} to {s}", .{ sel_name, target_name }) catch null;
+                    }
+                }
+            } else if (self.hovered_actor) |act_idx| {
+                if (act_idx < frame.entity_count) {
+                    sentence = std.fmt.bufPrint(buf, "Use {s} on {s}", .{ sel_name, words(frame.entities[act_idx].get_name()) }) catch null;
+                }
+            } else if (self.hovered_hotspot) |hs_idx| {
+                if (hs_idx < frame.hotspot_count) {
+                    sentence = std.fmt.bufPrint(buf, "Use {s} on {s}", .{ sel_name, words(frame.hotspots[hs_idx].get_name()) }) catch null;
+                }
+            } else if (self.hovered_wp) |wp_id| {
+                for (frame.waypoints[0..frame.waypoint_count]) |wp| {
+                    if (wp.id == wp_id) {
+                        sentence = std.fmt.bufPrint(buf, "Use {s} on {s}", .{ sel_name, words(wp.get_name()) }) catch null;
+                        break;
+                    }
+                }
+            } else {
+                sentence = std.fmt.bufPrint(buf, "[IN HAND: {s}] (Click target/item to use | Right-Click to cancel)", .{sel_name}) catch null;
+            }
+        } else {
+            const verb_word = if (active_vs) |vs| vs.verbs[self.active_custom_verb].word else switch (self.active_verb) {
+                .walk => "Walk to",
+                .look_at => "Look at",
+                .talk_to => "Talk to",
+                .pick_up => "Take",
+                .use_with => "Use",
+            };
+            if (self.hovered_party_member) |p_idx| {
+                if (p_idx < frame.party_count) {
+                    const target_name = words(frame.party[p_idx].get_name());
+                    if (p_idx == frame.active_party_index) {
+                        sentence = std.fmt.bufPrint(buf, "{s} (Active Character)", .{target_name}) catch null;
+                    } else {
+                        sentence = std.fmt.bufPrint(buf, "Switch to {s}", .{target_name}) catch null;
+                    }
+                }
+            } else if (self.hovered_actor) |act_idx| {
+                if (act_idx < frame.entity_count) {
+                    sentence = std.fmt.bufPrint(buf, "{s} {s}", .{ verb_word, words(frame.entities[act_idx].get_name()) }) catch null;
+                }
+            } else if (self.hovered_hotspot) |hs_idx| {
+                if (hs_idx < frame.hotspot_count) {
+                    sentence = std.fmt.bufPrint(buf, "{s} {s}", .{ verb_word, words(frame.hotspots[hs_idx].get_name()) }) catch null;
+                }
+            } else if (active_vs == null) if (self.hovered_wp) |wp_id| {
+                for (frame.waypoints[0..frame.waypoint_count]) |wp| {
+                    if (wp.id == wp_id) {
+                        sentence = std.fmt.bufPrint(buf, "Walk to {s}", .{words(wp.get_name())}) catch null;
+                        break;
+                    }
+                }
+            };
+        }
+        return sentence;
+    }
+
     /// Returns true when the stage HUD chrome should be drawn and clicked (P68-02, D-320).
     pub fn chrome_visible(self: *const DisplayWindow, frame: *const RenderFrame) bool {
         return self.show_stage_chrome and !frame.hud_hidden;
@@ -4699,78 +4774,7 @@ pub const DisplayWindow = struct {
 
         // 7a. Adventure Action Sentence Line (LucasArts / Sierra Standard)
         var action_sentence_buf: [128]u8 = undefined;
-        var action_sentence: ?[]const u8 = null;
-
-        const held_name: ?[]const u8 = if (self.selected_inventory_item) |sel_idx|
-            (if (sel_idx < frame.inventory_count) words(frame.inventory[sel_idx].get_name()) else null)
-        else
-            self.selected_tool_name(frame);
-
-        if (held_name) |sel_name| {
-            if (self.selected_inventory_item != null and self.hovered_party_member != null) {
-                const p_idx = self.hovered_party_member.?;
-                if (p_idx < frame.party_count) {
-                    const target_name = words(frame.party[p_idx].get_name());
-                    if (p_idx == frame.active_party_index) {
-                        action_sentence = std.fmt.bufPrint(&action_sentence_buf, "[IN HAND: {s}] (Current character)", .{sel_name}) catch null;
-                    } else {
-                        action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Give {s} to {s}", .{ sel_name, target_name }) catch null;
-                    }
-                }
-            } else if (self.hovered_actor) |act_idx| {
-                if (act_idx < frame.entity_count) {
-                    action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Use {s} on {s}", .{ sel_name, words(frame.entities[act_idx].get_name()) }) catch null;
-                }
-            } else if (self.hovered_hotspot) |hs_idx| {
-                if (hs_idx < frame.hotspot_count) {
-                    action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Use {s} on {s}", .{ sel_name, words(frame.hotspots[hs_idx].get_name()) }) catch null;
-                }
-            } else if (self.hovered_wp) |wp_id| {
-                for (frame.waypoints[0..frame.waypoint_count]) |wp| {
-                    if (wp.id == wp_id) {
-                        action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Use {s} on {s}", .{ sel_name, words(wp.get_name()) }) catch null;
-                        break;
-                    }
-                }
-            } else {
-                action_sentence = std.fmt.bufPrint(&action_sentence_buf, "[IN HAND: {s}] (Click target/item to use | Right-Click to cancel)", .{sel_name}) catch null;
-            }
-        } else {
-            const verb_word = if (active_vs) |vs| vs.verbs[self.active_custom_verb].word else switch (self.active_verb) {
-                .walk => "Walk to",
-                .look_at => "Look at",
-                .talk_to => "Talk to",
-                .pick_up => "Take",
-                .use_with => "Use",
-            };
-            if (self.hovered_party_member) |p_idx| {
-                if (p_idx < frame.party_count) {
-                    const target_name = words(frame.party[p_idx].get_name());
-                    if (p_idx == frame.active_party_index) {
-                        action_sentence = std.fmt.bufPrint(&action_sentence_buf, "{s} (Active Character)", .{target_name}) catch null;
-                    } else {
-                        action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Switch to {s}", .{target_name}) catch null;
-                    }
-                }
-            } else if (self.hovered_actor) |act_idx| {
-                if (act_idx < frame.entity_count) {
-                    action_sentence = std.fmt.bufPrint(&action_sentence_buf, "{s} {s}", .{ verb_word, words(frame.entities[act_idx].get_name()) }) catch null;
-                }
-            } else if (self.hovered_hotspot) |hs_idx| {
-                if (hs_idx < frame.hotspot_count) {
-                    action_sentence = std.fmt.bufPrint(&action_sentence_buf, "{s} {s}", .{ verb_word, words(frame.hotspots[hs_idx].get_name()) }) catch null;
-                }
-            } else if (active_vs == null) if (self.hovered_wp) |wp_id| {
-                for (frame.waypoints[0..frame.waypoint_count]) |wp| {
-                    if (wp.id == wp_id) {
-                        action_sentence = std.fmt.bufPrint(&action_sentence_buf, "Walk to {s}", .{words(wp.get_name())}) catch null;
-                        break;
-                    }
-                }
-            };
-        }
-
-        if (action_sentence) |sentence| {
+        if (self.action_sentence(frame, active_vs, &action_sentence_buf)) |sentence| {
             self.draw_text(sentence, 24, bar_y - 24, 2, Color{ .r = 250, .g = 204, .b = 21 });
         }
 
@@ -5200,6 +5204,19 @@ pub const DisplayWindow = struct {
         };
     }
 
+    /// A tap on row `index` of the menu in the phone panel (P76-05, D-387); a volume goes to `level`.
+    pub fn menu_tap(self: *DisplayWindow, index: usize, level: u8) UserAction {
+        self.sync_menu();
+        var buf: [menu_mod.MAX_ROWS]menu_mod.Row = undefined;
+        const list = self.menu.rows(&buf);
+        if (index >= list.len) return .none;
+        self.menu.selected = index;
+        return self.menu_action(switch (list[index]) {
+            .volume => |volume| self.menu.set_level(volume, level),
+            else => |row| self.menu.pick(row),
+        });
+    }
+
     pub fn menu_click(self: *DisplayWindow, frame: *const RenderFrame, x: i32, y: i32) UserAction {
         self.sync_menu();
         if (self.menu.page == .state) {
@@ -5257,20 +5274,14 @@ pub const DisplayWindow = struct {
             self.fill_rect(r.x, r.y, r.w, r.h, if (picked) Color{ .r = 22, .g = 101, .b = 52 } else Color{ .r = 30, .g = 41, .b = 59 });
             self.draw_rect_outline(r.x, r.y, r.w, r.h, if (picked) Color.status_running else Color{ .r = 71, .g = 85, .b = 105 });
             switch (row) {
-                .entry => |entry| {
-                    var line_buf: [96]u8 = undefined;
-                    const text = self.menu.label(entry);
-                    const line = if (entry == .resume_game and !self.pause_key_taken)
-                        std.fmt.bufPrint(&line_buf, "{s} [P]", .{text}) catch text
-                    else
-                        text;
-                    self.draw_row_text(line, r);
-                },
-                .confirm => self.draw_row_text(self.menu.label(if (self.menu.page == .confirm_save) .save else .restart), r),
-                .sound_switch => self.draw_row_text(self.menu.sound_label(), r),
                 .volume => |volume| self.draw_menu_volume(volume, r),
-                .back => self.draw_row_text(self.menu.words(.menu_back), r),
                 .slot => |slot| self.draw_menu_slot(slot, r),
+                else => {
+                    var line_buf: [96]u8 = undefined;
+                    const text = self.menu.row_label(row);
+                    const keyed = row == .entry and row.entry == .resume_game and !self.pause_key_taken;
+                    self.draw_row_text(if (keyed) std.fmt.bufPrint(&line_buf, "{s} [P]", .{text}) catch text else text, r);
+                },
             }
         }
     }
@@ -5316,11 +5327,9 @@ pub const DisplayWindow = struct {
         const px: i32 = if (r.h >= 60) 4 else if (r.h >= 40) 3 else 0;
         const text_x = r.x + 56 + @as(i32, save_mod.THUMB_WIDTH) * px + 16;
         const room = r.x + r.w - text_x - 12;
-        if (!info.occupied) return self.draw_text_fit(self.menu.words(.menu_slot_empty), text_x, mid - 7, room, 2, Color.hud_subtext);
+        const says = self.slot_words(slot);
+        if (says.time_len == 0) return self.draw_text_fit(says.name(), text_x, mid - 7, room, 2, if (info.occupied) Color.cue_alert else Color.hud_subtext);
         const meta = &info.metadata;
-        // A damaged slot whose backup reads shows the backup, which is what loading it restores.
-        const readable = !info.corrupted or info.has_backup;
-        if (!readable) return self.draw_text_fit(self.menu.words(.menu_slot_damaged), text_x, mid - 7, room, 2, Color.cue_alert);
         for (0..save_mod.THUMB_HEIGHT) |ty| for (0..save_mod.THUMB_WIDTH) |tx| {
             const rgb = save_mod.unpack_rgb332(meta.thumbnail[ty * save_mod.THUMB_WIDTH + tx]);
             self.fill_rect(
@@ -5331,12 +5340,45 @@ pub const DisplayWindow = struct {
                 Color{ .r = rgb.r, .g = rgb.g, .b = rgb.b },
             );
         };
-        var name_buf: [64]u8 = undefined;
-        const raw = meta.get_scene_name();
-        const room_name = if (self.menu.world) |w| dialogue_panel.named(w, raw, &name_buf) else raw;
-        self.draw_text_fit(room_name, text_x, mid - 20, room, 2, Color.white);
-        var time_buf: [64]u8 = undefined;
-        self.draw_text_fit(self.menu.slot_time(meta.current_tick, &time_buf), text_x, mid + 6, room, 2, Color.hud_subtext);
+        self.draw_text_fit(says.name(), text_x, mid - 20, room, 2, Color.white);
+        self.draw_text_fit(says.time(), text_x, mid + 6, room, 2, Color.hud_subtext);
+    }
+
+    /// What a save slot says: the room and how long the game had run, or, with no time, that it
+    /// is empty or damaged.
+    pub const SlotWords = struct {
+        name_buf: [96]u8 = undefined,
+        name_len: usize = 0,
+        time_buf: [64]u8 = undefined,
+        time_len: usize = 0,
+
+        pub fn name(self: *const SlotWords) []const u8 {
+            return self.name_buf[0..self.name_len];
+        }
+
+        pub fn time(self: *const SlotWords) []const u8 {
+            return self.time_buf[0..self.time_len];
+        }
+    };
+
+    pub fn slot_words(self: *const DisplayWindow, slot: u8) SlotWords {
+        const info = &self.save_manager.slots[slot];
+        var out = SlotWords{};
+        // A damaged slot whose backup reads shows the backup, which is what loading it restores.
+        const readable = info.occupied and (!info.corrupted or info.has_backup);
+        var room_buf: [64]u8 = undefined;
+        const raw = info.metadata.get_scene_name();
+        const text = if (!info.occupied)
+            self.menu.words(.menu_slot_empty)
+        else if (!readable)
+            self.menu.words(.menu_slot_damaged)
+        else if (self.menu.world) |w| dialogue_panel.named(w, raw, &room_buf) else raw;
+        out.name_len = text_limits.fit(&out.name_buf, text).len;
+        if (readable) {
+            var time_buf: [64]u8 = undefined;
+            out.time_len = text_limits.fit(&out.time_buf, self.menu.slot_time(info.metadata.current_tick, &time_buf)).len;
+        }
+        return out;
     }
 
     /// The Help lines that hold for this game. A text-first game (D-191) has no verbs to click

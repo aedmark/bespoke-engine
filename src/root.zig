@@ -169,6 +169,7 @@ test "root test imports all modules" {
     _ = @import("save.zig");
     _ = @import("profile.zig");
     _ = @import("wasm.zig");
+    _ = @import("phone_panel.zig");
     _ = @import("hypervisor.zig");
     _ = @import("temporal_snapshot.zig");
 }

@@ -143,6 +143,7 @@ Engine and language terms (fact, routine, expiry tick, branch world, proof, deck
 
 - Documentation check: `python3 tools/check_docs.py`.
 - Touch targets: `CHROME=/path/to/chrome node tools/browser_smoke.js --touch-targets` fails when any control on any showcase page measures under 44 px tall at 375 CSS pixels (P42-06).
+- Playing by touch: `CHROME=/path/to/chrome node tools/browser_smoke.js --phone` plays Signal 47 and The Paper Kingdom with a finger at 375 CSS pixels (P76-05, D-387); it reads the built pages, so rebuild them first.
 - Unit tests: `zig test src/world.zig`.
 - Full build and test: `zig build test` (engine, proofs, the Studio, Harbour, and Signal 47); `zig build test-engine`, `zig build test-proofs`, `zig build test-studio`, `zig build test-harbour`, and `zig build test-signal-47` run each side alone.
 - Proofs of concept: `zig build run-proof -- --<proof> [--headless]` (see `bespoke-proofs --help`).

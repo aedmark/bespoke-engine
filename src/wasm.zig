@@ -58,6 +58,7 @@ const menu_mod = @import("display/menu.zig");
 const ListWriter = @import("list_writer.zig").ListWriter;
 const renderer = @import("display/renderer.zig");
 const save_mod = @import("save.zig");
+const phone_panel = @import("phone_panel.zig");
 const beats_mod = @import("display/beats.zig");
 const talk_mod = @import("display/talk.zig");
 const balloons_mod = @import("display/balloons.zig");
@@ -404,6 +405,10 @@ pub const BrowserActionTag = enum(u8) {
 /// Sentinel returned by `wasm_known_value` / `query_known_value` when unknown or unset.
 /// Axis values are bounded to -10..+10 (P45-01).
 pub const UNKNOWN_VALUE: i32 = -128;
+
+/// The furthest a tap looks for something, in frame pixels (P76-05): past this it would act on
+/// things the finger was nowhere near, whatever a page asks for.
+const MAX_REACH: i32 = 96;
 
 // =============================================================================
 // 1. Pure Zig RGBA8888 Canvas Framebuffer Renderer (P19-01, D-001, D-022)
@@ -2735,6 +2740,115 @@ pub const WasmRuntime = struct {
         }
     }
 
+    /// The window's words as rows for a page too small to read them in (P76-05, D-387).
+    pub fn phone_rows(self: *WasmRuntime, out: *phone_panel.Rows) void {
+        // The buttons' words are phrases, which the menu reads from the world it is given here.
+        self.sync_menu();
+        const frame = self.capture();
+        phone_panel.build(out, self.screen(frame), frame, .{
+            .locked = host_mod.input_locked(self.active_world()),
+            .hints = if (self.program) |*p| p.goals.items.len > 0 else false,
+        });
+    }
+
+    /// A row of the phone panel was pressed: what a click on the drawn thing does, in the order
+    /// `route_event` tries, so a menu, a waiting message, and a scripted beat hold here too.
+    /// `kind`, `arg`, and `value` come from a page, so each is checked against what is there.
+    pub fn press_row(self: *WasmRuntime, kind: u8, arg: usize, value: u8) !BrowserActionTag {
+        const row = std.enums.fromInt(phone_panel.Kind, kind) orelse return .none;
+        if (self.inspector_open) return .none;
+        const w = self.window;
+        if (w.menu.open) {
+            if (row != .entry and row != .volume) return .none;
+            self.sync_menu();
+            return try self.menu_choice(w.menu_tap(arg, value));
+        }
+        if (self.messages.pending()) {
+            if (row != .next) return .none;
+            _ = self.messages.advance();
+            return .message_dismissed;
+        }
+        if (host_mod.input_locked(self.active_world())) return .none;
+        const frame = self.capture();
+        _ = self.screen(frame);
+        switch (row) {
+            .choice => {
+                if (arg >= self.choice_count()) return .none;
+                try self.answer(arg);
+                return .dialogue_answered;
+            },
+            .verb => {
+                if (self.sync_verbset(frame)) |set| {
+                    if (arg >= set.verbs.len) return .none;
+                    self.active_custom_verb = @intCast(arg);
+                } else self.active_verb = std.enums.fromInt(WasmVerb, arg) orelse return .none;
+                self.selected_item = .none;
+                return .verb_changed;
+            },
+            .item => return if (arg < frame.inventory_count) try self.click_item(frame.inventory[arg].entity) else .none,
+            .member => return if (try self.switch_member(arg)) .party_switched else .none,
+            .note_key => return if (arg < draft_mod.MAX_NOTES) try self.play_note("CDEFGAB8"[arg]) else .none,
+            .hint => return try self.show_hint(),
+            else => return .none,
+        }
+    }
+
+    /// A finger's tap on the picture (P76-05, D-387). A prop a few CSS pixels wide is a hard thing
+    /// to hit, so a tap on nothing acts on the nearest thing within `reach` frame pixels.
+    pub fn tap(self: *WasmRuntime, x: i32, y: i32, reach: i32) !BrowserActionTag {
+        const at = self.tap_point(x, y, reach) orelse return .none;
+        return try self.dispatch_event(.{ .kind = .pointer_down, .x = at.x, .y = at.y });
+    }
+
+    /// Where a tap lands: the point itself when something is there or nothing is near; null on an
+    /// open dialogue's card, whose drawn choices are too close together to tell apart by touch.
+    fn tap_point(self: *WasmRuntime, x: i32, y: i32, reach: i32) ?CanvasPoint {
+        const raw = CanvasPoint{ .x = x, .y = y };
+        if (reach <= 0 or self.window.menu.open or self.inspector_open or self.messages.pending()) return raw;
+        if (x < 0 or y < 0 or x >= CANVAS_WIDTH or y >= CANVAS_HEIGHT) return raw;
+        const frame = self.capture();
+        const w = self.screen(frame);
+        const card: ?renderer.Rect = if (w.active_balloon) |*b| w.dialogue_panel_for(b).rect else null;
+        if (card) |r| if (r.contains(x, y)) return null;
+        // The bars, the timeline, and the distaff are the window's own buttons.
+        const chrome = w.chrome_visible(frame);
+        const floor: i32 = if (chrome) renderer.bar_band_top(CANVAS_HEIGHT) - 6 else CANVAS_HEIGHT;
+        if (y >= floor or (chrome and w.dev_hud and renderer.on_timeline(x, y, CANVAS_WIDTH))) return raw;
+        if (frame.distaff.enabled and renderer.get_distaff_panel_rect(CANVAS_WIDTH, CANVAS_HEIGHT).contains(x, y)) return raw;
+        const STEP = 8;
+        var r: i32 = 0;
+        while (r <= @min(reach, MAX_REACH)) : (r += STEP) {
+            // Points along the ring's square, near enough to a circle at these sizes.
+            var side: i32 = -r;
+            while (side <= r) : (side += STEP) {
+                for ([_]CanvasPoint{
+                    .{ .x = x + side, .y = y - r },
+                    .{ .x = x + side, .y = y + r },
+                    .{ .x = x - r, .y = y + side },
+                    .{ .x = x + r, .y = y + side },
+                }) |p| {
+                    if (p.x < 0 or p.y < 0 or p.x >= CANVAS_WIDTH or p.y >= floor) continue;
+                    if (card) |c| if (c.contains(p.x, p.y)) continue;
+                    if (self.tap_hits(w, frame, p)) return p;
+                }
+            }
+        }
+        return raw;
+    }
+
+    fn tap_hits(self: *WasmRuntime, w: *renderer.DisplayWindow, frame: *const display_mod.RenderFrame, p: CanvasPoint) bool {
+        w.update_hover(frame, p.x, p.y);
+        if (w.hovered_party_member != null) return true;
+        return switch (w.hover_target()) {
+            .none => false,
+            // An unseen player walks nowhere (D-375).
+            .mark => !frame.player_unseen,
+            .prop => true,
+            // The player is in reach of most taps, and is meant only when hit.
+            .person => frame.entities[w.hovered_actor.?].entity != self.player_entity,
+        };
+    }
+
     /// "Walking to <mark>...", and the mark's ring as the walk's target (D-093).
     fn walk_banner(self: *WasmRuntime, wp_id: WaypointId) void {
         self.window.target_wp = wp_id;
@@ -3083,6 +3197,40 @@ pub fn export_runtime(comptime decks: []const Deck) void {
                 return @intFromEnum(tag);
             }
             return 0;
+        }
+
+        /// A finger's tap (P76-05, D-387): a click that, when it meets nothing, acts on the
+        /// nearest thing within `reach` frame pixels.
+        fn wasm_on_tap(x: i32, y: i32, reach: i32) callconv(.c) u8 {
+            if (runtime()) |rt| {
+                const tag = rt.tap(x, y, reach) catch .none;
+                rt.render_frame();
+                return @intFromEnum(tag);
+            }
+            return 0;
+        }
+
+        var panel_rows: phone_panel.Rows = .{};
+
+        /// The phone panel's rows (P76-05, D-387), written afresh at `wasm_panel_ptr`; returns
+        /// their length in bytes. Each is a kind, flags, an `arg`, a value, the length of its
+        /// text (two bytes, low first), and the text.
+        fn wasm_panel_rows() callconv(.c) u32 {
+            const rt = runtime() orelse return 0;
+            rt.phone_rows(&panel_rows);
+            return @intCast(panel_rows.len);
+        }
+
+        fn wasm_panel_ptr() callconv(.c) [*]const u8 {
+            return &panel_rows.buf;
+        }
+
+        /// A press on a row, named by its kind and `arg`; a volume goes to `value`.
+        fn wasm_panel_press(kind: u8, arg: u8, value: u8) callconv(.c) u8 {
+            const rt = runtime() orelse return 0;
+            const tag = rt.press_row(kind, arg, value) catch .none;
+            rt.render_frame();
+            return @intFromEnum(tag);
         }
 
         fn wasm_on_right_click(x: i32, y: i32) callconv(.c) u8 {
@@ -3470,6 +3618,10 @@ pub fn export_runtime(comptime decks: []const Deck) void {
     @export(&Exports.wasm_framebuffer_len, .{ .name = "wasm_framebuffer_len" });
     @export(&Exports.wasm_on_pointer_down, .{ .name = "wasm_on_pointer_down" });
     @export(&Exports.wasm_on_pointer_move, .{ .name = "wasm_on_pointer_move" });
+    @export(&Exports.wasm_on_tap, .{ .name = "wasm_on_tap" });
+    @export(&Exports.wasm_panel_rows, .{ .name = "wasm_panel_rows" });
+    @export(&Exports.wasm_panel_ptr, .{ .name = "wasm_panel_ptr" });
+    @export(&Exports.wasm_panel_press, .{ .name = "wasm_panel_press" });
     @export(&Exports.wasm_on_right_click, .{ .name = "wasm_on_right_click" });
     @export(&Exports.wasm_on_key_down, .{ .name = "wasm_on_key_down" });
     @export(&Exports.wasm_on_char, .{ .name = "wasm_on_char" });
@@ -4653,6 +4805,113 @@ test "P76-02: the browser's menu keeps four games, restarts, and asks the page f
     try testing.expect(!rt.window.menu.shows(.save) and rt.window.menu.shows(.load));
     try testing.expectEqualStrings("Begin again", rt.window.menu.label(.restart));
     try testing.expect((try rt.typed_save("save")) == null);
+}
+
+test "P76-05: the phone panel has the window's words, and a press does what a click there does" {
+    const testing = std.testing;
+    const script =
+        \\speech: click
+        \\phrase TouchContinue: "Go on"
+        \\scene Quay:
+        \\  cast: Hero, Rook
+        \\  props: Rope
+        \\  marks: Pier
+        \\  player Hero
+        \\room Quay:
+        \\  mark Pier at 60 120
+        \\  prop Rope at 220 110
+        \\remember Carries(Hero, Lamp)
+        \\on cue Uses(Hero, Rope):
+        \\  say Rook: "Not that rope."
+        \\on cue Ask(Hero):
+        \\  say Rook: "Which way?"
+        \\  choice "East.":
+        \\    remember Went(Hero, East)
+        \\  choice "West.":
+        \\    remember Went(Hero, West)
+    ;
+    const decks = [_]Deck{script_deck_with("QUAY", script, .{ .player = "Hero", .command_bar = true })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.slots_kept = 4;
+    rt.window.menu.offers.sound = true;
+    rt.window.set_dev_hud(false, false);
+
+    const See = struct {
+        rows: phone_panel.Rows = .{},
+        fn row(self: *@This(), r: *WasmRuntime, kind: phone_panel.Kind, text: []const u8) ?phone_panel.Row {
+            r.phone_rows(&self.rows);
+            var it = phone_panel.Reader{ .rest = self.rows.bytes() };
+            while (it.next()) |got| if (got.kind == kind and std.mem.eql(u8, got.text, text)) return got;
+            return null;
+        }
+        fn press(self: *@This(), r: *WasmRuntime, kind: phone_panel.Kind, text: []const u8) !BrowserActionTag {
+            const got = self.row(r, kind, text) orelse return error.TestExpectedRow;
+            return try r.press_row(@intFromEnum(got.kind), got.arg, got.value);
+        }
+    };
+    var see = See{};
+    try testing.expect(see.row(rt, .type, "Type a command") != null);
+    try testing.expectEqual(phone_panel.PICKED, see.row(rt, .verb, "WALK").?.flags);
+    try testing.expectEqual(BrowserActionTag.item_selected, try see.press(rt, .item, "Lamp"));
+    try testing.expectEqual(phone_panel.PICKED, see.row(rt, .item, "Lamp").?.flags);
+    try testing.expectEqual(BrowserActionTag.verb_changed, try see.press(rt, .verb, "USE"));
+    try testing.expectEqual(@as(u8, 0), see.row(rt, .item, "Lamp").?.flags);
+
+    // A finger beside the rope uses it; a mouse there, or a finger far off, does not.
+    const rope = renderer.prop_anchor(rt.window.art, rt.capture().hotspots[0], CANVAS_WIDTH, CANVAS_HEIGHT);
+    var gap: i32 = 0;
+    while (rt.tap_hits(rt.screen(rt.capture()), rt.capture(), .{ .x = rope.x + gap, .y = rope.y })) gap += 4;
+    gap += 24;
+    try testing.expectEqual(rope.x + gap, rt.tap_point(rope.x + gap, rope.y, 0).?.x);
+    try testing.expect(rt.tap_point(rope.x + gap, rope.y, 75).?.x < rope.x + gap);
+    try testing.expectEqual(rope.x + gap + 200, rt.tap_point(rope.x + gap + 200, rope.y, 10_000).?.x);
+    _ = try rt.tap(rope.x + gap, rope.y, 75);
+    for (0..12) |_| if (!rt.messages.pending()) try rt.step_tick();
+
+    // Its reply waits to be read: the bars do nothing until it is.
+    try testing.expect(see.row(rt, .speaker, "Rook") != null and see.row(rt, .line, "Not that rope.") != null);
+    try testing.expectEqual(phone_panel.WAITS, see.row(rt, .verb, "LOOK").?.flags);
+    try testing.expectEqual(BrowserActionTag.none, try see.press(rt, .verb, "LOOK"));
+    while (rt.messages.pending()) try testing.expectEqual(BrowserActionTag.message_dismissed, try see.press(rt, .next, "Go on"));
+
+    // A choice is answered from its row, never from the small card drawn on the picture.
+    _ = try rt.vm.fire_cue(rt.compiled_program().?, "Ask", rt.player_entity, null, null);
+    try rt.step_tick();
+    while (rt.messages.pending()) _ = try see.press(rt, .next, "Go on");
+    try testing.expectEqual(@as(u8, 1), see.row(rt, .choice, "West.").?.arg);
+    const card = rt.dialogue_panel_now().?.rect;
+    try testing.expectEqual(BrowserActionTag.none, try rt.tap(card.x + @divTrunc(card.w, 2), card.y + card.h - 20, 75));
+    try testing.expectEqual(BrowserActionTag.none, try rt.press_row(@intFromEnum(phone_panel.Kind.choice), 9, 0));
+    try testing.expectEqual(BrowserActionTag.dialogue_answered, try see.press(rt, .choice, "West."));
+    try testing.expect(rt.world.has_fact(rt.player_entity, rt.world.lookup_relation("Went").?, rt.world.lookup_entity("West").?.to_int()));
+
+    // The menu covers the game: its rows alone, and an empty slot has nothing to load.
+    rt.toggle_menu();
+    try testing.expect(see.row(rt, .title, "Paused") != null and see.row(rt, .verb, "LOOK") == null);
+    try testing.expectEqual(BrowserActionTag.none, try rt.press_row(@intFromEnum(phone_panel.Kind.verb), 1, 0));
+    _ = try see.press(rt, .entry, "Save");
+    _ = try see.press(rt, .entry, "2. Empty");
+    try testing.expect(see.row(rt, .note, "[Game saved.]") != null);
+    _ = try see.press(rt, .entry, "Load");
+    try testing.expectEqual(phone_panel.WAITS, see.row(rt, .entry, "1. Empty").?.flags & phone_panel.WAITS);
+    _ = try see.press(rt, .entry, "Back");
+    _ = try see.press(rt, .entry, "Sound");
+    const effects = see.row(rt, .volume, "Effects").?;
+    try testing.expectEqual(@as(u8, 10), effects.value);
+    _ = try rt.press_row(@intFromEnum(effects.kind), effects.arg, 7);
+    try testing.expectEqual(@as(u8, 7), rt.window.menu.sound.effects);
+    _ = try rt.press_row(@intFromEnum(effects.kind), effects.arg, 255);
+    try testing.expectEqual(@as(u8, 10), rt.window.menu.sound.effects);
+    _ = try see.press(rt, .entry, "Back");
+    _ = try see.press(rt, .entry, "Help");
+    try testing.expect(see.row(rt, .note, "Pick a verb, then tap something in the picture.") != null);
+    _ = try see.press(rt, .entry, "Back");
+    _ = try see.press(rt, .entry, "Resume");
+    try testing.expect(!rt.window.menu.open);
+    try testing.expectEqual(BrowserActionTag.none, try rt.press_row(200, 0, 0));
 }
 
 test "P74-09: a number key never restarts a lone game, and a game started again keeps its profile" {

@@ -7,6 +7,7 @@
 // P40-02: --starter path/to/index.html serves and checks a packed starter game instead.
 // P42-03: --showcase-layout checks the showcase at a 375 CSS-pixel viewport.
 // P42-06: --touch-targets fails when any control on any showcase page measures under 44 px tall.
+// P76-05: --phone plays pages by touch at 375 px (tools/phone_check.js).
 // P66-04: --showcase-parity <export-dir> exercises every Studio counterpart in the export.
 'use strict';
 
@@ -17,6 +18,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
 const { parityPages, checkShowcase } = require('./showcase_parity');
+const { checkPhone } = require('./phone_check');
 
 const root = path.resolve(__dirname, '..');
 const chrome = process.env.CHROME || 'google-chrome';
@@ -126,7 +128,7 @@ class Cdp {
   }
 }
 
-async function smoke(pageUrl, { starter = false, layout = false, touchPageNames, showcaseChecks } = {}) {
+async function smoke(pageUrl, { starter = false, layout = false, touchPageNames, showcaseChecks, phone = false } = {}) {
   const child = spawn(chrome, [
     '--headless=new',
     '--no-sandbox',
@@ -164,6 +166,11 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
     };
     if (showcaseChecks) {
       await checkShowcase(cdp, evaluate, waitFor, new URL(pageUrl).origin, showcaseChecks);
+      cdp.close();
+      return;
+    }
+    if (phone) {
+      await checkPhone(cdp, evaluate, waitFor, new URL(pageUrl).origin);
       cdp.close();
       return;
     }
@@ -419,8 +426,11 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
       child.kill('SIGKILL');
       await Promise.race([exited, delay(2000)]);
     }
+    // A late Chrome helper may add a file while the profile goes. rmSync's own retries never
+    // look for new files, so each try here starts over.
+    const removed = () => { fs.rmSync(profile, { recursive: true, force: true }); return true; };
     try {
-      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      await waitFor('Chrome to leave its profile', removed, 5000);
     } catch (error) {
       // The runner discards /tmp after the job. A late Chrome helper must not overturn a
       // completed engine check merely because it held its disposable profile a little longer.
@@ -449,6 +459,12 @@ async function main() {
     await servePages(pages, '/site/index.html', url => smoke(url, { touchPageNames: names }));
     return;
   }
+  if (args.length === 1 && args[0] === '--phone') {
+    const names = ['signal-47.html', 'paper-kingdom.html'];
+    const pages = new Map(names.map(name => [`/site/${name}`, fs.readFileSync(path.join(root, 'site', name))]));
+    await servePages(pages, '/site/signal-47.html', url => smoke(url, { phone: true }));
+    return;
+  }
   if (args.length === 2 && args[0] === '--showcase-parity') {
     const { pages, checks } = parityPages(root, args[1]);
     pages.set('/', fs.readFileSync(path.join(args[1], 'index.html')));
@@ -456,7 +472,7 @@ async function main() {
     return;
   }
   if (args.length !== 2 || args[0] !== '--starter') {
-    throw new Error('usage: node tools/browser_smoke.js [--starter path/to/index.html | --showcase-layout | --touch-targets | --showcase-parity export-dir]');
+    throw new Error('usage: node tools/browser_smoke.js [--starter path/to/index.html | --showcase-layout | --touch-targets | --phone | --showcase-parity export-dir]');
   }
 
   const page = fs.readFileSync(args[1]);

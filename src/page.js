@@ -12,6 +12,12 @@
   const LINE_BYTES = 256;
   // What a browser calls a key, as the runtime's codes; other keys go as characters.
   const NAMED = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Enter: 13, Backspace: 8, Escape: 27, Home: 36 };
+  // A row of the frame's text is 16 of its 1280 pixels. Under this many CSS pixels it cannot be
+  // read, and the phone panel says the same in the page's own text (P76-05, D-387).
+  const READABLE = 9;
+  // A device with only a finger has no keyboard for the drawn command bar, whatever its width.
+  const TOUCH_ONLY = matchMedia('(hover: none) and (pointer: coarse)');
+  const FINGER = 22; // How far from a finger's tap, in CSS pixels, a thing may be and still be meant.
   const EDIT = { Enter: 13, Backspace: 8, Escape: 27, Tab: 9, ArrowUp: 38, ArrowDown: 40 };
 
   const el = (id) => document.getElementById(id);
@@ -31,6 +37,43 @@
   const command = el('command');
   const hintButton = el('hint-btn');
   const startButton = el('start');
+
+  // The phone panel's rows, in the order of `Kind` in src/phone_panel.zig, by the part of the
+  // panel each goes in. The rows of a part that hold a press are buttons.
+  const ROWS = [
+    ['title', 'words'], ['note', 'words'], ['entry', 'menu'], ['volume', 'menu'], ['status', 'status'], ['log', 'log'],
+    ['speaker', 'words'], ['heading', 'words'], ['line', 'words'], ['next', 'answers'], ['choice', 'answers'],
+    ['type', 'type'], ['send', 'type'], ['sentence', 'sentence'], ['verb', 'verbs'], ['item', 'items'],
+    ['member', 'members'], ['note-key', 'notes'], ['hint', 'verbs'],
+  ];
+  const PARTS = ['status', 'log', 'words', 'menu', 'answers', 'type', 'sentence', 'verbs', 'items', 'members', 'notes'];
+  const PRESSED = new Set(['entry', 'next', 'choice', 'verb', 'item', 'member', 'note-key', 'hint']);
+  // The page's own style wins over what is inside `:where`; the sizes and states hold anywhere.
+  const PANEL_STYLE = `
+    :where(#phone-panel) { width: 100%; max-width: 720px; margin: 8px auto; padding: 8px; background: #12161d; color: #e2e6ee; border: 1px solid #2c3442; font: 16px/1.4 system-ui, sans-serif; text-align: left; }
+    :where(#phone-panel button, #phone-panel input) { font: inherit; padding: 6px 14px; background: #242b36; color: #e2e6ee; border: 1px solid #3a4352; border-radius: 4px; }
+    :where(#phone-panel .phone-item) { border-color: #d9a441; }
+    #phone-panel, #phone-panel * { box-sizing: border-box; }
+    #phone-panel, #phone-panel button, #stage { touch-action: manipulation; }
+    #phone-panel > div + div { margin-top: 8px; }
+    #phone-panel button, #phone-panel input { min-height: 44px; min-width: 44px; margin: 0; font-size: 16px; }
+    #phone-panel button { white-space: pre-line; }
+    #phone-panel button:disabled { opacity: 0.5; }
+    #phone-panel button[aria-pressed="true"] { background: #facc15; color: #12161d; }
+    #phone-panel .phone-picked { outline: 2px solid #4ade80; }
+    #phone-panel .phone-title, #phone-panel .phone-speaker, #phone-panel .phone-heading { font-weight: 700; }
+    #phone-panel .phone-speaker { color: #f0b26a; }
+    #phone-panel .phone-line, #phone-panel .phone-note { white-space: pre-line; }
+    #phone-panel .phone-sentence, #phone-panel .phone-status { color: #facc15; }
+    /* A set height, so a new line never moves a button out from under a finger. */
+    #phone-panel .phone-part-log { height: 5.8em; overflow-y: auto; color: #aeb8c8; }
+    #phone-panel .phone-part-log > :last-child { color: #e2e6ee; }
+    #phone-panel .phone-part-menu, #phone-panel .phone-part-answers { display: grid; gap: 8px; }
+    #phone-panel .phone-part-menu > button, #phone-panel .phone-part-answers > button { width: 100%; text-align: left; }
+    #phone-panel .phone-part-verbs, #phone-panel .phone-part-items, #phone-panel .phone-part-members, #phone-panel .phone-part-notes, #phone-panel .phone-volume, #phone-panel form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    #phone-panel .phone-volume > span { flex: 1; }
+    #phone-panel input { flex: 1; width: 0; }
+    #phone-panel[hidden], #phone-panel [hidden] { display: none; }`;
 
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
@@ -197,6 +240,7 @@
 
     // -------------------------------------------------------------- buttons
 
+    let small = false; // The picture is too small to read, or to be typed into, so the phone panel shows.
     const shown = new Map();
     const label = (button, text, key) => {
       const now = `${text}\n${key || ''}`;
@@ -229,9 +273,8 @@
         // Letters typed on a text-first page are words, so no key is offered there.
         const key = code && playable ? String.fromCharCode(code) : '';
         const button = makeButton(() => pressButton(i));
-        label(button, text, key);
         if (key) buttonKeys[key] = i;
-        scriptButtons.push(button);
+        scriptButtons.push({ button, text, key });
         place.append(' ', button);
       }
       place.append(' ', logButton);
@@ -240,16 +283,19 @@
     };
     // P and L work the menu and the log, unless the script gives them to buttons of its own. A
     // text-first page's keys go to its command line, except while the menu is open, and its
-    // story is in the transcript, so it has no log to hide.
+    // story is in the transcript, so it has no log to hide. A phone has no keys to name.
     const syncButtons = () => {
       const menu = w.wasm_pause_state();
       menuButton.hidden = menu === 0;
-      label(menuButton, menu === 2 ? 'Resume' : 'Menu', (form && menu !== 2) || 'P' in buttonKeys ? '' : 'P');
+      label(menuButton, menu === 2 ? 'Resume' : 'Menu', small || (form && menu !== 2) || 'P' in buttonKeys ? '' : 'P');
       const log = w.wasm_log_state();
       logButton.hidden = log === 0 || form !== null;
-      label(logButton, `Log: ${log === 2 ? 'off' : 'on'}`, 'L' in buttonKeys ? '' : 'L');
+      label(logButton, `Log: ${log === 2 ? 'off' : 'on'}`, small || 'L' in buttonKeys ? '' : 'L');
       // A button declared `waits` is disabled while a choice set is open (P74-26, D-373).
-      scriptButtons.forEach((button, i) => { button.disabled = w.wasm_button_waiting(i) === 1; });
+      scriptButtons.forEach(({ button, text, key }, i) => {
+        label(button, text, small ? '' : key);
+        button.disabled = w.wasm_button_waiting(i) === 1;
+      });
     };
 
     // -------------------------------------------------------------- the transcript
@@ -284,6 +330,149 @@
       if (roomName && w.game_scene_len && w.game_scene_len()) set(roomName, textAt(w.game_scene_ptr(), w.game_scene_len()));
     };
 
+    // -------------------------------------------------------------- the phone panel
+
+    const sendLine = (line) => {
+      const bytes = encoder.encode(line);
+      if (bytes.length > LINE_BYTES) return false;
+      bytesAt(w.wasm_query_ptr(), bytes.length).set(bytes);
+      w.wasm_submit_command(bytes.length);
+      acted();
+      return true;
+    };
+    // A phone's keyboard curls an apostrophe, which in a script's words is a plain one. The
+    // parser skips the other marks a phone changes.
+    const plain = (text) => text.trim().replace(/[\u2018\u2019]/g, "'");
+
+    let panel = null;
+    let typeField = null;
+    const parts = new Map();
+    const makePanel = () => {
+      panel = el('phone-panel') || document.createElement('div');
+      panel.id = 'phone-panel';
+      panel.hidden = true;
+      if (!panel.isConnected) stage.after(panel);
+      const style = document.createElement('style');
+      style.textContent = PANEL_STYLE;
+      document.head.append(style);
+      for (const name of PARTS) {
+        const node = document.createElement('div');
+        node.className = `phone-part-${name}`;
+        node.hidden = true;
+        // A picture says nothing to a screen reader; the story here is read out as it comes.
+        if (name === 'log' || name === 'words') node.setAttribute('aria-live', 'polite');
+        parts.set(name, { node, now: '' });
+        panel.append(node);
+      }
+      const typing = document.createElement('form');
+      typeField = document.createElement('input');
+      typeField.type = 'text';
+      typeField.maxLength = 120;
+      typeField.autocomplete = 'off';
+      typeField.autocapitalize = 'off';
+      typeField.spellcheck = false;
+      typeField.enterKeyHint = 'send';
+      const send = document.createElement('button');
+      typing.append(typeField, send);
+      typing.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const line = plain(typeField.value);
+        if (!running || !line || !sendLine(line)) return;
+        typeField.value = '';
+      });
+      parts.get('type').node.append(typing);
+      parts.get('type').send = send;
+    };
+    const pressRow = (row, value) => {
+      w.wasm_panel_press(row.kind, row.arg, value);
+      acted();
+    };
+    const rowButton = (row, text, value) => {
+      const button = makeButton((e) => {
+        pressRow(row, value);
+        // A mouse or a finger leaves the keyboard with the game.
+        if (e.detail) button.blur();
+      });
+      button.textContent = text;
+      button.disabled = (row.flags & 2) !== 0;
+      return button;
+    };
+    const rowNode = (row) => {
+      let node;
+      if (PRESSED.has(row.name)) {
+        node = rowButton(row, row.text, 0);
+        if (['verb', 'item', 'member'].includes(row.name)) node.setAttribute('aria-pressed', String((row.flags & 1) !== 0));
+      } else {
+        node = document.createElement('div');
+        if (row.name === 'volume') {
+          const less = rowButton(row, '\u2212', Math.max(0, row.value - 1));
+          const more = rowButton(row, '+', row.value + 1);
+          less.setAttribute('aria-label', `${row.text} \u2212`);
+          more.setAttribute('aria-label', `${row.text} +`);
+          const name = document.createElement('span');
+          name.textContent = `${row.text}: ${row.value}`;
+          node.append(name, less, more);
+        } else node.textContent = row.text;
+      }
+      node.classList.add(`phone-${row.name}`);
+      // The menu's own row, which the arrow keys move.
+      if (row.name === 'entry' || row.name === 'volume') node.classList.toggle('phone-picked', (row.flags & 1) !== 0);
+      return node;
+    };
+    const readRows = () => {
+      const bytes = bytesAt(w.wasm_panel_ptr(), w.wasm_panel_rows());
+      const rows = [];
+      for (let at = 0; at + 6 <= bytes.length;) {
+        const [kind, flags, arg, value, low, high] = bytes.subarray(at, at + 6);
+        const len = low + high * 256;
+        const known = ROWS[kind];
+        if (known) rows.push({ kind, flags, arg, value, name: known[0], part: known[1], text: decoder.decode(bytes.subarray(at + 6, at + 6 + len)) });
+        at += 6 + len;
+      }
+      return rows;
+    };
+    // How to play: the page's own words, unless the game is first person and never walks (D-375),
+    // or the player has a phone and no mouse.
+    const help = el('help');
+    const helpWords = help ? help.textContent : '';
+    const syncHelp = () => {
+      if (!help) return;
+      const unseen = w.wasm_player_unseen() === 1 && help.dataset.firstPerson;
+      const text = (small && help.dataset.phone) || unseen || helpWords;
+      if (help.textContent !== text) help.textContent = text;
+    };
+    // Each part is made again only when its own rows change, so a line that comes in as a finger
+    // goes down on a choice does not take the choice away.
+    const syncPanel = () => {
+      if (!stage) return;
+      const width = stage.getBoundingClientRect().width;
+      small = width > 0 && (TOUCH_ONLY.matches || width * 16 / stage.width < READABLE);
+      document.documentElement.classList.toggle('bespoke-phone', small);
+      syncHelp();
+      const shows = small && (playable || menuOpen());
+      if (shows && !panel) makePanel();
+      if (!panel) return;
+      if (panel.hidden === shows) panel.hidden = !shows;
+      if (!shows) return;
+      const rows = readRows();
+      for (const [name, part] of parts) {
+        const mine = rows.filter((row) => row.part === name);
+        const now = JSON.stringify(mine);
+        if (now === part.now) continue;
+        part.now = now;
+        part.node.hidden = mine.length === 0;
+        if (name === 'type') {
+          if (mine.length < 2) continue;
+          typeField.placeholder = mine[0].text;
+          typeField.setAttribute('aria-label', mine[0].text);
+          part.send.textContent = mine[1].text;
+        } else {
+          part.node.replaceChildren(...mine.map(rowNode));
+          if (name === 'log') part.node.scrollTop = part.node.scrollHeight;
+        }
+      }
+    };
+
     // -------------------------------------------------------------- the picture
 
     let pictureShown = !pictureWrap || (!('folded' in pictureWrap.dataset) && (!w.game_has_picture || w.game_has_picture() === 1));
@@ -300,6 +489,8 @@
         pictureToggle.setAttribute('aria-expanded', String(pictureShown));
         label(pictureToggle, pictureShown ? pictureToggle.dataset.hide || 'Hide picture' : pictureToggle.dataset.show || 'Show picture');
       }
+      // On a phone the menu's rows are under the picture, which may be off the screen.
+      if (!form && small && open && !menuWasOpen) stage.scrollIntoView({ block: 'nearest' });
       if (form && open !== menuWasOpen) {
         if (open) {
           command.blur();
@@ -326,7 +517,9 @@
       syncButtons();
       syncText();
       if (own.drawn) own.drawn(page);
-      if (!syncPicture()) return;
+      const pictured = syncPicture();
+      syncPanel();
+      if (!pictured) return;
       const now = performance.now();
       const tick = w.wasm_get_tick();
       if (tick !== seenTick) { seenTick = tick; tickAt = now; tickSpan = Math.max(1, stepAt + TICK_MS - now); }
@@ -379,7 +572,21 @@
         return [Math.round((e.clientX - r.left) * stage.width / r.width), Math.round((e.clientY - r.top) * stage.height / r.height)];
       };
       const hears = () => running && (playable || menuOpen());
-      stage.addEventListener('mousedown', (e) => { if (hears() && e.button === 0) { w.wasm_on_pointer_down(...at(e)); acted(); } });
+      // A tap comes as a mouse press too, just after the pointer event that says it is a finger.
+      let finger = false;
+      stage.addEventListener('pointerdown', (e) => { finger = e.pointerType === 'touch'; });
+      stage.addEventListener('mousedown', (e) => {
+        if (!hears() || e.button !== 0) return;
+        if (finger) w.wasm_on_tap(...at(e), Math.round(FINGER * stage.width / stage.getBoundingClientRect().width));
+        else w.wasm_on_pointer_down(...at(e));
+        // The drawn command bar brings up no keyboard, so a tap on it goes to the panel's field.
+        if (small && typeField && w.wasm_command_bar_focused()) {
+          e.preventDefault();
+          w.wasm_on_key_down(EDIT.Escape);
+          typeField.focus();
+        }
+        acted();
+      });
       stage.addEventListener('mousemove', (e) => { if (hears()) w.wasm_on_pointer_move(...at(e)); });
       stage.addEventListener('contextmenu', (e) => {
         if (!hears()) return;
@@ -392,6 +599,8 @@
       // Ctrl and Cmd belong to the browser, but AltGr, which types characters, also reads as Ctrl.
       if (!running || ((e.ctrlKey || e.metaKey) && !e.getModifierState('AltGraph'))) return;
       if (e.target instanceof Element && e.target.matches('input, textarea, select')) return;
+      // A button of the panel that holds the keyboard is what Enter and Space press.
+      if (panel && e.target instanceof Element && panel.contains(e.target) && (e.key === 'Enter' || e.key === ' ')) return;
       const code = NAMED[e.key] || (e.key.length === 1 ? e.key.charCodeAt(0) : 0);
       // The open menu takes every key, over the game's and the page's own.
       if (menuOpen()) {
@@ -441,7 +650,7 @@
       });
       form.addEventListener('submit', (e) => {
         e.preventDefault();
-        const line = command.value.trim();
+        const line = plain(command.value);
         if (!running || !line) return;
         command.value = '';
         // Typing goes back to the game: a command behind the open menu would go unheard.
@@ -450,14 +659,10 @@
         if (typed.length > 100) typed.shift();
         recall = typed.length;
         showLine('> ' + line, 'command');
-        const bytes = encoder.encode(line);
-        if (bytes.length > LINE_BYTES) {
+        if (!sendLine(line)) {
           showLine('That command is too long.', 'story');
           return;
         }
-        bytesAt(w.wasm_query_ptr(), bytes.length).set(bytes);
-        w.wasm_submit_command(bytes.length);
-        acted();
         // A game that starts over by loading its page again asks for it here.
         if (w.game_restart_requested && w.game_restart_requested()) { location.reload(); return; }
         command.focus();
@@ -490,9 +695,6 @@
 
     const start = () => {
       newGame();
-      // A first-person game never walks (D-375), so its help names clicking things instead.
-      const help = el('help');
-      if (help && help.dataset.firstPerson && w.wasm_player_unseen() === 1) help.textContent = help.dataset.firstPerson;
       setInterval(() => { stepAt = performance.now(); w.wasm_step_tick(); keepProfile(); draw(); }, TICK_MS);
       const frame = () => { draw(); requestAnimationFrame(frame); };
       requestAnimationFrame(frame);
