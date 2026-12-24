@@ -10,7 +10,8 @@ A narrative game built on the [BeSpoke Engine](https://github.com/aedmark/bespok
 | `art/` | Optional PNG art loaded from the project root (`image Title from "art/title.png"`); `include` paths also resolve from the project root (`include "scripts/rooms.bespoke"`) |
 | `src/main.zig` | The host: runs the script in a window, or headless |
 | `src/game_test.zig` | Tests that compile the script and check its simulation |
-| `src/web.zig`, `web/` | The browser version: the engine's WebAssembly runtime, a page, and a smoke check |
+| `src/web.zig`, `web/smoke.js` | The browser version: the engine's WebAssembly runtime, and a smoke check |
+| `web/index.html` | The page: its title, words, and style. `zig build web` builds the engine's page script into it |
 | `.github/workflows/build.yml` | Builds and tests on Linux and macOS, and builds the browser version |
 | `build.zig`, `build.zig.zon` | The build, with the engine as the `bespoke` dependency |
 

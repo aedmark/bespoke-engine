@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const ListWriter = @import("list_writer.zig").ListWriter;
+const page = @import("page.zig");
 
 pub const MAX_NAME_LEN: usize = 32;
 
@@ -249,6 +250,19 @@ test "P29-01: generate writes every file once and never overwrites a project" {
     try testing.expectError(error.InvalidEngineRoot, generate(testing.allocator, testing.io, tmp.dir, "fresh", "relative/engine", notice));
 }
 
+test "P76-04: a generated page takes the engine's script, naming its own module" {
+    for ([_][]const File{ &FILES, &TEXT_FILES }) |set| {
+        for (set) |file| {
+            if (!std.mem.eql(u8, file.path, "web/index.html")) continue;
+            const html = try render(testing.allocator, file.template, "tide", "/engine", 7);
+            defer testing.allocator.free(html);
+            const built = try page.build(testing.allocator, html);
+            defer testing.allocator.free(built);
+            try testing.expect(std.mem.indexOf(u8, built, "WebAssembly.instantiateStreaming(fetch('tide.wasm'), {})") != null);
+        }
+    }
+}
+
 test "P49-02: text template generates a turn-based parser project with transcript page" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -267,8 +281,8 @@ test "P49-02: text template generates a turn-based parser project with transcrip
     const html = try tmp.dir.readFileAlloc(testing.io, "watch/web/index.html", testing.allocator, .limited(1 << 16));
     defer testing.allocator.free(html);
     try testing.expect(std.mem.indexOf(u8, html, "id=\"transcript\"") != null);
-    try testing.expect(std.mem.indexOf(u8, html, "wasm_submit_command") != null);
-    try testing.expect(std.mem.indexOf(u8, html, "WebAssembly.instantiateStreaming(fetch('watch.wasm'), {})") != null);
+    // The page holds words and style; the engine's script goes in at the build (P76-04, D-386).
+    try testing.expect(std.mem.indexOf(u8, html, "wasm_") == null);
 
     const script = try tmp.dir.readFileAlloc(testing.io, "watch/scripts/main.bespoke", testing.allocator, .limited(1 << 16));
     defer testing.allocator.free(script);

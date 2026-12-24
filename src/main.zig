@@ -5,6 +5,7 @@
 const std = @import("std");
 const bespoke = @import("root.zig");
 const scaffold = @import("scaffold.zig");
+const page_builder = @import("page.zig");
 /// The engine checkout this binary was built from; `bespoke init` records it as the new
 /// project's engine dependency (P29-01, D-063).
 const build_options = @import("build_options");
@@ -18,6 +19,7 @@ const usage = (if (build_options.desktop) "" else "Static CLI: runs scripts head
     \\  bespoke check <script.bespoke> [--kind] [--root <dir>]
     \\  bespoke import <art.png> --name <Image> [--frames WxH] [--script <script.bespoke>] [--root <dir>] [-o <file>]
     \\  bespoke init <name> [--template stage|text] [--engine <engine checkout>]
+    \\  bespoke page <index.html> -o <built.html>
     \\  bespoke --version
     \\
     \\Sample scripts live in scenarios/. Proofs of concept (vertical slices) are a
@@ -25,7 +27,7 @@ const usage = (if (build_options.desktop) "" else "Static CLI: runs scripts head
     \\
 ;
 
-const Subcommand = enum { run, compile, check, init, import, help };
+const Subcommand = enum { run, compile, check, init, import, page, help };
 
 pub fn main(init: std.process.Init) !void {
     // Zig 0.16+: the process supplies the allocator and the I/O that file reads, package
@@ -64,7 +66,7 @@ pub fn main(init: std.process.Init) !void {
     defer args.deinit();
     _ = args.next();
     while (args.next()) |arg| {
-        if (std.mem.eql(u8, arg, "run") or std.mem.eql(u8, arg, "compile") or std.mem.eql(u8, arg, "check") or std.mem.eql(u8, arg, "init") or std.mem.eql(u8, arg, "import")) {
+        if (std.mem.eql(u8, arg, "run") or std.mem.eql(u8, arg, "compile") or std.mem.eql(u8, arg, "check") or std.mem.eql(u8, arg, "init") or std.mem.eql(u8, arg, "import") or std.mem.eql(u8, arg, "page")) {
             subcommand = std.meta.stringToEnum(Subcommand, arg).?;
             target_file = args.next();
         } else if (std.mem.eql(u8, arg, "-o") or std.mem.eql(u8, arg, "--output")) {
@@ -177,6 +179,23 @@ pub fn main(init: std.process.Init) !void {
                 try stdout.print("Wrote image '{s}' to {s}\n", .{ name, out_path });
             } else if (!try bespoke.runner.import_art(allocator, io, path, options, stdout)) std.process.exit(1);
         },
+        // The engine's page script built into a game's page (P76-04, D-386).
+        .page => {
+            const path = target_file orelse return fail(stdout, "'bespoke page' requires the game's page, such as web/index.html");
+            const out_path = output_file orelse return fail(stdout, "'bespoke page' requires '-o <built.html>'");
+            const html = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 * 1024 * 1024)) catch
+                return fail(stdout, "the page could not be read");
+            defer allocator.free(html);
+            const built = page_builder.build(allocator, html) catch |err| switch (err) {
+                error.NoPageTag => return fail(stdout, "the page has no empty <script data-bespoke=\"<name>.wasm\"></script> tag to build the engine's script into"),
+                error.SeveralPageTags => return fail(stdout, "the page has more than one <script data-bespoke> tag; a page plays one game"),
+                error.InvalidModuleName => return fail(stdout, "the data-bespoke name must be the module's file name, such as \"my_game.wasm\""),
+                error.OutOfMemory => return err,
+            };
+            defer allocator.free(built);
+            std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = built }) catch
+                return fail(stdout, "the built page could not be written");
+        },
         .run => {
             const path = target_file orelse return fail(stdout, "'bespoke run' requires a script or package path");
             const input = if (input_file) |file|
@@ -218,4 +237,5 @@ test {
     // The authoring guide's examples are compiled and played here, where the build records the
     // engine checkout that holds docs/ (P29-02, D-064).
     _ = @import("authoring_guide_test.zig");
+    _ = page_builder;
 }

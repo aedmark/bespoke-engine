@@ -55,9 +55,9 @@ class SiteBuildTests(unittest.TestCase):
         self.assertEqual(sorted(DECK_BY_PAGE), sorted(p.name for p in build_site.PROOF_PAGE_PATHS))
         for path in build_site.PROOF_PAGE_PATHS:
             page = path.read_text(encoding="utf-8")
-            index = int(re.search(r'id="game-canvas"[^>]*data-deck="(\d+)"', page).group(1))
+            index = int(re.search(r'id="stage"[^>]*data-deck="(\d+)"', page).group(1))
             self.assertEqual(DECK_BY_PAGE[path.name], index, path.name)
-            for element in ("game-status", "btn-next", "btn-sound", "btn-restart"):
+            for element in ("game-status", "btn-next", "sound", "btn-restart"):
                 self.assertIn(f'id="{element}"', page, path.name)
             if build_site.WASM_ARTIFACT.exists():
                 self.assertTrue(build_site.pages_match(page, build_site.render_proof_page(page)), path.name)
@@ -186,7 +186,7 @@ class GalleryTests(unittest.TestCase):
         page = build_site.LANTERN_WATCH_PATH.read_text(encoding="utf-8")
         self.assertIn("<title>Lantern Watch</title>", page)
         self.assertIn('id="command-form"', page)
-        self.assertIn('id="start-watch"', page)
+        self.assertIn('id="start"', page)
         self.assertIn("WebAssembly.instantiate(Uint8Array.from(atob(", page)
 
 

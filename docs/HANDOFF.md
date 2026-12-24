@@ -14,11 +14,11 @@ Changes: [CHANGELOG.md](CHANGELOG.md). Older sessions: [archive/](archive/README
 
 **Next team, start here (2026-12-23, session 174).** `1.16.0` is released, the bridge to 2.0 and the last planned 1.x minor release: a pause for players (`P75-02`, `D-381`), a `bespoke check` warning at each spelling 2.0 removes (`P76-01`, `D-383`), and fixes for the desktop P menu that left `bespoke run` paused and for marked scores that hiccuped at their loop point (`ChiptuneSynth.follow_world`, `PassLength`). It adds no section, opcode, or save version. `1.15.1` was a day-one fix to `1.15.0`: the clock keys (Space, N, R, desktop arrows) answer only with the developer HUD (`D-380`). `1.15.0` added the forms the T.R.S. port asked for once it was playable, `P74-24` to `P74-30` (`D-373` to `D-379`): `\n` line breaks, `me` and `self` in typed commands, buttons that wait, a verb set's Look reading look lines, first-person players, a log that fades and hides (`log: fades`), and centred cards. Only a waiting button needs a 1.15.0 reader. T.R.S. itself is 1.1.0 in `../trs_bespoke/`, pinned to `v1.16.0`; the maintainer uploads its page by hand. Every Phase 74 item is done, so the phase can close and be archived. `P42-07` (Windows) waits on a contributor. Packages stay `BSP1` format 1, saves `BSV1` version 6, and profiles `BSPF` version 1.
 
-_Last updated: 2026-12-23 (release 1.16.0, session 174)._
+_Last updated: 2026-12-24 (`P76-04`, session 175)._
 
-**2.0 is under way:** Phase 76 in the roadmap (the player's experience, `D-382`). `P76-01`, the 1.16 bridge, `P76-02`, one game menu in both hosts (`src/display/menu.zig`, `D-384`), and `P76-03`, music and effects volumes kept between visits (`audio.PlayerSound`, `D-385`), are done; `P76-04`, the page as a part the engine supplies, comes next. The menu was played in the browser, not yet by hand in a desktop window (release runbook, section 2.0).
+**2.0 is under way:** Phase 76 in the roadmap (the player's experience, `D-382`). `P76-01`, the 1.16 bridge, `P76-02`, one game menu in both hosts (`src/display/menu.zig`, `D-384`), and `P76-03`, music and effects volumes kept between visits (`audio.PlayerSound`, `D-385`), and `P76-04`, one page script the engine supplies (`src/page.js`, `bespoke page`, `D-386`), are done; `P76-05`, playing on a phone, comes next. The menu was played in the browser, not yet by hand in a desktop window (release runbook, section 2.0).
 
-**T.R.S.:** 1.1.0 is pinned to `v1.16.0` and has the Pause button on its own copy of the page; the maintainer uploads it by hand. **Deferred:** `P75-01`, a rewind the script triggers, waits for a game that needs it; its open choices are in the roadmap item.
+**T.R.S.:** 1.1.0 is pinned to `v1.16.0` and has the Pause button on its own copy of the page; the maintainer uploads it by hand. At its next engine pin its page can move to the engine's script (`docs/AUTHORING.md`, section 1). **Deferred:** `P75-01`, a rewind the script triggers, waits for a game that needs it; its open choices are in the roadmap item.
 
 **Phase 74 (T.R.S. port):** every item is done; Q-040 to Q-046 are answered. The port, `P74-12`, runs in its own project, `../trs_bespoke/` (plan in its `PORT.md`, no remote). `../TRS_SCI/` is the SCI original, another Zone, read only. Not done: a compatibility fixture for the 1.15.0 sections (`BTWT`, `UNSN`, `CRDS`, `LOGF`), and the PORT.md "possible engine items" (arithmetic in a condition, answering a choice from `--input`).
 
@@ -28,6 +28,7 @@ _Last updated: 2026-12-23 (release 1.16.0, session 174)._
 
 | Suite | Result |
 | --- | --- |
+| Unreleased, `P76-04` (`2026-12-24`, `D-386`) | The same suites as `1.15.0` below pass, with the four game pages' Chrome checks, and T.R.S. passes its own tests against this engine with its old page. Each new test was broken once and failed. In the browser, The Paper Kingdom, Lantern Watch, and The Bell Tower were played on the rebuilt pages. Touch, a desktop window, and a text game exported from the Studio were not tried by hand. |
 | Unreleased, `P76-02` and `P76-03` (`2026-12-23`, `D-384`, `D-385`) | The same suites as `1.15.0` below pass, and T.R.S. passes its own tests against this engine; each new menu test was broken once and failed. In the browser, Signal 47's menu was played by keys and mouse: save, load after a reload, sound, restart, help, and both volumes, which came back after a reload with the sound. The menu in a desktop window by hand was not run. |
 | Release `1.16.0` (`2026-12-23`, `D-381` to `D-383`) | The same suites as `1.15.0` below pass, and T.R.S. builds and passes its own tests against this engine. The maintainer passed the desktop check by hand (release runbook, section 2.0). The rest of the release hand-test pass was not run. |
 | Release `1.15.1` (`2026-12-22`, `D-380`) | The same suites as `1.15.0` below pass (`302/302` conformance; the new clock-key tests each broken once and failed); in the browser, R, N, and Space do nothing in a T.R.S. session until F8. The desktop window by hand and the release hand-test pass were not run. |
@@ -62,6 +63,9 @@ _Last updated: 2026-12-23 (release 1.16.0, session 174)._
 
 ## Session log
 
+### Session 175 (2026-12-24)
+- **`P76-04`, one page script (`D-386`).** Five drifted copies became `src/page.js` with parts found by `id` and seven touches. A text page with no picture had nowhere to draw the menu, so the script shows one while the menu is open. Merging the pages found two faults: a text game exported from the Studio drew the verb bar, and Ctrl+R reached the game as R. A site builder that slices a template by its text breaks when the template changes; it now calls the same fill as the CLI.
+
 ### Session 174 (2026-12-23)
 - **`P76-03`, sound settings (`D-385`).** The menu holds the music, so its volume had nothing to be heard by; the Sound page plays from a copy of the synthesizer and puts the original back. `P76-04` should fold the two copies of the page's sound code into one.
 - **`P76-02`, one game menu (`D-384`).** It replaces the desktop's save drawer and the browser's pause sign; the browser keeps four saves. The proofs' render goldens changed only because the developer footer and paused status line name their keys rightly, and the two inspector scenes show Esc. Pages route every key to an open menu before their own shortcuts.
@@ -91,8 +95,5 @@ _Last updated: 2026-12-23 (release 1.16.0, session 174)._
 ### Session 166 (2026-12-13)
 - **`D-351` jam friction (P72-05; `src/main.zig`, `src/runner.zig`, `src/wasm.zig`, `src/display/renderer.zig`, `src/scaffold/*`, `tools/pack_game_page.py`, `tools/check_template_deps.sh`).** F1 to F4, F8, F9 (text only), F10 fixed. Gotchas: the template check takes about 7 minutes and builds from `src/`, so do not edit source while it runs; a `sed` that rewrote every `!rt.timer_ticks()` clobbered another test and was caught by that test; the F10 prompt is a banner (a box when the log is hidden), shown once per ending through `game_over_shown`. The Studio play window and proof pages are unchanged.
 
-### Session 165 (2026-12-13)
-- **`D-350` number comparison (P73-12; `src/compiler/parser.zig`, `src/compiler/codegen.zig`, `src/bytecode.zig`, `src/vm.zig`).** `Expr.compare` parses `Rel(Subject) OP N` after a one-argument pattern; codegen emits `query_compare` (0x36) after refusing a non-`property` relation, and picks signed from the relation's axis bound. Three evaluators read it: the fiber, `VM.eval_condition` (waits), and `VM.eval_expr` (choice guards, AST path); they share `compare_property`. A missing value fails every operator. Gotchas: older engines refuse the package by `InvalidOpcode` (no gated variant needed, since the opcode is new for every position); the guard text and the D-204 warning treat a comparison as a read of its relation; no shipped script changed, since the candidate sites were counts and exact values. Work now happens on `main` only (`AGENTS.md`, `docs/CONTRIBUTING.md`).
-
-Sessions 139 to 164: [SESSION_LOG_2026_12.md](archive/SESSION_LOG_2026_12.md).
+Sessions 139 to 165: [SESSION_LOG_2026_12.md](archive/SESSION_LOG_2026_12.md).
 Sessions 138 and earlier: [SESSION_LOG_2026_11.md](archive/SESSION_LOG_2026_11.md).

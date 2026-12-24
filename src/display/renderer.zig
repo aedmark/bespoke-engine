@@ -5339,6 +5339,27 @@ pub const DisplayWindow = struct {
         self.draw_text_fit(self.menu.slot_time(meta.current_tick, &time_buf), text_x, mid + 6, room, 2, Color.hud_subtext);
     }
 
+    /// The Help lines that hold for this game. A text-first game (D-191) has no verbs to click
+    /// and no keys but its command line's.
+    fn help_keys(self: *const DisplayWindow, buf: *[7]phrase_mod.Key) []const phrase_mod.Key {
+        const clicked = self.show_stage_chrome;
+        const lines = [_]struct { key: phrase_mod.Key, holds: bool }{
+            .{ .key = .help_walk, .holds = clicked and !self.menu.unseen },
+            .{ .key = .help_click, .holds = clicked },
+            .{ .key = .help_verb, .holds = clicked },
+            .{ .key = .help_type, .holds = clicked and self.command_bar_enabled },
+            .{ .key = .help_typed, .holds = !clicked },
+            .{ .key = .help_choose, .holds = clicked },
+            .{ .key = .help_menu, .holds = clicked and !self.pause_key_taken },
+        };
+        var count: usize = 0;
+        for (lines) |line| if (line.holds) {
+            buf[count] = line.key;
+            count += 1;
+        };
+        return buf[0..count];
+    }
+
     /// How to play: the game's own words when its script gives them, else the lines that hold
     /// for this game and the buttons it declares.
     fn draw_menu_help(self: *DisplayWindow, box: menu_mod.Rect) void {
@@ -5350,17 +5371,10 @@ pub const DisplayWindow = struct {
             self.draw_help_lines(own, columns, box.x + 24, &y, bottom);
             return;
         }
-        const lines = [_]struct { key: phrase_mod.Key, holds: bool }{
-            .{ .key = .help_walk, .holds = !self.menu.unseen },
-            .{ .key = .help_click, .holds = true },
-            .{ .key = .help_verb, .holds = true },
-            .{ .key = .help_type, .holds = self.command_bar_enabled },
-            .{ .key = .help_choose, .holds = true },
-            .{ .key = .help_menu, .holds = !self.pause_key_taken },
-        };
-        for (lines) |line| if (line.holds) self.draw_help_lines(self.menu.words(line.key), columns, box.x + 24, &y, bottom);
+        var keys: [7]phrase_mod.Key = undefined;
+        for (self.help_keys(&keys)) |line| self.draw_help_lines(self.menu.words(line), columns, box.x + 24, &y, bottom);
         for (self.menu.buttons) |b| {
-            if (b.key == 0) continue;
+            if (b.key == 0 or !self.show_stage_chrome) continue;
             var buf: [96]u8 = undefined;
             self.draw_help_lines(std.fmt.bufPrint(&buf, "{c}: {s}", .{ b.key, b.label }) catch b.label, columns, box.x + 24, &y, bottom);
         }
@@ -8089,4 +8103,13 @@ test "P74-29 / D-379: a fading log fades ten seconds after its newest line, and 
     try testing.expect(!win.log_visible);
     win.toggle_log();
     try testing.expect(win.log_visible);
+}
+
+test "P76-04: a text-first game's Help says to type, and nothing about clicks and keys" {
+    var window = try DisplayWindow.init_offscreen(std.testing.io, 800, 480);
+    defer window.deinit();
+    var keys: [7]phrase_mod.Key = undefined;
+    try std.testing.expectEqualSlices(phrase_mod.Key, &.{ .help_walk, .help_click, .help_verb, .help_choose, .help_menu }, window.help_keys(&keys));
+    window.show_stage_chrome = false;
+    try std.testing.expectEqualSlices(phrase_mod.Key, &.{.help_typed}, window.help_keys(&keys));
 }

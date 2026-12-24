@@ -81,12 +81,19 @@ fn typed(rt: *Runtime, line: []const u8) !void {
     updateScene(rt);
 }
 
+/// The menu loaded a saved game: the transcript says so, and the header names the room.
+fn loaded(rt: *Runtime, reply: []const u8) !void {
+    append("{s}", .{reply});
+    updateScene(rt);
+}
+
 comptime {
     bespoke.wasm.export_runtime(&[_]bespoke.wasm.Deck{
         bespoke.wasm.script_deck_with("The Sunken Vault", @embedFile("game_package"), .{
             .setup = setup,
             .after_tick = afterTick,
             .on_typed = typed,
+            .on_load = loaded,
             .stage_chrome = false,
         }),
     });

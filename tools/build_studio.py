@@ -19,6 +19,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Beside this file, whether it runs as a script, a package module, or a test's import.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import page_script  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 STUDIO = ROOT / "studio"
 STUDIO_PATH = ROOT / "site" / "studio.html"
@@ -30,8 +34,9 @@ SHELLS = {"stage": ROOT / "src" / "scaffold" / "index.html.tmpl", "text": ROOT /
 LICENSE = ROOT / "LICENSE"
 # The starter scripts `bespoke init` writes, for New project (P47-16, D-211): one source each.
 STARTERS = {"stage": ROOT / "src" / "scaffold" / "main.bespoke.tmpl", "text": ROOT / "src" / "scaffold" / "text_main.bespoke.tmpl"}
-# The generated loader the packer replaces (tools/pack_game_page.py), before `{{name}}` is filled.
-SHELL_LOADER = "WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {})"
+# The built page's loader, which the packer replaces (tools/pack_game_page.py), before
+# `{{name}}` is filled.
+SHELL_LOADER = page_script.loader("{{name}}.wasm")
 MARKERS = ("<!--@FONT-->", "<!--@BUILD-->", "<!--@WINDOWS-->", "<!--@PLAY-->", "<!--@PAINT-->", "<!--@ROOM-->", "<!--@CAST-->", "<!--@DILEMMA-->", "<!--@TALK-->", "<!--@TRACKER-->", "<!--@APP-->")
 BUILD_PREFIX = "<script>\nconst STUDIO_BUILD = "
 BUILD_SUFFIX = ";\n</script>"
@@ -70,7 +75,7 @@ def render(wasm: bytes, play: bytes, font: dict) -> str:
             raise SystemExit(f"studio/page.html must contain {marker} exactly once")
     shells = {}
     for kind, path in SHELLS.items():
-        text = path.read_text(encoding="utf-8")
+        text = page_script.build(path.read_text(encoding="utf-8"))
         if text.count(SHELL_LOADER) != 1:
             raise SystemExit(f"{path.relative_to(ROOT)} must hold the generated loader exactly once: {SHELL_LOADER}")
         if text.count("</body>") != 1:

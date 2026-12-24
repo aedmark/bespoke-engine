@@ -40,7 +40,7 @@ const parserChecks = {
   harbour: ['#start', '#form', '#log .story', [
     ['read tide board', 'Ebb tide. Keep the packet outside the eastern shoals.'],
   ]],
-  lantern_watch: ['#start-watch', '#command-form', '#turns .story', [
+  lantern_watch: ['#start', '#command-form', '#turns .story', [
     ['go watch room', 'You enter the watch room.'],
     ['take oilcan', 'You take the oilcan.'],
     ['go bell landing', 'You reach the bell landing.'],
@@ -207,9 +207,9 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
       await waitFor('exported page', () => evaluate(`location.href === ${JSON.stringify(url)} && document.readyState === 'complete'`));
       if (deck !== undefined) {
         await waitFor('proof engine', () => evaluate('window.bespokePageState?.().ready'));
-        assert.equal(await evaluate("Number(document.querySelector('#game-canvas').dataset.deck)"), deck, 'wrong canvas deck');
+        assert.equal(await evaluate("Number(document.querySelector('#stage').dataset.deck)"), deck, 'wrong canvas deck');
         assert.equal(await evaluate("document.querySelector('#game-status').textContent.trim()"), '', 'proof reported a startup error');
-        assert(await evaluate(`(${stageHasPixels})('#game-canvas')`), 'proof stage is blank');
+        assert(await evaluate(`(${stageHasPixels})('#stage')`), 'proof stage is blank');
         const [label, actions, ticks, facts] = proofChecks[id];
         const actual = await evaluate(`(${proofResult})(${JSON.stringify(actions)})`);
         assert.equal(actual.ticks, ticks, `${label}: unexpected tick change (${JSON.stringify(actual)})`);

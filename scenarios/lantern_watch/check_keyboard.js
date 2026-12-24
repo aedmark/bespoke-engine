@@ -18,8 +18,8 @@ function line(text, advances) {
 function ticks(n) { for (let i = 0; i < n; i++) w.wasm_step_tick(); }
 
 function transcript() {
-  const text = new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.watch_text_ptr(), w.watch_text_len()));
-  w.watch_text_clear();
+  const text = new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.game_text_ptr(), w.game_text_len()));
+  w.game_text_clear();
   return text;
 }
 

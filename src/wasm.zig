@@ -186,6 +186,10 @@ pub const Deck = struct {
     /// characters fill it, and a submitted line goes to `on_typed`.
     command_bar: bool = false,
     on_typed: ?*const fn (rt: *WasmRuntime, line: []const u8) anyerror!void = null,
+    /// Runs after the menu loads a saved game, with the engine's reply, so a deck that keeps a
+    /// transcript can say so and show where the player now is (P76-04, D-386). Typed RESTORE
+    /// reaches `on_typed` instead.
+    on_load: ?*const fn (rt: *WasmRuntime, reply: []const u8) anyerror!void = null,
     /// When false, hides the stage HUD (timeline scrubber, verb bar, status/controls bars, and
     /// canvas log) for text-first parser pages.
     stage_chrome: bool = true,
@@ -247,6 +251,7 @@ pub const ScriptDeckOptions = struct {
     status_hook: ?display_mod.StatusHook = null,
     command_bar: bool = false,
     on_typed: ?*const fn (rt: *WasmRuntime, line: []const u8) anyerror!void = null,
+    on_load: ?*const fn (rt: *WasmRuntime, reply: []const u8) anyerror!void = null,
     stage_chrome: bool = true,
     dev_hud: bool = false,
     /// Music for a script that declares no scores, such as a proof's desktop soundtrack (D-071).
@@ -285,6 +290,7 @@ pub fn script_deck_with(comptime title: []const u8, comptime program: []const u8
         .status_hook = options.status_hook,
         .command_bar = options.command_bar,
         .on_typed = options.on_typed,
+        .on_load = options.on_load,
         .stage_chrome = options.stage_chrome,
         .dev_hud = options.dev_hud,
     };
@@ -887,11 +893,12 @@ pub const WasmRuntime = struct {
     /// The menu's Restart (P76-02, D-384), or a page's own button for it. A game that is all
     /// script goes back to the start of play and keeps its kept facts and saves, as after a
     /// typed RESTART. A deck whose host runs part of the game starts whole again, since that
-    /// part is in no save.
+    /// part is in no save; so does one that answers typed lines itself, whose `setup` prints the
+    /// opening of its transcript (P76-04, D-386).
     pub fn restart(self: *WasmRuntime) !SlotResult {
         if (self.active_world() != &self.world) return self.refusal(.save_branched);
         const deck: ?*const Deck = if (self.decks.len > 0) &self.decks[self.deck_index] else null;
-        const hosted = if (deck) |d| d.on_act != null or d.on_choice != null else false;
+        const hosted = if (deck) |d| d.on_act != null or d.on_choice != null or d.on_typed != null else false;
         const program = self.compiled_program();
         if (hosted or program == null or self.endings == null) {
             const hud = self.window.dev_hud;
@@ -1918,17 +1925,10 @@ pub const WasmRuntime = struct {
         return !self.is_paused and !self.window.menu.open and self.clock_runs() and !self.reading() and !host_mod.game_over(self.active_world()) and !host_mod.asking(self.active_world());
     }
 
-    /// Whether this game has the menu (P76-02, D-384). A text-first page whose clock waits for
-    /// the player has nothing to pause and shows its own controls beside a small picture.
-    pub fn menu_offered(self: *WasmRuntime) bool {
-        return self.window.show_stage_chrome or !self.turn_clock();
-    }
-
     /// Opens or closes the menu, from the P key or the page's button. Nothing in the World
     /// changes: it is no turn, and a save or a rewind never sees it (D-381).
     pub fn toggle_menu(self: *WasmRuntime) void {
         if (self.window.menu.open) return self.window.menu.close();
-        if (!self.menu_offered()) return;
         self.sync_menu();
         _ = self.window.open_menu(.main);
     }
@@ -1965,6 +1965,7 @@ pub const WasmRuntime = struct {
                 } else {
                     menu.close();
                     self.set_banner(loaded.text);
+                    if (self.decks.len > 0) if (self.decks[self.deck_index].on_load) |hook| try hook(self, loaded.text);
                     self.record_snapshot();
                 }
             },
@@ -3023,7 +3024,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
         fn wasm_pause_state() callconv(.c) u8 {
             const rt = runtime() orelse return 0;
             if (rt.window.menu.open) return 2;
-            return if (rt.menu_offered()) 1 else 0;
+            return 1;
         }
 
         /// Opens or closes the menu, as the P key does; for a page's button, which must work while the
@@ -4475,7 +4476,7 @@ test "P75-02: a player's pause holds the clock and every act until it is resumed
     // Another game starts running, and a turn game has the menu too, though it has no clock to stop.
     rt.toggle_menu();
     try rt.load_deck(1);
-    try testing.expect(!rt.window.menu.open and rt.menu_offered());
+    try testing.expect(!rt.window.menu.open);
     try testing.expectEqual(BrowserActionTag.pause_toggled, try Do.key(rt, 'p'));
     try testing.expect(rt.window.menu.open);
     // A button of the script's own keeps P; the page's button still pauses.
@@ -4489,6 +4490,63 @@ test "P75-02: a player's pause holds the clock and every act until it is resumed
     _ = try Do.key(rt, 'p');
     try testing.expectEqual(BrowserActionTag.pause_toggled, try Do.key(rt, ' '));
     try testing.expect(rt.timer_ticks());
+}
+
+test "P76-04: a text-first game has the menu, which starts and loads its transcript too" {
+    const testing = std.testing;
+    const script =
+        \\clock: turns
+        \\scene Quay:
+        \\  cast: Hero
+        \\  marks: Pier
+        \\  player Hero
+        \\
+    ;
+    const Text = struct {
+        var opened: usize = 0;
+        var reply_buf: [64]u8 = undefined;
+        var reply: []const u8 = "";
+        fn setup(_: *WasmRuntime) !void {
+            opened += 1;
+        }
+        fn typed(rt: *WasmRuntime, _: []const u8) !void {
+            try rt.step_tick();
+        }
+        fn loaded(_: *WasmRuntime, text: []const u8) !void {
+            reply = try std.fmt.bufPrint(&reply_buf, "{s}", .{text});
+        }
+    };
+    const decks = [_]Deck{script_deck_with("TEXT", script, .{
+        .setup = Text.setup,
+        .on_typed = Text.typed,
+        .on_load = Text.loaded,
+        .stage_chrome = false,
+    })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+    rt.slots_kept = menu_mod.SLOTS;
+    try testing.expectEqual(@as(usize, 1), Text.opened);
+
+    rt.toggle_menu();
+    try testing.expect(rt.window.menu.open);
+    _ = try rt.menu_choice(.{ .save_slot = 1 });
+    rt.toggle_menu();
+    try rt.submit_command("wave");
+    try testing.expectEqual(@as(u32, 1), rt.clock());
+    // Load tells the deck what the player reads, and the game is back where it was saved.
+    rt.toggle_menu();
+    _ = try rt.menu_choice(.{ .load_slot = 1 });
+    try testing.expect(!rt.window.menu.open);
+    try testing.expectEqual(@as(u32, 0), rt.clock());
+    try testing.expectEqualStrings(phrase_mod.text(&rt.world, .game_restored), Text.reply);
+    // Restart runs `setup` again, which prints the opening.
+    try rt.submit_command("wave");
+    _ = try rt.menu_choice(.restart);
+    try testing.expectEqual(@as(usize, 2), Text.opened);
+    try testing.expectEqual(@as(u32, 0), rt.clock());
 }
 
 test "P76-02: the browser's menu keeps four games, restarts, and asks the page for sound" {

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 
+from tools import page_script
 from tools.pack_game_page import pack
 
 
@@ -72,7 +73,7 @@ class StudioExportShapeTests(unittest.TestCase):
 
         for kind, path in SHELLS.items():
             with self.subTest(kind=kind):
-                shell = path.read_text(encoding="utf-8").replace("{{name}}", "sunken_vault")
+                shell = page_script.build(path.read_text(encoding="utf-8")).replace("{{name}}", "sunken_vault")
                 matches = list(PACKER_LOADER.finditer(shell))
                 self.assertEqual(len(matches), 1)
                 self.assertEqual(matches[0][0], SHELL_LOADER.replace("{{name}}", "sunken_vault"))

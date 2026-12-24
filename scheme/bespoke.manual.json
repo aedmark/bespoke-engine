@@ -1219,7 +1219,7 @@
           "what": "The generated project's build compiles the script with the engine's own compiler for releases and for the browser, embeds the package, and runs it through the stock runner or the wasm runtime. A GitHub Actions workflow repeats the build and tests on three operating systems and checks the browser build.",
           "how": [
             "-Dbundle runs the engine's bespoke compile, built for the build machine, on scripts/main.bespoke and embeds the .bspk as game_package; src/main.zig passes it to bespoke.run_bytes.",
-            "zig build web builds src/web.zig for wasm32-freestanding against the engine module (no libc or SDL there) with the same package, and installs it with web/index.html into zig-out/web/.",
+            "zig build web builds src/web.zig for wasm32-freestanding against the engine module (no libc or SDL there) with the same package, and installs it into zig-out/web/ with web/index.html, after bespoke page has built the engine's page script into that page (P76-04, D-386).",
             "wasm.script_deck loads the package, starts it with host.start_script, ticks through host.tick, shows speech and choices in the banner, and lets the number keys answer an open dialogue.",
             "The workflow fetches the engine at BESPOKE_ENGINE_REF beside the game, rewrites .path in build.zig.zon, installs SDL2 per platform, tests, builds and runs the bundled release headless, and smoke-tests the browser build with Node.",
             "bespoke init <name> --template text generates a turn-based parser starter (clock: turns) with a transcript, command field, hint button, AudioWorklet sound, and optional animated room picture (P49-02, D-191).",
@@ -1523,8 +1523,8 @@
           "what": "A generated gallery of nineteen proof cards, each linking to a standalone page that plays one deck, The Harbour and The Sunken Vault on the homepage and their own pages, and a How It Works section of three inline SVG diagrams. Each page carries its own how-to-play notes, walkthrough, and keys.",
           "how": [
             "build_site.py reads tools/site_gallery.json and writes one card per proof, linking the page and deck that entry names.",
-            "Each page is a checked-in HTML file with the generated-region markers; build_site.py embeds tools/engine_audio.js, tools/proof_page.js, and bespoke-proofs.wasm into it.",
-            "A page's canvas names its deck with data-deck, and proof_page.js reads it; the wrapper holds no game content, and the deck runs the proof's own script.",
+            "Each page is a checked-in HTML file with the generated-region markers; build_site.py embeds bespoke-proofs.wasm, the engine's page script (src/page.js), and tools/proof_page.js into it.",
+            "A page's canvas names its deck with data-deck, which the page script reads; proof_page.js holds the proofs' keys and buttons and no game content, and the deck runs the proof's own script.",
             "build_site.py --check, and deploy_site.py export, treat a changed page or gallery entry as stale."
           ],
           "why": "Each proof is shareable on its own, with nothing to select first. The deck runs the proof's own script, so the browser build cannot drift from the desktop proofs.",
@@ -1577,7 +1577,7 @@
             "The engine synthesizer plays in the browser (D-071): the runtime's AudioBridge renders the script's scores or a deck's soundtrack, and the page pulls stereo samples with wasm_audio_render into Web Audio. A deck can own a TemporalHypervisor whose live branch the VM, story, and inspector follow and the timeline records; draft decks play notes on C to B.",
             "I opens the state inspector (D-070, D-098): the desktop State page itself, with the clock paused and the desktop's keys (including E for # engine relations) sent as DOM key codes.",
             "Script decks (wasm.script_deck_with) compile a game's or a proof's script in the browser, start it with host.start_script, and tick through host.tick. Verbs on people and props fire LooksAt, TalksTo, Takes, or Uses for the deck's player; the number keys answer an open dialogue; the stage shows only the current scene, as on desktop (D-066, D-069).",
-            "The showcase gives each proof its own page (D-122); build_site.py embeds bespoke-proofs.wasm into all nineteen via tools/proof_page.js. The homepage loads no proof runtime. tools/wasm_smoke.js exercises both modules in Node."
+            "The showcase gives each proof its own page (D-122); build_site.py embeds bespoke-proofs.wasm into all nineteen. The homepage loads no proof runtime. tools/wasm_smoke.js exercises both modules in Node."
           ],
           "why": "Targeting wasm32-freestanding with an in-memory RGBA8888 framebuffer preserves BeSpoke's zero-external-dependency guarantee (no Emscripten or SDL2 required). Drawing both surfaces through one canvas means a game's art and interface are written once (D-097). Decks keep game content out of the engine module (D-042), and the interactive simulator lives on the public showcase site rather than inside the reference manual (D-047).",
           "why_basis": "recorded",

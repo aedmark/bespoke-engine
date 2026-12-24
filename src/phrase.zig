@@ -83,6 +83,7 @@ pub const Key = enum {
     help_click,
     help_verb,
     help_type,
+    help_typed,
     help_choose,
     help_menu,
 };
@@ -177,6 +178,7 @@ pub const ENTRIES = [_]Entry{
     .{ .name = "HelpClick", .english = "Click a thing or a person to use the chosen verb on it." },
     .{ .name = "HelpVerb", .english = "Right-click to change the verb." },
     .{ .name = "HelpType", .english = "Press Enter to type a command." },
+    .{ .name = "HelpTyped", .english = "Type what you want to do, and press Enter." },
     .{ .name = "HelpChoose", .english = "Press a number, or click, to answer a question." },
     .{ .name = "HelpMenu", .english = "Press P to open and close this menu." },
 };

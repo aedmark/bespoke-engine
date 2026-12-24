@@ -23,7 +23,9 @@ zig build run
 | `scripts/main.bespoke` | The starter story; edit it |
 | `src/main.zig` | A host that runs the script in a window, or headless with `--headless` |
 | `src/game_test.zig` | Tests that compile the script and check its story; add one per puzzle |
-| `src/web.zig`, `web/` | The browser version and its smoke check |
+| `src/web.zig` | The browser version's host |
+| `web/index.html` | The game's page: its title, words, and style; `zig build web` builds the engine's page script into it (`P76-04`, `D-386`) |
+| `web/smoke.js` | A check of the browser build in Node |
 | `.github/workflows/build.yml` | CI: tests and release builds on Linux and macOS, and the browser build |
 | `build.zig`, `build.zig.zon` | The build; the engine is a relative path dependency |
 | `LICENSE-BeSpoke` | The BeSpoke MIT notice for the engine and copied starter files |
@@ -53,6 +55,32 @@ scripts/main.bespoke:2:3: error: unexpected statement 'wiat 1'
 A headless run prints each line spoken, each change of scene and music, and each set of choices offered, with its tick. The window runs the same script at 20 ticks a second.
 
 To share the game, `zig build -Dbundle -Doptimize=ReleaseSafe` builds one executable with the compiled script inside, and `zig build web` builds a browser version into `zig-out/web/` (D-066). The project's README lists the platform requirements.
+
+### Change the page
+
+Edit `web/index.html` for the title, the words, and the style. The engine's script finds the page's parts by their `id` and leaves out what the page leaves out: remove the button with `id="sound"` and there is no sound button. [The page script](API.md#the-page-script) lists the parts, and the touches a page may add in a script of its own, such as quieter sound:
+
+```html
+<script>
+window.bespokePage = {
+  mix(audio, node) {
+    const quiet = new GainNode(audio, { gain: 0.3 });
+    node.connect(quiet);
+    return quiet;
+  },
+};
+</script>
+<script data-bespoke="harbour.wasm"></script>
+```
+
+### Move an older page to the engine's script
+
+A page made before `bespoke page` holds its own copy of the script and keeps working. To move it over:
+
+1. In `web/index.html`, replace the page's `<script>` with `<script data-bespoke="<name>.wasm"></script>`, where `<name>.wasm` is the file the old script fetched. Keep the elements' ids.
+2. In `build.zig`, take the `web` step and the `engine_tool` helper from a project the new engine makes with `bespoke init`. They run `bespoke page` in place of copying the page.
+3. A text game's `src/web.zig` may add the `loaded` function and `.on_load = loaded` from a new project's, so its transcript says when the menu loads a game.
+4. Run `zig build web` and `node web/smoke.js`, then play the page.
 
 ## 2. The model in five terms
 

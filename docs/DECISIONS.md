@@ -4920,6 +4920,23 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** one master volume (a player who turns down the music loses the cues); a volume for all games on a site (games are mixed differently); storing it in the profile (D-360 is the game's kept facts, and only games that keep some have one).
 
+## D-386 One Page Script, Supplied by the Engine (2026-12-24, status: accepted; P76-04, follows D-382, D-384, amends D-063, D-191)
+
+**Context.** `bespoke init` copied a whole page into each game, script and all, so a page improvement reached a made game only by hand. The repository held five copies of that script (the starter, the text starter, the proofs, The Paper Kingdom, Lantern Watch), which had drifted: only the stage pages had the menu and kept their sound settings, and only one recalled earlier commands.
+
+**Decision.** The engine ships one page script, `src/page.js`. A game's page holds its title, words, style, and an empty `<script data-bespoke="<name>.wasm"></script>` tag.
+- **`bespoke page <index.html> -o <built.html>` fills the tag,** and a generated project's `zig build web` runs it. A game gets the script with the engine it is built on, and the page stays one file.
+- **The script finds parts by `id` and leaves out what a page leaves out.** One script serves a stage page, a text-first page, and a page with both. A page with a command line is text-first.
+- **A page's own touches go in `window.bespokePage`,** seven functions the script calls at set moments. The proofs' keys, The Paper Kingdom's headings, and Lantern Watch's low-pass sound use them. Parts and touches are listed in `docs/API.md` and are supported names (D-108).
+- **Text-first pages have what stage pages have:** the menu, four saves, kept sound and volumes, and the script's buttons. The engine draws the menu on the page's picture, which shows while the menu is open, in a game with no picture too. Typing a command closes the menu, and closing it returns the reader to their place.
+- **A deck hears of a load** (`on_load`), so its transcript can say so. The menu's Restart loads a deck that answers typed lines whole again, since its `setup` prints the opening.
+- **Ctrl and Cmd shortcuts belong to the browser.** Ctrl+R reloads and no longer reaches the game as R.
+- **The loader is one fixed line** in the built page, which the packer, the Studio's export, and the site builder replace with the module itself. `tools/page_script.py` does the same fill for those builders without a compiled engine, and a test holds the two to the same bytes.
+
+**Consequences.** No syntax, section, or save version. Nothing breaks: a page made before this has its own script and keeps working. It moves over by replacing that script with the tag and adding the build step (`docs/AUTHORING.md`, section 1). New phrase `HelpTyped`. The Harbour page keeps its own controls: its host is its own Zig module with `harbour_*` exports, not `WasmRuntime`, so the script has nothing to drive. The Studio's play window and tracker keep their own code, since they are tools with panes and stepping, not game pages.
+
+**Alternatives:** a script file served beside the page (two files, and a page opened from disk loses it); the script inside the module (a page must run code it fetched as data, which a content policy may refuse); a template that `init` rewrites on demand (it would overwrite the author's words and style); custom elements (a second way to name parts, for no gain).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

@@ -53,7 +53,7 @@ const measureTargets = `(() => {
 const pageReady = `(async () => {
   if (document.readyState !== 'complete') return false;
   if (document.fonts && document.fonts.status !== 'loaded') await document.fonts.ready;
-  if (document.querySelector('#game-canvas')) {
+  if (document.querySelector('#stage[data-deck]')) {
     return Boolean(window.bespokePageState && window.bespokePageState().ready);
   }
   if (document.querySelector('#stage') && document.querySelector('a[href="music.html"]')) {
@@ -224,10 +224,10 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
       console.log('ok  375 px showcase fits; Signal 47 and The Paper Kingdom show as screenshots that open in a new tab');
       await cdp.send('Page.navigate', { url: route });
       await waitFor('Observatory deck on its own page', () => evaluate(
-        "document.querySelector('#game-canvas')?.dataset.deck === '12' && Boolean(window.bespokePageState && window.bespokePageState().ready)"
+        "document.querySelector('#stage')?.dataset.deck === '12' && Boolean(window.bespokePageState && window.bespokePageState().ready)"
       ));
       const frameDigest = () => evaluate(`(() => {
-        const d = document.querySelector('#game-canvas').getContext('2d').getImageData(0, 504, 1280, 90).data;
+        const d = document.querySelector('#stage').getContext('2d').getImageData(0, 504, 1280, 90).data;
         let h = 2166136261;
         for (let i = 0; i < d.length; i += 4) h = Math.imul(h ^ d[i] ^ (d[i + 1] << 8) ^ (d[i + 2] << 16), 16777619) >>> 0;
         return h;
@@ -241,7 +241,7 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
       await waitFor('Lantern Watch link', () => evaluate("document.querySelector('#lantern-watch a[href=\"lantern-watch.html\"]') !== null"));
       await evaluate("document.querySelector('#lantern-watch a').click()");
       await waitFor('Lantern Watch ready from the showcase', () => evaluate(
-        "location.pathname.endsWith('/lantern-watch.html') && document.querySelector('#start-watch:enabled') !== null"
+        "location.pathname.endsWith('/lantern-watch.html') && document.querySelector('#start:enabled') !== null"
       ));
       console.log('ok  showcase opens the standalone Lantern Watch parser game');
       cdp.close();
@@ -249,7 +249,7 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
     }
     if (starter) {
       // The tab's target exists before its document does. Read against the page navigation is still
-      // replacing, `#start-watch` looks absent, the text UI's checks are skipped in silence, and the
+      // replacing, `#start` looks absent, the text UI's checks are skipped in silence, and the
       // frame wait then times out on a page that draws only once Start opens the map (the red at
       // `022c243`). Wait for the document, then name the page's shape, so a wrong page says so.
       await waitFor('starter page document', () =>
@@ -258,7 +258,7 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
       const shape = await evaluate(`(() => ({
         url: location.href,
         title: document.title,
-        start: Boolean(document.querySelector('#start-watch')),
+        start: Boolean(document.querySelector('#start')),
         form: Boolean(document.querySelector('#command-form')),
         stage: Boolean(document.querySelector('#stage')),
       }))()`);
@@ -268,7 +268,7 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
       const hasIntro = shape.start;
       if (hasIntro) {
         await waitFor('Start watch button', () =>
-          evaluate("!document.querySelector('#start-watch').disabled")
+          evaluate("!document.querySelector('#start').disabled")
         );
         const opening = await evaluate("document.querySelector('#transcript #watch-intro').textContent.trim()");
         if (!opening) throw new Error('the opening narration is missing from the transcript');
@@ -277,13 +277,13 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
         if (!await evaluate("!document.querySelector('#watch-stage').hidden && document.querySelector('#command').matches(':disabled') && document.querySelector('#stage').dataset.tick === undefined")) {
           throw new Error('the gameplay window should be visible but idle before Start');
         }
-        if (!await evaluate("document.activeElement === document.querySelector('#start-watch')")) {
+        if (!await evaluate("document.activeElement === document.querySelector('#start')")) {
           throw new Error('the intro did not focus the Start button');
         }
         await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' });
         await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
         const initial = await waitFor('watch to start from keyboard', () =>
-          evaluate("document.querySelector('#start-prompt').hidden && !document.querySelector('#command').matches(':disabled') && { tick: Number(document.querySelector('#stage').dataset.tick) }")
+          evaluate("document.querySelector('#start').hidden && !document.querySelector('#command').matches(':disabled') && { tick: Number(document.querySelector('#stage').dataset.tick) }")
         );
         await waitFor('watch clock to advance', () =>
           evaluate("Number(document.querySelector('#stage').dataset.tick) > " + initial.tick)
@@ -294,7 +294,7 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
         console.log('ok  opening prose stays in the transcript; clock waits for Start');
       }
       if (shape.form) {
-        if (!await evaluate("document.querySelector('#watch-map').hidden && document.activeElement.id === 'command'")) {
+        if (!await evaluate("document.querySelector('#picture-wrap').hidden && document.activeElement.id === 'command'")) {
           throw new Error('the command field should be focused and the map hidden at start');
         }
         const typeCommand = async (line) => {
@@ -314,7 +314,7 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
         await waitFor('second watch room arrival', () => storyCount('You enter the watch room.', 2));
         await typeCommand('xyzzy');
         await waitFor('parser failure in the transcript', () => storyCount("I don't know the word", 1));
-        if (!await evaluate("document.querySelector('#watch-map').hidden && document.querySelectorAll('#transcript .command').length === 4")) {
+        if (!await evaluate("document.querySelector('#picture-wrap').hidden && document.querySelectorAll('#transcript .command').length === 4")) {
           throw new Error('typed movement should retain the transcript without opening the map');
         }
         await typeCommand('take oilcan');
@@ -327,7 +327,7 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
         await waitFor('bell repair', () => storyCount('the pivot gives.', 1));
         await typeCommand('ring bell');
         await waitFor('Keeper closes the watch', () => storyCount('We all sleep soundly tonight.', 1));
-        await evaluate("document.querySelector('#map-toggle').click()");
+        await evaluate("document.querySelector('#picture-toggle').click()");
         console.log('ok  text-only bell repair, both go forms, and optional map');
       }
       // Read pixels back from the actual canvas. A fetched page or a successful
@@ -349,8 +349,8 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
       }, 30000).catch(async (error) => {
         // A page that never draws has an account of itself: the gate it is still waiting on.
         const stuck = await evaluate(`(() => {
-          const map = document.querySelector('#watch-map');
-          const start = document.querySelector('#start-watch');
+          const map = document.querySelector('#picture-wrap');
+          const start = document.querySelector('#start');
           const canvas = document.querySelector('#stage');
           const seen = new Set();
           if (canvas) {
@@ -368,13 +368,9 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
         throw new Error(`${error.message}; the page reports ${JSON.stringify(stuck)}`);
       });
       console.log(`ok  packed starter page over HTTP: ${colours} canvas colours`);
-      if (await evaluate("document.querySelector('#volume') !== null")) {
-        await evaluate("document.querySelector('#sound').click()");
-        await waitFor('starter audio graph', () =>
-          evaluate("document.querySelector('#sound').textContent === 'Sound: on'")
-        );
-        console.log('ok  packed starter page: AudioWorklet and volume controls ready');
-      }
+      await evaluate("document.querySelector('#sound').click()");
+      await waitFor('starter audio graph', () => evaluate("document.querySelector('#sound').textContent === 'Sound: on'"));
+      console.log('ok  packed starter page: AudioWorklet ready');
       cdp.close();
       return;
     }
@@ -388,7 +384,7 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
     }
 
     const center = await evaluate(`(() => {
-      const button = document.querySelector('#btn-sound');
+      const button = document.querySelector('#sound');
       button.scrollIntoView({ block: 'center' });
       const box = button.getBoundingClientRect();
       return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
@@ -403,7 +399,7 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
       });
     } catch (error) {
       const value = await state();
-      const label = await evaluate("document.querySelector('#btn-sound').textContent");
+      const label = await evaluate("document.querySelector('#sound').textContent");
       throw new Error(`${error.message}; state ${JSON.stringify(value)}, button ${JSON.stringify(label)}`);
     }
 

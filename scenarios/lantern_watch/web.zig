@@ -4,23 +4,16 @@ const bespoke = @import("bespoke");
 const Runtime = bespoke.wasm.WasmRuntime;
 
 var interpreter: bespoke.command.Interpreter = .{};
-var input: [160]u8 = undefined;
 var output: [4096]u8 = undefined;
 var output_len: usize = 0;
 
-export fn watch_input_ptr() [*]u8 {
-    return &input;
-}
-export fn watch_input_capacity() usize {
-    return input.len;
-}
-export fn watch_text_ptr() [*]const u8 {
+export fn game_text_ptr() [*]const u8 {
     return &output;
 }
-export fn watch_text_len() usize {
+export fn game_text_len() usize {
     return output_len;
 }
-export fn watch_text_clear() void {
+export fn game_text_clear() void {
     output_len = 0;
 }
 
@@ -57,9 +50,9 @@ fn typed(rt: *Runtime, line: []const u8) !void {
     if (reply.fired) try rt.step_tick();
 }
 
-fn formSubmit(rt: *Runtime, len: u8) !void {
-    if (len == 0 or len > input.len) return;
-    try typed(rt, input[0..len]);
+/// The menu loaded a saved watch, and the transcript says so.
+fn loaded(_: *Runtime, reply: []const u8) !void {
+    append("{s}", .{reply});
 }
 
 comptime {
@@ -69,7 +62,7 @@ comptime {
             .after_tick = afterTick,
             .command_bar = true,
             .on_typed = typed,
-            .on_action = formSubmit,
+            .on_load = loaded,
         }),
     });
 }

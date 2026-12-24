@@ -21,9 +21,9 @@ The builder generates a project with `bespoke init paper_kingdom --template text
 | `golden.txt` | The browser transcript of the walkthrough; `--update-golden` rewrites it for an intended change |
 | `game_test.zig` | Native tests: the win, same-move room text, refusals, the drip, the silverfish, and save and restore |
 | `web.zig` | The browser host: no picture, speaker display names, a heading mark on room names, and `game_score()` |
-| `page.html` | The page: status line, transcript, command history, hints, restart, and sound |
+| `page.html` | The page: its words, its style, and how its lines and sound are set; the engine supplies the script (`D-386`) |
 | `check_wasm.js` | Node check: the golden transcript and the turn rules |
-| `check_chrome.js` | Chrome check at 375 px: touch targets, hint, refusal, same-move room text, and the full win |
+| `check_chrome.js` | Chrome check at 375 px: touch targets, hint, refusal, same-move room text, the game menu, and the full win |
 
 ## Notes for authors
 

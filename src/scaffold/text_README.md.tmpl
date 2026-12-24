@@ -19,7 +19,7 @@ zig build web
 node web/smoke.js
 ```
 
-Serve `zig-out/web/` over HTTP, or pack it into one self-contained HTML file using `tools/pack_game_page.py` from the BeSpoke engine checkout, for example `python3 <engine>/tools/pack_game_page.py zig-out/web dist/index.html --force` (`dist/` is already ignored by git).
+`web/index.html` holds the page's title, words, and style; `zig build web` builds the engine's page script into it. Serve `zig-out/web/` over HTTP, or pack it into one self-contained HTML file using `tools/pack_game_page.py` from the BeSpoke engine checkout, for example `python3 <engine>/tools/pack_game_page.py zig-out/web dist/index.html --force` (`dist/` is already ignored by git).
 
 ## License
 

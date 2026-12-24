@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern Watch</title>
+<style>
+  body { margin: 0; background: #12161d; color: #c8d0dc; font: 14px system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; }
+  canvas { display: block; box-sizing: border-box; width: 100%; image-rendering: pixelated; border: 1px solid #2c3442; }
+  #watch-controls { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+  #watch-intro { margin-bottom: 1em; }
+  #watch-stage { width: min(92vw, 760px); margin: 24px 0; }
+  #transcript { height: clamp(14rem, 48vh, 32rem); overflow-y: auto; padding: 12px 16px; border: 1px solid #3a4555; background: #0c1016; }
+  #transcript p, #command-help { text-align: left; margin: 0 0 .7em; line-height: 1.55; }
+  #transcript .command { color: #a8cce3; font-family: monospace; }
+  #command-form { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
+  #command { flex: 1; min-width: 0; background: #17202a; color: inherit; border: 1px solid #58697e; padding: 6px 8px; }
+  #start { margin: 12px 0; }
+  #picture-wrap { margin-top: 12px; }
+  #watch-stage button, #watch-stage input { box-sizing: border-box; min-height: 44px; }
+</style>
+</head>
+<body>
+<main id="watch-stage">
+<h1>Lantern Watch</h1>
+<div id="transcript" role="log" aria-label="Story transcript">
+  <section id="watch-intro" aria-label="Opening narration">
+    <p>Keep the watch till morning. That was all the Keeper asked.</p>
+    <p>Rain has swallowed the channel. Somewhere out there a ship is feeling its way in.
+       The beacon burns behind a shut iron shutter. The Keeper has left you beside the bell rope.</p>
+    <p>Three knocks on the gallery glass. The gallery is three floors above the water.</p>
+  </section>
+  <div id="turns"></div>
+</div>
+<button id="start" type="button" disabled>Start watch</button>
+<fieldset id="watch-controls" aria-label="Watch controls" disabled>
+<form id="command-form">
+  <label for="command">Command</label>
+  <input id="command" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="160">
+  <button type="submit">Send</button>
+</form>
+<p id="command-help">Try <kbd>look</kbd>, <kbd>listen</kbd>, or <kbd>go watch room</kbd>. The menu saves, loads, and starts a fresh watch.</p>
+<div id="controls">
+  <button id="picture-toggle" type="button" aria-expanded="false" aria-controls="picture-wrap" data-show="Show map" data-hide="Hide map">Show map</button>
+  <button id="sound" type="button">Sound: off</button>
+</div>
+<!-- The map can hold the keyboard (tabindex), so its keys and clicks play too. -->
+<div id="picture-wrap" data-folded hidden><canvas id="stage" width="1280" height="720" tabindex="0"></canvas></div>
+</fieldset>
+</main>
+<script>
+// Lantern Watch's own touches on the engine's page script (docs/API.md, "The page script").
+window.bespokePage = {
+  // The controls wait for Start, as the watch does.
+  began() {
+    document.getElementById('watch-controls').disabled = false;
+  },
+  // The page check reads the clock here, with the map shown or not.
+  drawn({ w }) {
+    document.getElementById('stage').dataset.tick = w.wasm_get_tick();
+  },
+  // A close, warm room: the score through a low-pass filter, and quiet.
+  mix(audio, node) {
+    const warmth = new BiquadFilterNode(audio, { type: 'lowpass', frequency: 1100, Q: 0.707 });
+    const gain = new GainNode(audio, { gain: 0.3 });
+    node.connect(warmth).connect(gain);
+    return gain;
+  },
+};
+</script>
+<script data-bespoke="lantern_watch.wasm"></script>
+</body>
+</html>

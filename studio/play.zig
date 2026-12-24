@@ -413,12 +413,18 @@ fn typed_text(rt: *wasm.WasmRuntime, line: []const u8) anyerror!void {
     update_scene(rt);
 }
 
+/// The menu loaded a saved game: the transcript says so, and the header names the room.
+fn loaded_text(rt: *wasm.WasmRuntime, reply: []const u8) anyerror!void {
+    append("{s}", .{reply});
+    update_scene(rt);
+}
+
 comptime {
     wasm.export_runtime(&[_]wasm.Deck{
         // Deck 0, the Play window and the stage page: the command bar as `bespoke init` games
         // have it (D-057), so a typed game plays here too.
         .{ .title = "STUDIO PLAY", .load = load, .command_bar = true, .dev_hud = true },
         // Deck 1, the text page (D-207).
-        .{ .title = "STUDIO TEXT", .load = load_text, .after_tick = after_text_tick, .on_typed = typed_text, .keyed = false },
+        .{ .title = "STUDIO TEXT", .load = load_text, .after_tick = after_text_tick, .on_typed = typed_text, .on_load = loaded_text, .stage_chrome = false, .keyed = false },
     });
 }

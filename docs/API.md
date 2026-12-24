@@ -107,7 +107,7 @@ All public methods on `DisplayBridge`, `RenderFrame`, and `DisplayWindow` (inclu
 
 ## Browser decks
 
-Supported `wasm` declarations are `Deck`, `ScriptDeckOptions`, `WasmRuntime`, `WasmVerb`, `VerbCues`, `Exit`, `RgbaColor`, `BrowserEventKind`, `BrowserInputEvent`, `BrowserActionTag`, `script_deck`, `script_deck_with`, and `export_runtime`. The fields of `Deck` (including `keyed` and `stage_chrome`), `ScriptDeckOptions` (including `stage_chrome`), `VerbCues`, `Exit`, and `BrowserInputEvent` are supported host configuration; `WasmRuntime` fields are not. `Deck.keyed = false` keeps a deck off the `[1]` to `[9]` keys, for a deck only `wasm_init` names (D-207); `Deck.stage_chrome = false` hides stage HUD, verb, and timeline chrome for text-first parser pages.
+Supported `wasm` declarations are `Deck`, `ScriptDeckOptions`, `WasmRuntime`, `WasmVerb`, `VerbCues`, `Exit`, `RgbaColor`, `BrowserEventKind`, `BrowserInputEvent`, `BrowserActionTag`, `script_deck`, `script_deck_with`, and `export_runtime`. The fields of `Deck` (including `keyed` and `stage_chrome`), `ScriptDeckOptions` (including `stage_chrome`), `VerbCues`, `Exit`, and `BrowserInputEvent` are supported host configuration; `WasmRuntime` fields are not. `Deck.keyed = false` keeps a deck off the `[1]` to `[9]` keys, for a deck only `wasm_init` names (D-207); `Deck.stage_chrome = false` hides stage HUD, verb, and timeline chrome for text-first parser pages, and its menu's Help says to type. `on_load(rt, reply)` (`P76-04`, `D-386`) runs after the game menu loads a saved game, with the sentence the player would read, so a deck that keeps a transcript can say it. The menu's Restart loads a deck with an `on_typed` hook whole again, so its `setup` prints the opening.
 
 A deck callback receives `*WasmRuntime`, but only these methods are supported: `set_banner`, `get_banner`, `active_world`, `spatial_system`, `virtual_machine`, `compiled_program`, `player`, `set_player`, `queue_message`, `queue_or_log` (queues a line not yet logged, logging it instead when the queue of eight is full; D-366), `answer`, `attach_hypervisor`, `clock`, `bind`, `step_tick`, `run_turn` (`host.run_turn` with the deck's endings, for an `on_typed` hook; D-275), `record_snapshot`, `scrub_to_tick`, `deck_action`, `submit_command`, `trigger_catalyst`, `capture`, and `render_frame`. Runtime fields are internal.
 
@@ -115,11 +115,66 @@ Prefer `script_deck` or `script_deck_with` for a script-backed game. A custom `D
 
 ## Browser module exports
 
-A page that loads a BeSpoke WebAssembly module may call these exports (D-175, D-176, D-191). They are the ones the page and smoke test from `bespoke init` and browser feature queries depend on: `wasm_init`, `wasm_step_tick`, `wasm_get_tick`, `wasm_get_fact_count`, `wasm_render_frame`, `wasm_toggle_dev_hud` (F8 on the generated page: shows or hides the developer HUD, D-333), `wasm_log_state` (the message log's switch in a `log: fades` game: 0 none, 1 on, 2 hidden by the player) and `wasm_toggle_log` (flips it, as the L key does, P74-29, D-379), `wasm_pause_state` (the game menu: 0 when the page has none, 1 while the game runs, 2 while the menu is open) and `wasm_toggle_pause` (opens or closes it, as the P key does, P75-02, P76-02, D-384), `wasm_set_sound` (the page says whether its sound is on, which gives the menu a Sound entry), `wasm_set_volumes` (the music and effects volumes the page kept, 0 to 10; call it after each `wasm_init`), `wasm_music_volume` and `wasm_effects_volume` (the volumes as the menu left them, for the page to keep, P76-03, D-385), and `wasm_sound_asked` (1 once after the menu's sound switch was picked; ask inside the click or key just sent, D-384), `wasm_set_animation_clock`, `wasm_set_tick_progress` (how far through the tick the page's clock stands, in thousandths; people and the camera glide between ticks while a page calls it before each draw, D-312), `wasm_framebuffer_ptr`, `wasm_framebuffer_len`, `wasm_on_pointer_down`, `wasm_on_pointer_move`, `wasm_on_right_click`, `wasm_on_key_down`, `wasm_message_pending` (1 while a message box waits; the generated smoke check closes boxes with Enter, D-332), `wasm_on_char`, `wasm_command_bar_focused`, `wasm_submit_command`, `wasm_audio_render`, `wasm_audio_sample_rate`, `wasm_query_ptr`, `wasm_query_len`, `wasm_hint`, `wasm_decision`, `wasm_dilemma`, `wasm_known_value`, `wasm_party_count` (how many members the script's `party` lists; the number keys switch between them while no dialogue is open, D-222), and the script's buttons (P50-24, D-221): `wasm_button_count`, `wasm_button_label` (writes the label to the query buffer and returns its length), `wasm_button_key` (an uppercase letter, or 0), `wasm_button_waiting` (1 while a button declared `waits` would ignore a press because a choice set is open; the pages show it disabled, P74-26, D-373), `wasm_player_unseen` (1 when the game is first person, `player <Name> unseen`; the `bespoke init` page then words its help for clicking things, P74-28, D-375), and `wasm_press_button` (fires the button's cue for the player and takes the tick; a waiting button does nothing), and the save slots (P59-07, D-277, D-384): `wasm_saves_enable` (the number of saved games the page keeps, 1 to 4, once its storage works; it turns on Save, Load, and typed SAVE and RESTORE), `wasm_save_changed` (the number of a slot written since the last call, which it selects; 0 when there is none), `wasm_save_select` (selects slot 1 to 4 for the calls that follow; slot 1 at first), `wasm_save_ptr` and `wasm_save_len` (the selected slot's bytes, a `BSV1` save), and `wasm_save_reserve` (room in the selected slot for a stored save the page hands back; 0 when too large), and the profile (P74-09, D-361): `wasm_profile_key_ptr` and `wasm_profile_key_len` (the game's profile key; empty when it keeps no relation), `wasm_profile_reserve` and `wasm_profile_load` (the page hands the stored profile over after `wasm_init`; 1 when it read), `wasm_profile_changed` (1 once after a tick changed kept facts), and `wasm_profile_ptr` and `wasm_profile_len` (the profile's bytes). `tests/test_browser_exports.py` fails when one of them is not exported, or when a generated page calls an export this list omits.
+A page that loads a BeSpoke WebAssembly module may call these exports (D-175, D-176, D-191). They are the ones the page and smoke test from `bespoke init` and browser feature queries depend on: `wasm_init`, `wasm_step_tick`, `wasm_get_tick`, `wasm_get_fact_count`, `wasm_render_frame`, `wasm_toggle_dev_hud` (F8 on the generated page: shows or hides the developer HUD, D-333), `wasm_log_state` (the message log's switch in a `log: fades` game: 0 none, 1 on, 2 hidden by the player) and `wasm_toggle_log` (flips it, as the L key does, P74-29, D-379), `wasm_pause_state` (the game menu: 0 when the page has none, 1 while the game runs, 2 while the menu is open) and `wasm_toggle_pause` (opens or closes it, as the P key does, P75-02, P76-02, D-384), `wasm_set_sound` (the page says whether its sound is on, which gives the menu a Sound entry), `wasm_set_volumes` (the music and effects volumes the page kept, 0 to 10; call it after each `wasm_init`), `wasm_music_volume` and `wasm_effects_volume` (the volumes as the menu left them, for the page to keep, P76-03, D-385), and `wasm_sound_asked` (1 once after the menu's sound switch was picked; ask inside the click or key just sent, D-384), `wasm_set_animation_clock`, `wasm_set_tick_progress` (how far through the tick the page's clock stands, in thousandths; people and the camera glide between ticks while a page calls it before each draw, D-312), `wasm_framebuffer_ptr`, `wasm_framebuffer_len`, `wasm_on_pointer_down`, `wasm_on_pointer_move`, `wasm_on_right_click`, `wasm_on_key_down`, `wasm_message_pending` (1 while a message box waits; the generated smoke check closes boxes with Enter, D-332), `wasm_on_char`, `wasm_command_bar_focused`, `wasm_submit_command`, `wasm_audio_render`, `wasm_audio_sample_rate`, `wasm_query_ptr`, `wasm_query_len`, `wasm_hint`, `wasm_decision`, `wasm_dilemma`, `wasm_known_value`, `wasm_party_count` (how many members the script's `party` lists; the number keys switch between them while no dialogue is open, D-222), and the script's buttons (P50-24, D-221): `wasm_button_count`, `wasm_button_label` (writes the label to the query buffer and returns its length), `wasm_button_key` (an uppercase letter, or 0), `wasm_button_waiting` (1 while a button declared `waits` would ignore a press because a choice set is open; the pages show it disabled, P74-26, D-373), `wasm_player_unseen` (1 when the game is first person, `player <Name> unseen`; the `bespoke init` page then words its help for clicking things, P74-28, D-375), and `wasm_press_button` (fires the button's cue for the player and takes the tick; a waiting button does nothing), and the save slots (P59-07, D-277, D-384): `wasm_saves_enable` (the number of saved games the page keeps, 1 to 4, once its storage works; it turns on Save, Load, and typed SAVE and RESTORE), `wasm_save_changed` (the number of a slot written since the last call, which it selects; 0 when there is none), `wasm_save_select` (selects slot 1 to 4 for the calls that follow; slot 1 at first), `wasm_save_ptr` and `wasm_save_len` (the selected slot's bytes, a `BSV1` save), and `wasm_save_reserve` (room in the selected slot for a stored save the page hands back; 0 when too large), and the profile (P74-09, D-361): `wasm_profile_key_ptr` and `wasm_profile_key_len` (the game's profile key; empty when it keeps no relation), `wasm_profile_reserve` and `wasm_profile_load` (the page hands the stored profile over after `wasm_init`; 1 when it read), `wasm_profile_changed` (1 once after a tick changed kept facts), and `wasm_profile_ptr` and `wasm_profile_len` (the profile's bytes). `tests/test_browser_exports.py` fails when one of them is not exported, or when the page script or a generated smoke check calls an export this list omits.
 
 Every other `wasm_*` export is internal: the showcase pages' deck, verb, dialogue, inspector, and message calls, and `wasm_load_scenario`, `wasm_on_touch`, and `wasm_scrub_to_tick`. A script never learns which platform runs it; a capability that differs by platform reaches scripts, if ever, as a feature fact (D-175).
 
 `wasm_init(scenario, seed_low, seed_high)` takes the run's seed as two 32-bit halves (P48-14, D-184). Zeros, as a page that passes only the scenario sends, mean seed 42; the generated page and the showcase pages pass the clock, so each new game rolls differently and keeps its seed through rewinds.
+
+## The page script
+
+`bespoke page <index.html> -o <built.html>` builds the engine's page script (`src/page.js`) into a game's page (`P76-04`, `D-386`). The page holds its title, its words, its style, and one empty tag that names its module:
+
+```html
+<script data-bespoke="my_game.wasm"></script>
+```
+
+The command fills that tag and changes nothing else; it refuses a page with no such tag, with two, or with a name that is not a plain `.wasm` file name. `zig build web` in a `bespoke init` project runs it, so a game gets the script of the engine it is built with. The built page fetches its module beside it, or `tools/pack_game_page.py` packs both into one file.
+
+The script loads the game, ticks and draws it, keeps four saves, the profile, and the sound settings in the page's storage, plays sound, and passes on keys, clicks, and typed commands. Ctrl and Cmd shortcuts stay the browser's.
+
+### Parts
+
+The script finds its parts by `id`. A page may leave out any of them, and what needs that part is left out too.
+
+| Part | What it is |
+| --- | --- |
+| `#stage` | The 1280x720 `canvas` the game is drawn on. `data-deck` picks a deck of a module that holds several. On a page with a command line the picture is only looked at, unless `tabindex="0"` lets it take keys and clicks. |
+| `#controls` | Where the script puts its buttons: Menu, Log in a `log: fades` game, and the game's own |
+| `#script-buttons` | An element inside `#controls` for the game's own `button` lines and Log, to place them |
+| `#sound` | The sound button, which reads "Sound: on" or "Sound: off" |
+| `#help` | The line that says how to play; its `data-first-person` replaces the words when the player is `unseen` |
+| `#picture-wrap` | The element around `#stage` on a text-first page. It shows while the menu is open even when the picture is hidden or the game has none; `data-folded` starts it hidden. |
+| `#picture-toggle` | A button that shows and hides the picture, worded by `data-show` and `data-hide` |
+| `#transcript` | The story so far; it follows new lines unless the player has scrolled up |
+| `#turns` | An element in the transcript that takes one paragraph a line, of class `story`, `command`, or `hint` |
+| `#room-name` | Takes the scene's name |
+| `#turn-count` | Takes the count of turns |
+| `#command-form` | The `form` a player types commands in; its presence makes the page text-first |
+| `#command` | The form's text field; Up and Down bring back earlier commands |
+| `#hint-btn` | A button that asks for a hint, stronger each time |
+| `#start` | A button the game waits for before it begins; write it `disabled`, and the script enables it once the module has loaded |
+| `#game-status` | Says why a game could not start; cleared when it does |
+
+### Exports of a text-first game
+
+A text-first deck exports what the page cannot read from the World: `game_text_ptr`, `game_text_len`, and `game_text_clear` (new transcript lines, one a line), `game_scene_ptr` and `game_scene_len` (the scene's name), `game_has_picture` (1 when there is one), `game_turn_count` (when it is not the tick), and `game_restart_requested` (1 to load the page again after a command). The page uses those a module has. `bespoke init --template text` writes all but the last in `src/web.zig`.
+
+### Touches
+
+A script tag before the engine's may set `window.bespokePage` to an object with any of these. `page` holds `w` (the module's exports), `draw()`, `press(code)`, `newGame()`, `toggleSound()`, and, to read, `running`, `soundOn`, and `playing`.
+
+| Touch | When, and what it returns |
+| --- | --- |
+| `began(page)` | After each new game begins |
+| `ready(page)` | Once, when the page is set up, whether or not the game waits for `#start` |
+| `drawn(page)` | At each redraw, with the picture shown or not |
+| `line(text, kind)` | Before a line goes into the transcript; returns `[text, kind]` |
+| `label(button, text, key)` | Labels a button in place of `Text [K]` |
+| `key(event, page)` | A key the menu, the command bar, and the game's buttons did not take; returns true when it is dealt with |
+| `mix(audio, node)` | The sound's node in its `AudioContext`; returns the node to connect to the speakers |
+
+`tests/test_page_script.py` fails when the script knows a part or a touch these tables omit, or the tables list one it does not know.
 
 ## Stability rule
 

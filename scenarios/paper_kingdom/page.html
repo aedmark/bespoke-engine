@@ -39,6 +39,8 @@
   header { padding: 20px 0 8px; border-bottom: 1px solid var(--rule); }
   h1 { margin: 0; font-size: 1.6rem; font-weight: normal; letter-spacing: 0.08em; text-transform: uppercase; }
   .byline { margin: 2px 0 0; color: var(--ink-soft); font-style: italic; }
+  #picture-wrap { margin: 12px 0 0; border: 1px solid var(--rule); }
+  #stage { display: block; width: 100%; height: auto; }
   #transcript { flex: 1 1 auto; padding: 12px 0; }
   #turns p { margin: 0 0 0.75em; max-width: 68ch; overflow-wrap: anywhere; }
   #turns p.room { margin-top: 1.1em; font-weight: bold; }
@@ -67,6 +69,8 @@
     <h1>The Paper Kingdom</h1>
     <p class="byline">An interactive fable in folded paper</p>
   </header>
+  <!-- The game has no picture; the menu, with its saves and volumes, is drawn here while open. -->
+  <div id="picture-wrap" hidden><canvas id="stage" width="1280" height="720"></canvas></div>
   <div id="transcript" role="log" aria-live="polite" aria-label="Story transcript">
     <div id="turns"></div>
   </div>
@@ -76,224 +80,35 @@
     <input id="command" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="240" placeholder="What do you do?">
     <button type="submit">Enter</button>
   </form>
-  <div class="actions">
+  <div class="actions" id="controls">
     <button id="hint-btn" type="button">Hint</button>
-    <button id="restart-btn" type="button">Restart</button>
     <button id="sound" type="button">Sound: off</button>
   </div>
   <p class="note">Type commands in plain English, such as <em>look</em>, <em>take thimble</em>, or <em>north</em>. Type <em>help</em> for more. Up and down arrows recall earlier commands. Made with the BeSpoke Engine.</p>
 </main>
 <script>
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-const turns = document.getElementById('turns');
-const roomName = document.getElementById('room-name');
-const turnCount = document.getElementById('turn-count');
-const scoreEl = document.getElementById('score');
-const commandInput = document.getElementById('command');
-
-WebAssembly.instantiateStreaming(fetch('paper_kingdom.wasm'), {}).then(({ instance }) => {
-  const w = instance.exports;
-  w.wasm_init(0, Date.now() >>> 0, (Math.random() * 0x100000000) >>> 0);
-
-  // Browser saves (P59-07, D-277): the runtime keeps one saved game, and the page keeps it in
-  // localStorage so typed SAVE and RESTORE (and RESTORE after the end) outlast a reload. A page
-  // whose storage is blocked leaves saves off, and SAVE stays the script's word.
-  const saveKey = 'bespoke-save:' + location.pathname;
-  const enableSaves = () => {
-    if (typeof w.wasm_saves_enable !== 'function') return;
-    try {
-      localStorage.setItem(saveKey + ':probe', '1');
-      localStorage.removeItem(saveKey + ':probe');
-    } catch (e) { return; }
-    w.wasm_saves_enable(1);
-    try {
-      const stored = localStorage.getItem(saveKey);
-      if (!stored) return;
-      const bytes = Uint8Array.from(atob(stored), (c) => c.charCodeAt(0));
-      const at = w.wasm_save_reserve(bytes.length);
-      if (at) new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);
-    } catch (e) { /* a damaged entry is refused by RESTORE */ }
-  };
-  const keepSave = () => {
-    keepProfile();
-    if (typeof w.wasm_save_changed !== 'function' || !w.wasm_save_changed()) return;
-    const bytes = new Uint8Array(w.memory.buffer, w.wasm_save_ptr(), w.wasm_save_len());
-    let text = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    try { localStorage.setItem(saveKey, btoa(text)); } catch (e) { /* kept for this visit only */ }
-  };
-  // Kept facts (P74-09, D-360): a game that keeps relations keeps its profile under
-  // bespoke.profile.<key>. The page hands it over once the game has started, before the first
-  // tick, and copies it back when a tick changes it. Blocked storage keeps it for this visit.
-  const profileName = () => {
-    if (typeof w.wasm_profile_key_len !== 'function') return '';
-    const len = w.wasm_profile_key_len();
-    if (!len) return '';
-    return 'bespoke.profile.' + new TextDecoder().decode(new Uint8Array(w.memory.buffer, w.wasm_profile_key_ptr(), len));
-  };
-  const loadProfile = () => {
-    const name = profileName();
-    if (!name) return;
-    try {
-      const stored = localStorage.getItem(name);
-      if (!stored) return;
-      const bytes = Uint8Array.from(atob(stored), (c) => c.charCodeAt(0));
-      const at = w.wasm_profile_reserve(bytes.length);
-      if (!at) return;
-      new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);
-      w.wasm_profile_load(bytes.length);
-    } catch (e) { /* a damaged profile is refused and left as it is */ }
-  };
-  const keepProfile = () => {
-    if (typeof w.wasm_profile_changed !== 'function' || !w.wasm_profile_changed()) return;
-    const name = profileName();
-    const bytes = new Uint8Array(w.memory.buffer, w.wasm_profile_ptr(), w.wasm_profile_len());
-    let text = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    try { localStorage.setItem(name, btoa(text)); } catch (e) { /* kept for this visit only */ }
-  };
-  enableSaves();
-  loadProfile();
-
-  const showLine = (text, kind) => {
-    const row = document.createElement('p');
-    row.className = kind;
-    row.textContent = text;
-    turns.append(row);
-    if (turns.childElementCount > 400) turns.firstElementChild.remove();
-    // Scroll this page only: scrollIntoView would also scroll a homepage that embeds it.
-    // 160 px keeps the newest line clear of the sticky command bar.
-    const below = row.getBoundingClientRect().bottom - (window.innerHeight - 160);
-    if (below > 0) window.scrollBy(0, below);
-  };
-
-  const syncStatus = () => {
-    turnCount.textContent = String(w.game_turn_count());
-    scoreEl.textContent = String(w.game_score());
-    const slen = w.game_scene_len();
-    if (slen) roomName.textContent = decoder.decode(new Uint8Array(w.memory.buffer, w.game_scene_ptr(), slen));
-  };
-
+// The Paper Kingdom's own touches on the engine's page script (docs/API.md, "The page script").
+window.bespokePage = {
   // A line marked with U+0001 names the room on stage and is set as a heading; a line in
-  // capitals or between asterisks is a banner.
-  const drainText = (kind) => {
-    const len = w.game_text_len();
-    if (!len) return;
-    const text = decoder.decode(new Uint8Array(w.memory.buffer, w.game_text_ptr(), len));
-    w.game_text_clear();
-    for (const line of text.trimEnd().split('\n')) {
-      if (!line) continue;
-      if (line.startsWith('\u0001')) showLine(line.slice(1), 'room');
-      else if (/^\*\*\*.*\*\*\*$/.test(line) || line === 'THE PAPER KINGDOM') showLine(line, 'banner');
-      else showLine(line, kind);
-    }
-  };
-
-  const history = [];
-  let recall = 0;
-  commandInput.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowUp' && recall > 0) {
-      recall -= 1;
-      commandInput.value = history[recall];
-      e.preventDefault();
-    } else if (e.key === 'ArrowDown' && recall < history.length) {
-      recall += 1;
-      commandInput.value = recall < history.length ? history[recall] : '';
-      e.preventDefault();
-    }
-  });
-
-  document.getElementById('command-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const line = commandInput.value.trim();
-    commandInput.value = '';
-    if (!line) return;
-    history.push(line);
-    if (history.length > 100) history.shift();
-    recall = history.length;
-    showLine('> ' + line, 'command');
-    const bytes = encoder.encode(line);
-    if (bytes.length > 256) {
-      showLine('That command is too long.', 'reply');
-      return;
-    }
-    new Uint8Array(w.memory.buffer, w.wasm_query_ptr(), bytes.length).set(bytes);
-    w.wasm_submit_command(bytes.length);
-    keepSave();
-    // RESTART after the story ends begins it again from the opening.
-    if (w.game_restart_requested && w.game_restart_requested()) { window.location.reload(); return; }
-    drainText('reply');
-    syncStatus();
-    commandInput.focus();
-  });
-
-  let hintTier = 1;
-  document.getElementById('hint-btn').addEventListener('click', () => {
-    const len = w.wasm_hint(hintTier);
-    if (!len) {
-      showLine('[No further hints right now.]', 'hint');
-      return;
-    }
-    const text = decoder.decode(new Uint8Array(w.memory.buffer, w.wasm_query_ptr(), len));
-    showLine('[Hint: ' + text + ']', 'hint');
-    hintTier = hintTier < 3 ? hintTier + 1 : 1;
-  });
-
-  document.getElementById('restart-btn').addEventListener('click', () => {
-    if (window.confirm('Restart the story from the beginning?')) window.location.reload();
-  });
-
-  const PLAYER = `class P extends AudioWorkletProcessor {
-    constructor() { super(); this.q = []; this.o = 0; this.port.onmessage = (e) => this.q.push(e.data); }
-    process(_, outs) {
-      const l = outs[0][0], r = outs[0][1] || l; let i = 0;
-      while (i < l.length) {
-        const c = this.q[0]; if (!c) { l.fill(0, i); r.fill(0, i); break; }
-        const n = Math.min(l.length - i, c.l.length - this.o);
-        l.set(c.l.subarray(this.o, this.o + n), i); r.set(c.r.subarray(this.o, this.o + n), i);
-        i += n; this.o += n; if (this.o >= c.l.length) { this.q.shift(); this.o = 0; }
-      }
-      return true;
-    }
-  }
-  registerProcessor('bespoke-engine', P);`;
-  let audio = null;
-  let pump = null;
-  document.getElementById('sound').addEventListener('click', async (e) => {
-    if (audio) {
-      clearInterval(pump);
-      audio.close();
-      audio = null;
-      e.target.textContent = 'Sound: off';
-      return;
-    }
-    audio = new AudioContext({ sampleRate: w.wasm_audio_sample_rate() });
-    await audio.audioWorklet.addModule('data:text/javascript;charset=utf-8,' + encodeURIComponent(PLAYER));
-    const node = new AudioWorkletNode(audio, 'bespoke-engine', { numberOfInputs: 0, outputChannelCount: [2] });
+  // capitals or between asterisks is a banner; a hint reads as an aside.
+  line(text, kind) {
+    if (kind === 'hint') return [`[${text}]`, kind];
+    if (kind !== 'story') return [text, kind];
+    if (text.startsWith('\u0001')) return [text.slice(1), 'room'];
+    if (/^\*\*\*.*\*\*\*$/.test(text) || text === 'THE PAPER KINGDOM') return [text, 'banner'];
+    return [text, 'reply'];
+  },
+  drawn({ w }) {
+    document.getElementById('score').textContent = String(w.game_score());
+  },
+  // The music sits under the reading.
+  mix(audio, node) {
     const gain = new GainNode(audio, { gain: 0.3 });
-    node.connect(gain).connect(audio.destination);
-    const start = audio.currentTime;
-    let queued = 0;
-    pump = setInterval(() => {
-      const played = (audio.currentTime - start) * audio.sampleRate;
-      if (queued < played) queued = played;
-      while (queued - played < 0.2 * audio.sampleRate) {
-        const pcm = new Int16Array(w.memory.buffer, w.wasm_audio_render(1024), 2048);
-        const l = new Float32Array(1024), r = new Float32Array(1024);
-        for (let i = 0; i < 1024; i++) { l[i] = pcm[2 * i] / 32768; r[i] = pcm[2 * i + 1] / 32768; }
-        node.port.postMessage({ l, r }, [l.buffer, r.buffer]);
-        queued += 1024;
-      }
-    }, 25);
-    e.target.textContent = 'Sound: on';
-  });
-
-  drainText('reply');
-  syncStatus();
-  // Embedded in the showcase, the page waits for a click rather than taking the reader's focus.
-  if (window.self === window.top) commandInput.focus();
-});
+    node.connect(gain);
+    return gain;
+  },
+};
 </script>
+<script data-bespoke="paper_kingdom.wasm"></script>
 </body>
 </html>

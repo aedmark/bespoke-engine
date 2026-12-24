@@ -160,6 +160,38 @@ async function main() {
       "document.querySelector('#room-name').textContent === 'The Edge of the Bench' && document.querySelector('#turn-count').textContent === '1'"
     ));
 
+    // The menu on a page with no picture up (P76-04, D-386): it saves, loads, restarts, and
+    // gives the command line back; the page shows a picture only while it is open.
+    const menuClick = () => evalJs("[...document.querySelectorAll('#controls button')].find((b) => /^(Menu|Resume)/.test(b.textContent)).click()");
+    const key = (name) => evalJs(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(name)}, bubbles: true, cancelable: true }))`);
+    const keys = async (names) => { for (const name of names) await key(name); };
+    const pictureUp = () => evalJs("!document.querySelector('#picture-wrap').hidden");
+    if (await pictureUp()) throw new Error('a picture shows before the menu is opened');
+    await menuClick();
+    if (!await pictureUp()) throw new Error('the menu has no picture to draw on');
+    const lit = await evalJs(`(() => {
+      const d = document.querySelector('#stage').getContext('2d').getImageData(0, 0, 1280, 720).data;
+      const seen = new Set();
+      for (let i = 0; i < d.length; i += 64) seen.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]);
+      return seen.size;
+    })()`);
+    if (lit < 4) throw new Error(`the menu was not drawn (${lit} colours)`);
+    await keys(['ArrowDown', 'Enter', '2', 'p']);
+    if (await pictureUp() || !await evalJs("document.activeElement.id === 'command'")) throw new Error('closing the menu did not give the page back');
+    await submit('east');
+    await waitFor('east of the save', () => evalJs("document.querySelector('#room-name').textContent === 'The Workbench'"));
+    await menuClick();
+    await keys(['ArrowDown', 'ArrowDown', 'Enter', '2']);
+    await waitFor('slot 2 loaded, and the transcript says so', async () =>
+      (await evalJs("document.querySelector('#room-name').textContent === 'The Edge of the Bench' && document.querySelector('#turns').lastElementChild.textContent")) === '[Game restored.]');
+    await menuClick();
+    await submit('east');
+    if (await pictureUp() || await moves() !== '2') throw new Error(`typing did not close the menu and take its turn (${await moves()} moves)`);
+    await menuClick();
+    // Restart asks first, with Back chosen.
+    await keys(['ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter', 'ArrowDown', 'Enter']);
+    await waitFor('the menu restarts the game', async () => await moves() === '0' && !await pictureUp());
+
     // The full walkthrough wins with every point.
     await evalJs('location.reload()');
     await waitFor('Paper Kingdom reboot', () => evalJs("document.querySelectorAll('#turns p.room').length === 1 && document.querySelector('#turn-count').textContent === '0'"));
@@ -180,7 +212,7 @@ async function main() {
       "document.querySelector('#room-name').textContent === 'The Edge of the Bench' && document.querySelector('#score').textContent === '0'"
     ));
 
-    console.log(`ok  Paper Kingdom Chrome: 375px touch targets, hint, same-move room text, save and restore across a reload, ${walkthrough.length}-move win at 15/15, and RESTORE after the end`);
+    console.log(`ok  Paper Kingdom Chrome: 375px touch targets, hint, same-move room text, save and restore across a reload, the menu's save, load, and restart, ${walkthrough.length}-move win at 15/15, and RESTORE after the end`);
     cdp.close();
   } finally {
     proc.kill('SIGTERM');
