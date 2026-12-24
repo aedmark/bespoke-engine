@@ -1086,7 +1086,8 @@ pub const AST = struct {
     speech: ?SpeechMode = null,
     /// `cards: centred` or `cards: bottom` (P74-30, D-376): where dialogue and message cards sit.
     cards_centred: ?bool = null,
-    /// `log: fades` (true) or `log: stays` (P74-29, D-379), and its line.
+    /// `log: fades` (true) or `log: stays` (P74-29, D-379), and its line. Null fades under
+    /// `speech: log` (P76-06, D-388).
     log_fades: ?bool = null,
     log_line: u32 = 0,
     /// The game's `status:` line at the top level (P74-19, D-368).

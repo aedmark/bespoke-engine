@@ -177,6 +177,19 @@ async function checkPhone(cdp, evaluate, waitFor, origin) {
   await open('signal-47.html', "document.querySelector('#controls button:not(#sound)')");
   assert(!await evaluate("document.querySelector('#phone-panel')?.getClientRects().length"), 'the phone panel shows on a wide screen');
   console.log('ok  phone: a wide screen has no panel');
+
+  // A log fades unless its script says it stays (P76-06), so the page has a switch for it. The
+  // developer HUD always shows the log; the switch goes then, whatever `display` a page gives
+  // its buttons.
+  await evaluate("document.head.insertAdjacentHTML('beforeend', '<style>button { display: inline-flex }</style>')");
+  await sees('the log switch', '#controls button', 'Log: on');
+  await tap('#controls button', 'Log: on');
+  await sees('the log to be off', '#controls button', 'Log: off');
+  await tap('#controls button', 'Log: off');
+  await sees('the log to be back', '#controls button', 'Log: on');
+  await evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F8', bubbles: true }))");
+  await waitFor('the log switch to go', () => evaluate(`!${find('#controls button', 'Log')}`));
+  console.log('ok  page: a fading log has a switch, and none under the developer HUD');
 }
 
 module.exports = { checkPhone };

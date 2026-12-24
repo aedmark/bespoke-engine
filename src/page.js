@@ -262,7 +262,7 @@
     const pressButton = (i) => { w.wasm_press_button(i); acted(); };
     // The game menu (P76-02, D-384), drawn by the engine over the game, which waits meanwhile.
     const menuButton = makeButton(() => { w.wasm_toggle_pause(); acted(); });
-    // The message log's switch, for a `log: fades` game (P74-29, D-379).
+    // The message log's switch, for a game whose log fades (P74-29, D-379).
     const logButton = makeButton(() => { w.wasm_toggle_log(); draw(); });
     const buildButtons = () => {
       if (!controls || scriptButtons.length) return;
@@ -285,11 +285,13 @@
     // text-first page's keys go to its command line, except while the menu is open, and its
     // story is in the transcript, so it has no log to hide. A phone has no keys to name.
     const syncButtons = () => {
+      // A page may give its buttons a `display`, which outranks `hidden`.
+      const show = (button, on) => { button.hidden = !on; button.style.display = on ? '' : 'none'; };
       const menu = w.wasm_pause_state();
-      menuButton.hidden = menu === 0;
+      show(menuButton, menu !== 0);
       label(menuButton, menu === 2 ? 'Resume' : 'Menu', small || (form && menu !== 2) || 'P' in buttonKeys ? '' : 'P');
       const log = w.wasm_log_state();
-      logButton.hidden = log === 0 || form !== null;
+      show(logButton, log !== 0 && form === null);
       label(logButton, `Log: ${log === 2 ? 'off' : 'on'}`, small || 'L' in buttonKeys ? '' : 'L');
       // A button declared `waits` is disabled while a choice set is open (P74-26, D-373).
       scriptButtons.forEach(({ button, text, key }, i) => {

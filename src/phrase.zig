@@ -85,6 +85,7 @@ pub const Key = enum {
     help_type,
     help_typed,
     help_choose,
+    help_log,
     help_menu,
     help_tap,
     touch_continue,
@@ -185,6 +186,7 @@ pub const ENTRIES = [_]Entry{
     .{ .name = "HelpType", .english = "Press Enter to type a command." },
     .{ .name = "HelpTyped", .english = "Type what you want to do, and press Enter." },
     .{ .name = "HelpChoose", .english = "Press a number, or click, to answer a question." },
+    .{ .name = "HelpLog", .english = "Press L to hide what was said, or to bring it back." },
     .{ .name = "HelpMenu", .english = "Press P to open and close this menu." },
     // The phone panel (P76-05, D-387), whose Help is one line for a player with no mouse.
     .{ .name = "HelpTap", .english = "Pick a verb, then tap something in the picture." },

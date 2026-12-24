@@ -259,7 +259,9 @@ pub const Section = enum(u8) {
     /// cards on the stage's bottom edge, which nothing in the simulation reads. Written only for
     /// a game that centres them.
     cards_centred,
-    /// `log: fades` (P74-29, D-379); a reader without it keeps the log on screen.
+    /// The log fades (P74-29, D-379), which every `speech: log` game built since P76-06 says
+    /// unless its script has `log: stays`. A package without it, such as one from 1.x, keeps
+    /// the log on screen.
     log_fades,
 
     pub fn tag(self: Section) [4]u8 {
@@ -4730,8 +4732,10 @@ test "P48-17: a package writes only the sections its program uses" {
     defer bytes.deinit();
     try package_of(testing.allocator, SMALL_SCRIPT, &bytes);
     const sections = try sections_of(bytes.items);
-    try testing.expectEqual(@as(usize, 2), sections.count());
-    try testing.expect(sections.contains(.names) and sections.contains(.code));
+    // A log fades unless the script says it stays, and a package says so: one without the
+    // section means what it did in 1.x (P76-06, D-388).
+    try testing.expectEqual(@as(usize, 3), sections.count());
+    try testing.expect(sections.contains(.names) and sections.contains(.code) and sections.contains(.log_fades));
     var compiled = try load_for_test(bytes.items);
     defer compiled.deinit();
     try testing.expect(compiled.routine_entries.contains("Idle"));
@@ -5364,17 +5368,27 @@ test "D-376: centred cards ride in an optional CRDS section, written only when a
     try testing.expectError(error.InvalidSpeech, load_for_test(pkg.items));
 }
 
-test "D-379: a fading log rides in an optional LOGF section, written only when a game asks for it" {
+test "D-379, P76-06: a log fades unless the script says it stays or shows none, in an optional LOGF section" {
     const testing = std.testing;
     var plain = std.array_list.Managed(u8).init(testing.allocator);
     defer plain.deinit();
-    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\nlog: stays\n", &plain);
-    try testing.expect(!(try sections_of(plain.items)).contains(.log_fades));
+    // A package without the section keeps its log, as 1.x packages mean by leaving it out.
+    inline for (.{ "log: stays\n", "speech: click\n", "speech: click\nlog: stays\n" }) |line| {
+        plain.clearRetainingCapacity();
+        try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\n" ++ line, &plain);
+        try testing.expect(!(try sections_of(plain.items)).contains(.log_fades));
+        var loaded = try load_for_test(plain.items);
+        defer loaded.deinit();
+        try testing.expect(!loaded.log_fades);
+    }
 
     var pkg = std.array_list.Managed(u8).init(testing.allocator);
     defer pkg.deinit();
-    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\nlog: fades\n", &pkg);
-    try testing.expect((try sections_of(pkg.items)).contains(.log_fades));
+    inline for (.{ "log: fades\n", "speech: log\n", "" }) |line| {
+        pkg.clearRetainingCapacity();
+        try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\n" ++ line, &pkg);
+        try testing.expect((try sections_of(pkg.items)).contains(.log_fades));
+    }
     try testing.expect(Section.log_fades.flags() == 0);
     {
         var loaded = try load_for_test(pkg.items);

@@ -1646,8 +1646,9 @@ pub const DisplayWindow = struct {
     log_visible: bool = true,
     /// A `speech: log` game shows its log with or without the developer HUD (D-333).
     log_always: bool = true,
-    /// `log: fades` (P74-29, D-379): the log fades once its newest line has been up
-    /// `LOG_SHOW_FRAMES`, and the player may hide it. Off, the log stays.
+    /// The log fades once its newest line has been up `LOG_SHOW_FRAMES`, and the player may
+    /// hide it (P74-29, D-379). A host sets it from its program, where it is on unless the script
+    /// says `log: stays` (P76-06, D-388); a window no host has told keeps its log.
     log_fades: bool = false,
     /// The player hid the log with L; replies open message boxes until they show it again.
     log_hidden: bool = false,
@@ -2559,7 +2560,7 @@ pub const DisplayWindow = struct {
         self.log_visible = self.dev_hud or (self.log_always and !self.log_hidden);
     }
 
-    /// Whether the player may hide the log now: a `log: fades` game under its player HUD. The
+    /// Whether the player may hide the log now: a game whose log fades, under its player HUD. The
     /// developer HUD always shows the log.
     pub fn log_toggles(self: *const DisplayWindow) bool {
         return self.log_fades and self.log_always and !self.dev_hud;
@@ -2573,7 +2574,7 @@ pub const DisplayWindow = struct {
         self.settle_log();
     }
 
-    /// Sets `log: fades` from the host's program.
+    /// Sets whether the log fades, from the host's program.
     pub fn set_log_fades(self: *DisplayWindow, on: bool) void {
         self.log_fades = on;
         if (!on) self.log_hidden = false;
@@ -2581,9 +2582,10 @@ pub const DisplayWindow = struct {
     }
 
     /// How much of the log shows, 0 to 255, on the display clock. A clock set back starts the
-    /// wait again.
-    fn log_opacity(self: *const DisplayWindow) u8 {
-        if (!self.log_toggles()) return 255;
+    /// wait again. After `game over` it stays: the ending and what may be typed next are in it,
+    /// and no line will come to bring it back (P76-06, D-388).
+    pub fn log_opacity(self: *const DisplayWindow) u8 {
+        if (!self.log_toggles() or self.menu.over) return 255;
         const since = self.log_since orelse return 255;
         if (self.animation_clock < since) return 255;
         const age = self.animation_clock - since;
@@ -5383,8 +5385,11 @@ pub const DisplayWindow = struct {
 
     /// The Help lines that hold for this game. A text-first game (D-191) has no verbs to click
     /// and no keys but its command line's.
-    fn help_keys(self: *const DisplayWindow, buf: *[7]phrase_mod.Key) []const phrase_mod.Key {
+    fn help_keys(self: *const DisplayWindow, buf: *[8]phrase_mod.Key) []const phrase_mod.Key {
         const clicked = self.show_stage_chrome;
+        const log_key = self.log_fades and self.log_always and for (self.menu.buttons) |b| {
+            if (b.key == 'L') break false;
+        } else true;
         const lines = [_]struct { key: phrase_mod.Key, holds: bool }{
             .{ .key = .help_walk, .holds = clicked and !self.menu.unseen },
             .{ .key = .help_click, .holds = clicked },
@@ -5392,6 +5397,7 @@ pub const DisplayWindow = struct {
             .{ .key = .help_type, .holds = clicked and self.command_bar_enabled },
             .{ .key = .help_typed, .holds = !clicked },
             .{ .key = .help_choose, .holds = clicked },
+            .{ .key = .help_log, .holds = clicked and log_key },
             .{ .key = .help_menu, .holds = clicked and !self.pause_key_taken },
         };
         var count: usize = 0;
@@ -5413,7 +5419,7 @@ pub const DisplayWindow = struct {
             self.draw_help_lines(own, columns, box.x + 24, &y, bottom);
             return;
         }
-        var keys: [7]phrase_mod.Key = undefined;
+        var keys: [8]phrase_mod.Key = undefined;
         for (self.help_keys(&keys)) |line| self.draw_help_lines(self.menu.words(line), columns, box.x + 24, &y, bottom);
         for (self.menu.buttons) |b| {
             if (b.key == 0 or !self.show_stage_chrome) continue;
@@ -8145,13 +8151,24 @@ test "P74-29 / D-379: a fading log fades ten seconds after its newest line, and 
     try testing.expect(!win.log_visible);
     win.toggle_log();
     try testing.expect(win.log_visible);
+    // An ended game keeps its last words up, whole, however long ago they came (P76-06).
+    win.set_cue_banner("The tide turns.", 0);
+    try testing.expectEqual(shown, Look.at(&win, frame, 20_000));
+    try testing.expectEqual(bare, Look.at(&win, frame, 30_000));
+    win.menu.over = true;
+    try testing.expectEqual(shown, Look.at(&win, frame, 30_001));
 }
 
 test "P76-04: a text-first game's Help says to type, and nothing about clicks and keys" {
     var window = try DisplayWindow.init_offscreen(std.testing.io, 800, 480);
     defer window.deinit();
-    var keys: [7]phrase_mod.Key = undefined;
+    var keys: [8]phrase_mod.Key = undefined;
     try std.testing.expectEqualSlices(phrase_mod.Key, &.{ .help_walk, .help_click, .help_verb, .help_choose, .help_menu }, window.help_keys(&keys));
+    // A log that fades needs its key said, unless the script has the key (P76-06).
+    window.set_log_fades(true);
+    try std.testing.expectEqualSlices(phrase_mod.Key, &.{ .help_walk, .help_click, .help_verb, .help_choose, .help_log, .help_menu }, window.help_keys(&keys));
+    window.menu.buttons = &.{.{ .cue = "Lifts", .key = 'L', .label = "Lift" }};
+    try std.testing.expectEqual(@as(usize, 5), window.help_keys(&keys).len);
     window.show_stage_chrome = false;
     try std.testing.expectEqualSlices(phrase_mod.Key, &.{.help_typed}, window.help_keys(&keys));
 }

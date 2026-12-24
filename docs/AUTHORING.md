@@ -175,7 +175,7 @@ on cue Uses(Hero, Door):
 | Show lines in click-through boxes, or over the speaker's head | `speech: click`, `speech: timed`, or `speech: above` | [Speech boxes and balloons](script_spec.md#speech-boxes-and-balloons-p72-03-d-332-p72-04-d-352) |
 | Break a line, or leave an empty row for a pause | `narrate "Fine.\n\nNot fine."` | [Line breaks](script_spec.md#line-breaks-p74-24-d-377) |
 | Answer `look at me` and `hug me` | `look Hero: "..."`, and `on cue Hugs(Hero, Hero):` for `command Hugs: "hug <thing>"` | [Typed commands](script_spec.md#typed-commands-p26-01-d-057-d-260) |
-| Let the message log fade once read, with a key to hide it | `log: fades` | [Speech boxes and balloons](script_spec.md#speech-boxes-and-balloons-p72-03-d-332-p72-04-d-352) |
+| Keep the message log on screen, where it otherwise fades ten seconds after its newest line | `log: stays` | [Speech boxes and balloons](script_spec.md#speech-boxes-and-balloons-p72-03-d-332-p72-04-d-352) |
 | Centre dialogue and message cards in the stage | `cards: centred` | [Speech boxes and balloons](script_spec.md#speech-boxes-and-balloons-p72-03-d-332-p72-04-d-352) |
 | Give a speaker a close-up | `portrait Operator: OperatorPortrait` | [Pixel art](script_spec.md#pixel-art-p46-03-d-152-d-155-d-166) |
 

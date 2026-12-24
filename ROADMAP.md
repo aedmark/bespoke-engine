@@ -108,7 +108,7 @@ The player shell:
 - [x] P76-05 Playing on a phone: the menu, the verbs, typed commands, and choices all work by touch at 375 CSS pixels, checked by the page tests. Text drawn in the 1280x720 stage shrinks with it; settle a readable minimum first. Done 2026-12-24 (D-387): a row of drawn text under 9 CSS px brings up the phone panel (`src/phone_panel.zig`), the window's words and buttons as page text under the picture, and a tap acts on the nearest thing within 22 px. `browser_smoke.js --phone` plays it by touch.
 
 Better defaults:
-- [ ] P76-06 What a game shows when its script says nothing. `log: fades` becomes the default, and `log: stays` keeps the old one; cards stay at the bottom.
+- [x] P76-06 What a game shows when its script says nothing. `log: fades` becomes the default, and `log: stays` keeps the old one; cards stay at the bottom. Done 2026-12-24 (D-388): the compiler sets it, a 1.x package keeps its log, an ended game's log stays up, and Help names the L key.
 - [ ] P76-07 An opening and an ending every game has: a title card with Start and Continue, which also gives the browser the click it needs before sound may play, and an ending card with Restart and Load in place of a typed prompt.
 
 Supporting work:

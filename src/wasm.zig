@@ -2934,6 +2934,8 @@ pub const WasmRuntime = struct {
         w.sync_dialogue_balloon(frame);
 
         w.pause_key_taken = self.pause_key_taken();
+        // An ended game keeps its log up, with the menu open or not (P76-06, D-388).
+        w.menu.over = host_mod.game_over(self.active_world());
         if (w.menu.open) self.sync_menu();
         if (self.inspector_open or w.menu.open or self.watching_other_scene()) {
             w.hovered_choice = null;
@@ -5727,10 +5729,10 @@ test "P68-01 / D-319: browser runtime switches to custom verbset by Verbs fact, 
     try testing.expect(rt.sync_verbset(rt.capture()) == null);
 }
 
-test "P74-29 / D-379: hiding a fading log boxes speech and holds the clock; other games have no switch" {
+test "P74-29 / P76-06: hiding a fading log boxes speech and holds the clock; a log that stays has no switch" {
     const testing = std.testing;
     const body = "scene: Quay\ncast: Hero, Rook\nmarks: Pier\nroutine Talk(Rook):\n  wait 2 ticks\n  say Rook: \"Tide's in.\"\n  wait 1 ticks\n  say Rook: \"Tide's out.\"\n";
-    inline for (.{ body, "log: fades\n" ++ body }, 0..) |source, i| {
+    inline for (.{ "log: stays\n" ++ body, body }, 0..) |source, i| {
         const decks = [_]Deck{script_deck("QUAY", source)};
         const rt = try testing.allocator.create(WasmRuntime);
         defer testing.allocator.destroy(rt);
@@ -5752,6 +5754,31 @@ test "P74-29 / D-379: hiding a fading log boxes speech and holds the clock; othe
         while (std.mem.indexOf(u8, rt.get_banner(), "Tide's out.") == null and rt.clock() < 12) try rt.step_tick();
         try testing.expect(!rt.messages.pending());
     }
+}
+
+test "P76-06: a log with nothing said about it fades, but not once the game is over" {
+    const testing = std.testing;
+    const script = "scene: Quay\ncast: Hero\nprops: Bell\nmarks: Pier\nplayer Hero\non cue LooksAt(who, Bell):\n  narrate \"A brass bell.\"\non cue Takes(who, Bell):\n  game over \"It falls on you.\"\n";
+    const decks = [_]Deck{script_deck_with("QUAY", script, .{ .player = "Hero", .command_bar = true })};
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    rt.bind();
+    rt.set_animation_clock(0);
+    try rt.submit_command("look at bell");
+    rt.render_frame();
+    try testing.expectEqual(@as(u8, 255), rt.window.log_opacity());
+    rt.set_animation_clock(2000);
+    rt.render_frame();
+    try testing.expectEqual(@as(u8, 0), rt.window.log_opacity());
+
+    try rt.submit_command("take bell");
+    try testing.expect(host_mod.game_over(&rt.world));
+    rt.render_frame();
+    rt.set_animation_clock(9000);
+    rt.render_frame();
+    try testing.expectEqual(@as(u8, 255), rt.window.log_opacity());
 }
 
 test "D-374: a verb set's LooksAt verb reads a prop's look line in the browser" {
