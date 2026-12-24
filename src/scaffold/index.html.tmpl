@@ -36,32 +36,40 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
     document.getElementById('help').textContent = 'Click something to act on it. Right-click changes the verb. H asks for a hint, and the number keys answer a dialogue.';
   }
 
-  // Browser saves (P59-07, D-277): the runtime keeps one saved game, and the page keeps it in
-  // localStorage so typed SAVE and RESTORE (and RESTORE after the end) outlast a reload. A page
-  // whose storage is blocked leaves saves off, and SAVE stays the script's word.
+  // Browser saves (P59-07, D-277, D-384): the runtime keeps four saved games, and the page keeps
+  // them in localStorage so the menu's Save and Load, and typed SAVE and RESTORE, outlast a
+  // reload. A page whose storage is blocked leaves saves off, and SAVE stays the script's word.
+  // The first slot keeps the name it had when it was the only one.
   const saveKey = 'bespoke-save:' + location.pathname;
+  const SLOTS = 4;
+  const slotKey = (slot) => (slot === 1 ? saveKey : `${saveKey}:${slot}`);
   const enableSaves = () => {
     if (typeof w.wasm_saves_enable !== 'function') return;
     try {
       localStorage.setItem(saveKey + ':probe', '1');
       localStorage.removeItem(saveKey + ':probe');
     } catch (e) { return; }
-    w.wasm_saves_enable(1);
-    try {
-      const stored = localStorage.getItem(saveKey);
-      if (!stored) return;
-      const bytes = Uint8Array.from(atob(stored), (c) => c.charCodeAt(0));
-      const at = w.wasm_save_reserve(bytes.length);
-      if (at) new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);
-    } catch (e) { /* a damaged entry is refused by RESTORE */ }
+    w.wasm_saves_enable(SLOTS);
+    for (let slot = 1; slot <= SLOTS; slot++) {
+      try {
+        const stored = localStorage.getItem(slotKey(slot));
+        if (!stored) continue;
+        const bytes = Uint8Array.from(atob(stored), (c) => c.charCodeAt(0));
+        w.wasm_save_select(slot);
+        const at = w.wasm_save_reserve(bytes.length);
+        if (at) new Uint8Array(w.memory.buffer, at, bytes.length).set(bytes);
+      } catch (e) { /* a damaged entry is refused when it is loaded */ }
+    }
   };
   const keepSave = () => {
     keepProfile();
-    if (typeof w.wasm_save_changed !== 'function' || !w.wasm_save_changed()) return;
-    const bytes = new Uint8Array(w.memory.buffer, w.wasm_save_ptr(), w.wasm_save_len());
-    let text = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    try { localStorage.setItem(saveKey, btoa(text)); } catch (e) { /* kept for this visit only */ }
+    if (typeof w.wasm_save_changed !== 'function') return;
+    for (let slot = w.wasm_save_changed(); slot; slot = w.wasm_save_changed()) {
+      const bytes = new Uint8Array(w.memory.buffer, w.wasm_save_ptr(), w.wasm_save_len());
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      try { localStorage.setItem(slotKey(slot), btoa(text)); } catch (e) { /* kept for this visit only */ }
+    }
   };
   // Kept facts (P74-09, D-360): a game that keeps relations keeps its profile under
   // bespoke.profile.<key>. The page hands it over once the game has started, before the first
@@ -117,19 +125,20 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
     const text = `Log: ${state === 2 ? 'off' : 'on'}${'L' in buttonKeys ? '' : ' [L]'}`;
     if (logButton.textContent !== text) logButton.textContent = text;
   };
-  // The player's pause (P75-02, D-381). P flips it too, unless the script gives P to a button of
-  // its own. A `clock: turns` game has none: its clock already waits for the player.
-  const pauseButton = document.createElement('button');
-  pauseButton.type = 'button';
-  const syncPause = () => {
+  // The game menu (P76-02, D-384): Resume, Save, Load, Restart, Sound, and Help, drawn by the
+  // engine over the game, which waits while it is open. P opens it too, unless the script gives P
+  // to a button of its own.
+  const menuButton = document.createElement('button');
+  menuButton.type = 'button';
+  const syncMenu = () => {
     const state = w.wasm_pause_state ? w.wasm_pause_state() : 0;
-    pauseButton.hidden = state === 0;
-    const text = `${state === 2 ? 'Resume' : 'Pause'}${'P' in buttonKeys ? '' : ' [P]'}`;
-    if (pauseButton.textContent !== text) pauseButton.textContent = text;
+    menuButton.hidden = state === 0;
+    const text = `${state === 2 ? 'Resume' : 'Menu'}${'P' in buttonKeys ? '' : ' [P]'}`;
+    if (menuButton.textContent !== text) menuButton.textContent = text;
   };
   const draw = () => {
     syncLog();
-    syncPause();
+    syncMenu();
     if (w.wasm_button_waiting) scriptButtons.forEach((b, i) => { b.disabled = w.wasm_button_waiting(i) === 1; });
     if (w.wasm_set_tick_progress) {
       const now = performance.now();
@@ -142,7 +151,7 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
     const px = new Uint8ClampedArray(w.memory.buffer, w.wasm_framebuffer_ptr(), w.wasm_framebuffer_len());
     ctx.putImageData(new ImageData(new Uint8ClampedArray(px), canvas.width, canvas.height), 0, 0);
   };
-  canvas.addEventListener('mousedown', (e) => { if (e.button === 0) { w.wasm_on_pointer_down(...toCanvas(e)); draw(); } });
+  canvas.addEventListener('mousedown', (e) => { if (e.button === 0) { w.wasm_on_pointer_down(...toCanvas(e)); acted(); } });
   canvas.addEventListener('mousemove', (e) => w.wasm_on_pointer_move(...toCanvas(e)));
   canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); w.wasm_on_right_click(...toCanvas(e)); draw(); });
   // The script's `button` lines: each fires its cue for the player and takes a tick; its key,
@@ -160,10 +169,11 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   }
   logButton.addEventListener('click', () => { w.wasm_toggle_log(); draw(); });
   document.getElementById('controls').append(' ', logButton);
-  pauseButton.addEventListener('click', () => { w.wasm_toggle_pause(); draw(); });
-  document.getElementById('sound').after(' ', pauseButton);
-  // Named keys reach the state inspector as their DOM keyCodes; other keys as characters.
-  const NAMED = { ArrowLeft: 37, ArrowRight: 39, Enter: 13, Backspace: 8, Home: 36 };
+  menuButton.addEventListener('click', () => { w.wasm_toggle_pause(); draw(); });
+  document.getElementById('sound').after(' ', menuButton);
+  // Named keys reach the menu and the state inspector as their DOM keyCodes; other keys as
+  // characters.
+  const NAMED = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Enter: 13, Backspace: 8, Escape: 27, Home: 36 };
   window.addEventListener('keydown', (e) => {
     // F8 shows or hides the engine's developer HUD: status line, timeline, key help, and log.
     if (e.key === 'F8' && w.wasm_toggle_dev_hud) {
@@ -183,7 +193,9 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
       draw();
       return;
     }
-    if (e.key.length === 1 && e.key.toUpperCase() in buttonKeys) {
+    // The open menu takes every key, over the game's own.
+    const menuOpen = w.wasm_pause_state && w.wasm_pause_state() === 2;
+    if (!menuOpen && e.key.length === 1 && e.key.toUpperCase() in buttonKeys) {
       e.preventDefault();
       w.wasm_press_button(buttonKeys[e.key.toUpperCase()]);
       draw();
@@ -193,7 +205,7 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
     if (!code) return;
     e.preventDefault();
     w.wasm_on_key_down(code);
-    draw();
+    acted();
   });
   // The engine's own synthesizer: the module renders stereo samples on this thread and an
   // AudioWorklet plays them, kept a fifth of a second ahead. The worklet loads from a data: URL,
@@ -214,15 +226,22 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
   registerProcessor('bespoke-engine', P);`;
   let audio = null;
   let pump = null;
-  document.getElementById('sound').addEventListener('click', async (e) => {
+  const soundButton = document.getElementById('sound');
+  // The page's button and the menu's Sound turn the same sound on and off.
+  const showSound = () => {
+    soundButton.textContent = `Sound: ${audio ? 'on' : 'off'}`;
+    if (w.wasm_set_sound) w.wasm_set_sound(audio ? 1 : 0);
+  };
+  const toggleSound = async () => {
     if (audio) {
       clearInterval(pump);
       audio.close();
       audio = null;
-      e.target.textContent = 'Sound: off';
+      showSound();
       return;
     }
     audio = new AudioContext({ sampleRate: w.wasm_audio_sample_rate() });
+    showSound();
     // A data: URL loads from file:// too, where a Blob URL's opaque origin is refused.
     await audio.audioWorklet.addModule('data:text/javascript;charset=utf-8,' + encodeURIComponent(PLAYER));
     const node = new AudioWorkletNode(audio, 'bespoke-engine', { numberOfInputs: 0, outputChannelCount: [2] });
@@ -240,8 +259,16 @@ WebAssembly.instantiateStreaming(fetch('{{name}}.wasm'), {}).then(({ instance })
         queued += 1024;
       }
     }, 25);
-    e.target.textContent = 'Sound: on';
-  });
+  };
+  soundButton.addEventListener('click', toggleSound);
+  showSound();
+  // After a click or a key: a save the menu wrote goes to storage, and a sound it asked for
+  // starts now, since a browser starts sound only from the player's own click or key.
+  const acted = () => {
+    keepSave();
+    if (w.wasm_sound_asked && w.wasm_sound_asked()) toggleSound();
+    draw();
+  };
   const frame = () => { draw(); requestAnimationFrame(frame); };
   setInterval(() => { stepAt = performance.now(); w.wasm_step_tick(); keepProfile(); draw(); }, TICK_MS);
   draw();

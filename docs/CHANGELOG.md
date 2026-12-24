@@ -2,6 +2,14 @@
 
 User-visible changes to the BeSpoke Engine, newest first.
 
+## Unreleased
+
+- **One game menu, in the browser and on the desktop (P76-02, D-384):** P, or the page's Menu button, opens Resume, Save, Load, Restart, Sound, and Help over the waiting game, by key, mouse, or touch. It replaces the browser's "Paused" sign and the desktop's save manager, works in `clock: turns` games and after `game over`, and asks before it saves over a game or restarts.
+- **Four saved games in both.** The first is the browser's typed SAVE and the desktop's F5; saves made before this are still there. Desktop slots 4 to 8 no longer show in the window; their files are left alone.
+- **A game may reword the menu or leave entries out** with `phrase` lines: `phrase MenuSave: "Keep"`, `phrase MenuRestart: ""`. `MenuHelpText` replaces the Help page.
+- **The State page moved behind the developer HUD (F8)** on the desktop. The browser's I key is unchanged.
+- **For pages made by `bespoke init`:** three new exports, `wasm_save_select`, `wasm_set_sound`, and `wasm_sound_asked`; `wasm_saves_enable` takes the number of slots the page keeps, and `wasm_save_changed` returns the slot written. An older page keeps working with one slot and no Sound entry; compare it with a new one to get the rest.
+
 ## 1.16.0 - 2026-12-23
 
 - **Warnings for spellings 2.0 removes (P76-01, D-383):** `bespoke check` and the Studio point at each one and say what to write instead: `verb` handlers, `Rel[A, B]`, `!` for `not`, `scene: Name`, `transition to scene: Name`, `resume ...`, a comma between facts, `when currently`, `stops being`, and `say Scene:`. Nothing is refused, and each still means the same in every 1.x release. The earliest release without them is 2.0.

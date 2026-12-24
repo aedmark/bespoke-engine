@@ -4,7 +4,8 @@
 //! and the placeholders it may use. The engine fills placeholders with display names and never
 //! builds a sentence from fragments, so a translation can reorder words or decline a noun.
 //! Overrides are program data on the World, like value bounds: the package carries them and a
-//! save does not. The window's chrome (save and load messages, key hints) is not here (D-179).
+//! save does not. The window's own chrome (developer keys and notices) is not here (D-179); the
+//! game menu is (D-384).
 const std = @import("std");
 const world_mod = @import("world.zig");
 const World = world_mod.World;
@@ -57,6 +58,30 @@ pub const Key = enum {
     save_branched,
     ask_too_long,
     ask_plain_text,
+    save_failed,
+    menu_title,
+    menu_resume,
+    menu_save,
+    menu_load,
+    menu_restart,
+    menu_sound_on,
+    menu_sound_off,
+    menu_help,
+    menu_quit,
+    menu_back,
+    menu_restart_ask,
+    menu_save_over,
+    menu_slot_empty,
+    menu_slot_damaged,
+    menu_played,
+    menu_turns,
+    menu_help_text,
+    help_walk,
+    help_click,
+    help_verb,
+    help_type,
+    help_choose,
+    help_menu,
 };
 
 pub const Entry = struct {
@@ -122,6 +147,32 @@ pub const ENTRIES = [_]Entry{
     // An `ask` refusing a typed answer, which then asks again (P74-10, D-362).
     .{ .name = "AskTooLong", .english = "Use at most 24 characters." },
     .{ .name = "AskPlainText", .english = "Use letters, numbers, spaces, and plain punctuation." },
+    // The game menu (P76-02, D-384). An entry whose phrase has no text is left out of the menu.
+    .{ .name = "SaveFailed", .english = "The game could not be saved." },
+    .{ .name = "MenuTitle", .english = "Paused" },
+    .{ .name = "MenuResume", .english = "Resume" },
+    .{ .name = "MenuSave", .english = "Save" },
+    .{ .name = "MenuLoad", .english = "Load" },
+    .{ .name = "MenuRestart", .english = "Restart" },
+    .{ .name = "MenuSoundOn", .english = "Sound: on" },
+    .{ .name = "MenuSoundOff", .english = "Sound: off" },
+    .{ .name = "MenuHelp", .english = "Help" },
+    .{ .name = "MenuQuit", .english = "Quit" },
+    .{ .name = "MenuBack", .english = "Back" },
+    .{ .name = "MenuRestartAsk", .english = "Start again?" },
+    .{ .name = "MenuSaveOver", .english = "Save over this game?" },
+    .{ .name = "MenuSlotEmpty", .english = "Empty" },
+    .{ .name = "MenuSlotDamaged", .english = "Damaged" },
+    .{ .name = "MenuPlayed", .english = "{time} played", .slots = &.{"time"} },
+    .{ .name = "MenuTurns", .english = "{turns} turns", .slots = &.{"turns"} },
+    // The whole Help page in the game's own words; without it the page shows the lines below.
+    .{ .name = "MenuHelpText", .english = "" },
+    .{ .name = "HelpWalk", .english = "Click the floor to walk there." },
+    .{ .name = "HelpClick", .english = "Click a thing or a person to use the chosen verb on it." },
+    .{ .name = "HelpVerb", .english = "Right-click to change the verb." },
+    .{ .name = "HelpType", .english = "Press Enter to type a command." },
+    .{ .name = "HelpChoose", .english = "Press a number, or click, to answer a question." },
+    .{ .name = "HelpMenu", .english = "Press P to open and close this menu." },
 };
 
 comptime {
@@ -146,6 +197,11 @@ pub fn entry(key: Key) Entry {
 pub fn text(world: *const World, key: Key) []const u8 {
     const e = entry(key);
     return world.phrase_override(e.name) orelse e.english;
+}
+
+/// Whether the phrase must keep some text: without these a player could not leave the menu.
+pub fn needs_text(key: Key) bool {
+    return key == .menu_resume or key == .menu_back;
 }
 
 /// Checks an override before it is stored: every `{slot}` must be one the phrase takes.

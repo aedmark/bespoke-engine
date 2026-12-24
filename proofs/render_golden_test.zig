@@ -464,8 +464,8 @@ const Recorder = struct {
     /// The same check at any window height, reading that render's own probes (P43-03). The rule
     /// itself lives in `display.band`, which the deck golden applies to its frames too (P43-05).
     fn check_band_at(self: *Recorder, label: []const u8, height: i32, text: *const bespoke.display.canvas.TextProbe, rect: *const bespoke.display.canvas.RectProbe, verbose: bool) !?bespoke.display.band.Check {
-        // The State drawer covers the stage, band included, and is not proof art.
-        if (self.window.show_save_drawer) return null;
+        // The State page covers the stage, band included, and is not proof art.
+        if (self.window.menu.open) return null;
         const check = bespoke.display.band.Check.measure(height, text, rect);
         if (check.verdict != .clear) {
             if (verbose) check.report(label);
@@ -608,10 +608,10 @@ const Recorder = struct {
 
     /// P43-06: a recorded line must have been band-checked. `Check.measure` counts its own calls,
     /// so deleting a check leaves the count short even though every hash is unchanged. The State
-    /// drawer's frames are the one exemption: the drawer covers the stage, and `check_band_at`
+    /// page's frames are the one exemption: the page covers the stage, and `check_band_at`
     /// skips them.
     fn expect_checks(self: *Recorder, label: []const u8, before: usize) !void {
-        const wanted: usize = if (self.window.show_save_drawer) 0 else if (self.alt != null) @as(usize, 2) else 1;
+        const wanted: usize = if (self.window.menu.open) 0 else if (self.alt != null) @as(usize, 2) else 1;
         const ran = bespoke.display.band.measured() - before;
         if (ran == wanted) return;
         std.debug.print("\n'{s}': the band check ran {d} time(s) for a recorded frame that needs {d}\n", .{ label, ran, wanted });
@@ -654,10 +654,10 @@ const Recorder = struct {
         try lw2.writer.print("{s}: {x:0>16}\n", .{ label, hash });
 
         // P43-08: the smallest gap this scene leaves above the band, so a crowded room shows up
-        // in the diff before it reaches the band. The State drawer's frames have no stage, and a
+        // in the diff before it reaches the band. The State page's frames have no stage, and a
         // backdrop room with empty cast and area-only props draws only its backdrop at opening
         // (its hover pass still checks the prompts above the band).
-        if (!self.window.show_save_drawer) {
+        if (!self.window.menu.open) {
             const check = self.last_check orelse return error.NoStagedDraw;
             if (check.clearance) |clearance| {
                 if (clearance < CLEARANCE_FLOOR) {
@@ -902,12 +902,10 @@ fn record_inspector(rec: *Recorder) !void {
     bridge.set_status_hook(art.capture_status);
     bridge.capture_frame(&world, &spatial, &vm);
     bridge.swap();
-    rec.window.show_save_drawer = true;
-    rec.window.save_menu_mode = .state;
+    rec.window.menu.show(.state);
     rec.window.inspector_focus = ines;
     defer {
-        rec.window.show_save_drawer = false;
-        rec.window.save_menu_mode = .save;
+        rec.window.menu.close();
         rec.window.inspector_focus = null;
         rec.window.inspector_filter = .{};
         rec.window.inspector_selected = 0;

@@ -858,11 +858,24 @@ A `score` block declares up to four MML tracks (`lead`, `bass`, `chords`, `drums
 
 ### The engine's relations
 
-The engine's bookkeeping lives under `#` names a script cannot type, and the State drawer hides it until its `E` key. A few engine relations are reserved words a script may test, such as `Knows`, `Chose`, `PathActive`, and `AgendaState`; the script spec lists them (D-180). `bespoke check` prints a warning when a script declares a relation a later release of the engine also uses; the game keeps its own. It also warns about names that look like slips (D-339): a relation tested and never written, a walk to a name that is no mark, and a thing, speaker, or cue handler one letter from a declared or fired name.
+The engine's bookkeeping lives under `#` names a script cannot type, and the state inspector hides it until its `E` key. A few engine relations are reserved words a script may test, such as `Knows`, `Chose`, `PathActive`, and `AgendaState`; the script spec lists them (D-180). `bespoke check` prints a warning when a script declares a relation a later release of the engine also uses; the game keeps its own. It also warns about names that look like slips (D-339): a relation tested and never written, a walk to a name that is no mark, and a thing, speaker, or cue handler one letter from a declared or fired name.
 
 ### What players read
 
 `name ExposureSlip: "the slip from the darkroom"` sets what players read for an entity, everywhere it is shown; without it, `ExposureSlip` reads "Exposure Slip". `phrase HintRoom: "Seek out the {room}."` replaces one sentence the engine writes, such as a hint, a command reply, or a walk line; the script spec lists every key and its placeholders (D-179). Write whole sentences: the engine fills in names but never counts, plurals, or articles, so a translation controls every word. A build has one language, and the window's font draws printable ASCII, Latin-1 Supplement, and common Latin Extended-A letters and punctuation (with unsupported scripts shown as `?`).
+
+### The game menu
+
+Every game has one, on P and the page's Menu button: Resume, Save, Load, Restart, Sound, and Help (D-384). You write nothing to get it. To reword an entry, give its phrase new text; to leave one out, give it none:
+
+```bespoke
+phrase MenuTitle: "The tide waits"
+phrase MenuRestart: "Begin again"
+phrase MenuLoad: ""
+phrase MenuHelpText: "Click to walk. Talk to everyone twice."
+```
+
+Restart goes back to the start of play and fires `Restarted(<Player>)`, so a game that keeps facts between runs answers it there.
 
 ### Saves across updates
 

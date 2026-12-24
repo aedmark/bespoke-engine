@@ -642,7 +642,7 @@
           "id": "state-inspector-graph",
           "title": "State Inspector: Facts, Dialogue, and Deadlines",
           "summary": "A paused view of relational state, dialogue availability and pruning reasons, and the next fact deadlines.",
-          "synopsis": "[P] then [Tab] to STATE; arrows, Enter, Backspace, Home, F",
+          "synopsis": "[P] then State with the developer HUD, or [I] in the browser; arrows, Enter, Backspace, Home, F",
           "tags": ["inspector", "debug", "facts", "beliefs", "dialogue", "ttl"],
           "what": "Draws the selected entity and its relationships, lists values and states, explains which dialogue branches are active or pruned, and orders upcoming fact expirations.",
           "how": [
@@ -652,7 +652,7 @@
             "Colours: white permanent, then green, amber, and red as fewer than 60 and 20 ticks remain, grey for just expired.",
             "Newly compiled choice blocks write source-order DialogueBranch facts. Active branches are green; pruned branches are red and show the first guard that failed. Generated and older sets show their offered choices as active.",
             "state_graph.next_expiring sorts the next six captured live TTL deadlines by expiration tick and stable fact identity; it does not execute future ticks.",
-            "The inspector is the third tab of the P drawer, so the game is paused; Enter, digits, and Space never save or load there.",
+            "The inspector is a page of the game menu, shown with the developer HUD, so the game waits; Enter, digits, and Space never save or load there.",
             "Left and Right select a ring node; Enter or a click centres on it, Backspace returns through up to eight earlier centres, and Home resets. F cycles the filter: all, beliefs, then each relation in the frame. Navigation is window state and never enters a save."
           ],
           "why": "A text list cannot show how state connects or why a conversation option disappeared. Persisting branch diagnostics as World facts keeps the explanation correct after save, rewind, and temporal restore; projecting only known deadlines keeps the inspector read-only and deterministic.",
@@ -1435,23 +1435,23 @@
         {
           "id": "persistent-save-load-and-slot-management",
           "title": "Persistent Save/Load Storage & Slot Manager",
-          "summary": "File-backed .sav format with CRC32 integrity, 16x12 RGB332 thumbnails, .bak recovery, and in-engine Save/Load drawer.",
+          "summary": "File-backed .sav format with CRC32 integrity, 16x12 RGB332 thumbnails, .bak recovery, and an in-engine game menu.",
           "synopsis": "var sm = try SaveManager.init(allocator, io, \"saves\"); _ = try sm.save_slot(1, &world, &spatial, &vm, \"Tavern\"); _ = try sm.load_slot(1, &world, &spatial, &vm);",
           "tags": ["save", "load", "persistence", "slots", "crc32", "thumbnail"],
-          "what": "Provides durable cross-session save/load persistence on disk (.sav), managing 8 numbered save slots plus a dedicated Quick-Save slot with metadata headers, miniature visual frame thumbnails, automatic backup recovery, and an interactive SDL2 Save/Load drawer.",
+          "what": "Provides durable cross-session save/load persistence on disk (.sav), managing 8 numbered save slots plus a dedicated Quick-Save slot (the game menu shows four) with metadata headers, miniature visual frame thumbnails, automatic backup recovery, and one game menu in both hosts.",
           "how": [
             "write_save_state and read_save_state serialize and restore World relational arenas, SpatialSystem motor agent paths, VM fiber/interrupt stacks, and dice state (D-184) inside a BSV1 binary envelope (writing version 6 and reading versions 1 through 6) storing build identity, save version (D-162), and a 32-bit CRC32 checksum.",
             "When save version matches across compatible builds, load_from_other_build remaps stored facts by entity name and restarts routines cleanly (D-162).",
             "SaveMetadata embeds playtime, simulation tick, Unix timestamp, fact count, active scene name, actor coordinates, and a 16x12 RGB332 miniature graphical scene thumbnail.",
             "SaveManager preserves any existing valid save as .sav.bak before overwriting; if a primary .sav file fails checksum or header validation on load, it automatically recovers from .sav.bak and repairs the primary file.",
-            "DisplayWindow integrates an in-engine Pause & Save/Load Drawer overlay ([P], [F2], [F3]) and 1-key Quick-Save/Quick-Load ([F5], [F9]), rendering each slot's miniature RGB332 thumbnail and metadata."
+            "The game menu ([P], [F2], [F3], D-384) shows four slots with their RGB332 thumbnails, rooms, and time played in the browser and on the desktop; [F5] and [F9] save and load the first."
           ],
           "why": "While in-memory arena snapshots enable instant timeline scrubbing during a single session, players and developers also need durable disk saves that preserve mid-walk spatial paths and fiber call stacks while defending against disk truncation or file corruption.",
           "why_basis": "recorded",
           "evidence": [
             {"label": "Architectural Decision D-020", "target": "docs/DECISIONS.md#d-020", "kind": "decision"},
             {"label": "Persistent Save & Slot Manager", "target": "src/save.zig", "kind": "source"},
-            {"label": "In-Engine Save/Load Drawer UI", "target": "src/display/renderer.zig", "kind": "source"},
+            {"label": "Game Menu", "target": "src/display/menu.zig", "kind": "source"},
             {"label": "World Snapshot Serialization", "target": "src/world.zig", "kind": "source"}
           ],
           "related": ["engine-as-spine", "headless-and-interactive-cli", "test-verification-hierarchy"]
@@ -1575,7 +1575,7 @@
             "WasmRuntime manages World, SpatialSystem, BytecodeChunk, VM, and a 32-slot ring buffer of binary World snapshots under a 16 MiB capped allocator. Each Deck supplies load, after-tick, and catalyst callbacks, a theme, and a status hook, and wasm.export_runtime(decks) emits the 23 supported C-ABI browser exports (including wasm_init, wasm_step_tick, wasm_set_animation_clock, wasm_submit_command, wasm_framebuffer_ptr, wasm_scrub_to_tick, wasm_hint, wasm_decision, wasm_dilemma, and wasm_known_value; D-175, D-176, D-191).",
             "dispatch_event normalizes browser pointer_down, pointer_move, right_click, key_down, and touch events into walk_to motor intents, verb selection, cue firing, item use, catalyst triggers, [H] hint steps, and timeline scrubbing, hit-testing with the desktop layout.",
             "The engine synthesizer plays in the browser (D-071): the runtime's AudioBridge renders the script's scores or a deck's soundtrack, and the page pulls stereo samples with wasm_audio_render into Web Audio. A deck can own a TemporalHypervisor whose live branch the VM, story, and inspector follow and the timeline records; draft decks play notes on C to B.",
-            "I opens the state inspector (D-070, D-098): the desktop State tab itself, drawn in the save drawer's place, with the clock paused and the desktop's keys (including E for # engine relations) sent as DOM key codes.",
+            "I opens the state inspector (D-070, D-098): the desktop State page itself, with the clock paused and the desktop's keys (including E for # engine relations) sent as DOM key codes.",
             "Script decks (wasm.script_deck_with) compile a game's or a proof's script in the browser, start it with host.start_script, and tick through host.tick. Verbs on people and props fire LooksAt, TalksTo, Takes, or Uses for the deck's player; the number keys answer an open dialogue; the stage shows only the current scene, as on desktop (D-066, D-069).",
             "The showcase gives each proof its own page (D-122); build_site.py embeds bespoke-proofs.wasm into all nineteen via tools/proof_page.js. The homepage loads no proof runtime. tools/wasm_smoke.js exercises both modules in Node."
           ],

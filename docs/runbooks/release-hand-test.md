@@ -47,9 +47,9 @@ zig build && zig build proofs
 
 Start each proof with `zig-out/bin/bespoke-proofs --<flag>`. Before playing one, run it once with `--headless </dev/null` and read its last lines: that is the ending the window should reach.
 
-### 2.0 The player's pause on the desktop (1.16, about five minutes)
+### 2.0 The game menu on the desktop (about five minutes)
 
-Passed for 1.16.0 (maintainer, 2026-12-23).
+The pause part passed for 1.16.0 (maintainer, 2026-12-23). The menu (P76-02) has not been played by hand.
 
 1.15.1 left a desktop player paused with no way on, and no automated check saw it. Play this in a real window, with sound:
 
@@ -57,14 +57,16 @@ Passed for 1.16.0 (maintainer, 2026-12-23).
 zig build && zig-out/bin/bespoke run scenarios/signal_47/main.bespoke
 ```
 
-- [ ] Press P while the room is moving and music plays. The save drawer opens, headed "PAUSED"; the room and the music stop.
-- [ ] Close the drawer. The room and the music go on, with no other key pressed.
-- [ ] Press P, save to a slot, and close the drawer. The game goes on.
+- [ ] Press P while the room is moving and music plays. The menu opens, headed "Paused"; the room and the music stop. It lists Resume, Save, Load, Restart, Sound, Help, and Quit, and no State.
+- [ ] Press P again. The room and the music go on, with no other key pressed.
+- [ ] Press P, save to slot 2, and read "[Game saved.]". Save to it again: it asks first. Resume; the game goes on.
+- [ ] Pick Sound twice with the mouse: the music is gone after resuming, then back at its old volume.
+- [ ] Pick Restart, then Restart again. The game is back at its start and running, and slot 2 still loads.
 - [ ] Play for a few seconds, press P, and load that slot. The game goes on from the save without F8 or Space.
 - [ ] Press F5, play on, then press F9. The game goes back to the F5 moment and keeps running.
 - [ ] Stay in the Observation Deck for thirty seconds. The music comes round every ten seconds with no stumble on the first beat.
-- [ ] With no drawer or console open, press Space, N, and R. The clock neither pauses, steps, nor rewinds.
-- [ ] Open the console with `` ` ``, type `open trap` and press Enter. The P in the words does not open the drawer.
+- [ ] With no menu or console open, press Space, N, and R. The clock neither pauses, steps, nor rewinds.
+- [ ] Open the console with `` ` ``, type `open trap` and press Enter. The P in the words does not open the menu.
 
 ### 2.1 Controls every proof shares
 
@@ -78,8 +80,8 @@ zig build && zig-out/bin/bespoke run scenarios/signal_47/main.bespoke
 | R | Rewind |
 | Left and Right arrows | Scrub the timeline one tick |
 | F1 or D | Debug overlay |
-| P | Pause drawer (Save, Load, Resume, Quit, State tabs) |
-| F2 / F3 | Open the drawer on Save / Load |
+| P | Game menu (Resume, Save, Load, Sound, Help, Quit, and State with the developer HUD) |
+| F2 / F3 | Open the menu on Save / Load |
 | F5 / F9 | Quick save / quick load |
 | `` ` `` or Tab | Console (C also opens it, unless the proof uses C) |
 | 1 to 9 | Answer an open dialogue |
@@ -94,7 +96,7 @@ For every proof: reach the ending, then check the shared items in 2.3 at least o
 | Flag | Proof's own keys | What to check |
 | --- | --- | --- |
 | `--tavern` | none | The Guard patrols, the Bard's lute charms him, the Cat takes the Cheese while he is distracted. Rewind mid-heist and watch it replay identically. |
-| `--spitting-contest` | C conch, D treacle cider, P pegs, S spit | Each key's effect shows on stage and in speech; the winning spit needs all three plus the wind. In this proof C, D, and P replace the console, debug, and save-drawer keys; `` ` ``, F1, and F2 still open them. |
+| `--spitting-contest` | C conch, D treacle cider, P pegs, S spit | Each key's effect shows on stage and in speech; the winning spit needs all three plus the wind. In this proof C, D, and P replace the console, debug, and menu keys; `` ` ``, F1, and F2 still open them. |
 | `--borrowed-beard` | I inn, Y yard, O office, 0 gather, 1 to 8 steps | Scene changes redraw the room; the disguise combines across three scenes; Purser Wick hands over the berth ticket. |
 | `--sword-fighting` | D duel Bosun Pike, G duel Old Gannet, H duel Dory Quill, C duel Mistress Vell, T talk to the barkeep, W wait 50 ticks | Answer barbs or throw your own with 1 to 9; a joke loses the round on purpose, which hands the fencer a new barb to throw. Each launch deals the fencers different barbs and comebacks. Whoever wins a round attacks next; an opponent who parries your barb teaches you that comeback; a lost duel ends with the opponent's victory line; a repeated question tires the barkeep. |
 | `--village` | S theft, F feast, G tip | Six villagers run their own days. After S, a witness talks, rumours spread, and the Sheriff arrests someone, with no key presses in between. |
@@ -123,7 +125,7 @@ For every proof: reach the ending, then check the shared items in 2.3 at least o
 - [ ] **Rewind:** R rewinds and the run replays the same way.
 - [ ] **Saves:** F2, save to a slot; the slot shows a small colour thumbnail of the stage. Play on, then F3 and load it: the stage returns to the saved moment. Repeat with F5 and F9.
 - [ ] **Temporal save (`--weathercock`):** save while the branch is live, play on past the collapse, load. The countdown, branch facts, and primary facts agree with the moment of the save.
-- [ ] **State inspector:** P, then Tab or click STATE. Arrows select, Enter centres, Backspace goes back, Home resets, F cycles the relation filter, and E toggles `#` engine bookkeeping relations (`D-180`). Closing the drawer resumes play; the inspector never saves or loads.
+- [ ] **State inspector:** with the developer HUD on, P, then State. Arrows select, Enter centres, Backspace goes back, Home resets, F cycles the relation filter, and E toggles `#` engine bookkeeping relations (`D-180`). Esc resumes play; the inspector never saves or loads.
 - [ ] **Console (`--tavern`, `--spitting-contest`, `--village`, and `bespoke run`):** `` ` `` opens it; `help` lists the commands; `facts` lists the live world; `remember Carries(Cat, Cheese)` changes the stage on the next tick; `forget` undoes it.
 - [ ] **Party HUD (`--three-tides`):** portraits show, and 1 to 4 switch the active character.
 

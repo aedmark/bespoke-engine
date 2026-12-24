@@ -459,6 +459,28 @@ pub const Endings = struct {
     }
 };
 
+fn fire_restarted(vm: *VM, compiled: *const CompiledProgram, actor: EntityId) !void {
+    _ = try vm.fire_cue(compiled, RESTARTED_CUE, actor, null, null);
+}
+
+/// The menu's Restart (P76-02, D-384): what RESTART does after `game over`, at any time. The
+/// host redraws and starts its timeline again, as it does after a typed RESTART.
+pub fn restart_run(vm: *VM, compiled: *const CompiledProgram, endings: *Endings, actor: EntityId) !void {
+    _ = try endings.carry_out(vm, .restart);
+    try fire_restarted(vm, compiled, actor);
+}
+
+/// What the game menu reads from the game (P76-02, D-384); a host calls it before each event
+/// and draw. `program` is null for a host that runs no script.
+pub fn sync_menu(menu: *@import("display/menu.zig").GameMenu, world: *const World, program: ?*const CompiledProgram, player: EntityId) void {
+    menu.world = world;
+    menu.over = game_over(world);
+    const p = program orelse return;
+    menu.turns = p.turn_clock;
+    menu.buttons = p.buttons.items;
+    menu.unseen = player_unseen(p, player);
+}
+
 /// `run_command` for a host that offers RESTART and UNDO (P59-05, D-275): records the run
 /// before a line that may take a turn, and carries out RESTART and UNDO itself, leaving
 /// `reply.ending` set so the host can redraw (and, for RESTORE, load).
@@ -477,7 +499,7 @@ pub fn run_turn(
     if (reply.ending) |ending| {
         if (try endings.carry_out(vm, ending)) |text| {
             reply.text = if (text.len == 0) null else text;
-            if (ending == .restart) _ = try vm.fire_cue(compiled, RESTARTED_CUE, actor, null, null);
+            if (ending == .restart) try fire_restarted(vm, compiled, actor);
         } else if (!vm.offers_restore) {
             // RESTORE where the host keeps no saves asks again (D-275).
             reply.ending = null;
@@ -2997,7 +3019,7 @@ pub const Session = struct {
         return initWithHypervisor(allocator, world, spatial, vm, compiled, bridge, window, null);
     }
 
-    /// Initializes a session whose timeline and save drawer must carry temporal hypervisor state.
+    /// Initializes a session whose timeline and game menu must carry temporal hypervisor state.
     pub fn initWithHypervisor(
         allocator: std.mem.Allocator,
         world: *World,
@@ -3136,6 +3158,8 @@ pub const Session = struct {
         self.bridge.capture_frame(self.active_world(), self.spatial, self.vm);
         self.bridge.set_max_history_tick(self.timeline.last_index());
         self.bridge.swap();
+        const w = self.active_world();
+        @import("host.zig").sync_menu(&self.window.menu, w, self.compiled, self.active_player_entity(w));
     }
 
     /// Handles pause, single-step, scrub, rewind, and save/load actions. Returns true when the
@@ -7036,9 +7060,9 @@ test "D-283: in a real-time game a walk the player asks for resumes the clock a 
 
     // The P menu holds the clock while it is open, and closing it is enough to go on (D-381).
     session.last_tick_ms = 0;
-    window.show_save_drawer = true;
+    window.menu.show(.main);
     try testing.expect(!session.tick_due());
-    window.show_save_drawer = false;
+    window.menu.close();
     try testing.expect(session.tick_due());
 }
 

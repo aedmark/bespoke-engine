@@ -2151,6 +2151,8 @@ pub const Parser = struct {
                             self.suggestion = hints.result();
                             return self.error_at(key_tok, "the engine has no phrase '{s}'", .{key_tok.slice});
                         };
+                        if (text.len == 0 and phrase_mod.needs_text(key))
+                            return self.error_at(text_tok, "phrase '{s}' needs some text, or a player could not leave the menu", .{key_tok.slice});
                         phrase_mod.validate(key, text) catch |err| return switch (err) {
                             error.UnknownPhraseSlot => self.error_at(text_tok, "phrase '{s}' can use only the placeholders in \"{s}\"", .{ key_tok.slice, phrase_mod.entry(key).english }),
                             else => self.error_at(text_tok, "a '{{' in phrase '{s}' has no closing '}}'", .{key_tok.slice}),

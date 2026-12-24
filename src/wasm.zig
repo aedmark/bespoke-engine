@@ -54,6 +54,7 @@ const CompiledProgram = compiler_mod.codegen.CompiledProgram;
 const canvas_mod = @import("display/canvas.zig");
 const dialogue_panel = @import("display/dialogue_panel.zig");
 const phrase_mod = @import("phrase.zig");
+const menu_mod = @import("display/menu.zig");
 const ListWriter = @import("list_writer.zig").ListWriter;
 const renderer = @import("display/renderer.zig");
 const save_mod = @import("save.zig");
@@ -458,7 +459,7 @@ pub const WasmRuntime = struct {
     program: ?CompiledProgram = null,
     /// The state inspector overlay (D-070). Its navigation is not World state.
     /// The state inspector overlay is open (D-070). Its focus, selection, history, and filter
-    /// live on the window, as the desktop State tab's do (D-059, D-097): never World state.
+    /// live on the window, as the desktop State page's do (D-059, D-097): never World state.
     inspector_open: bool = false,
     /// The run state to restore when the inspector closes.
     inspector_was_paused: bool = false,
@@ -518,16 +519,25 @@ pub const WasmRuntime = struct {
     /// Typed-command state for decks whose bar has no handler of their own (P34-04).
     command_interp: command_mod.Interpreter = .{},
     /// RESTART and UNDO after a script's `game over` (P59-05, D-275): the run as the deck
-    /// began and before the last typed turn. RESTORE loads `save_slot`.
+    /// began and before the last typed turn. RESTORE loads the first save slot.
     endings: ?host_mod.Endings = null,
-    /// The page's one saved game (P59-07, D-277), a whole `BSV1` save naming this build. The
-    /// runtime writes it on a typed SAVE and reads it on RESTORE; the page copies it to and
-    /// from its own storage, since Wasm has none. Bytes the page hands back are untrusted:
-    /// the save's checksum and build identity are checked before any state is touched.
-    save_slot: std.ArrayListUnmanaged(u8) = .empty,
-    save_held: bool = false,
-    /// Set by SAVE, cleared when the page reads it (`wasm_save_changed`).
-    save_changed: bool = false,
+    /// The page's saved games (P59-07, D-277; four since P76-02, D-384), each a whole `BSV1`
+    /// save naming this build. The runtime writes one on a typed SAVE or from the menu and reads
+    /// it back on RESTORE or Load; the page copies them to and from its own storage, since Wasm
+    /// has none. Bytes the page hands back are untrusted: the save's checksum and build identity
+    /// are checked before any state is touched. Typed SAVE and RESTORE use the first.
+    save_slots: [menu_mod.SLOTS]std.ArrayListUnmanaged(u8) = @splat(.empty),
+    /// Slots the page keeps, 0 until it knows its storage works: until then SAVE and RESTORE are
+    /// the script's words and `game over` offers no RESTORE.
+    slots_kept: u8 = 0,
+    /// The slot the page reads or fills next (`wasm_save_select`, `wasm_save_changed`).
+    slot_selected: u8 = 0,
+    /// One bit for each slot written since the page last asked (`wasm_save_changed`).
+    slots_changed: u8 = 0,
+    /// One bit for each slot whose bytes came from the page and were not yet read for the menu.
+    slots_unread: u8 = 0,
+    /// The menu's Sound was picked; the page turns its own sound on or off (`wasm_sound_asked`).
+    sound_asked: bool = false,
     /// The game's kept facts between sessions (P74-09, D-360). The page hands the stored profile
     /// over after the program starts (`wasm_profile_load`) and copies it back to its storage
     /// when `wasm_profile_changed` says so. The Studio wires no storage, so its profile lives
@@ -535,9 +545,6 @@ pub const WasmRuntime = struct {
     profile: profile_mod.Profile,
     /// Room for a profile the page read from its storage (`wasm_profile_reserve`).
     profile_in: std.ArrayListUnmanaged(u8) = .empty,
-    /// The page turns saves on once it knows its storage works; until then SAVE and RESTORE
-    /// are the script's words and `game over` offers no RESTORE.
-    saves_enabled: bool = false,
     window: *renderer.DisplayWindow = undefined,
     saves: *save_mod.SaveManager = undefined,
     /// The run's seed (D-184): 42 unless the page passes one to `wasm_init`. Every deck the
@@ -594,7 +601,7 @@ pub const WasmRuntime = struct {
         const saves = try allocator.create(save_mod.SaveManager);
         var saves_owned = true;
         errdefer if (saves_owned) allocator.destroy(saves);
-        // A save list with no directory: the browser never opens the save drawer. Its `Io` is
+        // A save list with no directory: it holds what the menu shows of each slot. Its `Io` is
         // `std.Io.failing`, so a file operation that reached it would fail rather than act.
         saves.* = .{ .allocator = allocator, .io = std.Io.failing, .save_dir = "", .slots = undefined, .session_start_ms = 0, .accumulated_playtime_secs = 0 };
         for (0..save_mod.MAX_SLOTS + 1) |i| saves.slots[i] = .{ .slot_id = @intCast(i) };
@@ -637,7 +644,7 @@ pub const WasmRuntime = struct {
         self.allocator.destroy(self.frame_bridge);
         if (self.owns_framebuffer) self.allocator.free(self.framebuffer);
         if (self.endings) |*e| e.deinit();
-        self.save_slot.deinit(self.allocator);
+        for (&self.save_slots) |*slot| slot.deinit(self.allocator);
         self.profile.deinit();
         self.profile_in.deinit(self.allocator);
         // Declarations borrow World text, so the program goes before the World.
@@ -755,7 +762,7 @@ pub const WasmRuntime = struct {
         self.active_custom_verb = 0;
         self.last_verbset = .none;
         self.is_paused = false;
-        self.window.player_paused = false;
+        self.window.menu.close();
         self.max_history_tick = 0;
         self.snapshot_head = 0;
         self.snapshot_count = 0;
@@ -775,11 +782,11 @@ pub const WasmRuntime = struct {
     pub fn run_turn(self: *WasmRuntime, interp: *command_mod.Interpreter, actor: EntityId, line: []const u8, buf: []u8) !host_mod.CommandReply {
         const program = self.compiled_program() orelse return .{};
         if (try self.typed_save(line)) |text| return .{ .text = text };
-        self.vm.offers_restore = self.saves_enabled;
+        self.vm.offers_restore = self.slots_kept > 0;
         const endings = if (self.endings) |*e| e else return host_mod.run_command(&self.vm, program, interp, actor, line, buf);
         var reply = try host_mod.run_turn(&self.vm, program, interp, endings, actor, line, buf);
         // A line that starts with RESTORE after `game over` loads the slot, as RESTORE does.
-        if (reply.ending == .restore) reply.text = try self.restore_saved();
+        if (reply.ending == .restore) reply.text = (try self.restore_slot(0)).text;
         if (reply.ending) |ending| if (ending != .restore) {
             self.approach = null;
             self.window.cut_motion();
@@ -799,7 +806,7 @@ pub const WasmRuntime = struct {
     /// takes a turn. During `hands off` both fall through to the lock's answer, and a game
     /// that is over is not saved.
     pub fn typed_save(self: *WasmRuntime, line: []const u8) !?[]const u8 {
-        if (!self.saves_enabled) return null;
+        if (self.slots_kept == 0) return null;
         // An open ask takes the line first, so SAVE can be an answer (P74-10, D-362).
         if (host_mod.asking(self.active_world())) return null;
         const word = host_mod.save_word(line) orelse return null;
@@ -807,57 +814,114 @@ pub const WasmRuntime = struct {
         if (host_mod.hands_off(world)) return null;
         switch (word) {
             .save => {
-                if (host_mod.game_over(world)) return null;
-                return try self.save_now();
+                // A game that leaves Save out of its menu keeps the word for its script (D-384).
+                if (host_mod.game_over(world) or phrase_mod.text(world, .menu_save).len == 0) return null;
+                return (try self.save_to(0)).text;
             },
-            .restore => return try self.restore_saved(),
+            .restore => {
+                if (!host_mod.game_over(world) and phrase_mod.text(world, .menu_load).len == 0) return null;
+                return (try self.restore_slot(0)).text;
+            },
         }
     }
 
-    /// Writes the run into the save slot (D-277).
-    pub fn save_now(self: *WasmRuntime) ![]const u8 {
-        const program = self.compiled_program() orelse return phrase_mod.text(self.active_world(), .save_refused);
-        // A branch world's save needs the hypervisor's envelope; the browser keeps one plain
-        // slot, so it saves only the real world.
-        if (self.active_world() != &self.world) return phrase_mod.text(self.active_world(), .save_branched);
+    /// What saving or loading a slot came to: whether it did it, and the line that says so.
+    pub const SlotResult = struct { ok: bool, text: []const u8 };
+
+    fn refusal(self: *WasmRuntime, reason: phrase_mod.Key) SlotResult {
+        return .{ .ok = false, .text = phrase_mod.text(self.active_world(), reason) };
+    }
+
+    /// Writes the run into save slot `slot` (D-277, D-384).
+    pub fn save_to(self: *WasmRuntime, slot: u8) !SlotResult {
+        const program = self.compiled_program() orelse return self.refusal(.save_failed);
+        if (slot >= menu_mod.SLOTS) return self.refusal(.save_failed);
+        // A branch world's save needs the hypervisor's envelope; the browser keeps plain slots,
+        // so it saves only the real world.
+        if (self.active_world() != &self.world) return self.refusal(.save_branched);
         var bytes: std.array_list.Managed(u8) = .init(self.allocator);
         defer bytes.deinit();
         var lw = ListWriter.init(&bytes);
-        _ = try save_mod.write_save_state(self.allocator, &lw.writer, &self.world, &self.spatial, &self.vm, .{ .program = program.identity() });
-        self.save_slot.clearRetainingCapacity();
-        try self.save_slot.appendSlice(self.allocator, bytes.items);
-        self.save_held = true;
-        self.save_changed = true;
-        return phrase_mod.text(&self.world, .game_saved);
+        const meta = try save_mod.write_save_state(self.allocator, &lw.writer, &self.world, &self.spatial, &self.vm, .{ .program = program.identity(), .slot_id = slot, .thumbnail = self.saves.thumbnails });
+        // Room first, so a full heap leaves the slot's old game as it was.
+        try self.save_slots[slot].ensureTotalCapacity(self.allocator, bytes.items.len);
+        self.save_slots[slot].clearRetainingCapacity();
+        self.save_slots[slot].appendSliceAssumeCapacity(bytes.items);
+        self.saves.slots[slot] = .{ .slot_id = slot, .occupied = true, .metadata = meta };
+        const bit = @as(u8, 1) << @intCast(slot);
+        self.slots_changed |= bit;
+        self.slots_unread &= ~bit;
+        return .{ .ok = true, .text = phrase_mod.text(&self.world, .game_saved) };
     }
 
-    /// Restores the save slot (D-277). The checksum and this build's identity are checked
+    /// Restores save slot `slot` (D-277, D-384). The checksum and this build's identity are checked
     /// before any state is written, so a stale or damaged save from the page is refused whole.
-    pub fn restore_saved(self: *WasmRuntime) ![]const u8 {
-        const program = self.compiled_program() orelse return phrase_mod.text(self.active_world(), .save_refused);
-        if (self.active_world() != &self.world) return phrase_mod.text(self.active_world(), .save_branched);
-        if (!self.save_held) return phrase_mod.text(&self.world, .no_saved_game);
-        var stream: std.Io.Reader = .fixed(self.save_slot.items);
+    pub fn restore_slot(self: *WasmRuntime, slot: u8) !SlotResult {
+        const program = self.compiled_program() orelse return self.refusal(.save_refused);
+        if (self.active_world() != &self.world) return self.refusal(.save_branched);
+        if (slot >= menu_mod.SLOTS or self.save_slots[slot].items.len == 0) return self.refusal(.no_saved_game);
+        var stream: std.Io.Reader = .fixed(self.save_slots[slot].items);
         _ = save_mod.read_save_state_for(self.allocator, &stream, &self.world, &self.spatial, &self.vm, program.identity()) catch
-            return phrase_mod.text(&self.world, .save_refused);
+            return self.refusal(.save_refused);
         self.vm.queued_handlers = 0;
+        self.run_replaced();
+        if (self.endings) |*e| e.turn.held = false;
+        return .{ .ok = true, .text = phrase_mod.text(&self.world, .game_restored) };
+    }
+
+    /// The view and the rewind timeline start again from the run a load or a restart put in the
+    /// world: the old ones belong to the run that was replaced, as on the desktop.
+    fn run_replaced(self: *WasmRuntime) void {
         self.approach = null;
+        self.messages.clear();
         self.window.cut_motion();
         self.bind();
         self.vm.sync_dialogue();
         self.is_paused = false;
-        // The rewind timeline and UNDO belong to the run that was replaced, as the desktop's
-        // quick load clears its timeline.
         self.max_history_tick = 0;
         self.snapshot_head = 0;
         self.snapshot_count = 0;
         self.snapshot_overflowed = false;
-        if (self.endings) |*e| e.turn.held = false;
-        return phrase_mod.text(&self.world, .game_restored);
     }
 
-    /// Room for `len` bytes of a saved game the page hands back (D-277), held from now on;
-    /// null when `len` is zero or past `MAX_SAVE_BYTES`.
+    /// The menu's Restart (P76-02, D-384), or a page's own button for it. A game that is all
+    /// script goes back to the start of play and keeps its kept facts and saves, as after a
+    /// typed RESTART. A deck whose host runs part of the game starts whole again, since that
+    /// part is in no save.
+    pub fn restart(self: *WasmRuntime) !SlotResult {
+        if (self.active_world() != &self.world) return self.refusal(.save_branched);
+        const deck: ?*const Deck = if (self.decks.len > 0) &self.decks[self.deck_index] else null;
+        const hosted = if (deck) |d| d.on_act != null or d.on_choice != null else false;
+        const program = self.compiled_program();
+        if (hosted or program == null or self.endings == null) {
+            const hud = self.window.dev_hud;
+            try self.load_deck(self.deck_index);
+            self.window.dev_hud = hud;
+            return .{ .ok = true, .text = "" };
+        }
+        self.game_over_shown = false;
+        try host_mod.restart_run(&self.vm, program.?, &self.endings.?, self.player_entity);
+        self.window.clear_log();
+        self.run_replaced();
+        return .{ .ok = true, .text = "" };
+    }
+
+    /// Reads what the menu shows of each slot the page filled since the last time. A slot that
+    /// cannot be read stays, shown as damaged, so the page's copy is not lost.
+    fn read_slots(self: *WasmRuntime) void {
+        for (0..menu_mod.SLOTS) |i| {
+            const bit = @as(u8, 1) << @intCast(i);
+            if (self.slots_unread & bit == 0) continue;
+            self.slots_unread &= ~bit;
+            var stream: std.Io.Reader = .fixed(self.save_slots[i].items);
+            const meta = save_mod.inspect_save_stream(self.allocator, &stream) catch {
+                self.saves.slots[i] = .{ .slot_id = @intCast(i), .occupied = true, .corrupted = true };
+                continue;
+            };
+            self.saves.slots[i] = .{ .slot_id = @intCast(i), .occupied = true, .metadata = meta };
+        }
+    }
+
     /// Reads `bytes` as the game's stored profile and lays its kept facts into the world. A
     /// profile that cannot be read leaves the world as it is and makes the profile read only
     /// for the session, so the stored one is never overwritten.
@@ -880,11 +944,16 @@ pub const WasmRuntime = struct {
         return self.profile_in.items.ptr;
     }
 
+    /// Room for `len` bytes of a saved game the page hands back for the selected slot (D-277),
+    /// held from now on; null when `len` is zero or past `MAX_SAVE_BYTES`.
     pub fn reserve_save(self: *WasmRuntime, len: usize) ?[*]u8 {
         if (len == 0 or len > MAX_SAVE_BYTES) return null;
-        self.save_slot.resize(self.allocator, len) catch return null;
-        self.save_held = true;
-        return self.save_slot.items.ptr;
+        const slot = &self.save_slots[self.slot_selected];
+        slot.resize(self.allocator, len) catch return null;
+        // Zeroed, so a page that writes less than it asked for leaves a save that is refused.
+        @memset(slot.items, 0);
+        self.slots_unread |= @as(u8, 1) << @intCast(self.slot_selected);
+        return slot.items.ptr;
     }
 
     fn drop_program(self: *WasmRuntime) void {
@@ -1846,19 +1915,61 @@ pub const WasmRuntime = struct {
     /// Whether the page's timer advances the clock now: not paused, the clock runs (D-188), no
     /// `speech: click` box waits to be read (D-332), and no ask waits for an answer (P74-10).
     pub fn timer_ticks(self: *WasmRuntime) bool {
-        return !self.is_paused and !self.window.player_paused and self.clock_runs() and !self.reading() and !host_mod.game_over(self.active_world()) and !host_mod.asking(self.active_world());
+        return !self.is_paused and !self.window.menu.open and self.clock_runs() and !self.reading() and !host_mod.game_over(self.active_world()) and !host_mod.asking(self.active_world());
     }
 
-    /// Whether the player may pause (P75-02, D-381): the clock runs by itself. A `clock: turns`
-    /// game already waits for the player, and an ended game has no clock left to stop.
-    pub fn pause_offered(self: *WasmRuntime) bool {
-        return !self.turn_clock() and !host_mod.game_over(self.active_world());
+    /// Whether this game has the menu (P76-02, D-384). A text-first page whose clock waits for
+    /// the player has nothing to pause and shows its own controls beside a small picture.
+    pub fn menu_offered(self: *WasmRuntime) bool {
+        return self.window.show_stage_chrome or !self.turn_clock();
     }
 
-    /// The player's pause, from the P key, the page's button, or the sign's Resume. Nothing in
-    /// the World changes: it is no turn, and a save or a rewind never sees it.
-    pub fn toggle_player_pause(self: *WasmRuntime) void {
-        self.window.player_paused = !self.window.player_paused and self.pause_offered();
+    /// Opens or closes the menu, from the P key or the page's button. Nothing in the World
+    /// changes: it is no turn, and a save or a rewind never sees it (D-381).
+    pub fn toggle_menu(self: *WasmRuntime) void {
+        if (self.window.menu.open) return self.window.menu.close();
+        if (!self.menu_offered()) return;
+        self.sync_menu();
+        _ = self.window.open_menu(.main);
+    }
+
+    /// What the menu may offer here: the slots and the sound are the page's to say.
+    fn sync_menu(self: *WasmRuntime) void {
+        self.read_slots();
+        const menu = &self.window.menu;
+        const program = self.compiled_program();
+        menu.offers.slots = if (program != null) self.slots_kept else 0;
+        menu.offers.restart = self.decks.len > 0;
+        host_mod.sync_menu(menu, self.active_world(), program, self.player_entity);
+    }
+
+    /// Carries out what the menu picked.
+    fn menu_choice(self: *WasmRuntime, action: renderer.UserAction) !BrowserActionTag {
+        const menu = &self.window.menu;
+        switch (action) {
+            .save_slot => |slot| menu.say((self.save_to(slot) catch self.refusal(.save_failed)).text),
+            .load_slot => |slot| {
+                const loaded = try self.restore_slot(slot);
+                if (!loaded.ok) {
+                    menu.say(loaded.text);
+                } else {
+                    menu.close();
+                    self.set_banner(loaded.text);
+                    self.record_snapshot();
+                }
+            },
+            .restart => {
+                const again = try self.restart();
+                if (!again.ok) {
+                    menu.show(.main);
+                    menu.say(again.text);
+                } else self.record_snapshot();
+            },
+            .toggle_sound => self.sound_asked = true,
+            .none => return .none,
+            else => {},
+        }
+        return .pause_toggled;
     }
 
     /// Whether the script gave P to a button of its own, which then keeps it (D-221).
@@ -1872,40 +1983,51 @@ pub const WasmRuntime = struct {
     /// timed boxes go on from where they stopped (D-381).
     pub fn set_animation_clock(self: *WasmRuntime, frames: u64) void {
         if (frames < self.paused_frames) self.paused_frames = 0;
-        if (self.window.player_paused and frames >= self.window.animation_clock) {
+        if (self.window.menu.open and frames >= self.window.animation_clock) {
             self.paused_frames = frames - self.window.animation_clock;
         } else self.window.animation_clock = frames - self.paused_frames;
     }
 
-    /// An event while the game is paused: only what resumes it, and a developer's keys. Clicks
-    /// and commands wait, so nothing happens behind the sign.
-    fn paused_event(self: *WasmRuntime, ev: BrowserInputEvent) ?BrowserActionTag {
+    /// An event while the menu is open: the menu's own, and a developer's keys, which return
+    /// null to be routed as usual. Nothing behind it hears a click or a key.
+    fn menu_event(self: *WasmRuntime, ev: BrowserInputEvent) !?BrowserActionTag {
+        self.sync_menu();
+        const w = self.window;
         switch (ev.kind) {
-            .touch_start, .pointer_down => if (renderer.hit_test_pause_resume(ev.x, ev.y, CANVAS_WIDTH, CANVAS_HEIGHT)) {
-                self.toggle_player_pause();
-                return .pause_toggled;
+            .pointer_move, .touch_move => {
+                w.menu.hover(ev.x, ev.y, CANVAS_WIDTH, CANVAS_HEIGHT);
+                return .hover_updated;
             },
+            .touch_start, .pointer_down => return try self.menu_choice(w.menu_click(self.capture(), ev.x, ev.y)),
             // The command bar may still hold the keyboard, and its page sends characters.
             .key_down, .char => {
-                const resumes = switch (ev.key_code) {
-                    'p', 'P' => !self.pause_key_taken(),
+                const code = ev.key_code;
+                if (w.clock_keys()) switch (code) {
                     // The Studio's and the proofs' Pause button presses Space.
-                    ' ' => self.window.clock_keys(),
-                    else => false,
-                };
-                if (resumes) {
-                    self.toggle_player_pause();
-                    self.is_paused = false;
-                    return .pause_toggled;
-                }
-                if (self.window.clock_keys()) switch (ev.key_code) {
+                    ' ' => {
+                        w.menu.close();
+                        self.is_paused = false;
+                        return .pause_toggled;
+                    },
                     'n', 'N', 'r', 'R', 'i', 'I' => return null,
                     else => {},
                 };
+                const sym: renderer.Keycode = switch (code) {
+                    // A script button that holds P keeps it here too.
+                    'p', 'P' => if (self.pause_key_taken()) return .none else renderer.key('p'),
+                    '1'...'9', 13, 27 => code,
+                    // The DOM's numbers for the arrows are also two characters, `&` and `(`.
+                    38 => if (ev.kind == .char) return .none else renderer.Keys.up,
+                    40 => if (ev.kind == .char) return .none else renderer.Keys.down,
+                    else => return .none,
+                };
+                const tag = try self.menu_choice(w.menu_key(self.capture(), sym));
+                // A developer's pause left behind the menu ends with it, as on the desktop.
+                if (!w.menu.open) self.is_paused = false;
+                return tag;
             },
-            else => {},
+            else => return .none,
         }
-        return .none;
     }
 
     /// Under `speech: timed` the box showing now closes once its speaker would stop talking
@@ -2206,7 +2328,7 @@ pub const WasmRuntime = struct {
     pub fn press_button(self: *WasmRuntime, index: usize) !void {
         const program = if (self.program) |*p| p else return;
         if (index >= program.buttons.items.len or self.player_entity == .none) return;
-        if (self.window.player_paused) return;
+        if (self.window.menu.open) return;
         self.bind();
         // A waiting button ignores the press while a choice set is open (D-373): no banner, no tick.
         if (host_mod.button_waits(&self.world, program, index)) return;
@@ -2221,7 +2343,7 @@ pub const WasmRuntime = struct {
 
     /// Runs the deck's page action `id` (D-095); a deck without one ignores it.
     pub fn deck_action(self: *WasmRuntime, id: u8) !void {
-        if (self.decks.len == 0 or self.window.player_paused) return;
+        if (self.decks.len == 0 or self.window.menu.open) return;
         const run = self.decks[self.deck_index].on_action orelse return;
         self.bind();
         try run(self, id);
@@ -2248,8 +2370,8 @@ pub const WasmRuntime = struct {
     }
 
     fn route_event(self: *WasmRuntime, ev: BrowserInputEvent) !BrowserActionTag {
-        if (self.window.player_paused and !self.inspector_open) {
-            if (self.paused_event(ev)) |tag| return tag;
+        if (self.window.menu.open and !self.inspector_open) {
+            if (try self.menu_event(ev)) |tag| return tag;
         }
         switch (ev.kind) {
             .pointer_move, .touch_move => {
@@ -2495,7 +2617,7 @@ pub const WasmRuntime = struct {
                 }
                 // While the inspector is open its keys come first, the timeline keys still work,
                 // and the clock, deck, and solve keys wait until it closes. The keys are the
-                // desktop State tab's (D-059), handled by the same window code.
+                // desktop State page's (D-059), handled by the same window code.
                 if (self.inspector_open) {
                     if (InspectorKey.desktop(ev.key_code)) |code| {
                         const frame = self.capture();
@@ -2503,11 +2625,11 @@ pub const WasmRuntime = struct {
                     }
                     if (ev.key_code != 'r' and ev.key_code != 'R') return .none;
                 }
-                // P pauses (P75-02, D-381), over a waiting box or question too, unless a button of
-                // the script's holds the key.
+                // P opens the menu (P76-02, D-384), over a waiting box or question too, unless a
+                // button of the script's holds the key.
                 if ((ev.key_code == 'p' or ev.key_code == 'P') and !self.pause_key_taken()) {
-                    self.toggle_player_pause();
-                    return if (self.window.player_paused) .pause_toggled else .none;
+                    self.toggle_menu();
+                    return if (self.window.menu.open) .pause_toggled else .none;
                 }
                 // A waiting message takes Enter, Space, or the solve key as "continue" (D-080);
                 // the number keys cannot answer the choices it hides.
@@ -2685,7 +2807,8 @@ pub const WasmRuntime = struct {
         w.sync_dialogue_balloon(frame);
 
         w.pause_key_taken = self.pause_key_taken();
-        if (self.inspector_open or w.player_paused or self.watching_other_scene()) {
+        if (w.menu.open) self.sync_menu();
+        if (self.inspector_open or w.menu.open or self.watching_other_scene()) {
             w.hovered_choice = null;
             w.hovered_wp = null;
             w.hovered_hotspot = null;
@@ -2883,19 +3006,19 @@ pub fn export_runtime(comptime decks: []const Deck) void {
             }
         }
 
-        /// The player's pause (P75-02, D-381): 0 when this game has none (a `clock: turns` game,
-        /// or one that has ended), 1 while it runs, 2 while it is paused.
+        /// The game menu (P75-02, P76-02, D-384): 0 when this page has none, 1 while the game
+        /// runs, 2 while the menu is open and the game waits.
         fn wasm_pause_state() callconv(.c) u8 {
             const rt = runtime() orelse return 0;
-            if (rt.window.player_paused) return 2;
-            return if (rt.pause_offered()) 1 else 0;
+            if (rt.window.menu.open) return 2;
+            return if (rt.menu_offered()) 1 else 0;
         }
 
-        /// Pauses or resumes, as the P key does; for a page's button, which must work while the
+        /// Opens or closes the menu, as the P key does; for a page's button, which must work while the
         /// command bar has the keyboard or the script holds P.
         fn wasm_toggle_pause() callconv(.c) void {
             if (runtime()) |rt| {
-                rt.toggle_player_pause();
+                rt.toggle_menu();
                 rt.render_frame();
             }
         }
@@ -2980,7 +3103,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
 
         /// True while a command bar has the keyboard, so a page holds back its own shortcuts.
         fn wasm_command_bar_focused() callconv(.c) u8 {
-            if (runtime()) |rt| return @intFromBool(rt.command_bar_on() and rt.window.command_bar_focused and !rt.window.player_paused);
+            if (runtime()) |rt| return @intFromBool(rt.command_bar_on() and rt.window.command_bar_focused and !rt.window.menu.open);
             return 0;
         }
 
@@ -3014,30 +3137,58 @@ pub fn export_runtime(comptime decks: []const Deck) void {
 
         /// 1 while a script deck's dialogue is open, so a page can send number keys to it
         /// instead of switching decks (D-069).
-        /// Turns typed SAVE and RESTORE on (P59-07, D-277); a page calls it once it knows its
-        /// storage works, and `game over` then offers RESTORE.
-        fn wasm_saves_enable(on: u8) callconv(.c) void {
+        /// Turns saving on (P59-07, D-277; slots since P76-02, D-384): a page calls it with the
+        /// number of saved games it keeps, 1 to 4, once it knows its storage works. The menu then
+        /// shows Save and Load, and `game over` offers RESTORE.
+        fn wasm_saves_enable(slots: u8) callconv(.c) void {
             if (runtime()) |rt| {
-                rt.saves_enabled = on != 0;
-                rt.vm.offers_restore = rt.saves_enabled;
+                rt.slots_kept = @min(slots, menu_mod.SLOTS);
+                rt.vm.offers_restore = rt.slots_kept > 0;
             }
         }
 
-        /// 1 once after a typed SAVE wrote the slot, so the page copies it to its storage.
+        /// The number of a slot written since the last call, 1 to 4, selected for
+        /// `wasm_save_ptr` and `wasm_save_len` so the page can copy it to its storage; 0 when
+        /// there is none.
         fn wasm_save_changed() callconv(.c) u8 {
             const rt = runtime() orelse return 0;
-            defer rt.save_changed = false;
-            return @intFromBool(rt.save_changed);
+            if (rt.slots_changed == 0) return 0;
+            rt.slot_selected = @ctz(rt.slots_changed);
+            rt.slots_changed &= rt.slots_changed - 1;
+            return rt.slot_selected + 1;
+        }
+
+        /// Selects slot `slot`, 1 to 4, for the save calls that follow. Slot 1 is selected first.
+        fn wasm_save_select(slot: u8) callconv(.c) void {
+            if (runtime()) |rt| if (slot >= 1 and slot <= menu_mod.SLOTS) {
+                rt.slot_selected = slot - 1;
+            };
+        }
+
+        /// The page says whether its sound is on, which also gives the menu a Sound entry.
+        fn wasm_set_sound(on: u8) callconv(.c) void {
+            if (runtime()) |rt| {
+                rt.window.menu.offers.sound = true;
+                rt.window.menu.sound_on = on != 0;
+            }
+        }
+
+        /// 1 once after the menu's Sound was picked. A page asks inside the click or key it just
+        /// sent, since a browser starts sound only from one.
+        fn wasm_sound_asked() callconv(.c) u8 {
+            const rt = runtime() orelse return 0;
+            defer rt.sound_asked = false;
+            return @intFromBool(rt.sound_asked);
         }
 
         fn wasm_save_ptr() callconv(.c) [*]const u8 {
             const rt = runtime() orelse return @ptrCast(&query_buf);
-            return rt.save_slot.items.ptr;
+            return rt.save_slots[rt.slot_selected].items.ptr;
         }
 
         fn wasm_save_len() callconv(.c) u32 {
             const rt = runtime() orelse return 0;
-            return if (rt.save_held) @intCast(rt.save_slot.items.len) else 0;
+            return @intCast(rt.save_slots[rt.slot_selected].items.len);
         }
 
         /// Room for a saved game the page read from its storage; the page writes `len` bytes
@@ -3117,7 +3268,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
         /// 1 while pressing button `i` would do nothing because it waits for an open choice set
         /// (P74-26, D-373); a page shows it disabled.
         fn wasm_button_waiting(i: u8) callconv(.c) u8 {
-            if (runtime()) |rt| if (rt.program) |*p| return @intFromBool(rt.window.player_paused or host_mod.button_waits(&rt.world, p, i));
+            if (runtime()) |rt| if (rt.program) |*p| return @intFromBool(rt.window.menu.open or host_mod.button_waits(&rt.world, p, i));
             return 0;
         }
 
@@ -3234,7 +3385,7 @@ pub fn export_runtime(comptime decks: []const Deck) void {
         /// Returns 1 on success, 0 if no runtime is active, the length is invalid, or dispatch fails.
         fn wasm_submit_command(len: u32) callconv(.c) u8 {
             const rt = runtime() orelse return 0;
-            if (len > query_buf.len or rt.window.player_paused) return 0;
+            if (len > query_buf.len or rt.window.menu.open) return 0;
             var line_buf: [256]u8 = undefined;
             @memcpy(line_buf[0..len], query_buf[0..len]);
             rt.submit_command(line_buf[0..len]) catch return 0;
@@ -3248,6 +3399,9 @@ pub fn export_runtime(comptime decks: []const Deck) void {
     @export(&Exports.wasm_message_pending, .{ .name = "wasm_message_pending" });
     @export(&Exports.wasm_saves_enable, .{ .name = "wasm_saves_enable" });
     @export(&Exports.wasm_save_changed, .{ .name = "wasm_save_changed" });
+    @export(&Exports.wasm_save_select, .{ .name = "wasm_save_select" });
+    @export(&Exports.wasm_set_sound, .{ .name = "wasm_set_sound" });
+    @export(&Exports.wasm_sound_asked, .{ .name = "wasm_sound_asked" });
     @export(&Exports.wasm_save_ptr, .{ .name = "wasm_save_ptr" });
     @export(&Exports.wasm_save_len, .{ .name = "wasm_save_len" });
     @export(&Exports.wasm_save_reserve, .{ .name = "wasm_save_reserve" });
@@ -3938,7 +4092,7 @@ test "P48-09: the browser shows a script's display names and phrases" {
     try testing.expectEqualStrings("Old Mara", dialogue_panel.display_name("Pilot", &buf));
 }
 
-test "D-070: the inspector pauses, takes the desktop State tab's keys and clicks, and draws in the drawer's place" {
+test "D-070: the inspector pauses, takes the desktop State page's keys and clicks, and draws over the stage" {
     const testing = std.testing;
     const script =
         \\scene Quay:
@@ -3977,7 +4131,7 @@ test "D-070: the inspector pauses, takes the desktop State tab's keys and clicks
     var desktop: [display.MAX_DEBUG_FACTS]display.RenderDebugFact = undefined;
     try testing.expectEqual(display.capture_debug_facts(&rt.world, &desktop), rt.capture().debug_fact_count);
 
-    // The page's keys reach the desktop State tab's navigation (D-059, D-097), which its own
+    // The page's keys reach the desktop State page's navigation (D-059, D-097), which its own
     // tests cover in full: Hero has the most edges, so it is the default focus; Right selects,
     // Enter recentres, Backspace goes back.
     const w = rt.window;
@@ -4000,9 +4154,9 @@ test "D-070: the inspector pauses, takes the desktop State tab's keys and clicks
     _ = try rt.dispatch_event(.{ .kind = .key_down, .key_code = 'F' });
     try testing.expectEqualStrings("BELIEFS", w.inspector_filter.label());
 
-    // The overlay is drawn in the save drawer's place: its header bar fills the drawer's top.
+    // The overlay is drawn in its own panel: its header bar fills the panel's top.
     rt.render_frame();
-    const drect = renderer.get_save_drawer_rect(CANVAS_WIDTH, CANVAS_HEIGHT);
+    const drect = renderer.inspector_rect(CANVAS_WIDTH, CANVAS_HEIGHT);
     try testing.expectEqual(RgbaColor{ .r = 22, .g = 32, .b = 54 }, rt.pixel(drect.x + 6, drect.y + 6));
 
     _ = try rt.dispatch_event(.{ .kind = .key_down, .key_code = 'i' });
@@ -4255,10 +4409,10 @@ test "P75-02: a player's pause holds the clock and every act until it is resumed
     rt.set_animation_clock(100);
     try testing.expect(rt.timer_ticks());
     try testing.expectEqual(BrowserActionTag.pause_toggled, try Do.key(rt, 'p'));
-    try testing.expect(rt.window.player_paused and !rt.timer_ticks());
+    try testing.expect(rt.window.menu.open and !rt.timer_ticks());
     // Nothing behind the sign answers, and nothing in the world has changed.
     const facts = rt.world.fact_count();
-    for ("1hinr \r") |code| try testing.expectEqual(BrowserActionTag.none, try Do.key(rt, code));
+    for ("1hinr ") |code| try testing.expectEqual(BrowserActionTag.none, try Do.key(rt, code));
     try rt.press_button(0);
     const well = rt.projection().point(0, 0);
     try testing.expectEqual(BrowserActionTag.none, try rt.dispatch_event(.{ .kind = .pointer_down, .x = 40, .y = 600 }));
@@ -4268,10 +4422,10 @@ test "P75-02: a player's pause holds the clock and every act until it is resumed
     // The display clock waits, then goes on from where it stood.
     rt.set_animation_clock(400);
     try testing.expectEqual(@as(u64, 100), rt.window.animation_clock);
-    // The sign draws, and its Resume button resumes.
+    // The menu draws, and its Resume row, the first, resumes.
     rt.render_frame();
     try testing.expect(rt.audio.music_held);
-    const button = renderer.pause_resume_rect(CANVAS_WIDTH, CANVAS_HEIGHT);
+    const button = rt.window.menu.row_rect(0, CANVAS_WIDTH, CANVAS_HEIGHT);
     const green = rt.pixel(button.x + 4, button.y + 4);
     try testing.expectEqual(@as(u8, 101), green.g);
     try testing.expectEqual(BrowserActionTag.pause_toggled, try rt.dispatch_event(.{ .kind = .pointer_down, .x = button.x + 5, .y = button.y + 5 }));
@@ -4283,27 +4437,123 @@ test "P75-02: a player's pause holds the clock and every act until it is resumed
     // P is a letter in the command bar; paused from the page's button, it resumes even there.
     rt.window.command_bar_focused = true;
     _ = try rt.dispatch_event(.{ .kind = .char, .key_code = 'p' });
-    try testing.expect(!rt.window.player_paused);
-    rt.toggle_player_pause();
+    try testing.expect(!rt.window.menu.open);
+    rt.toggle_menu();
     try testing.expectEqual(BrowserActionTag.pause_toggled, try Do.key(rt, 'p'));
-    try testing.expect(!rt.window.player_paused);
+    try testing.expect(!rt.window.menu.open);
 
-    // A turn game already waits, so it offers no pause; the next game starts running.
-    rt.toggle_player_pause();
+    // Another game starts running, and a turn game has the menu too, though it has no clock to stop.
+    rt.toggle_menu();
     try rt.load_deck(1);
-    try testing.expect(!rt.window.player_paused and !rt.pause_offered());
-    try testing.expectEqual(BrowserActionTag.none, try Do.key(rt, 'p'));
+    try testing.expect(!rt.window.menu.open and rt.menu_offered());
+    try testing.expectEqual(BrowserActionTag.pause_toggled, try Do.key(rt, 'p'));
+    try testing.expect(rt.window.menu.open);
     // A button of the script's own keeps P; the page's button still pauses.
     try rt.load_deck(2);
     try testing.expectEqual(BrowserActionTag.none, try Do.key(rt, 'p'));
-    rt.toggle_player_pause();
+    rt.toggle_menu();
     try testing.expectEqual(BrowserActionTag.none, try Do.key(rt, 'p'));
-    try testing.expect(rt.window.player_paused);
+    try testing.expect(rt.window.menu.open);
     // A host with the developer HUD resumes with Space, which its Pause button presses.
     try rt.load_deck(3);
     _ = try Do.key(rt, 'p');
     try testing.expectEqual(BrowserActionTag.pause_toggled, try Do.key(rt, ' '));
     try testing.expect(rt.timer_ticks());
+}
+
+test "P76-02: the browser's menu keeps four games, restarts, and asks the page for sound" {
+    const testing = std.testing;
+    const script =
+        \\scene Quay:
+        \\  cast: Hero
+        \\  marks: Pier
+        \\  player Hero
+        \\property Coins(who, n)
+        \\on cue Pay(Hero):
+        \\  raise Coins(Hero) by 1
+        \\on cue Restarted(Hero):
+        \\  remember Again(Hero)
+    ;
+    const decks = [_]Deck{ script_deck_with("QUAY", script, .{ .player = "Hero" }), script_deck_with("NO SAVES", "phrase MenuSave: \"\"\nphrase MenuRestart: \"Begin again\"\n" ++ script, .{ .player = "Hero", .command_bar = true }) };
+    const rt = try testing.allocator.create(WasmRuntime);
+    defer testing.allocator.destroy(rt);
+    rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
+    defer rt.deinit();
+    const Do = struct {
+        fn keys(r: *WasmRuntime, codes: []const u8) !void {
+            for (codes) |code| _ = try r.dispatch_event(.{ .kind = .key_down, .key_code = code });
+        }
+        fn coins(r: *WasmRuntime) i64 {
+            const hero = r.world.lookup_entity("Hero").?;
+            const v = r.world.get_property(hero, r.world.lookup_relation("Coins") orelse return 0) orelse return 0;
+            return @intCast(v);
+        }
+        fn pay(r: *WasmRuntime) !void {
+            _ = try r.vm.fire_cue(r.compiled_program().?, "Pay", r.player_entity, null, null);
+            try r.step_tick();
+        }
+    };
+    const down = 40;
+    const enter = 13;
+    // A page with no storage and no sound has neither row: Resume, Restart, Help.
+    var buf: [menu_mod.MAX_ROWS]menu_mod.Row = undefined;
+    try Do.keys(rt, "p");
+    try testing.expectEqual(@as(usize, 3), rt.window.menu.rows(&buf).len);
+    try Do.keys(rt, "p");
+    rt.slots_kept = 4;
+    rt.window.menu.offers.sound = true;
+
+    // Save one coin to slot 2 from the menu, which stays open and says so.
+    try Do.pay(rt);
+    try testing.expectEqual(@as(i64, 1), Do.coins(rt));
+    try Do.keys(rt, &.{ 'p', down, enter, '2' });
+    try testing.expect(rt.window.menu.open);
+    try testing.expectEqualStrings("[Game saved.]", rt.window.menu.status());
+    try testing.expectEqual(@as(u8, 2), rt.slots_changed);
+    try Do.keys(rt, "p");
+    try Do.pay(rt);
+    try testing.expectEqual(@as(i64, 2), Do.coins(rt));
+    // Load it back: Resume, Save, Load is the third row. The game runs on.
+    try Do.keys(rt, &.{ 'p', down, down, enter, '2' });
+    try testing.expectEqual(@as(i64, 1), Do.coins(rt));
+    try testing.expect(!rt.window.menu.open and rt.timer_ticks());
+
+    // Bytes the page hands back show in the menu; damaged ones say so and load nothing.
+    rt.slot_selected = 2;
+    const good = rt.save_slots[1].items;
+    @memcpy(rt.reserve_save(good.len).?[0..good.len], good);
+    rt.slot_selected = 3;
+    @memset(rt.reserve_save(40).?[0..40], 7);
+    try Do.keys(rt, &.{ 'p', down, down, enter });
+    try testing.expect(rt.saves.slots[2].occupied and !rt.saves.slots[2].corrupted);
+    try testing.expect(rt.saves.slots[3].corrupted);
+    try Do.keys(rt, "4");
+    try testing.expect(rt.window.menu.open and rt.window.menu.status().len > 0);
+    try testing.expectEqual(@as(i64, 1), Do.coins(rt));
+
+    // Sound is the page's: the menu only asks.
+    _ = try rt.menu_choice(.toggle_sound);
+    try testing.expect(rt.sound_asked);
+
+    // Restart asks first, goes back to the start of play, fires `Restarted`, and keeps the saves.
+    rt.window.menu.close();
+    try Do.keys(rt, &.{ 'p', down, down, down, enter });
+    try testing.expectEqual(menu_mod.Page.confirm_restart, rt.window.menu.page);
+    try Do.keys(rt, &.{ down, enter });
+    try testing.expect(!rt.window.menu.open);
+    try testing.expectEqual(@as(usize, 0), rt.window.log_count);
+    try testing.expectEqual(@as(i64, 0), Do.coins(rt));
+    try rt.step_tick();
+    const again = rt.world.lookup_relation("Again").?;
+    try testing.expect(rt.world.has_fact(null, again, null));
+    try testing.expect(rt.saves.slots[1].occupied);
+
+    // A game that leaves Save out has no row for it, and SAVE is its script's word.
+    try rt.load_deck(1);
+    try Do.keys(rt, "p");
+    try testing.expect(!rt.window.menu.shows(.save) and rt.window.menu.shows(.load));
+    try testing.expectEqualStrings("Begin again", rt.window.menu.label(.restart));
+    try testing.expect((try rt.typed_save("save")) == null);
 }
 
 test "P74-09: a number key never restarts a lone game, and a game started again keeps its profile" {
@@ -4972,7 +5222,7 @@ test "P74-10: an ask opens the bar in a deck without one, holds the clock, and t
     defer testing.allocator.destroy(rt);
     rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
     defer rt.deinit();
-    rt.saves_enabled = true;
+    rt.slots_kept = 1;
     const hero = rt.world.lookup_entity("Hero").?;
 
     try testing.expect(!rt.command_bar_on());
@@ -4992,9 +5242,9 @@ test "P74-10: an ask opens the bar in a deck without one, holds the clock, and t
     try testing.expect(rt.window.command_len == 0 and rt.window.command_bar_focused);
 
     // SAVE is the answer while the ask is open, not a save.
-    rt.save_changed = false;
+    rt.slots_changed = 0;
     try rt.submit_command("SAVE");
-    try testing.expect(!rt.save_changed and !host_mod.asking(&rt.world));
+    try testing.expect(rt.slots_changed == 0 and !host_mod.asking(&rt.world));
     const name_rel = rt.world.lookup_relation("Name").?;
     try testing.expectEqualStrings("#text:SAVE", rt.world.get_entity_name(EntityId.from_int(rt.world.get_property(hero, name_rel).?)).?);
     rt.render_frame();
@@ -5031,10 +5281,10 @@ test "P59-07: typed SAVE and RESTORE keep one slot, game over offers RESTORE, an
 
     // Until the page turns saves on, SAVE is the script's word.
     try testing.expect((try rt.typed_save("save")) == null);
-    rt.saves_enabled = true;
+    rt.slots_kept = 1;
     try testing.expectEqualStrings("There is no saved game to restore.", (try rt.typed_save("restore")).?);
     try testing.expectEqualStrings("[Game saved.]", (try rt.typed_save("SAVE")).?);
-    try testing.expect(rt.save_changed);
+    try testing.expect(rt.slots_changed == 1);
     try testing.expect((try rt.typed_save("save the lamp")) == null);
 
     try rt.submit_command("take lamp");
@@ -5772,7 +6022,7 @@ test "P74-14 / D-363: an outgrown moment is noticed once and pauses recording un
     defer testing.allocator.destroy(rt);
     rt.* = try WasmRuntime.init(testing.allocator, &decks, 0);
     defer rt.deinit();
-    _ = try rt.save_now();
+    _ = try rt.save_to(0);
     const kept = rt.snapshot_count;
     try testing.expect(kept > 0 and !rt.snapshot_overflowed);
 
@@ -5795,7 +6045,7 @@ test "P74-14 / D-363: an outgrown moment is noticed once and pauses recording un
     try testing.expectEqual(kept, rt.snapshot_count);
 
     // A load clears the pause, and the restored run records again.
-    _ = try rt.restore_saved();
+    _ = try rt.restore_slot(0);
     try testing.expect(!rt.snapshot_overflowed);
     rt.record_snapshot();
     try testing.expect(!rt.snapshot_overflowed);

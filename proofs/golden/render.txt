@@ -1,20 +1,20 @@
 thumb/tavern_heist/Tavern: ff21bac37e51254a
 thumb/tavern_heist/: ff21bac37e51254a
-tavern_heist/Tavern: 230611d0fd35171b
+tavern_heist/Tavern: 8b3266e231bd1d60
 clearance/tavern_heist/Tavern: 99
 tavern_heist/Tavern +branch_active: 28cc08be75c7653f
 clearance/tavern_heist/Tavern +branch_active: 99
-tavern_heist/Tavern +branch_collapsed: 8c61afaf81ff1c1c
+tavern_heist/Tavern +branch_collapsed: fcd22e90a6c7dd16
 clearance/tavern_heist/Tavern +branch_collapsed: 99
-tavern_heist/Tavern +cheese_holder: 53c709659f8815c4
+tavern_heist/Tavern +cheese_holder: 79f5b541165149a8
 clearance/tavern_heist/Tavern +cheese_holder: 99
 tavern_heist/Tavern +countdown: 0be13720bc3010a7
 clearance/tavern_heist/Tavern +countdown: 99
-tavern_heist/CellarRoom: dff6cfe60149aca3
+tavern_heist/CellarRoom: ff6049985b773926
 clearance/tavern_heist/CellarRoom: 95
 tavern_heist/CellarRoom +branch_active: 8ff65cc5710bbd0e
 clearance/tavern_heist/CellarRoom +branch_active: 95
-tavern_heist/CellarRoom +branch_collapsed: 3721f81a900b24df
+tavern_heist/CellarRoom +branch_collapsed: 0248643827ebf40f
 clearance/tavern_heist/CellarRoom +branch_collapsed: 95
 thumb/spitting_contest/Pip-Spitting Green: 99d7a570ceeaa2f5
 spitting_contest/Pip-Spitting Green: f042686f9ea5bdc1
@@ -65,20 +65,20 @@ clearance/borrowed_beard/Harbour Office +branch_collapsed: 100
 borrowed_beard/Harbour Office +countdown: 37562739faf0f4cc
 clearance/borrowed_beard/Harbour Office +countdown: 100
 thumb/sword_fighting/Tidewalk: e0185a13b7445c31
-sword_fighting/Tidewalk: e3b1aad66bd5f318
+sword_fighting/Tidewalk: 3a15a02581140c30
 clearance/sword_fighting/Tidewalk: 89
 sword_fighting/Tidewalk +branch_active: 206f9b33243786c1
 clearance/sword_fighting/Tidewalk +branch_active: 89
-sword_fighting/Tidewalk +branch_collapsed: 4119aa6b9184b4a2
+sword_fighting/Tidewalk +branch_collapsed: 397fc808e50d9369
 clearance/sword_fighting/Tidewalk +branch_collapsed: 89
 sword_fighting/Tidewalk +countdown: d330077c58a75010
 clearance/sword_fighting/Tidewalk +countdown: 89
 thumb/sword_fighting/Fencing Yard: b18e109f2e745aab
-sword_fighting/Fencing Yard: 570de3f866958e1f
+sword_fighting/Fencing Yard: e185df4950e9128f
 clearance/sword_fighting/Fencing Yard: 95
 sword_fighting/Fencing Yard +branch_active: bbc41956c0932527
 clearance/sword_fighting/Fencing Yard +branch_active: 95
-sword_fighting/Fencing Yard +branch_collapsed: 9c279d06a55e4ce9
+sword_fighting/Fencing Yard +branch_collapsed: 67b29928f04c4160
 clearance/sword_fighting/Fencing Yard +branch_collapsed: 95
 sword_fighting/Fencing Yard +countdown: f02923bba1328ac0
 clearance/sword_fighting/Fencing Yard +countdown: 95
@@ -200,156 +200,156 @@ clearance/weathercock/Beacon Hill +weathercock_solved: 95
 weathercock/Beacon Hill +countdown: 206502a8e885ed67
 clearance/weathercock/Beacon Hill +countdown: 95
 thumb/bell_tower/Bell Tower Base: 85b839fa0992cedc
-bell_tower/Bell Tower Base: 8ce58ad349e490dd
+bell_tower/Bell Tower Base: 26415c538a461a59
 clearance/bell_tower/Bell Tower Base: 33
 bell_tower/Bell Tower Base +branch_active: 994cdd96307838bf
 clearance/bell_tower/Bell Tower Base +branch_active: 33
-bell_tower/Bell Tower Base +branch_collapsed: d47962ce39f0a273
+bell_tower/Bell Tower Base +branch_collapsed: cc44266e7ed78ceb
 clearance/bell_tower/Bell Tower Base +branch_collapsed: 33
-bell_tower/Bell Tower Base +bell_brazier_lit: 3e39886624f1f610
+bell_tower/Bell Tower Base +bell_brazier_lit: 2341795c0cb8f005
 clearance/bell_tower/Bell Tower Base +bell_brazier_lit: 33
 bell_tower/Bell Tower Base +countdown: da3ea977c599f36d
 clearance/bell_tower/Bell Tower Base +countdown: 33
 thumb/bell_tower/Bell Tower Belfry: 85b839fa0992cedc
-bell_tower/Bell Tower Belfry: 645500887513589a
+bell_tower/Bell Tower Belfry: c60813d6887e99b3
 clearance/bell_tower/Bell Tower Belfry: 88
 bell_tower/Bell Tower Belfry +branch_active: 20d6d72b7ff5305d
 clearance/bell_tower/Bell Tower Belfry +branch_active: 88
-bell_tower/Bell Tower Belfry +branch_collapsed: 4f20559e83a065ea
+bell_tower/Bell Tower Belfry +branch_collapsed: ff9f71eedee7d163
 clearance/bell_tower/Bell Tower Belfry +branch_collapsed: 88
-bell_tower/Bell Tower Belfry +bell_chain_loosed: 1c21b5719d64f750
+bell_tower/Bell Tower Belfry +bell_chain_loosed: 55aac8ee93345c04
 clearance/bell_tower/Bell Tower Belfry +bell_chain_loosed: 88
-bell_tower/Bell Tower Belfry +bell_fork_taken: 84ff52fda256b1f9
+bell_tower/Bell Tower Belfry +bell_fork_taken: 4a2b7036ef65c253
 clearance/bell_tower/Bell Tower Belfry +bell_fork_taken: 112
-bell_tower/Bell Tower Belfry +bell_ringing: 1eccb6d9b24f65d5
+bell_tower/Bell Tower Belfry +bell_ringing: 85860c62c0b90a43
 clearance/bell_tower/Bell Tower Belfry +bell_ringing: 88
-bell_tower/Bell Tower Belfry +bell_beacon_lit: 8f01a7c5ac649dbc
+bell_tower/Bell Tower Belfry +bell_beacon_lit: c3cf04ccaca1c3b0
 clearance/bell_tower/Bell Tower Belfry +bell_beacon_lit: 88
 thumb/grog_puzzle/Saltglass Stockade: 2e8cd4ed6d53e8f9
-grog_puzzle/Saltglass Stockade: ebd9ebf8d5cd6a88
+grog_puzzle/Saltglass Stockade: 299476dbc6d7764a
 clearance/grog_puzzle/Saltglass Stockade: 57
 grog_puzzle/Saltglass Stockade +branch_active: 414a4016a47afe8d
 clearance/grog_puzzle/Saltglass Stockade +branch_active: 57
-grog_puzzle/Saltglass Stockade +branch_collapsed: 7b047f207d245729
+grog_puzzle/Saltglass Stockade +branch_collapsed: f704c496781987b6
 clearance/grog_puzzle/Saltglass Stockade +branch_collapsed: 57
 grog_puzzle/Saltglass Stockade +countdown: 254a36e5d479963d
 clearance/grog_puzzle/Saltglass Stockade +countdown: 57
 thumb/grid_puzzle/Hollin Keep Gallery: 85b839fa0992cedc
-grid_puzzle/Hollin Keep Gallery: 2e3f2c25e2e70196
+grid_puzzle/Hollin Keep Gallery: efaac8a3cbada2f4
 clearance/grid_puzzle/Hollin Keep Gallery: 57
 grid_puzzle/Hollin Keep Gallery +branch_active: 8ca1197a3a97cee9
 clearance/grid_puzzle/Hollin Keep Gallery +branch_active: 57
-grid_puzzle/Hollin Keep Gallery +branch_collapsed: 603f8522078d1901
+grid_puzzle/Hollin Keep Gallery +branch_collapsed: 5f67541c0a0fb99c
 clearance/grid_puzzle/Hollin Keep Gallery +branch_collapsed: 57
 grid_puzzle/Hollin Keep Gallery +countdown: 7cbf66de11a2f40d
 clearance/grid_puzzle/Hollin Keep Gallery +countdown: 57
-grid_puzzle/Hollin Keep Gallery +gallery_door_revealed: 4cbfb5fc53768736
+grid_puzzle/Hollin Keep Gallery +gallery_door_revealed: 4f122a8841f1b92c
 clearance/grid_puzzle/Hollin Keep Gallery +gallery_door_revealed: 57
-grid_puzzle/Hollin Keep Gallery +gallery_fire: c2547fd3d1329f2e
+grid_puzzle/Hollin Keep Gallery +gallery_fire: 38438d9b29446964
 clearance/grid_puzzle/Hollin Keep Gallery +gallery_fire: 57
 thumb/observatory_puzzle/Larkspur Observatory: 1bf9f1ead65002c9
-observatory_puzzle/Larkspur Observatory: 80da6113f71f743e
+observatory_puzzle/Larkspur Observatory: 44d09353185c2e1a
 clearance/observatory_puzzle/Larkspur Observatory: 9
 observatory_puzzle/Larkspur Observatory +branch_active: f5b5fcf688f4beb6
 clearance/observatory_puzzle/Larkspur Observatory +branch_active: 9
-observatory_puzzle/Larkspur Observatory +branch_collapsed: 6613b601023b9bcd
+observatory_puzzle/Larkspur Observatory +branch_collapsed: ba89c5e075031b84
 clearance/observatory_puzzle/Larkspur Observatory +branch_collapsed: 9
 observatory_puzzle/Larkspur Observatory +countdown: b65ab79f0431977e
 clearance/observatory_puzzle/Larkspur Observatory +countdown: 9
 thumb/long_gallery/Long Gallery: dd900ce78f90c144
-long_gallery/Long Gallery: e80ea664d6388c78
+long_gallery/Long Gallery: 96024d6f9b2f28f2
 clearance/long_gallery/Long Gallery: 105
 long_gallery/Long Gallery +branch_active: 962d91efbb8f2611
 clearance/long_gallery/Long Gallery +branch_active: 105
-long_gallery/Long Gallery +branch_collapsed: 890a42d4710b6992
+long_gallery/Long Gallery +branch_collapsed: c3192cc20e2db9b6
 clearance/long_gallery/Long Gallery +branch_collapsed: 105
 long_gallery/Long Gallery +countdown: 970c74d3771e6be7
 clearance/long_gallery/Long Gallery +countdown: 105
 thumb/long_gallery/Locked Studio: dd900ce78f90c144
-long_gallery/Locked Studio: f4eb0bf951f6cecd
+long_gallery/Locked Studio: 4abb8c6e69edad6a
 clearance/long_gallery/Locked Studio: 95
 long_gallery/Locked Studio +branch_active: 49ecc4cd2b68e3c8
 clearance/long_gallery/Locked Studio +branch_active: 95
-long_gallery/Locked Studio +branch_collapsed: 8fc70fce0f502c97
+long_gallery/Locked Studio +branch_collapsed: 824f062150a9e4a8
 clearance/long_gallery/Locked Studio +branch_collapsed: 95
 long_gallery/Locked Studio +countdown: fee0283c29589605
 clearance/long_gallery/Locked Studio +countdown: 95
-long_gallery/Locked Studio watched: 85b13fbe053a8078
+long_gallery/Locked Studio watched: 09121633a11867ac
 clearance/long_gallery/Locked Studio watched: 95
 long_gallery/Locked Studio watched +branch_active: f5c5482617e00aa7
 clearance/long_gallery/Locked Studio watched +branch_active: 95
-long_gallery/Locked Studio watched +branch_collapsed: 170b0732cad3c573
+long_gallery/Locked Studio watched +branch_collapsed: 88a5e15703655c4e
 clearance/long_gallery/Locked Studio watched +branch_collapsed: 95
 long_gallery/Locked Studio watched +countdown: 5edeb01a9ace87a9
 clearance/long_gallery/Locked Studio watched +countdown: 95
 thumb/valerius/Greyhold Store: 25860c30fe7f1117
-valerius/Greyhold Store: 048d09a4b177ba7c
+valerius/Greyhold Store: 1046e7a418d0bd4b
 clearance/valerius/Greyhold Store: 57
 valerius/Greyhold Store +branch_active: 8e54abdb4ebf4163
 clearance/valerius/Greyhold Store +branch_active: 57
-valerius/Greyhold Store +branch_collapsed: dedeb5e7bb10c57c
+valerius/Greyhold Store +branch_collapsed: b83e603e14cfb131
 clearance/valerius/Greyhold Store +branch_collapsed: 57
 valerius/Greyhold Store +countdown: 1cf80808f44104d2
 clearance/valerius/Greyhold Store +countdown: 57
 thumb/valerius/Greyhold Gate: 25860c30fe7f1117
-valerius/Greyhold Gate: e23ca0bcea7c2886
+valerius/Greyhold Gate: 4645d34c94370b68
 valerius/Greyhold Gate +branch_active: 1b232e774e23624d
-valerius/Greyhold Gate +branch_collapsed: 42f42ddc5990df25
+valerius/Greyhold Gate +branch_collapsed: 8abd55e0bf77d21a
 thumb/word_foundry/TheWordFoundry: b5b73df0b351eead
-word_foundry/TheWordFoundry: 999b4661746b8503
+word_foundry/TheWordFoundry: be795ae4d32ebd71
 clearance/word_foundry/TheWordFoundry: 105
 word_foundry/TheWordFoundry +branch_active: 9350dce15de9f490
 clearance/word_foundry/TheWordFoundry +branch_active: 105
-word_foundry/TheWordFoundry +branch_collapsed: d3190ab86490c86c
+word_foundry/TheWordFoundry +branch_collapsed: c3534f60e71ad8a9
 clearance/word_foundry/TheWordFoundry +branch_collapsed: 105
 word_foundry/TheWordFoundry +countdown: b143683ea332cf6c
 clearance/word_foundry/TheWordFoundry +countdown: 105
 thumb/saltmarket/Saltmarket: 6ca22582e7915865
-saltmarket/Saltmarket: 640d1c57a67ca216
+saltmarket/Saltmarket: 5614ee1299237f96
 clearance/saltmarket/Saltmarket: 9
 saltmarket/Saltmarket +branch_active: e315124bf713a8af
 clearance/saltmarket/Saltmarket +branch_active: 9
-saltmarket/Saltmarket +branch_collapsed: 18b790a954f13f3e
+saltmarket/Saltmarket +branch_collapsed: f70280db3bdf0762
 clearance/saltmarket/Saltmarket +branch_collapsed: 9
 saltmarket/Saltmarket +countdown: 73ffbb7d465fecee
 clearance/saltmarket/Saltmarket +countdown: 9
 thumb/cinder_table/TheCinderTable: c6985c117d220968
-cinder_table/TheCinderTable: 9b95867470e79bfc
+cinder_table/TheCinderTable: 902688eea0c60950
 clearance/cinder_table/TheCinderTable: 105
 cinder_table/TheCinderTable +branch_active: 5124669263f22ed3
 clearance/cinder_table/TheCinderTable +branch_active: 105
-cinder_table/TheCinderTable +branch_collapsed: aefa93a08e5b983c
+cinder_table/TheCinderTable +branch_collapsed: 8c449cf30cd330d5
 clearance/cinder_table/TheCinderTable +branch_collapsed: 105
 cinder_table/TheCinderTable +countdown: f3fb515d539201fc
 clearance/cinder_table/TheCinderTable +countdown: 105
-inspector/Larkspur Observatory: d4c04a128fbaf6a2
-inspector-filtered/Larkspur Observatory: 777313b01422e984
+inspector/Larkspur Observatory: d9a6062b5e58430d
+inspector-filtered/Larkspur Observatory: e6af3fc3ac5c679a
 thumb/image_stage/Lamp Room: de2e85e4d9574afc
-image_stage/Lamp Room: c8aac4e5d32c3ab4
+image_stage/Lamp Room: 249ad315d6933e09
 clearance/image_stage/Lamp Room: 124
-image_stage/replay tick 1 clock 0: ffb3c8414e3cc886
+image_stage/replay tick 1 clock 0: e8811ce8ae9916ae
 clearance/image_stage/replay tick 1 clock 0: 124
-image_stage/replay tick 1 clock 8: ffb3c8414e3cc886
+image_stage/replay tick 1 clock 8: e8811ce8ae9916ae
 clearance/image_stage/replay tick 1 clock 8: 124
-image_stage/replay tick 2 clock 0: 15c19c3abd147f4d
+image_stage/replay tick 2 clock 0: 1fa6ba5e49d2b688
 clearance/image_stage/replay tick 2 clock 0: 111
-image_stage/replay tick 2 clock 8: 5ee4b0b7ba9aa5ac
+image_stage/replay tick 2 clock 8: fc0a1e94b2d56a4c
 clearance/image_stage/replay tick 2 clock 8: 111
-image_stage/replay tick 3 clock 0: 6b52e0460fa6bb4d
+image_stage/replay tick 3 clock 0: ce5fd8ade07ee8db
 clearance/image_stage/replay tick 3 clock 0: 111
-image_stage/replay tick 3 clock 8: 30101ff05c04f27e
+image_stage/replay tick 3 clock 8: 0c97a30f388c15ed
 clearance/image_stage/replay tick 3 clock 8: 111
-image_stage/replay tick 4 clock 0: 90982e0cdcaa1242
+image_stage/replay tick 4 clock 0: c011e508fd772168
 clearance/image_stage/replay tick 4 clock 0: 124
-image_stage/replay tick 4 clock 8: 90982e0cdcaa1242
+image_stage/replay tick 4 clock 8: c011e508fd772168
 clearance/image_stage/replay tick 4 clock 8: 124
-image_stage/replay tick 5 clock 0: ce370d4310ade255
+image_stage/replay tick 5 clock 0: 6b5dfc31c87046ee
 clearance/image_stage/replay tick 5 clock 0: 124
-image_stage/replay tick 5 clock 8: ce370d4310ade255
+image_stage/replay tick 5 clock 8: 6b5dfc31c87046ee
 clearance/image_stage/replay tick 5 clock 8: 124
-image_stage/replay tick 6 clock 0: d356048e33e8de5f
+image_stage/replay tick 6 clock 0: 59b4a303c958b413
 clearance/image_stage/replay tick 6 clock 0: 124
-image_stage/replay tick 6 clock 8: d356048e33e8de5f
+image_stage/replay tick 6 clock 8: 59b4a303c958b413
 clearance/image_stage/replay tick 6 clock 8: 124
 thumb/lamplighter/Tallow Lane: 0854ea01842ec81b
 lamplighter/Tallow Lane: 65d3a70c50f9c001
@@ -363,7 +363,7 @@ lamplighter/Market Steps +steps_lamp_lit: 3ac8869dbd46fbea
 clearance/lamplighter/Market Steps +steps_lamp_lit: 76
 lamplighter/Market Steps +jackdaw_nesting: de8fae6e1d528532
 clearance/lamplighter/Market Steps +jackdaw_nesting: 76
-accented_names/BistroRoom: 58b7b1151d99c3c5
+accented_names/BistroRoom: 12803b08129c8f64
 clearance/accented_names/BistroRoom: 95
 thumb/tide_beacon/Moonlit Cove: 13ae451ddda9a840
 tide_beacon/Moonlit Cove: a72072fa95e808de

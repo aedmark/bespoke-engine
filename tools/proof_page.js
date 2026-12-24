@@ -12,13 +12,12 @@
   const btnNext = document.querySelector('#btn-next');
   const btnRestart = document.querySelector('#btn-restart');
   const btnSound = document.querySelector('#btn-sound');
-  // The player's pause (P75-02, D-381), beside the sound button; hidden in a game whose clock
-  // already waits for the player.
-  const btnPause = document.createElement('button');
-  btnPause.type = 'button';
-  btnPause.id = 'btn-pause';
-  btnPause.hidden = true;
-  btnSound.before(btnPause);
+  // The game menu (P76-02, D-384), beside the sound button; the engine draws it over the game.
+  const btnMenu = document.createElement('button');
+  btnMenu.type = 'button';
+  btnMenu.id = 'btn-menu';
+  btnMenu.hidden = true;
+  btnSound.before(btnMenu);
   const verbButtons = [...document.querySelectorAll('[data-verb]')];
   // A page's own buttons for its deck's one-off actions (D-095), such as Spit: data-action is
   // the deck's number for it, data-key an optional key that presses it.
@@ -62,20 +61,20 @@
     return bytes;
   }
 
-  function syncPauseButton() {
+  function syncMenuButton() {
     const state = exp.wasm_pause_state();
-    btnPause.hidden = state === 0;
-    const text = state === 2 ? 'Resume' : 'Pause';
+    btnMenu.hidden = state === 0;
+    const text = state === 2 ? 'Resume' : 'Menu';
     // A script button that holds P keeps it, so the label does not offer the key.
     const taken = scriptButtons.some((b) => b.dataset.key === 'p');
     const shows = text + (taken ? '' : ' P');
-    if (btnPause.dataset.shows === shows) return;
-    btnPause.dataset.shows = shows;
-    btnPause.textContent = taken ? text : `${text} `;
+    if (btnMenu.dataset.shows === shows) return;
+    btnMenu.dataset.shows = shows;
+    btnMenu.textContent = taken ? text : `${text} `;
     if (!taken) {
       const kbd = document.createElement('kbd');
       kbd.textContent = 'P';
-      btnPause.append(kbd);
+      btnMenu.append(kbd);
     }
   }
 
@@ -92,7 +91,7 @@
     const pixels = new Uint8ClampedArray(exp.memory.buffer, exp.wasm_framebuffer_ptr(), exp.wasm_framebuffer_len());
     ctx.putImageData(new ImageData(pixels, 1280, 720), 0, 0);
     syncVerbButtons();
-    syncPauseButton();
+    syncMenuButton();
     syncScriptButtons();
   }
 
@@ -108,32 +107,40 @@
     draw();
   }
 
-  // Browser saves (P59-07, D-277): the runtime keeps one saved game, and the page keeps it in
-  // localStorage so typed SAVE and RESTORE (and RESTORE after the end) outlast a reload. A page
-  // whose storage is blocked leaves saves off, and SAVE stays the script's word.
+  // Browser saves (P59-07, D-277, D-384): the runtime keeps four saved games, and the page keeps
+  // them in localStorage so the menu's Save and Load, and typed SAVE and RESTORE, outlast a
+  // reload. A page whose storage is blocked leaves saves off, and SAVE stays the script's word.
+  // The first slot keeps the name it had when it was the only one.
   const saveKey = 'bespoke-save:' + location.pathname + ':' + DECK;
+  const SLOTS = 4;
+  const slotKey = (slot) => (slot === 1 ? saveKey : `${saveKey}:${slot}`);
   const enableSaves = () => {
     if (typeof exp.wasm_saves_enable !== 'function') return;
     try {
       localStorage.setItem(saveKey + ':probe', '1');
       localStorage.removeItem(saveKey + ':probe');
     } catch (e) { return; }
-    exp.wasm_saves_enable(1);
-    try {
-      const stored = localStorage.getItem(saveKey);
-      if (!stored) return;
-      const bytes = Uint8Array.from(atob(stored), (c) => c.charCodeAt(0));
-      const at = exp.wasm_save_reserve(bytes.length);
-      if (at) new Uint8Array(exp.memory.buffer, at, bytes.length).set(bytes);
-    } catch (e) { /* a damaged entry is refused by RESTORE */ }
+    exp.wasm_saves_enable(SLOTS);
+    for (let slot = 1; slot <= SLOTS; slot++) {
+      try {
+        const stored = localStorage.getItem(slotKey(slot));
+        if (!stored) continue;
+        const bytes = Uint8Array.from(atob(stored), (c) => c.charCodeAt(0));
+        exp.wasm_save_select(slot);
+        const at = exp.wasm_save_reserve(bytes.length);
+        if (at) new Uint8Array(exp.memory.buffer, at, bytes.length).set(bytes);
+      } catch (e) { /* a damaged entry is refused when it is loaded */ }
+    }
   };
   const keepSave = () => {
     keepProfile();
-    if (typeof exp.wasm_save_changed !== 'function' || !exp.wasm_save_changed()) return;
-    const bytes = new Uint8Array(exp.memory.buffer, exp.wasm_save_ptr(), exp.wasm_save_len());
-    let text = '';
-    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    try { localStorage.setItem(saveKey, btoa(text)); } catch (e) { /* kept for this visit only */ }
+    if (typeof exp.wasm_save_changed !== 'function') return;
+    for (let slot = exp.wasm_save_changed(); slot; slot = exp.wasm_save_changed()) {
+      const bytes = new Uint8Array(exp.memory.buffer, exp.wasm_save_ptr(), exp.wasm_save_len());
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      try { localStorage.setItem(slotKey(slot), btoa(text)); } catch (e) { /* kept for this visit only */ }
+    }
   };
   // Kept facts (P74-09, D-360): a game that keeps relations keeps its profile under
   // bespoke.profile.<key>. The page hands it over once the game has started, before the first
@@ -171,6 +178,7 @@
     // A new game rolls from the clock (D-184); the module keeps the seed through rewinds.
     exp.wasm_init(DECK, Date.now() >>> 0, (Math.random() * 0x100000000) >>> 0);
     enableSaves();
+    exp.wasm_set_sound(soundOn ? 1 : 0);
     loadProfile();
     lastTickTime = performance.now();
     selectVerb(START_VERB);
@@ -179,9 +187,16 @@
   function key(code) {
     if (!exp) return;
     exp.wasm_on_key_down(code);
-    keepSave();
+    acted();
     lastTickTime = performance.now();
     draw();
+  }
+
+  // After a click or a key: a save the menu wrote goes to storage, and a sound it asked for
+  // starts now, since a browser starts sound only from the player's own click or key.
+  function acted() {
+    keepSave();
+    if (exp.wasm_sound_asked()) toggleSound();
   }
 
   // The engine's own synthesizer: the proof's soundtrack and effects, played through an
@@ -192,6 +207,7 @@
     engineAudio.start().catch(() => {
       // Sound is optional; say so instead of stopping the game.
       soundOn = false;
+      exp.wasm_set_sound(0);
       btnSound.textContent = 'Sound: unavailable';
     });
   }
@@ -212,6 +228,7 @@
     if (!exp) return;
     const [x, y] = canvasCoords(event);
     exp.wasm_on_pointer_down(x, y);
+    acted();
     draw();
   });
   // Hover highlights the person a click would act on (D-088).
@@ -285,6 +302,16 @@
       draw();
       return;
     }
+    // The open menu takes every key, over the page's and the game's own.
+    if (exp.wasm_pause_state() === 2 && !exp.wasm_inspector_open()) {
+      const named = { ArrowUp: 38, ArrowDown: 40, Enter: 13, Escape: 27 }[event.key];
+      const code = named || (event.key.length === 1 ? event.key.charCodeAt(0) : 0);
+      if (code) {
+        event.preventDefault();
+        key(code);
+      }
+      return;
+    }
     const scripted = scriptButtons.find((b) => b.dataset.key === event.key.toLowerCase());
     if (scripted) {
       event.preventDefault();
@@ -334,7 +361,7 @@
       event.preventDefault();
       key(32);
     } else if (event.key === 'p' || event.key === 'P') {
-      // [P]: the player's pause; the runtime leaves the key to a script button that holds it.
+      // [P]: the game menu; the runtime leaves the key to a script button that holds it.
       event.preventDefault();
       key(112);
     } else if (event.key === 'r' || event.key === 'R') {
@@ -364,18 +391,20 @@
   btnNext.addEventListener('click', () => {
     if (exp && !(exp.wasm_dialogue_open && exp.wasm_dialogue_open()) && !(exp.wasm_message_pending && exp.wasm_message_pending())) key(83);
   });
-  btnPause.addEventListener('click', () => {
+  btnMenu.addEventListener('click', () => {
     if (!exp) return;
     exp.wasm_toggle_pause();
     draw();
   });
   btnRestart.addEventListener('click', restart);
-  btnSound.addEventListener('click', () => {
+  btnSound.addEventListener('click', toggleSound);
+  function toggleSound() {
     if (!exp) return;
     soundOn = !soundOn;
+    exp.wasm_set_sound(soundOn ? 1 : 0);
     btnSound.textContent = soundOn ? 'Sound: on' : 'Sound: off';
     if (soundOn) startSound(); else stopSound();
-  });
+  }
   verbButtons.forEach((button, index) => button.addEventListener('click', () => selectVerb(index)));
   actionButtons.forEach((button) => button.addEventListener('click', () => deckAction(button)));
 

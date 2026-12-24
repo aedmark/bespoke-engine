@@ -1,0 +1,7 @@
+# A menu entry with no text is left out, but Resume must keep some, or a player could not go on.
+# pins: D-384
+# expect error: UnexpectedToken 7:20
+
+phrase MenuHelp: ""
+phrase MenuSave: "Keep"
+phrase MenuResume: ""

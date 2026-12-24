@@ -266,13 +266,13 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
           `Signal 47 rewind failed (tick ${rewound.before} -> ${rewound.after}; snapshot may have overflowed)`);
         console.log('ok  signal_47: open the emergency locker through the stage command bar and rewind with R');
 
-        // The player's pause (P75-02, D-381): the page's button stops the clock, a click on the
-        // stage waits, and P goes on.
+        // The game menu (P76-02, D-384): the page's button opens it and stops the clock, a click
+        // on the stage waits, and P goes on.
         await cdp.send('Page.navigate', { url });
         await waitFor('a running Signal 47', () => evaluate('window.parityWasm?.wasm_get_tick() >= 1'));
         const paused = await evaluate(`(async () => {
           const w = window.parityWasm;
-          const button = [...document.querySelectorAll('#controls button')].find(b => b.textContent === 'Pause [P]');
+          const button = [...document.querySelectorAll('#controls button')].find(b => b.textContent === 'Menu [P]');
           button.click();
           const before = w.wasm_get_tick();
           (${canvasClick})(100, 300);
@@ -281,10 +281,28 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
           window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', bubbles: true }));
           return { before, held, state: w.wasm_pause_state() };
         })()`);
-        assert(paused.held, 'Pause did not hold the Signal 47 clock');
+        assert(paused.held, 'the menu did not hold the Signal 47 clock');
         assert.equal(paused.state, 1, 'P did not resume Signal 47');
         await waitFor('the clock after a pause', () => evaluate(`window.parityWasm.wasm_get_tick() > ${paused.before}`));
-        console.log('ok  signal_47: the Pause button holds the clock and P resumes');
+        console.log('ok  signal_47: the Menu button holds the clock and P resumes');
+
+        // Save to the menu's second slot by keys, which the page keeps in its storage, and load it
+        // back after a reload; the first slot stays empty, so F-keys and typed SAVE are not in it.
+        const menuKeys = (keys) => evaluate(`(() => {
+          for (const key of ${JSON.stringify(keys)}) window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+          const kept = (n) => localStorage.getItem('bespoke-save:' + location.pathname + (n === 1 ? '' : ':' + n));
+          return { tick: window.parityWasm.wasm_get_tick(), state: window.parityWasm.wasm_pause_state(), first: kept(1), second: kept(2) };
+        })()`);
+        const saved = await menuKeys(['p', 'ArrowDown', 'Enter', '2', 'p']);
+        assert(saved.second && !saved.first, 'the menu did not save Signal 47 to its second slot');
+        assert.equal(saved.state, 1, 'P did not close the menu after a save');
+        await cdp.send('Page.navigate', { url });
+        await waitFor('a reloaded Signal 47', () => evaluate('window.parityWasm?.wasm_get_tick() === 0 || window.parityWasm?.wasm_get_tick() >= 1'));
+        const loaded = await menuKeys(['p', 'ArrowDown', 'ArrowDown', 'Enter', '2']);
+        assert.equal(loaded.tick, saved.tick, 'the menu did not load the saved Signal 47');
+        assert.equal(loaded.state, 1, 'loading a game did not close the menu');
+        await evaluate("localStorage.removeItem('bespoke-save:' + location.pathname + ':2')");
+        console.log(`ok  signal_47: the menu saves to slot 2 and loads it after a reload (tick ${loaded.tick})`);
 
         // Clicks on the stage itself, as a player plays: USE on the canvas verb bar, then the
         // Emergency Locker twice. The first click walks over and opens it; the second takes

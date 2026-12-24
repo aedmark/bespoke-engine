@@ -226,7 +226,7 @@ speech: click
 - `above` (P72-04, D-352): each line is drawn in a small balloon over its speaker's head for the line's talk time plus half a second, and the clock keeps running. Long lines wrap (three lines at most, then "..."); a balloon slides inward at the room's edges; balloons from different speakers that would overlap stack upward, the newest highest. A line with no speaker on the stage (narration, or a person who is in another room) opens a timed box instead. The log keeps every line. Browser, desktop, and the Studio play window.
 - `log`: the default; lines appear in the log only.
 - The log keeps every line in every style. Headless runs ignore the style.
-- A player pauses with P or the page's Pause button, and with the desktop's P menu (P75-02, D-381). The clock, the music, and the art's animations stop, and clicks, commands, and buttons wait until the player resumes. A `clock: turns` game has no pause in the browser, since its clock already waits for the player. A `button` with `key P` keeps the key; the page's Pause button still works.
+- P, or the page's Menu button, opens the game menu (P75-02, P76-02, D-381, D-384): Resume, Save, Load, Restart, Sound, and Help, and Quit in the desktop window. The clock, the music, and the art's animations stop, and clicks, commands, and buttons wait until the player resumes. A `button` with `key P` keeps the key; the page's Menu button still works. `clock: turns` games have the menu too, except on a text-first page.
 - The keys that move the clock (Space to pause, N to step, R to rewind, and the desktop's Left and Right arrows to scrub) answer only while the developer HUD shows, or in a game that opened with it, such as `bespoke run --dev-hud` (D-380).
 - Games start with the player HUD (D-333): the log under the stage shows only with the developer HUD (F8) or in a `speech: log` game. Under `click` or `timed`, replies such as LOOK text and "Nothing happens." open boxes too, with no speaker. A game has one speech style; a second `speech:` line is a compile error. `speech` stays usable as a name.
 - `cards: centred` (P74-30, D-376) puts dialogue panels and click-through message boxes in the middle of the stage instead of on its bottom edge, still never over the log or the bars; `cards: bottom`, the default, keeps them there. A game says it once. Presentation only, in the optional `CRDS` section; a reader that skips it puts the cards at the bottom.
@@ -800,7 +800,7 @@ on cue Jumps(Hero) where Here(TowerTop):
 - `hands off` locks the player's input: typed lines answer "Not now; watch." and take no turn, and buttons and clicks on the world do nothing. `hands on` gives it back. Under `clock: turns` the clock keeps running while it holds, so the beat plays out within the turn that started it (up to 240 extra ticks).
 - `game over "text"` says the text as the stage, ends the routine or handler, and ends play. A typed RESTART, RESTORE, or UNDO picks an ending; any other line answers "Would you like to RESTART, RESTORE a saved game, or UNDO your last move?" (without RESTORE where the host keeps no saves, such as a browser page whose storage is blocked). UNDO goes back one turn, to before the move that ended the game; RESTART goes back to the start of play, keeps kept facts and saves, and then fires `Restarted(<Player>)` (P74-22, D-371), so `on cue Restarted(who):` does what a new run needs; the opening does not run again, and the first run starts without the cue. A browser page shows that prompt once when the game ends and stops its clock (D-351); the speed keys `-` and `+` exist in the desktop window only.
 - `hands` and `game` stay usable names: the statements match only as `hands off`, `hands on`, and `game over "..."`.
-- In a browser page, a typed line that is only SAVE or RESTORE keeps or loads one saved game, held in the page's storage across reloads (P59-07, D-277); a longer line such as `save the cat` is the script's. The desktop window saves with its own keys and slots.
+- In a browser page, a typed line that is only SAVE or RESTORE keeps or loads the first of the menu's four saved games, held in the page's storage across reloads (P59-07, D-277, D-384); a longer line such as `save the cat` is the script's. In the desktop window F5 and F9 save and load that slot. The menu's Restart does what RESTART does, at any time.
 - The phrases `HandsOff`, `GameOverPrompt`, `GameOverPromptNoSaves`, `NoUndo`, `Undone`, `GameSaved`, `GameRestored`, `NoSavedGame`, `SaveRefused`, and `SaveBranched` reword what the player reads, and `AskTooLong` and `AskPlainText` reword why an `ask` asks again (P74-10).
 
 ### Presenting evidence (P44-03)
@@ -1323,7 +1323,7 @@ limit hints 6
 
 ### The engine's relations (P48-10, D-164, D-180)
 
-The engine keeps its own bookkeeping in the World under names that start with `#` (`#DialogueOpen`, `#SceneScore`, `#Mercy drift`), which no script can type, so a script's relations never collide with it. The State drawer and the debug console leave them out until the State tab's `E` key shows them after the story's facts. The reference describes them in words; for reading the State drawer, the ones a game shows most are: `#DialogueOpen` (a choice set waiting), `#SceneScore` and `#PlayingScore` (the music chosen per scene and now), `#Wanders`, `#Follows`, and `#Chases` (movers), `#SteppedIn` (a walker standing in a trigger colour), `#Shake...` (a screen shake), `#HandsOff` and `#GameOver`, `#Mercy drift` and other value-axis drift, and the text template's `#TurnCount` on `Scene` (D-346).
+The engine keeps its own bookkeeping in the World under names that start with `#` (`#DialogueOpen`, `#SceneScore`, `#Mercy drift`), which no script can type, so a script's relations never collide with it. The state inspector and the debug console leave them out until the inspector's `E` key shows them after the story's facts. The reference describes them in words; for reading the State drawer, the ones a game shows most are: `#DialogueOpen` (a choice set waiting), `#SceneScore` and `#PlayingScore` (the music chosen per scene and now), `#Wanders`, `#Follows`, and `#Chases` (movers), `#SteppedIn` (a walker standing in a trigger colour), `#Shake...` (a screen shake), `#HandsOff` and `#GameOver`, `#Mercy drift` and other value-axis drift, and the text template's `#TurnCount` on `Scene` (D-346).
 
 These engine relations are reserved words with fixed meanings, which scripts may test and, where this document says, write (the grid's cell facts, D-230): `AgendaState`, `DecisionState`, `DilemmaState`, `Knows`, `Believes`, `Rejects`, `Presented`, `Chose`, `Appealed`, `PathActive`, `Pursuing`, `CellFlammable`, `CellLiquid`, `CellBlocking`, `CellBurning`, `CellSmoke`, `InBurningCell`, `InSmokeCell`, `InLiquidCell`, `ConvergenceReady`, `LoopClosed`, and `Looks`, which date from 1.0, and `Visited`, `Here`, `Watching`, `StandsAt`, `BranchTicksLeft`, and `BranchExpired`, new in 1.3 (D-216, D-217, D-228, D-229, D-235). If a later release adds one that a script already declares with `relation`, the script keeps its own, the engine feature of that name is off for the game, and `bespoke check` prints a warning.
 
@@ -1345,7 +1345,9 @@ phrase HintRoom: "Seek out the {room}."
 - `name <Thing>: "<text>"` sets what players read for an entity: on screen, in speech, in hints, and in replies. Without it the name is derived from the identifier (`HarbourClerk` reads "Harbour Clerk", D-093). A name for something the script never mentions, or a second name for the same thing, is an error. Typed commands still match the identifier's words and `alias` phrases; `name` changes only what is shown.
 - `phrase <Key>: "<text>"` replaces one sentence the engine writes. The text may use the key's placeholders, in any order, and no others; an unknown key is refused with a suggestion. A build has one language.
 - Text may be any UTF-8. The built-in 5x7 font draws printable ASCII, Latin-1 Supplement (`U+00A0` to `U+00FF`), common Latin Extended-A letters, and typographic punctuation (en and em dashes, curly quotes, ellipsis, and the euro sign) on both the desktop window and the browser canvas; unsupported characters render as `?`, and text measurement and truncation count characters rather than bytes (`D-179`, `P48-21`).
-- Window chrome (save and load messages, cancellations, key hints, debug) stays fixed English. The desktop window's own "You can't get there from here." when a click's walk is blocked is window feedback and does not read `CannotGetThere`.
+- The game menu reads phrases (P76-02, D-384): `MenuTitle`, `MenuResume`, `MenuSave`, `MenuLoad`, `MenuRestart`, `MenuSoundOn`, `MenuSoundOff`, `MenuHelp`, `MenuQuit`, `MenuBack`, `MenuRestartAsk`, `MenuSaveOver`, `MenuSlotEmpty`, `MenuSlotDamaged`, `MenuPlayed` (`{time}`), and `MenuTurns` (`{turns}`), with `SaveFailed` for a save that could not be kept. **An entry with no text is left out:** `phrase MenuSave: ""` removes Save, its keys (F2, F5), and the typed word SAVE; `MenuLoad` does the same for loading, though RESTORE still answers after `game over`. `MenuResume` and `MenuBack` must keep some text. The menu's layout is the engine's.
+- The Help page lists `HelpWalk`, `HelpClick`, `HelpVerb`, `HelpType`, `HelpChoose`, and `HelpMenu`, those that hold for the game, then the script's button keys; a line with no text is left out, and `MenuHelpText` replaces the whole page.
+- Other window chrome (cancellations, developer key hints, debug) stays fixed English. The desktop window's own "You can't get there from here." when a click's walk is blocked is window feedback and does not read `CannotGetThere`.
 - `name` and `phrase` are not reserved words.
 
 | Key | English | Placeholders |
@@ -1385,6 +1387,30 @@ phrase HintRoom: "Seek out the {room}."
 | `SpellUnlearned` | {caster} does not know the words for {spell}. | `{caster}`, `{spell}` |
 | `SpellWordUnknown` | {caster} does not know the word {word}. | `{caster}`, `{word}` |
 | `SpellCombineHow` | Combine a power, an element, and a form word. | none |
+| `SaveFailed` | The game could not be saved. | none |
+| `MenuTitle` | Paused | none |
+| `MenuResume` | Resume | none |
+| `MenuSave` | Save | none |
+| `MenuLoad` | Load | none |
+| `MenuRestart` | Restart | none |
+| `MenuSoundOn` | Sound: on | none |
+| `MenuSoundOff` | Sound: off | none |
+| `MenuHelp` | Help | none |
+| `MenuQuit` | Quit | none |
+| `MenuBack` | Back | none |
+| `MenuRestartAsk` | Start again? | none |
+| `MenuSaveOver` | Save over this game? | none |
+| `MenuSlotEmpty` | Empty | none |
+| `MenuSlotDamaged` | Damaged | none |
+| `MenuPlayed` | {time} played | `{time}` |
+| `MenuTurns` | {turns} turns | `{turns}` |
+| `MenuHelpText` | (none: the lines below) | none |
+| `HelpWalk` | Click the floor to walk there. | none |
+| `HelpClick` | Click a thing or a person to use the chosen verb on it. | none |
+| `HelpVerb` | Right-click to change the verb. | none |
+| `HelpType` | Press Enter to type a command. | none |
+| `HelpChoose` | Press a number, or click, to answer a question. | none |
+| `HelpMenu` | Press P to open and close this menu. | none |
 
 ### Rooms (P47-11, D-198, D-199)
 

@@ -7,6 +7,7 @@ const hypervisor_mod = @import("../hypervisor.zig");
 const vm_mod = @import("../vm.zig");
 const dialogue_mod = @import("../dialogue.zig");
 const ask_mod = @import("../ask.zig");
+const phrase_mod = @import("../phrase.zig");
 const command_mod = @import("../command.zig");
 const state_graph = @import("state_graph.zig");
 const font = @import("font.zig");
@@ -42,30 +43,8 @@ pub const AudioBridge = audio_mod.AudioBridge;
 pub const SaveManager = save_mod.SaveManager;
 pub const SaveMetadata = save_mod.SaveMetadata;
 pub const SaveSlotInfo = save_mod.SaveSlotInfo;
-
-pub const SaveMenuMode = enum(u8) {
-    save = 0,
-    load = 1,
-    /// The state inspector (P27-01, D-058).
-    state = 2,
-
-    /// Tab order: Save, Load, State, then Save again.
-    pub fn next(self: SaveMenuMode) SaveMenuMode {
-        return switch (self) {
-            .save => .load,
-            .load => .state,
-            .state => .save,
-        };
-    }
-};
-
-pub const SaveDrawerTab = enum(u8) {
-    save_mode = 0,
-    load_mode = 1,
-    resume_game = 2,
-    quit_game = 3,
-    state_mode = 4,
-};
+pub const menu_mod = @import("menu.zig");
+pub const GameMenu = menu_mod.GameMenu;
 
 const RenderFrame = display_mod.RenderFrame;
 const RenderWaypoint = display_mod.RenderWaypoint;
@@ -235,8 +214,11 @@ pub const UserAction = union(enum) {
         tool_actor: display_mod.EntityId,
         item_index: usize,
     },
-    // P17-03: In-engine Save/Load drawer & quick-save/load actions (D-008, D-011, D-020)
-    toggle_save_drawer,
+    // The game menu (P76-02, D-384): opened or closed, and what a row picks. `save_slot` 0 is
+    // the menu's first slot, which F5 and F9 (`quick_save`, `quick_load`) also use.
+    toggle_menu,
+    restart,
+    toggle_sound,
     save_slot: u8,
     load_slot: u8,
     quick_save,
@@ -1157,17 +1139,8 @@ pub fn hit_test_dialogue_panel(mouse_x: i32, mouse_y: i32, balloon: *const Speec
     return balloon.scroll_offset + visible;
 }
 
-/// The Resume button on the "Paused" sign (P75-02, D-381), sized for a thumb on a scaled page.
-pub fn pause_resume_rect(screen_w: i32, screen_h: i32) Rect {
-    return .{ .x = @divTrunc(screen_w - 320, 2), .y = @divTrunc(screen_h - 80, 2) + 20, .w = 320, .h = 80 };
-}
-
-pub fn hit_test_pause_resume(x: i32, y: i32, screen_w: i32, screen_h: i32) bool {
-    return pause_resume_rect(screen_w, screen_h).contains(x, y);
-}
-
-/// Computes screen bounding rectangle for the Pause & Save/Load Drawer modal (P17-03, D-020).
-pub fn get_save_drawer_rect(screen_w: i32, screen_h: i32) Rect {
+/// The state inspector's panel, on the desktop's State page and under the browser's I key.
+pub fn inspector_rect(screen_w: i32, screen_h: i32) Rect {
     const w = @min(760, screen_w - 40);
     const h = @min(500, screen_h - 60);
     return Rect{
@@ -1176,66 +1149,6 @@ pub fn get_save_drawer_rect(screen_w: i32, screen_h: i32) Rect {
         .w = w,
         .h = h,
     };
-}
-
-/// Computes screen bounding rectangle for a specific save slot card (0..8) inside the drawer (P17-03, D-020).
-pub fn get_save_slot_rect(slot_id: u8, drawer_rect: Rect) Rect {
-    if (slot_id == 0) {
-        return Rect{
-            .x = drawer_rect.x + 20,
-            .y = drawer_rect.y + 82,
-            .w = drawer_rect.w - 40,
-            .h = 62,
-        };
-    }
-    const idx = slot_id - 1;
-    const col: i32 = @intCast(idx % 2);
-    const row: i32 = @intCast(idx / 2);
-    const card_w = @divTrunc(drawer_rect.w - 52, 2);
-    const card_h: i32 = 72;
-    return Rect{
-        .x = drawer_rect.x + 20 + col * (card_w + 12),
-        .y = drawer_rect.y + 154 + row * (card_h + 8),
-        .w = card_w,
-        .h = card_h,
-    };
-}
-
-/// Hit-tests mouse coordinates against all 9 save slot cards (Slot 0 Quick-Save and Slots 1..8) (P17-03).
-pub fn hit_test_save_slot(mouse_x: i32, mouse_y: i32, drawer_rect: Rect) ?u8 {
-    var slot_id: u8 = 0;
-    while (slot_id <= save_mod.MAX_SLOTS) : (slot_id += 1) {
-        const srect = get_save_slot_rect(slot_id, drawer_rect);
-        if (mouse_x >= srect.x and mouse_x <= srect.x + srect.w and
-            mouse_y >= srect.y and mouse_y <= srect.y + srect.h)
-        {
-            return slot_id;
-        }
-    }
-    return null;
-}
-
-/// Bounds for each top tab button inside the Pause & Save/Load drawer (P17-03, P48-05).
-/// Drawing and mouse hit-testing share this geometry so labels fit inside every button.
-pub fn get_save_drawer_tab_rect(tab: SaveDrawerTab, drawer_rect: Rect) Rect {
-    const tab_y = drawer_rect.y + 42;
-    const tab_h: i32 = 28;
-    return switch (tab) {
-        .save_mode => .{ .x = drawer_rect.x + 20, .y = tab_y, .w = 136, .h = tab_h },
-        .load_mode => .{ .x = drawer_rect.x + 166, .y = tab_y, .w = 136, .h = tab_h },
-        .state_mode => .{ .x = drawer_rect.x + 312, .y = tab_y, .w = 96, .h = tab_h },
-        .resume_game => .{ .x = drawer_rect.x + drawer_rect.w - 308, .y = tab_y, .w = 168, .h = tab_h },
-        .quit_game => .{ .x = drawer_rect.x + drawer_rect.w - 130, .y = tab_y, .w = 110, .h = tab_h },
-    };
-}
-
-/// Hit-tests mouse coordinates against the top tab buttons inside the Save/Load drawer (P17-03).
-pub fn hit_test_save_drawer_tab(mouse_x: i32, mouse_y: i32, drawer_rect: Rect) ?SaveDrawerTab {
-    for (std.meta.tags(SaveDrawerTab)) |tab| {
-        const r = get_save_drawer_tab_rect(tab, drawer_rect);
-        if (mouse_x >= r.x and mouse_x <= r.x + r.w and mouse_y >= r.y and mouse_y <= r.y + r.h) return tab;
-    }
-    return null;
 }
 
 /// How many earlier focuses Backspace can return to (D-059); the oldest drops off first.
@@ -1337,7 +1250,7 @@ pub const Theme = struct {
     footer: ?*const fn (*const RenderFrame) ?FooterHint = null,
     /// Draws the host's HUD elements after the top status bar (P32-03b).
     hud: ?*const fn (*Canvas, *const RenderFrame) void = null,
-    /// Draws full-window overlays last, above the save drawer (P32-03b).
+    /// Draws full-window overlays last, above the game menu (P32-03b).
     overlay: ?*const fn (*Canvas, *const RenderFrame) void = null,
     /// Colours for save-slot thumbnails, given to the window's save manager with the theme.
     thumbnails: ?*const save_mod.ThumbnailPainter = null,
@@ -1690,14 +1603,16 @@ pub const DisplayWindow = struct {
     console_history: [5][128]u8 = undefined,
     console_history_lens: [5]usize = @as([5]usize, @splat(0)),
     console_history_count: usize = 0,
-    // Phase 17 In-Engine Save/Load Drawer & Pause Menu Overlay (P17-03, D-020)
-    show_save_drawer: bool = false,
-    save_menu_mode: SaveMenuMode = .save,
-    hovered_save_slot: ?u8 = null,
-    /// Shows the engine's `#` bookkeeping in the State tab and debug overlay (D-180). Off by
-    /// default; the State tab's E key flips it, and a host may set it.
+    /// The game menu (P76-02, D-384). While it is open the clock, the music, and the art wait
+    /// (D-381). Kept on the display, never the World's: it takes no turn and is not saved.
+    menu: menu_mod.GameMenu = .{},
+    /// The browser's host says what its page can do; the desktop window answers for itself.
+    menu_host_offers: bool = false,
+    /// The volume to go back to when the menu turns the sound on again.
+    sound_volume: u8 = 80,
+    /// Shows the engine's `#` bookkeeping in the State page and debug overlay (D-180). Off by
+    /// default; the State page's E key flips it, and a host may set it.
     show_engine_facts: bool = false,
-    selected_save_slot: u8 = 1,
     /// The host's I/O (Zig 0.16+), kept by a desktop or offscreen window so the session's tick
     /// clock reads time through it; a browser canvas window has none.
     io: ?std.Io = null,
@@ -1721,10 +1636,7 @@ pub const DisplayWindow = struct {
     dev_hud: bool = true,
     /// The game opened with the developer HUD, so F8 hiding it leaves the clock keys on (D-380).
     clock_keys_always: bool = true,
-    /// The player paused the game (P75-02, D-381). Kept on the display, never the World's: it takes no
-    /// turn and is not saved.
-    player_paused: bool = false,
-    /// The game's own button holds P, so the "Paused" sign does not offer the key.
+    /// The game's own button holds P, so the menu does not offer the key.
     pause_key_taken: bool = false,
     /// `cards: centred` (P74-30, D-376): dialogue and message cards sit in the middle of the
     /// stage instead of on its bottom edge. A host sets it from its program.
@@ -1950,6 +1862,7 @@ pub const DisplayWindow = struct {
             .audio_bridge = bridge,
             .owned_save_manager = saves,
             .save_manager = saves,
+            .menu_host_offers = true,
         };
     }
 
@@ -2242,7 +2155,7 @@ pub const DisplayWindow = struct {
     }
 
     /// Executes save/load actions, carrying the hypervisor envelope when the session has one (P31-04, D-048).
-    /// The save drawer needs the hypervisor so a temporal save cannot be restored without its branch.
+    /// The game menu needs the hypervisor so a temporal save cannot be restored without its branch.
     pub fn handle_save_action_with_temporal(
         self: *DisplayWindow,
         action: UserAction,
@@ -2255,75 +2168,27 @@ pub const DisplayWindow = struct {
     ) bool {
         // A load pauses for whoever has a key to run the clock again; a player does not (D-381).
         const load_pauses = self.clock_keys();
-        const paused_note: []const u8 = if (load_pauses) " [PAUSED]" else "";
         switch (action) {
-            .toggle_save_drawer => {
+            .toggle_menu => {
                 // The open menu holds the clock itself (`holds_clock`), so closing it resumes. A
                 // player has no key for a developer's pause left behind it, so closing ends that
                 // too (D-381).
-                if (!self.show_save_drawer and !self.clock_keys()) is_paused.* = false;
+                if (!self.menu.open and !self.clock_keys()) is_paused.* = false;
                 return true;
             },
-            .quick_save => {
-                const saved = if (temporal) |hypervisor|
-                    self.save_manager.quick_save_with_temporal(world, spatial, vm, hypervisor)
-                else
-                    self.save_manager.quick_save(world, spatial, vm);
-                if (saved) |meta| {
-                    var buf: [128]u8 = undefined;
-                    const msg = std.fmt.bufPrint(&buf, "★ Quick-Saved state ({s}, Tick {d}) ★", .{ meta.get_scene_name(), meta.current_tick }) catch "Quick-Saved!";
-                    self.notice(msg, 120);
-                    self.play_sfx(.combine);
-                    self.show_save_drawer = false;
-                } else |_| {
-                    self.notice("Failed to Quick-Save state.", 90);
-                    self.play_sfx(.click);
-                }
-                return true;
-            },
-            .quick_load => {
-                const loaded = if (temporal) |hypervisor|
-                    self.save_manager.quick_load_with_temporal(world, spatial, vm, hypervisor)
-                else
-                    self.save_manager.quick_load(world, spatial, vm);
-                if (loaded) |res| {
-                    is_paused.* = load_pauses;
-                    display_bridge.capture_frame(world, spatial, vm);
-                    display_bridge.swap();
-                    var buf: [128]u8 = undefined;
-                    const msg = if (res.recovered_from_backup)
-                        std.fmt.bufPrint(&buf, "⚠ Primary corrupted! Recovered Quick-Save (.bak) at Tick {d}!", .{res.metadata.current_tick}) catch "Recovered Quick-Save!"
-                    else
-                        std.fmt.bufPrint(&buf, "<<< Quick-Loaded ({s}, Tick {d}){s} <<<", .{ res.metadata.get_scene_name(), res.metadata.current_tick, paused_note }) catch "Quick-Loaded!";
-                    self.notice(msg, 120);
-                    self.play_sfx(.alert);
-                    self.show_save_drawer = false;
-                } else |err| {
-                    // A save from another build is intact but refused (D-162); say so.
-                    self.notice(if (err == save_mod.SaveError.SaveFromOtherBuild or err == save_mod.SaveError.SaveNotTranslatable) "That Quick-Save is from another version of the game." else "No valid Quick-Save found to load.", 90);
-                    self.play_sfx(.click);
-                }
-                return true;
-            },
+            // F5 and F9 keep the menu's first slot.
+            .quick_save => return self.handle_save_action_with_temporal(.{ .save_slot = save_mod.QUICKSAVE_SLOT }, world, spatial, vm, display_bridge, is_paused, temporal),
+            .quick_load => return self.handle_save_action_with_temporal(.{ .load_slot = save_mod.QUICKSAVE_SLOT }, world, spatial, vm, display_bridge, is_paused, temporal),
             .save_slot => |slot_id| {
-                const desc = if (slot_id == 0) "Quick Save" else "Manual Slot Save";
                 const saved = if (temporal) |hypervisor|
-                    self.save_manager.save_slot_with_temporal(slot_id, world, spatial, vm, hypervisor, desc)
+                    self.save_manager.save_slot_with_temporal(slot_id, world, spatial, vm, hypervisor, "")
                 else
-                    self.save_manager.save_slot(slot_id, world, spatial, vm, desc);
-                if (saved) |meta| {
-                    var buf: [128]u8 = undefined;
-                    const msg = if (slot_id == 0)
-                        std.fmt.bufPrint(&buf, "★ Saved Quick-Save Slot ({s}, Tick {d}) ★", .{ meta.get_scene_name(), meta.current_tick }) catch "Saved!"
-                    else
-                        std.fmt.bufPrint(&buf, "★ Saved Slot #{d} ({s}, Tick {d}) ★", .{ slot_id, meta.get_scene_name(), meta.current_tick }) catch "Saved Slot!";
-                    self.notice(msg, 120);
-                    self.play_sfx(.combine);
-                    self.show_save_drawer = false;
-                } else |_| {
-                    self.notice("Failed to save slot.", 90);
-                    self.play_sfx(.click);
-                }
+                    self.save_manager.save_slot(slot_id, world, spatial, vm, "");
+                const ok = if (saved) |_| true else |_| false;
+                self.play_sfx(if (ok) .combine else .click);
+                // The menu stays, so the player sees the game was kept before going on.
+                const text = phrase_mod.text(world, if (ok) .game_saved else .save_failed);
+                if (self.menu.open) self.menu.say(text) else self.notice(text, 120);
                 return true;
             },
             .load_slot => |slot_id| {
@@ -2331,27 +2196,18 @@ pub const DisplayWindow = struct {
                     self.save_manager.load_slot_with_temporal(slot_id, world, spatial, vm, hypervisor)
                 else
                     self.save_manager.load_slot(slot_id, world, spatial, vm);
-                if (loaded) |res| {
+                if (loaded) |_| {
                     is_paused.* = load_pauses;
+                    // Lines waiting to be read belong to the run that was replaced.
+                    self.messages.clear();
                     display_bridge.capture_frame(world, spatial, vm);
                     display_bridge.swap();
-                    var buf: [128]u8 = undefined;
-                    const msg = if (res.recovered_from_backup)
-                        std.fmt.bufPrint(&buf, "⚠ Slot #{d} corrupted! Recovered from .bak at Tick {d}!", .{ slot_id, res.metadata.current_tick }) catch "Recovered from backup!"
-                    else if (slot_id == 0)
-                        std.fmt.bufPrint(&buf, "<<< Loaded Quick-Save ({s}, Tick {d}){s} <<<", .{ res.metadata.get_scene_name(), res.metadata.current_tick, paused_note }) catch "Loaded!"
-                    else
-                        std.fmt.bufPrint(&buf, "<<< Loaded Slot #{d} ({s}, Tick {d}){s} <<<", .{ slot_id, res.metadata.get_scene_name(), res.metadata.current_tick, paused_note }) catch "Loaded Slot!";
-                    self.notice(msg, 120);
+                    self.menu.close();
+                    self.notice(phrase_mod.text(world, .game_restored), 120);
                     self.play_sfx(.alert);
-                    self.show_save_drawer = false;
-                } else |err| {
-                    var buf: [96]u8 = undefined;
-                    const msg = if (err == save_mod.SaveError.SaveFromOtherBuild or err == save_mod.SaveError.SaveNotTranslatable)
-                        std.fmt.bufPrint(&buf, "Slot #{d} is from another version of the game.", .{slot_id}) catch "That save is from another version."
-                    else
-                        std.fmt.bufPrint(&buf, "Slot #{d} is empty or unrecoverable.", .{slot_id}) catch "Empty slot.";
-                    self.notice(msg, 90);
+                } else |_| {
+                    const text = phrase_mod.text(world, .save_refused);
+                    if (self.menu.open) self.menu.say(text) else self.notice(text, 90);
                     self.play_sfx(.click);
                 }
                 return true;
@@ -2688,7 +2544,7 @@ pub const DisplayWindow = struct {
     /// Whether the clock, the music, and the display's animations wait for the player: the game
     /// is paused, or the desktop's P menu is open (P75-02, D-381).
     pub fn holds_clock(self: *const DisplayWindow) bool {
-        return self.player_paused or self.show_save_drawer;
+        return self.menu.open;
     }
 
     /// Whether the keys that pause, step, rewind, and scrub answer (D-380): while the developer
@@ -2799,8 +2655,8 @@ pub const DisplayWindow = struct {
         return self.inspector_focus orelse state_graph.default_focus(facts, self.inspector_filter) orelse state_graph.default_focus(facts, .{});
     }
 
-    /// The facts the State tab and the debug overlay show: the story's, and the engine's `#`
-    /// bookkeeping too once `show_engine_facts` is on (the State tab's E key, D-180).
+    /// The facts the State page and the debug overlay show: the story's, and the engine's `#`
+    /// bookkeeping too once `show_engine_facts` is on (the State page's E key, D-180).
     pub fn shown_facts(self: *const DisplayWindow, frame: *const RenderFrame) []const display_mod.RenderDebugFact {
         const all = frame.debug_facts[0..frame.debug_fact_count];
         return if (self.show_engine_facts) all else all[0..display_mod.story_fact_count(all)];
@@ -2810,7 +2666,7 @@ pub const DisplayWindow = struct {
         const facts = self.shown_facts(frame);
         self.inspector_sync(facts);
         const focus = self.inspector_resolved_focus(facts) orelse return null;
-        const g = inspector_geometry(get_save_drawer_rect(self.width, self.height));
+        const g = inspector_geometry(inspector_rect(self.width, self.height));
         const layout = state_graph.build(facts, focus, self.inspector_filter, g.cx, g.cy, g.rx, g.ry);
         if (self.inspector_selected >= layout.ring_len) self.inspector_selected = 0;
         return layout;
@@ -2828,7 +2684,7 @@ pub const DisplayWindow = struct {
         self.inspector_selected = 0;
     }
 
-    /// State tab keys (P27-03, D-059). Returns true when the key was a navigation key.
+    /// State page keys (P27-03, D-059). Returns true when the key was a navigation key.
     pub fn inspector_key(self: *DisplayWindow, frame: *const RenderFrame, sym: Keycode) bool {
         const facts = self.shown_facts(frame);
         const layout = self.inspector_layout(frame);
@@ -3270,18 +3126,18 @@ pub const DisplayWindow = struct {
         self.hovered_party_member = hit_test_party_portrait(x, y, frame.party_count, self.width);
     }
 
-    /// Draws the state inspector over the frame without the save drawer's tabs (D-070, D-097):
+    /// Draws the state inspector over the frame without the game menu (D-070, D-097):
     /// the browser's `I` overlay, in the drawer's place and geometry, so its graph is laid out
-    /// as the desktop State tab lays it out.
+    /// as the desktop State page lays it out.
     pub fn render_state_overlay(self: *DisplayWindow, frame: *const RenderFrame) void {
         if (self.canvas == null) return;
         self.fill_rect(0, 0, self.width, self.height, Color{ .r = 5, .g = 8, .b = 18, .a = 195 });
-        const drect = get_save_drawer_rect(self.width, self.height);
+        const drect = inspector_rect(self.width, self.height);
         self.fill_rect(drect.x, drect.y, drect.w, drect.h, Color{ .r = 12, .g = 19, .b = 34, .a = 250 });
         self.draw_rect_outline(drect.x, drect.y, drect.w, drect.h, INSPECTOR_ACCENT);
         self.fill_rect(drect.x + 4, drect.y + 4, drect.w - 8, 30, Color{ .r = 22, .g = 32, .b = 54 });
         self.draw_text_fit(
-            "=== STATE INSPECTOR ([I]: Close | Left/Right: Select | Enter: Centre | Backspace: Back | Home: Reset | F: Filter) ===",
+            if (self.menu.open) "=== STATE INSPECTOR ([Esc]: Close | Left/Right: Select | Enter: Centre | Backspace: Back | Home: Reset | F: Filter) ===" else "=== STATE INSPECTOR ([I]: Close | Left/Right: Select | Enter: Centre | Backspace: Back | Home: Reset | F: Filter) ===",
             drect.x + 16,
             drect.y + 14,
             drect.w - 32,
@@ -3411,68 +3267,17 @@ pub const DisplayWindow = struct {
                 // SDL's logical size already puts mouse motion and buttons in frame
                 // coordinates, letterbox and all, so hit tests read them as they are (D-125).
                 c.SDL_MOUSEMOTION => {
-                    if (self.show_save_drawer) {
-                        const drect = get_save_drawer_rect(self.width, self.height);
-                        self.hovered_save_slot = hit_test_save_slot(event.motion.x, event.motion.y, drect);
-                        if (self.hovered_save_slot) |hsl| {
-                            self.selected_save_slot = hsl;
-                        }
+                    if (self.menu.open) {
+                        self.menu.hover(event.motion.x, event.motion.y, self.width, self.height);
                         continue;
-                    } else {
-                        self.hovered_save_slot = null;
                     }
 
                     self.update_hover(frame, event.motion.x, event.motion.y);
                 },
                 c.SDL_MOUSEBUTTONDOWN => {
-                    if (self.show_save_drawer) {
-                        if (event.button.button == c.SDL_BUTTON_LEFT) {
-                            const drect = get_save_drawer_rect(self.width, self.height);
-                            if (hit_test_save_drawer_tab(event.button.x, event.button.y, drect)) |tab| {
-                                self.play_sfx(.click);
-                                switch (tab) {
-                                    .save_mode => {
-                                        self.save_menu_mode = .save;
-                                        return .none;
-                                    },
-                                    .load_mode => {
-                                        self.save_menu_mode = .load;
-                                        return .none;
-                                    },
-                                    .state_mode => {
-                                        self.save_menu_mode = .state;
-                                        return .none;
-                                    },
-                                    .resume_game => {
-                                        self.show_save_drawer = false;
-                                        return .toggle_save_drawer;
-                                    },
-                                    .quit_game => return .quit,
-                                }
-                            }
-                            // The State tab draws over the slot cards; a click there is not a slot.
-                            if (self.save_menu_mode == .state and self.inspector_click(frame, event.button.x, event.button.y)) return .none;
-                            const slot_hit = if (self.save_menu_mode == .state) null else hit_test_save_slot(event.button.x, event.button.y, drect);
-                            if (slot_hit) |slot_id| {
-                                self.selected_save_slot = slot_id;
-                                return if (self.save_menu_mode == .save)
-                                    .{ .save_slot = slot_id }
-                                else
-                                    .{ .load_slot = slot_id };
-                            }
-                            if (event.button.x < drect.x or event.button.x > drect.x + drect.w or
-                                event.button.y < drect.y or event.button.y > drect.y + drect.h)
-                            {
-                                self.show_save_drawer = false;
-                                self.play_sfx(.click);
-                                return .toggle_save_drawer;
-                            }
-                        } else if (event.button.button == c.SDL_BUTTON_RIGHT) {
-                            self.show_save_drawer = false;
-                            self.play_sfx(.click);
-                            return .toggle_save_drawer;
-                        }
-                        return .none;
+                    if (self.menu.open) {
+                        if (event.button.button != c.SDL_BUTTON_LEFT) return .none;
+                        return self.desktop_menu(self.menu_click(frame, event.button.x, event.button.y));
                     }
 
                     // A waiting message takes any left click as "continue" (D-080).
@@ -3934,66 +3739,7 @@ pub const DisplayWindow = struct {
                         return .none;
                     }
 
-                    if (self.show_save_drawer and self.save_menu_mode == .state) {
-                        // The inspector has no slots: Enter, digits, and arrows must not save or
-                        // load. Arrows, Enter, Backspace, Home, and F navigate (P27-03, D-059).
-                        if (self.inspector_key(frame, sym)) return .none;
-                        if (sym == c.SDLK_ESCAPE or sym == c.SDLK_p) {
-                            self.show_save_drawer = false;
-                            self.play_sfx(.click);
-                            return .toggle_save_drawer;
-                        } else if (sym == c.SDLK_TAB) {
-                            self.save_menu_mode = self.save_menu_mode.next();
-                            self.play_sfx(.click);
-                        } else if (sym == c.SDLK_q) {
-                            return .quit;
-                        }
-                        return .none;
-                    }
-
-                    if (self.show_save_drawer) {
-                        if (sym == c.SDLK_ESCAPE or sym == c.SDLK_p) {
-                            self.show_save_drawer = false;
-                            self.play_sfx(.click);
-                            return .toggle_save_drawer;
-                        } else if (sym == c.SDLK_TAB) {
-                            self.save_menu_mode = self.save_menu_mode.next();
-                            self.play_sfx(.click);
-                            return .none;
-                        } else if (sym == c.SDLK_LEFT or sym == c.SDLK_RIGHT) {
-                            self.save_menu_mode = if (self.save_menu_mode == .save) .load else .save;
-                            self.play_sfx(.click);
-                            return .none;
-                        } else if (sym == c.SDLK_UP) {
-                            if (self.selected_save_slot > 0) {
-                                self.selected_save_slot -= 1;
-                                self.play_sfx(.click);
-                            }
-                            return .none;
-                        } else if (sym == c.SDLK_DOWN) {
-                            if (self.selected_save_slot < save_mod.MAX_SLOTS) {
-                                self.selected_save_slot += 1;
-                                self.play_sfx(.click);
-                            }
-                            return .none;
-                        } else if (sym == c.SDLK_RETURN or sym == c.SDLK_KP_ENTER or sym == c.SDLK_SPACE) {
-                            return if (self.save_menu_mode == .save)
-                                .{ .save_slot = self.selected_save_slot }
-                            else
-                                .{ .load_slot = self.selected_save_slot };
-                        } else if (sym >= c.SDLK_0 and sym <= c.SDLK_8) {
-                            const sl: u8 = @intCast(sym - c.SDLK_0);
-                            self.selected_save_slot = sl;
-                            return if (self.save_menu_mode == .save) .{ .save_slot = sl } else .{ .load_slot = sl };
-                        } else if (sym == c.SDLK_F5) {
-                            return .quick_save;
-                        } else if (sym == c.SDLK_F9) {
-                            return .quick_load;
-                        } else if (sym == c.SDLK_q) {
-                            return .quit;
-                        }
-                        return .none;
-                    }
+                    if (self.menu.open) return self.desktop_menu(self.menu_key(frame, sym));
 
                     // A waiting message takes Enter or Space as "continue" (D-080), ahead of the
                     // command bar and the pause key; number keys cannot answer hidden choices.
@@ -4156,34 +3902,12 @@ pub const DisplayWindow = struct {
                             self.toggle_dev_hud();
                             return .toggle_debug;
                         },
-                        c.SDLK_F2 => {
-                            self.show_save_drawer = true;
-                            self.save_menu_mode = .save;
-                            self.save_manager.refresh_slots();
-                            self.play_sfx(.click);
-                            return .toggle_save_drawer;
-                        },
-                        c.SDLK_F3 => {
-                            self.show_save_drawer = true;
-                            self.save_menu_mode = .load;
-                            self.save_manager.refresh_slots();
-                            self.play_sfx(.click);
-                            return .toggle_save_drawer;
-                        },
-                        c.SDLK_p => {
-                            self.show_save_drawer = !self.show_save_drawer;
-                            if (self.show_save_drawer) {
-                                self.save_manager.refresh_slots();
-                            }
-                            self.play_sfx(.click);
-                            return .toggle_save_drawer;
-                        },
-                        c.SDLK_F5 => {
-                            return .quick_save;
-                        },
-                        c.SDLK_F9 => {
-                            return .quick_load;
-                        },
+                        c.SDLK_F2 => return self.open_menu(.save),
+                        c.SDLK_F3 => return self.open_menu(.load),
+                        c.SDLK_p => return self.open_menu(.main),
+                        // A game that leaves Save or Load out of its menu has no key for it either.
+                        c.SDLK_F5 => return if (self.menu.keeps(.save) and !self.menu.over) .quick_save else .none,
+                        c.SDLK_F9 => return if (self.menu.keeps(.load)) .quick_load else .none,
                         c.SDLK_BACKQUOTE, c.SDLK_TAB, c.SDLK_c => {
                             self.show_console = !self.show_console;
                             return .toggle_console;
@@ -4846,10 +4570,10 @@ pub const DisplayWindow = struct {
             profile_part;
         // The browser page has no speed keys, so its HUD does not offer them (jam F9, D-351).
         const speed_hint: []const u8 = if (builtin.cpu.arch.isWasm()) "" else " ([-]/[+] speed)";
-        const top_text = if (self.player_paused)
+        const top_text = if (self.menu.open)
             std.fmt.bufPrint(
                 &top_buf,
-                "BeSpoke Engine | Tick: {d:>3} | Facts: {d}{s} | [PAUSED] (P to run)",
+                "BeSpoke Engine | Tick: {d:>3} | Facts: {d}{s} | [PAUSED] (Space to run)",
                 .{ frame.tick, frame.fact_count, profile_note },
             ) catch "BeSpoke Engine"
         else if (is_paused)
@@ -4882,7 +4606,7 @@ pub const DisplayWindow = struct {
                     speed_hint,
                 },
             ) catch "BeSpoke Engine";
-        const status_col = if (is_paused or self.player_paused) Color.status_paused else Color.status_running;
+        const status_col = if (is_paused or self.menu.open) Color.status_paused else Color.status_running;
         self.draw_text(top_text, 20, 16, 2, status_col);
         } else if (frame.status_len > 0) {
             // The player's status line takes the developer line's band (P74-19, D-368): an
@@ -5146,9 +4870,9 @@ pub const DisplayWindow = struct {
         } else {
             self.draw_footer_text(
                 if (builtin.cpu.arch.isWasm())
-                    "[Click]: Act | [Right-Click]: Verb | [Space]: Pause | [P]: Save | [C]: REPL"
+                    "[Click]: Act | [Right-Click]: Verb | [Space]: Pause | [P]: Menu | [C]: REPL"
                 else
-                    "[Click]: Act | [Right-Click]: Verb | [-]/[+]: Speed | [Space]: Pause | [P]: Save | [C]: REPL",
+                    "[Click]: Act | [Right-Click]: Verb | [-]/[+]: Speed | [Space]: Pause | [P]: Menu | [C]: REPL",
                 Color.hud_subtext,
             );
         }
@@ -5394,195 +5118,10 @@ pub const DisplayWindow = struct {
             self.draw_text(prompt_text, con_x + 18, con_y + con_h - 26, 2, Color.white);
         }
 
-        // 12. In-Engine Pause & Save/Load Drawer Overlay (P17-03, D-020)
-        if (self.show_save_drawer) {
-            self.fill_rect(0, 0, self.width, self.height, Color{ .r = 5, .g = 8, .b = 18, .a = 195 });
-
-            const drect = get_save_drawer_rect(self.width, self.height);
-            self.fill_rect(drect.x, drect.y, drect.w, drect.h, Color{ .r = 12, .g = 19, .b = 34, .a = 250 });
-            self.draw_rect_outline(drect.x, drect.y, drect.w, drect.h, Color.wp_hover);
-            self.draw_rect_outline(drect.x + 2, drect.y + 2, drect.w - 4, drect.h - 4, Color{ .r = 71, .g = 85, .b = 105 });
-
-            // Header Banner
-            self.fill_rect(drect.x + 4, drect.y + 4, drect.w - 8, 30, Color{ .r = 22, .g = 32, .b = 54 });
-            self.draw_text_fit(
-                "=== PAUSED: SAVE / LOAD MANAGER (P / Esc: Resume | Tab: Mode | 0-8: Slot | F5/F9: Quick) ===",
-                drect.x + 16,
-                drect.y + 14,
-                drect.w - 32,
-                1,
-                Color.wp_hover,
-            );
-
-            // Top Tab Bar: [ SAVE ] [ LOAD ] [ STATE ] [ RESUME ] [ QUIT ]
-            const is_save_mode = (self.save_menu_mode == .save);
-            const is_load_mode = (self.save_menu_mode == .load);
-            const is_state_mode = (self.save_menu_mode == .state);
-            const tabs = [_]struct {
-                tab: SaveDrawerTab,
-                label: []const u8,
-                bg: Color,
-                border: Color,
-                fg: Color,
-            }{
-                .{
-                    .tab = .save_mode,
-                    .label = "SAVE [F2]",
-                    .bg = if (is_save_mode) Color.wp_hover else Color{ .r = 30, .g = 41, .b = 59 },
-                    .border = if (is_save_mode) Color.white else Color{ .r = 71, .g = 85, .b = 105 },
-                    .fg = if (is_save_mode) Color.black else Color.hud_text,
-                },
-                .{
-                    .tab = .load_mode,
-                    .label = "LOAD [F3]",
-                    .bg = if (is_load_mode) Color.wp_target else Color{ .r = 30, .g = 41, .b = 59 },
-                    .border = if (is_load_mode) Color.white else Color{ .r = 71, .g = 85, .b = 105 },
-                    .fg = if (is_load_mode) Color.black else Color.hud_text,
-                },
-                .{
-                    .tab = .state_mode,
-                    .label = "STATE",
-                    .bg = if (is_state_mode) INSPECTOR_ACCENT else Color{ .r = 30, .g = 41, .b = 59 },
-                    .border = if (is_state_mode) Color.white else Color{ .r = 71, .g = 85, .b = 105 },
-                    .fg = if (is_state_mode) Color.black else Color.hud_text,
-                },
-                .{
-                    .tab = .resume_game,
-                    .label = "RESUME [Esc]",
-                    .bg = Color{ .r = 22, .g = 101, .b = 52 },
-                    .border = Color.status_running,
-                    .fg = Color.white,
-                },
-                .{
-                    .tab = .quit_game,
-                    .label = "QUIT [Q]",
-                    .bg = Color{ .r = 127, .g = 29, .b = 29 },
-                    .border = Color.cue_alert,
-                    .fg = Color.white,
-                },
-            };
-            for (tabs) |t| {
-                const r = get_save_drawer_tab_rect(t.tab, drect);
-                self.fill_rect(r.x, r.y, r.w, r.h, t.bg);
-                self.draw_rect_outline(r.x, r.y, r.w, r.h, t.border);
-                const lx = r.x + @divTrunc(r.w - font.text_width(t.label, 2), 2);
-                const ly = r.y + @divTrunc(r.h - font.FONT_HEIGHT * 2, 2);
-                self.draw_text(t.label, lx, ly, 2, t.fg);
-            }
-
-            if (is_state_mode) self.draw_state_inspector(frame, drect);
-
-            // Render Slot Cards (0 = Quick-Save, 1..8 = Numbered Slots)
-            var slot_id: u8 = 0;
-            while (slot_id <= save_mod.MAX_SLOTS and !is_state_mode) : (slot_id += 1) {
-                const srect = get_save_slot_rect(slot_id, drect);
-                const sinfo = self.save_manager.get_slot_info(slot_id) orelse SaveSlotInfo{ .slot_id = slot_id };
-                const is_sel = (self.selected_save_slot == slot_id) or (self.hovered_save_slot != null and self.hovered_save_slot.? == slot_id);
-
-                const card_bg = if (is_sel)
-                    Color{ .r = 35, .g = 48, .b = 74 }
-                else if (sinfo.occupied)
-                    Color{ .r = 20, .g = 29, .b = 48 }
-                else
-                    Color{ .r = 15, .g = 21, .b = 34 };
-
-                const card_border = if (is_sel)
-                    (if (is_save_mode) Color.wp_hover else Color.wp_target)
-                else if (sinfo.corrupted)
-                    Color.cue_alert
-                else if (sinfo.occupied)
-                    Color{ .r = 100, .g = 116, .b = 139 }
-                else
-                    Color{ .r = 51, .g = 65, .b = 85 };
-
-                self.fill_rect(srect.x, srect.y, srect.w, srect.h, card_bg);
-                self.draw_rect_outline(srect.x, srect.y, srect.w, srect.h, card_border);
-
-                // Miniature 16x12 RGB332 Frame Thumbnail (scaled 3x = 48x36)
-                const tx = srect.x + 10;
-                const ty = srect.y + @divTrunc(srect.h - 36, 2);
-                if (sinfo.occupied) {
-                    var py: usize = 0;
-                    while (py < save_mod.THUMB_HEIGHT) : (py += 1) {
-                        var px: usize = 0;
-                        while (px < save_mod.THUMB_WIDTH) : (px += 1) {
-                            const rgb = save_mod.unpack_rgb332(sinfo.metadata.thumbnail[py * save_mod.THUMB_WIDTH + px]);
-                            self.fill_rect(
-                                tx + @as(i32, @intCast(px)) * 3,
-                                ty + @as(i32, @intCast(py)) * 3,
-                                3,
-                                3,
-                                Color{ .r = rgb.r, .g = rgb.g, .b = rgb.b },
-                            );
-                        }
-                    }
-                    self.draw_rect_outline(tx, ty, 48, 36, Color.white);
-                } else {
-                    self.fill_rect(tx, ty, 48, 36, Color{ .r = 10, .g = 14, .b = 24 });
-                    self.draw_rect_outline(tx, ty, 48, 36, Color{ .r = 51, .g = 65, .b = 85 });
-                    self.draw_text("EMPTY", tx + 9, ty + 14, 1, Color.hud_subtext);
-                }
-
-                // Slot Title & Metadata Text
-                const text_x = tx + 58;
-                var title_buf: [96]u8 = undefined;
-                const status_tag = if (sinfo.corrupted and sinfo.has_backup)
-                    "[CORRUPTED - .BAK READY]"
-                else if (sinfo.corrupted)
-                    "[CORRUPTED]"
-                else if (sinfo.occupied)
-                    "[SAVED]"
-                else
-                    "[EMPTY]";
-
-                const slot_title = if (slot_id == 0)
-                    std.fmt.bufPrint(&title_buf, "SLOT 0: QUICK-SAVE [F5/F9/0] {s}", .{status_tag}) catch "QUICK-SAVE"
-                else
-                    std.fmt.bufPrint(&title_buf, "SLOT #{d} [{d}] {s}", .{ slot_id, slot_id, status_tag }) catch "SLOT";
-
-                const title_col = if (sinfo.corrupted)
-                    Color.cue_alert
-                else if (is_sel)
-                    Color.wp_hover
-                else if (sinfo.occupied)
-                    Color.white
-                else
-                    Color.hud_subtext;
-
-                const card_text_w = srect.w - (text_x - srect.x) - 8;
-                self.draw_text_fit(slot_title, text_x, srect.y + 10, card_text_w, 2, title_col);
-
-                if (sinfo.occupied) {
-                    var line1_buf: [96]u8 = undefined;
-                    const line1 = std.fmt.bufPrint(&line1_buf, "Scene: {s} | Tick: {d} | Facts: {d}", .{
-                        sinfo.metadata.get_scene_name(),
-                        sinfo.metadata.current_tick,
-                        sinfo.metadata.fact_count,
-                    }) catch "";
-                    self.draw_text_fit(line1, text_x, srect.y + 32, card_text_w, 1, Color.hud_text);
-
-                    var line2_buf: [96]u8 = undefined;
-                    const desc = sinfo.metadata.get_description();
-                    const line2 = if (desc.len > 0)
-                        std.fmt.bufPrint(&line2_buf, "Playtime: {d}s | Actors: {d} | {s}", .{
-                            sinfo.metadata.playtime_secs,
-                            sinfo.metadata.actor_count,
-                            desc,
-                        }) catch ""
-                    else
-                        std.fmt.bufPrint(&line2_buf, "Playtime: {d}s | Actors: {d}", .{
-                            sinfo.metadata.playtime_secs,
-                            sinfo.metadata.actor_count,
-                        }) catch "";
-                    self.draw_text_fit(line2, text_x, srect.y + 46, card_text_w, 1, Color.hud_subtext);
-                } else {
-                    const hint = if (is_save_mode) "Click or press number key to save state here" else "No saved state in this slot";
-                    self.draw_text_fit(hint, text_x, srect.y + 34, card_text_w, 1, Color.hud_subtext);
-                }
-            }
+        // 12. The game menu over the dimmed stage (P76-02, D-384)
+        if (self.menu.open) {
+            if (self.menu.page == .state) self.render_state_overlay(frame) else self.draw_menu();
         }
-
-        if (self.player_paused) self.draw_pause_sign();
 
         // 12b. The theme's overlays, above everything else (D-041)
         if (self.canvas) |*cv| cv.rect_kind = .overlay;
@@ -5595,18 +5134,197 @@ pub const DisplayWindow = struct {
         self.show_frame();
     }
 
-    /// The "Paused" sign and its Resume button over the dimmed stage (P75-02, D-381).
-    fn draw_pause_sign(self: *DisplayWindow) void {
+    /// Brings what the menu shows up to date with the window: the slots its save list holds and
+    /// what this window can do. The browser's host sets its own offers.
+    fn sync_menu(self: *DisplayWindow) void {
+        for (&self.menu.occupied, 0..) |*held, i| held.* = self.save_manager.slots[i].occupied;
+        if (!self.menu_host_offers) {
+            self.menu.offers.slots = menu_mod.SLOTS;
+            self.menu.offers.quit = true;
+            self.menu.offers.sound = self.audio_bridge.audio_enabled;
+            self.menu.offers.state = self.dev_hud;
+        }
+    }
+
+    /// Opens the menu at `page`; one the game leaves out opens nothing.
+    pub fn open_menu(self: *DisplayWindow, page: menu_mod.Page) UserAction {
+        // The browser's slots are in its runtime's memory, not in files.
+        if (comptime builtin.os.tag != .freestanding) if (!self.menu_host_offers) self.save_manager.refresh_slots();
+        self.sync_menu();
+        const allowed = switch (page) {
+            .save => self.menu.shows(.save),
+            .load => self.menu.shows(.load),
+            else => true,
+        };
+        if (!allowed) return .none;
+        self.menu.show(page);
+        self.play_sfx(.click);
+        return .toggle_menu;
+    }
+
+    fn menu_action(self: *DisplayWindow, choice: menu_mod.Choice) UserAction {
+        self.play_sfx(.click);
+        return switch (choice) {
+            .none => .none,
+            .closed => .toggle_menu,
+            .save => |slot| .{ .save_slot = slot },
+            .load => |slot| .{ .load_slot = slot },
+            .restart => .restart,
+            .sound => .toggle_sound,
+            .quit => .quit,
+        };
+    }
+
+    /// A key while the menu is open, in SDL's codes; the browser maps its own to them.
+    pub fn menu_key(self: *DisplayWindow, frame: *const RenderFrame, sym: Keycode) UserAction {
+        self.sync_menu();
+        // The State page's own keys come first, so its arrows and Enter pick nothing here.
+        if (self.menu.page == .state and self.inspector_key(frame, sym)) return .none;
+        return switch (sym) {
+            Keys.up => self.menu_action(self.menu.input(.up)),
+            Keys.down => self.menu_action(self.menu.input(.down)),
+            Keys.enter, Keys.kp_enter => self.menu_action(self.menu.input(.enter)),
+            Keys.escape => self.menu_action(self.menu.input(.back)),
+            key('p') => self.menu_action(self.menu.input(.close)),
+            key('1')...key('9') => self.menu_action(self.menu.digit(@intCast(sym - key('0')))),
+            else => .none,
+        };
+    }
+
+    pub fn menu_click(self: *DisplayWindow, frame: *const RenderFrame, x: i32, y: i32) UserAction {
+        self.sync_menu();
+        if (self.menu.page == .state) {
+            _ = self.inspector_click(frame, x, y);
+            return .none;
+        }
+        return self.menu_action(self.menu.click(x, y, self.width, self.height));
+    }
+
+    /// The desktop window turns its own sound on and off; the browser's page owns its sound.
+    fn desktop_menu(self: *DisplayWindow, action: UserAction) UserAction {
+        if (action != .toggle_sound) return action;
+        self.menu.sound_on = !self.menu.sound_on;
+        if (!self.menu.sound_on) self.sound_volume = self.audio_bridge.master_volume;
+        self.audio_bridge.set_master_volume(if (self.menu.sound_on) self.sound_volume else 0);
+        return .none;
+    }
+
+    /// The game menu (P76-02, D-384): a title, a status line, and one row for each choice.
+    fn draw_menu(self: *DisplayWindow) void {
+        self.sync_menu();
         self.fill_rect(0, 0, self.width, self.height, Color{ .r = 5, .g = 8, .b = 18, .a = 150 });
-        const button = pause_resume_rect(self.width, self.height);
-        const sign = Rect{ .x = button.x - 60, .y = button.y - 100, .w = button.w + 120, .h = button.h + 130 };
-        self.fill_rect(sign.x, sign.y, sign.w, sign.h, Color{ .r = 12, .g = 19, .b = 34, .a = 250 });
-        self.draw_rect_outline(sign.x, sign.y, sign.w, sign.h, Color.wp_hover);
-        self.draw_text("Paused", sign.x + @divTrunc(sign.w - font.text_width("Paused", 5), 2), sign.y + 32, 5, Color.white);
-        self.fill_rect(button.x, button.y, button.w, button.h, Color{ .r = 22, .g = 101, .b = 52 });
-        self.draw_rect_outline(button.x, button.y, button.w, button.h, Color.status_running);
-        const label: []const u8 = if (self.pause_key_taken) "Resume" else "Resume [P]";
-        self.draw_text(label, button.x + @divTrunc(button.w - font.text_width(label, 3), 2), button.y + @divTrunc(button.h - font.FONT_HEIGHT * 3, 2), 3, Color.white);
+        const box = self.menu.panel(self.width, self.height);
+        self.fill_rect(box.x, box.y, box.w, box.h, Color{ .r = 12, .g = 19, .b = 34, .a = 250 });
+        self.draw_rect_outline(box.x, box.y, box.w, box.h, Color.wp_hover);
+        self.draw_centred(self.menu.title(), box.y + 24, box, 4, Color.white);
+        self.draw_centred(self.menu.status(), box.y + 70, box, 2, Color.status_running);
+        if (self.menu.page == .help) self.draw_menu_help(box);
+
+        var buf: [menu_mod.MAX_ROWS]menu_mod.Row = undefined;
+        for (self.menu.rows(&buf), 0..) |row, i| {
+            const r = self.menu.row_rect(i, self.width, self.height);
+            const picked = i == self.menu.selected;
+            self.fill_rect(r.x, r.y, r.w, r.h, if (picked) Color{ .r = 22, .g = 101, .b = 52 } else Color{ .r = 30, .g = 41, .b = 59 });
+            self.draw_rect_outline(r.x, r.y, r.w, r.h, if (picked) Color.status_running else Color{ .r = 71, .g = 85, .b = 105 });
+            switch (row) {
+                .entry => |entry| {
+                    var line_buf: [96]u8 = undefined;
+                    const text = self.menu.label(entry);
+                    const line = if (entry == .resume_game and !self.pause_key_taken)
+                        std.fmt.bufPrint(&line_buf, "{s} [P]", .{text}) catch text
+                    else
+                        text;
+                    self.draw_row_text(line, r);
+                },
+                .confirm => self.draw_row_text(self.menu.label(if (self.menu.page == .confirm_save) .save else .restart), r),
+                .back => self.draw_row_text(self.menu.words(.menu_back), r),
+                .slot => |slot| self.draw_menu_slot(slot, r),
+            }
+        }
+    }
+
+    fn draw_centred(self: *DisplayWindow, text: []const u8, y: i32, box: menu_mod.Rect, scale: i32, col: Color) void {
+        if (text.len == 0) return;
+        const room = box.w - 32;
+        var sc = scale;
+        while (sc > 1 and font.text_width(text, sc) > room) sc -= 1;
+        const w = @min(font.text_width(text, sc), room);
+        self.draw_text_fit(text, box.x + @divTrunc(box.w - w, 2), y, room, sc, col);
+    }
+
+    fn draw_row_text(self: *DisplayWindow, text: []const u8, r: menu_mod.Rect) void {
+        const scale: i32 = if (r.h >= 40) 3 else 2;
+        self.draw_centred(text, r.y + @divTrunc(r.h - font.FONT_HEIGHT * scale, 2), r, scale, Color.white);
+    }
+
+    /// A save slot: its number, the picture kept with it, the room, and how long it had run.
+    fn draw_menu_slot(self: *DisplayWindow, slot: u8, r: menu_mod.Rect) void {
+        const info = &self.save_manager.slots[slot];
+        const mid = r.y + @divTrunc(r.h, 2);
+        var num: [4]u8 = undefined;
+        self.draw_text(std.fmt.bufPrint(&num, "{d}", .{slot + 1}) catch "", r.x + 16, mid - 10, 3, Color.white);
+        const px: i32 = if (r.h >= 60) 4 else if (r.h >= 40) 3 else 0;
+        const text_x = r.x + 56 + @as(i32, save_mod.THUMB_WIDTH) * px + 16;
+        const room = r.x + r.w - text_x - 12;
+        if (!info.occupied) return self.draw_text_fit(self.menu.words(.menu_slot_empty), text_x, mid - 7, room, 2, Color.hud_subtext);
+        const meta = &info.metadata;
+        // A damaged slot whose backup reads shows the backup, which is what loading it restores.
+        const readable = !info.corrupted or info.has_backup;
+        if (!readable) return self.draw_text_fit(self.menu.words(.menu_slot_damaged), text_x, mid - 7, room, 2, Color.cue_alert);
+        for (0..save_mod.THUMB_HEIGHT) |ty| for (0..save_mod.THUMB_WIDTH) |tx| {
+            const rgb = save_mod.unpack_rgb332(meta.thumbnail[ty * save_mod.THUMB_WIDTH + tx]);
+            self.fill_rect(
+                r.x + 56 + @as(i32, @intCast(tx)) * px,
+                mid - @divTrunc(@as(i32, save_mod.THUMB_HEIGHT) * px, 2) + @as(i32, @intCast(ty)) * px,
+                px,
+                px,
+                Color{ .r = rgb.r, .g = rgb.g, .b = rgb.b },
+            );
+        };
+        var name_buf: [64]u8 = undefined;
+        const raw = meta.get_scene_name();
+        const room_name = if (self.menu.world) |w| dialogue_panel.named(w, raw, &name_buf) else raw;
+        self.draw_text_fit(room_name, text_x, mid - 20, room, 2, Color.white);
+        var time_buf: [64]u8 = undefined;
+        self.draw_text_fit(self.menu.slot_time(meta.current_tick, &time_buf), text_x, mid + 6, room, 2, Color.hud_subtext);
+    }
+
+    /// How to play: the game's own words when its script gives them, else the lines that hold
+    /// for this game and the buttons it declares.
+    fn draw_menu_help(self: *DisplayWindow, box: menu_mod.Rect) void {
+        const columns: usize = @intCast(@divTrunc(box.w - 48, font.text_width("MM", 2) - font.text_width("M", 2)));
+        const bottom = self.menu.row_rect(0, self.width, self.height).y - 6;
+        var y = box.y + 80;
+        const own = self.menu.words(.menu_help_text);
+        if (own.len > 0) {
+            self.draw_help_lines(own, columns, box.x + 24, &y, bottom);
+            return;
+        }
+        const lines = [_]struct { key: phrase_mod.Key, holds: bool }{
+            .{ .key = .help_walk, .holds = !self.menu.unseen },
+            .{ .key = .help_click, .holds = true },
+            .{ .key = .help_verb, .holds = true },
+            .{ .key = .help_type, .holds = self.command_bar_enabled },
+            .{ .key = .help_choose, .holds = true },
+            .{ .key = .help_menu, .holds = !self.pause_key_taken },
+        };
+        for (lines) |line| if (line.holds) self.draw_help_lines(self.menu.words(line.key), columns, box.x + 24, &y, bottom);
+        for (self.menu.buttons) |b| {
+            if (b.key == 0) continue;
+            var buf: [96]u8 = undefined;
+            self.draw_help_lines(std.fmt.bufPrint(&buf, "{c}: {s}", .{ b.key, b.label }) catch b.label, columns, box.x + 24, &y, bottom);
+        }
+    }
+
+    fn draw_help_lines(self: *DisplayWindow, text: []const u8, columns: usize, x: i32, y: *i32, bottom: i32) void {
+        if (text.len == 0) return;
+        var rows: [16][]const u8 = undefined;
+        for (rows[0..dialogue_panel.wrap(text, columns, &rows)]) |row| {
+            if (y.* + font.FONT_HEIGHT * 2 > bottom) return;
+            self.draw_text(row, x, y.*, 2, Color.hud_text);
+            y.* += 20;
+        }
+        y.* += 6;
     }
 
     fn show_frame(self: *DisplayWindow) void {
@@ -6038,30 +5756,9 @@ test "D-099: a long log line wraps into rows at the band's width instead of shri
     try testing.expect(font.text_width(rows[LOG_ROWS - 1].text, 2) > narrow.width - 48);
 }
 
-test "P17-03: save/load drawer layout, slot and tab hit testing, and handle_save_action" {
+test "P76-02: the menu saves and loads a slot, holds the clock while open, and closes on a load" {
     const testing = std.testing;
     const bytecode_mod = @import("../bytecode.zig");
-
-    const drect = get_save_drawer_rect(1280, 720);
-    try testing.expectEqual(@as(i32, 760), drect.w);
-    try testing.expectEqual(@as(i32, 500), drect.h);
-
-    // Hit test tabs
-    try testing.expectEqual(@as(?SaveDrawerTab, .save_mode), hit_test_save_drawer_tab(drect.x + 50, drect.y + 50, drect));
-    try testing.expectEqual(@as(?SaveDrawerTab, .load_mode), hit_test_save_drawer_tab(drect.x + 200, drect.y + 50, drect));
-    try testing.expectEqual(@as(?SaveDrawerTab, .resume_game), hit_test_save_drawer_tab(drect.x + drect.w - 200, drect.y + 50, drect));
-    try testing.expectEqual(@as(?SaveDrawerTab, .quit_game), hit_test_save_drawer_tab(drect.x + drect.w - 60, drect.y + 50, drect));
-
-    // Hit test Slot 0 (Quick-Save) and Slots 1..8
-    const s0 = get_save_slot_rect(0, drect);
-    try testing.expectEqual(@as(?u8, 0), hit_test_save_slot(s0.x + 10, s0.y + 10, drect));
-
-    var sl: u8 = 1;
-    while (sl <= 8) : (sl += 1) {
-        const sr = get_save_slot_rect(sl, drect);
-        try testing.expectEqual(@as(?u8, sl), hit_test_save_slot(sr.x + 10, sr.y + 10, drect));
-    }
-
     // Test handle_save_action with temporary directory
     var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
@@ -6071,10 +5768,10 @@ test "P17-03: save/load drawer layout, slot and tab hit testing, and handle_save
     var sm = try save_mod.SaveManager.init(testing.allocator, testing.io, base_path);
     defer sm.deinit();
 
-    var win = try DisplayWindow.init(std.testing.io, "Save Drawer Test", 1280, 720);
+    var win = try DisplayWindow.init(std.testing.io, "Menu Test", 1280, 720);
     defer win.deinit();
     win.attach_save_manager(&sm);
-    win.show_save_drawer = true;
+    _ = win.open_menu(.main);
 
     var world = try save_mod.World.init(testing.allocator, 256 * 1024);
     defer world.deinit();
@@ -6091,14 +5788,19 @@ test "P17-03: save/load drawer layout, slot and tab hit testing, and handle_save
     _ = world.step_tick();
     var is_paused = false;
 
-    // Render with save drawer open
+    // Render with the menu open
     var frame = std.mem.zeroes(RenderFrame);
     win.render_frame(&frame, is_paused);
 
     // Save to Slot 2 via handle_save_action
     try testing.expect(win.handle_save_action(.{ .save_slot = 2 }, &world, &spatial, &vm, &bridge, &is_paused));
-    try testing.expect(!win.show_save_drawer);
+    // The menu stays open and says the game was kept.
+    try testing.expect(win.menu.open);
+    try testing.expectEqualStrings("[Game saved.]", win.menu.status());
     try testing.expect(sm.get_slot_info(2).?.occupied);
+    // An empty slot loads nothing, and the menu says why.
+    try testing.expect(win.handle_save_action(.{ .load_slot = 1 }, &world, &spatial, &vm, &bridge, &is_paused));
+    try testing.expect(win.menu.open and win.menu.status().len > 0);
 
     // Advance tick to 4, then Load Slot 2 via handle_save_action
     _ = world.step_tick();
@@ -6107,19 +5809,19 @@ test "P17-03: save/load drawer layout, slot and tab hit testing, and handle_save
 
     try testing.expect(win.handle_save_action(.{ .load_slot = 2 }, &world, &spatial, &vm, &bridge, &is_paused));
     try testing.expectEqual(@as(u64, 2), world.current_tick);
-    try testing.expect(is_paused);
+    try testing.expect(is_paused and !win.menu.open);
 
     // D-381: a player has no key to run a paused clock, so a load leaves it running, and the
     // P menu holds the clock only while it is open.
     win.set_dev_hud(false, false);
     try testing.expect(win.handle_save_action(.{ .load_slot = 2 }, &world, &spatial, &vm, &bridge, &is_paused));
     try testing.expect(!is_paused and !win.holds_clock());
-    win.show_save_drawer = true;
-    try testing.expect(win.handle_save_action(.toggle_save_drawer, &world, &spatial, &vm, &bridge, &is_paused));
+    _ = win.open_menu(.main);
+    try testing.expect(win.handle_save_action(.toggle_menu, &world, &spatial, &vm, &bridge, &is_paused));
     try testing.expect(win.holds_clock());
     is_paused = true;
-    win.show_save_drawer = false;
-    try testing.expect(win.handle_save_action(.toggle_save_drawer, &world, &spatial, &vm, &bridge, &is_paused));
+    win.menu.close();
+    try testing.expect(win.handle_save_action(.toggle_menu, &world, &spatial, &vm, &bridge, &is_paused));
     try testing.expect(!is_paused and !win.holds_clock());
 }
 
@@ -6628,7 +6330,7 @@ test "D-142: an empty focused command bar lets a number key answer the open choi
     try testing.expectEqual(@as(usize, 0), window.command_len);
 }
 
-test "P27-01: the State tab cycles in with Tab and never saves or loads" {
+test "P76-02: the menu's keys, and the State page behind the developer HUD saves nothing" {
     const testing = std.testing;
     if (c.SDL_InitSubSystem(c.SDL_INIT_EVENTS) != 0) return error.SkipZigTest;
     defer c.SDL_QuitSubSystem(c.SDL_INIT_EVENTS);
@@ -6645,23 +6347,33 @@ test "P27-01: the State tab cycles in with Tab and never saves or loads" {
             return w.poll_events(f);
         }
     };
-    window.show_save_drawer = true;
-    try testing.expectEqual(SaveMenuMode.save, window.save_menu_mode);
-    _ = Press.key(&window, &frame, c.SDLK_TAB);
-    _ = Press.key(&window, &frame, c.SDLK_TAB);
-    try testing.expectEqual(SaveMenuMode.state, window.save_menu_mode);
+    // A player's menu has no State row; the developer's does.
+    window.set_dev_hud(false, false);
+    try testing.expectEqual(UserAction.toggle_menu, Press.key(&window, &frame, c.SDLK_p));
+    try testing.expect(window.menu.open and !window.menu.shows(.state));
+    try testing.expectEqual(UserAction.toggle_menu, Press.key(&window, &frame, c.SDLK_p));
+    try testing.expect(!window.menu.open);
+    window.set_dev_hud(true, true);
+    _ = Press.key(&window, &frame, c.SDLK_p);
+    try testing.expect(window.menu.shows(.state));
+    // Up from Resume wraps to Quit, and State is the row above it.
+    _ = Press.key(&window, &frame, c.SDLK_UP);
+    _ = Press.key(&window, &frame, c.SDLK_UP);
+    try testing.expectEqual(UserAction.none, Press.key(&window, &frame, c.SDLK_RETURN));
+    try testing.expectEqual(menu_mod.Page.state, window.menu.page);
     try testing.expectEqual(UserAction.none, Press.key(&window, &frame, c.SDLK_RETURN));
     try testing.expectEqual(UserAction.none, Press.key(&window, &frame, c.SDLK_3));
     try testing.expectEqual(UserAction.none, Press.key(&window, &frame, c.SDLK_SPACE));
-    _ = Press.key(&window, &frame, c.SDLK_TAB);
-    try testing.expectEqual(SaveMenuMode.save, window.save_menu_mode);
-    _ = Press.key(&window, &frame, c.SDLK_TAB);
-    _ = Press.key(&window, &frame, c.SDLK_TAB);
-    try testing.expectEqual(UserAction.toggle_save_drawer, Press.key(&window, &frame, c.SDLK_ESCAPE));
-    try testing.expect(!window.show_save_drawer);
+    try testing.expectEqual(menu_mod.Page.state, window.menu.page);
+    try testing.expectEqual(UserAction.toggle_menu, Press.key(&window, &frame, c.SDLK_ESCAPE));
+    try testing.expect(!window.menu.open);
+    // F2 opens the slots, and a number saves to an empty one.
+    try testing.expectEqual(UserAction.toggle_menu, Press.key(&window, &frame, c.SDLK_F2));
+    try testing.expectEqual(menu_mod.Page.save, window.menu.page);
+    try testing.expectEqual(UserAction{ .save_slot = 3 }, Press.key(&window, &frame, c.SDLK_4));
 }
 
-test "P48-10: the State tab shows the story's facts, and E shows the engine's bookkeeping too" {
+test "P48-10: the State page shows the story's facts, and E shows the engine's bookkeeping too" {
     const testing = std.testing;
     var window = try DisplayWindow.init_offscreen(std.testing.io, 640, 360);
     defer window.deinit();
@@ -6687,7 +6399,7 @@ test "P48-10: the State tab shows the story's facts, and E shows the engine's bo
     try testing.expectEqual(@as(usize, 2), window.shown_facts(&frame).len);
 }
 
-test "P27-03: State tab keys select, recentre, go back, reset, filter, and click without saving" {
+test "P27-03: State page keys select, recentre, go back, reset, filter, and click without saving" {
     const testing = std.testing;
     if (c.SDL_InitSubSystem(c.SDL_INIT_EVENTS) != 0) return error.SkipZigTest;
     defer c.SDL_QuitSubSystem(c.SDL_INIT_EVENTS);
@@ -6737,8 +6449,7 @@ test "P27-03: State tab keys select, recentre, go back, reset, filter, and click
             return w.poll_events(f);
         }
     };
-    window.show_save_drawer = true;
-    window.save_menu_mode = .state;
+    window.menu.show(.state);
     const id = display_mod.EntityId.from_int;
 
     // Ines (5) is the default centre; her ring is Halloran (8), Slip (9), PellAlibi (12).
@@ -6779,14 +6490,14 @@ test "P27-03: State tab keys select, recentre, go back, reset, filter, and click
     try testing.expectEqual(id(8), halloran.entity);
     try testing.expectEqual(UserAction.none, Press.click(&window, &frame, halloran.x, halloran.y));
     try testing.expectEqual(@as(?display_mod.EntityId, id(8)), window.inspector_focus);
-    try testing.expect(window.show_save_drawer);
+    try testing.expect(window.menu.open);
 
     // A focus the frame no longer mentions falls back to the default and drops the history.
     frame.debug_fact_count = 1;
     try testing.expectEqual(UserAction.none, Press.key(&window, &frame, c.SDLK_RIGHT));
     try testing.expectEqual(@as(?display_mod.EntityId, null), window.inspector_focus);
     try testing.expectEqual(@as(usize, 0), window.inspector_history_len);
-    try testing.expectEqual(UserAction.toggle_save_drawer, Press.key(&window, &frame, c.SDLK_ESCAPE));
+    try testing.expectEqual(UserAction.toggle_menu, Press.key(&window, &frame, c.SDLK_ESCAPE));
 }
 
 test "D-080: click-through messages hide the choices until each is dismissed" {
@@ -7163,90 +6874,52 @@ test "P48-25: prop band probe, Look-only hit testing, area-only parts, and E tog
     try std.testing.expectEqual(state_graph.Filter.Kind.all, win.inspector_filter.kind);
 }
 
-test "P48-05: save drawer tabs and slot card text stay inside their bounds" {
+test "P76-02: the menu's text stays inside its panel on every page" {
     const testing = std.testing;
-    const drect = get_save_drawer_rect(1280, 720);
-    const tabs = [_]struct { tab: SaveDrawerTab, label: []const u8 }{
-        .{ .tab = .save_mode, .label = "SAVE [F2]" },
-        .{ .tab = .load_mode, .label = "LOAD [F3]" },
-        .{ .tab = .state_mode, .label = "STATE" },
-        .{ .tab = .resume_game, .label = "RESUME [Esc]" },
-        .{ .tab = .quit_game, .label = "QUIT [Q]" },
-    };
-
-    var prev_right: i32 = drect.x;
-    for (tabs) |entry| {
-        const r = get_save_drawer_tab_rect(entry.tab, drect);
-        try testing.expect(r.x >= drect.x + 12);
-        try testing.expect(r.x + r.w <= drect.x + drect.w - 12);
-        try testing.expect(r.x > prev_right);
-        prev_right = r.x + r.w;
-        try testing.expect(font.text_width(entry.label, 2) <= r.w - 8);
-        try testing.expectEqual(@as(?SaveDrawerTab, entry.tab), hit_test_save_drawer_tab(r.x + @divTrunc(r.w, 2), r.y + @divTrunc(r.h, 2), drect));
-    }
-
     var tmp_dir = testing.tmpDir(.{});
     defer tmp_dir.cleanup();
     const base_path = try tmp_dir.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
     defer testing.allocator.free(base_path);
-
     var sm = try save_mod.SaveManager.init(testing.allocator, testing.io, base_path);
     defer sm.deinit();
+    var world = try save_mod.World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    try world.set_phrase("MenuRestart", "Begin the whole long night again from the very first bell");
 
-    // Slot 0: corrupted with backup and empty description.
+    // A long room name, a damaged slot with a backup, a damaged one without, and an empty one.
+    const long_scene = "TheOuterHarbourWatchCourtyard";
     sm.slots[0].occupied = true;
-    sm.slots[0].corrupted = true;
-    sm.slots[0].has_backup = true;
-
-    // Slot 1: occupied with long scene name and long description inside a half-width card.
+    @memcpy(sm.slots[0].metadata.scene_name[0..long_scene.len], long_scene);
+    sm.slots[0].metadata.scene_name_len = long_scene.len;
     sm.slots[1].occupied = true;
-    const long_scene = "Harbour Watch Office Courtyard";
-    @memcpy(sm.slots[1].metadata.scene_name[0..long_scene.len], long_scene);
-    sm.slots[1].metadata.scene_name_len = long_scene.len;
-    const long_desc = "Very long description string that would run past a half-width slot card edge";
-    const desc_len = @min(long_desc.len, sm.slots[1].metadata.description.len);
-    @memcpy(sm.slots[1].metadata.description[0..desc_len], long_desc[0..desc_len]);
-    sm.slots[1].metadata.description_len = @intCast(desc_len);
-
-    // Slot 2: occupied with empty description to confirm no trailing separator is rendered.
+    sm.slots[1].corrupted = true;
+    sm.slots[1].has_backup = true;
     sm.slots[2].occupied = true;
     sm.slots[2].corrupted = true;
-    sm.slots[2].has_backup = true;
 
-    var win = try DisplayWindow.init_offscreen(testing.io, 1280, 720);
-    defer win.deinit();
-    win.attach_save_manager(&sm);
-    win.show_save_drawer = true;
-
-    var text_probe = canvas_mod.TextProbe{};
-    win.canvas.?.text_probe = &text_probe;
-    defer win.canvas.?.text_probe = null;
-
-    var frame = std.mem.zeroes(RenderFrame);
-    win.render_frame(&frame, true);
-
-    var saw_empty_desc_line = false;
-    var checked_drawer_texts: usize = 0;
-    for (text_probe.draws[0..text_probe.count]) |d| {
-        if (d.y < drect.y or d.y + d.h > drect.y + drect.h) continue;
-        checked_drawer_texts += 1;
-        try testing.expect(d.x >= drect.x);
-        try testing.expect(d.x + d.w <= drect.x + drect.w - 4);
-        const s = d.get_text();
-        try testing.expect(!std.mem.endsWith(u8, s, " | "));
-        if (std.mem.startsWith(u8, s, "Playtime: ")) {
-            if (!std.mem.startsWith(u8, s, "Playtime: 0s | Actors: 0 | Very")) saw_empty_desc_line = true;
-        }
-        for (tabs) |entry| {
-            if (std.mem.eql(u8, s, entry.label)) {
-                const r = get_save_drawer_tab_rect(entry.tab, drect);
-                try testing.expect(d.x >= r.x + 2);
-                try testing.expect(d.x + d.w <= r.x + r.w - 2);
+    for ([_][2]i32{ .{ 1280, 720 }, .{ 640, 360 } }) |size| {
+        var win = try DisplayWindow.init_offscreen(testing.io, size[0], size[1]);
+        defer win.deinit();
+        win.attach_save_manager(&sm);
+        win.menu.world = &world;
+        win.menu.offers.restart = true;
+        for ([_]menu_mod.Page{ .main, .save, .load, .confirm_restart, .confirm_save, .help }) |page| {
+            win.menu.show(page);
+            if (page == .main) win.menu.say("[Game saved.]");
+            var probe = canvas_mod.TextProbe{};
+            win.canvas.?.text_probe = &probe;
+            defer win.canvas.?.text_probe = null;
+            win.draw_menu();
+            const box = win.menu.panel(size[0], size[1]);
+            var seen: usize = 0;
+            for (probe.draws[0..probe.count]) |d| {
+                seen += 1;
+                try testing.expect(d.x >= box.x and d.x + d.w <= box.x + box.w);
+                try testing.expect(d.y >= box.y and d.y + d.h <= box.y + box.h);
             }
+            try testing.expect(seen >= 2);
         }
     }
-    try testing.expect(checked_drawer_texts >= 20);
-    try testing.expect(saw_empty_desc_line);
 }
 
 test "D-279: a layer's behind colour repaints the backdrop over feet above its baseline" {

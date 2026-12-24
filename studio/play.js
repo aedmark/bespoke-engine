@@ -36,7 +36,7 @@ function createPlay(desk, screen, hooks) {
   // The runtime's own keys (src/wasm.zig): the gadgets press them, so a gadget and its key can
   // never disagree about what Pause, Step, Rewind, Hint, or State do.
   const KEY = { pause: 32, step: 110, rewind: 114, hint: 104, state: 105 };
-  const NAMED = { ArrowLeft: 37, ArrowRight: 39, Enter: 13, Backspace: 8, Home: 36 };
+  const NAMED = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Enter: 13, Backspace: 8, Escape: 27, Home: 36 };
   const EDIT = { Enter: 13, Backspace: 8, Escape: 27, Tab: 9, ArrowUp: 38, ArrowDown: 40 };
 
   const P = {

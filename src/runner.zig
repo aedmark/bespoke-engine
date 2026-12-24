@@ -849,7 +849,7 @@ fn run_bytes_with_presenter(
         const script_takes_p = for (compiled.buttons.items) |b| {
             if (b.key == 'P') break true;
         } else false;
-        if (!script_takes_p) try stdout.print("   - [P]:                   Pause, with the save and load menu\n", .{});
+        if (!script_takes_p) try stdout.print("   - [P]:                   Game menu: save, load, restart, sound, help\n", .{});
         try stdout.print("   - [Space]:               Pause / Resume Simulation (with the developer HUD)\n", .{});
         try stdout.print("   - [N]:                   Single-step Simulation Tick (with the developer HUD)\n", .{});
         try stdout.print("   - [F1 / D]:              Toggle Debug Inspector\n", .{});
@@ -866,6 +866,7 @@ fn run_bytes_with_presenter(
         window.set_button_keys(button_keys[0..compiled.buttons.items.len]);
         // Declared backdrops and sprites draw in the stock window (P46-03, D-155).
         window.set_art(&compiled.art);
+        window.menu.offers.restart = true;
         // Custom stage verb sets switched by `Verbs(<Name>)` (P68-01, D-319).
         window.set_verbsets(compiled.verbsets.items);
         // Saves from this window name this build, and loads refuse another's (P48-08, D-162).
@@ -917,6 +918,7 @@ fn run_bytes_with_presenter(
         var settled: usize = 0;
         try endings.begin(&vm);
         while (true) {
+            bespoke.host.sync_menu(&window.menu, &world, &compiled, player_entity);
             // RESTORE chosen after `game over` loads the quick save as its key would (D-275).
             const action: bespoke.display.UserAction = if (pending_restore) .quick_load else window.poll_events(display_bridge.get_frame());
             pending_restore = false;
@@ -949,8 +951,18 @@ fn run_bytes_with_presenter(
                     bespoke.host.command_words(&vm, &compiled, player_entity, &window.command_words);
                 }
             }
+            // A restart or an undo put another run in the world: the timeline and the view start
+            // again from it.
+            var run_replaced = false;
             switch (action) {
                 .quit => break,
+                .restart => {
+                    try bespoke.host.restart_run(&vm, &compiled, &endings, player_entity);
+                    window.messages.clear();
+                    window.clear_log();
+                    is_paused = false;
+                    run_replaced = true;
+                },
                 .toggle_pause => {
                     is_paused = !is_paused;
                 },
@@ -1043,21 +1055,7 @@ fn run_bytes_with_presenter(
                     if (reply.text) |text| window.set_cue_banner(text, 180);
                     if (reply.ending) |ending| switch (ending) {
                         .restore => pending_restore = true,
-                        .restart, .undo => {
-                            vm.sync_dialogue();
-                            timeline.reset();
-                            try timeline.record_run(&world, &spatial, &vm, null);
-                            cursor = 0;
-                            window.cut_motion();
-                            sync_runner_party(&world, &compiled, &display_bridge, player_entity);
-                            if (has_drafts) {
-                                distaff.clear();
-                                sync_runner_distaff(&world, &compiled, player_entity, &distaff);
-                            }
-                            display_bridge.capture_frame(&world, &spatial, &vm);
-                            display_bridge.set_max_history_tick(timeline.last_index());
-                            display_bridge.swap();
-                        },
+                        .restart, .undo => run_replaced = true,
                     };
                     // Under a turn clock every resolved command is a turn (D-188).
                     if (if (compiled.turn_clock) reply.turn else reply.fired) should_step_now = true;
@@ -1346,6 +1344,22 @@ fn run_bytes_with_presenter(
                     display_bridge.swap();
                 },
                 else => {},
+            }
+            if (run_replaced) {
+                vm.sync_dialogue();
+                timeline.reset();
+                try timeline.record_run(&world, &spatial, &vm, null);
+                cursor = 0;
+                window.cut_motion();
+                sync_runner_party(&world, &compiled, &display_bridge, player_entity);
+                if (has_drafts) {
+                    distaff.clear();
+                    sync_runner_distaff(&world, &compiled, player_entity, &distaff);
+                }
+                display_bridge.capture_frame(&world, &spatial, &vm);
+                display_bridge.set_max_history_tick(timeline.last_index());
+                display_bridge.swap();
+                bespoke.host.command_words(&vm, &compiled, player_entity, &window.command_words);
             }
 
             const now = std.Io.Timestamp.now(io, .awake).toMilliseconds();

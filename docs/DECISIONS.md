@@ -4888,6 +4888,22 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** one warning per spelling with a count (hides where the others are); a separate list for old spellings (each host would read two).
 
+## D-384 One Game Menu, Drawn by the Engine in Both Hosts (2026-12-23, status: accepted; P76-02, follows D-381, D-382, amends D-277, D-011)
+
+**Context.** The desktop's P opened a save manager with a developer's State tab in it, and the browser had a "Paused" sign and a typed SAVE with one slot. A player met two different games, and neither let them restart or read how to play.
+
+**Decision.** `src/display/menu.zig` holds one `GameMenu`: what it offers, its rows, and what a key or click picks. The window draws it, and each host carries the choice out. The entries are Resume, Save, Load, Restart, Sound, and Help, and on the desktop Quit; State shows only with the developer HUD. An entry shows only where the host can do it.
+- **P or the page's Menu button opens it in every game with a stage,** `clock: turns` and ended games included. A text-first page with a turn clock has none (`P76-04`).
+- **Four slots in both hosts.** The first is the desktop's quick save (F5, F9) and the browser's typed SAVE, under the storage key it already had. `MAX_SLOTS` stays 8 for hosts that save by number.
+- **Saving over a game and Restart ask first,** with Back selected. A save keeps the menu open and says so; a load closes it. Damaged slots stay listed and load nothing.
+- **Restart is RESTART (D-275, D-371) at any time:** back to the start of play, then `Restarted`, with kept facts and saves untouched. A browser deck whose host runs part of the game (`on_act`, `on_choice`) loads whole again, since that part is in no save.
+- **Rewording and leaving out are `phrase` lines.** `phrase MenuSave: "Keep"` rewords; `phrase MenuSave: ""` leaves the entry out, with its keys and typed word. `MenuResume` and `MenuBack` must keep some text. `MenuHelpText` replaces the whole Help page.
+- **Sound in the browser is the page's.** The menu asks, and the page turns its own sound on inside the same click or key, since a browser starts sound from nothing else.
+
+**Consequences.** No syntax, section, or save version. Pages made before this keep working: `wasm_saves_enable(1)` keeps one slot, and `wasm_pause_state` and `wasm_toggle_pause` now read and flip the menu. Desktop slots 4 to 8 are no longer on screen; their files stay.
+
+**Alternatives:** a menu in each page's HTML (two menus again, and none on the desktop); a `menu:` block in the script (new syntax for what a phrase already does); eight slots (more rows than fit at a size a finger can press).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.
