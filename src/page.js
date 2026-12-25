@@ -283,7 +283,8 @@
     };
     // P and L work the menu and the log, unless the script gives them to buttons of its own. A
     // text-first page's keys go to its command line, except while the menu is open, and its
-    // story is in the transcript, so it has no log to hide. A phone has no keys to name.
+    // story is in the transcript, so it has no log to hide. L may only bring the log back (D-389),
+    // so the button names it while the log is off. A phone has no keys to name.
     const syncButtons = () => {
       // A page may give its buttons a `display`, which outranks `hidden`.
       const show = (button, on) => { button.hidden = !on; button.style.display = on ? '' : 'none'; };
@@ -292,7 +293,7 @@
       label(menuButton, menu === 2 ? 'Resume' : 'Menu', small || (form && menu !== 2) || 'P' in buttonKeys ? '' : 'P');
       const log = w.wasm_log_state();
       show(logButton, log !== 0 && form === null);
-      label(logButton, `Log: ${log === 2 ? 'off' : 'on'}`, small || 'L' in buttonKeys ? '' : 'L');
+      label(logButton, `Log: ${log === 2 ? 'off' : 'on'}`, small || log !== 2 || 'L' in buttonKeys ? '' : 'L');
       // A button declared `waits` is disabled while a choice set is open (P74-26, D-373).
       scriptButtons.forEach(({ button, text, key }, i) => {
         label(button, text, small ? '' : key);

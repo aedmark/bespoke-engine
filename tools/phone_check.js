@@ -185,6 +185,12 @@ async function checkPhone(cdp, evaluate, waitFor, origin) {
   await sees('the log switch', '#controls button', 'Log: on');
   await tap('#controls button', 'Log: on');
   await sees('the log to be off', '#controls button', 'Log: off');
+  await evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }))");
+  await sees('L to bring the log back', '#controls button', 'Log: on');
+  // A player who types "look" before pressing Enter keeps the log (D-389).
+  await evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }))");
+  assert(await evaluate(`Boolean(${find('#controls button', 'Log: on')})`), 'L hid the log where a player types');
+  await tap('#controls button', 'Log: on');
   await tap('#controls button', 'Log: off');
   await sees('the log to be back', '#controls button', 'Log: on');
   await evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F8', bubbles: true }))");

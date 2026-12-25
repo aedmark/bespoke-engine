@@ -854,7 +854,7 @@ fn run_bytes_with_presenter(
         try stdout.print("   - [N]:                   Single-step Simulation Tick (with the developer HUD)\n", .{});
         try stdout.print("   - [F1 / D]:              Toggle Debug Inspector\n", .{});
         try stdout.print("   - [F8]:                  Toggle Developer HUD (status, timeline, help, log)\n", .{});
-        if (compiled.log_fades) try stdout.print("   - [L]:                   Show / Hide the message log\n", .{});
+        if (compiled.log_fades) try stdout.print("   - [L]:                   Bring back the message log once it fades\n", .{});
         try stdout.print("   - [Tab / ` / C]:         Toggle Live REPL Console Drawer\n", .{});
         try stdout.print("   - [Esc / Close]:         Exit\n\n", .{});
 

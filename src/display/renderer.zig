@@ -1650,7 +1650,7 @@ pub const DisplayWindow = struct {
     /// hide it (P74-29, D-379). A host sets it from its program, where it is on unless the script
     /// says `log: stays` (P76-06, D-388); a window no host has told keeps its log.
     log_fades: bool = false,
-    /// The player hid the log with L; replies open message boxes until they show it again.
+    /// The player hid the log; replies open message boxes until they show it again.
     log_hidden: bool = false,
     /// The display frame the newest line was first drawn on; null until it is.
     log_since: ?u64 = null,
@@ -2566,7 +2566,19 @@ pub const DisplayWindow = struct {
         return self.log_fades and self.log_always and !self.dev_hud;
     }
 
-    /// L (P74-29, D-379): hides the log while any of it shows, else brings it back whole.
+    /// The L key. In a game with a command bar it only brings the log back whole: a player who
+    /// types "look" without pressing Enter first must not lose what is said (Q-048, D-389). In
+    /// one without, it is the switch.
+    pub fn log_key(self: *DisplayWindow) void {
+        if (!self.log_toggles()) return;
+        if (!self.command_bar_enabled) return self.toggle_log();
+        self.log_hidden = false;
+        self.log_since = null;
+        self.settle_log();
+    }
+
+    /// The log's switch (P74-29, D-379), which a page's Log button presses: hides the log while
+    /// any of it shows, else brings it back whole.
     pub fn toggle_log(self: *DisplayWindow) void {
         if (!self.log_toggles()) return;
         self.log_hidden = !self.log_hidden and self.log_opacity() > 0;
@@ -3974,7 +3986,7 @@ pub const DisplayWindow = struct {
                             return .toggle_debug;
                         },
                         c.SDLK_l => if (self.log_toggles()) {
-                            self.toggle_log();
+                            self.log_key();
                             return .toggle_debug;
                         },
                         c.SDLK_F8 => {
@@ -5387,7 +5399,7 @@ pub const DisplayWindow = struct {
     /// and no keys but its command line's.
     fn help_keys(self: *const DisplayWindow, buf: *[8]phrase_mod.Key) []const phrase_mod.Key {
         const clicked = self.show_stage_chrome;
-        const log_key = self.log_fades and self.log_always and for (self.menu.buttons) |b| {
+        const l_is_free = self.log_fades and self.log_always and for (self.menu.buttons) |b| {
             if (b.key == 'L') break false;
         } else true;
         const lines = [_]struct { key: phrase_mod.Key, holds: bool }{
@@ -5397,7 +5409,7 @@ pub const DisplayWindow = struct {
             .{ .key = .help_type, .holds = clicked and self.command_bar_enabled },
             .{ .key = .help_typed, .holds = !clicked },
             .{ .key = .help_choose, .holds = clicked },
-            .{ .key = .help_log, .holds = clicked and log_key },
+            .{ .key = .help_log, .holds = clicked and l_is_free },
             .{ .key = .help_menu, .holds = clicked and !self.pause_key_taken },
         };
         var count: usize = 0;
@@ -8150,6 +8162,19 @@ test "P74-29 / D-379: a fading log fades ten seconds after its newest line, and 
     win.toggle_dev_hud();
     try testing.expect(!win.log_visible);
     win.toggle_log();
+    try testing.expect(win.log_visible);
+    // With a command bar L brings back a faded or hidden log and never hides one (D-389).
+    win.enable_command_bar(true);
+    win.log_key();
+    try testing.expect(win.log_visible and !win.log_hidden);
+    win.toggle_log();
+    try testing.expect(win.log_hidden);
+    win.log_key();
+    try testing.expect(win.log_visible and win.log_opacity() == 255);
+    win.enable_command_bar(false);
+    win.log_key();
+    try testing.expect(win.log_hidden);
+    win.log_key();
     try testing.expect(win.log_visible);
     // An ended game keeps its last words up, whole, however long ago they came (P76-06).
     win.set_cue_banner("The tide turns.", 0);

@@ -2671,7 +2671,7 @@ pub const WasmRuntime = struct {
                         return .pause_toggled;
                     },
                     'l', 'L' => {
-                        self.window.toggle_log();
+                        self.window.log_key();
                         return .none;
                     },
                     'n', 'N' => {
@@ -3119,14 +3119,14 @@ pub fn export_runtime(comptime decks: []const Deck) void {
         }
 
         /// The message log's switch (P74-29, D-379): 0 when this game has none, 1 while the log
-        /// is on (shown or faded), 2 while the player has it hidden. The L key flips it.
+        /// is on (shown or faded), 2 while the player has it hidden.
         fn wasm_log_state() callconv(.c) u8 {
             const rt = runtime() orelse return 0;
             if (!rt.window.log_toggles()) return 0;
             return if (rt.window.log_hidden) 2 else 1;
         }
 
-        /// Shows or hides the log, as the L key does; for a page's button, which must work while
+        /// Shows or hides the log; for a page's button, which must work while
         /// the command bar has the keyboard.
         fn wasm_toggle_log() callconv(.c) void {
             if (runtime()) |rt| {
@@ -5772,6 +5772,9 @@ test "P76-06: a log with nothing said about it fades, but not once the game is o
     rt.set_animation_clock(2000);
     rt.render_frame();
     try testing.expectEqual(@as(u8, 0), rt.window.log_opacity());
+    // "look" typed before Enter: its L brings the log back, and a second one hides nothing (D-389).
+    for ("ll") |ch| _ = try rt.dispatch_event(.{ .kind = .key_down, .key_code = ch });
+    try testing.expect(!rt.window.log_hidden and rt.window.log_opacity() == 255);
 
     try rt.submit_command("take bell");
     try testing.expect(host_mod.game_over(&rt.world));
