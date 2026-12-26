@@ -316,7 +316,7 @@ def render_music_page(shell: str, title: str, wasm: str, package: bytes, license
         )
         + '<nav aria-label="Music Showcase"><a href="music.html">Music Showcase</a></nav>\n'
         + f"<h1>{title}</h1>\n"
-        + "<p>Turn sound on and choose Ensemble or an instrument.</p>\n"
+        + "<p>Press Start, then choose Ensemble or an instrument.</p>\n"
         + shell[controls:shell.index("</p>", controls) + 4] + "\n"
         + shell[canvas:controls]
         + f"{START_MARKER}\n<script>\nconst WASM_BASE64 = '{wasm}';\n{load}</script>\n{engine}\n{END_MARKER}\n"

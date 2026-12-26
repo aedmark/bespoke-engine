@@ -3,6 +3,9 @@
 //! what a key or a click picks; the window draws it, and the host carries the choice out. It is
 //! window state only: opening the menu is no turn, writes no fact, and is never saved.
 //!
+//! The opening and the ending card (P76-07, D-390) are two of its pages. The world is loaded and
+//! waits behind the opening as it does behind the menu, so a card changes no tick or transcript.
+//!
 //! A script rewords an entry with its phrase (`phrase MenuSave: "Keep"`) and leaves one out by
 //! giving it no text (`phrase MenuHelp: ""`). Its layout is the engine's.
 const std = @import("std");
@@ -10,6 +13,8 @@ const world_mod = @import("../world.zig");
 const phrase_mod = @import("../phrase.zig");
 const command_mod = @import("../command.zig");
 const audio_mod = @import("../audio.zig");
+const text_limits = @import("../text_limits.zig");
+const dialogue_panel = @import("dialogue_panel.zig");
 const World = world_mod.World;
 
 /// Save slots a player sees. The first is also the one a typed SAVE and the desktop's F5 write.
@@ -31,9 +36,26 @@ pub const Page = enum {
     help,
     /// The state inspector (D-058), a developer's page: offered only with the developer HUD.
     state,
+    /// The cards (P76-07, D-390): before the game begins, and once it is over.
+    opening,
+    ending,
 };
 
-pub const Row = union(enum) { entry: Entry, slot: u8, confirm, sound_switch, volume: Volume, back };
+/// A card holds the menu open until the player picks from it: there is no game to go back to.
+pub const Card = enum { opening, ending };
+
+pub const Row = union(enum) {
+    entry: Entry,
+    slot: u8,
+    confirm,
+    sound_switch,
+    volume: Volume,
+    back,
+    start,
+    /// The newest saved game, on the opening card.
+    carry_on,
+    undo,
+};
 
 pub const Volume = enum { music, effects };
 
@@ -45,6 +67,8 @@ pub const Choice = union(enum) {
     save: u8,
     load: u8,
     restart,
+    /// The run before the player's last move.
+    undo,
     /// The sound was turned on or off; the host does it, since a browser's page owns its sound.
     sound,
     /// `GameMenu.sound` holds a new volume.
@@ -57,6 +81,8 @@ pub const Offers = struct {
     /// Slots the host can keep, up to `SLOTS`; with none, Save and Load are not shown.
     slots: u8 = 0,
     restart: bool = false,
+    /// There is a move to take back (P76-07).
+    undo: bool = false,
     sound: bool = false,
     /// The game has music, so its volume is worth a row.
     music: bool = false,
@@ -81,6 +107,14 @@ pub const GameMenu = struct {
     sound: audio_mod.PlayerSound = .{},
     /// Which slots hold a game, refreshed by the window before each key, click, and draw.
     occupied: [SLOTS]bool = @splat(false),
+    /// The slot Continue loads: the last one saved that can be read.
+    newest: ?u8 = null,
+    card: ?Card = null,
+    /// What the opening card says, and what the script's `game over` said.
+    name_buf: [text_limits.TITLE_TEXT]u8 = undefined,
+    name_len: usize = 0,
+    ended_buf: [text_limits.LOG_LINE]u8 = undefined,
+    ended_len: usize = 0,
     /// A `clock: turns` game counts a slot's time in turns.
     turns: bool = false,
     /// The player's character never walks (D-375), so Help does not mention walking.
@@ -122,6 +156,9 @@ pub const GameMenu = struct {
             .sound_switch => self.sound_label(),
             .volume => |volume| self.volume_label(volume),
             .back => self.words(.menu_back),
+            .start => self.words(.menu_start),
+            .carry_on => self.words(.menu_continue),
+            .undo => self.words(.menu_undo),
             .slot => "",
         };
     }
@@ -202,8 +239,37 @@ pub const GameMenu = struct {
                 n = 1;
             },
             .state => {},
+            .opening => {
+                if (self.newest != null and self.shows(.load) and self.words(.menu_continue).len > 0) {
+                    buf[n] = .carry_on;
+                    n += 1;
+                }
+                buf[n] = .start;
+                n += 1;
+                if (self.shows(.sound) and self.words(.menu_sound_on).len > 0 and self.words(.menu_sound_off).len > 0) {
+                    buf[n] = .sound_switch;
+                    n += 1;
+                }
+                n += self.add_entries(buf[n..], &.{ .help, .quit });
+            },
+            .ending => {
+                if (self.offers.undo and self.words(.menu_undo).len > 0) {
+                    buf[n] = .undo;
+                    n += 1;
+                }
+                n += self.add_entries(buf[n..], &.{ .restart, .load, .quit });
+            },
         }
         return buf[0..n];
+    }
+
+    fn add_entries(self: *const GameMenu, out: []Row, entries: []const Entry) usize {
+        var n: usize = 0;
+        for (entries) |entry| if (self.shows(entry)) {
+            out[n] = .{ .entry = entry };
+            n += 1;
+        };
+        return n;
     }
 
     pub fn show(self: *GameMenu, page: Page) void {
@@ -212,8 +278,35 @@ pub const GameMenu = struct {
         self.status_len = 0;
     }
 
+    pub fn show_card(self: *GameMenu, card: Card) void {
+        self.card = card;
+        self.show(self.home());
+    }
+
+    /// Where Back leads from every other page.
+    pub fn home(self: *const GameMenu) Page {
+        return if (self.card) |card| switch (card) {
+            .opening => .opening,
+            .ending => .ending,
+        } else .main;
+    }
+
+    pub fn set_name(self: *GameMenu, text: []const u8) void {
+        self.name_len = text_limits.fit(&self.name_buf, text).len;
+    }
+
+    pub fn set_ended(self: *GameMenu, text: []const u8) void {
+        self.ended_len = text_limits.fit(&self.ended_buf, text).len;
+    }
+
+    /// What `game over` said, on the ending card.
+    pub fn ended(self: *const GameMenu) []const u8 {
+        return self.ended_buf[0..self.ended_len];
+    }
+
     pub fn close(self: *GameMenu) void {
         self.open = false;
+        self.card = null;
         self.page = .main;
         self.selected = 0;
         self.status_len = 0;
@@ -225,9 +318,10 @@ pub const GameMenu = struct {
         self.selected = if (page == .confirm_restart or page == .confirm_save) 1 else 0;
     }
 
-    /// A line under the title of the main page, such as "[Game saved.]"; goes there to show it.
+    /// A line under the title of the main page or the card, such as "[Game saved.]"; goes there
+    /// to show it.
     pub fn say(self: *GameMenu, text: []const u8) void {
-        self.go(.main);
+        self.go(self.home());
         self.status_len = @min(text.len, self.status_buf.len);
         @memcpy(self.status_buf[0..self.status_len], text[0..self.status_len]);
     }
@@ -251,8 +345,8 @@ pub const GameMenu = struct {
             },
             .enter => if (self.selected < list.len) return self.pick(list[self.selected]),
             .back => {
-                if (self.page == .main or self.page == .state) return self.leave();
-                self.go(if (self.page == .confirm_save) .save else .main);
+                if (self.page == self.home() or self.page == .state) return self.leave();
+                self.go(if (self.page == .confirm_save) .save else self.home());
             },
             .close => return self.leave(),
         }
@@ -268,6 +362,11 @@ pub const GameMenu = struct {
     }
 
     fn leave(self: *GameMenu) Choice {
+        // Esc or P on a card has no game to go back to.
+        if (self.card != null) {
+            self.go(self.home());
+            return .none;
+        }
         self.close();
         return .closed;
     }
@@ -279,7 +378,11 @@ pub const GameMenu = struct {
                 .resume_game => return self.leave(),
                 .save => self.go(.save),
                 .load => self.go(.load),
-                .restart => self.go(.confirm_restart),
+                // An ended game has nothing left to lose, so its card does not ask.
+                .restart => if (self.card == .ending) {
+                    self.close();
+                    return .restart;
+                } else self.go(.confirm_restart),
                 .help => self.go(.help),
                 .state => self.go(.state),
                 .sound => self.go(.sound),
@@ -300,7 +403,16 @@ pub const GameMenu = struct {
             .sound_switch => return .sound,
             // Left, right, or a click on its bar sets a volume; Enter has nothing to pick.
             .volume => {},
-            .back => self.go(if (self.page == .confirm_save) .save else .main),
+            .back => self.go(if (self.page == .confirm_save) .save else self.home()),
+            .start => {
+                self.close();
+                return .closed;
+            },
+            .carry_on => return if (self.newest) |slot| .{ .load = slot } else .none,
+            .undo => {
+                self.close();
+                return .undo;
+            },
         }
         return .none;
     }
@@ -309,9 +421,29 @@ pub const GameMenu = struct {
     pub fn panel(self: *const GameMenu, screen_w: i32, screen_h: i32) Rect {
         var buf: [MAX_ROWS]Row = undefined;
         const count: i32 = @intCast(self.rows(&buf).len);
-        const w = @min(620, screen_w - 40);
+        const w = @min(@as(i32, if (self.page == .opening) 1160 else if (self.page == .ending) CARD_W else 620), screen_w - 40);
+        if (self.page == .opening or self.page == .ending) {
+            const h = @min(self.head(screen_w) + count * (row_height(self.page) + GAP) + FOOT, screen_h - 20);
+            // The ending card keeps clear of the message log, which holds what led to it.
+            const room = if (self.page == .ending) screen_h - 180 else screen_h;
+            return .{ .x = @divTrunc(screen_w - w, 2), .y = @max(10, @divTrunc(room - h, 2)), .w = w, .h = h };
+        }
         const h = @min(HEAD + count * (row_height(self.page) + GAP) + FOOT + if (self.page == .help) HELP_H else 0, screen_h - 20);
         return .{ .x = @divTrunc(screen_w - w, 2), .y = @divTrunc(screen_h - h, 2), .w = w, .h = h };
+    }
+
+    /// A card's room above its rows: the title, or the ending's words.
+    fn head(self: *const GameMenu, screen_w: i32) i32 {
+        if (self.page == .opening) return 250;
+        var lines: [ENDING_ROWS][]const u8 = undefined;
+        return 116 + @as(i32, @intCast(self.ended_rows(screen_w, &lines).len)) * ENDING_ROW;
+    }
+
+    /// What `game over` said, wrapped to the ending card.
+    pub fn ended_rows(self: *const GameMenu, screen_w: i32, out: *[ENDING_ROWS][]const u8) []const []const u8 {
+        // A scale-2 character is 12 pixels wide.
+        const columns: usize = @intCast(@divTrunc(@min(CARD_W, screen_w - 40) - 48, 12));
+        return out[0..dialogue_panel.wrap(self.ended(), columns, out)];
     }
 
     pub fn row_rect(self: *const GameMenu, index: usize, screen_w: i32, screen_h: i32) Rect {
@@ -319,9 +451,17 @@ pub const GameMenu = struct {
         const count: i32 = @intCast(self.rows(&buf).len);
         const box = self.panel(screen_w, screen_h);
         // The help text gives way first in a short window, so Back always has its room.
-        const top = box.y + if (self.page == .help) @min(HEAD + HELP_H, box.h - FOOT - row_height(.help) - GAP) else HEAD;
+        const top = box.y + switch (self.page) {
+            .help => @min(HEAD + HELP_H, box.h - FOOT - row_height(.help) - GAP),
+            .opening, .ending => self.head(screen_w),
+            else => HEAD,
+        };
         // A short window squeezes the rows rather than running off the frame.
         const step = @min(row_height(self.page) + GAP, @divTrunc(box.y + box.h - FOOT - top, @max(count, 1)));
+        if (self.page == .opening or self.page == .ending) {
+            const w = @min(420, box.w - 48);
+            return .{ .x = box.x + @divTrunc(box.w - w, 2), .y = top + @as(i32, @intCast(index)) * step, .w = w, .h = @max(step - GAP, 1) };
+        }
         return .{ .x = box.x + 24, .y = top + @as(i32, @intCast(index)) * step, .w = box.w - 48, .h = @max(step - GAP, 1) };
     }
 
@@ -357,6 +497,8 @@ pub const GameMenu = struct {
     pub fn title(self: *const GameMenu) []const u8 {
         return switch (self.page) {
             .main, .state => self.words(.menu_title),
+            .opening => self.name_buf[0..self.name_len],
+            .ending => self.words(.menu_ended),
             .save => self.words(.menu_save),
             .load => self.words(.menu_load),
             .help => self.words(.menu_help),
@@ -414,6 +556,9 @@ const HEAD: i32 = 104;
 const FOOT: i32 = 18;
 const GAP: i32 = 8;
 pub const HELP_H: i32 = 330;
+const CARD_W: i32 = 900;
+pub const ENDING_ROWS: usize = 8;
+pub const ENDING_ROW: i32 = 22;
 
 fn row_height(page: Page) i32 {
     return switch (page) {
@@ -480,6 +625,58 @@ test "P76-02: saving over a game and restarting ask first, and Back is the first
     menu.show(.help);
     try testing.expectEqual(Choice.none, menu.input(.back));
     try testing.expectEqual(Choice.closed, menu.input(.back));
+}
+
+test "P76-07: the opening offers the newest save first, and no key leaves it but a pick" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var menu = GameMenu{ .world = &world, .offers = .{ .slots = SLOTS, .restart = true, .sound = true } };
+    var buf: [MAX_ROWS]Row = undefined;
+    menu.show_card(.opening);
+    try testing.expectEqualDeep(@as([]const Row, &.{ .start, .sound_switch, .{ .entry = .help } }), menu.rows(&buf));
+    menu.newest = 2;
+    menu.offers.quit = true;
+    try testing.expectEqualDeep(@as([]const Row, &.{ .carry_on, .start, .sound_switch, .{ .entry = .help }, .{ .entry = .quit } }), menu.rows(&buf));
+    try testing.expectEqual(Choice{ .load = 2 }, menu.input(.enter));
+
+    // Escape and P stay; Help and its Back come home to the card.
+    for ([_]Input{ .back, .left, .right }) |key| {
+        try testing.expectEqual(Choice.none, menu.input(key));
+        try testing.expect(menu.open and menu.page == .opening);
+    }
+    _ = menu.pick(.{ .entry = .help });
+    try testing.expectEqual(Page.help, menu.page);
+    _ = menu.pick(.back);
+    try testing.expectEqual(Page.opening, menu.page);
+    try testing.expectEqual(Choice.closed, menu.pick(.start));
+    try testing.expect(!menu.open and menu.card == null);
+
+    // A script that leaves Load or Continue out has no Continue.
+    menu.show_card(.opening);
+    try world.set_phrase("MenuContinue", "");
+    try testing.expect(menu.rows(&buf)[0] == .start);
+}
+
+test "P76-07: the ending offers Undo while there is a move, and restarts without asking" {
+    const testing = std.testing;
+    var world = try World.init(testing.allocator, 1024 * 1024);
+    defer world.deinit();
+    var menu = GameMenu{ .world = &world, .over = true, .offers = .{ .slots = SLOTS, .restart = true, .sound = true } };
+    var buf: [MAX_ROWS]Row = undefined;
+    menu.show_card(.ending);
+    try testing.expectEqualDeep(@as([]const Row, &.{ .{ .entry = .restart }, .{ .entry = .load } }), menu.rows(&buf));
+    menu.offers.undo = true;
+    try testing.expect(menu.rows(&buf)[0] == .undo);
+    try testing.expectEqual(Choice.undo, menu.pick(.undo));
+    try testing.expect(!menu.open);
+    menu.show_card(.ending);
+    try testing.expectEqual(Choice.restart, menu.pick(.{ .entry = .restart }));
+    try testing.expect(!menu.open);
+    try world.set_phrase("MenuUndo", "");
+    try world.set_phrase("MenuRestart", "");
+    menu.show_card(.ending);
+    try testing.expectEqualDeep(@as([]const Row, &.{.{ .entry = .load }}), menu.rows(&buf));
 }
 
 test "P76-02: every row of every page is inside the frame and a click lands on it" {

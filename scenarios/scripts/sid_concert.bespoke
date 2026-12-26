@@ -1,6 +1,8 @@
 # BeSpoke Sample Scenario: 6581/8580 SID Concert (P54-03, D-254)
 # 16-bar 4-section C-minor / Eb-major C64 showcase plus 8 solo preset audition scores.
 
+title "6581/8580 SID Concert"
+
 scene StudioHall:
   cast: Player
   props: Ensemble, PwmLead, ResBass, FastArp, SyncLead, RingBell, FiltPad, AcidLead, Snappy

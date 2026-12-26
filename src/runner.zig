@@ -917,8 +917,15 @@ fn run_bytes_with_presenter(
         // Ticks the current turn has settled (D-270).
         var settled: usize = 0;
         try endings.begin(&vm);
+        // The opening and ending cards (P76-07, D-390). A developer's run starts at once.
+        window.cards = true;
+        var title_buf: [bespoke.text_limits.TITLE_TEXT]u8 = undefined;
+        const title = compiled.title orelse file_title(path, &title_buf);
+        bespoke.host.sync_menu(&window.menu, &world, &compiled, player_entity);
+        if (title.len > 0 and !config.dev_hud) window.open_title(title);
         while (true) {
             bespoke.host.sync_menu(&window.menu, &world, &compiled, player_entity);
+            window.menu.offers.undo = endings.turn.held;
             // RESTORE chosen after `game over` loads the quick save as its key would (D-275).
             const action: bespoke.display.UserAction = if (pending_restore) .quick_load else window.poll_events(display_bridge.get_frame());
             pending_restore = false;
@@ -954,8 +961,14 @@ fn run_bytes_with_presenter(
             // A restart or an undo put another run in the world: the timeline and the view start
             // again from it.
             var run_replaced = false;
+            if (is_move(action) and !bespoke.host.input_locked(&world)) try endings.turn.record(&vm);
             switch (action) {
                 .quit => break,
+                .undo => {
+                    if (try endings.carry_out(&vm, .undo)) |text| window.set_cue_banner(text, 180);
+                    is_paused = false;
+                    run_replaced = true;
+                },
                 .restart => {
                     try bespoke.host.restart_run(&vm, &compiled, &endings, player_entity);
                     window.messages.clear();
@@ -1371,7 +1384,9 @@ fn run_bytes_with_presenter(
             window.messages.timed = compiled.speech == .timed or compiled.speech == .above;
             // An open ask holds the clock until it is answered (P74-10, D-362).
             const asking = bespoke.host.asking(&world);
-            if (!is_paused and !window.holds_clock() and clock_runs and !reading and !asking and (now - last_tick_time >= window.current_tick_interval_ms)) {
+            // An ended game's clock stops, as in the browser (D-351), while its card is on its way.
+            const over = bespoke.host.game_over(&world);
+            if (!is_paused and !over and !window.holds_clock() and clock_runs and !reading and !asking and (now - last_tick_time >= window.current_tick_interval_ms)) {
                 should_step_now = true;
                 last_tick_time = now;
             }
@@ -1395,6 +1410,8 @@ fn run_bytes_with_presenter(
                 // lines are added one line at a time (P29-02, D-064).
                 var lines: [16]bespoke.host.SpeechLine = undefined;
                 const count = bespoke.host.speech_lines(&world, &vm, &lines);
+                const ending = bespoke.host.ending_text(&world, lines[0..count]);
+                if (ending) |text| window.menu.set_ended(text);
                 if (count > 0) {
                     var speech_buf: [512]u8 = undefined;
                     for (lines[0..count]) |line| {
@@ -1403,6 +1420,8 @@ fn run_bytes_with_presenter(
                         // keeps the line either way.
                         if (compiled.speech != .log or !window.log_visible) {
                             window.log_only(shown);
+                            // The ending's own words are on its card, so they open no box.
+                            if (ending != null and line.text.ptr == ending.?.ptr) continue;
                             if (compiled.speech == .above and window.say_above(line.speaker, line.text)) {} else window.queue_message(line.speaker, line.text);
                         } else window.set_cue_banner(shown, 160);
                     }
@@ -1454,6 +1473,47 @@ fn sync_runner_distaff(
     distaff.show_octave = show_octave;
     const fallback: u8 = if (show_octave) bespoke.draft.MAX_NOTES else bespoke.draft.BASE_NOTES;
     distaff.set_reach_from(world, player_entity, "DistaffReach", fallback);
+}
+
+/// What the opening card calls a game whose script gives no title (P76-07, D-390): the file's
+/// name as words, or its folder's when the file is `main` or in `scripts/`, as `bespoke init`
+/// lays a game out. `signal_47/main.bespoke` is "Signal 47".
+fn file_title(path: []const u8, buf: *[bespoke.text_limits.TITLE_TEXT]u8) []const u8 {
+    var stem = std.fs.path.stem(path);
+    var dir = std.fs.path.dirname(path) orelse "";
+    if (std.mem.eql(u8, stem, "main")) {
+        if (std.mem.eql(u8, std.fs.path.basename(dir), "scripts")) dir = std.fs.path.dirname(dir) orelse "";
+        const folder = std.fs.path.basename(dir);
+        if (folder.len > 0 and !std.mem.eql(u8, folder, ".") and !std.mem.eql(u8, folder, "..")) stem = folder;
+    }
+    const text = bespoke.text_limits.fit(buf, stem);
+    var start = true;
+    for (buf[0..text.len]) |*ch| {
+        if (ch.* == '_' or ch.* == '-') ch.* = ' ';
+        if (start) ch.* = std.ascii.toUpper(ch.*);
+        start = ch.* == ' ';
+    }
+    return buf[0..text.len];
+}
+
+/// Whether `action` is a move the ending card's Undo takes back: a click, a key, or a button
+/// that acts in the game. A typed line records itself (`host.run_turn`).
+fn is_move(action: bespoke.display.UserAction) bool {
+    return switch (action) {
+        .walk_player, .examine_hotspot, .interact_actor, .interact_hotspot, .interact_actor_custom, .interact_hotspot_custom, .dialogue_choice, .press_button, .combine_inventory_items, .use_inventory_on_actor, .use_inventory_on_hotspot, .use_actor_on_hotspot, .use_actor_on_actor, .use_actor_on_inventory, .play_note => true,
+        else => false,
+    };
+}
+
+test "P76-07: a game with no title is named by its file, or by its folder when that says more" {
+    const testing = std.testing;
+    var buf: [bespoke.text_limits.TITLE_TEXT]u8 = undefined;
+    try testing.expectEqualStrings("Signal 47", file_title("scenarios/signal_47/main.bespoke", &buf));
+    try testing.expectEqualStrings("Lamp House", file_title("lamp-house/scripts/main.bespoke", &buf));
+    try testing.expectEqualStrings("Night Watch", file_title("scripts/night_watch.bespoke", &buf));
+    try testing.expectEqualStrings("Main", file_title("main.bespoke", &buf));
+    try testing.expectEqualStrings("Main", file_title("scripts/main.bespoke", &buf));
+    try testing.expectEqualStrings("My Game", file_title("my_game", &buf));
 }
 
 /// The window's banner on arriving in `scene` through an exit, in the phrase every host uses.

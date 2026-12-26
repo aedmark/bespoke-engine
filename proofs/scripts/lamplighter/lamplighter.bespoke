@@ -9,6 +9,7 @@
 # buttons will shift her. Hobb parts with a brass thimble. Nightfall: both lamps burn, Pike walks
 # his round, and Nell has the last word.
 
+title "The Lamplighter's Round"
 # Lines are drawn over whoever says them (P72-04, D-352); the headless run is unchanged.
 speech: above
 

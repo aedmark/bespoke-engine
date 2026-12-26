@@ -1,3 +1,5 @@
+title "The Copper Weathercock"
+
 scene "Wren's Attic":
 cast: Wren, PilotAshe
 props: WeathercockProp, WritingDesk

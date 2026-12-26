@@ -78,7 +78,8 @@ pub fn fingerprint(name: []const u8, id: u32) u64 {
     return (@as(u64, std.hash.Crc32.hash(name)) << 32) | id;
 }
 
-/// Replaces `{{name}}`, `{{fingerprint}}`, and `{{engine_root}}`. The engine root lands inside a ZON string, so
+/// Replaces `{{name}}`, `{{title}}` (the name as a player reads it), `{{fingerprint}}`, and
+/// `{{engine_root}}`. The engine root lands inside a ZON string, so
 /// backslashes and quotes are escaped; a control character is refused rather than escaped.
 /// Any other `{{` is copied as it is: the CI workflow's `${{ expr }}` expressions belong to
 /// GitHub Actions, and placeholders never start with a space.
@@ -90,6 +91,9 @@ pub fn render(allocator: std.mem.Allocator, template: []const u8, name: []const 
         if (std.mem.startsWith(u8, template[i..], "{{name}}")) {
             try out.appendSlice(name);
             i += "{{name}}".len;
+        } else if (std.mem.startsWith(u8, template[i..], "{{title}}")) {
+            for (name, 0..) |ch, at| try out.append(if (ch == '_') ' ' else if (at == 0 or name[at - 1] == '_') std.ascii.toUpper(ch) else ch);
+            i += "{{title}}".len;
         } else if (std.mem.startsWith(u8, template[i..], "{{fingerprint}}")) {
             var lw1 = ListWriter.init(&out);
             try lw1.writer.print("0x{x:0>16}", .{fingerprint(name, id)});

@@ -2,6 +2,8 @@
 # Four custom 2-operator FM instruments and four custom 6581/8580 SID instruments
 # arranged on a 16th-note grid so every score opens in BeSpoke Studio's Music Tracker.
 
+title "Custom FM & SID Showcase"
+
 scene PatchHall:
   cast: Player
   props: Ensemble, WarmBrass, GlassBell, AdditiveChoir, SubFmBass, PwmStrings, SyncScreamer, RingChime, ArpSweep

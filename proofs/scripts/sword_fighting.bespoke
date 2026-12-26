@@ -1,3 +1,5 @@
+title "Brackwater Barbs"
+
 scene Tidewalk:
 cast: Tamsin, BosunPike, OldGannet, DoryQuill
 marks: TidewalkWest, TidewalkMid, TidewalkEast, ToFencingYard, ToDrownedLantern

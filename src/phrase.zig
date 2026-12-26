@@ -72,6 +72,10 @@ pub const Key = enum {
     menu_help,
     menu_quit,
     menu_back,
+    menu_start,
+    menu_continue,
+    menu_undo,
+    menu_ended,
     menu_restart_ask,
     menu_save_over,
     menu_slot_empty,
@@ -172,6 +176,11 @@ pub const ENTRIES = [_]Entry{
     .{ .name = "MenuHelp", .english = "Help" },
     .{ .name = "MenuQuit", .english = "Quit" },
     .{ .name = "MenuBack", .english = "Back" },
+    // The opening and ending cards (P76-07, D-390).
+    .{ .name = "MenuStart", .english = "Start" },
+    .{ .name = "MenuContinue", .english = "Continue" },
+    .{ .name = "MenuUndo", .english = "Undo last move" },
+    .{ .name = "MenuEnded", .english = "The End" },
     .{ .name = "MenuRestartAsk", .english = "Start again?" },
     .{ .name = "MenuSaveOver", .english = "Save over this game?" },
     .{ .name = "MenuSlotEmpty", .english = "Empty" },
@@ -220,9 +229,10 @@ pub fn text(world: *const World, key: Key) []const u8 {
     return world.phrase_override(e.name) orelse e.english;
 }
 
-/// Whether the phrase must keep some text: without these a player could not leave the menu.
+/// Whether the phrase must keep some text: without these a player could not leave the menu or
+/// begin the game.
 pub fn needs_text(key: Key) bool {
-    return key == .menu_resume or key == .menu_back;
+    return key == .menu_resume or key == .menu_back or key == .menu_start;
 }
 
 /// Checks an override before it is stored: every `{slot}` must be one the phrase takes.

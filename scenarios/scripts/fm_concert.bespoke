@@ -1,6 +1,8 @@
 # BeSpoke Sample Scenario: OPL2-Style FM Concert (P53-03, D-253)
 # 16-bar 4-section overture plus 8 solo preset audition scores.
 
+title "OPL2 FM Concert"
+
 scene Hall:
   cast: Player
   props: Ensemble, Brass, Organ, Harpsichord, Bell, FmBass, Strings, Flute, Clav

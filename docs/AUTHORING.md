@@ -176,6 +176,7 @@ on cue Uses(Hero, Door):
 | Break a line, or leave an empty row for a pause | `narrate "Fine.\n\nNot fine."` | [Line breaks](script_spec.md#line-breaks-p74-24-d-377) |
 | Answer `look at me` and `hug me` | `look Hero: "..."`, and `on cue Hugs(Hero, Hero):` for `command Hugs: "hug <thing>"` | [Typed commands](script_spec.md#typed-commands-p26-01-d-057-d-260) |
 | Keep the message log on screen, where it otherwise fades ten seconds after its newest line | `log: stays` | [Speech boxes and balloons](script_spec.md#speech-boxes-and-balloons-p72-03-d-332-p72-04-d-352) |
+| Name the game on its opening card, or open without one | `title "Harbour Lights"`, or `title: none` | [Declarations and facts](script_spec.md#declarations-and-facts) |
 | Centre dialogue and message cards in the stage | `cards: centred` | [Speech boxes and balloons](script_spec.md#speech-boxes-and-balloons-p72-03-d-332-p72-04-d-352) |
 | Give a speaker a close-up | `portrait Operator: OperatorPortrait` | [Pixel art](script_spec.md#pixel-art-p46-03-d-152-d-155-d-166) |
 
@@ -893,6 +894,16 @@ The engine's bookkeeping lives under `#` names a script cannot type, and the sta
 ### What players read
 
 `name ExposureSlip: "the slip from the darkroom"` sets what players read for an entity, everywhere it is shown; without it, `ExposureSlip` reads "Exposure Slip". `phrase HintRoom: "Seek out the {room}."` replaces one sentence the engine writes, such as a hint, a command reply, or a walk line; the script spec lists every key and its placeholders (D-179). Write whole sentences: the engine fills in names but never counts, plurals, or articles, so a translation controls every word. A build has one language, and the window's font draws printable ASCII, Latin-1 Supplement, and common Latin Extended-A letters and punctuation (with unsupported scripts shown as `?`).
+
+### The opening and the ending
+
+A drawn game opens on a card with its title, Start, and, once a game is saved, Continue; `game over` ends on a card with what you said there, Undo, Restart, and Load (D-390). Write the title at the top of the script:
+
+```bespoke
+title "The Tide Beacon"
+```
+
+The world is loaded behind the opening card and its clock waits, so your first line is still said after Start. In a browser, Start is also the click that lets sound begin: a player who has never touched the sound switch gets your music, and the card has the switch. `title: none` leaves the opening out, for a game whose first room is its own title. `phrase MenuStart`, `MenuContinue`, `MenuUndo`, and `MenuEnded` reword the cards.
 
 ### The game menu
 

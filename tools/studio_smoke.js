@@ -3333,7 +3333,7 @@ async function run(pageUrl) {
       return s.project ? true : null;
     }, 20000);
     await noRequester();
-    const starter = (kind) => fs.readFileSync(path.join(root, 'src', 'scaffold', kind === 'text' ? 'text_main.bespoke.tmpl' : 'main.bespoke.tmpl'), 'utf8').split('{{name}}').join('project');
+    const starter = (kind) => fs.readFileSync(path.join(root, 'src', 'scaffold', kind === 'text' ? 'text_main.bespoke.tmpl' : 'main.bespoke.tmpl'), 'utf8').split('{{name}}').join('project').split('{{title}}').join('Project');
     await evaluate(WRITE_FIXTURE({ 'notes.txt': b64('not empty') }));
     await evaluate(`${PROJECT_DIR}.then((d) => {
       window.__npError = null;

@@ -1,3 +1,5 @@
+title "The Living Village"
+
 scene Living Village:
 cast: Sheriff, Baker, Farmer, Innkeeper, Gossip, Drifter
 props: BakeryOven, FarmGranary, TownFountain, VillageCottages, TavernHearth, SheriffJail

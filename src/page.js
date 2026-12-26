@@ -117,6 +117,8 @@
     const bytesAt = (at, len) => new Uint8Array(w.memory.buffer, at, len);
     const textAt = (at, len) => decoder.decode(bytesAt(at, len));
     const menuOpen = () => w.wasm_pause_state() === 2;
+    // The opening card (1) or the ending card (2) that is up (P76-07, D-390); a card is the menu.
+    const cardUp = () => w.wasm_card();
 
     // -------------------------------------------------------------- saves and kept facts
 
@@ -178,6 +180,7 @@
     const level = (v) => (Number.isInteger(v) && v >= 0 && v <= 10 ? v : 10);
     let sound = {};
     try { sound = JSON.parse(stored(soundKey)) || {}; } catch (e) { /* none kept */ }
+    const soundChosen = typeof sound.on === 'boolean';
     sound = { on: sound.on === true, music: level(sound.music), effects: level(sound.effects) };
     let soundKept = JSON.stringify(sound);
     // Sound that was on last time starts at the first click or key: a browser allows none before.
@@ -191,9 +194,11 @@
       soundKept = text;
       store(soundKey, text);
     };
+    // Behind the opening card the sound that will start with the game reads as on already.
+    const soundOn = () => audio !== null || (wanted && running && cardUp() === 1);
     const showSound = (word) => {
-      if (soundButton) soundButton.textContent = `Sound: ${word || (audio ? 'on' : 'off')}`;
-      if (running) w.wasm_set_sound(audio ? 1 : 0);
+      if (soundButton) soundButton.textContent = `Sound: ${word || (soundOn() ? 'on' : 'off')}`;
+      if (running) w.wasm_set_sound(soundOn() ? 1 : 0);
     };
     const stopSound = () => {
       clearInterval(pump);
@@ -226,17 +231,18 @@
       }, 25);
     };
     // The page's button and the menu's Sound turn the same sound on and off.
-    const toggleSound = () => {
+    const setSound = (on) => {
       wanted = false;
-      if (audio) {
+      if (!on) {
         stopSound();
         showSound();
-      } else {
+      } else if (!audio) {
         // Sound is optional: a browser that refuses it says so and the game goes on.
         startSound().catch(() => { stopSound(); showSound('unavailable'); keepSound(); });
       }
       if (running) keepSound();
     };
+    const toggleSound = () => setSound(!soundOn());
 
     // -------------------------------------------------------------- buttons
 
@@ -285,14 +291,18 @@
     // text-first page's keys go to its command line, except while the menu is open, and its
     // story is in the transcript, so it has no log to hide. L may only bring the log back (D-389),
     // so the button names it while the log is off. A phone has no keys to name.
+    let cardWasUp = false;
     const syncButtons = () => {
       // A page may give its buttons a `display`, which outranks `hidden`.
       const show = (button, on) => { button.hidden = !on; button.style.display = on ? '' : 'none'; };
       const menu = w.wasm_pause_state();
-      show(menuButton, menu !== 0);
+      // A card is left by picking from it, so neither button has anything to do.
+      const card = cardUp() !== 0;
+      if (cardWasUp !== card) { cardWasUp = card; showSound(); }
+      show(menuButton, menu !== 0 && !card);
       label(menuButton, menu === 2 ? 'Resume' : 'Menu', small || (form && menu !== 2) || 'P' in buttonKeys ? '' : 'P');
       const log = w.wasm_log_state();
-      show(logButton, log !== 0 && form === null);
+      show(logButton, log !== 0 && form === null && !card);
       label(logButton, `Log: ${log === 2 ? 'off' : 'on'}`, small || log !== 2 || 'L' in buttonKeys ? '' : 'L');
       // A button declared `waits` is disabled while a choice set is open (P74-26, D-373).
       scriptButtons.forEach(({ button, text, key }, i) => {
@@ -493,7 +503,7 @@
         label(pictureToggle, pictureShown ? pictureToggle.dataset.hide || 'Hide picture' : pictureToggle.dataset.show || 'Show picture');
       }
       // On a phone the menu's rows are under the picture, which may be off the screen.
-      if (!form && small && open && !menuWasOpen) stage.scrollIntoView({ block: 'nearest' });
+      if (!form && small && open && !menuWasOpen && cardUp() !== 1) stage.scrollIntoView({ block: 'nearest' });
       if (form && open !== menuWasOpen) {
         if (open) {
           command.blur();
@@ -544,13 +554,26 @@
     const press = (code) => { w.wasm_on_key_down(code); acted(); };
 
     // A new game rolls from the clock; the seed stays with the run through rewinds (D-184).
+    // The page's title names a game whose script gives none. A text-first page tells its opening
+    // and its ending in the transcript, and a page with a Start button of its own has its opening.
+    let begun = false;
+    const useCards = () => {
+      if (form) return;
+      const title = encoder.encode(document.title).subarray(0, LINE_BYTES);
+      bytesAt(w.wasm_query_ptr(), title.length).set(title);
+      // Picking Start is the click a browser needs before sound may play, so a player who has
+      // never chosen gets the game's sound; the card has the switch.
+      if (w.wasm_use_cards(title.length, begun || startButton ? 0 : 1) && !soundChosen) wanted = true;
+      begun = true;
+    };
     const newGame = () => {
       w.wasm_init(Number(deck || 0), Date.now() >>> 0, (Math.random() * 0x100000000) >>> 0);
       running = true;
       enableSaves();
       w.wasm_set_volumes(sound.music, sound.effects);
-      w.wasm_set_sound(audio ? 1 : 0);
       loadProfile();
+      useCards();
+      showSound();
       buildButtons();
       if (own.began) own.began(page);
       draw();
@@ -689,7 +712,7 @@
       if (!running || (wanted && navigator.userActivation && !navigator.userActivation.isActive)) return;
       window.removeEventListener('click', startWanted);
       window.removeEventListener('keydown', startWanted);
-      if (wanted) toggleSound();
+      if (wanted) setSound(true);
     };
     window.addEventListener('click', startWanted);
     window.addEventListener('keydown', startWanted);

@@ -1,5 +1,6 @@
 # Signal 47: entry script, Act I rooms, exits, goals, and modular includes
 
+title "Signal 47"
 save version 1
 limit commands 80
 

@@ -4635,6 +4635,32 @@ test "P74-23 / D-372: a status line's widest fill counts a negative range's minu
     try testing.expectEqualStrings("StatusTooWide", refused.kind());
 }
 
+test "P76-07: a title is one row of 1 to 48 characters, given once, and Start keeps its words" {
+    const testing = std.testing;
+    const hall = "\nscene Hall:\n  cast: Hero\n";
+    // Counted in characters, not bytes: 48 of two bytes each.
+    const longest = comptime blk: {
+        var text: []const u8 = "";
+        for (0..48) |_| text = text ++ "é";
+        break :blk text;
+    };
+    inline for (.{ "title \"Signal 47\"", "title \"" ++ longest ++ "\"", "title: none", "phrase MenuContinue: \"\"\nphrase MenuUndo: \"\"" }) |line|
+        try testing.expect(check_source(testing.allocator, line ++ hall).is_valid);
+    inline for (.{
+        "title \"\"",
+        "title \"" ++ longest ++ "e\"",
+        "title \"Signal\\n47\"",
+        "title: some",
+        "title Signal",
+        "title \"A\"\ntitle \"B\"",
+        "title: none\ntitle: none",
+        "phrase MenuStart: \"\"",
+    }) |line| {
+        errdefer std.debug.print("accepted: {s}\n", .{line});
+        try testing.expect(!check_source(testing.allocator, line ++ hall).is_valid);
+    }
+}
+
 test "P76-01: a spelling 2.0 removes warns where it is written, and still compiles" {
     const testing = std.testing;
     const src =

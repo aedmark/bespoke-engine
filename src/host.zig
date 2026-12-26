@@ -470,6 +470,20 @@ pub fn restart_run(vm: *VM, compiled: *const CompiledProgram, endings: *Endings,
     try fire_restarted(vm, compiled, actor);
 }
 
+/// What the script's `game over` said (P76-07, D-390), for the ending card; read on the tick
+/// that ended the game. Null while the game goes on.
+pub fn ending_text(world: *const World, lines: []const SpeechLine) ?[]const u8 {
+    if (!game_over(world)) return null;
+    // `game over` halts its handler after saying its text as the stage, so its line is the last
+    // the stage says unless another handler narrates in the same tick.
+    var i = lines.len;
+    while (i > 0) {
+        i -= 1;
+        if (std.mem.eql(u8, lines[i].speaker, "Scene")) return lines[i].text;
+    }
+    return "";
+}
+
 /// What the game menu reads from the game (P76-02, D-384); a host calls it before each event
 /// and draw. `program` is null for a host that runs no script.
 pub fn sync_menu(menu: *@import("display/menu.zig").GameMenu, world: *const World, program: ?*const CompiledProgram, player: EntityId) void {

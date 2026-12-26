@@ -1,3 +1,5 @@
+title "Valerius and the Bread"
+
 scene Greyhold Store:
 cast: Valerius, Hesper, Brann, Tam
 props: Loaf

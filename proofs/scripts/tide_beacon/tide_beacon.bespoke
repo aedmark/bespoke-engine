@@ -2,6 +2,8 @@
 # Four palette cycles animate one static 320x180 PNG backdrop and the Keeper's hand lantern
 # at 60 Hz while world state stays discrete and deterministic.
 
+title "The Tide Beacon"
+
 scene Moonlit Cove:
   cast: CoveKeeper
   props: Brazier, Waterfall, TidePool

@@ -167,6 +167,8 @@ pub const UserAction = union(enum) {
     dialogue_choice: u8, // Index of selected dialogue option (P7-04, D-009)
     dismiss_dialogue,
     toggle_pause,
+    /// The ending card's Undo (P76-07, D-390): the host restores the run before the last move.
+    undo,
     step_tick,
     speed_slower,
     speed_faster,
@@ -1650,6 +1652,12 @@ pub const DisplayWindow = struct {
     /// hide it (P74-29, D-379). A host sets it from its program, where it is on unless the script
     /// says `log: stays` (P76-06, D-388); a window no host has told keeps its log.
     log_fades: bool = false,
+    /// This host opens and ends a game with a card (P76-07, D-390). Off for a host that does
+    /// neither, whose player types an ending.
+    cards: bool = false,
+    /// The display frame the game was over by and its last line read, so the ending is seen
+    /// before its card covers the stage.
+    ended_at: ?u64 = null,
     /// The player hid the log; replies open message boxes until they show it again.
     log_hidden: bool = false,
     /// The display frame the newest line was first drawn on; null until it is.
@@ -4204,6 +4212,7 @@ pub const DisplayWindow = struct {
     pub fn render_frame(self: *DisplayWindow, raw: *const RenderFrame, is_paused: bool) void {
         // Before the headless return, so the bar's input rules follow the ask with no canvas.
         self.follow_ask(raw);
+        self.follow_ending();
         if (self.is_headless or self.canvas == null) return;
         const frame = self.moved(raw);
         const active_vs = self.sync_verbset(frame);
@@ -4219,7 +4228,8 @@ pub const DisplayWindow = struct {
         }
 
         // Trigger procedural music and cue audio reactions (P16-01, P16-03, D-019)
-        self.audio_bridge.hold_music(self.holds_clock());
+        // The score plays on under the ending card, which is part of the game, not a pause in it.
+        self.audio_bridge.hold_music(self.holds_clock() and self.menu.card != .ending);
         self.audio_bridge.preview_music(self.menu.open and self.menu.page == .sound);
         self.audio_bridge.process_scene_and_cues(frame.get_current_scene(), frame.get_current_score());
         display_mod.follow_music_clock(self.audio_bridge, frame.get_music_score(), frame.music_clock, frame.music_armed, frame.music_layers, frame.music_fades);
@@ -5158,7 +5168,14 @@ pub const DisplayWindow = struct {
     /// Brings what the menu shows up to date with the window: the slots its save list holds and
     /// what this window can do. The browser's host sets its own offers.
     fn sync_menu(self: *DisplayWindow) void {
-        for (&self.menu.occupied, 0..) |*held, i| held.* = self.save_manager.slots[i].occupied;
+        self.menu.newest = null;
+        for (&self.menu.occupied, 0..) |*held, i| {
+            const info = &self.save_manager.slots[i];
+            held.* = info.occupied;
+            if (!info.occupied or (info.corrupted and !info.has_backup)) continue;
+            const best = if (self.menu.newest) |n| self.save_manager.slots[n].metadata.timestamp else null;
+            if (best == null or info.metadata.timestamp > best.?) self.menu.newest = @intCast(i);
+        }
         self.menu.offers.music = if (self.audio_bridge.soundtrack) |st| st.tracks.len > 0 else false;
         if (!self.menu_host_offers) {
             self.menu.offers.slots = menu_mod.SLOTS;
@@ -5166,6 +5183,53 @@ pub const DisplayWindow = struct {
             self.menu.offers.sound = self.audio_bridge.audio_enabled;
             self.menu.offers.state = self.dev_hud;
         }
+    }
+
+    /// Display frames an ending is on the stage before its card, at 60 a second.
+    pub const ENDING_PAUSE: u64 = 90;
+
+    /// The opening card (P76-07, D-390), over a game that is loaded and has not begun.
+    pub fn open_title(self: *DisplayWindow, title: []const u8) void {
+        self.menu.set_name(title);
+        if (comptime builtin.os.tag != .freestanding) if (!self.menu_host_offers) self.save_manager.refresh_slots();
+        self.sync_menu();
+        self.show_card(.opening);
+    }
+
+    fn show_card(self: *DisplayWindow, card: menu_mod.Card) void {
+        // A half-typed command has nowhere to go under a card.
+        self.command_bar_focused = false;
+        self.command_len = 0;
+        self.menu.show_card(card);
+    }
+
+    /// Whether an ended game gets its card: a script that leaves every entry out has none, and
+    /// its player types an ending.
+    pub fn ending_card(self: *const DisplayWindow) bool {
+        if (!self.cards) return false;
+        var menu = self.menu;
+        menu.page = .ending;
+        var buf: [menu_mod.MAX_ROWS]menu_mod.Row = undefined;
+        return menu.rows(&buf).len > 0;
+    }
+
+    /// Brings the ending card up once the game is over and its last words are read, and takes
+    /// it down when the run is replaced under it, as a developer's rewind does.
+    fn follow_ending(self: *DisplayWindow) void {
+        if (!self.menu.over) {
+            if (self.menu.card == .ending) self.menu.close();
+            self.ended_at = null;
+            return;
+        }
+        if (self.menu.open or !self.cards) return;
+        const reading = self.messages.pending() or self.balloons.count > 0 or if (self.talk_messages) |m| m.pending() else false;
+        // A clock set back, as a page's is when it loads, starts the pause again.
+        const at = if (reading or (self.ended_at orelse 0) > self.animation_clock) null else self.ended_at;
+        self.ended_at = at orelse self.animation_clock;
+        if (at == null or self.animation_clock - at.? < ENDING_PAUSE) return;
+        if (comptime builtin.os.tag != .freestanding) if (!self.menu_host_offers) self.save_manager.refresh_slots();
+        self.sync_menu();
+        if (self.ending_card()) self.show_card(.ending);
     }
 
     /// Opens the menu at `page`; one the game leaves out opens nothing.
@@ -5179,7 +5243,7 @@ pub const DisplayWindow = struct {
             else => true,
         };
         if (!allowed) return .none;
-        self.menu.show(page);
+        if (self.menu.over and self.ending_card()) self.show_card(.ending) else self.menu.show(page);
         self.play_sfx(.click);
         return .toggle_menu;
     }
@@ -5194,6 +5258,7 @@ pub const DisplayWindow = struct {
             .save => |slot| .{ .save_slot = slot },
             .load => |slot| .{ .load_slot = slot },
             .restart => .restart,
+            .undo => .undo,
             .sound => .toggle_sound,
             .volume => .set_volume,
             .quit => .quit,
@@ -5273,12 +5338,28 @@ pub const DisplayWindow = struct {
     /// The game menu (P76-02, D-384): a title, a status line, and one row for each choice.
     fn draw_menu(self: *DisplayWindow) void {
         self.sync_menu();
-        self.fill_rect(0, 0, self.width, self.height, Color{ .r = 5, .g = 8, .b = 18, .a = 150 });
+        const opening = self.menu.card == .opening;
+        self.fill_rect(0, 0, self.width, self.height, Color{ .r = 5, .g = 8, .b = 18, .a = if (opening) 170 else 150 });
         const box = self.menu.panel(self.width, self.height);
-        self.fill_rect(box.x, box.y, box.w, box.h, Color{ .r = 12, .g = 19, .b = 34, .a = 250 });
-        self.draw_rect_outline(box.x, box.y, box.w, box.h, Color.wp_hover);
-        self.draw_centred(self.menu.title(), box.y + 24, box, 4, Color.white);
-        self.draw_centred(self.menu.status(), box.y + 70, box, 2, Color.status_running);
+        if (opening and self.show_stage_chrome and !self.hud_hidden_active) {
+            // The verb and command bars have nothing to act on before the game begins.
+            const bars = 88;
+            self.fill_rect(0, self.height - bars, self.width, bars, Color{ .r = 5, .g = 8, .b = 18 });
+        }
+        if (self.menu.page == .opening) {
+            self.draw_title(box);
+        } else {
+            self.fill_rect(box.x, box.y, box.w, box.h, Color{ .r = 12, .g = 19, .b = 34, .a = 250 });
+            self.draw_rect_outline(box.x, box.y, box.w, box.h, Color.wp_hover);
+            self.draw_centred(self.menu.title(), box.y + 24, box, 4, Color.white);
+            if (self.menu.page != .ending) self.draw_centred(self.menu.status(), box.y + 70, box, 2, Color.status_running);
+        }
+        if (self.menu.page == .ending) {
+            var lines: [menu_mod.ENDING_ROWS][]const u8 = undefined;
+            for (self.menu.ended_rows(self.width, &lines), 0..) |line, i|
+                self.draw_centred(line, box.y + 72 + @as(i32, @intCast(i)) * menu_mod.ENDING_ROW, box, 2, Color.hud_text);
+            self.draw_centred(self.menu.status(), self.menu.row_rect(0, self.width, self.height).y - 30, box, 2, Color.status_running);
+        }
         if (self.menu.page == .help) self.draw_menu_help(box);
 
         var buf: [menu_mod.MAX_ROWS]menu_mod.Row = undefined;
@@ -5298,6 +5379,27 @@ pub const DisplayWindow = struct {
                 },
             }
         }
+    }
+
+    /// The game's title, as large as fits in two rows, and the card's status line under it.
+    fn draw_title(self: *DisplayWindow, box: menu_mod.Rect) void {
+        const text = self.menu.title();
+        var rows: [3][]const u8 = undefined;
+        var scale: i32 = 9;
+        const count = while (true) : (scale -= 1) {
+            const n = dialogue_panel.wrap(text, @intCast(@divTrunc(box.w, font.char_width(scale))), &rows);
+            if (n <= 2 or scale == 2) break @min(n, 2);
+        };
+        const line_h = (font.FONT_HEIGHT + 3) * scale;
+        const rows_top = self.menu.row_rect(0, self.width, self.height).y;
+        var y = box.y + @divTrunc(rows_top - 40 - box.y - @as(i32, @intCast(count)) * line_h, 2);
+        for (rows[0..count]) |row| {
+            const x = box.x + @divTrunc(box.w - font.text_width(row, scale), 2);
+            self.draw_text(row, x + scale, y + scale, scale, Color{ .r = 5, .g = 8, .b = 18 });
+            self.draw_text(row, x, y, scale, Color.white);
+            y += line_h;
+        }
+        self.draw_centred(self.menu.status(), rows_top - 30, box, 2, Color.status_running);
     }
 
     fn draw_centred(self: *DisplayWindow, text: []const u8, y: i32, box: menu_mod.Rect, scale: i32, col: Color) void {
@@ -6452,6 +6554,61 @@ test "D-142: an empty focused command bar lets a number key answer the open choi
     try testing.expectEqual(UserAction{ .dialogue_choice = 0 }, Input.key(&window, &frame, c.SDLK_KP_1));
     window.command_bar_text_event("1");
     try testing.expectEqual(@as(usize, 0), window.command_len);
+}
+
+test "P76-07: an ending is seen before its card, and Continue is the newest save that reads" {
+    const testing = std.testing;
+    var sm = try save_mod.SaveManager.init(testing.allocator, testing.io, ".zig-cache/tmp");
+    defer sm.deinit();
+    var win = try DisplayWindow.init(testing.io, "Cards", 1280, 720);
+    defer win.deinit();
+    win.attach_save_manager(&sm);
+    win.menu_host_offers = true;
+    win.menu.offers = .{ .slots = menu_mod.SLOTS, .restart = true };
+    for ([_]i64{ 4, 9, 7, 9 }, 0..) |time, i| {
+        sm.slots[i].occupied = true;
+        sm.slots[i].corrupted = false;
+        sm.slots[i].metadata.timestamp = time;
+    }
+    win.sync_menu();
+    try testing.expectEqual(@as(?u8, 1), win.menu.newest);
+    // A damaged save with no backup is passed over.
+    sm.slots[1].corrupted = true;
+    sm.slots[1].has_backup = false;
+    sm.slots[3].occupied = false;
+    win.sync_menu();
+    try testing.expectEqual(@as(?u8, 2), win.menu.newest);
+
+    var frame = std.mem.zeroes(RenderFrame);
+    const At = struct {
+        fn draw(w: *DisplayWindow, f: *RenderFrame, clock: u64) ?menu_mod.Card {
+            w.animation_clock = clock;
+            w.render_frame(f, false);
+            return w.menu.card;
+        }
+    };
+    // Off, an ending is typed. On, it waits out its pause, from the last box read.
+    win.menu.over = true;
+    _ = At.draw(&win, &frame, 100);
+    try testing.expectEqual(@as(?menu_mod.Card, null), At.draw(&win, &frame, 900));
+    win.cards = true;
+    win.queue_message("Keeper", "The edge was loose.");
+    _ = At.draw(&win, &frame, 1000);
+    try testing.expectEqual(@as(?menu_mod.Card, null), At.draw(&win, &frame, 2000));
+    win.messages.clear();
+    try testing.expectEqual(@as(?menu_mod.Card, null), At.draw(&win, &frame, 1999 + DisplayWindow.ENDING_PAUSE));
+    try testing.expectEqual(@as(?menu_mod.Card, .ending), At.draw(&win, &frame, 2000 + DisplayWindow.ENDING_PAUSE));
+    // A run replaced under the card takes it down.
+    win.menu.over = false;
+    try testing.expectEqual(@as(?menu_mod.Card, null), At.draw(&win, &frame, 3000));
+    try testing.expect(!win.menu.open);
+    // The menu's key opens the card at once, and a game with every entry left out has none.
+    win.menu.over = true;
+    _ = win.open_menu(.main);
+    try testing.expectEqual(@as(?menu_mod.Card, .ending), win.menu.card);
+    win.menu.close();
+    win.menu.offers = .{};
+    try testing.expect(!win.ending_card());
 }
 
 test "P76-02: the menu's keys, and the State page behind the developer HUD saves nothing" {

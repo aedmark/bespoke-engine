@@ -2,6 +2,9 @@
 # The tower's three landings are scenes. Each doorway mark is named for where it leads, and a
 # typed noun matches a mark's words, so "go to watch room" walks to the doorway (D-217, D-218).
 # Marks join in `marks:` order, so each list runs left to right along the floor.
+
+title "Lantern Watch"
+
 scene BellLanding: "Bell Landing"
   cast: Watcher, Keeper
   props: Bell

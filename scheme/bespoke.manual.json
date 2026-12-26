@@ -1098,11 +1098,11 @@
             "summary": "Forms that replace handlers which only say a line, guard a group of rooms, lock input for a beat, or end the game.",
             "synopsis": "respond <Prop>:  <Cue>[, <Cue>]: [<Speaker>:] \"text\"  otherwise: \"text\"   region <Name>: <Room>, <Room>   hands off | hands on   game over \"text\"",
             "tags": ["narrative", "dsl", "respond", "regions"],
-            "what": "A respond table answers verbs on a prop with no handler, optionally spoken by a named speaker; a region groups rooms for Here, enter and leave cues, and room hooks; hands off locks the player's input during a scripted beat; game over ends play and offers RESTART, RESTORE, and UNDO.",
+            "what": "A respond table answers verbs on a prop with no handler, optionally spoken by a named speaker; a region groups rooms for Here, enter and leave cues, and room hooks; hands off locks the player's input during a scripted beat; game over ends play and offers Undo, Restart, and Load on a card, or typed UNDO, RESTART, and RESTORE in a text-first game (D-390).",
             "how": [
               "Respond tables compile into the required RESP section; src/command.zig consults the command's first object's table, then its second's, after handlers that name the object and before the engine's own verb.",
               "Regions compile into the required REGN section; src/host.zig fires a region's enter and leave cues only at its edge and tries a region's BeforeAct, AfterAct, and NotHere after the room's.",
-              "hands off and hands on set an input lock the hosts check before typed lines, buttons, and world clicks; game over says its text and ends play with an ending prompt."
+              "hands off and hands on set an input lock the hosts check before typed lines, buttons, and world clicks; game over says its text and ends play; the window's ending card (src/display/menu.zig) or a typed prompt offers what comes next."
             ],
             "why": "Writing The Paper Kingdom against the spec showed most handlers only said one line. Putting those lines in data cut 146 handlers, and who speaks a line turned out to be the one choice a table needs.",
             "why_basis": "recorded",

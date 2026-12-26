@@ -2010,7 +2010,9 @@
       if (!handle) return false;
     }
     const name = nameFor(handle ? handle.name : 'new_game');
-    const bytes = enc.encode(STUDIO_BUILD.starters[kind].split('{{name}}').join(name));
+    // The name as a player reads it, as `bespoke init` writes it (`src/scaffold.zig`).
+    const title = name.split('_').join(' ').replace(/(^| )[a-z]/g, (c) => c.toUpperCase());
+    const bytes = enc.encode(STUDIO_BUILD.starters[kind].split('{{name}}').join(name).split('{{title}}').join(title));
     const file = { path: 'scripts/main.bespoke', bytes, original: null, base: bytes, dirty: true, handle: null, isNew: true };
     const opened = await finishOpen({ name: handle ? handle.name : name, handle, writable: Boolean(handle) }, { files: [file], skipped: [], total: bytes.length });
     if (!opened) return false;

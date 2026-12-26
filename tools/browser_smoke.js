@@ -164,6 +164,10 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
       if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
       return result.result.value;
     };
+    // A real key, which counts as the player's own act, so sound may start on it.
+    const pressEnter = async () => {
+      for (const type of ['rawKeyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    };
     if (showcaseChecks) {
       await checkShowcase(cdp, evaluate, waitFor, new URL(pageUrl).origin, showcaseChecks);
       cdp.close();
@@ -239,6 +243,10 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
         for (let i = 0; i < d.length; i += 4) h = Math.imul(h ^ d[i] ^ (d[i + 1] << 8) ^ (d[i + 2] << 16), 16777619) >>> 0;
         return h;
       })()`);
+      // Start on the title card (P76-07): H is the game's only once the card is gone.
+      const titled = await frameDigest();
+      await pressEnter();
+      await waitFor('the Observatory behind its title card', async () => (await frameDigest()) !== titled);
       const beforeHint = await frameDigest();
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'h', code: 'KeyH', windowsVirtualKeyCode: 72 });
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'h', code: 'KeyH', windowsVirtualKeyCode: 72 });
@@ -375,7 +383,14 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
         throw new Error(`${error.message}; the page reports ${JSON.stringify(stuck)}`);
       });
       console.log(`ok  packed starter page over HTTP: ${colours} canvas colours`);
-      await evaluate("document.querySelector('#sound').click()");
+      // A drawn game opens on its title card, and picking Start is the click its sound waits for
+      // (P76-07); a page with a transcript or a Start button of its own has no card.
+      if (await evaluate("document.querySelector('#start, #command-form') === null")) {
+        await pressEnter();
+        await waitFor('the game behind its title card', () => evaluate(
+          "[...document.querySelectorAll('#controls button')].some((b) => b.textContent === 'Menu [P]' && b.getClientRects().length)"
+        ));
+      } else await evaluate("document.querySelector('#sound').click()");
       await waitFor('starter audio graph', () => evaluate("document.querySelector('#sound').textContent === 'Sound: on'"));
       console.log('ok  packed starter page: AudioWorklet ready');
       cdp.close();
@@ -390,14 +405,8 @@ async function smoke(pageUrl, { starter = false, layout = false, touchPageNames,
       throw new Error('proof page reported a startup error');
     }
 
-    const center = await evaluate(`(() => {
-      const button = document.querySelector('#sound');
-      button.scrollIntoView({ block: 'center' });
-      const box = button.getBoundingClientRect();
-      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    })()`);
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: center.x, y: center.y, button: 'left', clickCount: 1 });
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: center.x, y: center.y, button: 'left', clickCount: 1 });
+    // Start on the title card brings the game's sound with it (P76-07).
+    await pressEnter();
     let sounded;
     try {
       sounded = await waitFor('engine audio', async () => {

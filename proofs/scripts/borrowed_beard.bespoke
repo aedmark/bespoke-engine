@@ -1,3 +1,5 @@
+title "The Borrowed Beard"
+
 scene Inn Landing:
 cast: Tamsin, CaptainRook
 props: RookDoor, WashStand

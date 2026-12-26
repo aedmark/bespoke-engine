@@ -1,3 +1,5 @@
+title "Caustic Grog"
+
 scene Saltglass Stockade:
 cast: Mara, Ivo
 props: GrogBarrel, CellLock

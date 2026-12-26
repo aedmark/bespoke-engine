@@ -94,7 +94,15 @@ async function checkPhone(cdp, evaluate, waitFor, origin) {
 
   await phone(true);
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${watchTyping})()` });
-  await open('signal-47.html', "document.querySelector('#phone-panel .phone-verb')");
+  // The title card (P76-07): its rows are buttons under the picture, and Start is the touch the
+  // game's sound waits for.
+  await open('signal-47.html', find(button, 'Start'));
+  await sees('the title', '#phone-panel', 'Signal 47');
+  await fits('the title card');
+  assert(!await evaluate(`Boolean(${find('#controls button', 'Resume')})`), 'a card has a Resume button');
+  await tap(button, 'Start');
+  await sees('the game after its title', '#phone-panel .phone-verb', 'WALK');
+  await sees('sound from Start', '#sound', 'Sound: on');
   await fits('Signal 47');
 
   // The menu: a save, the volumes, and a load after the page is opened again.
@@ -108,6 +116,8 @@ async function checkPhone(cdp, evaluate, waitFor, origin) {
   await fits('the Sound page');
   await tap('#phone-panel .phone-volume:nth-last-child(2) button', '\u2212');
   await sees('a lower volume', '#phone-panel .phone-volume', 'Effects: 9');
+  await tap(button, 'Sound: on');
+  await sees('no sound from a touch', '#sound', 'Sound: off');
   await tap(button, 'Sound: off');
   await sees('sound from a touch', '#sound', 'Sound: on');
   await tap(button, 'Back');
@@ -116,7 +126,8 @@ async function checkPhone(cdp, evaluate, waitFor, origin) {
   await tap(button, 'Back');
   await tap(button, 'Resume');
   await sees('the game after the menu', '#phone-panel .phone-verb', 'WALK');
-  await open('signal-47.html', "document.querySelector('#phone-panel .phone-verb')");
+  await open('signal-47.html', find(button, 'Continue'));
+  await tap(button, 'Start');
   await tap('#controls button', 'Menu');
   await tap(button, 'Load');
   await tap(button, '2. Observation Deck');
@@ -166,7 +177,9 @@ async function checkPhone(cdp, evaluate, waitFor, origin) {
 
   // Held sideways the picture can be read, but a finger still has no keyboard for it.
   await phone(true, 812, 375);
-  await open('signal-47.html', "document.querySelector('#stage').getBoundingClientRect().width > 720");
+  await open('signal-47.html', `document.querySelector('#stage').getBoundingClientRect().width > 720 && ${find(button, 'Continue')}`);
+  await tap(button, 'Continue');
+  await sees('the last save', '#phone-panel .phone-log', '[Game restored.]');
   await type('#phone-panel input', 'inventory', '#phone-panel .phone-part-type button');
   await sees('the answer to a line typed sideways', '#phone-panel .phone-log:last-child', 'Operator: "Your pockets are empty');
   await fits('a phone held sideways');
@@ -175,6 +188,7 @@ async function checkPhone(cdp, evaluate, waitFor, origin) {
   // With a mouse and a wide screen the picture can be read, and the page is as it was.
   await phone(false);
   await open('signal-47.html', "document.querySelector('#controls button:not(#sound)')");
+  await evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))");
   assert(!await evaluate("document.querySelector('#phone-panel')?.getClientRects().length"), 'the phone panel shows on a wide screen');
   console.log('ok  phone: a wide screen has no panel');
 

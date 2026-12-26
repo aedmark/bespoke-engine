@@ -160,6 +160,7 @@ fn menu_rows(out: *Rows, w: *renderer.DisplayWindow) void {
     const menu = &w.menu;
     // The State page is a developer's graph, which only the picture can show.
     out.say(.title, menu.title());
+    if (menu.page == .ending) out.say(.note, menu.ended());
     out.say(.note, menu.status());
     if (menu.page == .help) {
         // The drawn page's own lines name a mouse and keys, unless the game wrote them.

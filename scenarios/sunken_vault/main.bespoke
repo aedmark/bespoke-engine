@@ -2,6 +2,7 @@
 # Six rooms, four palette colour cycles, timed turn events (torch life and tide surge),
 # and authored multi-tier hints.
 
+title "The Sunken Vault"
 clock: turns
 save version 1
 

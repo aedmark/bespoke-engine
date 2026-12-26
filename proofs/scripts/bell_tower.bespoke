@@ -1,3 +1,5 @@
+title "The Bell Tower"
+
 scene Bell Tower Base:
 cast: Maren
 props: Lantern, Brazier, Ivy, Stairwell

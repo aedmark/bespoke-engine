@@ -228,6 +228,9 @@ pub const CompiledProgram = struct {
     /// The message log fades once read, and L hides and shows it (P74-29, D-379): every
     /// `speech: log` game but one that says `log: stays` (P76-06, D-388).
     log_fades: bool = false,
+    /// `title` (P76-07, D-390): what the opening card says, empty for `title: none`, and null
+    /// when the script says neither, so the host names the game itself.
+    title: ?[]const u8 = null,
     /// `status:` lines (P74-19, D-368): the game's (empty scene) and each scene's own, in the
     /// optional `STAT` package section. Presentation only, so not part of the fingerprint.
     /// Strings are owned by `chunk.allocator`.
@@ -258,6 +261,7 @@ pub const CompiledProgram = struct {
             if (line.text) |t| self.chunk.allocator.free(t);
         }
         self.status_lines.deinit(self.chunk.allocator);
+        if (self.title) |t| self.chunk.allocator.free(t);
         for (self.exits.items) |e| for ([_][]const u8{ e.scene, e.mark, e.to_scene, e.to_mark }) |text| self.chunk.allocator.free(text);
         self.exits.deinit(self.chunk.allocator);
         self.art.deinit_owned(self.chunk.allocator);
@@ -2294,6 +2298,7 @@ pub const Codegen = struct {
             .speech = ast.speech orelse .log,
             .cards_centred = ast.cards_centred orelse false,
             .log_fades = ast.log_fades orelse ((ast.speech orelse .log) == .log),
+            .title = if (ast.title) |t| try mut_self.chunk.allocator.dupe(u8, t) else null,
             .status_lines = status_lines,
             .profile_key_buf = profile_buf,
             .profile_key_len = profile_len,

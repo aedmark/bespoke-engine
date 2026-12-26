@@ -21,7 +21,9 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'bespoke-shots-'));
 const SHOTS = [
   {
     name: 'signal-47.webp', page: 'signal-47.html', width: 1280, height: 720,
-    ready: "Boolean(document.querySelector('#stage'))",
+    // The panel's buttons exist once the game has drawn. Its first row is Start (P76-07).
+    ready: "document.querySelectorAll('#controls button').length > 1",
+    key: 'Enter',
     settleMs: 2500,
   },
   {
@@ -125,6 +127,7 @@ async function main() {
       await cdp.send('Emulation.setDeviceMetricsOverride', { width: shot.width, height: shot.height, deviceScaleFactor: 1, mobile: false });
       await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/${shot.page}` });
       await waitFor(`${shot.page} ready`, () => evalJs(shot.ready), 30000);
+      if (shot.key) await evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(shot.key)}, bubbles: true }))`);
       for (const line of shot.commands || []) {
         await evalJs(`(() => {
           document.querySelector('#command').value = ${JSON.stringify(line)};

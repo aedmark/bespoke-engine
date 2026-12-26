@@ -171,6 +171,15 @@ function stageHasPixels(selector) {
 }
 
 async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
+  // A drawn game waits behind its title card (P76-07); Enter picks its first row, which is Start
+  // until a game is saved, and Continue after.
+  const begin = async (...keys) => {
+    await waitFor('the title card', () => evaluate('window.parityWasm?.wasm_card() === 1'));
+    await evaluate(`(() => {
+      for (const key of ${JSON.stringify([...keys, 'Enter'])}) window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    })()`);
+    assert.equal(await evaluate('window.parityWasm.wasm_card()'), 0, 'Enter did not leave the title card');
+  };
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${observePage})(); (${observeAudio})();` });
   const homeUrl = new URL('/', origin).href;
   await waitFor('homepage', () => evaluate(`location.href === ${JSON.stringify(homeUrl)} && document.readyState === 'complete'`));
@@ -239,6 +248,13 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
         }
         console.log(`ok  ${id}: ${commands.at(-1)[1]}`);
       } else if (id === 'signal_47') {
+        await waitFor('the title card', () => evaluate('window.parityWasm?.wasm_card() === 1'));
+        assert(await evaluate(`(async () => {
+          const before = window.parityWasm.wasm_get_tick();
+          await new Promise(done => setTimeout(done, 2500));
+          return window.parityWasm.wasm_get_tick() === before;
+        })()`), 'the clock ran behind the title card');
+        await begin();
         await waitFor('stage engine', () => evaluate('window.parityWasm?.wasm_get_tick() > 0'));
         assert(await evaluate(`(${stageHasPixels})('#stage')`), 'Signal 47 stage is blank');
         assert.deepEqual(await evaluate(`(${signalResult})()`), { focused: true, facts: -1 },
@@ -269,6 +285,7 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
         // The game menu (P76-02, D-384): the page's button opens it and stops the clock, a click
         // on the stage waits, and P goes on.
         await cdp.send('Page.navigate', { url });
+        await begin();
         await waitFor('a running Signal 47', () => evaluate('window.parityWasm?.wasm_get_tick() >= 1'));
         const paused = await evaluate(`(async () => {
           const w = window.parityWasm;
@@ -297,12 +314,18 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
         assert(saved.second && !saved.first, 'the menu did not save Signal 47 to its second slot');
         assert.equal(saved.state, 1, 'P did not close the menu after a save');
         await cdp.send('Page.navigate', { url });
-        await waitFor('a reloaded Signal 47', () => evaluate('window.parityWasm?.wasm_get_tick() === 0 || window.parityWasm?.wasm_get_tick() >= 1'));
+        await begin('ArrowDown');
         const loaded = await menuKeys(['p', 'ArrowDown', 'ArrowDown', 'Enter', '2']);
         assert.equal(loaded.tick, saved.tick, 'the menu did not load the saved Signal 47');
         assert.equal(loaded.state, 1, 'loading a game did not close the menu');
-        await evaluate("localStorage.removeItem('bespoke-save:' + location.pathname + ':2')");
         console.log(`ok  signal_47: the menu saves to slot 2 and loads it after a reload (tick ${loaded.tick})`);
+
+        // Continue, the title card's first row once a game is saved, loads the newest one.
+        await cdp.send('Page.navigate', { url });
+        await begin();
+        assert.equal(await evaluate('window.parityWasm.wasm_get_tick()'), saved.tick, 'Continue did not load the saved Signal 47');
+        await evaluate("localStorage.removeItem('bespoke-save:' + location.pathname + ':2')");
+        console.log('ok  signal_47: the title card holds the clock, starts the game, and continues a saved one');
 
         // The menu's Sound page (P76-03, D-385): Music two steps down and Effects one, by keys,
         // kept by the page and back after a reload with no Sound button pressed.
@@ -315,9 +338,9 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
           'ArrowDown', 'ArrowLeft', 'ArrowLeft', 'ArrowDown', 'ArrowLeft', 'p']);
         const quieter = await volumes();
         assert.deepEqual([quieter.music, quieter.effects], [8, 9], 'the Sound page did not set the Signal 47 volumes');
-        assert.equal(quieter.kept, '{"on":false,"music":8,"effects":9}', 'the page did not keep the volumes');
+        assert.equal(quieter.kept, '{"on":true,"music":8,"effects":9}', 'the page did not keep the volumes');
         await cdp.send('Page.navigate', { url });
-        await waitFor('a reloaded Signal 47', () => evaluate('window.parityWasm?.wasm_get_tick() >= 1'));
+        await begin();
         const back = await volumes();
         assert.deepEqual([back.music, back.effects], [8, 9], 'the volumes did not come back after a reload');
         await evaluate("localStorage.removeItem('bespoke-sound:' + location.pathname)");
@@ -328,6 +351,7 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
         // the Spare Fuse, which the item tray then draws. The native stage tests in
         // scenarios/signal_47/game_test.zig pin these canvas points and the replies.
         await cdp.send('Page.navigate', { url });
+        await begin();
         await waitFor('a fresh Signal 47', () => evaluate('window.parityWasm?.wasm_get_tick() >= 3'));
         const click = (x, y) => evaluate(`(${canvasClick})(${x}, ${y})`);
         const tray = () => evaluate(`(${regionHash})('#stage', 480, 642, 1280, 720)`);
@@ -342,6 +366,7 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
         await waitFor('the Spare Fuse in the item tray', async () => (await tray()) !== emptyTray, 20000);
         console.log('ok  signal_47: canvas clicks select USE, open the locker, and take the fuse into the tray');
       } else {
+        await begin();
         await waitFor('synth engine', () => evaluate('window.parityWasm?.wasm_get_tick() > 0'));
         for (const audition of synthChecks[id]) {
           const auditionTicks = await evaluate(`(() => {

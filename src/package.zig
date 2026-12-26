@@ -6,6 +6,7 @@ const spatial_mod = @import("spatial.zig");
 const bytecode_mod = @import("bytecode.zig");
 const codegen_mod = @import("compiler/codegen.zig");
 const status_mod = @import("status.zig");
+const text_limits = @import("text_limits.zig");
 const parser_mod = @import("compiler/parser.zig");
 const draft_mod = @import("draft.zig");
 const society_mod = @import("society.zig");
@@ -263,6 +264,10 @@ pub const Section = enum(u8) {
     /// unless its script has `log: stays`. A package without it, such as one from 1.x, keeps
     /// the log on screen.
     log_fades,
+    /// The game's title (P76-07, D-390): a u16-length string, empty for `title: none`. Optional:
+    /// a reader that skips it names the game itself, or has no opening card to name. Written
+    /// only when a script says either.
+    title,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
@@ -272,7 +277,7 @@ pub const Section = enum(u8) {
     /// skip it and draw static QOI art (P49-01, D-190).
     pub fn flags(self: Section) u8 {
         return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets, .speech, .status, .player_unseen, .cards_centred, .log_fades => 0,
+            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets, .speech, .status, .player_unseen, .cards_centred, .log_fades, .title => 0,
             else => SECTION_REQUIRED,
         };
     }
@@ -294,7 +299,7 @@ pub const SECTION_TAGS = [_][4]u8{
     "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
     "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
     "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*, "ORGP".*, "RNGE".*, "KEPT".*, "STAT".*,
-    "BTWT".*, "UNSN".*, "CRDS".*, "LOGF".*,
+    "BTWT".*, "UNSN".*, "CRDS".*, "LOGF".*, "TITL".*,
 };
 
 comptime {
@@ -2723,6 +2728,7 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         .player_unseen => return compiled.player_unseen and try done(w.writeByte(1)),
         .cards_centred => return compiled.cards_centred and try done(w.writeByte(1)),
         .log_fades => return compiled.log_fades and try done(w.writeByte(1)),
+        .title => return if (compiled.title) |t| try done(write_str(w, t)) else false,
         .speech => return compiled.speech != .log and try done(w.writeByte(@intFromEnum(compiled.speech))),
         .status => return used(compiled.status_lines.items.len) and try done(write_status(w, compiled.status_lines.items)),
         .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
@@ -4036,6 +4042,17 @@ pub fn load_package_linked(
         log_fades = true;
         try finish(&stream);
     };
+    var title: ?[]const u8 = null;
+    errdefer if (title) |t| allocator.free(t);
+    if (comptime linked.contains(.title)) if (table.get(.title)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        const text = try read_str(allocator, &stream);
+        title = text;
+        // Untrusted: a title the compiler would refuse is refused here.
+        const columns = std.unicode.utf8CountCodepoints(text) catch return error.InvalidPlayerText;
+        if (columns > text_limits.TITLE_COLUMNS or std.mem.indexOfScalar(u8, text, '\n') != null) return error.InvalidPlayerText;
+        try finish(&stream);
+    };
     var status_lines: std.ArrayListUnmanaged(status_mod.Line) = .empty;
     errdefer free_status(allocator, &status_lines);
     if (comptime linked.contains(.status)) if (table.get(.status)) |bytes| {
@@ -4324,6 +4341,7 @@ pub fn load_package_linked(
         .speech = speech,
         .cards_centred = cards_centred,
         .log_fades = log_fades,
+        .title = title,
         .status_lines = status_lines,
         .fingerprint = fingerprint,
         .art = art,
@@ -5399,6 +5417,36 @@ test "D-379, P76-06: a log fades unless the script says it stays or shows none, 
     byte[0] = 0;
     reseal_for_test(pkg.items);
     try testing.expectError(error.InvalidSpeech, load_for_test(pkg.items));
+}
+
+test "P76-07: a title rides in an optional TITL section, empty for none, and a bad one is refused" {
+    const testing = std.testing;
+    const scene = "scene: Green\ncast: Tamsin\nmarks: Line\n";
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    // A game that says nothing is named by its host, which must not take it for `none`.
+    try package_of(testing.allocator, scene, &pkg);
+    try testing.expect(!(try sections_of(pkg.items)).contains(.title));
+    {
+        var loaded = try load_for_test(pkg.items);
+        defer loaded.deinit();
+        try testing.expect(loaded.title == null);
+    }
+    inline for (.{ .{ "title: none\n", "" }, .{ "title \"The Green\"\n", "The Green" } }) |case| {
+        pkg.clearRetainingCapacity();
+        try package_of(testing.allocator, case[0] ++ scene, &pkg);
+        var loaded = try load_for_test(pkg.items);
+        defer loaded.deinit();
+        try testing.expectEqualStrings(case[1], loaded.title.?);
+    }
+    try testing.expect(Section.title.flags() == 0);
+    const bytes = section_slice(pkg.items, .title);
+    const last = bytes.len - 1;
+    for ([_]u8{ '\n', 0xff }) |bad| {
+        bytes[last] = bad;
+        reseal_for_test(pkg.items);
+        try testing.expectError(error.InvalidPlayerText, load_for_test(pkg.items));
+    }
 }
 
 test "D-221: buttons ride in an optional BTNS section, and a bad key is refused" {

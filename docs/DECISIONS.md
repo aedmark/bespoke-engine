@@ -4978,6 +4978,23 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** no key at all (nothing on the desktop would bring a faded log back); a Log entry in the game menu (a second home for the page's button; it can still be added if desktop players ask to hide the log).
 
+## D-390 Every Game Opens on a Card and Ends on One (2026-12-25, status: accepted; P76-07, carries out D-382)
+
+**Context.** A game began the moment its page loaded, with no title, no way to pick up the last save but the menu, and no sound, since a browser plays none before a click. It ended on a line of text that asked for a typed RESTART, RESTORE, or UNDO, which a player with a mouse or a finger may never have typed before. The maintainer chose on 2026-12-25 that the script names its game and that the ending offers Undo.
+
+**Decision.**
+1. `title "Signal 47"` names the game, 1 to 48 characters, stored in an optional `TITL` section. A game without the line still gets its card, named by the page's title or by its file or folder; `title: none` leaves the card out.
+2. The opening card holds Continue (the newest save that reads, when there is one), Start, the sound switch, Help, and on the desktop Quit. The world is loaded behind it and its clock waits.
+3. The ending card holds what `game over` said, Undo while there is a move to take back, Restart, and Load. It waits a second and a half after the last words are read, and P brings it at once. Restart does not ask, since nothing is left to lose.
+4. Both are pages of the game menu, not new screens, so every way of playing reaches them. Only a pick leaves a card.
+5. A click, a button, a choice, and a note are moves that UNDO takes back, on the card and typed. Before, UNDO after a click went back to before the last typed line.
+6. On a page with an opening card, a player who has never chosen has sound on from Start. The kept choice wins from then on.
+7. A text-first page tells its opening and its ending in its transcript, and a page with a Start button of its own has its opening; neither gets a card. `bespoke run --dev-hud` starts at once.
+
+**Consequences.** One optional section, no opcode or save version, and no change to a tick, a transcript, or a save's layout. Two new exports, `wasm_use_cards` and `wasm_card`; a page that never calls the first is as it was. A browser save now carries its place in the order of saves as its time. The desktop's clock stops once a game is over, as the browser's has since D-351. The card needs `game over`: a story that stops without saying so, as Signal 47 does, still has no ending card.
+
+**Alternatives:** the title from the page or file alone (a script could not name its game in both hosts); no Undo on the card (the typed prompt offered it, so a clicking player would lose it); sound off until the player asks, as before (Start is the click the browser wants, and the switch is on the card).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

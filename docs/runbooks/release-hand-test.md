@@ -57,6 +57,7 @@ The pause part passed for 1.16.0 (maintainer, 2026-12-23). The menu (P76-02) has
 zig build && zig-out/bin/bespoke run scenarios/signal_47/main.bespoke
 ```
 
+- [ ] The window opens on a card reading "Signal 47", over a dim, still room, with no music (P76-07). It lists Start, Sound, Help, and Quit; Continue comes first once a slot is saved. Esc and P leave it up. Pick Start: the room and the music go.
 - [ ] Press P while the room is moving and music plays. The menu opens, headed "Paused"; the room and the music stop. It lists Resume, Save, Load, Restart, Sound, Help, and Quit, and no State.
 - [ ] Press P again. The room and the music go on, with no other key pressed.
 - [ ] Press P, save to slot 2, and read "[Game saved.]". Save to it again: it asks first. Resume; the game goes on.
@@ -65,6 +66,7 @@ zig build && zig-out/bin/bespoke run scenarios/signal_47/main.bespoke
 - [ ] Quit and run the game again: the volumes are as you left them.
 - [ ] Pick Restart, then Restart again. The game is back at its start and running, and slot 2 still loads.
 - [ ] Play for a few seconds, press P, and load that slot. The game goes on from the save without F8 or Space.
+- [ ] Quit and run the game again. Continue loads the newest save and the game runs on.
 - [ ] Press F5, play on, then press F9. The game goes back to the F5 moment and keeps running.
 - [ ] Stay in the Observation Deck for thirty seconds. The music comes round every ten seconds with no stumble on the first beat.
 - [ ] With no menu or console open, press Space, N, and R. The clock neither pauses, steps, nor rewinds.

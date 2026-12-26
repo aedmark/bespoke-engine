@@ -4,6 +4,7 @@
 # four characters; and a score out of fifteen. Every room is written once, in the Surveys
 # handler: a move fires Surveys and the turn settles before the next command (D-270).
 
+title "The Paper Kingdom"
 clock: turns
 save version 1
 limit commands 160

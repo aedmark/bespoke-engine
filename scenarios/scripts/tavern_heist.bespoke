@@ -1,6 +1,8 @@
 # BeSpoke Narrative Scenario: The Tavern Heist
 # Engine-as-Spine * Flat Relational Facts * Cooperative Fibers * Reactive When Rules
 
+title "The Tavern Heist"
+
 scene Tavern:
   cast: Guard, Bard, Cat
   props: Fireplace, BarCounter, WineCask

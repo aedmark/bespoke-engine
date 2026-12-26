@@ -109,7 +109,7 @@ The player shell:
 
 Better defaults:
 - [x] P76-06 What a game shows when its script says nothing. `log: fades` becomes the default, and `log: stays` keeps the old one; cards stay at the bottom. Done 2026-12-24 (D-388): the compiler sets it, a 1.x package keeps its log, an ended game's log stays up, and Help names the L key.
-- [ ] P76-07 An opening and an ending every game has: a title card with Start and Continue, which also gives the browser the click it needs before sound may play, and an ending card with Restart and Load in place of a typed prompt.
+- [x] P76-07 An opening and an ending every game has: a title card with Start and Continue, which also gives the browser the click it needs before sound may play, and an ending card with Restart and Load in place of a typed prompt. Done 2026-12-25 (D-390): two pages of the game menu in both hosts, a `title` line, Undo on the ending card, and clicks that UNDO takes back.
 
 Supporting work:
 - [ ] P76-08 One spelling for each form: remove the alternates D-347 lists, each with an error that names the replacement, and a `bespoke` command that rewrites an old script.

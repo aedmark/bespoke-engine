@@ -1,3 +1,5 @@
+title "The Cinder Table"
+
 scene TheCinderTable:
 cast: Maren, Ossic, Ines
 props: TallyBoard, Tokens

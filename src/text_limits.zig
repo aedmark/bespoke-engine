@@ -44,6 +44,10 @@ pub const STATUS_COLUMNS: usize = 76;
 /// A status line's bytes: four per column covers any UTF-8 character.
 pub const STATUS_TEXT: usize = STATUS_COLUMNS * 4;
 
+/// A game's title (P76-07, D-390): two rows of the opening card at a size read across a room.
+pub const TITLE_COLUMNS: usize = 48;
+pub const TITLE_TEXT: usize = TITLE_COLUMNS * 4;
+
 /// The longest prefix of `text` within `max_bytes` that ends on a whole UTF-8 character.
 pub fn utf8_prefix(text: []const u8, max_bytes: usize) []const u8 {
     if (text.len <= max_bytes) return text;

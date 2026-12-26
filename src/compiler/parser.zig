@@ -1090,6 +1090,9 @@ pub const AST = struct {
     /// `speech: log` (P76-06, D-388).
     log_fades: ?bool = null,
     log_line: u32 = 0,
+    /// `title "Signal 47"` (P76-07, D-390): what the opening card says. Empty for `title: none`,
+    /// a game with no opening card; null when the script says neither.
+    title: ?[]const u8 = null,
     /// The game's `status:` line at the top level (P74-19, D-368).
     status: ?StatusDecl = null,
     /// `hearing: room` (P73-06, D-343): a person's line is heard only in the room on stage.
@@ -2153,7 +2156,7 @@ pub const Parser = struct {
                             return self.error_at(key_tok, "the engine has no phrase '{s}'", .{key_tok.slice});
                         };
                         if (text.len == 0 and phrase_mod.needs_text(key))
-                            return self.error_at(text_tok, "phrase '{s}' needs some text, or a player could not leave the menu", .{key_tok.slice});
+                            return self.error_at(text_tok, "phrase '{s}' needs some text, or a player could not leave the menu or the opening card", .{key_tok.slice});
                         phrase_mod.validate(key, text) catch |err| return switch (err) {
                             error.UnknownPhraseSlot => self.error_at(text_tok, "phrase '{s}' can use only the placeholders in \"{s}\"", .{ key_tok.slice, phrase_mod.entry(key).english }),
                             else => self.error_at(text_tok, "a '{{' in phrase '{s}' has no closing '}}'", .{key_tok.slice}),
@@ -2217,6 +2220,25 @@ pub const Parser = struct {
                         if (ast.log_fades != null) return self.error_at(start, "'log:' is declared twice", .{});
                         ast.log_fades = fades;
                         ast.log_line = @intCast(start.line);
+                        continue;
+                    }
+                    // `title "Signal 47"` or `title: none` (P76-07, D-390). A plain word before a
+                    // string or a colon, so `title` stays usable as a name.
+                    if (std.mem.eql(u8, start.slice, "title") and self.current.line == start.line and (self.current.tag == .string_literal or self.current.tag == .colon)) {
+                        const off = self.current.tag == .colon;
+                        if (off) try self.advance();
+                        const value = self.current;
+                        if (off and (value.tag != .identifier or value.line != start.line or !std.mem.eql(u8, value.slice, "none")))
+                            return self.error_at(value, "a game's title is written title \"Name\"; 'title: none' leaves its opening card out", .{});
+                        if (!off) {
+                            const columns = std.unicode.utf8CountCodepoints(value.slice) catch value.slice.len;
+                            if (std.mem.trim(u8, value.slice, " ").len == 0) return self.error_at(value, "a title needs some text; 'title: none' leaves the opening card out", .{});
+                            if (columns > text_limits.TITLE_COLUMNS) return self.error_at(value, "this title is {d} characters; a title is at most {d}", .{ columns, text_limits.TITLE_COLUMNS });
+                            if (text_limits.has_break(value.slice)) return self.error_at(value, "a title cannot hold a line break (\\n); the card wraps a long one", .{});
+                        }
+                        try self.advance();
+                        if (ast.title != null) return self.error_at(start, "a game has one title; 'title' is declared twice", .{});
+                        ast.title = if (off) "" else value.slice;
                         continue;
                     }
                     // `status: "..."` (P74-19, D-368): at column 1 the game's line; indented, the

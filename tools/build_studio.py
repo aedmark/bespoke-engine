@@ -84,9 +84,9 @@ def render(wasm: bytes, play: bytes, font: dict) -> str:
     starters = {}
     for kind, path in STARTERS.items():
         text = path.read_text(encoding="utf-8")
-        # The Studio fills `{{name}}` only; any other placeholder would reach the author as text.
-        if re.sub(r"\{\{name\}\}", "", text).count("{{"):
-            raise SystemExit(f"{path.relative_to(ROOT)} holds a placeholder other than {{{{name}}}}")
+        # The Studio fills `{{name}}` and `{{title}}` only; any other would reach the author as text.
+        if re.sub(r"\{\{(name|title)\}\}", "", text).count("{{"):
+            raise SystemExit(f"{path.relative_to(ROOT)} holds a placeholder other than {{{{name}}}} and {{{{title}}}}")
         starters[kind] = text
     build = {
         "version": version(),
