@@ -4995,6 +4995,16 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** the title from the page or file alone (a script could not name its game in both hosts); no Undo on the card (the typed prompt offered it, so a clicking player would lose it); sound off until the player asks, as before (Start is the click the browser wants, and the switch is on the card).
 
+## D-391 Signal 47 Ends With `game over`, Once Its Finale Has Started (2026-12-27, status: accepted; follows D-390)
+
+**Context.** Signal 47's four endings spoke their last lines and left the game running, so it had no ending card. The world's clock stops at `game over` (D-351, D-390). Said straight after the last line, it stops the storm music from reaching the mark it leaves at, and the finale never plays.
+
+**Decision.** Each ending says `game over` with a closing sentence of its own, from the one handler that `BroadcastSent(Operator)` starts. That handler holds the player's input, turns the sky to the aurora, waits eight ticks, and then ends the game. The storm music changes within five ticks at any moment of the broadcast.
+
+**Consequences.** The four goldens gain the closing line. A command typed after an ending gets the ending's prompt, not the Operator's refusal. The native test's clock stops at `game over` as both hosts' clocks do, and it checks that the finale is the score sounding by then. The refusals the script keeps for a broadcast already sent no longer have a way to be heard; they stay as guards.
+
+**Alternatives:** `game over` as each ending's last line (the finale never starts); keep the music's clock running after the end, in the engine (a general change to what `game over` stops, for one script's timing).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

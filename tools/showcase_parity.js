@@ -327,6 +327,39 @@ async function checkShowcase(cdp, evaluate, waitFor, origin, checks) {
         await evaluate("localStorage.removeItem('bespoke-save:' + location.pathname + ':2')");
         console.log('ok  signal_47: the title card holds the clock, starts the game, and continues a saved one');
 
+        // The walkthrough game_test.zig plays, to the harmonic split, stepped by the page's own
+        // clock call so the 340 seconds pass at once. The ending card comes by itself, and its
+        // Undo, the first row, goes back to before the broadcast (P76-07, D-391).
+        const walkthrough = fs.readFileSync(path.join(__dirname, '..', 'scenarios', 'signal_47', 'walkthrough.txt'), 'utf8')
+          .split('\n').filter(line => /^\d+ /.test(line))
+          .map(line => [parseInt(line, 10), line.slice(line.indexOf(' ') + 1).trim()]);
+        await cdp.send('Page.navigate', { url });
+        await begin();
+        const eve = await evaluate(`(() => {
+          const w = window.parityWasm;
+          const refused = [];
+          let stepped = 0;
+          let eve;
+          for (const [at, line] of ${JSON.stringify(walkthrough)}) {
+            while (stepped < at) { w.wasm_step_tick(); stepped++; }
+            if (line === 'broadcast split') eve = { tick: w.wasm_get_tick(), facts: w.wasm_get_fact_count() };
+            const bytes = new TextEncoder().encode(line);
+            new Uint8Array(w.memory.buffer, w.wasm_query_ptr(), bytes.length).set(bytes);
+            if (!w.wasm_submit_command(bytes.length)) refused.push(line);
+          }
+          for (let i = 0; i < 10; i++) w.wasm_step_tick();
+          return { ...eve, refused };
+        })()`);
+        assert.deepEqual(eve.refused, [], 'the page refused a walkthrough line');
+        await waitFor("Signal 47's ending card", () => evaluate('window.parityWasm.wasm_card() === 2'));
+        const undone = await evaluate(`(() => {
+          const w = window.parityWasm;
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+          return { card: w.wasm_card(), tick: w.wasm_get_tick(), facts: w.wasm_get_fact_count() };
+        })()`);
+        assert.deepEqual(undone, { card: 0, tick: eve.tick, facts: eve.facts }, 'Undo did not go back to before the broadcast');
+        console.log('ok  signal_47: the harmonic split ends on the ending card, and Undo takes the broadcast back');
+
         // The menu's Sound page (P76-03, D-385): Music two steps down and Effects one, by keys,
         // kept by the page and back after a reload with no Sound button pressed.
         const volumes = () => evaluate(`({

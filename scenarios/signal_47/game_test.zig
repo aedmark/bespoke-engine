@@ -60,6 +60,12 @@ const Game = struct {
     }
 
     fn tick(self: *Game) !void {
+        // Both hosts stop the clock at `game over` (D-351, D-390), so nothing may count on a later
+        // tick; the walkthrough's own count still runs on.
+        if (bespoke.host.game_over(&self.world)) {
+            self.ticks += 1;
+            return;
+        }
         _ = try bespoke.host.tick(&self.vm, &self.compiled);
         self.ticks += 1;
         _ = try bespoke.host.follow_transition(&self.vm, &self.spatial, self.actor);
@@ -138,8 +144,23 @@ test "Signal 47: the walkthrough reaches the harmonic split and says what golden
     try testing.expect(game.holds("LoopCollapsed", "Operator", null));
     try testing.expect(game.holds("EndingSplit", "Operator", null));
     try testing.expect(!game.heard("< I don't know"));
+    try expect_over_on_the_finale(&game);
 
     try expect_golden(&game, GOLDEN_NAME);
+}
+
+/// The world's clock stops at `game over` (D-351), so the finale, its key change, and its colours
+/// must have arrived by then (D-391); a score still waiting for a mark would never leave.
+fn expect_over_on_the_finale(game: *const Game) !void {
+    try testing.expect(bespoke.host.game_over(&game.world));
+    const sounding = bespoke.music_clock.sounding(&game.world).?;
+    try testing.expectEqualStrings("FinalBroadcast", game.world.get_entity_name(sounding).?);
+    try testing.expect(game.holds("Palette", "AuroraPeak", null));
+    if (game.holds("EndingSplit", "Operator", null)) {
+        const music = game.world.lookup_entity("Music").?;
+        const fades = bespoke.music_clock.read_fades(&game.world, music);
+        try testing.expectEqual(@as(i32, 2000), fades[@intFromEnum(bespoke.mml.FadeParam.transpose)].at);
+    }
 }
 
 /// Compares everything said with a golden in the game's folder. A mismatch writes the run beside
@@ -271,7 +292,8 @@ fn single_ending(comptime channel: []const u8, comptime ending: []const u8, comp
     inline for (.{ "EndingMedevac", "EndingOakhaven", "EndingStation46", "EndingSplit" }) |other| {
         if (!std.mem.eql(u8, other, ending)) try testing.expect(!game.holds(other, "Operator", null));
     }
-    // The battery is spent: a second broadcast and the tape loop both refuse.
+    try expect_over_on_the_finale(&game);
+    // The game is over: a second broadcast and the tape loop both get the ending's prompt.
     try game.command("broadcast split");
     try game.run(4);
     try game.command("loop tape");

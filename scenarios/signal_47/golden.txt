@@ -95,3 +95,4 @@ Operator: Using cross-branch phase data from the collapsed tape loop, you pulse 
 Maren: Valley sirens locked! Chopper 9 has the landing beacon!
 Toby: And the 46 black-box burst hopped cleanly between every sideband pulse!
 Spine47: ENDING 4/4 UNLOCKED: EndingSplit(Operator). NOTE FROM MAINFRAME: NICE EXPLOIT, ENGINE-AS-SPINE.
+Scene: One battery, three carriers, and every voice on the mountain got through. Signal 47 signs off.

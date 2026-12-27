@@ -2,7 +2,8 @@
 Operator: You latch Oakhaven Valley's avalanche carrier full hot. Across three kilometers of gorge, red strobe towers answer back.
 Maren: Town marshal just flagged green from the high school gym. Nobody sleeps beneath the east wall tonight.
 Spine47: ENDING 2/4 RECORDED: EndingOakhaven(Operator). BATTERY CHARGE: 0%. SOLIDARITY: +INF.
+Scene: Every bed under Oakhaven's east wall is empty tonight. Chopper 9 flies on without its beacon, and Tape 46 stays on the reel.
 > broadcast split
-Operator: Signal 47 already carried your final word out over the mountains.
+< Would you like to RESTART, or UNDO your last move?
 > loop tape
-Operator: The final broadcast is already away; the battery reserve is spent.
+< Would you like to RESTART, or UNDO your last move?

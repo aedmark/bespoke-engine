@@ -1008,6 +1008,13 @@ Triggered when briefing Maren or Toby in Act III; delta = axis - Trust.
   - [if not BroadcastSent(Operator) & if Here(RadioBooth) & if ActThreeComplete(Operator) & if LoopCollapsed(Operator) & if TestedMedevac(Operator) & if TestedOakhaven(Operator) & if TestedStation46(Operator)] `Toby` (`puzzles.bespoke:1049`): "And the 46 black-box burst hopped cleanly between every sideband pulse!"
   - [if not BroadcastSent(Operator) & if Here(RadioBooth) & if ActThreeComplete(Operator) & if LoopCollapsed(Operator) & if TestedMedevac(Operator) & if TestedOakhaven(Operator) & if TestedStation46(Operator)] `Spine47` (`puzzles.bespoke:1050`): "ENDING 4/4 UNLOCKED: EndingSplit(Operator). NOTE FROM MAINFRAME: NICE EXPLOIT, ENGINE-AS-SPINE."
 
+### `when BroadcastSent(Operator)` (`puzzles.bespoke:1404`)
+Holds the player's input, waits eight ticks for `FinalBroadcast` to start, then ends the game on the ending card (D-391):
+  - [if EndingMedevac(Operator)] `game over`: "Chopper 9 is down safe. Oakhaven's sirens held just long enough, and Tape 46 leaves the mountain at dawn in Toby's boot."
+  - [if EndingOakhaven(Operator)] `game over`: "Every bed under Oakhaven's east wall is empty tonight. Chopper 9 flies on without its beacon, and Tape 46 stays on the reel."
+  - [if EndingStation46(Operator)] `game over`: "Station 46 has answered roll call, and the whole pass heard it. The valley siren and the Medevac beacon fade with the battery."
+  - [if EndingSplit(Operator)] `game over`: "One battery, three carriers, and every voice on the mountain got through. Signal 47 signs off."
+
 ---
 
 ## 5. Phase 71 Expansion (`1.8` & `1.9` Features)

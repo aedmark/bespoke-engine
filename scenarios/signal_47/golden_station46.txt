@@ -3,7 +3,8 @@ Operator: You thread Station 46's black box straight into the storm skywave. Eve
 Toby: They could not delete relational truth from every logbook at once. Forty-six finally answered roll call.
 Maren: Hold tight now, Operator. Dawn rescue won't care much for Dispatch paperwork after what just aired.
 Spine47: ENDING 3/4 RECORDED: EndingStation46(Operator). AUDIT EXCEPTION: MORALLY IRREFUTABLE.
+Scene: Station 46 has answered roll call, and the whole pass heard it. The valley siren and the Medevac beacon fade with the battery.
 > broadcast split
-Operator: Signal 47 already carried your final word out over the mountains.
+< Would you like to RESTART, or UNDO your last move?
 > loop tape
-Operator: The final broadcast is already away; the battery reserve is spent.
+< Would you like to RESTART, or UNDO your last move?
