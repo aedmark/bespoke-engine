@@ -9,7 +9,7 @@
 # expect line: Hero: "I am look."
 # expect fact: Name(Hero, #text:look)
 
-scene: Hall
+scene Hall:
 cast: Hero
 marks: Door
 

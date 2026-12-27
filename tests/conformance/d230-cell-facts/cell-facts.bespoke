@@ -7,7 +7,7 @@
 # expect line: Hero: "The rushes catch."
 # expect line: Scene: "The far end burns."
 
-scene: Hall
+scene Hall:
 cast: Hero
 marks: West, Mid, East
 
@@ -31,4 +31,4 @@ on cue Lights(Hero):
     say Hero: "The rushes catch."
 
 when CellBurning(Floor, 2):
-  say Scene: "The far end burns."
+  narrate "The far end burns."

@@ -9,16 +9,16 @@
 # expect line: Hero: "I look in."
 # expect line: Hero: "I look away."
 
-scene: Hall
+scene Hall:
 cast: Hero
 marks: Door
 
-scene: Studio
+scene Studio:
 marks: Easel
 
 command Peeks: "peek"
 player Hero
-transition to scene: Hall
+transition to scene Hall
 
 on cue Peeks(Hero):
   if Watching(Studio):

@@ -5,12 +5,12 @@
 # expect fact: Warmed(Scout)
 # expect fact: Cold(Scout)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Cask, Coin
 marks: Gate
 
-on cue Uses(Scout, Lamp) where !Warmed(Scout), not Lit(Lamp):
+on cue Uses(Scout, Lamp) where not Warmed(Scout) and not Lit(Lamp):
   remember Warmed(Scout)
 
 on cue Uses(Scout, thing):

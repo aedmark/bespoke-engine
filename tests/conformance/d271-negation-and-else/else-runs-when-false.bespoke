@@ -4,7 +4,7 @@
 # expect fact: Dark(Scout)
 # expect no fact: Bright(Scout)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Cask, Coin
 marks: Gate

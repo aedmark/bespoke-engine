@@ -1,0 +1,10 @@
+# `when currently` is refused; write `when X is Y`.
+# pins: D-392
+# expect error: RemovedSpelling 9:6
+scene Yard:
+cast: Hero
+props: Lamp
+relation Lit(thing)
+relation Held(who, thing)
+when currently Lamp is Lit:
+  forget Lit(Lamp)

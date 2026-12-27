@@ -8,7 +8,7 @@
 # expect fact: Counted(Hero, 1)
 # expect line: Hero: "In through the back."
 
-scene: Hall
+scene Hall:
 cast: Hero
 marks: Door
 

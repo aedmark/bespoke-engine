@@ -2,7 +2,7 @@
 # pins: D-160
 # expect error: UnreachableCueHandler 13:8
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Cask, Coin
 marks: Gate

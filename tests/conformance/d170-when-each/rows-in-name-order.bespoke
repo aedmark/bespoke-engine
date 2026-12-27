@@ -4,7 +4,7 @@
 # ticks: 4
 # expect fact: Last(Sword, Bram)
 
-scene: Hall
+scene Hall:
 cast: Ada, Bram
 marks: Door
 entity Sword

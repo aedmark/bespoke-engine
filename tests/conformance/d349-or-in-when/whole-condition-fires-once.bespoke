@@ -6,7 +6,7 @@
 # expect no fact: Again(Yard)
 # expect fact: Rearmed(Yard)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Torch
 marks: Gate

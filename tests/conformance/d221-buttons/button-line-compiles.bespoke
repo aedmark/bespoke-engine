@@ -3,7 +3,7 @@
 # ticks: 2
 # expect fact: Ready(Tamsin)
 
-scene: Green
+scene Green:
 cast: Tamsin
 marks: Line
 

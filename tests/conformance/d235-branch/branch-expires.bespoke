@@ -5,7 +5,7 @@
 # expect fact: BranchExpired(Trial)
 # expect line: Scene: "The trial tears away."
 
-scene: Hall
+scene Hall:
 cast: Hero
 props: Key
 marks: Gate, Altar
@@ -23,4 +23,4 @@ branch Trial:
 open branch Trial
 
 on cue BranchExpires(Trial):
-  say Scene: "The trial tears away."
+  narrate "The trial tears away."

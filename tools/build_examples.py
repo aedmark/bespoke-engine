@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "studio" / "examples.json"
 SNAPSHOTS = ROOT / "proofs" / "scripts" / "art"
 ART_W, ART_H = 320, 180
-SCENE = re.compile(r'^scene\s*:?\s*"?([^":]+?)"?\s*:?\s*$')
+SCENE = re.compile(r'^scene\s+"?([^":]+?)"?\s*:\s*$')
 
 
 def manifest() -> list[dict]:
@@ -122,9 +122,9 @@ def with_backdrops(script: str, proof: str) -> tuple[str, list[tuple[str, bytes]
             block.append(l)
         if any(l.strip().startswith("backdrop") for l in block):
             continue
-        # A `scene Name:` block indents its lines; the flat `scene: Name` form does not.
+        # A scene's lines may be indented or not; the new one matches its neighbour.
         nxt = next((l for l in block if l.strip()), "")
-        indent = nxt[: len(nxt) - len(nxt.lstrip())] if lines[index].rstrip().endswith(":") else ""
+        indent = nxt[: len(nxt) - len(nxt.lstrip())]
         img = image_name(name)
         lines.insert(index + 1, f"{indent}backdrop: {img}")
         images.append(f'image {img} from "art/{path.name}"')

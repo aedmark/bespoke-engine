@@ -7,7 +7,7 @@
 # expect line: Scout: "Lamp."
 # expect line: Scout: "Lamp, held by Scout (1)."
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp
 marks: Gate

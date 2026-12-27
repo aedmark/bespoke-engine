@@ -84,6 +84,19 @@ A page made before `bespoke page` holds its own copy of the script and keeps wor
 3. A text game's `src/web.zig` may add the `loaded` function and `.on_load = loaded` from a new project's, so its transcript says when the menu loads a game.
 4. Run `zig build web` and `node web/smoke.js`, then play the page.
 
+### Bringing a 1.x script to 2.0
+
+2.0 keeps one spelling for each form ([the list](script_spec.md#key-grammar-notes)). `bespoke check` stops at the first old one; the command below rewrites them all:
+
+```bash
+bespoke upgrade scripts/main.bespoke --dry-run
+bespoke upgrade scripts/main.bespoke
+```
+
+The first lists the changes. The second makes them, in the script and every file it includes, only when the game still compiles to the same package. Comments, spacing, and line endings stay. Name the main script: a file that only makes sense inside another cannot be checked alone. If the script has another mistake, the command reports it and changes nothing; fix that and run it again.
+
+Then read what the upgrade leaves to you: a game with no `log:` line now clears its message log after ten seconds, so add `log: stays` if the log should always show ([The opening and the ending](#the-opening-and-the-ending) covers the title and ending cards, which every drawn game now has).
+
 ## 2. The model in five terms
 
 | Term | What it is | Written as |
@@ -542,7 +555,7 @@ Each of these is a declaration a script carries; [`script_spec.md`](script_spec.
 | Choosing a path, starting a routine | `choose path Cunning`, `start SolveCunning` | A choice picks the way in, and a handler runs that way's solution (D-225) |
 | Where actors stand | `if StandsAt(Ines, Archive):`, `if Ines is near Pell:`, and a grid's `place Archive 2 1 up 1` | Refuse an action away from its place, or a word with someone out of reach (D-229) |
 | Watching another room | `watch Locked Studio`, `stop watching`, and `if Watching("Locked Studio"):` | The page shows that room read-only while the player stays put; a button can toggle it (D-228) |
-| Narration | `narrate "The tide turns."` | A line from the stage, shown without a speaker's name; `say Scene:` is accepted until 2.0 and means the same (D-340) |
+| Narration | `narrate "The tide turns."` | A line from the stage, shown without a speaker's name (D-340) |
 | Values in text | `narrate "{who} plays {card}."`, `"{count Played(_, _)} of 12 played"` | A line names a handler's parameter or counts facts, read as it is said (D-227) |
 | Text that depends on the world | `text LampState:` with `if Lit(Lamp): "lit"` and `else: "cold"` rows; `say Hero: "The lamp is {LampState}."` | One line for every state instead of an `if` tree that repeats the line; the first row that holds gives the words (D-338) |
 | Firing a cue | `fire Spits(Tamsin)` in a handler or a choice body | Runs another handler on the next tick, so a menu's choice can do what a button or a typed command does (D-223) |

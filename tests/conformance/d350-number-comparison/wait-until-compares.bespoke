@@ -5,7 +5,7 @@
 # expect fact: Rich(Yard)
 # expect no fact: TooEarly(Yard)
 
-scene: Yard
+scene Yard:
 cast: Scout, Guide
 marks: Gate
 

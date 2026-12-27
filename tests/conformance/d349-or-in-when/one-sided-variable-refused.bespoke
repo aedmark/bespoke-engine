@@ -2,7 +2,7 @@
 # pins: D-349; D-161
 # expect error: OrBranchVariable 14:14
 
-scene: Hall
+scene Hall:
 cast: Ada
 marks: Door
 entity Coin

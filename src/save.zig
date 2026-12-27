@@ -1034,7 +1034,7 @@ test "P39-02: an older save can restore more fibers than a new spawn permits" {
 }
 
 const FIBER_SCRIPT =
-    \\scene: Hall
+    \\scene Hall:
     \\cast: Hero
     \\marks: Gate
     \\routine Pace(Hero):
@@ -2785,10 +2785,10 @@ test "P48-25: load_from_other_build syncs spatial room/position and deduplicates
     const compiler = @import("compiler.zig");
     const v1 =
         \\save version 3
-        \\scene: Quay
+        \\scene Quay:
         \\cast: Hero
         \\marks: Dock
-        \\scene: Hold
+        \\scene Hold:
         \\marks: Hatch
         \\when each Holds(who, _):
         \\  remember Saw(who)
@@ -2796,10 +2796,10 @@ test "P48-25: load_from_other_build syncs spatial room/position and deduplicates
     const v2 =
         \\save version 3
         \\entity Extra
-        \\scene: Quay
+        \\scene Quay:
         \\cast: Hero
         \\marks: Dock
-        \\scene: Hold
+        \\scene Hold:
         \\marks: Hatch
         \\when each Holds(who, _):
         \\  remember Saw(who)

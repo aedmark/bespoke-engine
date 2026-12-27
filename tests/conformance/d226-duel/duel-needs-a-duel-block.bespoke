@@ -2,7 +2,7 @@
 # pins: D-226
 # expect error: UnexpectedToken 10:3
 
-scene: Dock
+scene Dock:
 cast: Hero, Rival
 marks: Pier
 

@@ -1,4 +1,4 @@
-scene: Armory
+scene Armory:
 marks: ArmoryDoor, ArmoryRack
 
 grid ArmoryFloor in Armory:

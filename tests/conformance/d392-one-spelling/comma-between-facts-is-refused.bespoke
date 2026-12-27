@@ -1,0 +1,10 @@
+# A comma between facts is refused; write `and`.
+# pins: D-392
+# expect error: RemovedSpelling 9:22
+scene Yard:
+cast: Hero
+props: Lamp
+relation Lit(thing)
+relation Held(who, thing)
+when Held(Hero, Lamp), Lit(Lamp):
+  forget Lit(Lamp)

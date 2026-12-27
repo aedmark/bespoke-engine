@@ -4,7 +4,7 @@
 # expect fact: Dark(Ada)
 # expect no fact: Dark(Ben)
 
-scene: Hall
+scene Hall:
 cast: Ada, Ben
 marks: Door
 relation Lit(who)

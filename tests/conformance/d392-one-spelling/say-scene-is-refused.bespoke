@@ -1,0 +1,10 @@
+# `say Scene:` is refused; write `narrate`.
+# pins: D-392
+# expect error: RemovedSpelling 10:3
+scene Yard:
+cast: Hero
+props: Lamp
+relation Lit(thing)
+relation Held(who, thing)
+on cue Uses(Hero, Lamp):
+  say Scene: "Light."

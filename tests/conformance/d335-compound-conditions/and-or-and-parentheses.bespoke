@@ -6,7 +6,7 @@
 # expect no fact: Both(Yard)
 # expect no fact: Neither(Yard)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Door
 marks: Gate

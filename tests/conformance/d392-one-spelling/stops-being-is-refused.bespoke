@@ -1,0 +1,10 @@
+# `stops being` is refused; write `stops`.
+# pins: D-392
+# expect error: RemovedSpelling 9:17
+scene Yard:
+cast: Hero
+props: Lamp
+relation Lit(thing)
+relation Held(who, thing)
+when Lamp stops being Lit:
+  remember Lit(Lamp)

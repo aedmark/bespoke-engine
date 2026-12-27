@@ -2,7 +2,7 @@
 # pins: D-177
 # expect error: CaseTwinName 13:12
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp
 marks: Gate

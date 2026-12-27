@@ -17,6 +17,7 @@ const usage = (if (build_options.desktop) "" else "Static CLI: runs scripts head
     \\  bespoke run <script.bespoke | game.bspk> [--headless] [--no-audio] [--dev-hud] [--ticks N] [--input <file>] [--facts] [--seed N] [--root <dir>] [--profile <file>]
     \\  bespoke compile <script.bespoke> -o <game.bspk> [--deps <file.d>] [--root <dir>]
     \\  bespoke check <script.bespoke> [--kind] [--root <dir>]
+    \\  bespoke upgrade <script.bespoke> [--dry-run] [--root <dir>]
     \\  bespoke import <art.png> --name <Image> [--frames WxH] [--script <script.bespoke>] [--root <dir>] [-o <file>]
     \\  bespoke init <name> [--template stage|text] [--engine <engine checkout>]
     \\  bespoke page <index.html> -o <built.html>
@@ -27,7 +28,7 @@ const usage = (if (build_options.desktop) "" else "Static CLI: runs scripts head
     \\
 ;
 
-const Subcommand = enum { run, compile, check, init, import, page, help };
+const Subcommand = enum { run, compile, check, init, import, page, upgrade, help };
 
 pub fn main(init: std.process.Init) !void {
     // Zig 0.16+: the process supplies the allocator and the I/O that file reads, package
@@ -58,6 +59,7 @@ pub fn main(init: std.process.Init) !void {
     var print_facts = false;
     var seed: ?u64 = null;
     var print_kind = false;
+    var dry_run = false;
     var deps_file: ?[]const u8 = null;
     var project_root: ?[]const u8 = null;
     var profile_file: ?[]const u8 = null;
@@ -66,7 +68,7 @@ pub fn main(init: std.process.Init) !void {
     defer args.deinit();
     _ = args.next();
     while (args.next()) |arg| {
-        if (std.mem.eql(u8, arg, "run") or std.mem.eql(u8, arg, "compile") or std.mem.eql(u8, arg, "check") or std.mem.eql(u8, arg, "init") or std.mem.eql(u8, arg, "import") or std.mem.eql(u8, arg, "page")) {
+        if (std.mem.eql(u8, arg, "run") or std.mem.eql(u8, arg, "compile") or std.mem.eql(u8, arg, "check") or std.mem.eql(u8, arg, "init") or std.mem.eql(u8, arg, "import") or std.mem.eql(u8, arg, "page") or std.mem.eql(u8, arg, "upgrade")) {
             subcommand = std.meta.stringToEnum(Subcommand, arg).?;
             target_file = args.next();
         } else if (std.mem.eql(u8, arg, "-o") or std.mem.eql(u8, arg, "--output")) {
@@ -103,6 +105,8 @@ pub fn main(init: std.process.Init) !void {
             print_facts = true;
         } else if (std.mem.eql(u8, arg, "--deps")) {
             deps_file = args.next() orelse return fail(stdout, "'--deps' needs a path for the dependency file");
+        } else if (std.mem.eql(u8, arg, "--dry-run")) {
+            dry_run = true;
         } else if (std.mem.eql(u8, arg, "--kind")) {
             print_kind = true;
         } else if (std.mem.eql(u8, arg, "--root")) {
@@ -128,6 +132,10 @@ pub fn main(init: std.process.Init) !void {
         .check => {
             const path = target_file orelse return fail(stdout, "'bespoke check' requires a script file path");
             if (!try bespoke.runner.check_file_with(allocator, io, path, stdout, .{ .kind = print_kind, .root = project_root })) std.process.exit(1);
+        },
+        .upgrade => {
+            const path = target_file orelse return fail(stdout, "'bespoke upgrade' requires a script file path");
+            if (!try bespoke.runner.upgrade_file(allocator, io, path, stdout, .{ .root = project_root, .dry_run = dry_run })) std.process.exit(1);
         },
         .compile => {
             const path = target_file orelse return fail(stdout, "'bespoke compile' requires an input script file path");

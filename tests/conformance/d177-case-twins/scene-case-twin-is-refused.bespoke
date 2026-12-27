@@ -1,12 +1,12 @@
 # A scene name differing only in letter case from an existing name is refused.
 # pins: D-177
-# expect error: CaseTwinName 9:8
+# expect error: CaseTwinName 9:7
 
-scene: Garden
+scene Garden:
 cast: Scout
 marks: Gate
 
-scene: GARDEN
+scene GARDEN:
 marks: Corner
 
 routine Idle(Scout):

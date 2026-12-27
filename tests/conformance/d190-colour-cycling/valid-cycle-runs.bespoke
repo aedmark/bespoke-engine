@@ -2,7 +2,7 @@
 # pins: D-190
 # ticks: 2
 
-scene: Shore
+scene Shore:
 cast: Watcher
 marks: Rock
 palette:

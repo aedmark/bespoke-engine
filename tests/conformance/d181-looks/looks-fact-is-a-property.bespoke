@@ -4,7 +4,7 @@
 # expect fact: Looks(Bell, BellRung)
 # expect no fact: Looks(Bell, BellQuiet)
 
-scene: Shop
+scene Shop:
 cast: Clerk
 props: Bell
 marks: Till

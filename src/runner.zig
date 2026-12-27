@@ -393,6 +393,75 @@ fn write_check_failure(out: anytype, allocator: std.mem.Allocator, files: ?bespo
     try write_script_diagnostic(out, shown, bytes, res);
 }
 
+pub const UpgradeOptions = struct {
+    root: ?[]const u8 = null,
+    /// Lists the changes and writes nothing.
+    dry_run: bool = false,
+};
+
+/// `bespoke upgrade`: rewrites a 1.x script and the files it includes in the spellings 2.0 keeps
+/// (P76-08, D-392). Returns false, with nothing written, when the script does not compile or the
+/// rewrite would not play the same.
+pub fn upgrade_file(allocator: std.mem.Allocator, io: std.Io, path: []const u8, out: anytype, options: UpgradeOptions) !bool {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(bespoke.compiler.MAX_SOURCE_SIZE)) catch |err| {
+        try write_diagnostic_text(out, path);
+        try out.print(": error: cannot read file ({s})\n", .{@errorName(err)});
+        return false;
+    };
+    var files = ScriptFiles.for_script_or_root(io, path, options.root);
+    const changed = switch (try bespoke.upgrade.upgrade(arena, source, files.source())) {
+        .rewritten => |list| list,
+        .refused => |res| {
+            try write_check_failure(out, arena, files.source(), files.dir, path, source, &res);
+            try out.print("nothing was changed: fix this first, then run 'bespoke upgrade' again\n", .{});
+            return false;
+        },
+        .differs => |res| {
+            // The excerpt would show the line as it is now, not as rewritten, so it is left out.
+            if (res.diagnostic()) |d| {
+                try write_diagnostic_text(out, if (res.file().len > 0) res.file() else path);
+                try out.print(":{d}: error: once rewritten: ", .{d.line});
+                try write_diagnostic_text(out, d.message);
+                try out.print("\n", .{});
+            }
+            try out.print("nothing was changed: the rewritten script would not play the same; run 'bespoke check' and change each spelling by hand\n", .{});
+            return false;
+        },
+    };
+    if (changed.len == 0) {
+        try write_diagnostic_text(out, path);
+        try out.print(": nothing to upgrade\n", .{});
+        return true;
+    }
+    var total: usize = 0;
+    for (changed) |f| {
+        const shown = if (f.path.len == 0) path else if (std.mem.eql(u8, files.dir, ".")) f.path else try std.fs.path.join(arena, &.{ files.dir, f.path });
+        total += f.changes.len;
+        if (options.dry_run) {
+            for (f.changes) |c| {
+                try write_diagnostic_text(out, shown);
+                try out.print(":{d}:{d}: ", .{ c.line, c.column });
+                try write_diagnostic_text(out, c.old);
+                try out.print(" -> ", .{});
+                try write_diagnostic_text(out, if (c.new.len > 0) c.new else "(removed)");
+                try out.print("\n", .{});
+            }
+            continue;
+        }
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = shown, .data = f.text });
+        try write_diagnostic_text(out, shown);
+        try out.print(": {d} change(s)\n", .{f.changes.len});
+    }
+    if (options.dry_run)
+        try out.print("[upgrade] {d} change(s) in {d} file(s); nothing written\n", .{ total, changed.len })
+    else
+        try out.print("[upgrade] {d} change(s) in {d} file(s); the game compiles to the same package\n", .{ total, changed.len });
+    return true;
+}
+
 fn write_script_diagnostic(out: anytype, path: []const u8, source: []const u8, res: *const bespoke.compiler.CheckResult) !void {
     const d = res.diagnostic() orelse return;
     try write_diagnostic_text(out, path);
@@ -424,6 +493,9 @@ fn write_script_diagnostic(out: anytype, path: []const u8, source: []const u8, r
         try out.print("  help: did you mean '", .{});
         try write_diagnostic_text(out, hint);
         try out.print("'?\n", .{});
+    }
+    if (std.mem.eql(u8, res.kind(), "RemovedSpelling")) {
+        try out.print("  help: 'bespoke upgrade <your main script>' rewrites every old spelling in a script\n", .{});
     }
 }
 
@@ -1640,7 +1712,7 @@ test "P74-09: a headless run reads and writes the profile it is given, and keeps
     const file = try std.fs.path.join(testing.allocator, &.{ dir, "t.profile" });
     defer testing.allocator.free(file);
     const src =
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\props: Slot1
         \\marks: Gate
@@ -2073,7 +2145,7 @@ fn runner_act_cue(
 test "P48-05: runner verb helper fires handlers, falls back to examine text or Nothing happens, and narrates silent handlers" {
     const testing = std.testing;
     const script =
-        \\scene: Meadow
+        \\scene Meadow:
         \\cast: Courier
         \\props: BrassHorn, OakChest
         \\marks: Milestone
@@ -2139,7 +2211,7 @@ test "P48-05: runner verb helper fires handlers, falls back to examine text or N
 test "D-374: a verb set's LooksAt verb reads a prop's look line, and another verb does not" {
     const testing = std.testing;
     const script =
-        \\scene: Meadow
+        \\scene Meadow:
         \\cast: Courier
         \\props: OakChest
         \\marks: Milestone
@@ -2271,4 +2343,44 @@ test "D-256: project scripts/ resolves art and includes from the project root, s
     const expected_file = try std.fs.path.join(testing.allocator, &.{ tmp_real, "proj", "scripts", "extra.bespoke" });
     defer testing.allocator.free(expected_file);
     try testing.expect(std.mem.indexOf(u8, err_out.written(), expected_file) != null);
+}
+
+test "P76-08: upgrade_file rewrites a script and its include on disk, and --dry-run writes nothing" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const main = "scene: Yard\ncast: Hero\ninclude \"one.bespoke\"\n";
+    const one = "verb Waves(Hero):\n  say Scene: \"Dawn.\"\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.bespoke", .data = main });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "one.bespoke", .data = one });
+    const path = try tmp.dir.realPathFileAlloc(testing.io, "main.bespoke", testing.allocator);
+    defer testing.allocator.free(path);
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+
+    // `check` refuses the script and names the command.
+    try testing.expect(!try check_file(testing.allocator, testing.io, path, &out.writer));
+    try testing.expect(std.mem.indexOf(u8, out.written(), "bespoke upgrade") != null);
+
+    out.clearRetainingCapacity();
+    try testing.expect(try upgrade_file(testing.allocator, testing.io, path, &out.writer, .{ .dry_run = true }));
+    try testing.expect(std.mem.indexOf(u8, out.written(), "one.bespoke:1:1: verb -> on cue\n") != null);
+    try testing.expect(std.mem.indexOf(u8, out.written(), "3 change(s) in 2 file(s); nothing written") != null);
+    const kept = try tmp.dir.readFileAlloc(testing.io, "one.bespoke", testing.allocator, .limited(4096));
+    defer testing.allocator.free(kept);
+    try testing.expectEqualStrings(one, kept);
+
+    try testing.expect(try upgrade_file(testing.allocator, testing.io, path, &out.writer, .{}));
+    const now = try tmp.dir.readFileAlloc(testing.io, "one.bespoke", testing.allocator, .limited(4096));
+    defer testing.allocator.free(now);
+    try testing.expectEqualStrings("on cue Waves(Hero):\n  narrate \"Dawn.\"\n", now);
+    try testing.expect(try check_file(testing.allocator, testing.io, path, &out.writer));
+
+    // A script that does not compile is left alone.
+    const broken = "scene: Yard\nverb Waves(\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "main.bespoke", .data = broken });
+    try testing.expect(!try upgrade_file(testing.allocator, testing.io, path, &out.writer, .{}));
+    const left = try tmp.dir.readFileAlloc(testing.io, "main.bespoke", testing.allocator, .limited(4096));
+    defer testing.allocator.free(left);
+    try testing.expectEqualStrings(broken, left);
 }

@@ -1,0 +1,10 @@
+# The colon before a scene's name is refused; it goes after.
+# pins: D-392
+# expect error: RemovedSpelling 9:6
+scene Yard:
+cast: Hero
+props: Lamp
+relation Lit(thing)
+relation Held(who, thing)
+scene: Shed
+marks: Door

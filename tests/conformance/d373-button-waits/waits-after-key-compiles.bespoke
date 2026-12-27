@@ -3,7 +3,7 @@
 # ticks: 2
 # expect fact: Ready(Player)
 
-scene: Office
+scene Office:
 cast: Player
 marks: Desk
 

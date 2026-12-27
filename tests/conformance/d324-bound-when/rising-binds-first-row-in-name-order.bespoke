@@ -9,7 +9,7 @@
 # expect fact: Rearmed(Ben)
 # expect no fact: Rearmed(Ada)
 
-scene: Hall
+scene Hall:
 cast: Zed, Ada, Ben
 marks: Door
 entity Coin

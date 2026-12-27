@@ -43,7 +43,7 @@ on cue Takes(Scene, Lamp):
   forget At(Lamp, Study)
   forget At(Lamp, Cellar)
   remember Carries(Scene, Lamp)
-  say Scene: "Taken."
+  narrate "Taken."
 
 on cue Drops(Scene, Lamp):
   forget Carries(Scene, Lamp)
@@ -51,7 +51,7 @@ on cue Drops(Scene, Lamp):
     remember At(Lamp, Study)
   if Here(Scene, Cellar):
     remember At(Lamp, Cellar)
-  say Scene: "Dropped."
+  narrate "Dropped."
 
 on cue GoesNorth(Scene):
   forget Here(Scene, Study)

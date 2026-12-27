@@ -2,7 +2,7 @@
 # pins: D-349; D-335
 # expect error: UnexpectedToken 14:32
 
-scene: Hall
+scene Hall:
 cast: Ada
 marks: Door
 

@@ -3463,7 +3463,7 @@ test "P48-08: a patched build with the same save version loads the facts and res
     const compiler = @import("compiler.zig");
     const v1 =
         \\save version 2
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Scout
         \\props: Lamp, Coin
         \\marks: Gate
@@ -3479,7 +3479,7 @@ test "P48-08: a patched build with the same save version loads the facts and res
     const v2 =
         \\save version 2
         \\entity Wren
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Scout
         \\props: Lamp, Coin
         \\marks: Gate
@@ -3628,7 +3628,7 @@ test "D-235: a script branch advances one tick per host tick from the run's dice
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero
         \\props: Key
         \\marks: Gate, Altar
@@ -3702,7 +3702,7 @@ test "D-235: a kept fact reaches the real world on the entity its name means the
 }
 
 const START_SCRIPT =
-    \\scene: Hall
+    \\scene Hall:
     \\cast: Hero
     \\marks: Gate
     \\routine Pace(Hero):
@@ -3781,7 +3781,7 @@ test "P25-02: host lifecycle spreads a scripted fire to an actor and fires a haz
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
         \\relation Scorched(actor)
-        \\scene: Gallery
+        \\scene Gallery:
         \\marks: GalleryEnd, GalleryStand
         \\
         \\grid GalleryFloor in Gallery:
@@ -3911,7 +3911,7 @@ test "P33-02: host lifecycle walks a pursuer to its target and fires Intercepts"
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Estate
+        \\scene Estate:
         \\cast: Keeper, Hero
         \\marks: Lodge, Lawn, Boathouse
         \\
@@ -3964,7 +3964,7 @@ test "P26-02: typed lines fire script cues, walk, and reply when nothing answers
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Galley
+        \\scene Galley:
         \\cast: Cook, Mate
         \\props: Ladle, Kettle, Grog, Mug
         \\marks: Stove, Hatch
@@ -4023,7 +4023,7 @@ test "P44-03: a presentation records Presented and reveals only what the charact
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Study
+        \\scene Study:
         \\cast: Hero, Pell
         \\props: Slip, Log
         \\marks: Desk
@@ -4100,7 +4100,7 @@ test "P44-04: a cast fires the spell's cue only when the caster knows every word
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Study
+        \\scene Study:
         \\cast: Hero, Pell
         \\marks: Desk
         \\relation Ready(who)
@@ -4420,7 +4420,7 @@ test "D-052: start_script leaves path initializers and path routines to the host
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\marks: Start, LeftGate, RightGate
         \\
@@ -4514,11 +4514,11 @@ test "D-100: a doorway mark is added on stage, and a walk ending on it, or asked
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Quay
+        \\scene Quay:
         \\cast: Hero
         \\marks: Steps, Pier
         \\
-        \\scene: Hold
+        \\scene Hold:
         \\marks: Hatch, Bilge
     );
     defer compiled.deinit();
@@ -4724,7 +4724,7 @@ test "D-231: the spellbook's prop opens a word menu, and the command bar casts" 
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Foundry
+        \\scene Foundry:
         \\cast: Maren
         \\props: Crucible, Bellows
         \\marks: Bench
@@ -4803,7 +4803,7 @@ test "D-231: a spellbook's at line names a prop a scene lists" {
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     try testing.expectError(error.UnexpectedToken, compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Foundry
+        \\scene Foundry:
         \\cast: Maren
         \\props: Crucible
         \\marks: Bench
@@ -4823,7 +4823,7 @@ test "D-226: a script starts a duel, the host answers its rounds, and WinsDuel e
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Dock
+        \\scene Dock:
         \\cast: Hero, Rival
         \\marks: Pier
         \\relation Lost(who, to)
@@ -4876,7 +4876,7 @@ test "D-226: a script starts a duel, the host answers its rounds, and WinsDuel e
 
 test "D-226: duel statements and lines are checked as they are read" {
     const compiler = @import("compiler.zig");
-    const head = "scene: Dock\ncast: Hero, Rival\nmarks: Pier\n";
+    const head = "scene Dock:\ncast: Hero, Rival\nmarks: Pier\n";
     const duel_block = "duel Spar:\n  pair One:\n    challenge \"A\"\n    reply \"B\"\n  fatigue Inquiries calm:\n    stage Annoyed 3 10 \"annoyed\"\n";
     const cases = [_]struct { tail: []const u8, words: []const u8 }{
         .{ .tail = "on cue TalksTo(Hero, Rival):\n  duel Hero with Rival\n", .words = "needs a duel block" },
@@ -4902,7 +4902,7 @@ test "D-225: choose path selects once, and start runs a routine that is not alre
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero
         \\marks: Door
         \\path Quiet:
@@ -4951,7 +4951,7 @@ test "D-223: fire queues a cue in the tick it runs, and host.tick fires it for t
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero, Keeper
         \\marks: Door
         \\relation Answered(who, caller)
@@ -5086,7 +5086,7 @@ test "D-222: party lines are checked as they are read" {
         .{ .line = "party Ossie, Nell, Gale, Fenn, Juno", .words = "at most 4" },
     };
     for (cases) |case| {
-        const source = try std.fmt.allocPrint(testing.allocator, "scene: Yard\ncast: Ossie, Nell, Gale, Fenn, Juno\nmarks: Gate\n{s}\n", .{case.line});
+        const source = try std.fmt.allocPrint(testing.allocator, "scene Yard:\ncast: Ossie, Nell, Gale, Fenn, Juno\nmarks: Gate\n{s}\n", .{case.line});
         defer testing.allocator.free(source);
         const result = compiler.check_source(testing.allocator, source);
         try testing.expect(!result.is_valid);
@@ -5104,7 +5104,7 @@ test "D-221: a button closes an open offer and fires its cue for the player" {
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Green
+        \\scene Green:
         \\cast: Tamsin, Judge
         \\marks: Line
         \\relation Spat(who)
@@ -5181,7 +5181,7 @@ test "D-373: a button that waits leaves an open choice set and its routine alone
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Office
+        \\scene Office:
         \\cast: Player
         \\marks: Desk
         \\relation Helped(who)
@@ -5235,7 +5235,7 @@ test "D-221: button lines are checked as they are read" {
         .{ .line = "button Spits: \"Spit\" stays", .words = "then 'waits'; nothing else" },
     };
     for (cases) |case| {
-        const source = try std.fmt.allocPrint(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\n{s}\n", .{case.line});
+        const source = try std.fmt.allocPrint(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\n{s}\n", .{case.line});
         defer testing.allocator.free(source);
         const result = compiler.check_source(testing.allocator, source);
         try testing.expect(!result.is_valid);
@@ -5492,7 +5492,7 @@ test "D-308: script camera orders pan, cut, and follow over a room two screens w
     var source: std.ArrayListUnmanaged(u8) = .empty;
     defer source.deinit(testing.allocator);
     try source.appendSlice(testing.allocator,
-        \\scene: Quay
+        \\scene Quay:
         \\cast: Hero
         \\marks: Steps, Gangway
         \\backdrop: Wide
@@ -5567,7 +5567,7 @@ test "D-309: remembering Raised forgets Lowered for the same thing, and the reve
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero, Crate
         \\marks: Gate
         \\
@@ -5615,7 +5615,7 @@ test "P74-02: forget with `_` as the subject forgets the fact for every subject"
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Ann, Bob
         \\props: Key, Coin
         \\marks: Gate
@@ -5670,7 +5670,7 @@ test "P74-03: a number a guard or trigger binds prints as a number in a say line
     // The say lines come before the facts that fix `Gold` and `Owns` as number and entity
     // relations, so the placeholder's kind is only known once the whole script is compiled.
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\props: Key
         \\marks: Gate
@@ -5720,7 +5720,7 @@ test "P74-09: RESTART, UNDO, and a rewind keep a kept relation's facts" {
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\props: Slot1, Slot2
         \\marks: Gate
@@ -5787,7 +5787,7 @@ test "P74-07: raise and lower clamp, saturate, scale with rounding, and start a 
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\marks: Gate
         \\property Rep(who, value) from 0 to 100
@@ -5858,7 +5858,7 @@ test "P74-07: roll into a property stays within the dice or the span" {
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\marks: Gate
         \\property Pips(who, value)
@@ -5903,7 +5903,7 @@ test "P74-06: a ranged property clamps a value copied in at run time, and prints
     // `Score` is unranged, so 140 is a legal literal there; copying it into `Rep` is a run-time
     // write, which clamps rather than being refused (D-357).
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\marks: Gate
         \\property Score(who, value)
@@ -5957,7 +5957,7 @@ test "P74-05: a fact placeholder says a property's number or thing, and ? when i
     // The facts that fix `Gold` as numbers and `Holds` as things come after the lines, so
     // each placeholder's kind is only known once the whole script is compiled.
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\props: BrassKey
         \\marks: Gate
@@ -6004,7 +6004,7 @@ test "P74-04: a program past 64 KiB runs in far mode: a long branch, an else, an
     var source = std.array_list.Managed(u8).init(testing.allocator);
     defer source.deinit();
     try source.appendSlice(
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\marks: Gate
         \\on cue Go(Hero):
@@ -6055,7 +6055,7 @@ test "D-310: shake screen shakes the stage for its ticks and leaves no facts beh
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\marks: Gate
         \\
@@ -6232,7 +6232,7 @@ test "P44-05: a decision fires its cue with the winning option, once per rising 
     // A cue body cannot read lowercase parameters (D-072), so a handler that needs the option
     // names it as an exact argument. The engine also records `Chose(Decision, Option)`.
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Table
+        \\scene Table:
         \\cast: Maren
         \\marks: Seat
         \\relation Turn(who)
@@ -6299,7 +6299,7 @@ test "P45-02: a red line vetoes the highest-scoring option through host.tick" {
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Guardhouse
+        \\scene Guardhouse:
         \\cast: Oswin
         \\marks: Bench
         \\relation Accused(who)
@@ -6353,7 +6353,7 @@ test "P45-03: a dilemma speaks its tier's line and fires the action through host
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Guardhouse
+        \\scene Guardhouse:
         \\cast: Oswin
         \\marks: Bench
         \\relation Accused(who)
@@ -6411,7 +6411,7 @@ test "P45-03: a dilemma speaks its tier's line and fires the action through host
 }
 
 const DRIFT_SCRIPT =
-    \\scene: Guardhouse
+    \\scene Guardhouse:
     \\cast: Oswin
     \\marks: Stool
     \\relation Accused(who)
@@ -6523,7 +6523,7 @@ test "P45-04: drift is identical after a save, a rewind, and a replay" {
 }
 
 const PERSUASION_SCRIPT =
-    \\scene: Guardhouse
+    \\scene Guardhouse:
     \\cast: Oswin, Petra
     \\marks: Stool
     \\relation Accused(who)
@@ -6709,7 +6709,7 @@ test "P45-05: watching a weighing teaches the value it leaned toward to those in
 }
 
 const DICE_SCRIPT =
-    \\scene: Den
+    \\scene Den:
     \\cast: Gambler
     \\marks: Table
     \\relation Lucky(who)
@@ -6875,7 +6875,7 @@ test "P48-14: checked-in 1.0 save fixture continues its run's dice" {
 }
 
 const EACH_SCRIPT =
-    \\scene: Hall
+    \\scene Hall:
     \\cast: Ada, Bram, Cid
     \\marks: Hearthstone
     \\entity Sword
@@ -6976,7 +6976,7 @@ test "P48-25: failed loads keep Session timeline and routine count intact, and t
     const script =
         \\clock: turns
         \\save version 1
-        \\scene: Quay
+        \\scene Quay:
         \\cast: Hero
         \\marks: Steps, Pier
         \\routine Idle(Hero):
@@ -7042,7 +7042,7 @@ test "P48-25: failed loads keep Session timeline and routine count intact, and t
 test "D-283: in a real-time game a walk the player asks for resumes the clock a scrub paused" {
     const compiler = @import("compiler.zig");
     const script =
-        \\scene: Quay
+        \\scene Quay:
         \\cast: Hero
         \\marks: Steps, Pier
         \\routine Idle(Hero):
@@ -7133,7 +7133,7 @@ test "P48-25: Timeline.restore_run rebinds VM and only keeps branch_dice across 
 
 test "P48-19: one host call answers hint, decision, dilemma, and known value without tables" {
     const script =
-        \\scene: Store
+        \\scene Store:
         \\cast: Valerius, Hesper
         \\marks: Door
         \\
@@ -7250,8 +7250,8 @@ test "format_speech_line prints Scene narration plain and keeps actor attributio
         \\  cast: HarbourClerk
         \\
         \\on enter Welcome:
-        \\  say Scene: "First line."
-        \\  say Scene: "Second line."
+        \\  narrate "First line."
+        \\  narrate "Second line."
         \\  say HarbourClerk: "Step inside."
         \\
         \\transition to scene Welcome
@@ -8206,7 +8206,7 @@ test "D-270: a turn settles its fired cues in one advance, bounded, and a tick c
     const compiler = @import("compiler.zig");
     const script =
         \\clock: turns
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero, Keeper
         \\marks: Door
         \\relation Answered(who, caller)
@@ -8266,7 +8266,7 @@ test "D-271: a negated guard holds when no fact matches, commas join clauses, an
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero, Lamp, Coin
         \\marks: Door
         \\relation Lit(x)
@@ -8277,18 +8277,18 @@ test "D-271: a negated guard holds when no fact matches, commas join clauses, an
         \\relation Dim(x)
         \\relation Bright(x)
         \\relation Kept(x)
-        \\on cue Rings(Hero) where !Answered(Hero), not Lit(Hall):
+        \\on cue Rings(Hero) where not Answered(Hero) and not Lit(Hall):
         \\  remember Answered(Hero)
         \\  remember Greeted(Hero)
         \\on cue Rings(Hero):
         \\  forget Greeted(Hero)
         \\  remember Refused(Hero)
-        \\on cue Grabs(Hero, item) where !Carries(Hero, item):
+        \\on cue Grabs(Hero, item) where not Carries(Hero, item):
         \\  remember Carries(Hero, item)
         \\on cue Grabs(Hero, item):
         \\  remember Kept(item)
         \\on cue Looks(Hero):
-        \\  if !Lit(Hall):
+        \\  if not Lit(Hall):
         \\    remember Dim(Hall)
         \\  else:
         \\    remember Bright(Hall)
@@ -8344,7 +8344,7 @@ test "D-335: and, or, parentheses, and not (...) in if; parts read left to right
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero, Lamp, Door
         \\marks: Gate
         \\relation Lit(x)
@@ -8417,7 +8417,7 @@ test "D-271: a routine needs no actor, wait takes a bare count, stop ends it, an
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial,
-        \\scene: Hold
+        \\scene Hold:
         \\cast: Hero
         \\props: Pedestal, Lantern, VaultDoor
         \\marks: Door
@@ -8436,7 +8436,7 @@ test "D-271: a routine needs no actor, wait takes a bare count, stop ends it, an
         \\  remember Flooded(Hold)
         \\on cue Floods(Hero):
         \\  start Pump
-        \\when Supports(Pedestal, Lantern), Lit(Lantern), !Unlocked(VaultDoor):
+        \\when Supports(Pedestal, Lantern) and Lit(Lantern) and not Unlocked(VaultDoor):
         \\  remember Unlocked(VaultDoor)
         \\  remember Opened(VaultDoor)
     );
@@ -8715,15 +8715,15 @@ test "P59-04, P59-05: hands off holds a turn through a beat; game over takes onl
         \\transition to scene Hall
         \\on cue Pulls(Hero, Lever):
         \\  hands off
-        \\  say Scene: "The floor tilts."
+        \\  narrate "The floor tilts."
         \\  wait 3
-        \\  say Scene: "It settles."
+        \\  narrate "It settles."
         \\  hands on
         \\on cue Rings(Hero):
-        \\  say Scene: "Ding."
+        \\  narrate "Ding."
         \\on cue Jumps(Hero):
         \\  game over "You fall into the dark."
-        \\  say Scene: "This line is never said."
+        \\  narrate "This line is never said."
         \\
     ;
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, script);
@@ -8823,12 +8823,12 @@ test "P74-10: an ask takes the next line ahead of every command, as typed, one a
         \\transition to scene Hall
         \\routine Greet(Hero):
         \\  ask Hero "What is your name?" into Name
-        \\  say Scene: "Hello, {Name(Hero)}."
-        \\  say Scene: "{Name(Hero)}"
+        \\  narrate "Hello, {Name(Hero)}."
+        \\  narrate "{Name(Hero)}"
         \\  hands off
         \\  ask Hero "And your motto?" into Motto(Guide)
         \\  hands on
-        \\  say Scene: "{Motto(Guide)}, says {Name(Hero)}."
+        \\  narrate "{Motto(Guide)}, says {Name(Hero)}."
         \\routine Second(Guide):
         \\  ask Hero "Your quest?" into Quest(Hero)
         \\  game over "The end."

@@ -4,7 +4,7 @@
 # input: 0 ring
 # expect line: Keeper: "Coins: 0. Holding Brass Key. Rank ?."
 
-scene: Hall
+scene Hall:
 cast: Hero, Keeper
 props: BrassKey
 marks: Door

@@ -53,7 +53,7 @@ pub const Beat = struct {
     }
 };
 
-/// The narrator of `say Scene:` and `narrate`, `parser.STAGE_SPEAKER`.
+/// The narrator of `narrate`, `parser.STAGE_SPEAKER`.
 const STAGE = "Scene";
 
 pub const Beats = struct {

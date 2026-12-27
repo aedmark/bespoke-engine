@@ -2,7 +2,7 @@
 # pins: D-227
 # expect error: UnknownPlaceholder 10:17
 
-scene: Hall
+scene Hall:
 cast: Hero, Keeper
 marks: Door
 

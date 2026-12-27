@@ -2,7 +2,7 @@
 # pins: D-349; D-186
 # expect error: UnexpectedToken 14:6
 
-scene: Hall
+scene Hall:
 cast: Ada
 marks: Door
 entity Coin

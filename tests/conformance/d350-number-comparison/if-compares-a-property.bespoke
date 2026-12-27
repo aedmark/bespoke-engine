@@ -9,7 +9,7 @@
 # expect fact: Under6(Yard)
 # expect fact: Both(Yard)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp
 marks: Gate

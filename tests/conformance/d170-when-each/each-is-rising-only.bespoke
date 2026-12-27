@@ -2,7 +2,7 @@
 # pins: D-186; D-325
 # expect error: UnexpectedToken 8:6
 
-scene: Hall
+scene Hall:
 cast: Hero
 marks: Door
 when each Hero arrives at Door:

@@ -2,7 +2,7 @@
 # pins: D-221
 # expect error: UnexpectedToken 9:1
 
-scene: Green
+scene Green:
 cast: Tamsin
 marks: Line
 

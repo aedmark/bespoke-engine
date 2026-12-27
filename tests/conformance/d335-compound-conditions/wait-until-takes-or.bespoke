@@ -3,7 +3,7 @@
 # ticks: 8
 # expect fact: Opened(Gate)
 
-scene: Yard
+scene Yard:
 cast: Scout, Keeper
 marks: Gate
 

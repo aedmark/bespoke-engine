@@ -3,14 +3,14 @@
 # ticks: 8
 # expect fact: Opened(Gate)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Cask, Coin
 marks: Gate
 
 relation Supports(surface, item)
 
-when Supports(Cask, Lamp), Lit(Lamp), !Unlocked(Gate):
+when Supports(Cask, Lamp) and Lit(Lamp) and not Unlocked(Gate):
   remember Unlocked(Gate)
   remember Opened(Gate)
 

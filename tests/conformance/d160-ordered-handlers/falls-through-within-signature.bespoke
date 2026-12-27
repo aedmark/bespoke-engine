@@ -5,7 +5,7 @@
 # expect no fact: First(Scout)
 # expect no fact: Default(Scout)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Cask, Coin
 marks: Gate

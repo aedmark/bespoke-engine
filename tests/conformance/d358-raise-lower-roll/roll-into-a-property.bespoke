@@ -4,7 +4,7 @@
 # input: 0 ring
 # expect line: Keeper: "Pips 7, die 1."
 
-scene: Hall
+scene Hall:
 cast: Hero, Keeper
 marks: Door
 

@@ -1,0 +1,10 @@
+# `resume` is refused; `done` ends an interruption.
+# pins: D-392
+# expect error: RemovedSpelling 10:3
+scene Yard:
+cast: Hero
+props: Lamp
+relation Lit(thing)
+relation Held(who, thing)
+on cue Uses(Hero, Lamp):
+  resume watching

@@ -7,7 +7,7 @@
 # expect fact: LastExpired(Hall, Zed)
 # expect no fact: Dark(Ben)
 
-scene: Hall
+scene Hall:
 cast: Zed, Ada, Ben
 marks: Door
 relation Lit(who)

@@ -45,6 +45,21 @@ pub fn compile_source_with(
     source: []const u8,
     files: ?FileSource,
 ) !CompiledProgram {
+    return compile_reading(allocator, world, spatial, source, files, .current);
+}
+
+/// Which spellings a compile reads. `.old` also reads the ones 2.0 removed, as 1.x did; only
+/// `upgrade` asks for it, to rewrite them (P76-08, D-392).
+pub const Spellings = enum { current, old };
+
+pub fn compile_reading(
+    allocator: std.mem.Allocator,
+    world: *World,
+    spatial: ?*SpatialSystem,
+    source: []const u8,
+    files: ?FileSource,
+    spellings: Spellings,
+) !CompiledProgram {
     if (source.len > MAX_SOURCE_SIZE) return error.ScriptTooLarge;
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
@@ -59,6 +74,7 @@ pub fn compile_source_with(
 
     var parse = try Parser.init(alloc, &lex);
     parse.files = files;
+    parse.upgrading = spellings == .old;
     const ast = try parse.parse_program();
 
     const entry = Footprint.of(world, spatial);
@@ -183,8 +199,7 @@ pub const CheckResult = struct {
     /// The error's name, such as `UnboundVariable` (D-173): with the line and column, the part
     /// of a diagnostic 1.0 promises. The message wording may improve in 1.x.
     kind_name: []const u8 = "",
-    /// Warnings from a script that compiles (P48-10, D-180), each owning its text: what may be a
-    /// mistake first, then spellings 2.0 removes (D-383), so old spellings never crowd one out.
+    /// Warnings from a script that compiles (P48-10, D-180), each owning its text.
     warnings: [max_check_warnings]CheckWarning = undefined,
     warning_count: usize = 0,
     /// Warnings past the ones kept, so a report can say it is not the whole list.
@@ -1119,12 +1134,16 @@ pub fn check_source(allocator: std.mem.Allocator, source: []const u8) CheckResul
 }
 
 pub fn check_source_with(allocator: std.mem.Allocator, source: []const u8, files: ?FileSource) CheckResult {
-    return check_source_against(allocator, source, files, &reserved_mod.AUTHOR_FACING);
+    return check_reading(allocator, source, files, &reserved_mod.AUTHOR_FACING, .current);
 }
 
 /// `check_source_with` against a given table of engine relations (P48-10, D-180), so a test can
 /// stand in for a later release.
 pub fn check_source_against(allocator: std.mem.Allocator, source: []const u8, files: ?FileSource, engine_relations: []const reserved_mod.AuthorRelation) CheckResult {
+    return check_reading(allocator, source, files, engine_relations, .current);
+}
+
+pub fn check_reading(allocator: std.mem.Allocator, source: []const u8, files: ?FileSource, engine_relations: []const reserved_mod.AuthorRelation, spellings: Spellings) CheckResult {
     if (source.len > MAX_SOURCE_SIZE) return CheckResult.failure(1, 1, "script exceeds the 16 MiB source limit").with_kind(error.ScriptTooLarge);
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
@@ -1144,6 +1163,7 @@ pub fn check_source_against(allocator: std.mem.Allocator, source: []const u8, fi
 
     var parse = Parser.init(alloc, &lex) catch |err| return placed(expanded, lexer_failure(&lex, err));
     parse.files = files;
+    parse.upgrading = spellings == .old;
 
     const ast = parse.parse_program() catch |err| {
         // `parse.diagnostic.message` points into `parse.diag_buf`; `failure` copies it out.
@@ -1207,7 +1227,6 @@ pub fn check_source_against(allocator: std.mem.Allocator, source: []const u8, fi
         const pos = source_position(text, w.context);
         result.add_warning(expanded, pos[0], pos[1], w.message);
     }
-    for (parse.old_spellings.items) |o| result.add_warning(expanded, o.line, o.column, o.message);
     return result;
 }
 
@@ -1587,7 +1606,7 @@ test "routine names are unique across top-level, path, and during declarations" 
 }
 
 const ARRIVAL_SCRIPT =
-    \\scene: Stall at Dusk
+    \\scene Stall at Dusk:
     \\cast: Scout
     \\marks: Well, Gate, Barn
     \\
@@ -1690,7 +1709,7 @@ test "P32-18: arrival rules report a missing 'at' and an undeclared mark with a 
     const testing = std.testing;
 
     const no_at = check_source(testing.allocator,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Scout
         \\marks: Gate
         \\
@@ -1702,7 +1721,7 @@ test "P32-18: arrival rules report a missing 'at' and an undeclared mark with a 
     try testing.expect(std.mem.indexOf(u8, no_at.diagnostic().?.message, "expected 'at'") != null);
 
     const unknown = check_source(testing.allocator,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Scout
         \\marks: Gate
         \\
@@ -1722,7 +1741,7 @@ test "P32-18: arrival rules report a missing 'at' and an undeclared mark with a 
 test "P32-27: an unmatched cue has no handler; defaults and variable parameters are explicit" {
     const testing = std.testing;
     const script =
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Scout, Warden
         \\props: Gate, Well, Lamp, Oil
         \\
@@ -1741,7 +1760,7 @@ test "P32-27: an unmatched cue has no handler; defaults and variable parameters 
         \\on cue Uses(Scout, Lamp, Oil):
         \\  remember Lit(Lamp, true)
         \\
-        \\verb Waves(waver, target):
+        \\on cue Waves(waver, target):
         \\  say Warden: "Hm."
     ;
     var world = try World.init(testing.allocator, 1024 * 1024);
@@ -2075,8 +2094,8 @@ test "P48-02: lowercase names of things and unbound variables are refused where 
         .{ .source = "entity Hero\nroutine Idle(Hero):\n  remember Holds(Hero, sword)\n", .line = 3, .column = 24, .message = "a lowercase name is a variable, and nothing binds this one here; names of things start with a capital letter", .help = "Sword" },
         .{ .source = "entity Hero, hero\n", .line = 1, .column = 14, .message = "names of things start with a capital letter", .help = "Hero" },
         .{ .source = "relation lit(thing)\n", .line = 1, .column = 10, .message = "names of things start with a capital letter", .help = "Lit" },
-        .{ .source = "entity Hero\nwhen who stops being Armed:\n  remember Alert(who)\n", .line = 3, .column = 18, .message = "a falling one-shot when rule has no matching row to bind; use 'when each' or name the entity", .help = null },
-        .{ .source = "entity Hero\nscene: Yard\nmarks: Gate\non cue Goes(Hero, place):\n  transition to scene place\n", .line = 5, .column = 23, .message = "a cue parameter cannot be used in this statement", .help = null },
+        .{ .source = "entity Hero\nwhen who stops Armed:\n  remember Alert(who)\n", .line = 3, .column = 18, .message = "a falling one-shot when rule has no matching row to bind; use 'when each' or name the entity", .help = null },
+        .{ .source = "entity Hero\nscene Yard:\nmarks: Gate\non cue Goes(Hero, place):\n  transition to scene place\n", .line = 5, .column = 23, .message = "a cue parameter cannot be used in this statement", .help = null },
     };
     for (cases) |case| {
         const res = check_source(testing.allocator, case.source);
@@ -2200,7 +2219,7 @@ test "D-309: a height past its range is refused, in a fact or on a walk area lin
     );
     try testing.expect(!negative.is_valid);
     const area = check_source(testing.allocator,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\marks: Gate
         \\room Yard:
@@ -2209,7 +2228,7 @@ test "D-309: a height past its range is refused, in a fact or on a walk area lin
     );
     try testing.expect(!area.is_valid);
     const ledge = check_source(testing.allocator,
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Hero
         \\marks: Gate
         \\room Yard:
@@ -2262,13 +2281,13 @@ test "D-214: player, LOOK text, and transition at a mark compile, and their mist
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try compile_source(testing.allocator, &world, &spatial,
-        \\scene: Base
+        \\scene Base:
         \\cast: Maren
         \\props: Stairwell, Lantern
         \\marks: Doorway, StairFoot
         \\scene "Meet at Dawn":
         \\  marks: Gate
-        \\scene: Belfry
+        \\scene Belfry:
         \\props: Bell
         \\marks: StairTop, BellMark
         \\player Maren
@@ -2303,10 +2322,10 @@ test "D-214: player, LOOK text, and transition at a mark compile, and their mist
     try testing.expect(std.mem.indexOf(u8, code, &(op_plain ++ id(&world, "Meet at Dawn"))) != null);
 
     const cases = [_]struct { script: []const u8, line: u32, kind: []const u8 }{
-        .{ .script = "scene: Yard\ncast: Hero\nmarks: Gate\nplayer Ghost\n", .line = 4, .kind = "UnexpectedToken" },
-        .{ .script = "scene: Yard\ncast: Hero\nprops: Bucket\nmarks: Gate\nlook Hero: \"A hero.\"\n", .line = 5, .kind = "UnexpectedToken" },
-        .{ .script = "scene: Yard\ncast: Hero\nmarks: Gate\nplayer Hero\nplayer Hero\n", .line = 5, .kind = "UnexpectedToken" },
-        .{ .script = "scene: Yard\ncast: Hero\nmarks: Gate\non cue Uses(Hero, Hero):\n  transition to scene Yard at Well\n", .line = 5, .kind = "UnknownMark" },
+        .{ .script = "scene Yard:\ncast: Hero\nmarks: Gate\nplayer Ghost\n", .line = 4, .kind = "UnexpectedToken" },
+        .{ .script = "scene Yard:\ncast: Hero\nprops: Bucket\nmarks: Gate\nlook Hero: \"A hero.\"\n", .line = 5, .kind = "UnexpectedToken" },
+        .{ .script = "scene Yard:\ncast: Hero\nmarks: Gate\nplayer Hero\nplayer Hero\n", .line = 5, .kind = "UnexpectedToken" },
+        .{ .script = "scene Yard:\ncast: Hero\nmarks: Gate\non cue Uses(Hero, Hero):\n  transition to scene Yard at Well\n", .line = 5, .kind = "UnknownMark" },
     };
     for (cases) |case| {
         const res = check_source(testing.allocator, case.script);
@@ -2320,7 +2339,7 @@ test "D-214: player, LOOK text, and transition at a mark compile, and their mist
 test "D-216: a scene's header name, and on enter and on leave, compile; a second name is refused" {
     const testing = std.testing;
     const ok = check_source(testing.allocator,
-        \\scene: Lodge "The Keeper's Lodge"
+        \\scene Lodge: "The Keeper's Lodge"
         \\cast: Hero
         \\marks: Door
         \\scene "Hall at Dawn": "The Hall"
@@ -2407,7 +2426,7 @@ test "P48-09: name and phrase lines set what players read, and their mistakes ar
     var world = try World.init(testing.allocator, 1024 * 1024);
     defer world.deinit();
     var compiled = try compile_source(testing.allocator, &world, null,
-        \\scene: PlateArchive
+        \\scene PlateArchive:
         \\cast: Ines
         \\props: ExposureSlip
         \\marks: Table
@@ -2513,7 +2532,7 @@ test "P48-10: engine bookkeeping cannot be named in a script, and a plain name i
 test "P48-11: looks and parts compile, and their mistakes are named" {
     const testing = std.testing;
     const base =
-        \\scene: Shop
+        \\scene Shop:
         \\cast: Clerk
         \\props: Bell
         \\marks: Till
@@ -2565,7 +2584,7 @@ test "P48-11: looks and parts compile, and their mistakes are named" {
 }
 
 const ART_BASE =
-    \\scene: Shop
+    \\scene Shop:
     \\cast: Clerk
     \\props: Bell
     \\marks: Till
@@ -2646,8 +2665,8 @@ test "P46-03: art mistakes are reported on their own line" {
         .{ .source = ART_BASE ++ "image Odd:\n  \"ry\"\n  \"r\"", .message = "image 'Odd' row 2 is 1 characters wide; its first row is 2", .line = 16 },
         .{ .source = ART_BASE ++ "image Odd frames 3x2:\n  \"ryry\"\n  \"ryry\"", .message = "image 'Odd' is 4x2, which frames of 3x2 do not tile", .line = 14 },
         .{ .source = ART_BASE ++ "image BellSheet:\n  \"r\"", .message = "image 'BellSheet' is declared twice", .line = 14 },
-        .{ .source = "scene: Shop\nbackdrop: Wall\n" ++ ART_BASE[12..] ++ "image Wall:\n  \"r\"", .message = "backdrop 'Wall' of scene 'Shop' is 1x1; a backdrop is one frame 180 high and 320 to 1280 wide (D-152, D-308)", .line = 2 },
-        .{ .source = "scene: Shop\nbackdrop: Wal\nimage Wall:\n  \"r\"\npalette:\n  \".\" transparent\n  \"r\" 1 2 3", .message = "scene 'Shop' names image 'Wal', which is not declared", .line = 2, .hint = "Wall" },
+        .{ .source = "scene Shop:\nbackdrop: Wall\n" ++ ART_BASE[12..] ++ "image Wall:\n  \"r\"", .message = "backdrop 'Wall' of scene 'Shop' is 1x1; a backdrop is one frame 180 high and 320 to 1280 wide (D-152, D-308)", .line = 2 },
+        .{ .source = "scene Shop:\nbackdrop: Wal\nimage Wall:\n  \"r\"\npalette:\n  \".\" transparent\n  \"r\" 1 2 3", .message = "scene 'Shop' names image 'Wal', which is not declared", .line = 2, .hint = "Wall" },
         .{ .source = "backdrop: Wall", .message = "a backdrop belongs to a scene; put it under a 'scene:' line", .line = 1 },
         .{ .source = "image Lone:\n  \"r\"", .message = "image 'Lone' needs a 'palette:' declaration for its codes", .line = 1 },
         .{ .source = "palette:\n  \"r\" 1 2 3", .message = "the palette's first line is its transparent code, such as '\".\" transparent'; index 0 is never drawn", .line = 2 },
@@ -3137,7 +3156,7 @@ test "D-335: a wait until whose condition lowers to jumps takes its own opcode" 
             return bytecode_mod.decode_opcode(code[at]).?;
         }
     };
-    const head = "scene: Yard\ncast: Scout\nmarks: Gate\nrelation Lit(thing)\nroutine Watch(Scout):\n  wait until ";
+    const head = "scene Yard:\ncast: Scout\nmarks: Gate\nrelation Lit(thing)\nroutine Watch(Scout):\n  wait until ";
     try testing.expectEqual(bytecode_mod.Opcode.wait_until, try Probe.wait_op(head ++ "Lit(Gate)\n"));
     try testing.expectEqual(bytecode_mod.Opcode.wait_until, try Probe.wait_op(head ++ "not (Lit(Gate))\n"));
     try testing.expectEqual(bytecode_mod.Opcode.wait_until_jumps, try Probe.wait_op(head ++ "Lit(Gate) or Lit(Scout)\n"));
@@ -3290,7 +3309,7 @@ test "D-340: an expiry rule on a fact nothing remembers for a time warns, and na
     try testing.expectEqual(@as(usize, 2), res.warning_count);
     try testing.expectEqual(@as(u32, 16), res.warnings[0].line);
     try testing.expectEqual(@as(u32, 20), res.warnings[0].column);
-    try testing.expectEqualStrings("nothing remembers Tampered(Valve) for a time, so it never expires and this rule never runs; a 'forget' does not run it, and 'when Valve stops being Tampered:' does", res.warnings[0].message());
+    try testing.expectEqualStrings("nothing remembers Tampered(Valve) for a time, so it never expires and this rule never runs; a 'forget' does not run it, and 'when Valve stops Tampered:' does", res.warnings[0].message());
     try testing.expectEqual(@as(u32, 18), res.warnings[1].line);
     try testing.expectEqualStrings("nothing remembers Holds(Hero, _) for a time, so it never expires and this rule never runs; a 'forget' does not run it, so do that work where the fact is forgotten", res.warnings[1].message());
 }
@@ -3999,35 +4018,35 @@ test "P54-04: compiler parses instrument sid blocks before or after score and va
 test "D-271: a negated guard may not bind a variable, and a choice's where may not be negated" {
     const testing = std.testing;
     const unbound = check_source(testing.allocator,
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero
         \\marks: Door
         \\relation Has(a, b)
-        \\on cue Waits(Hero) where !Has(Hero, x):
+        \\on cue Waits(Hero) where not Has(Hero, x):
         \\  say Hero: "empty-handed"
     );
     try testing.expect(!unbound.is_valid);
     try testing.expectEqualStrings("NegatedGuardUnboundVariable", unbound.kind());
     // `_` reads as any value, and a variable a positive fact binds may be negated later.
     const bound = check_source(testing.allocator,
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero
         \\marks: Door
         \\relation Has(a, b)
         \\relation Near(a, b)
-        \\on cue Waits(Hero) where !Has(Hero, _):
+        \\on cue Waits(Hero) where not Has(Hero, _):
         \\  say Hero: "empty-handed"
-        \\on cue Listens(Hero) where !Has(Hero, x), Near(Hero, x):
+        \\on cue Listens(Hero) where not Has(Hero, x) and Near(Hero, x):
         \\  say Hero: "something near"
     );
     try testing.expect(bound.is_valid);
     const choice = check_source(testing.allocator,
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero, Keeper
         \\marks: Door
         \\relation Met(a)
         \\on cue TalksTo(Hero, Keeper):
-        \\  choice "Hello" where !Met(Hero):
+        \\  choice "Hello" where not Met(Hero):
         \\    say Keeper: "Hi."
     );
     try testing.expect(!choice.is_valid);
@@ -4075,7 +4094,7 @@ test "P74-01: a character no token starts with is refused, not skipped" {
 test "P74-01: a full stop ends a state sentence and nothing else" {
     const testing = std.testing;
     const sentences = check_source(testing.allocator,
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero
         \\marks: Door
         \\DoorStatus is a state, which can be open or shut. The door is shut in the scene.
@@ -4105,7 +4124,7 @@ test "P74-01: a fact takes at most two arguments and no more than its declaratio
     try testing.expect(std.mem.indexOf(u8, three.message(), "third argument 'Player'") != null);
     // Guards are fact patterns too.
     const guard = check_source(testing.allocator,
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero, Keeper
         \\marks: Door
         \\relation Asked(a, b)
@@ -4124,7 +4143,7 @@ test "P74-01: a fact takes at most two arguments and no more than its declaratio
     try testing.expect(std.mem.indexOf(u8, declared.message(), "declared with 1 parameter but given 2") != null);
     // A cue carries an actor and up to two targets.
     const cue = check_source(testing.allocator,
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero
         \\props: Cup, Jug
         \\marks: Door
@@ -4374,7 +4393,7 @@ test "P74-03 / D-372: a guard-bound value on an axis prints, as an unsigned one 
     const testing = std.testing;
     const signed = check_source(testing.allocator,
         \\axis Mercy between Cruelty and Weakness
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero
         \\marks: Door
         \\remember Mercy(Hero, -2)
@@ -4384,7 +4403,7 @@ test "P74-03 / D-372: a guard-bound value on an axis prints, as an unsigned one 
     try testing.expect(signed.is_valid);
     // An unsigned number bound the same way is fine too.
     const plain = check_source(testing.allocator,
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero
         \\marks: Door
         \\remember Gold(Hero, 2)
@@ -4661,95 +4680,72 @@ test "P76-07: a title is one row of 1 to 48 characters, given once, and Start ke
     }
 }
 
-test "P76-01: a spelling 2.0 removes warns where it is written, and still compiles" {
+test "P76-08: a spelling 2.0 removed is refused where it stands, and the message says what to write" {
     const testing = std.testing;
-    const src =
-        \\scene: Yard
-        \\cast: Hero, Scout
-        \\props: Lamp
-        \\relation Lit(thing)
-        \\relation Held(who, thing)
-        \\verb Uses(Hero, Lamp):
-        \\  remember Held[Hero, Lamp]
-        \\  remember Lit(Lamp)
-        \\  say Scene: "Light."
-        \\  if !Lit(Lamp):
-        \\    transition to scene: Yard
-        \\when currently Lamp is Lit:
-        \\  say Hero: "On."
-        \\when Lamp stops being Lit:
-        \\  say Hero: "Off."
-        \\when Held(Hero, Lamp), Lit(Lamp):
-        \\  say Hero: "Both."
-        \\on cue Drops(Hero, Lamp):
-        \\  forget Lit(Lamp)
-        \\  resume watching
-        \\
-    ;
-    const res = check_source(testing.allocator, src);
-    try testing.expectEqualStrings("", res.message());
-    try testing.expect(res.is_valid);
-    const Want = struct { line: u32, column: u32, says: []const u8 };
-    const want = [_]Want{
-        .{ .line = 1, .column = 6, .says = "write 'scene Name:'" },
-        .{ .line = 6, .column = 1, .says = "write 'on cue'" },
-        .{ .line = 7, .column = 16, .says = "write 'Rel(A, B)'" },
-        .{ .line = 9, .column = 3, .says = "write 'narrate" },
-        .{ .line = 10, .column = 6, .says = "write 'not'" },
-        .{ .line = 11, .column = 24, .says = "write 'transition to scene Name'" },
-        .{ .line = 12, .column = 6, .says = "write 'when X is Y'" },
-        .{ .line = 14, .column = 17, .says = "write 'when X stops Y'" },
-        .{ .line = 16, .column = 22, .says = "write 'and'" },
-        .{ .line = 20, .column = 3, .says = "write 'done'" },
-    };
-    try testing.expectEqual(want.len, res.warning_count);
-    for (want, res.warnings[0..res.warning_count]) |w, got| {
-        try testing.expect(std.mem.indexOf(u8, got.message(), w.says) != null);
-        try testing.expect(std.mem.indexOf(u8, got.message(), "BeSpoke 2.0 removes") != null);
-        try testing.expectEqual(w.line, got.line);
-        try testing.expectEqual(w.column, got.column);
-    }
-
-    // The same script in the preferred spellings warns of nothing and compiles to the same bytes.
-    const now =
+    const head =
         \\scene Yard:
         \\cast: Hero, Scout
         \\props: Lamp
         \\relation Lit(thing)
         \\relation Held(who, thing)
-        \\on cue Uses(Hero, Lamp):
-        \\  remember Held(Hero, Lamp)
-        \\  remember Lit(Lamp)
-        \\  narrate "Light."
-        \\  if not Lit(Lamp):
-        \\    transition to scene Yard
-        \\when Lamp is Lit:
-        \\  say Hero: "On."
-        \\when Lamp stops Lit:
-        \\  say Hero: "Off."
-        \\when Held(Hero, Lamp) and Lit(Lamp):
-        \\  say Hero: "Both."
-        \\on cue Drops(Hero, Lamp):
-        \\  forget Lit(Lamp)
-        \\  done
         \\
     ;
-    const same = check_source(testing.allocator, now);
-    try testing.expectEqual(@as(usize, 0), same.warning_count);
-    try testing.expectEqual(res.bytecode_len, same.bytecode_len);
+    const Case = struct { source: []const u8, line: u32, column: u32, says: []const u8 };
+    const cases = [_]Case{
+        .{ .source = "scene: Shed\n", .line = 6, .column = 6, .says = "write 'scene Name:'" },
+        .{ .source = "verb Uses(Hero, Lamp):\n  forget Lit(Lamp)\n", .line = 6, .column = 1, .says = "write 'on cue'" },
+        .{ .source = "on cue Uses(Hero):\n  remember Held[Hero, Lamp]\n", .line = 7, .column = 16, .says = "write 'Rel(A, B)'" },
+        .{ .source = "on cue Uses(Hero):\n  say Scene: \"Light.\"\n", .line = 7, .column = 3, .says = "write 'narrate" },
+        .{ .source = "dialogue HeroTalk:\n  say Scene: \"Light.\"\n", .line = 7, .column = 3, .says = "write 'narrate" },
+        .{ .source = "on cue Uses(Hero):\n  if !Lit(Lamp):\n    done\n", .line = 7, .column = 6, .says = "write 'not'" },
+        .{ .source = "on cue Uses(Hero):\n  if Lamp is !Lit:\n    done\n", .line = 7, .column = 14, .says = "write 'not'" },
+        .{ .source = "on cue Uses(Hero) where !Lit(Lamp):\n  done\n", .line = 6, .column = 25, .says = "write 'not'" },
+        .{ .source = "on cue Uses(Hero):\n  now Lamp is !Lit\n", .line = 7, .column = 15, .says = "write 'not'" },
+        .{ .source = "transition to scene: Yard\n", .line = 6, .column = 20, .says = "write 'transition to scene Name'" },
+        .{ .source = "on cue Uses(Hero):\n  transition to scene: Yard\n", .line = 7, .column = 22, .says = "write 'transition to scene Name'" },
+        .{ .source = "when currently Lamp is Lit:\n  done\n", .line = 6, .column = 6, .says = "write 'when X is Y'" },
+        .{ .source = "when Lamp stops being Lit:\n  done\n", .line = 6, .column = 17, .says = "write 'when X stops Y'" },
+        .{ .source = "when Held(Hero, Lamp), Lit(Lamp):\n  done\n", .line = 6, .column = 22, .says = "write 'and'" },
+        .{ .source = "on cue Uses(Hero):\n  choice \"Take\" where Lit(Lamp), Held(Hero, Lamp):\n    done\n", .line = 7, .column = 32, .says = "write 'and'" },
+        .{ .source = "on cue Uses(Hero):\n  resume watching\n", .line = 7, .column = 3, .says = "write 'done'" },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("source: {s}\n", .{case.source});
+        const source = try std.mem.concat(testing.allocator, u8, &.{ head, case.source });
+        defer testing.allocator.free(source);
+        const res = check_source(testing.allocator, source);
+        try testing.expectEqualStrings("RemovedSpelling", res.kind());
+        try testing.expect(std.mem.startsWith(u8, res.message(), "BeSpoke 2.0 removed "));
+        try testing.expect(std.mem.indexOf(u8, res.message(), case.says) != null);
+        try testing.expectEqual(case.line, res.line);
+        try testing.expectEqual(case.column, res.column);
+        // The replacement it names is the one `upgrade` writes, and 1.x read the old one.
+        try testing.expect(check_reading(testing.allocator, source, null, &reserved_mod.AUTHOR_FACING, .old).is_valid);
+    }
 }
 
-test "P76-01: a possible mistake is reported ahead of old spellings, and a full list says so" {
+test "P76-08: a score's while keeps '!', which 1.16 did not warn about" {
+    const testing = std.testing;
+    try testing.expect(check_source(testing.allocator,
+        \\scene Yard:
+        \\relation Lit(thing)
+        \\score Watch:
+        \\  lead "t120 o4 c1 !Calm L e1 !Turn g1"
+        \\  bass "o2 L c1" while !Lit(Yard)
+        \\  jump Turn to Calm while not Lit(Yard)
+        \\  scene Yard
+        \\
+    ).is_valid);
+}
+
+test "D-383: a full warning list counts what it leaves out" {
     const testing = std.testing;
     var src: std.ArrayList(u8) = .empty;
     defer src.deinit(testing.allocator);
-    try src.appendSlice(testing.allocator, "scene: Yard\ncast: Hero\non cue Uses(Hero):\n");
-    for (0..40) |_| try src.appendSlice(testing.allocator, "  say Scene: \"Tick.\"\n");
-    try src.appendSlice(testing.allocator, "  say Haro: \"Late.\"\n");
+    try src.appendSlice(testing.allocator, "scene Yard:\ncast: Hero\non cue Uses(Hero):\n");
+    for (0..40) |k| try src.print(testing.allocator, "  walk Hero to Nook{d}\n", .{k});
     const res = check_source(testing.allocator, src.items);
     try testing.expect(res.is_valid);
     try testing.expectEqual(@as(usize, max_check_warnings), res.warning_count);
-    try testing.expect(std.mem.indexOf(u8, res.warnings[0].message(), "'Haro'") != null);
-    // One mistake, one heading, and forty lines make 42.
-    try testing.expectEqual(@as(usize, 42 - max_check_warnings), res.warnings_dropped);
+    try testing.expectEqual(@as(usize, 40 - max_check_warnings), res.warnings_dropped);
 }

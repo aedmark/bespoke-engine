@@ -2,6 +2,6 @@
 # pins: D-222
 # expect error: UnexpectedToken 7:1
 
-scene: Yard
+scene Yard:
 cast: Ossie
 party Ossie, Stranger

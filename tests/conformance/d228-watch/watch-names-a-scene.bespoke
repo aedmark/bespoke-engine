@@ -2,7 +2,7 @@
 # pins: D-228
 # expect error: UnexpectedToken 10:3
 
-scene: Hall
+scene Hall:
 cast: Hero
 marks: Door
 

@@ -2,7 +2,7 @@
 # pins: D-350
 # expect error: ComparisonNeedsProperty 13:6
 
-scene: Yard
+scene Yard:
 cast: Scout
 marks: Gate
 

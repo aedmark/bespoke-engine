@@ -2,7 +2,7 @@
 # pins: D-181
 # expect error: UnexpectedToken 15:6
 
-scene: Shop
+scene Shop:
 cast: Clerk
 props: Bell
 marks: Till

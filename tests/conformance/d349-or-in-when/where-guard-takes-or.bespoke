@@ -7,7 +7,7 @@
 # expect fact: Used(Torch)
 # expect no fact: Used(Stone)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Torch, Stone
 marks: Gate

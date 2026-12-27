@@ -35,6 +35,6 @@ on enter Deep:
   remember Entered(Deep)
 
 on cue Listens(Scout) where Here(Deep):
-  say Scene: "Dripping, somewhere below."
+  narrate "Dripping, somewhere below."
 
 transition to scene Hall

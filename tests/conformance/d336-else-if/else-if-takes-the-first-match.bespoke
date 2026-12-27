@@ -6,7 +6,7 @@
 # expect no fact: Second(Yard)
 # expect no fact: Plain(Yard)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Cask
 marks: Gate

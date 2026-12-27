@@ -6,7 +6,7 @@
 
 player Scout
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp
 marks: Gate

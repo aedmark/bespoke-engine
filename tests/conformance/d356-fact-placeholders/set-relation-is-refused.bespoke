@@ -2,7 +2,7 @@
 # pins: D-356
 # expect error: PlaceholderNeedsProperty 11:22
 
-scene: Hall
+scene Hall:
 cast: Hero, Keeper
 marks: Door
 

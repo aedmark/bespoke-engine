@@ -1,0 +1,10 @@
+# Square brackets around a fact's names are refused; write parentheses.
+# pins: D-392
+# expect error: RemovedSpelling 10:16
+scene Yard:
+cast: Hero
+props: Lamp
+relation Lit(thing)
+relation Held(who, thing)
+on cue Uses(Hero, Lamp):
+  remember Held[Hero, Lamp]

@@ -2,7 +2,7 @@
 # pins: D-350
 # expect error: UnexpectedToken 13:21
 
-scene: Yard
+scene Yard:
 cast: Scout
 marks: Gate
 

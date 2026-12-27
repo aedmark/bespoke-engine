@@ -1,4 +1,4 @@
-scene: Yard
+scene Yard:
 cast: Hero
 props: Lamp
 marks: Gate

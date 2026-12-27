@@ -3,7 +3,7 @@
 # input: 0 use cask
 # expect fact: Fumbled(Scout)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Cask, Coin
 marks: Gate

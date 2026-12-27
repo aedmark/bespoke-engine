@@ -2,7 +2,7 @@
 # pins: D-350; D-144
 # expect error: InvalidAxisValue 13:22
 
-scene: Yard
+scene Yard:
 cast: Scout
 marks: Gate
 

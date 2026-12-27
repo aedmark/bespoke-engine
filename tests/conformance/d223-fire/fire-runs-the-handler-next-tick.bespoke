@@ -5,7 +5,7 @@
 # expect line: Keeper: "Who rings?"
 # expect fact: Answered(Keeper, Hero)
 
-scene: Hall
+scene Hall:
 cast: Hero, Keeper
 marks: Door
 

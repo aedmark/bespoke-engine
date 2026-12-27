@@ -7,7 +7,7 @@
 # expect fact: Remembers(Hero, Trial)
 # expect line: Scene: "The trial closes."
 
-scene: Hall
+scene Hall:
 cast: Hero
 props: Key
 marks: Gate, Altar
@@ -34,4 +34,4 @@ on cue Solves(Hero):
   remember ConvergenceReady(Hero, 1)
 
 on cue BranchResolves(Trial):
-  say Scene: "The trial closes."
+  narrate "The trial closes."

@@ -4,7 +4,7 @@
 # expect fact: Cheered(Ada)
 # expect fact: Cheered(Bram)
 
-scene: Hall
+scene Hall:
 cast: Ada, Bram
 marks: Door
 entity Sword

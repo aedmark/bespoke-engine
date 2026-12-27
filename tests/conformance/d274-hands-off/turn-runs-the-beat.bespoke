@@ -11,7 +11,7 @@ clock: turns
 player Scout
 entity Scene
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lever, Bell
 marks: Gate
@@ -21,7 +21,7 @@ command Pulls: "pull <thing>"
 on cue Pulls(Scout, Lever):
   hands off
   wait 5
-  say Scene: "It settles."
+  narrate "It settles."
   remember Settled(Lever)
   hands on
 

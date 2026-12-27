@@ -10,7 +10,7 @@
 # expect fact: Landed(Scout)
 
 clock: turns
-scene: Shore
+scene Shore:
 cast: Scout
 props: Boat
 marks: Jetty

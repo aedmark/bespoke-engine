@@ -9,12 +9,12 @@
 # expect line: Maren: "Down again."
 # expect fact: Rang(Maren)
 
-scene: Base
+scene Base:
 cast: Maren
 props: Stairwell
 marks: Doorway, StairFoot
 
-scene: Belfry
+scene Belfry:
 props: Rope
 marks: StairTop, Loft
 

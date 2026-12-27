@@ -4,7 +4,7 @@
 # expect fact: First(Ada)
 # expect no fact: First(Zed)
 
-scene: Hall
+scene Hall:
 cast: Zed, Ada
 marks: Door
 entity Sword

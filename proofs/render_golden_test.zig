@@ -84,11 +84,9 @@ const scripted = [_]struct { name: []const u8, script: []const u8, package: ?[]c
     .{ .name = "cinder_table", .script = cinder_table.CINDER_TABLE_SCRIPT, .package = cinder_table.PACKAGE },
 };
 
-/// The name in a scene heading, in either spelling the compiler takes (P73-09, D-347):
-/// `scene Name:` or `scene: Name`. A quoted name (D-101) is the name without its quotes, as the
+/// The name in a `scene Name:` heading. A quoted name (D-101) is the name without its quotes, as the
 /// compiler reads it. Null for any other line, including `scene Name:` followed by words.
 fn scene_heading_name(line: []const u8) ?[]const u8 {
-    if (std.mem.startsWith(u8, line, "scene:")) return std.mem.trim(u8, line["scene:".len..], " \"");
     if (!std.mem.startsWith(u8, line, "scene ") or !std.mem.endsWith(u8, line, ":")) return null;
     return std.mem.trim(u8, line["scene ".len .. line.len - 1], " \"");
 }
@@ -1043,7 +1041,7 @@ fn record_accented_names(rec: *Recorder, big: *bespoke.display.DisplayWindow) !v
     }
 
     const accented_script =
-        "scene: BistroRoom\n" ++
+        "scene BistroRoom:\n" ++
         "cast: Mireille\n" ++
         "props: EpeeProp\n" ++
         "marks: TerraceMark\n" ++
@@ -1090,7 +1088,7 @@ fn record_accented_names(rec: *Recorder, big: *bespoke.display.DisplayWindow) !v
 
     // Compare against replacing the accented letters with `?`: pixels must differ.
     const qmark_script =
-        "scene: BistroRoom\n" ++
+        "scene BistroRoom:\n" ++
         "cast: Mireille\n" ++
         "props: EpeeProp\n" ++
         "marks: TerraceMark\n" ++
@@ -1323,11 +1321,11 @@ test "P43-03: a short window shows the whole frame, so its band is the 1280x720 
 
 test "P32-02a: scene headers are read from script text" {
     const script =
-        \\scene: First Room
+        \\scene First Room:
         \\cast: Ann, Bob
         \\marks: Zeta
         \\
-        \\scene: Empty Room
+        \\scene Empty Room:
         \\marks: Yonder
         \\
         \\routine Idle(Ann):

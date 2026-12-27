@@ -2,7 +2,7 @@
 # pins: D-214
 # expect error: UnknownMark 10:3
 
-scene: Yard
+scene Yard:
 cast: Hero
 marks: Gate
 

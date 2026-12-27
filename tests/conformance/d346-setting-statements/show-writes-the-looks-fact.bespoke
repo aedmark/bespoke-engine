@@ -8,7 +8,7 @@
 # expect fact: Portrait(Clerk, BellQuiet)
 # expect fact: ResetTurns(Scene)
 
-scene: Shop
+scene Shop:
 cast: Clerk
 props: Bell
 marks: Till

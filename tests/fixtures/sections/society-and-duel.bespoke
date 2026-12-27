@@ -1,4 +1,4 @@
-scene: Test Square
+scene Test Square:
 cast: Alice, Merchant, Rival
 marks: Home, Market, Square
 society TestSociety:

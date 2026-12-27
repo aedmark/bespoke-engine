@@ -119,7 +119,7 @@ pub const Region = struct {
     }
 };
 
-/// The stage's entity, which `say Scene:` narrates as and `hands off` and `game over` mark.
+/// The stage's entity, which `narrate` speaks as and `hands off` and `game over` mark.
 const STAGE_ENTITY = "Scene";
 /// Engine bookkeeping relations; `host.zig` reads them by the same names (D-274, D-275).
 pub const HANDS_OFF_RELATION = "#HandsOff";
@@ -2389,12 +2389,12 @@ pub const Codegen = struct {
             const pat = rule.trigger_patterns[0];
             if (self.timed_writes.contains(pat.relation) or engine_relation(pat.relation)) continue;
             // The parser stores `X forgets Y` as `Y(X, _)`; a state written with one argument
-            // reads as `Y(X)`, and only such a state has a `stops being` form.
+            // reads as `Y(X)`, and only such a state has a `stops` form.
             const state = if (self.relation_writes.map.get(pat.relation)) |use| use.arity == 1 else false;
             const rest = if (pat.args.len > 1 and !state) [_][]const u8{ ", ", pat.args[1] } else [_][]const u8{ "", "" };
             const never = ") for a time, so it never expires and this rule never runs; a 'forget' does not run it, ";
             if (state and !is_variable_name(pat.args[0])) {
-                try self.warn_name(pat.relation, null, &.{ "nothing remembers ", pat.relation, "(", pat.args[0], never, "and 'when ", pat.args[0], " stops being ", pat.relation, ":' does" });
+                try self.warn_name(pat.relation, null, &.{ "nothing remembers ", pat.relation, "(", pat.args[0], never, "and 'when ", pat.args[0], " stops ", pat.relation, ":' does" });
             } else {
                 try self.warn_name(pat.relation, null, &.{ "nothing remembers ", pat.relation, "(", pat.args[0], rest[0], rest[1], never, "so do that work where the fact is forgotten" });
             }
@@ -5616,7 +5616,7 @@ test "P7-02: codegen compiles verb declarations and say statements into cue emit
     const testing = std.testing;
     const source =
         \\entity Guard
-        \\verb TalkTo(speaker, target):
+        \\on cue TalkTo(speaker, target):
         \\  say speaker: "Greetings traveler!"
     ;
 
@@ -5746,18 +5746,18 @@ test "P11-01 / P11-02: codegen compiles 3-parameter item-combining cues with com
 test "P12-01: codegen compiles multi-scene transitions and registers scoped marks" {
     const testing = std.testing;
     const source =
-        \\scene: Tavern
+        \\scene Tavern:
         \\cast: Hero
         \\props: HearthProp
         \\marks: Counter, Door
         \\
-        \\scene: Wine Cellar
+        \\scene Wine Cellar:
         \\cast: Guard
         \\props: KegProp
         \\marks: KegMark, Hatch
         \\
         \\routine EnterCellar(Hero):
-        \\  transition to scene: Wine Cellar
+        \\  transition to scene Wine Cellar
         \\  wait 10 ticks
     ;
 
@@ -5997,7 +5997,7 @@ test "P32-28: Option C predicate presence for states without synthetic true enti
     const vm_mod = @import("../vm.zig");
     const source =
         \\entity Hero, Flags
-        \\scene: Beach
+        \\scene Beach:
         \\
         \\Tampered is a state.
         \\
@@ -6169,7 +6169,7 @@ test "P32-30: a scripted choice set suspends, prunes, and resumes at the chosen 
 test "P32-22/P32-24: society and duel declarations compile into executable program data" {
     const testing = std.testing;
     const source =
-        \\scene: Test Square
+        \\scene Test Square:
         \\cast: Alice, Merchant, Rival
         \\marks: Home, Market, Square
         \\
@@ -6236,7 +6236,7 @@ test "P25-01: grid declarations compile into overlays, layouts, and placed marks
     const host = @import("../host.zig");
     const grid_mod_t = @import("../grid.zig");
     const source =
-        \\scene: Great Hall
+        \\scene Great Hall:
         \\marks: HallDoor, HallHearth, HallStair
         \\
         \\grid HallFloor in "Great Hall":
@@ -6305,10 +6305,10 @@ test "P25-01: grid declarations reject malformed and out-of-range layouts" {
 
     // A placed mark must exist and belong to the grid's room.
     const misplaced =
-        \\scene: Yard
+        \\scene Yard:
         \\marks: YardGate
         \\
-        \\scene: Keep
+        \\scene Keep:
         \\marks: KeepDoor
         \\
         \\grid KeepFloor in Keep:
@@ -6661,7 +6661,7 @@ test "P28-03: score errors name the script position, the part, and the rule brok
 test "P38-01: documented core statements parse and compile" {
     const testing = std.testing;
     const source =
-        \\scene: Audit Room
+        \\scene Audit Room:
         \\cast: Hero
         \\props: Key
         \\marks: Door
@@ -6680,19 +6680,19 @@ test "P38-01: documented core statements parse and compile" {
         \\  face Hero towards Door
         \\  wait 1 ticks
         \\  wait until not Seen(Hero)
-        \\  if Carries[Hero, Key]:
+        \\  if Carries(Hero, Key):
         \\    say Hero to Key: "Found it."
         \\  if roll 1d6 >= 1:
         \\    animate(Hero, Wave)
         \\  interrupt Hero with:
         \\    animate Wave
         \\    stop animate Wave
-        \\    resume previous action
+        \\    done
         \\  choice "Continue":
         \\    weave Signal on Door
         \\  play score Audit
         \\  stop score
-        \\  transition to scene: Audit Room
+        \\  transition to scene Audit Room
         \\during Crowd:
         \\  loop:
         \\    wait 1 ticks
@@ -6720,7 +6720,7 @@ test "P44-01: goal declarations compile and reject malformed goals" {
         \\entity Hero, TelescopeLog
         \\relation Carries(holder, item)
         \\relation Read(who, item)
-        \\scene: PlateArchive
+        \\scene PlateArchive:
         \\props: ExposureSlip
         \\marks: Archive
         \\goal RecoverThePlate:
@@ -7798,7 +7798,7 @@ test "P67-02 / D-325: when each falling and expiry edges preserve rows across pa
         \\remember Temp(Ada) for 3 ticks
         \\remember Temp(Ben)
         \\
-        \\when each who stops being Lit:
+        \\when each who stops Lit:
         \\  remember Fallen(who)
         \\  remember LastFallen(Hall, who)
         \\

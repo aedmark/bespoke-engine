@@ -5233,7 +5233,7 @@ test "D-199: room exits round-trip in a required EXIT section that a reader with
 test "D-226: a duel's deal and stumped lines ride in an optional DBTS section" {
     const testing = std.testing;
     const script =
-        \\scene: Dock
+        \\scene Dock:
         \\cast: Hero, Rival, Mate
         \\marks: Pier
         \\duel Spar:
@@ -5271,7 +5271,7 @@ test "D-226: a duel's deal and stumped lines ride in an optional DBTS section" {
 test "D-222: a party rides in an optional PRTY section, and a repeated member is refused" {
     const testing = std.testing;
     const script =
-        \\scene: Yard
+        \\scene Yard:
         \\cast: Ossie, Nell, Juno
         \\marks: Gate
         \\party Ossie, Nell, Juno
@@ -5318,12 +5318,12 @@ test "D-373: waiting buttons ride in a required BTWT section, written only when 
     const testing = std.testing;
     var plain = std.array_list.Managed(u8).init(testing.allocator);
     defer plain.deinit();
-    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\nbutton Spits: \"Spit\" key P\n", &plain);
+    try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\nbutton Spits: \"Spit\" key P\n", &plain);
     try testing.expect(!(try sections_of(plain.items)).contains(.button_waits));
 
     var pkg = std.array_list.Managed(u8).init(testing.allocator);
     defer pkg.deinit();
-    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\nbutton Spits: \"Spit\" key P\nbutton Helps: \"Help\" waits\n", &pkg);
+    try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\nbutton Spits: \"Spit\" key P\nbutton Helps: \"Help\" waits\n", &pkg);
     try testing.expect((try sections_of(pkg.items)).contains(.button_waits));
     try testing.expect(Section.button_waits.flags() == SECTION_REQUIRED);
     {
@@ -5343,12 +5343,12 @@ test "D-375: an unseen player rides in an optional UNSN section, refused without
     const testing = std.testing;
     var plain = std.array_list.Managed(u8).init(testing.allocator);
     defer plain.deinit();
-    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\nplayer Tamsin\n", &plain);
+    try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\nplayer Tamsin\n", &plain);
     try testing.expect(!(try sections_of(plain.items)).contains(.player_unseen));
 
     var pkg = std.array_list.Managed(u8).init(testing.allocator);
     defer pkg.deinit();
-    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\nplayer Tamsin unseen\n", &pkg);
+    try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\nplayer Tamsin unseen\n", &pkg);
     try testing.expect((try sections_of(pkg.items)).contains(.player_unseen));
     try testing.expect(Section.player_unseen.flags() == 0);
     {
@@ -5367,12 +5367,12 @@ test "D-376: centred cards ride in an optional CRDS section, written only when a
     const testing = std.testing;
     var plain = std.array_list.Managed(u8).init(testing.allocator);
     defer plain.deinit();
-    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\ncards: bottom\n", &plain);
+    try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\ncards: bottom\n", &plain);
     try testing.expect(!(try sections_of(plain.items)).contains(.cards_centred));
 
     var pkg = std.array_list.Managed(u8).init(testing.allocator);
     defer pkg.deinit();
-    try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\ncards: centred\n", &pkg);
+    try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\ncards: centred\n", &pkg);
     try testing.expect((try sections_of(pkg.items)).contains(.cards_centred));
     try testing.expect(Section.cards_centred.flags() == 0);
     {
@@ -5393,7 +5393,7 @@ test "D-379, P76-06: a log fades unless the script says it stays or shows none, 
     // A package without the section keeps its log, as 1.x packages mean by leaving it out.
     inline for (.{ "log: stays\n", "speech: click\n", "speech: click\nlog: stays\n" }) |line| {
         plain.clearRetainingCapacity();
-        try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\n" ++ line, &plain);
+        try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\n" ++ line, &plain);
         try testing.expect(!(try sections_of(plain.items)).contains(.log_fades));
         var loaded = try load_for_test(plain.items);
         defer loaded.deinit();
@@ -5404,7 +5404,7 @@ test "D-379, P76-06: a log fades unless the script says it stays or shows none, 
     defer pkg.deinit();
     inline for (.{ "log: fades\n", "speech: log\n", "" }) |line| {
         pkg.clearRetainingCapacity();
-        try package_of(testing.allocator, "scene: Green\ncast: Tamsin\nmarks: Line\n" ++ line, &pkg);
+        try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\n" ++ line, &pkg);
         try testing.expect((try sections_of(pkg.items)).contains(.log_fades));
     }
     try testing.expect(Section.log_fades.flags() == 0);
@@ -5421,7 +5421,7 @@ test "D-379, P76-06: a log fades unless the script says it stays or shows none, 
 
 test "P76-07: a title rides in an optional TITL section, empty for none, and a bad one is refused" {
     const testing = std.testing;
-    const scene = "scene: Green\ncast: Tamsin\nmarks: Line\n";
+    const scene = "scene Green:\ncast: Tamsin\nmarks: Line\n";
     var pkg = std.array_list.Managed(u8).init(testing.allocator);
     defer pkg.deinit();
     // A game that says nothing is named by its host, which must not take it for `none`.
@@ -5452,7 +5452,7 @@ test "P76-07: a title rides in an optional TITL section, empty for none, and a b
 test "D-221: buttons ride in an optional BTNS section, and a bad key is refused" {
     const testing = std.testing;
     const script =
-        \\scene: Green
+        \\scene Green:
         \\cast: Tamsin
         \\marks: Line
         \\button Spits: "Spit" key p
@@ -5501,7 +5501,7 @@ test "D-221: buttons ride in an optional BTNS section, and a bad key is refused"
 test "D-215: speeds ride in an optional SPED section, and a bad one is refused" {
     const testing = std.testing;
     const script =
-        \\scene: Base
+        \\scene Base:
         \\cast: Guard, Maren
         \\marks: Doorway, Hall
         \\speed Maren 3
@@ -5547,7 +5547,7 @@ test "D-215: speeds ride in an optional SPED section, and a bad one is refused" 
 test "D-214: the player rides in an optional PLYR section that older readers skip" {
     const testing = std.testing;
     const script =
-        \\scene: Base
+        \\scene Base:
         \\cast: Guard, Maren
         \\marks: Doorway
         \\player Maren
@@ -5913,12 +5913,12 @@ test "P54-04: SDPT optional section round-trips custom SID patches and rejects c
 test "D-271: negated guard clauses ride in a required NGRD section, written only when used" {
     const testing = std.testing;
     const script =
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero
         \\marks: Door
         \\relation Lit(x)
         \\relation Answered(x)
-        \\on cue Rings(Hero) where Lit(Hall), !Answered(Hero):
+        \\on cue Rings(Hero) where Lit(Hall) and not Answered(Hero):
         \\  remember Answered(Hero)
     ;
     var bytes = std.array_list.Managed(u8).init(testing.allocator);
@@ -5961,7 +5961,7 @@ test "D-271: negated guard clauses ride in a required NGRD section, written only
         var plain = std.array_list.Managed(u8).init(testing.allocator);
         defer plain.deinit();
         try package_of(testing.allocator,
-            \\scene: Hall
+            \\scene Hall:
             \\cast: Hero
             \\marks: Door
             \\relation Lit(x)
@@ -5994,7 +5994,7 @@ test "D-271: compatibility fixture format-1-negation.bspk loads with its negated
 test "D-349: or branches ride in a required ORGP section, written only when used" {
     const testing = std.testing;
     const script =
-        \\scene: Hall
+        \\scene Hall:
         \\cast: Hero
         \\marks: Door
         \\props: Lamp, Torch
@@ -6052,7 +6052,7 @@ test "D-349: or branches ride in a required ORGP section, written only when used
         var plain = std.array_list.Managed(u8).init(testing.allocator);
         defer plain.deinit();
         try package_of(testing.allocator,
-            \\scene: Hall
+            \\scene Hall:
             \\cast: Hero
             \\marks: Door
             \\relation Lit(x)

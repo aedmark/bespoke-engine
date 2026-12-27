@@ -116,7 +116,7 @@ fn figure_pixel(x_in: usize, y: usize, frame: usize) u8 {
 }
 
 const HEADER =
-    \\scene: Lamp Room
+    \\scene Lamp Room:
     \\cast: Lamplighter
     \\props: Lantern
     \\marks: Door, Window

@@ -7,7 +7,7 @@
 # expect no fact: AboveFive(Yard)
 # expect fact: AboveMinus5(Yard)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp
 marks: Gate

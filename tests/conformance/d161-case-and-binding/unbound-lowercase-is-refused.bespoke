@@ -2,7 +2,7 @@
 # pins: D-161
 # expect error: UnboundVariable 11:25
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Cask, Coin
 marks: Gate

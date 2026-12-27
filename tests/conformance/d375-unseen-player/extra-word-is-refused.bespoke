@@ -2,7 +2,7 @@
 # pins: D-375
 # expect error: UnexpectedToken 9:1
 
-scene: Office
+scene Office:
 cast: "Reader"
 marks: Desk
 

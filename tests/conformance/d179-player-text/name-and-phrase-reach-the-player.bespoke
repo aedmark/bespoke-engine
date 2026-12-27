@@ -5,7 +5,7 @@
 # expect line: Old Mara: "Mind the gap."
 # expect line: < moon? Never heard of it.
 
-scene: Quay
+scene Quay:
 cast: Scout, Pilot
 marks: Steps
 name Pilot: "Old Mara"

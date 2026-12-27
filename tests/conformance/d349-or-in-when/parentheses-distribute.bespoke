@@ -4,7 +4,7 @@
 # expect fact: Opened(Hall)
 # expect no fact: Barred(Hall)
 
-scene: Hall
+scene Hall:
 cast: Ada
 marks: Door
 

@@ -7,7 +7,7 @@
 # expect fact: General(Cask)
 # expect no fact: General(Lamp)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Cask, Coin
 marks: Gate

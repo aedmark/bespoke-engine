@@ -6,7 +6,7 @@
 # expect line: Scout: "The lamp is cold, and the cask is dry."
 # expect line: Scout: "The lamp is lit, and the cask is dry."
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Cask
 marks: Gate

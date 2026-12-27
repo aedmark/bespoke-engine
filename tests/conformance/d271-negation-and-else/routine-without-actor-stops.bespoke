@@ -4,7 +4,7 @@
 # expect fact: Rose(Yard)
 # expect no fact: Flooded(Yard)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Cask, Coin
 marks: Gate

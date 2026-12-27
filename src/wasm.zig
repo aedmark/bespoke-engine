@@ -4616,7 +4616,7 @@ test "P74-09: the browser runtime takes a stored profile and flags a tick that c
 
 test "D-380: the clock keys answer only with the developer HUD, or in a game that opens with it" {
     const testing = std.testing;
-    const script = "scene: Quay\ncast: Hero\nmarks: Pier\n";
+    const script = "scene Quay:\ncast: Hero\nmarks: Pier\n";
     const decks = [_]Deck{
         script_deck_with("PLAYER", script, .{ .player = "Hero" }),
         script_deck_with("PROOF", script, .{ .player = "Hero", .dev_hud = true }),
@@ -4652,11 +4652,11 @@ test "D-380: the clock keys answer only with the developer HUD, or in a game tha
 
 test "P75-02: a player's pause holds the clock and every act until it is resumed" {
     const testing = std.testing;
-    const body = "scene: Quay\ncast: Hero\nmarks: Pier\nbutton Wave: \"Wave\"\non cue Wave(Hero):\n  say Hero: \"Hello.\"\n";
+    const body = "scene Quay:\ncast: Hero\nmarks: Pier\nbutton Wave: \"Wave\"\non cue Wave(Hero):\n  say Hero: \"Hello.\"\n";
     const decks = [_]Deck{
         script_deck_with("QUAY", body, .{ .player = "Hero", .command_bar = true }),
         script_deck_with("TURNS", "clock: turns\n" ++ body, .{ .player = "Hero" }),
-        script_deck_with("OWN P", "scene: Quay\ncast: Hero\nmarks: Pier\nbutton Wave: \"Pray\" key P\non cue Wave(Hero):\n  say Hero: \"Hello.\"\n", .{ .player = "Hero" }),
+        script_deck_with("OWN P", "scene Quay:\ncast: Hero\nmarks: Pier\nbutton Wave: \"Pray\" key P\non cue Wave(Hero):\n  say Hero: \"Hello.\"\n", .{ .player = "Hero" }),
         script_deck_with("PROOF", body, .{ .player = "Hero", .dev_hud = true }),
     };
     const rt = try testing.allocator.create(WasmRuntime);
@@ -5315,7 +5315,7 @@ test "P48-25: turn clock ticks once per clicked action, finishes walk-to-act, an
 test "D-283: in a real-time deck a walk click resumes the clock a scrub paused" {
     const testing = std.testing;
     const script =
-        \\scene: Quay
+        \\scene Quay:
         \\cast: Hero
         \\marks: Steps, Pier
         \\routine Idle(Hero):
@@ -5402,7 +5402,7 @@ test "D-138: watch_scene captures another room read-only without moving the VM s
 test "P48-19: hint key steps tiers in the browser and feature queries work without tables" {
     const testing = std.testing;
     const script =
-        \\scene: Store
+        \\scene Store:
         \\cast: Valerius, Hesper
         \\marks: Door
         \\
@@ -5491,7 +5491,7 @@ test "P48-19: hint key steps tiers in the browser and feature queries work witho
 test "P48-21: browser runtime draws accented display names distinctly and measures by characters" {
     const testing = std.testing;
     const accented_script =
-        "scene: Bistro\n" ++
+        "scene Bistro:\n" ++
         "cast: Mireille\n" ++
         "props: Espresso\n" ++
         "marks: Terrace\n" ++
@@ -5501,7 +5501,7 @@ test "P48-21: browser runtime draws accented display names distinctly and measur
         "routine Idle(Mireille):\n" ++
         "  wait 5 ticks\n";
     const qmark_script =
-        \\scene: Bistro
+        \\scene Bistro:
         \\cast: Mireille
         \\props: Espresso
         \\marks: Terrace
@@ -5888,7 +5888,7 @@ test "P68-01 / D-319: browser runtime switches to custom verbset by Verbs fact, 
 
 test "P74-29 / P76-06: hiding a fading log boxes speech and holds the clock; a log that stays has no switch" {
     const testing = std.testing;
-    const body = "scene: Quay\ncast: Hero, Rook\nmarks: Pier\nroutine Talk(Rook):\n  wait 2 ticks\n  say Rook: \"Tide's in.\"\n  wait 1 ticks\n  say Rook: \"Tide's out.\"\n";
+    const body = "scene Quay:\ncast: Hero, Rook\nmarks: Pier\nroutine Talk(Rook):\n  wait 2 ticks\n  say Rook: \"Tide's in.\"\n  wait 1 ticks\n  say Rook: \"Tide's out.\"\n";
     inline for (.{ "log: stays\n" ++ body, body }, 0..) |source, i| {
         const decks = [_]Deck{script_deck("QUAY", source)};
         const rt = try testing.allocator.create(WasmRuntime);
@@ -5915,7 +5915,7 @@ test "P74-29 / P76-06: hiding a fading log boxes speech and holds the clock; a l
 
 test "P76-06: a log with nothing said about it fades, but not once the game is over" {
     const testing = std.testing;
-    const script = "scene: Quay\ncast: Hero\nprops: Bell\nmarks: Pier\nplayer Hero\non cue LooksAt(who, Bell):\n  narrate \"A brass bell.\"\non cue Takes(who, Bell):\n  game over \"It falls on you.\"\n";
+    const script = "scene Quay:\ncast: Hero\nprops: Bell\nmarks: Pier\nplayer Hero\non cue LooksAt(who, Bell):\n  narrate \"A brass bell.\"\non cue Takes(who, Bell):\n  game over \"It falls on you.\"\n";
     const decks = [_]Deck{script_deck_with("QUAY", script, .{ .player = "Hero", .command_bar = true })};
     const rt = try testing.allocator.create(WasmRuntime);
     defer testing.allocator.destroy(rt);
@@ -6478,7 +6478,7 @@ test "D-352: speech: above draws each line over its speaker, and a speaker off t
         \\
         \\routine Talk(Pilot):
         \\  say Pilot: "Mind the gap."
-        \\  say Scene: "The tide turns."
+        \\  narrate "The tide turns."
     ;
     const decks = [_]Deck{script_deck("QUAY", body)};
     const rt = try testing.allocator.create(WasmRuntime);

@@ -7,7 +7,7 @@
 # expect line: Hero: "The keeper is near."
 # expect line: Hero: "The cook is not near."
 
-scene: Yard
+scene Yard:
 cast: Hero, Keeper, Cook
 marks: Gate, Well, Barn
 

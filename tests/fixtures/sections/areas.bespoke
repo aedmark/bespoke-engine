@@ -1,4 +1,4 @@
-scene: FixtureYard
+scene FixtureYard:
 cast: FixtureKeeper
 props: FixtureGate, FixtureWell
 marks: FixturePath

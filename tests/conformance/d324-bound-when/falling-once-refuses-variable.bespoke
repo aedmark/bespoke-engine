@@ -2,11 +2,11 @@
 # pins: D-324; D-161
 # expect error: WhenBodyVariable 12:17
 
-scene: Hall
+scene Hall:
 cast: Ada
 marks: Door
 relation Ready(who)
 relation Gone(who)
 
-when who stops being Ready:
+when who stops Ready:
   remember Gone(who)

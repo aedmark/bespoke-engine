@@ -4,7 +4,7 @@
 # expect fact: Marked(Ada)
 # expect no fact: Marked(Ben)
 
-scene: Hall
+scene Hall:
 cast: Ada, Ben
 marks: Door
 entity Coin

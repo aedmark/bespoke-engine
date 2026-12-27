@@ -2,6 +2,8 @@
 
 BeSpoke reads two kinds of file: packages (`.bspk`, a compiled program) and saves (`.sav`, a run in progress). This page states what each 1.x release reads. The promise starts at 1.0: no 1.x release reads a package or save written before 1.0 (D-174), and each one names such a file rather than misreading it.
 
+Scripts are source, not one of these files. 2.0 removes ten second spellings 1.x read; `bespoke upgrade` rewrites a 1.x script and keeps the rewrite only when it compiles to the same package (P76-08, D-392; [Bringing a 1.x script to 2.0](AUTHORING.md#bringing-a-1x-script-to-20)).
+
 ## Current formats
 
 | File | Magic | Writer emits | Reader accepts | Refused with |

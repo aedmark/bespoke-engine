@@ -7,7 +7,7 @@
 # expect no fact: Above(Yard)
 # expect no fact: MissingHolds(Yard)
 
-scene: Yard
+scene Yard:
 cast: Hero, Rival
 marks: Gate
 

@@ -2,7 +2,7 @@
 # pins: D-346; D-181
 # expect error: UnknownLook 19:16
 
-scene: Shop
+scene Shop:
 cast: Clerk
 props: Bell
 marks: Till

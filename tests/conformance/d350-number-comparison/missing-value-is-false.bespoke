@@ -6,7 +6,7 @@
 # expect no fact: Under3(Yard)
 # expect fact: Else(Yard)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp
 marks: Gate

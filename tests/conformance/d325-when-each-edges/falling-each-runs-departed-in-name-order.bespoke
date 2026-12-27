@@ -7,7 +7,7 @@
 # expect fact: LastDark(Hall, Zed)
 # expect no fact: Dark(Ben)
 
-scene: Hall
+scene Hall:
 cast: Zed, Ada, Ben
 marks: Door
 relation Lit(who)
@@ -18,7 +18,7 @@ remember Lit(Zed)
 remember Lit(Ada)
 remember Lit(Ben)
 
-when each who stops being Lit:
+when each who stops Lit:
   remember Dark(who)
   remember LastDark(Hall, who)
 

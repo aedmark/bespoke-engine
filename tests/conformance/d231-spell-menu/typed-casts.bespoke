@@ -6,7 +6,7 @@
 # expect fact: Glowing(Crucible)
 # expect line: Maren: "The crucible holds the light."
 
-scene: Foundry
+scene Foundry:
 cast: Maren
 props: Crucible
 marks: Bench

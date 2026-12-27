@@ -5,7 +5,7 @@
 # expect fact: Arrived(Scout)
 
 clock: turns
-scene: Shore
+scene Shore:
 cast: Scout
 marks: Jetty, Dunes, Lighthouse
 relation Arrived(who)

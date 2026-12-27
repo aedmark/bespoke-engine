@@ -15,7 +15,7 @@ clock: turns
 player Scout
 entity Scene
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Coin
 marks: Gate

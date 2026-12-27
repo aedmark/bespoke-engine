@@ -2,7 +2,7 @@
 # pins: D-231
 # expect error: UnexpectedToken 14:3
 
-scene: Foundry
+scene Foundry:
 cast: Maren
 props: Crucible
 marks: Bench

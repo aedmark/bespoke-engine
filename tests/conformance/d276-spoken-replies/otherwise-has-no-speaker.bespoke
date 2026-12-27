@@ -2,7 +2,7 @@
 # pins: D-276
 # expect error: UnexpectedToken 10:3
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp
 marks: Gate

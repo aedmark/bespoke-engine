@@ -4,7 +4,7 @@
 # expect fact: Warmed(Scout)
 # expect no fact: Cold(Scout)
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Cask, Coin
 marks: Gate

@@ -6,7 +6,7 @@
 # expect fact: Found(Coin)
 # expect line: Scout: "Something in the Cask."
 
-scene: Yard
+scene Yard:
 cast: Scout
 props: Lamp, Cask, Coin
 marks: Gate
