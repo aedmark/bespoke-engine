@@ -168,7 +168,7 @@ fn parse_path(trimmed: []const u8) ?[]const u8 {
 }
 
 /// `./acts//./one.bespoke` and `acts/one.bespoke` are one file.
-pub fn normalize(allocator: std.mem.Allocator, path: []const u8) error{OutOfMemory}![]const u8 {
+fn normalize(allocator: std.mem.Allocator, path: []const u8) error{OutOfMemory}![]const u8 {
     var out = std.ArrayListUnmanaged(u8).empty;
     errdefer out.deinit(allocator);
     var it = std.mem.splitScalar(u8, path, '/');

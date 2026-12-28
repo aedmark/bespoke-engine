@@ -1,0 +1,9 @@
+# A `!` in a score's `while` is refused; write `not`. The `!Turn` in the notes is a mark.
+# pins: D-393
+# expect error: WrongSpelling 8:26
+scene Yard:
+relation Lit(thing)
+score Watch:
+  lead "t120 o4 !Top c1 !Turn g1"
+  jump Turn to Top while !Lit(Yard)
+  scene Yard

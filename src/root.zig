@@ -12,7 +12,6 @@ pub const display = @import("display.zig");
 pub const repl = @import("repl.zig");
 pub const package = @import("package.zig");
 pub const runner = @import("runner.zig");
-pub const upgrade = @import("upgrade.zig");
 pub const audio = @import("audio.zig");
 pub const mml = @import("mml.zig");
 pub const music_clock = @import("music_clock.zig");
@@ -162,7 +161,6 @@ test "root test imports all modules" {
     _ = @import("repl.zig");
     _ = @import("package.zig");
     _ = @import("runner.zig");
-    _ = @import("upgrade.zig");
     _ = @import("audio.zig");
     _ = @import("mml.zig");
     _ = @import("music_clock.zig");

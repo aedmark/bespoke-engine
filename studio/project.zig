@@ -3137,7 +3137,7 @@ fn append_music_guard(out: *std.ArrayList(u8), a: Allocator, g: MusicGuardReq) !
     for (g.args) |arg| {
         if (!valid_guard_arg(arg)) return "music guard arguments must be capitalized names or numbers";
     }
-    try out.appendSlice(a, if (g.negated) "while !" else "while ");
+    try out.appendSlice(a, if (g.negated) "while not " else "while ");
     try out.appendSlice(a, g.relation);
     try out.append(a, '(');
     for (g.args, 0..) |arg, i| {
@@ -4848,7 +4848,7 @@ test "P70-02 / D-301..D-305: scores and write_score round-trip marks, jumps, lay
         \\  lead "t120 !Intro c4 r2. !Loop c4 r2. !End c4 r2."
         \\  bass "o3 c4 r2. !Loop c4 r2. !End c4 r2." while Danger(Harbour) fade 4
         \\  scene Yard
-        \\  jump Loop to Intro while !Calm(Harbour)
+        \\  jump Loop to Intro while not Calm(Harbour)
         \\  jump End to Verse Top while Victory(Hero)
         \\  fade tempo to 140 over 2 while Urgent(Harbour)
         \\  leave at mark
@@ -4890,7 +4890,7 @@ test "P70-02 / D-301..D-305: scores and write_score round-trip marks, jumps, lay
     try std.testing.expect(std.mem.indexOf(u8, after, "!Loop") != null);
     try std.testing.expect(std.mem.indexOf(u8, after, "!End") != null);
     try std.testing.expect(std.mem.indexOf(u8, after, "while Danger(Harbour) fade 6") != null);
-    try std.testing.expect(std.mem.indexOf(u8, after, "  jump Loop to Intro while !Calm(Harbour)\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, after, "  jump Loop to Intro while not Calm(Harbour)\n") != null);
     try std.testing.expect(std.mem.indexOf(u8, after, "  jump End to Verse Top while Victory(Hero)\n") != null);
     try std.testing.expect(std.mem.indexOf(u8, after, "  fade bass to 50 over 3 while Danger(Harbour)\n") != null);
     try std.testing.expect(std.mem.indexOf(u8, after, "  leave at mark\n") != null);

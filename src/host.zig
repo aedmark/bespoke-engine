@@ -6852,28 +6852,6 @@ test "P48-14: a branch rolls from its own dice and leaves the present's untouche
     try testing.expect(hypervisor.active_dice() == null);
 }
 
-test "P48-14: checked-in 1.0 save fixture continues its run's dice" {
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-save-dice.sav", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expectEqual(@as(u32, 1), save_mod.version_from_bytes(fixture).?);
-    // The fixture is a seed-7 run of `DICE_SCRIPT` saved after three ticks; a fresh seed-7 run
-    // three ticks in throws exactly as the loaded one does.
-    var fresh: DiceRig = undefined;
-    try fresh.init(DICE_SCRIPT, 7);
-    defer fresh.deinit();
-    _ = try fresh.throws(3);
-    var loaded: DiceRig = undefined;
-    try loaded.init(DICE_SCRIPT, null);
-    defer loaded.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    // Loaded without the build check: the fixture keeps the fingerprint of the build that wrote
-    // it, and a later compiler may fingerprint the same script differently.
-    const meta = try save_mod.read_save_state(testing.allocator, &stream, &loaded.world, &loaded.spatial, &loaded.vm);
-    try testing.expectEqualStrings("P48-14 compatibility fixture", meta.get_description());
-    try testing.expectEqual(@as(u64, 7), loaded.vm.dice.seed);
-    try testing.expectEqual(try fresh.throws(40), try loaded.throws(40));
-}
-
 const EACH_SCRIPT =
     \\scene Hall:
     \\cast: Ada, Bram, Cid
@@ -6945,25 +6923,6 @@ test "P48-16: 'when each' fires per row, in name order, again after a row stops,
     try testing.expect(w.has_fact(ada, cheered, null));
     try testing.expect(!w.has_fact(bram, cheered, null));
     try testing.expectEqual(ada.to_int(), w.get_property(sword, last).?);
-}
-
-test "P48-16: checked-in 1.0 save fixture holds a 'when each' row, which does not fire again" {
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-save-each.sav", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expectEqual(@as(u32, 1), save_mod.version_from_bytes(fixture).?);
-    // The fixture is `EACH_SCRIPT` after Ada took the sword and her row fired.
-    var rig: DiceRig = undefined;
-    try rig.init(EACH_SCRIPT, null);
-    defer rig.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    _ = try save_mod.read_save_state(testing.allocator, &stream, &rig.world, &rig.spatial, &rig.vm);
-    const w = &rig.world;
-    const cheered = w.lookup_relation("Cheered").?;
-    const ada = w.lookup_entity("Ada").?;
-    try testing.expectEqual(@as(usize, 1), rig.vm.reactive_rules.items[0].rows.items.len);
-    _ = w.forget(ada, cheered, null);
-    try rig.ticks(2);
-    try testing.expect(!w.has_fact(ada, cheered, null));
 }
 
 test "P48-25: failed loads keep Session timeline and routine count intact, and turn walks unpause after jump_to" {
@@ -9113,32 +9072,6 @@ test "D-300: a turn game's music steps no clock, and a score without marks keeps
     }
 }
 
-test "D-300: the checked-in version 5 save keeps the music clock's position, and the score plays on from it" {
-    const compiler = @import("compiler.zig");
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-5-music.sav", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expectEqual(@as(u32, 5), save_mod.version_from_bytes(fixture).?);
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, MUSIC_CLOCK_SCRIPT);
-    defer compiled.deinit();
-    var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
-    defer vm.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    const meta = try save_mod.read_save_state(testing.allocator, &stream, &world, &spatial, &vm);
-    try testing.expectEqualStrings("D-300 compatibility fixture", meta.get_description());
-    // Saved two ticks in, as the clock reached Bridge at 192: tempo 120, nothing carried.
-    const theme = world.lookup_entity("Theme").?;
-    const pos = music_clock.position(&world, theme).?;
-    try testing.expectEqual(music_clock.Position{ .looping = false, .tick = 192, .carry = 0, .tempo = 120 }, pos);
-    _ = try tick(&vm, &compiled);
-    try testing.expectEqual(@as(u32, 288), music_clock.position(&world, theme).?.tick);
-    // The handler the save queued at Bridge has run.
-    try testing.expect(world.has_fact(null, world.lookup_relation("Heard").?, null));
-}
-
 test "D-302: the world takes a jump at its mark while the guard holds, and plays through once it does not" {
     const compiler = @import("compiler.zig");
     for ([_]bool{ false, true }) |turns| {
@@ -9154,7 +9087,7 @@ test "D-302: the world takes a jump at its mark while the guard holds, and plays
             \\  scene Yard
             \\  lead "t120 c1 !Top c1 !Turn c1 c1"
             \\  jump Turn to Top while Danger(Harbour)
-            \\  jump Turn to Top while !Calm(Harbour)
+            \\  jump Turn to Top while not Calm(Harbour)
             \\transition to scene Yard
             \\
         ;
@@ -9199,7 +9132,7 @@ test "D-303: a layer's fact changes the parts wanted at once and the parts heard
             \\score Theme:
             \\  scene Yard
             \\  lead "t120 c1 !Top c1 c1 c1"
-            \\  bass "c1 c1 c1 c1" while !Calm(Harbour)
+            \\  bass "c1 c1 c1 c1" while not Calm(Harbour)
             \\  drums "k1 k1 k1 k1" while Danger(Harbour) fade 2
             \\transition to scene Yard
             \\
@@ -9969,21 +9902,32 @@ test "P74-23 / D-372: signed values print with a minus sign in say, choices, and
     try testing.expectEqual(@as(?u32, 15), world.get_property(world.lookup_entity("Hero").?, world.lookup_relation("Took").?));
 }
 
-/// Loads a compatibility fixture package as a 1.14.0 host would (D-172).
-fn load_fixture(path: []const u8, world: *World, spatial: *SpatialSystem) !CompiledProgram {
+/// Compiles `source`, writes its package, and loads that into `world` and `spatial`.
+fn load_packaged(source: []const u8, world: *World, spatial: *SpatialSystem) !CompiledProgram {
     const package = @import("package.zig");
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(testing.io, path, testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(bytes);
-    var stream: std.Io.Reader = .fixed(bytes);
+    var bytes: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer bytes.deinit();
+    {
+        var first = try World.init(testing.allocator, 1024 * 1024);
+        defer first.deinit();
+        var marks = SpatialSystem.init(testing.allocator);
+        defer marks.deinit();
+        var compiled = try @import("compiler.zig").compile_source(testing.allocator, &first, &marks, source);
+        defer compiled.deinit();
+        try package.save_package(testing.allocator, &bytes.writer, &compiled, &first, &marks);
+    }
+    var stream: std.Io.Reader = .fixed(bytes.written());
     return package.load_package(testing.allocator, &stream, world, spatial);
 }
 
-test "1.14.0: compatibility fixture format-1-port.bspk loads and runs every near form Phase 74 added" {
+test "P74-02 to P74-23: every near form Phase 74 added runs from its package" {
+    const source = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/sections/text-and-kept.bespoke", testing.allocator, .limited(64 * 1024));
+    defer testing.allocator.free(source);
     var world = try World.init(testing.allocator, 1024 * 1024);
     defer world.deinit();
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try load_fixture("tests/fixtures/compat/format-1-port.bspk", &world, &spatial);
+    var compiled = try load_packaged(source, &world, &spatial);
     defer compiled.deinit();
     // STAT and KEPT, read back.
     try testing.expectEqualStrings("port", compiled.profile_key());
@@ -10037,13 +9981,40 @@ test "1.14.0: compatibility fixture format-1-port.bspk loads and runs every near
     try testing.expect(world.get_property(hero, rel.of(&world, "Name")) != null);
 }
 
-test "1.14.0: compatibility fixture format-1-far.bspk loads past 64 KiB and runs its far forms" {
+test "P74-04: a program past 64 KiB runs its far forms from its package" {
+    // The copies carry the program past the reach of the near jumps, waits, and choices.
+    var source: std.ArrayList(u8) = .empty;
+    defer source.deinit(testing.allocator);
+    try source.appendSlice(testing.allocator,
+        \\scene Yard:
+        \\cast: Hero
+        \\marks: Gate
+        \\property Steps(who, n)
+        \\on cue Go(Hero):
+        \\  remember Ready(Hero)
+        \\  remember Steps(Hero, 4)
+        \\routine Patrol(Hero):
+        \\  if Flag(Hero):
+        \\
+    );
+    for (0..3800) |_| try source.appendSlice(testing.allocator, "    remember Junk(Hero)\n");
+    try source.appendSlice(testing.allocator,
+        \\  else:
+        \\    say Hero: "Skipped."
+        \\  wait until Ready(Hero)
+        \\  say Hero: "Ready."
+        \\  choice "Rest":
+        \\    say Hero: "Resting."
+        \\  choice "Walk {Steps(Hero)} steps":
+        \\    say Hero: "Walking."
+        \\
+    );
     const bytecode = @import("bytecode.zig");
     var world = try World.init(testing.allocator, 1024 * 1024);
     defer world.deinit();
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
-    var compiled = try load_fixture("tests/fixtures/compat/format-1-far.bspk", &world, &spatial);
+    var compiled = try load_packaged(source.items, &world, &spatial);
     defer compiled.deinit();
     try testing.expect(compiled.chunk.code.items.len > bytecode.MAX_NEAR_BYTECODE_LEN);
     const hero = world.lookup_entity("Hero").?;

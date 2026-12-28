@@ -1,0 +1,27 @@
+scene Quay:
+  cast: Hero
+  marks: Steps, Bollard, Crane
+  backdrop: QuayWide
+  layers: QuayWideLayers
+
+image QuayWide from "wide-room.png"
+image QuayWideLayers from "wide-room-layers.png"
+
+room Quay:
+  mark Steps at 40 140
+  mark Bollard at 300 150
+  mark Crane at 600 140
+  walkway Steps to Bollard
+  walkway Bollard to Crane
+  start Hero at Steps
+  walk area 10 120, 630 120, 630 175, 10 175
+  behind 40 40 200 at 150
+
+on enter Quay:
+  pan camera to Crane over 4 ticks
+
+on cue Looks(Hero, Crane):
+  camera at Crane
+
+on cue Looks(Hero, Steps):
+  camera follows Hero

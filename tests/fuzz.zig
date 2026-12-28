@@ -6,11 +6,10 @@ const testing = std.testing;
 const max_input = 4096;
 const script = @embedFile("fixtures/fuzz/room.bespoke");
 const values = @embedFile("fixtures/fuzz/values.bespoke");
-const package = @embedFile("fixtures/compat/format-1-package.bspk");
-const cycles_package = @embedFile("fixtures/compat/format-1-cycles.bspk");
-const exits_package = @embedFile("fixtures/compat/format-1-exits.bspk");
-const dice_save = @embedFile("fixtures/compat/format-1-save-dice.sav");
-const each_save = @embedFile("fixtures/compat/format-1-save-each.sav");
+const every_part = @embedFile("fixtures/sections/every-part.bespoke");
+const colour_cycles = @embedFile("fixtures/sections/colour-cycles.bespoke");
+const exits = @embedFile("fixtures/sections/exits.bespoke");
+const saved = @embedFile("fixtures/fuzz/save.bespoke");
 const melody = @embedFile("fixtures/fuzz/melody.txt");
 const drums = @embedFile("fixtures/fuzz/drums.txt");
 const command = @embedFile("fixtures/fuzz/command.txt");
@@ -149,8 +148,33 @@ test "P39-01 codegen" {
     try campaign(compile, &.{ script, values });
 }
 
+/// The package the engine writes for `source`, so a seed is always in the current format.
+fn packageOf(allocator: std.mem.Allocator, source: []const u8) ![]const u8 {
+    var world = try bespoke.World.init(allocator, 256 * 1024);
+    var spatial = bespoke.SpatialSystem.init(allocator);
+    var program = try bespoke.compile_source(allocator, &world, &spatial, source);
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    try bespoke.package.save_package(allocator, &out.writer, &program, &world, &spatial);
+    return out.written();
+}
+
+/// A save of `source` after `ticks`.
+fn saveOf(allocator: std.mem.Allocator, source: []const u8, ticks: usize) ![]const u8 {
+    var world = try bespoke.World.init(allocator, 256 * 1024);
+    var spatial = bespoke.SpatialSystem.init(allocator);
+    var program = try bespoke.compile_source(allocator, &world, &spatial, source);
+    var vm = try bespoke.host.init_vm(allocator, &world, &spatial, &program);
+    _ = try bespoke.host.start_script(&world, &spatial, &vm, &program);
+    for (0..ticks) |_| _ = try bespoke.host.tick(&vm, &program);
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    _ = try bespoke.save.write_save_state(allocator, &out.writer, &world, &spatial, &vm, .{});
+    return out.written();
+}
+
 test "P39-01 package loader" {
-    try campaign(loadPackage, &.{package});
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    try campaign(loadPackage, &.{try packageOf(arena.allocator(), every_part)});
 }
 
 /// The same loader with the package checksum recomputed first, so a mutation reaches the
@@ -177,11 +201,17 @@ fn loadPackageResealed(allocator: std.mem.Allocator, input: []const u8) !bool {
 }
 
 test "P48-17 package loader past its checksum" {
-    try campaign(loadPackageResealed, &.{ package, cycles_package, exits_package });
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try campaign(loadPackageResealed, &.{ try packageOf(a, every_part), try packageOf(a, colour_cycles), try packageOf(a, exits) });
 }
 
 test "P39-01 save loader" {
-    try campaign(loadSave, &.{ dice_save, each_save });
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try campaign(loadSave, &.{ try saveOf(a, saved, 1), try saveOf(a, saved, 4) });
 }
 
 /// The same loader with the save checksum recomputed first, so a mutation reaches the world,
@@ -212,7 +242,10 @@ fn loadSaveResealed(allocator: std.mem.Allocator, input: []const u8) !bool {
 }
 
 test "P48-24 save loader past its checksum" {
-    try campaign(loadSaveResealed, &.{ dice_save, each_save });
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try campaign(loadSaveResealed, &.{ try saveOf(a, saved, 1), try saveOf(a, saved, 4) });
 }
 
 test "P39-01 MML" {

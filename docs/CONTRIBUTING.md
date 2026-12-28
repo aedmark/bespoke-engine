@@ -46,18 +46,13 @@ For the browser runtime download (P42-01), run `zig build wasm`, then `python3 t
 
 On Linux x86_64 with Zig and the SDL2 development libraries, run `zig build release-linux`, then `python3 tools/package_linux_release.py` (requires GNU `readelf`). This creates the static CLI and SDL2 desktop archives in `dist/release/` without uploading them. Use `python3 tools/check_linux_release.py` with bubblewrap to test the extracted downloads. Each archive lists its runtime dependencies; both portable binaries need `bespoke init <name> --engine <matching source dir>` when scaffolding.
 
-## Compatibility and Migrations
+## Changing Formats and Names
 
-Follow the versioning and reader guarantees in [COMPATIBILITY.md](COMPATIBILITY.md) for bytecode packages and saves.
+There is no compatibility promise until the engine has outside users (D-393). [Script syntax](script_spec.md), the [host API](API.md), packages, and saves may change in any release with no warning release first. Three rules hold:
 
-### Deprecation policy
-
-This policy applies to documented [script syntax](script_spec.md) and the [supported Zig host API](API.md) (P38-04, D-108).
-
-1. **Ship a warning release.** Keep the old spelling or signature working with its existing behavior and ship its replacement when one exists. The warning names the deprecated item, the migration or replacement, and the earliest removal release. Report deprecated script syntax with a source location when checking or compiling source. For Zig declarations, mark the declaration in the API reference and its source documentation. Announce both kinds in the changelog so the warning reaches users through the release notes.
-2. **Remove in a later breaking release.** At least one tagged, non-prerelease warning release must ship first. Before 1.0, removal can ship in the next minor release or at 1.0. From 1.0 onward, removal waits for the next major release. Patch releases preserve deprecated names. Update the reference and the changelog with the migration. For removed script syntax, give a located error with migration guidance where the old spelling can still be recognized unambiguously.
-
-When introducing a deprecation, test that the old and replacement forms retain the intended behavior and that a script warning appears without failing compilation. When removing one, test the replacement and the removal diagnostic when applicable. A source retirement leaves the file reader's supported range and serialized meanings subject to [D-106](COMPATIBILITY.md).
+- Raise the version number in the same commit as a save or package layout change, so another version is refused by name ([File Formats](COMPATIBILITY.md#changing-a-format)).
+- Keep every earlier profile version readable (D-361).
+- Update the reference, and say in the changelog what changed and what to write instead. A script error for a refused form names the right one where the parser can tell.
 
 ## Reporting Security Issues
 

@@ -1,0 +1,30 @@
+scene Yard:
+  cast: Hero
+  marks: Gate, Well
+
+room Yard:
+  mark Gate at 40 60
+  mark Well at 160 60
+  start Hero at Gate
+
+palette:
+  "." transparent
+  "r" 200 40 40
+
+image HeroSheet frames 2x2:
+  "r.r..r"
+  "rrrrrr"
+
+sprite Hero: HeroSheet
+  idle: 0
+  stand right: 0
+  talk: 1, 2 for 4
+  talk right: 2, 0 for 4
+  talk left: mirror talk right
+
+look HeroCloaked: HeroSheet
+  idle: 1
+  talk: 2, 1
+
+routine Go(Hero):
+  say Hero: "Fine weather for it."

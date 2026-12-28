@@ -40,17 +40,14 @@ const CompiledProgram = codegen_mod.CompiledProgram;
 const CompiledWhenRule = codegen_mod.CompiledWhenRule;
 const WhenEdge = parser_mod.WhenEdge;
 
-/// The 1.0 package format (P48-17, D-172, D-174, D-187): a 16-byte header (`BSP1`, the format
+/// The package format (P48-17, D-172, D-187): a 16-byte header (`BSP1`, the format
 /// number, a CRC32 of the payload, and the payload's length), then sections. Each section is a
 /// four-character tag, a flags byte whose bit 0 says a reader must understand it, its length,
 /// and its bytes. A reader refuses an unknown required section and skips an unknown optional
-/// one, so a 1.x addition is a new section rather than a new format; every 1.0 section is
-/// required. A package writes only the sections its program uses, which is also how a browser
+/// one. A reader takes only the format it writes (D-393). A package writes only the sections its program uses, which is also how a browser
 /// build knows which readers to link (`sections_in`). Every section is read through its own
 /// bounded reader and must be consumed exactly.
 pub const PACKAGE_MAGIC = [4]u8{ 'B', 'S', 'P', '1' };
-/// The magic of packages written before 1.0, which 1.0 does not read (D-174).
-pub const PRE_1_0_MAGIC = [4]u8{ 'B', 'S', 'P', 'B' };
 pub const PACKAGE_FORMAT: u32 = 1;
 pub const MAX_PACKAGE_PAYLOAD_SIZE: u32 = 64 * 1024 * 1024;
 /// Upper bound on cast entries a package may declare; a larger count is corrupt input.
@@ -261,8 +258,8 @@ pub const Section = enum(u8) {
     /// a game that centres them.
     cards_centred,
     /// The log fades (P74-29, D-379), which every `speech: log` game built since P76-06 says
-    /// unless its script has `log: stays`. A package without it, such as one from 1.x, keeps
-    /// the log on screen.
+    /// unless its script has `log: stays`. A package without it keeps the
+    /// log on screen.
     log_fades,
     /// The game's title (P76-07, D-390): a u16-length string, empty for `title: none`. Optional:
     /// a reader that skips it names the game itself, or has no opening card to name. Written
@@ -312,23 +309,16 @@ pub const ALL_SECTIONS = SectionSet.full;
 pub const SECTION_REQUIRED: u8 = 1;
 const SECTION_HEADER_LEN = 4 + 1 + 4;
 
-/// The diagnostic for a package this engine cannot read: one from before 1.0 (D-174), or a
-/// format newer than it knows.
+/// The sentence for a package of another format.
 pub fn format_unsupported_version(buf: []u8, found: u32) []const u8 {
     return std.fmt.bufPrint(buf, "unsupported .bspk format {d}; this engine reads format {d}", .{ found, PACKAGE_FORMAT }) catch "unsupported .bspk format";
 }
 
-pub const PRE_1_0_MESSAGE = "this package was built by a BeSpoke before 1.0, which 1.0 does not read; rebuild it from its script with `bespoke compile`";
-
-/// The format number of an in-memory package, or null when it is not a 1.0 package. The
+/// The format number of an in-memory package, or null when it is not a package. The
 /// loader remains the authority for the checksum, bounds, and sections.
 pub fn version_from_bytes(bytes: []const u8) ?u32 {
     if (bytes.len < 8 or !std.mem.eql(u8, bytes[0..4], &PACKAGE_MAGIC)) return null;
     return std.mem.readInt(u32, bytes[4..8], .little);
-}
-
-pub fn is_pre_1_0(bytes: []const u8) bool {
-    return bytes.len >= 4 and std.mem.eql(u8, bytes[0..4], &PRE_1_0_MAGIC);
 }
 
 /// The sections a package holds, read when the module is built from bytes it embeds, so a
@@ -3088,7 +3078,6 @@ pub fn load_package_linked(
     const bytes_read = try reader.readSliceShort(&raw_header);
     if (bytes_read < raw_header.len) return error.EndOfStream;
     const magic = raw_header[0..4];
-    if (std.mem.eql(u8, magic, &PRE_1_0_MAGIC)) return error.PackageFromBeforeOne;
     if (!std.mem.eql(u8, magic, &PACKAGE_MAGIC)) return error.InvalidPackageMagic;
     const format = std.mem.readInt(u32, raw_header[4..8], .little);
     if (format != PACKAGE_FORMAT) return error.UnsupportedPackageVersion;
@@ -4426,7 +4415,14 @@ pub fn load_package_file(
 // --- Tests (P48-17, D-172, D-187) ---
 
 fn compile_for_test(allocator: std.mem.Allocator, world: *World, spatial: ?*SpatialSystem, source: []const u8) !CompiledProgram {
-    return @import("compiler.zig").compile_source(allocator, world, spatial, source);
+    return @import("compiler.zig").compile_source_with(allocator, world, spatial, source, .{ .context = @constCast(&{}), .read = read_section_file });
+}
+
+/// The images a script under `tests/fixtures/sections/` names.
+fn read_section_file(_: *anyopaque, allocator: std.mem.Allocator, path: []const u8) anyerror![]const u8 {
+    var path_buf: [96]u8 = undefined;
+    const full = try std.fmt.bufPrint(&path_buf, "tests/fixtures/sections/{s}", .{path});
+    return std.Io.Dir.cwd().readFileAlloc(std.testing.io, full, allocator, .limited(64 * 1024));
 }
 
 test "D-345: labelled society and degradation rows compile to the positional rows' package" {
@@ -4697,6 +4693,29 @@ const ROUND_TRIPS = [_]struct { file: []const u8, section: Section }{
     .{ .file = "sprites.bespoke", .section = .images },
     .{ .file = "areas.bespoke", .section = .art },
     .{ .file = "tuning.bespoke", .section = .dilemmas },
+    .{ .file = "every-part.bespoke", .section = .code },
+    .{ .file = "compare.bespoke", .section = .code },
+    .{ .file = "colour-cycles.bespoke", .section = .cycles },
+    .{ .file = "directions.bespoke", .section = .directions },
+    .{ .file = "exits.bespoke", .section = .exits },
+    .{ .file = "walk-heights.bespoke", .section = .walk_heights },
+    .{ .file = "layers.bespoke", .section = .layers },
+    .{ .file = "negation.bespoke", .section = .negated_guards },
+    .{ .file = "or-groups.bespoke", .section = .or_groups },
+    .{ .file = "palette-effects.bespoke", .section = .palette_effects },
+    .{ .file = "text-and-kept.bespoke", .section = .kept },
+    .{ .file = "respond-regions.bespoke", .section = .responses },
+    .{ .file = "scalers.bespoke", .section = .scalers },
+    .{ .file = "score-changes.bespoke", .section = .score_leaves },
+    .{ .file = "score-fades.bespoke", .section = .score_fades },
+    .{ .file = "score-jumps.bespoke", .section = .score_jumps },
+    .{ .file = "score-layers.bespoke", .section = .score_layers },
+    .{ .file = "speech-above.bespoke", .section = .speech },
+    .{ .file = "talk.bespoke", .section = .talks },
+    .{ .file = "walk-areas.bespoke", .section = .walk_areas },
+    .{ .file = "walk-rules.bespoke", .section = .walk_rules },
+    .{ .file = "walk-tos.bespoke", .section = .walk_tos },
+    .{ .file = "wide-room.bespoke", .section = .images },
 };
 
 fn round_trip_source(allocator: std.mem.Allocator, index: usize) ![]u8 {
@@ -4751,7 +4770,7 @@ test "P48-17: a package writes only the sections its program uses" {
     try package_of(testing.allocator, SMALL_SCRIPT, &bytes);
     const sections = try sections_of(bytes.items);
     // A log fades unless the script says it stays, and a package says so: one without the
-    // section means what it did in 1.x (P76-06, D-388).
+    // section keeps it (P76-06, D-388).
     try testing.expectEqual(@as(usize, 3), sections.count());
     try testing.expect(sections.contains(.names) and sections.contains(.code) and sections.contains(.log_fades));
     var compiled = try load_for_test(bytes.items);
@@ -4788,10 +4807,10 @@ test "P48-17: an unknown optional section is skipped and an unknown required one
     try package_of(testing.allocator, SMALL_SCRIPT, &bytes);
     const Case = struct { tag: [4]u8, flags: u8, err: ?anyerror };
     const cases = [_]Case{
-        // A later 1.x section a 1.0 reader does not know, marked optional: the program loads.
+        // A section the reader does not know, marked optional: the program loads.
         .{ .tag = "LIPS".*, .flags = 0, .err = null },
         .{ .tag = "LIPS".*, .flags = SECTION_REQUIRED, .err = error.UnknownRequiredSection },
-        // A flag bit 1.0 does not define, and a known section twice, are corrupt.
+        // A flag bit with no meaning, and a known section twice, are corrupt.
         .{ .tag = "LIPS".*, .flags = 2, .err = error.InvalidSection },
         .{ .tag = "CODE".*, .flags = SECTION_REQUIRED, .err = error.InvalidSection },
     };
@@ -4821,10 +4840,9 @@ test "P48-17: a package's framing is checked before any section is read" {
     defer bytes.deinit();
     try package_of(testing.allocator, SMALL_SCRIPT, &bytes);
 
-    // Before 1.0, another magic, a later format, a bad checksum, and an oversized payload.
+    // Another magic, another format, a bad checksum, and an oversized payload.
     const Case = struct { at: usize, bytes: []const u8, err: anyerror, reseal: bool = false };
     const cases = [_]Case{
-        .{ .at = 0, .bytes = &PRE_1_0_MAGIC, .err = error.PackageFromBeforeOne },
         .{ .at = 0, .bytes = "NOPE", .err = error.InvalidPackageMagic },
         .{ .at = 4, .bytes = &.{ 2, 0, 0, 0 }, .err = error.UnsupportedPackageVersion },
         .{ .at = @sizeOf(PackageHeader) + 2, .bytes = &.{0x5a}, .err = error.ChecksumMismatch },
@@ -4923,23 +4941,6 @@ test "P48-17: an image stream that is not QOI, or holds partial alpha, is refuse
         reseal_for_test(bad);
         try testing.expectError(case.err, load_for_test(bad));
     }
-}
-
-test "P48-17: checked-in 1.0 package fixture loads every part" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-package.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expectEqual(PACKAGE_FORMAT, version_from_bytes(fixture).?);
-    var compiled = try load_for_test(fixture);
-    defer compiled.deinit();
-    try testing.expect(compiled.rewinds_reroll);
-    try testing.expect(compiled.turn_clock);
-    try testing.expectEqual(@as(u32, 2), compiled.save_version);
-    try testing.expectEqual(@as(u8, 8), compiled.dilemmas.items[0].dilemma.strong_at);
-    try testing.expect(compiled.reactive_rules.items[0].each);
-    try testing.expectEqual(@as(usize, 2), compiled.art.looks.len);
-    const sections = try sections_of(fixture);
-    for ([_]Section{ .names, .places, .code, .rules, .goals, .axes, .dilemmas, .images, .art, .text }) |which| try testing.expect(sections.contains(which));
 }
 
 test "P48-23: packages preserve script_owned, reject reserved relation bits, and sort CODE maps" {
@@ -5390,7 +5391,7 @@ test "D-379, P76-06: a log fades unless the script says it stays or shows none, 
     const testing = std.testing;
     var plain = std.array_list.Managed(u8).init(testing.allocator);
     defer plain.deinit();
-    // A package without the section keeps its log, as 1.x packages mean by leaving it out.
+    // A package without the section keeps its log.
     inline for (.{ "log: stays\n", "speech: click\n", "speech: click\nlog: stays\n" }) |line| {
         plain.clearRetainingCapacity();
         try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\n" ++ line, &plain);
@@ -5708,40 +5709,6 @@ test "P49-01: colour cycles round-trip in optional CYCL section and 1.0 readers 
     }
 }
 
-test "P47-11: compatibility fixture format-1-exits.bspk loads with its room-block exits" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-exits.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.exits));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    try testing.expectEqual(@as(usize, 2), loaded.exits.items.len);
-    try testing.expectEqualStrings("Gangway", loaded.exits.items[0].mark);
-    try testing.expectEqualStrings("Hold", loaded.exits.items[0].to_scene);
-    try testing.expectEqualStrings("Hatch", loaded.exits.items[0].to_mark);
-}
-
-test "P49-01: compatibility fixture format-1-cycles.bspk loads with its colour cycle" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-cycles.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    try testing.expectEqual(@as(usize, 1), loaded.art.cycles.len);
-    try testing.expectEqual(@as(u16, 8), loaded.art.cycles[0].every);
-    try testing.expectEqual(@as(usize, 3), loaded.art.cycles[0].colours.len);
-}
-
 test "P53-04: FMPT optional section round-trips custom FM patches and rejects corrupt payloads" {
     const testing = std.testing;
     const src =
@@ -5973,24 +5940,6 @@ test "D-271: negated guard clauses ride in a required NGRD section, written only
     }
 }
 
-test "D-271: compatibility fixture format-1-negation.bspk loads with its negated guard and rule" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-negation.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.negated_guards));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const guard = loaded.cue_guards.items[0].clauses;
-    try testing.expect(!guard[0].negated and guard[1].negated);
-    const rule = loaded.reactive_rules.items[0].clauses;
-    try testing.expect(!rule[0].negated and rule[1].negated);
-}
-
 test "D-349: or branches ride in a required ORGP section, written only when used" {
     const testing = std.testing;
     const script =
@@ -6062,40 +6011,6 @@ test "D-349: or branches ride in a required ORGP section, written only when used
         const plain_table = try read_section_table(plain.items[@sizeOf(PackageHeader)..]);
         try testing.expect(plain_table.get(.or_groups) == null);
     }
-}
-
-test "D-349: compatibility fixture format-1-or-groups.bspk loads with its or branches" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-or-groups.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.or_groups));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    try testing.expectEqual(@as(u8, 1), loaded.cue_guards.items[0].clauses[1].group);
-    try testing.expectEqual(@as(u8, 1), loaded.reactive_rules.items[0].clauses[2].group);
-}
-
-test "D-350: compatibility fixture format-1-compare.bspk loads and its bytecode holds query_compare" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-compare.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    var found: usize = 0;
-    for (loaded.chunk.code.items) |byte| {
-        if (byte == @intFromEnum(bytecode_mod.Opcode.query_compare)) found += 1;
-    }
-    try testing.expect(found >= 2);
 }
 
 test "D-272: respond tables ride in a required RESP section, written only when used" {
@@ -6204,47 +6119,6 @@ test "D-273: regions ride in a required REGN section, written only when used" {
     }
 }
 
-test "D-272, D-273: compatibility fixture format-1-respond-regions.bspk loads its table and region" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-respond-regions.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    const sections = try sections_of(fixture);
-    try testing.expect(sections.contains(.responses) and sections.contains(.regions));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const barrel = world.lookup_entity("Barrel").?;
-    try testing.expectEqualStrings("It is too heavy.", command_mod.response_for(loaded.responses.items, "Takes", barrel, null).?);
-    try testing.expectEqualStrings("The barrel ignores you.", command_mod.response_for(loaded.responses.items, "Opens", barrel, null).?);
-    try testing.expectEqual(@as(usize, 1), loaded.regions.items.len);
-    try testing.expect(loaded.regions.items[0].holds(world.lookup_entity("Vault").?));
-}
-
-test "D-279: compatibility fixture format-1-layers.bspk loads its layer" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-layers.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    const sections = try sections_of(fixture);
-    try testing.expect(sections.contains(.layers));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const layer = loaded.art.layer_for(world.lookup_entity("Yard").?).?;
-    try testing.expectEqual(@as(usize, 3), layer.rules.len);
-    try testing.expectEqual(image_mod.LayerKind.behind, layer.rules[0].kind);
-    try testing.expectEqual(@as(u16, 50), layer.rules[0].y);
-    try testing.expectEqual(world.lookup_entity("Puddle").?, layer.rules[1].prop);
-    try testing.expectEqual(image_mod.LayerKind.no_go, layer.rules[2].kind);
-}
-
 /// A script whose scene has a 320x180 layer image written as rows: a red puddle around Well and
 /// a black wall between Shed and Barn (D-279).
 fn layered_yard_source(allocator: std.mem.Allocator) ![]u8 {
@@ -6343,27 +6217,6 @@ test "D-279: layers ride in a required LAYR section, and a no-go colour drops th
     }
 }
 
-test "D-281: compatibility fixture format-1-directions.bspk loads its direction loops" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-directions.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.directions));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const sprite = loaded.art.sprite_for(world.lookup_entity("Hero").?).?;
-    try testing.expectEqual(image_mod.bit(.walk_left) | image_mod.bit(.stand_left), sprite.mirror);
-    try testing.expectEqual(@as(usize, 1), sprite.animations[@intFromEnum(image_mod.Anim.walk_down_right)].len);
-    try testing.expectEqual(@as(u16, 8), sprite.animations[@intFromEnum(image_mod.Anim.walk_down_right)][0].duration);
-    try testing.expectEqual(@as(u16, 2), sprite.animations[@intFromEnum(image_mod.Anim.stand_left)][0].frame);
-    try testing.expect(world.lookup_relation("Faces") != null);
-    try testing.expect(world.lookup_entity("DownLeft") != null);
-}
-
 test "D-281: direction loops ride in a required DIRS section, written only when used" {
     const testing = std.testing;
     const art =
@@ -6437,118 +6290,6 @@ test "D-281: direction loops ride in a required DIRS section, written only when 
     }
 }
 
-test "D-282: compatibility fixture format-1-walk-areas.bspk loads its walk areas" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-walk-areas.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.walk_areas));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    try testing.expectEqual(@as(usize, 2), loaded.art.walk_areas.len);
-    try testing.expectEqual(world.lookup_entity("Yard").?, loaded.art.walk_areas[0].scene);
-    try testing.expectEqual(@as(usize, 6), loaded.art.walk_areas[0].points.len);
-    try testing.expectEqual(image_mod.ArtPoint{ .x = 120, .y = 140 }, loaded.art.walk_areas[0].points[2]);
-    try testing.expectEqual(@as(usize, 4), loaded.art.walk_areas[1].points.len);
-}
-
-test "D-295: compatibility fixture format-1-walk-tos.bspk loads its walk-to points" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-walk-tos.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.walk_tos));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    try testing.expectEqual(@as(usize, 2), loaded.art.walk_tos.len);
-    const well = loaded.art.walk_to_for(world.lookup_entity("Well").?).?;
-    try testing.expectEqual(image_mod.ArtPoint{ .x = 200, .y = 130 }, well.at);
-    try testing.expectEqual(image_mod.Direction.up, well.facing.?);
-    try testing.expect(loaded.art.walk_to_for(world.lookup_entity("GatePost").?).?.facing == null);
-}
-
-test "D-297: compatibility fixture format-1-walk-rules.bspk loads its walk areas' rules" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-walk-rules.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.walk_rules));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const areas = loaded.art.walk_areas;
-    try testing.expectEqual(@as(usize, 3), areas.len);
-    try testing.expect(!areas[0].ruled());
-    try testing.expectEqual(world.lookup_entity("Bridge").?, areas[1].name);
-    try testing.expect(areas[1].facing == null and areas[1].scale == null);
-    try testing.expectEqual(image_mod.Direction.up, areas[2].facing.?);
-    try testing.expectEqual(@as(u16, 60), areas[2].scale.?.far_pct);
-    try testing.expectEqual(@as(u16, 130), areas[2].scale.?.near_y);
-    // The relation that shuts an area is there for a script to use.
-    try testing.expect(world.lookup_relation(walk_area_mod.AREA_SHUT_RELATION) != null);
-}
-
-test "D-309: compatibility fixture format-1-heights.bspk loads its walk areas' heights" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-heights.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.walk_heights));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const areas = loaded.art.walk_areas;
-    try testing.expectEqual(@as(usize, 3), areas.len);
-    try testing.expectEqual(@as(i16, 0), areas[0].height);
-    try testing.expectEqual(@as(i16, 24), areas[1].height);
-    try testing.expectEqual(world.lookup_entity("Ledge").?, areas[1].name);
-    try testing.expectEqual(@as(i16, -12), areas[2].height);
-    try testing.expectEqual(image_mod.Direction.up, areas[2].facing.?);
-    // The cue's `Raised` is a number property for the engine to read.
-    const raised = world.lookup_relation("Raised").?;
-    try testing.expectEqual(world_mod.ObjectKind.number, world.object_kind(raised));
-}
-
-test "D-299: compatibility fixture format-1-palette-effects.bspk loads its shade, palette, and fade" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-palette-effects.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.palette_effects));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const art = loaded.art;
-    try testing.expectEqual(@as(u16, 20), art.fade);
-    try testing.expectEqual(world.lookup_entity("Lamps").?, art.shades[0].name);
-    try testing.expectEqual(@as(u8, 30), art.shades[0].percent);
-    try testing.expectEqual(@as(usize, 2), art.shades[0].colours.len);
-    const dusk = art.palettes[0];
-    try testing.expectEqual(world.lookup_entity("Dusk").?, dusk.name);
-    try testing.expectEqual(@as(u16, 120), dusk.over);
-    try testing.expectEqual(image_mod.Colour{ .r = 60, .g = 40, .b = 120 }, dusk.colour_of(.{ .r = 100, .g = 160, .b = 240 }));
-    // The relations a script turns them on with are there.
-    try testing.expect(world.lookup_relation(image_mod.SHADED_RELATION) != null);
-    try testing.expect(world.lookup_relation(image_mod.PALETTE_RELATION) != null);
-}
-
 test "D-299: palette effects ride in an optional PEFX section that an older reader skips" {
     const testing = std.testing;
     var bytes = std.array_list.Managed(u8).init(testing.allocator);
@@ -6616,30 +6357,6 @@ test "D-299: palette effects ride in an optional PEFX section that an older read
         var stream: std.Io.Reader = .fixed(bad);
         try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
     }
-}
-
-test "D-298: compatibility fixture format-1-talk.bspk loads its talk loops" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-talk.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    const sections = try sections_of(fixture);
-    try testing.expect(sections.contains(.talks) and sections.contains(.directions));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const hero = loaded.art.sprite_for(world.lookup_entity("Hero").?).?;
-    const talk = hero.animations[@intFromEnum(image_mod.Anim.talk)];
-    try testing.expectEqual(@as(usize, 2), talk.len);
-    try testing.expectEqual(@as(u16, 4), talk[1].duration);
-    try testing.expectEqual(@as(u16, 2), hero.animations[@intFromEnum(image_mod.Anim.talk_left)][0].frame);
-    try testing.expectEqual(image_mod.bit(.talk_left), hero.mirror);
-    try testing.expectEqual(@as(usize, 1), hero.animations[@intFromEnum(image_mod.Anim.stand_right)].len);
-    const cloaked = loaded.art.look_named("HeroCloaked").?;
-    try testing.expectEqual(@as(u16, 2), cloaked.animations[@intFromEnum(image_mod.Anim.talk)][0].frame);
 }
 
 test "D-298: talk loops ride in an optional TALK section that an older reader skips, and leave DIRS as it was" {
@@ -6972,22 +6689,6 @@ test "D-282: walk areas ride in an optional WALK section that an older reader sk
     }
 }
 
-test "D-280: compatibility fixture format-1-scalers.bspk loads its scaler" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-scalers.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.scalers));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const sc = loaded.art.scaler_for(world.lookup_entity("Yard").?).?;
-    try testing.expectEqual(@as(u16, 75), sc.percent_at(110));
-}
-
 test "D-280: scalers ride in an optional SCAL section that an older reader skips" {
     const testing = std.testing;
     var bytes = std.array_list.Managed(u8).init(testing.allocator);
@@ -7091,7 +6792,7 @@ test "D-302: score jumps ride in an optional SJMP section that an older reader s
         \\score Theme:
         \\  scene Yard
         \\  lead "t120 c1 !Top c1 !Turn c1"
-        \\  jump Turn to Top while !Safe(Harbour)
+        \\  jump Turn to Top while not Safe(Harbour)
         \\  jump Top to Turn while Tide(Harbour, 3)
     , &bytes);
     const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
@@ -7151,27 +6852,6 @@ test "D-302: score jumps ride in an optional SJMP section that an older reader s
     }
 }
 
-test "D-302: compatibility fixture format-1-score-jumps.bspk loads its marks and both jumps" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-score-jumps.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.score_jumps));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const clock = loaded.scores.items[0].clock;
-    try testing.expectEqualSlices(u32, &.{ 192, 384 }, clock.mark_ticks);
-    try testing.expectEqual(@as(usize, 2), clock.jumps.len);
-    try testing.expect(clock.jumps[0].negated and clock.jumps[0].from == 1 and clock.jumps[0].to == 0);
-    try testing.expectEqual(world.lookup_relation("Safe").?.to_int(), clock.jumps[0].relation);
-    try testing.expectEqual(world.lookup_relation("Tide").?.to_int(), clock.jumps[1].relation);
-    try testing.expectEqual(@as(?u32, 3), clock.jumps[1].object);
-}
-
 test "D-303: score layers ride in an optional SLYR section that an older reader skips" {
     const testing = std.testing;
     var bytes = std.array_list.Managed(u8).init(testing.allocator);
@@ -7183,7 +6863,7 @@ test "D-303: score layers ride in an optional SLYR section that an older reader 
         \\score Theme:
         \\  scene Yard
         \\  lead "t120 c1 !Top c1"
-        \\  bass "c1 c1" while !Safe(Harbour)
+        \\  bass "c1 c1" while not Safe(Harbour)
         \\  drums "k1 k1" while Tide(Harbour, 3) fade 0
     , &bytes);
     const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
@@ -7242,27 +6922,6 @@ test "D-303: score layers ride in an optional SLYR section that an older reader 
         var stream: std.Io.Reader = .fixed(bad);
         try testing.expectError(error.InvalidScoreConfig, load_package(testing.allocator, &stream, &world, &spatial));
     }
-}
-
-test "D-303: compatibility fixture format-1-score-layers.bspk loads both layers" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-score-layers.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.score_layers));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const layers = loaded.scores.items[0].clock.layers;
-    try testing.expect(layers[0] == null and layers[2] == null);
-    try testing.expect(layers[1].?.negated and layers[1].?.fade == 1);
-    try testing.expectEqual(world.lookup_relation("Safe").?.to_int(), layers[1].?.relation);
-    try testing.expectEqual(world.lookup_relation("Tide").?.to_int(), layers[3].?.relation);
-    try testing.expectEqual(@as(?u32, 3), layers[3].?.object);
-    try testing.expectEqual(@as(u8, 4), layers[3].?.fade);
 }
 
 test "D-304: leaving at a mark rides in an optional SLVE section, and a jump into another score in SJMP" {
@@ -7340,26 +6999,6 @@ test "D-304: leaving at a mark rides in an optional SLVE section, and a jump int
     }
 }
 
-test "D-304: compatibility fixture format-1-score-changes.bspk loads its leaving score and its jump into Chase" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-score-changes.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.score_leaves));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const theme = loaded.scores.items[0].clock;
-    try testing.expect(theme.leave_at_mark);
-    try testing.expectEqual(@as(?u16, 1), theme.jumps[0].score);
-    try testing.expectEqual(@as(u8, 1), theme.jumps[0].from);
-    try testing.expectEqual(@as(u8, 0), theme.jumps[0].to);
-    try testing.expectEqual(world.lookup_relation("Danger").?.to_int(), theme.jumps[0].relation);
-}
-
 test "D-305: fade lines ride in an optional SFAD section that an older reader skips" {
     const testing = std.testing;
     var bytes = std.array_list.Managed(u8).init(testing.allocator);
@@ -7371,7 +7010,7 @@ test "D-305: fade lines ride in an optional SFAD section that an older reader sk
         \\score Theme:
         \\  scene Yard
         \\  lead "t120 c1 !Top c1"
-        \\  fade transpose to -5 over 0 while !Safe(Harbour)
+        \\  fade transpose to -5 over 0 while not Safe(Harbour)
         \\  fade bass to 60 while Tide(Harbour, 3)
     , &bytes);
     const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
@@ -7433,46 +7072,6 @@ test "D-305: fade lines ride in an optional SFAD section that an older reader sk
         var stream: std.Io.Reader = .fixed(bad);
         try testing.expectError(error.InvalidScoreConfig, load_package(testing.allocator, &stream, &world, &spatial));
     }
-}
-
-test "D-305: compatibility fixture format-1-score-fades.bspk loads both fade lines" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-score-fades.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.score_fades));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const fades = loaded.scores.items[0].clock.fades;
-    try testing.expectEqual(@as(usize, 2), fades.len);
-    try testing.expectEqual(mml.FadeParam.drums, fades[0].param);
-    try testing.expectEqual(@as(i32, 30), fades[0].target);
-    try testing.expectEqual(@as(u8, 4), fades[0].beats);
-    try testing.expectEqual(world.lookup_relation("Calm").?.to_int(), fades[0].relation);
-    try testing.expect(fades[1].negated and fades[1].param == .tempo and fades[1].target == 150 and fades[1].beats == 8);
-}
-
-test "D-308: compatibility fixture format-1-wide-room.bspk loads a room two screens wide" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-wide-room.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const quay = world.lookup_entity("Quay").?;
-    try testing.expectEqual(@as(u16, 640), loaded.art.room_width(quay));
-    try testing.expectEqual(@as(u16, 640), loaded.art.images[loaded.art.layer_for(quay).?.image].width);
-    // The crane's mark stands on the second screen.
-    const crane = spatial.graph.find_waypoint_in_room(quay, "Crane").?;
-    try testing.expectEqual(@as(u32, 600), spatial_mod.world_to_art(spatial.graph.get_waypoint(crane).?.pos).x);
 }
 
 test "P68-01 / D-319: verbsets ride in optional VRBS section, unknown readers skip it, and bad VRBS bytes are refused" {
@@ -7655,7 +7254,7 @@ test "P69-03 / D-329: random draft rules round-trip through required DRND sectio
 test "D-332: the speech style rides in an optional SPCH section that an older reader skips" {
     const testing = std.testing;
     {
-        // The default writes no section, so packages from before 1.10 are unchanged.
+        // The default writes no section.
         var plain = std.array_list.Managed(u8).init(testing.allocator);
         defer plain.deinit();
         try package_of(testing.allocator, "entity Hero\n", &plain);
@@ -7708,36 +7307,6 @@ test "D-332: the speech style rides in an optional SPCH section that an older re
         var stream: std.Io.Reader = .fixed(bad);
         try testing.expectError(error.InvalidSpeech, load_package(testing.allocator, &stream, &world, &spatial));
     }
-}
-
-test "D-352: compatibility fixture format-1-speech-above.bspk loads speech: above" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-speech-above.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.speech));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    try testing.expectEqual(codegen_mod.SpeechMode.above, loaded.speech);
-}
-
-test "D-332: compatibility fixture format-1-speech.bspk loads its speech style" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-1-speech.bspk", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expect((try sections_of(fixture)).contains(.speech));
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(fixture);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    try testing.expectEqual(codegen_mod.SpeechMode.click, loaded.speech);
 }
 
 test "P74-19 / D-368: status lines ride in an optional STAT section that an older reader skips" {

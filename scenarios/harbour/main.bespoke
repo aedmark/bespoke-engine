@@ -521,7 +521,7 @@ score Tide:
   drums "l8 v4 L [k h h h s h h h]16" while PortOpen(Quay) fade 4
   lead "v6 @2 L o5 e4 a8 b8 > c4 < b4 a2 e4 r4 d4 g8 a8 b4 a4 g+2 e4 r4 e4 a8 b8 > c4 d4 e2 d4 c4 < b4 a8 g8 f4 a4 e1 a4 > c8 < b8 a4 e4 f4 a8 g8 e2 d4 f8 e8 d4 c4 < b2 > e2 f4 e4 d4 f4 e4 c4 < a4 > c4 d4 e8 d8 c4 < b4 a1" while Carries(Watcher, Flag) fade 2
   fade chords to 40 over 4 while Carries(Watcher, Flag)
-  jump LowWater to Flood while !Cleared(PumpHouse)
+  jump LowWater to Flood while not Cleared(PumpHouse)
   scene Quay
   scene Market
   scene SignalSteps

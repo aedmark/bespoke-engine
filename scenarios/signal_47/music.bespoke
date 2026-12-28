@@ -61,8 +61,8 @@ score StormBand:
   bass "o2 l8 v9 L @(TapePulse) [a r > a < r e r > e < r]2 [f r > f < r g r > g < r]2"
   chords "o3 l1 v6 L @(AlpinePad) a f g e"
   drums "l8 v7 L [k r h r s r h r]4" while CalibrationCleared(Spine47) fade 2
-  jump Carrier to Open while !CalibrationCleared(Spine47)
-  fade lead to 65 over 2 while !ActOneComplete(Operator)
+  jump Carrier to Open while not CalibrationCleared(Spine47)
+  fade lead to 65 over 2 while not ActOneComplete(Operator)
   fade tempo to 124 over 4 while ActThreeComplete(Operator)
   scene RadioBooth
 
@@ -71,8 +71,8 @@ score ThermalSurge:
   lead "t118 o4 l8 v9 L !Rack @(ShortwaveLead) a4 e4 g4 d4 !Spike f4 c4 e4 b4 !Cooldown @(AuroraBell) a2 e2"
   bass "o2 l8 v10 L @(ThermalBass) [a r a r e r a r]2 [f r f r g r e r]2 [a r e r a r e r]1"
   chords "o3 l1 v6 L @(AlpinePad) a f e"
-  drums "l8 v7 L [k r h r s r h r]3" while !ThermalCooled(BatteryBay) fade 2
-  jump Spike to Rack while !ThermalCooled(BatteryBay)
+  drums "l8 v7 L [k r h r s r h r]3" while not ThermalCooled(BatteryBay) fade 2
+  jump Spike to Rack while not ThermalCooled(BatteryBay)
   fade tempo to 90 over 4 while ThermalCooled(BatteryBay)
   scene BatteryBay
 

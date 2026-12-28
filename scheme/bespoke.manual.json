@@ -1388,11 +1388,10 @@
           "id": "standalone-script-runner-and-package-compiler",
           "title": "Standalone Script Runner & Bytecode Packager",
           "summary": "CLI subcommands to check, compile, and execute external .bespoke scripts and binary .bspk packages.",
-          "synopsis": "bespoke run <script.bespoke | game.bspk> [--headless] [--ticks N] | bespoke compile <script> -o <pkg.bspk> | bespoke check <script> | bespoke upgrade <script> [--dry-run] | bespoke init <name>",
+          "synopsis": "bespoke run <script.bespoke | game.bspk> [--headless] [--ticks N] | bespoke compile <script> -o <pkg.bspk> | bespoke check <script> | bespoke init <name>",
           "tags": ["cli", "compiler", "package", "runner", "diagnostics"],
           "what": "Enables narrative designers to author external scenario files on disk, validate syntax with line and column diagnostics, compile them into standalone CRC32-checksummed binary packages (.bspk), and execute them directly without recompiling engine source.",
           "how": [
-            "bespoke upgrade rewrites a 1.x script and its includes in the spellings 2.0 keeps, and saves only when the package comes out the same (D-392).",
             "bespoke check validates syntax and semantics, reporting file, line, and column error diagnostics and warnings, with --kind for automated conformance suites.",
             "bespoke compile lowers narrative DSL text directly to standalone sectioned binary asset packages (.bspk) with magic header BSP1 format 1, tagged length-prefixed sections, and CRC32 payload verification (D-187).",
             "bespoke run executes either text scripts or compiled packages in headless simulation mode (with --input, --facts, and --seed) or full 60 Hz SDL2 graphical mode.",
@@ -1441,7 +1440,7 @@
           "tags": ["save", "load", "persistence", "slots", "crc32", "thumbnail"],
           "what": "Provides durable cross-session save/load persistence on disk (.sav), managing 8 numbered save slots plus a dedicated Quick-Save slot (the game menu shows four) with metadata headers, miniature visual frame thumbnails, automatic backup recovery, and one game menu in both hosts.",
           "how": [
-            "write_save_state and read_save_state serialize and restore World relational arenas, SpatialSystem motor agent paths, VM fiber/interrupt stacks, and dice state (D-184) inside a BSV1 binary envelope (writing version 6 and reading versions 1 through 6) storing build identity, save version (D-162), and a 32-bit CRC32 checksum.",
+            "write_save_state and read_save_state serialize and restore World relational arenas, SpatialSystem motor agent paths, VM fiber/interrupt stacks, and dice state (D-184) inside a BSV1 binary envelope (version 6, and no other) storing build identity, save version (D-162), and a 32-bit CRC32 checksum.",
             "When save version matches across compatible builds, load_from_other_build remaps stored facts by entity name and restarts routines cleanly (D-162).",
             "SaveMetadata embeds playtime, simulation tick, Unix timestamp, fact count, active scene name, actor coordinates, and a 16x12 RGB332 miniature graphical scene thumbnail.",
             "SaveManager preserves any existing valid save as .sav.bak before overwriting; if a primary .sav file fails checksum or header validation on load, it automatically recovers from .sav.bak and repairs the primary file.",

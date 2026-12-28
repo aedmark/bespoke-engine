@@ -49,8 +49,6 @@ pub const BranchCollapseState = enum(u8) {
     dormant = 0,
     active = 1,
     budget_expired = 2,
-    // Value 3 belonged to the removed D-044 `.collapsed_singularity` alias. Do not reuse it;
-    // temporal snapshot version 1 wrote enum values directly (D-106).
     resolved_and_merged = 4,
 };
 

@@ -2176,8 +2176,8 @@ pub const WasmRuntime = struct {
         try writer.writeInt(u32, self.program_names, .little);
         try writer.writeInt(u32, self.program_names_crc, .little);
         try self.world.save_state_after(writer, self.program_names);
-        try save_mod.write_spatial_state(writer, &self.spatial, save_mod.SAVE_VERSION);
-        try save_mod.write_vm_state(writer, &self.vm, save_mod.SAVE_VERSION);
+        try save_mod.write_spatial_state(writer, &self.spatial);
+        try save_mod.write_vm_state(writer, &self.vm);
         if (self.hypervisor) |hv| try write_temporal(hv, writer, self.program_names);
     }
 
@@ -2243,8 +2243,8 @@ pub const WasmRuntime = struct {
                 return;
             }
             self.world.restore_state_after(&fbs, names) catch return;
-            save_mod.read_spatial_state(&fbs, &self.spatial, save_mod.SAVE_VERSION) catch return;
-            save_mod.read_vm_state(&fbs, &self.vm, save_mod.SAVE_VERSION) catch return;
+            save_mod.read_spatial_state(&fbs, &self.spatial) catch return;
+            save_mod.read_vm_state(&fbs, &self.vm) catch return;
             if (reroll) self.vm.dice = dice;
             if (self.hypervisor) |hv| {
                 self.read_temporal(hv, &fbs, names) catch {
@@ -5169,8 +5169,8 @@ test "D-235: a scrub whose tangent world cannot be read rebinds the VM to the re
     writer.writeInt(u32, rt.program_names, .little) catch return error.TestUnexpectedResult;
     writer.writeInt(u32, rt.program_names_crc, .little) catch return error.TestUnexpectedResult;
     rt.world.save_state_after(&writer, rt.program_names) catch return error.TestUnexpectedResult;
-    save_mod.write_spatial_state(&writer, &rt.spatial, save_mod.SAVE_VERSION) catch return error.TestUnexpectedResult;
-    save_mod.write_vm_state(&writer, &rt.vm, save_mod.SAVE_VERSION) catch return error.TestUnexpectedResult;
+    save_mod.write_spatial_state(&writer, &rt.spatial) catch return error.TestUnexpectedResult;
+    save_mod.write_vm_state(&writer, &rt.vm) catch return error.TestUnexpectedResult;
     writer.writeByte(0) catch return error.TestUnexpectedResult;
     rt.snapshot_lens[0] = writer.end;
     rt.snapshot_ticks[0] = 0;

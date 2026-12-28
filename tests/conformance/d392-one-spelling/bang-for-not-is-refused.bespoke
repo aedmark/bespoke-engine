@@ -1,6 +1,6 @@
 # A `!` in a condition is refused; write `not`.
 # pins: D-392
-# expect error: RemovedSpelling 9:31
+# expect error: WrongSpelling 9:31
 scene Yard:
 cast: Hero
 props: Lamp

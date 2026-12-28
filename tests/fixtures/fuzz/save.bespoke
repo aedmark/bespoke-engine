@@ -1,0 +1,15 @@
+scene Hall:
+cast: Ada, Bram
+marks: Hearth, Door
+entity Sword
+relation Holds(who, thing)
+relation Cheered(who)
+remember Holds(Ada, Sword)
+routine Waits(Ada):
+  loop:
+    if roll 1d6 >= 4:
+      remember Cheered(Bram)
+    walk Ada to Door
+    wait 1 ticks
+when each Holds(who, Sword):
+  remember Cheered(who)

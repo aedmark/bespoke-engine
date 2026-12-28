@@ -45,21 +45,6 @@ pub fn compile_source_with(
     source: []const u8,
     files: ?FileSource,
 ) !CompiledProgram {
-    return compile_reading(allocator, world, spatial, source, files, .current);
-}
-
-/// Which spellings a compile reads. `.old` also reads the ones 2.0 removed, as 1.x did; only
-/// `upgrade` asks for it, to rewrite them (P76-08, D-392).
-pub const Spellings = enum { current, old };
-
-pub fn compile_reading(
-    allocator: std.mem.Allocator,
-    world: *World,
-    spatial: ?*SpatialSystem,
-    source: []const u8,
-    files: ?FileSource,
-    spellings: Spellings,
-) !CompiledProgram {
     if (source.len > MAX_SOURCE_SIZE) return error.ScriptTooLarge;
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
@@ -74,7 +59,6 @@ pub fn compile_reading(
 
     var parse = try Parser.init(alloc, &lex);
     parse.files = files;
-    parse.upgrading = spellings == .old;
     const ast = try parse.parse_program();
 
     const entry = Footprint.of(world, spatial);
@@ -1134,16 +1118,12 @@ pub fn check_source(allocator: std.mem.Allocator, source: []const u8) CheckResul
 }
 
 pub fn check_source_with(allocator: std.mem.Allocator, source: []const u8, files: ?FileSource) CheckResult {
-    return check_reading(allocator, source, files, &reserved_mod.AUTHOR_FACING, .current);
+    return check_source_against(allocator, source, files, &reserved_mod.AUTHOR_FACING);
 }
 
 /// `check_source_with` against a given table of engine relations (P48-10, D-180), so a test can
 /// stand in for a later release.
 pub fn check_source_against(allocator: std.mem.Allocator, source: []const u8, files: ?FileSource, engine_relations: []const reserved_mod.AuthorRelation) CheckResult {
-    return check_reading(allocator, source, files, engine_relations, .current);
-}
-
-pub fn check_reading(allocator: std.mem.Allocator, source: []const u8, files: ?FileSource, engine_relations: []const reserved_mod.AuthorRelation, spellings: Spellings) CheckResult {
     if (source.len > MAX_SOURCE_SIZE) return CheckResult.failure(1, 1, "script exceeds the 16 MiB source limit").with_kind(error.ScriptTooLarge);
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
@@ -1163,7 +1143,6 @@ pub fn check_reading(allocator: std.mem.Allocator, source: []const u8, files: ?F
 
     var parse = Parser.init(alloc, &lex) catch |err| return placed(expanded, lexer_failure(&lex, err));
     parse.files = files;
-    parse.upgrading = spellings == .old;
 
     const ast = parse.parse_program() catch |err| {
         // `parse.diagnostic.message` points into `parse.diag_buf`; `failure` copies it out.
@@ -4680,7 +4659,7 @@ test "P76-07: a title is one row of 1 to 48 characters, given once, and Start ke
     }
 }
 
-test "P76-08: a spelling 2.0 removed is refused where it stands, and the message says what to write" {
+test "D-392: a second spelling is refused where it stands, and the message says what to write" {
     const testing = std.testing;
     const head =
         \\scene Yard:
@@ -4707,6 +4686,7 @@ test "P76-08: a spelling 2.0 removed is refused where it stands, and the message
         .{ .source = "when Lamp stops being Lit:\n  done\n", .line = 6, .column = 17, .says = "write 'when X stops Y'" },
         .{ .source = "when Held(Hero, Lamp), Lit(Lamp):\n  done\n", .line = 6, .column = 22, .says = "write 'and'" },
         .{ .source = "on cue Uses(Hero):\n  choice \"Take\" where Lit(Lamp), Held(Hero, Lamp):\n    done\n", .line = 7, .column = 32, .says = "write 'and'" },
+        .{ .source = "score Watch:\n  bass \"c1\" while !Lit(Yard)\n", .line = 7, .column = 19, .says = "write 'not'" },
         .{ .source = "on cue Uses(Hero):\n  resume watching\n", .line = 7, .column = 3, .says = "write 'done'" },
     };
     for (cases) |case| {
@@ -4714,28 +4694,11 @@ test "P76-08: a spelling 2.0 removed is refused where it stands, and the message
         const source = try std.mem.concat(testing.allocator, u8, &.{ head, case.source });
         defer testing.allocator.free(source);
         const res = check_source(testing.allocator, source);
-        try testing.expectEqualStrings("RemovedSpelling", res.kind());
-        try testing.expect(std.mem.startsWith(u8, res.message(), "BeSpoke 2.0 removed "));
+        try testing.expectEqualStrings("WrongSpelling", res.kind());
         try testing.expect(std.mem.indexOf(u8, res.message(), case.says) != null);
         try testing.expectEqual(case.line, res.line);
         try testing.expectEqual(case.column, res.column);
-        // The replacement it names is the one `upgrade` writes, and 1.x read the old one.
-        try testing.expect(check_reading(testing.allocator, source, null, &reserved_mod.AUTHOR_FACING, .old).is_valid);
     }
-}
-
-test "P76-08: a score's while keeps '!', which 1.16 did not warn about" {
-    const testing = std.testing;
-    try testing.expect(check_source(testing.allocator,
-        \\scene Yard:
-        \\relation Lit(thing)
-        \\score Watch:
-        \\  lead "t120 o4 c1 !Calm L e1 !Turn g1"
-        \\  bass "o2 L c1" while !Lit(Yard)
-        \\  jump Turn to Calm while not Lit(Yard)
-        \\  scene Yard
-        \\
-    ).is_valid);
 }
 
 test "D-383: a full warning list counts what it leaves out" {

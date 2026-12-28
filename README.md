@@ -189,7 +189,7 @@ The [documentation map](docs/README.md) says which document owns which fact. The
 | [`docs/HANDOFF.md`](docs/HANDOFF.md) | Current project state, verification tally, and session log |
 | [`docs/TESTING.md`](docs/TESTING.md) | Verification suites, commands, and proof boundaries |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Security model, bytecode/package/save bounds verification, and reporting |
-| [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) | Compatibility guarantees for released `.bspk` packages and `.sav` saves |
+| [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) | File formats: `.bspk` packages, `.sav` saves, and `.profile` profiles |
 | [`docs/API.md`](docs/API.md) | Supported Zig API for desktop hosts, headless tools, and browser decks |
 | [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) | Contribution workflow for human and agent contributors |
 | [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | User-visible change notes |

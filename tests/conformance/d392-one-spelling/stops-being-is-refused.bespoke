@@ -1,6 +1,6 @@
 # `stops being` is refused; write `stops`.
 # pins: D-392
-# expect error: RemovedSpelling 9:17
+# expect error: WrongSpelling 9:17
 scene Yard:
 cast: Hero
 props: Lamp

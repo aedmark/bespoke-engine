@@ -528,8 +528,7 @@ pub const VM = struct {
             }
             if (live >= MAX_FIBERS) return error.FiberLimitExceeded;
 
-            // Preserve the execution order and IDs of surviving fibers. Older saves can
-            // restore more slots than the current spawn budget (D-106).
+            // Preserve the execution order and IDs of surviving fibers.
             var next: usize = 0;
             for (self.fibers.items) |*fiber| {
                 if (fiber.state == .halted) {

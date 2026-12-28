@@ -20,20 +20,13 @@ pub const FiberState = vm_mod.FiberState;
 pub const FiberStateTag = vm_mod.FiberStateTag;
 pub const InterruptFrame = vm_mod.InterruptFrame;
 
-/// The 1.0 save format (P48-17, D-174, D-187): `BSV1`, format 1, a CRC32, and the payload: the
+/// The save format (P48-17, D-187): `BSV1`, the layout version, a CRC32, and the payload: the
 /// metadata and the program identity (D-162), the temporal flag and envelope, the world, the
 /// walking agents, and the VM with its fibers, rule edges, dice (D-168), and `when each` rows
-/// (D-186). The u32 after the magic is the layout version: version 1 is the 1.0 layout, and
-/// version 2 adds each fiber's hyper-temporal flag and routine entry (D-236), and version 3
-/// adds each walking agent's spot past its last mark (D-282), and version 4 the turns of a
-/// walk across the floor (D-285), and version 6 whether a walk brings its walker over to act
-/// (D-220, so its end is no arrival). A later 1.x adds
-/// versions and reads every earlier one; 1.0 reads no save written before it.
+/// (D-186). A reader takes only the version it writes (D-393): raise it whenever the layout
+/// changes, so an older save is refused by name rather than misread.
 pub const SAVE_MAGIC = [4]u8{ 'B', 'S', 'V', '1' };
-/// The magic of saves written before 1.0, which 1.0 does not read (D-174).
-pub const PRE_1_0_SAVE_MAGIC = [4]u8{ 'B', 'S', 'A', 'V' };
 pub const SAVE_VERSION: u32 = 6;
-pub const MIN_SAVE_VERSION: u32 = 1;
 
 /// Number of user-addressable save slots (1..8), plus slot 0 reserved for Quick-Save (P17-02, D-020).
 pub const MAX_SLOTS: u8 = 8;
@@ -47,10 +40,6 @@ pub const THUMB_SIZE: usize = THUMB_WIDTH * THUMB_HEIGHT;
 /// Upper bound on save payload allocation at untrusted disk boundary (SECURITY.md).
 pub const MAX_SAVE_PAYLOAD_SIZE: u32 = 32 * 1024 * 1024;
 
-/// The most fibers a save may restore (D-236). Spawning stops at `MAX_FIBERS` (P39-02), but D-106
-/// keeps a save that holds more readable, so this ceiling is generous rather than the spawn cap:
-/// a fiber writes its whole stack into the payload, which bounds a real save far below it.
-pub const MAX_RESTORE_FIBERS: u32 = 8 * @as(u32, @intCast(vm_mod.MAX_FIBERS));
 /// The most rules a save may restore. Each is one payload byte, but the reader stages a table per
 /// rule, so an untrusted count would multiply into memory many times over (D-236).
 pub const MAX_RESTORE_RULES: u32 = 65_536;
@@ -59,7 +48,7 @@ pub const MAX_RESTORE_AGENTS: u32 = 65_536;
 
 /// Which compiled program wrote a save (P48-08, D-162): a fingerprint of its build and the
 /// script's declared `save version`. A zero fingerprint means unknown, as in saves written
-/// before version 3 or by a host that passed no program; such saves load unchecked.
+/// by a host that passed no program; such saves load unchecked.
 pub const ProgramIdentity = struct {
     fingerprint: u64 = 0,
     save_version: u32 = 0,
@@ -88,8 +77,6 @@ pub const SaveError = error{
     /// restored.
     SaveNotTranslatable,
     InvalidSaveMagic,
-    /// The save was written by a BeSpoke before 1.0 (D-174).
-    SaveFromBeforeOne,
     UnsupportedSaveVersion,
     ChecksumMismatch,
     SavePayloadTooLarge,
@@ -100,15 +87,10 @@ pub const SaveError = error{
     InvalidTemporalState,
 };
 
-/// Formats the actionable diagnostic for a save schema outside this engine's supported range
-/// (P38-02, D-106). Save loaders still return `UnsupportedSaveVersion` for programmatic handling.
+/// The sentence for a save of another layout version (P38-02). Save loaders still return
+/// `UnsupportedSaveVersion` for programmatic handling.
 pub fn format_unsupported_version(buf: []u8, found: u32) []const u8 {
-    if (MIN_SAVE_VERSION == SAVE_VERSION) return std.fmt.bufPrint(buf, "unsupported .sav format version {d}; this engine reads version {d}", .{ found, SAVE_VERSION }) catch "unsupported .sav format version";
-    return std.fmt.bufPrint(buf, "unsupported .sav format version {d}; this engine supports versions {d} through {d}", .{
-        found,
-        MIN_SAVE_VERSION,
-        SAVE_VERSION,
-    }) catch "unsupported .sav format version";
+    return std.fmt.bufPrint(buf, "unsupported .sav format version {d}; this engine reads version {d}", .{ found, SAVE_VERSION }) catch "unsupported .sav format version";
 }
 
 /// Reads only the version field from an in-memory save envelope. Integrity and payload checks
@@ -165,7 +147,7 @@ pub const SaveMetadata = struct {
     actor_count: u8 = 0,
     actors: [8]SaveActorPreview = @as([8]SaveActorPreview, @splat(.{})),
     thumbnail: [THUMB_SIZE]u8 = @as([THUMB_SIZE]u8, @splat(0)),
-    /// The program that wrote the save (version 3); unknown for older saves.
+    /// The program that wrote the save; unknown when the host passed none.
     program: ProgramIdentity = .{},
     /// Set by a load from another build with the same save version (D-162): facts were
     /// translated by name, no routine was restored, and the host must restart them
@@ -434,7 +416,7 @@ pub fn write_save_state(
     vm: ?*const VM,
     options: SaveOptions,
 ) !SaveMetadata {
-    return write_save_state_versioned(allocator, writer, world, spatial, vm, null, SAVE_VERSION, options);
+    return write_save_state_inner(allocator, writer, world, spatial, vm, null, options);
 }
 
 /// Serializes a save that also carries the temporal hypervisor branch and countdown (P31-04, D-048).
@@ -447,21 +429,19 @@ pub fn write_save_state_with_temporal(
     temporal: ?*const TemporalHypervisor,
     options: SaveOptions,
 ) !SaveMetadata {
-    return write_save_state_versioned(allocator, writer, world, spatial, vm, temporal, SAVE_VERSION, options);
+    return write_save_state_inner(allocator, writer, world, spatial, vm, temporal, options);
 }
 
-fn write_save_state_versioned(
+fn write_save_state_inner(
     allocator: std.mem.Allocator,
     writer: anytype,
     world: *const World,
     spatial: ?*const SpatialSystem,
     vm: ?*const VM,
     temporal: ?*const TemporalHypervisor,
-    version: u32,
     options: SaveOptions,
 ) !SaveMetadata {
     var meta = build_metadata(world, spatial, vm, options);
-    meta.version = version;
     meta.program = options.program;
 
     var payload = std.array_list.Managed(u8).init(allocator);
@@ -469,7 +449,7 @@ fn write_save_state_versioned(
     var pw_list = ListWriter.init(&payload);
     const pw = &pw_list.writer;
 
-    // 1. Metadata header block, then (version 3) the program identity, read before anything is
+    // 1. Metadata header block, then the program identity, read before anything is
     // restored so a refused load changes nothing.
     try serialize_metadata(pw, &meta);
     {
@@ -477,7 +457,7 @@ fn write_save_state_versioned(
         try pw.writeInt(u32, meta.program.save_version, .little);
     }
 
-    // 2. Temporal hypervisor state (format version 2). It precedes the world so a reader can
+    // 2. Temporal hypervisor state. It precedes the world so a reader can
     // decode and validate the branch before mutating the primary state.
     {
         if (temporal) |hypervisor| {
@@ -497,8 +477,8 @@ fn write_save_state_versioned(
     try world.save_state(pw);
 
     // 4. Spatial motor agents, then 5. VM execution state
-    try write_spatial_state(pw, spatial, version);
-    try write_vm_state(pw, vm, version);
+    try write_spatial_state(pw, spatial);
+    try write_vm_state(pw, vm);
 
     // Compute CRC32 integrity checksum over the entire payload
     if (payload.items.len > MAX_SAVE_PAYLOAD_SIZE) return SaveError.SavePayloadTooLarge;
@@ -507,7 +487,7 @@ fn write_save_state_versioned(
 
     // Write outer file envelope: magic (4B) + version (4B) + crc32 (4B) + payload_len (4B) + payload
     try writer.writeAll(&SAVE_MAGIC);
-    try writer.writeInt(u32, version, .little);
+    try writer.writeInt(u32, SAVE_VERSION, .little);
     try writer.writeInt(u32, crc, .little);
     try writer.writeInt(u32, payload_len, .little);
     try writer.writeAll(payload.items);
@@ -516,11 +496,11 @@ fn write_save_state_versioned(
 }
 
 /// The walking agents, as a save and a browser snapshot hold them: a presence byte, then each
-/// agent's position, route, and progress. Version 3 adds each agent's spot (D-282): a presence
-/// byte, then its world point. Version 4 adds the turns of a walk across the floor (D-285): a
-/// count, the index of the next, then each world point. Version 5 adds the ticks waited
-/// (D-291), and version 6 whether the walk brings the walker over to act (D-220).
-pub fn write_spatial_state(pw: anytype, spatial: ?*const SpatialSystem, version: u32) !void {
+/// agent's position, route, and progress. Then each agent's spot (D-282): a presence
+/// byte, then its world point; the turns of a walk across the floor (D-285): a count, the index
+/// of the next, then each world point; the ticks waited (D-291); and whether the walk brings
+/// the walker over to act (D-220).
+pub fn write_spatial_state(pw: anytype, spatial: ?*const SpatialSystem) !void {
     if (spatial) |sp| {
         try pw.writeByte(1);
         const agent_count: u32 = @intCast(sp.agents.count());
@@ -546,23 +526,19 @@ pub fn write_spatial_state(pw: anytype, spatial: ?*const SpatialSystem, version:
             } else {
                 try pw.writeInt(u16, 0, .little);
             }
-            if (version >= 3) {
-                try pw.writeByte(if (agent.spot != null) 1 else 0);
-                if (agent.spot) |spot| {
-                    try pw.writeInt(i32, spot.x, .little);
-                    try pw.writeInt(i32, spot.y, .little);
-                }
+            try pw.writeByte(if (agent.spot != null) 1 else 0);
+            if (agent.spot) |spot| {
+                try pw.writeInt(i32, spot.x, .little);
+                try pw.writeInt(i32, spot.y, .little);
             }
-            if (version >= 4) {
-                try pw.writeByte(agent.via_len);
-                try pw.writeByte(agent.via_index);
-                for (agent.via[0..agent.via_len]) |p| {
-                    try pw.writeInt(i32, p.x, .little);
-                    try pw.writeInt(i32, p.y, .little);
-                }
+            try pw.writeByte(agent.via_len);
+            try pw.writeByte(agent.via_index);
+            for (agent.via[0..agent.via_len]) |p| {
+                try pw.writeInt(i32, p.x, .little);
+                try pw.writeInt(i32, p.y, .little);
             }
-            if (version >= 5) try pw.writeByte(agent.waited);
-            if (version >= 6) try pw.writeByte(@intFromBool(agent.to_act));
+            try pw.writeByte(agent.waited);
+            try pw.writeByte(@intFromBool(agent.to_act));
         }
     } else {
         try pw.writeByte(0);
@@ -581,7 +557,7 @@ fn find_rule_index(rules: []const vm_mod.ReactiveRule, slot: u32) ?usize {
 /// The VM's execution state, as a save and a browser snapshot hold it: the scene, every fiber
 /// with its stack and interrupt frames, the rule edges, and the run's dice. Version 2 adds each
 /// fiber's hyper-temporal flag and routine entry (D-236).
-pub fn write_vm_state(pw: anytype, vm: ?*const VM, version: u32) !void {
+pub fn write_vm_state(pw: anytype, vm: ?*const VM) !void {
     if (vm) |v| {
         // Queued weaves are not part of the save format. They exist only between `step_tick`
         // and the host's `dispatch_pending_weaves`; saving inside that window would drop them,
@@ -605,12 +581,10 @@ pub fn write_vm_state(pw: anytype, vm: ?*const VM, version: u32) !void {
             }
             try write_fiber_state(pw, f.state);
             try pw.writeInt(u16, @intCast(f.local_base), .little);
-            if (version >= 2) {
-                // What makes `start` see the routine already running after a load (D-225, D-236).
-                try pw.writeByte(@intFromBool(f.is_hyper_temporal));
-                try pw.writeByte(@intFromBool(f.routine_entry != null));
-                if (f.routine_entry) |entry| try pw.writeInt(u32, @intCast(entry), .little);
-            }
+            // What makes `start` see the routine already running after a load (D-225, D-236).
+            try pw.writeByte(@intFromBool(f.is_hyper_temporal));
+            try pw.writeByte(@intFromBool(f.routine_entry != null));
+            if (f.routine_entry) |entry| try pw.writeInt(u32, @intCast(entry), .little);
 
             const int_depth: u16 = @intCast(f.interrupt_stack.items.len);
             try pw.writeInt(u16, int_depth, .little);
@@ -654,9 +628,9 @@ pub fn write_vm_state(pw: anytype, vm: ?*const VM, version: u32) !void {
 
 }
 
-/// Reads what `write_spatial_state` wrote for a save of `version` into `spatial`, or skips it
+/// Reads what `write_spatial_state` wrote into `spatial`, or skips it
 /// when there is none.
-pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem, version: u32) !void {
+pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem) !void {
     const has_spatial = try pr.takeByte();
     if (has_spatial != 0) {
         const agent_count = try pr.takeInt(u32, .little);
@@ -692,8 +666,8 @@ pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem, version: u32) !
                     break :blk pbuf;
                 } else null;
                 errdefer if (path_slice) |pbuf| sp.allocator.free(pbuf);
-                const spot = try read_spot(pr, version);
-                const via = try read_via(pr, version);
+                const spot = try read_spot(pr);
+                const via = try read_via(pr);
 
                 const ent = EntityId.from_int(ent_raw);
                 try staged.append(.{
@@ -753,31 +727,28 @@ pub fn read_spatial_state(pr: anytype, spatial: ?*SpatialSystem, version: u32) !
                 while (pi < path_len) : (pi += 1) {
                     _ = try pr.takeInt(u16, .little);
                 }
-                _ = try read_spot(pr, version);
-                _ = try read_via(pr, version);
+                _ = try read_spot(pr);
+                _ = try read_via(pr);
             }
         }
     }
 }
 
-/// The turns of an agent's walk across the floor (D-285): absent before version 4; then a
+/// The turns of an agent's walk across the floor (D-285): a
 /// count of at most `MotorAgent.MAX_VIA`, the index of the next turn, at most the count, and
-/// each world point. From version 5, the ticks the walker has waited for someone in its way,
-/// at most `MotorAgent.WAIT_TICKS` (D-291). From version 6, a byte 0 or 1: whether the walk
+/// each world point. Then the ticks the walker has waited for someone in its way,
+/// at most `MotorAgent.WAIT_TICKS` (D-291), and a byte 0 or 1: whether the walk
 /// brings the walker over to act (D-220), so a restored one still ends without arriving.
 const SavedVia = struct { points: [MotorAgent.MAX_VIA]spatial_mod.Point2D = @splat(.{ .x = 0, .y = 0 }), len: u8 = 0, index: u8 = 0, waited: u8 = 0, to_act: bool = false };
 
-fn read_via(pr: anytype, version: u32) !SavedVia {
+fn read_via(pr: anytype) !SavedVia {
     var via: SavedVia = .{};
-    if (version < 4) return via;
     via.len = try pr.takeByte();
     via.index = try pr.takeByte();
     if (via.len > MotorAgent.MAX_VIA or via.index > via.len) return SaveError.InvalidTemporalState;
     for (via.points[0..via.len]) |*p| p.* = .{ .x = try pr.takeInt(i32, .little), .y = try pr.takeInt(i32, .little) };
-    if (version < 5) return via;
     via.waited = try pr.takeByte();
     if (via.waited > MotorAgent.WAIT_TICKS) return SaveError.InvalidTemporalState;
-    if (version < 6) return via;
     via.to_act = switch (try pr.takeByte()) {
         0 => false,
         1 => true,
@@ -786,10 +757,9 @@ fn read_via(pr: anytype, version: u32) !SavedVia {
     return via;
 }
 
-/// An agent's spot (D-282): absent before version 3; then a presence byte that is 0 or 1 and,
+/// An agent's spot (D-282): a presence byte that is 0 or 1 and,
 /// when 1, the point.
-fn read_spot(pr: anytype, version: u32) !?spatial_mod.Point2D {
-    if (version < 3) return null;
+fn read_spot(pr: anytype) !?spatial_mod.Point2D {
     return switch (try pr.takeByte()) {
         0 => null,
         1 => .{ .x = try pr.takeInt(i32, .little), .y = try pr.takeInt(i32, .little) },
@@ -797,14 +767,14 @@ fn read_spot(pr: anytype, version: u32) !?spatial_mod.Point2D {
     };
 }
 
-/// Reads what `write_vm_state` wrote into `vm` for a save of `version`.
-pub fn read_vm_state(pr: anytype, vm: ?*VM, version: u32) !void {
+/// Reads what `write_vm_state` wrote into `vm`.
+pub fn read_vm_state(pr: anytype, vm: ?*VM) !void {
     const has_vm = try pr.takeByte();
     if (has_vm != 0) {
         const cur_scene_raw = try pr.takeInt(u32, .little);
         const next_fib_id = try pr.takeInt(u32, .little);
         const fiber_count = try pr.takeInt(u32, .little);
-        if (fiber_count > MAX_RESTORE_FIBERS) return SaveError.SavePayloadTooLarge;
+        if (fiber_count > vm_mod.MAX_FIBERS) return SaveError.SavePayloadTooLarge;
 
         if (vm) |v| {
             var staged_fibers = std.array_list.Managed(Fiber).init(v.allocator);
@@ -839,13 +809,11 @@ pub fn read_vm_state(pr: anytype, vm: ?*VM, version: u32) !void {
                 }
                 fib.local_base = try pr.takeInt(u16, .little);
                 if (fib.local_base > fib.sp) return SaveError.InvalidTemporalState;
-                if (version >= 2) {
-                    fib.is_hyper_temporal = (try pr.takeByte()) != 0;
-                    if ((try pr.takeByte()) != 0) {
-                        const entry = try pr.takeInt(u32, .little);
-                        if (code_len > 0 and entry > code_len) return SaveError.InvalidTemporalState;
-                        fib.routine_entry = entry;
-                    }
+                fib.is_hyper_temporal = (try pr.takeByte()) != 0;
+                if ((try pr.takeByte()) != 0) {
+                    const entry = try pr.takeInt(u32, .little);
+                    if (code_len > 0 and entry > code_len) return SaveError.InvalidTemporalState;
+                    fib.routine_entry = entry;
                 }
 
                 const int_depth = try pr.takeInt(u16, .little);
@@ -957,10 +925,8 @@ pub fn read_vm_state(pr: anytype, vm: ?*VM, version: u32) !void {
                 _ = try read_fiber_state(pr);
                 const local_base = try pr.takeInt(u16, .little);
                 if (local_base > sp_val) return SaveError.InvalidTemporalState;
-                if (version >= 2) {
-                    _ = try pr.takeByte();
-                    if ((try pr.takeByte()) != 0) _ = try pr.takeInt(u32, .little);
-                }
+                _ = try pr.takeByte();
+                if ((try pr.takeByte()) != 0) _ = try pr.takeInt(u32, .little);
                 const int_depth = try pr.takeInt(u16, .little);
                 var ii: u16 = 0;
                 while (ii < int_depth) : (ii += 1) {
@@ -991,11 +957,6 @@ pub fn read_vm_state(pr: anytype, vm: ?*VM, version: u32) !void {
     }
 }
 
-const VerifiedPayload = struct {
-    version: u32,
-    bytes: []u8,
-};
-
 test "P39-02: save reader rejects an oversized payload before reading it" {
     var header: [16]u8 = undefined;
     var writer: std.Io.Writer = .fixed(&header);
@@ -1007,7 +968,7 @@ test "P39-02: save reader rejects an oversized payload before reading it" {
     try std.testing.expectError(SaveError.SavePayloadTooLarge, inspect_save_stream(std.testing.allocator, &reader));
 }
 
-test "P39-02: an older save can restore more fibers than a new spawn permits" {
+test "P39-02: a save holding more fibers than a spawn permits is refused" {
     const testing = std.testing;
     var world = try World.init(testing.allocator, 256 * 1024);
     defer world.deinit();
@@ -1017,7 +978,7 @@ test "P39-02: an older save can restore more fibers than a new spawn permits" {
     var vm = VM.init(testing.allocator, &world, &chunk);
     defer vm.deinit();
 
-    // Build a VM state that predates the spawn cap, then use the unchanged save format.
+    // No run reaches this state: a spawn stops at the cap.
     for (0..vm_mod.MAX_FIBERS + 1) |i| {
         try vm.fibers.append(Fiber.init(testing.allocator, @intCast(i + 1), owner, 0));
     }
@@ -1028,9 +989,7 @@ test "P39-02: an older save can restore more fibers than a new spawn permits" {
     _ = try write_save_state(testing.allocator, &list_writer.writer, &world, null, &vm, .{});
 
     var reader: std.Io.Reader = .fixed(bytes.items);
-    _ = try read_save_state(testing.allocator, &reader, &world, null, &vm);
-    try testing.expectEqual(vm_mod.MAX_FIBERS + 1, vm.fibers.items.len);
-    try testing.expectError(error.FiberLimitExceeded, vm.spawn_routine(owner, 0));
+    try testing.expectError(SaveError.SavePayloadTooLarge, read_save_state(testing.allocator, &reader, &world, null, &vm));
 }
 
 const FIBER_SCRIPT =
@@ -1041,7 +1000,7 @@ const FIBER_SCRIPT =
     \\  wait 2 ticks
 ;
 
-test "D-236: a version 2 save keeps a fiber's routine entry and hyper-temporal flag" {
+test "D-236: a save keeps a fiber's routine entry and hyper-temporal flag" {
     const testing = std.testing;
     const compiler = @import("compiler.zig");
     var world = try World.init(testing.allocator, 256 * 1024);
@@ -1059,8 +1018,7 @@ test "D-236: a version 2 save keeps a fiber's routine entry and hyper-temporal f
     var lw = ListWriter.init(&bytes);
     _ = try write_save_state(testing.allocator, &lw.writer, &world, null, &vm, .{});
 
-    // A save names its layout (version 2 or later carries fibers' entries; the fixture
-    // `format-2-fibers.sav` pins version 2 itself), and a fresh VM gets both fibers back.
+    // A save names its layout, and a fresh VM gets both fibers back.
     try testing.expectEqual(SAVE_VERSION, version_from_bytes(bytes.items).?);
     var world2 = try World.init(testing.allocator, 256 * 1024);
     defer world2.deinit();
@@ -1117,9 +1075,9 @@ test "D-236: a save's fiber, rule, and agent counts are refused past their ceili
     try fw.writeByte(1);
     try fw.writeInt(u32, 0, .little);
     try fw.writeInt(u32, 1, .little);
-    try fw.writeInt(u32, MAX_RESTORE_FIBERS + 1, .little);
+    try fw.writeInt(u32, vm_mod.MAX_FIBERS + 1, .little);
     var fr: std.Io.Reader = .fixed(fw.buffered());
-    try testing.expectError(SaveError.SavePayloadTooLarge, read_vm_state(&fr, null, SAVE_VERSION));
+    try testing.expectError(SaveError.SavePayloadTooLarge, read_vm_state(&fr, null));
 
     // A rule count is refused before the reader stages one table per rule.
     var rw: std.Io.Writer = .fixed(&buf);
@@ -1129,14 +1087,14 @@ test "D-236: a save's fiber, rule, and agent counts are refused past their ceili
     try rw.writeInt(u32, 0, .little);
     try rw.writeInt(u32, MAX_RESTORE_RULES + 1, .little);
     var rr: std.Io.Reader = .fixed(rw.buffered());
-    try testing.expectError(SaveError.SavePayloadTooLarge, read_vm_state(&rr, null, SAVE_VERSION));
+    try testing.expectError(SaveError.SavePayloadTooLarge, read_vm_state(&rr, null));
 
     // An agent count is refused before any agent or path is allocated.
     var aw: std.Io.Writer = .fixed(&buf);
     try aw.writeByte(1);
     try aw.writeInt(u32, MAX_RESTORE_AGENTS + 1, .little);
     var ar: std.Io.Reader = .fixed(aw.buffered());
-    try testing.expectError(SaveError.SavePayloadTooLarge, read_spatial_state(&ar, null, SAVE_VERSION));
+    try testing.expectError(SaveError.SavePayloadTooLarge, read_spatial_state(&ar, null));
 
     // A route that a scene transition cleared keeps the index the walk had reached, and that is
     // a state the engine produces, so it reads back rather than being refused (D-236).
@@ -1153,13 +1111,13 @@ test "D-236: a save's fiber, rule, and agent counts are refused past their ceili
     try pw.writeByte(1);
     try pw.writeInt(u16, 2, .little);
     try pw.writeInt(u16, 0, .little);
-    try pw.writeByte(0); // no spot (version 3, D-282)
-    try pw.writeByte(0); // no turns (version 4, D-285)
+    try pw.writeByte(0); // no spot (D-282)
+    try pw.writeByte(0); // no turns (D-285)
     try pw.writeByte(0);
-    try pw.writeByte(0); // not waiting (version 5, D-291)
-    try pw.writeByte(0); // not walking over to act (version 6, D-220)
+    try pw.writeByte(0); // not waiting (D-291)
+    try pw.writeByte(0); // not walking over to act (D-220)
     var pr: std.Io.Reader = .fixed(pw.buffered());
-    try read_spatial_state(&pr, null, SAVE_VERSION);
+    try read_spatial_state(&pr, null);
 }
 
 test "P48-02: a cue handler saved while it waits still reads its arguments after a load" {
@@ -1457,15 +1415,14 @@ test "P48-23: reactive_rules is_active and when-each rows restore by rule id acr
 }
 
 /// Validates a save stream's outer header and CRC32 checksum, returning the verified payload slice.
-fn read_verified_payload(allocator: std.mem.Allocator, reader: anytype) !VerifiedPayload {
+fn read_verified_payload(allocator: std.mem.Allocator, reader: anytype) ![]u8 {
     var magic: [4]u8 = undefined;
     const m_read = try reader.readSliceShort(&magic);
     if (m_read < 4) return error.EndOfStream;
-    if (std.mem.eql(u8, &magic, &PRE_1_0_SAVE_MAGIC)) return SaveError.SaveFromBeforeOne;
     if (!std.mem.eql(u8, &magic, &SAVE_MAGIC)) return SaveError.InvalidSaveMagic;
 
     const version = try reader.takeInt(u32, .little);
-    if (version < MIN_SAVE_VERSION or version > SAVE_VERSION) return SaveError.UnsupportedSaveVersion;
+    if (version != SAVE_VERSION) return SaveError.UnsupportedSaveVersion;
 
     const expected_crc = try reader.takeInt(u32, .little);
     const payload_len = try reader.takeInt(u32, .little);
@@ -1482,15 +1439,15 @@ fn read_verified_payload(allocator: std.mem.Allocator, reader: anytype) !Verifie
         return SaveError.ChecksumMismatch;
     }
 
-    return .{ .version = version, .bytes = payload };
+    return payload;
 }
 
 /// Inspects and verifies a save stream's integrity and returns its SaveMetadata without mutating world state (P17-01).
 pub fn inspect_save_stream(allocator: std.mem.Allocator, reader: anytype) !SaveMetadata {
     const verified = try read_verified_payload(allocator, reader);
-    defer allocator.free(verified.bytes);
+    defer allocator.free(verified);
 
-    var fbs: std.Io.Reader = .fixed(verified.bytes);
+    var fbs: std.Io.Reader = .fixed(verified);
     var meta = try deserialize_metadata(&fbs);
     {
         meta.program = .{
@@ -1509,7 +1466,7 @@ pub fn read_save_state(
     spatial: ?*SpatialSystem,
     vm: ?*VM,
 ) !SaveMetadata {
-    return read_save_state_versioned(allocator, reader, world, spatial, vm, null, false, .{});
+    return read_save_state_inner(allocator, reader, world, spatial, vm, null, false, .{});
 }
 
 /// `read_save_state` for a known program (P48-08, D-162): a save written by a different build
@@ -1522,7 +1479,7 @@ pub fn read_save_state_for(
     vm: ?*VM,
     program: ProgramIdentity,
 ) !SaveMetadata {
-    return read_save_state_versioned(allocator, reader, world, spatial, vm, null, false, program);
+    return read_save_state_inner(allocator, reader, world, spatial, vm, null, false, program);
 }
 
 /// Restores a temporal save, requiring the matching hypervisor envelope (P31-04, D-048).
@@ -1534,7 +1491,7 @@ pub fn read_save_state_with_temporal(
     vm: ?*VM,
     temporal: *TemporalHypervisor,
 ) !SaveMetadata {
-    return read_save_state_versioned(allocator, reader, world, spatial, vm, temporal, true, .{});
+    return read_save_state_inner(allocator, reader, world, spatial, vm, temporal, true, .{});
 }
 
 /// `read_save_state_with_temporal` for a known program (P48-08, D-162).
@@ -1547,10 +1504,10 @@ pub fn read_save_state_with_temporal_for(
     temporal: *TemporalHypervisor,
     program: ProgramIdentity,
 ) !SaveMetadata {
-    return read_save_state_versioned(allocator, reader, world, spatial, vm, temporal, true, program);
+    return read_save_state_inner(allocator, reader, world, spatial, vm, temporal, true, program);
 }
 
-fn read_save_state_versioned(
+fn read_save_state_inner(
     allocator: std.mem.Allocator,
     reader: anytype,
     world: *World,
@@ -1561,16 +1518,16 @@ fn read_save_state_versioned(
     expected: ProgramIdentity,
 ) !SaveMetadata {
     const verified = try read_verified_payload(allocator, reader);
-    defer allocator.free(verified.bytes);
+    defer allocator.free(verified);
 
-    var fbs: std.Io.Reader = .fixed(verified.bytes);
+    var fbs: std.Io.Reader = .fixed(verified);
     const pr = &fbs;
 
-    // 1. Metadata, then the program identity (version 3). A save from another build is decided
+    // 1. Metadata, then the program identity. A save from another build is decided
     // here, before any state is touched (D-162): refused unless both builds declare the same
     // save version, in which case its facts are translated and its routines restart.
     var meta = try deserialize_metadata(pr);
-    if (meta.version != verified.version) return SaveError.InvalidTemporalState;
+    if (meta.version != SAVE_VERSION) return SaveError.InvalidTemporalState;
     {
         meta.program = .{
             .fingerprint = try pr.takeInt(u64, .little),
@@ -1622,7 +1579,7 @@ fn read_save_state_versioned(
     defer spatial_rollback.deinit();
     if (spatial != null) {
         var slw = ListWriter.init(&spatial_rollback);
-        try write_spatial_state(&slw.writer, spatial, SAVE_VERSION);
+        try write_spatial_state(&slw.writer, spatial);
     }
     var vm_rollback = std.array_list.Managed(u8).init(allocator);
     defer vm_rollback.deinit();
@@ -1630,7 +1587,7 @@ fn read_save_state_versioned(
         const saved_weaves = v.pending_weaves;
         v.pending_weaves = .init(v.allocator);
         var vlw = ListWriter.init(&vm_rollback);
-        write_vm_state(&vlw.writer, v, SAVE_VERSION) catch |err| {
+        write_vm_state(&vlw.writer, v) catch |err| {
             v.pending_weaves = saved_weaves;
             return err;
         };
@@ -1643,11 +1600,11 @@ fn read_save_state_versioned(
         world.restore_state(&rb) catch {};
         if (spatial != null) {
             var srb: std.Io.Reader = .fixed(spatial_rollback.items);
-            read_spatial_state(&srb, spatial, SAVE_VERSION) catch {};
+            read_spatial_state(&srb, spatial) catch {};
         }
         if (vm != null) {
             var vrb: std.Io.Reader = .fixed(vm_rollback.items);
-            read_vm_state(&vrb, vm, SAVE_VERSION) catch {};
+            read_vm_state(&vrb, vm) catch {};
         }
     }
 
@@ -1657,8 +1614,8 @@ fn read_save_state_versioned(
     if (pending_temporal) |*snapshot| try snapshot.validate(world);
 
     // 3. Spatial motor agents, then 4. VM execution state
-    try read_spatial_state(pr, spatial, verified.version);
-    try read_vm_state(pr, vm, verified.version);
+    try read_spatial_state(pr, spatial);
+    try read_vm_state(pr, vm);
     if (pr.seek != pr.end) return SaveError.InvalidTemporalState;
 
     if (pending_temporal) |*snapshot| {
@@ -1690,7 +1647,7 @@ fn find_wp_for_room(sp: *const SpatialSystem, room: EntityId, preferred_pos: ?sp
 /// that already holds as fired, so a satisfied ending does not fire again.
 fn load_from_other_build(
     allocator: std.mem.Allocator,
-    verified: VerifiedPayload,
+    verified: []u8,
     world: *World,
     spatial: ?*SpatialSystem,
     vm: ?*VM,
@@ -1709,12 +1666,12 @@ fn load_from_other_build(
         defer envelope.deinit();
         var ew = ListWriter.init(&envelope);
         try ew.writer.writeAll(&SAVE_MAGIC);
-        try ew.writer.writeInt(u32, verified.version, .little);
-        try ew.writer.writeInt(u32, std.hash.Crc32.hash(verified.bytes), .little);
-        try ew.writer.writeInt(u32, @intCast(verified.bytes.len), .little);
-        try ew.writer.writeAll(verified.bytes);
+        try ew.writer.writeInt(u32, SAVE_VERSION, .little);
+        try ew.writer.writeInt(u32, std.hash.Crc32.hash(verified), .little);
+        try ew.writer.writeInt(u32, @intCast(verified.len), .little);
+        try ew.writer.writeAll(verified);
         var stream: std.Io.Reader = .fixed(envelope.items);
-        _ = try read_save_state_versioned(allocator, &stream, &saved, &saved_spatial, &saved_vm, null, false, .{});
+        _ = try read_save_state_inner(allocator, &stream, &saved, &saved_spatial, &saved_vm, null, false, .{});
     }
 
     const facts = saved.facts.slice();
@@ -2032,7 +1989,7 @@ pub const SaveManager = struct {
         vm: ?*const VM,
         description: []const u8,
     ) !SaveMetadata {
-        return self.save_slot_versioned(slot_id, world, spatial, vm, null, description);
+        return self.save_slot_inner(slot_id, world, spatial, vm, null, description);
     }
 
     /// Saves a slot with the temporal hypervisor envelope (P31-04, D-048).
@@ -2045,10 +2002,10 @@ pub const SaveManager = struct {
         temporal: *const TemporalHypervisor,
         description: []const u8,
     ) !SaveMetadata {
-        return self.save_slot_versioned(slot_id, world, spatial, vm, temporal, description);
+        return self.save_slot_inner(slot_id, world, spatial, vm, temporal, description);
     }
 
-    fn save_slot_versioned(
+    fn save_slot_inner(
         self: *SaveManager,
         slot_id: u8,
         world: *const World,
@@ -2126,7 +2083,7 @@ pub const SaveManager = struct {
         spatial: ?*SpatialSystem,
         vm: ?*VM,
     ) !LoadResult {
-        return self.load_slot_versioned(slot_id, world, spatial, vm, null);
+        return self.load_slot_inner(slot_id, world, spatial, vm, null);
     }
 
     /// Loads a slot with the temporal hypervisor envelope (P31-04, D-048).
@@ -2138,10 +2095,10 @@ pub const SaveManager = struct {
         vm: ?*VM,
         temporal: *TemporalHypervisor,
     ) !LoadResult {
-        return self.load_slot_versioned(slot_id, world, spatial, vm, temporal);
+        return self.load_slot_inner(slot_id, world, spatial, vm, temporal);
     }
 
-    fn load_slot_versioned(
+    fn load_slot_inner(
         self: *SaveManager,
         slot_id: u8,
         world: *World,
@@ -2448,24 +2405,20 @@ test "P17-01: .sav rejects corrupted CRC32, invalid magic, and unsupported versi
 
     var s2: std.Io.Reader = .fixed(bad_magic);
     try testing.expectError(SaveError.InvalidSaveMagic, read_save_state(testing.allocator, &s2, &world, null, null));
-    // A save written before 1.0 is named as such (D-174).
-    const old_save = try testing.allocator.dupe(u8, save_buf.items);
-    defer testing.allocator.free(old_save);
-    @memcpy(old_save[0..4], &PRE_1_0_SAVE_MAGIC);
-    var s_old: std.Io.Reader = .fixed(old_save);
-    try testing.expectError(SaveError.SaveFromBeforeOne, read_save_state(testing.allocator, &s_old, &world, null, null));
 
     // 3. Unsupported version -> UnsupportedSaveVersion
     var bad_ver = try testing.allocator.dupe(u8, save_buf.items);
     defer testing.allocator.free(bad_ver);
-    bad_ver[4] = 99;
-
-    var s3: std.Io.Reader = .fixed(bad_ver);
-    try testing.expectError(SaveError.UnsupportedSaveVersion, read_save_state(testing.allocator, &s3, &world, null, null));
+    // An older layout is refused as a newer one is (D-393).
+    for ([_]u8{ SAVE_VERSION - 1, 99 }) |version| {
+        bad_ver[4] = version;
+        var s3: std.Io.Reader = .fixed(bad_ver);
+        try testing.expectError(SaveError.UnsupportedSaveVersion, read_save_state(testing.allocator, &s3, &world, null, null));
+    }
 
     var message_buf: [128]u8 = undefined;
     try testing.expectEqualStrings(
-        "unsupported .sav format version 99; this engine supports versions 1 through 6",
+        "unsupported .sav format version 99; this engine reads version 6",
         format_unsupported_version(&message_buf, version_from_bytes(bad_ver).?),
     );
 }
@@ -2759,15 +2712,15 @@ test "P48-24: save loader rejects bad stack depths, bad motor ids, trailing byte
     var vm_buf = std.array_list.Managed(u8).init(testing.allocator);
     defer vm_buf.deinit();
     var vw = ListWriter.init(&vm_buf);
-    try write_vm_state(&vw.writer, &vm, SAVE_VERSION);
+    try write_vm_state(&vw.writer, &vm);
     // Offset in write_vm_state: has_vm(1) + cur_scene(4) + next_fib_id(4) + fiber_count(4) + fid(4) + owner(4) + pc(4) = 25 -> sp_val(u16).
     const bad_sp = try testing.allocator.dupe(u8, vm_buf.items);
     defer testing.allocator.free(bad_sp);
     std.mem.writeInt(u16, bad_sp[25..27], vm_mod.MAX_STACK + 1, .little);
     var sp_reader: std.Io.Reader = .fixed(bad_sp);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&sp_reader, &vm, SAVE_VERSION));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&sp_reader, &vm));
     sp_reader = .fixed(bad_sp);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&sp_reader, null, SAVE_VERSION));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&sp_reader, null));
     try testing.expectEqual(@as(u32, 888), vm.fibers.items[0].stack[0]);
 
     // Offset to interrupt[0].isp: sp_val=1 -> sp_val_end(27) + active_prio(2) + stack(4) + fiber_state(9) + local_base(2) + int_depth(2) + ipc(4) = 50.
@@ -2775,9 +2728,9 @@ test "P48-24: save loader rejects bad stack depths, bad motor ids, trailing byte
     defer testing.allocator.free(bad_isp);
     std.mem.writeInt(u16, bad_isp[50..52], vm_mod.MAX_STACK + 1, .little);
     var isp_reader: std.Io.Reader = .fixed(bad_isp);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&isp_reader, &vm, SAVE_VERSION));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&isp_reader, &vm));
     isp_reader = .fixed(bad_isp);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&isp_reader, null, SAVE_VERSION));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&isp_reader, null));
 }
 
 test "P48-25: load_from_other_build syncs spatial room/position and deduplicates when-each rows" {
@@ -2902,28 +2855,28 @@ test "read_fiber_state caps waiting_cond at the bytecode ceiling and read_vm_sta
     var vm_buf = std.array_list.Managed(u8).init(testing.allocator);
     defer vm_buf.deinit();
     var vw = ListWriter.init(&vm_buf);
-    try write_vm_state(&vw.writer, &vm, SAVE_VERSION);
+    try write_vm_state(&vw.writer, &vm);
 
     // Offset to fiber[0].pc: has_vm(1) + cur_scene(4) + next_fib_id(4) + fiber_count(4) + fid(4) + owner(4) = 21.
     const bad_pc = try testing.allocator.dupe(u8, vm_buf.items);
     defer testing.allocator.free(bad_pc);
     std.mem.writeInt(u32, bad_pc[21..25], 2, .little);
     var r_pc: std.Io.Reader = .fixed(bad_pc);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&r_pc, &vm, SAVE_VERSION));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&r_pc, &vm));
 
     // Offset to fiber[0].state waiting_cond value: 21 + pc(4) + sp(2) + prio(2) + tag(1) = 30.
     const bad_wcond = try testing.allocator.dupe(u8, vm_buf.items);
     defer testing.allocator.free(bad_wcond);
     std.mem.writeInt(u64, bad_wcond[30..38], 1, .little);
     var r_wc: std.Io.Reader = .fixed(bad_wcond);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&r_wc, &vm, SAVE_VERSION));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&r_wc, &vm));
 
     // Offset to interrupt[0].ipc: 38 + local_base(2) + int_depth(2) = 42.
     const bad_ipc = try testing.allocator.dupe(u8, vm_buf.items);
     defer testing.allocator.free(bad_ipc);
     std.mem.writeInt(u32, bad_ipc[42..46], 2, .little);
     var r_ipc: std.Io.Reader = .fixed(bad_ipc);
-    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&r_ipc, &vm, SAVE_VERSION));
+    try testing.expectError(SaveError.InvalidTemporalState, read_vm_state(&r_ipc, &vm));
 }
 
 test "SaveManager preserves existing slot on failed write and handles paths longer than 256 bytes" {
@@ -2974,32 +2927,7 @@ test "SaveManager preserves existing slot on failed write and handles paths long
     try testing.expectEqual(@as(?u32, 42), world.get_property(hero, gold));
 }
 
-test "D-236: the checked-in version 2 save restores its fibers' bookkeeping" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-2-fibers.sav", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expectEqual(@as(u32, 2), version_from_bytes(fixture).?);
-
-    // The fixture was written from FIBER_SCRIPT with a plain and a hyper-temporal fiber; it is
-    // read into an empty chunk, so its recorded entry points are not validated against this
-    // build's code (a later compiler may lay the same script out differently).
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var chunk = @import("bytecode.zig").BytecodeChunk.init(testing.allocator);
-    defer chunk.deinit();
-    var vm = VM.init(testing.allocator, &world, &chunk);
-    defer vm.deinit();
-    var reader: std.Io.Reader = .fixed(fixture);
-    const meta = try read_save_state(testing.allocator, &reader, &world, null, &vm);
-    try testing.expectEqualStrings("D-236 compatibility fixture", meta.get_description());
-    try testing.expectEqual(@as(usize, 2), vm.fibers.items.len);
-    try testing.expectEqual(@as(?usize, 0), vm.fibers.items[0].routine_entry);
-    try testing.expect(!vm.fibers.items[0].is_hyper_temporal);
-    try testing.expect(vm.fibers.items[1].routine_entry == null);
-    try testing.expect(vm.fibers.items[1].is_hyper_temporal);
-}
-
-test "D-282: a version 3 save keeps a walk's spot past its mark; a version 2 one reads with none" {
+test "D-282: a save keeps a walk's spot past its mark" {
     const testing = std.testing;
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
@@ -3012,18 +2940,18 @@ test "D-282: a version 3 save keeps a walk's spot past its mark; a version 2 one
     try testing.expect(try spatial.walk_to_spot(null, hero, well, .{ .x = 20, .y = -8 }, false));
     spatial.step_tick();
 
-    for ([_]u32{ 2, SAVE_VERSION }) |version| {
+    {
         var bytes = std.array_list.Managed(u8).init(testing.allocator);
         defer bytes.deinit();
         var lw = ListWriter.init(&bytes);
-        try write_spatial_state(&lw.writer, &spatial, version);
+        try write_spatial_state(&lw.writer, &spatial);
         var restored = SpatialSystem.init(testing.allocator);
         defer restored.deinit();
         var r: std.Io.Reader = .fixed(bytes.items);
-        try read_spatial_state(&r, &restored, version);
+        try read_spatial_state(&r, &restored);
         try testing.expectEqual(r.end, r.seek);
         const agent = restored.agents.get(hero).?;
-        try testing.expectEqual(if (version >= 3) @as(?spatial_mod.Point2D, .{ .x = 20, .y = -8 }) else null, agent.spot);
+        try testing.expectEqual(@as(?spatial_mod.Point2D, .{ .x = 20, .y = -8 }), agent.spot);
     }
 
     // A spot byte other than 0 or 1 is refused.
@@ -3040,31 +2968,10 @@ test "D-282: a version 3 save keeps a walk's spot past its mark; a version 2 one
     for ([_]u16{ 0, 0 }) |v| try w.writeInt(u16, v, .little);
     try w.writeByte(2);
     var bad: std.Io.Reader = .fixed(w.buffered());
-    try testing.expectError(SaveError.InvalidTemporalState, read_spatial_state(&bad, null, SAVE_VERSION));
+    try testing.expectError(SaveError.InvalidTemporalState, read_spatial_state(&bad, null));
 }
 
-test "D-285: the checked-in version 4 save restores a floor walk's turns" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-4-via.sav", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expectEqual(@as(u32, 4), version_from_bytes(fixture).?);
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var reader: std.Io.Reader = .fixed(fixture);
-    const meta = try read_save_state(testing.allocator, &reader, &world, &spatial, null);
-    try testing.expectEqualStrings("D-285 compatibility fixture", meta.get_description());
-    const hero = world.lookup_entity("Hero").?;
-    const agent = spatial.agents.get(hero).?;
-    // Saved two ticks into a floor walk from Gate (0, 0) by (0, 10) and (20, 10) to (24, 6).
-    try testing.expectEqual(spatial_mod.Point2D{ .x = 10, .y = 10 }, agent.pos);
-    try testing.expectEqualSlices(spatial_mod.Point2D, &.{.{ .x = 20, .y = 10 }}, agent.via_left());
-    try testing.expectEqual(@as(?spatial_mod.Point2D, .{ .x = 24, .y = 6 }), agent.spot);
-    try testing.expect(agent.is_moving);
-}
-
-test "D-291: a version 5 save keeps how long a walker has waited; a version 4 one reads with no wait" {
+test "D-291: a save keeps how long a walker has waited" {
     const testing = std.testing;
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
@@ -3076,48 +2983,29 @@ test "D-291: a version 5 save keeps how long a walker has waited; a version 4 on
     try spatial.register_entity(hero, gate, 4);
     try testing.expect(try spatial.walk_to(hero, well));
     spatial.agents.getPtr(hero).?.waited = 2;
-    for ([_]u32{ 4, SAVE_VERSION }) |version| {
+    {
         var bytes = std.array_list.Managed(u8).init(testing.allocator);
         defer bytes.deinit();
         var lw = ListWriter.init(&bytes);
-        try write_spatial_state(&lw.writer, &spatial, version);
+        try write_spatial_state(&lw.writer, &spatial);
         var restored = SpatialSystem.init(testing.allocator);
         defer restored.deinit();
         var r: std.Io.Reader = .fixed(bytes.items);
-        try read_spatial_state(&r, &restored, version);
+        try read_spatial_state(&r, &restored);
         try testing.expectEqual(r.end, r.seek);
-        try testing.expectEqual(@as(u8, if (version >= 5) 2 else 0), restored.agents.get(hero).?.waited);
+        try testing.expectEqual(@as(u8, 2), restored.agents.get(hero).?.waited);
     }
     // A wait past `WAIT_TICKS` is refused.
     spatial.agents.getPtr(hero).?.waited = MotorAgent.WAIT_TICKS + 1;
     var bytes = std.array_list.Managed(u8).init(testing.allocator);
     defer bytes.deinit();
     var lw = ListWriter.init(&bytes);
-    try write_spatial_state(&lw.writer, &spatial, SAVE_VERSION);
+    try write_spatial_state(&lw.writer, &spatial);
     var bad: std.Io.Reader = .fixed(bytes.items);
-    try testing.expectError(SaveError.InvalidTemporalState, read_spatial_state(&bad, null, SAVE_VERSION));
+    try testing.expectError(SaveError.InvalidTemporalState, read_spatial_state(&bad, null));
 }
 
-test "D-291: the checked-in version 5 save restores a walker's wait" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-5-wait.sav", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expectEqual(@as(u32, 5), version_from_bytes(fixture).?);
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var reader: std.Io.Reader = .fixed(fixture);
-    const meta = try read_save_state(testing.allocator, &reader, &world, &spatial, null);
-    try testing.expectEqualStrings("D-291 compatibility fixture", meta.get_description());
-    const agent = spatial.agents.get(world.lookup_entity("Hero").?).?;
-    // Saved one tick into a walk from Gate (0, 0) to Well (20, 0), having waited one tick.
-    try testing.expectEqual(spatial_mod.Point2D{ .x = 5, .y = 0 }, agent.pos);
-    try testing.expectEqual(@as(u8, 1), agent.waited);
-    try testing.expect(agent.is_moving);
-}
-
-test "D-285: a version 4 save keeps a floor walk's turns; a version 3 one reads with none" {
+test "D-285: a save keeps a floor walk's turns" {
     const testing = std.testing;
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
@@ -3133,22 +3021,20 @@ test "D-285: a version 4 save keeps a floor walk's turns; a version 3 one reads 
     spatial.step_tick();
     spatial.step_tick();
 
-    for ([_]u32{ 3, SAVE_VERSION }) |version| {
+    {
         var bytes = std.array_list.Managed(u8).init(testing.allocator);
         defer bytes.deinit();
         var lw = ListWriter.init(&bytes);
-        try write_spatial_state(&lw.writer, &spatial, version);
+        try write_spatial_state(&lw.writer, &spatial);
         var restored = SpatialSystem.init(testing.allocator);
         defer restored.deinit();
         var r: std.Io.Reader = .fixed(bytes.items);
-        try read_spatial_state(&r, &restored, version);
+        try read_spatial_state(&r, &restored);
         try testing.expectEqual(r.end, r.seek);
         const agent = restored.agents.get(hero).?;
-        if (version >= 4) {
-            try testing.expectEqual(@as(u8, 2), agent.via_len);
-            try testing.expectEqual(@as(u8, 1), agent.via_index);
-            try testing.expectEqualSlices(spatial_mod.Point2D, turns[1..], agent.via_left());
-        } else try testing.expectEqual(@as(u8, 0), agent.via_len);
+        try testing.expectEqual(@as(u8, 2), agent.via_len);
+        try testing.expectEqual(@as(u8, 1), agent.via_index);
+        try testing.expectEqualSlices(spatial_mod.Point2D, turns[1..], agent.via_left());
     }
 
     // A count past the most turns, or a next turn past the count, is refused.
@@ -3168,31 +3054,11 @@ test "D-285: a version 4 save keeps a floor walk's turns; a version 3 one reads 
         try w.writeByte(bad_via[0]);
         try w.writeByte(bad_via[1]);
         var bad: std.Io.Reader = .fixed(w.buffered());
-        try testing.expectError(SaveError.InvalidTemporalState, read_spatial_state(&bad, null, SAVE_VERSION));
+        try testing.expectError(SaveError.InvalidTemporalState, read_spatial_state(&bad, null));
     }
 }
 
-test "D-282: the checked-in version 3 save restores a walk's spot past its mark" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-3-spot.sav", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expectEqual(@as(u32, 3), version_from_bytes(fixture).?);
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var reader: std.Io.Reader = .fixed(fixture);
-    const meta = try read_save_state(testing.allocator, &reader, &world, &spatial, null);
-    try testing.expectEqualStrings("D-282 compatibility fixture", meta.get_description());
-    const hero = world.lookup_entity("Hero").?;
-    const agent = spatial.agents.get(hero).?;
-    // Saved one tick into a walk from Gate (0, 0) to Well (20, 0) and on to (20, -8).
-    try testing.expectEqual(spatial_mod.Point2D{ .x = 10, .y = 0 }, agent.pos);
-    try testing.expectEqual(@as(?spatial_mod.Point2D, .{ .x = 20, .y = -8 }), agent.spot);
-    try testing.expect(agent.is_moving);
-}
-
-test "D-220: a version 6 save keeps a walk over to act; a version 5 one reads as a plain walk" {
+test "D-220: a save keeps a walk over to act" {
     const testing = std.testing;
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
@@ -3204,42 +3070,24 @@ test "D-220: a version 6 save keeps a walk over to act; a version 5 one reads as
     try spatial.register_entity(hero, gate, 4);
     try testing.expect(try spatial.walk_to_act(null, hero, well));
     try testing.expect(spatial.agents.get(hero).?.to_act);
-    for ([_]u32{ 5, SAVE_VERSION }) |version| {
+    {
         var bytes = std.array_list.Managed(u8).init(testing.allocator);
         defer bytes.deinit();
         var lw = ListWriter.init(&bytes);
-        try write_spatial_state(&lw.writer, &spatial, version);
+        try write_spatial_state(&lw.writer, &spatial);
         var restored = SpatialSystem.init(testing.allocator);
         defer restored.deinit();
         var r: std.Io.Reader = .fixed(bytes.items);
-        try read_spatial_state(&r, &restored, version);
+        try read_spatial_state(&r, &restored);
         try testing.expectEqual(r.end, r.seek);
-        try testing.expectEqual(version >= 6, restored.agents.get(hero).?.to_act);
+        try testing.expect(restored.agents.get(hero).?.to_act);
     }
     // A flag byte other than 0 or 1 is refused.
     var bytes = std.array_list.Managed(u8).init(testing.allocator);
     defer bytes.deinit();
     var lw = ListWriter.init(&bytes);
-    try write_spatial_state(&lw.writer, &spatial, SAVE_VERSION);
+    try write_spatial_state(&lw.writer, &spatial);
     bytes.items[bytes.items.len - 1] = 2;
     var bad: std.Io.Reader = .fixed(bytes.items);
-    try testing.expectError(SaveError.InvalidTemporalState, read_spatial_state(&bad, null, SAVE_VERSION));
-}
-
-test "D-220: the checked-in version 6 save restores a walk over to act" {
-    const testing = std.testing;
-    const fixture = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/compat/format-6-act.sav", testing.allocator, .limited(1024 * 1024));
-    defer testing.allocator.free(fixture);
-    try testing.expectEqual(@as(u32, 6), version_from_bytes(fixture).?);
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var reader: std.Io.Reader = .fixed(fixture);
-    const meta = try read_save_state(testing.allocator, &reader, &world, &spatial, null);
-    try testing.expectEqualStrings("D-220 compatibility fixture", meta.get_description());
-    const agent = spatial.agents.get(world.lookup_entity("Hero").?).?;
-    // Saved one tick into a walk over to act from Gate (0, 0) to Well (20, 0).
-    try testing.expectEqual(spatial_mod.Point2D{ .x = 4, .y = 0 }, agent.pos);
-    try testing.expect(agent.is_moving and agent.to_act);
+    try testing.expectError(SaveError.InvalidTemporalState, read_spatial_state(&bad, null));
 }

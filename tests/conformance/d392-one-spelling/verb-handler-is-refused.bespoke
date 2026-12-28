@@ -1,6 +1,6 @@
 # A `verb` handler is refused; `on cue` is the one spelling.
 # pins: D-392
-# expect error: RemovedSpelling 9:1
+# expect error: WrongSpelling 9:1
 scene Yard:
 cast: Hero
 props: Lamp

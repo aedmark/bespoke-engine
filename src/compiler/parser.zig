@@ -407,9 +407,7 @@ pub const ARRIVES_RELATION = "ArrivesAt";
 
 /// The speaker of a narrated line (D-340): the stage, which hosts show without a name.
 pub const STAGE_SPEAKER = "Scene";
-const OLD_SAY_SCENE = "BeSpoke 2.0 removed 'say Scene:'; write 'narrate \"...\"'";
-const OLD_COMMA = "BeSpoke 2.0 removed the comma between facts; write 'and'";
-const OLD_TRANSITION_COLON = "BeSpoke 2.0 removed the colon after 'transition to scene'; write 'transition to scene Name'";
+const SAY_SCENE = "the narrator speaks with 'narrate'; write 'narrate \"...\"'";
 
 pub const WhenRule = struct {
     edge: WhenEdge = .rising,
@@ -1302,27 +1300,12 @@ pub const Parser = struct {
     room_srcs: std.ArrayListUnmanaged(RoomDecl) = .empty,
     /// The line of the last token `advance` consumed (P47-13, D-203).
     last_line: u32 = 0,
-    /// Where the last token `advance` consumed ends in the source, which `upgrade` edits by.
-    last_end: usize = 0,
     /// `dialogue` blocks as written, in source order (P47-15, D-206).
     dialogue_srcs: std.ArrayListUnmanaged(DialogueDecl) = .empty,
     /// Top-level `remember` lines in source order (P47-05, D-202).
     initial_fact_lines: std.ArrayListUnmanaged(InitialFactLine) = .empty,
     /// Every fact pattern's relation and argument count, checked against declarations after parsing (P74-01).
     fact_uses: std.ArrayListUnmanaged(FactUse) = .empty,
-    /// Set for `bespoke upgrade` (P76-08, D-392): a spelling 2.0 removed is read as 1.x read it
-    /// and noted in `edits`. Off, it is an error where it stands.
-    upgrading: bool = false,
-    edits: std.ArrayListUnmanaged(Edit) = .empty,
-
-    /// One change `bespoke upgrade` makes: `text` in place of the source bytes from `start` to `end`.
-    pub const Edit = struct {
-        start: usize,
-        end: usize,
-        text: []const u8,
-        /// Whether this is the edit counted for its spelling, since some take two (`[` and `]`).
-        counts: bool = true,
-    };
 
     pub fn init(allocator: std.mem.Allocator, lexer: *Lexer) !Parser {
         var p = Parser{
@@ -1345,96 +1328,25 @@ pub const Parser = struct {
         return self.error_at(self.current, fmt, args);
     }
 
-    /// Meets a spelling 2.0 removed (P76-08, D-392). Returns only while upgrading.
-    fn removed(self: *Parser, tok: Token, message: []const u8) error{RemovedSpelling}!void {
-        if (self.upgrading) return;
+    /// Refuses a second spelling of a form where it stands, naming the one to write (D-392).
+    fn wrong_spelling(self: *Parser, tok: Token, message: []const u8) error{WrongSpelling} {
         self.record_error(tok, "{s}", .{message});
-        return error.RemovedSpelling;
+        return error.WrongSpelling;
     }
 
-    /// Notes one change. The parser reads some statements twice while it looks ahead, so a
-    /// change already noted at a place is not noted again.
-    fn edit(self: *Parser, start: usize, end: usize, text: []const u8, counts: bool) !void {
-        for (self.edits.items) |e| if (e.start == start and e.end == end) return;
-        try self.edits.append(self.allocator, .{ .start = start, .end = end, .text = text, .counts = counts });
-    }
-
-    /// Where a token starts in the source.
-    fn offset_of(self: *const Parser, tok: Token) usize {
-        var at: usize = 0;
-        var line: u32 = 1;
-        while (line < tok.opening_line()) : (line += 1) at = std.mem.indexOfScalarPos(u8, self.lexer.source, at, '\n').? + 1;
-        return at + tok.col - 1;
-    }
-
-    fn blank(c: u8) bool {
-        return c == ' ' or c == '\t';
-    }
-
-    /// A word in place of a symbol from `start` to `end`, spaced from what it touches.
-    fn edit_word(self: *Parser, start: usize, end: usize, comptime word: []const u8) !void {
-        const src = self.lexer.source;
-        const before = start > 0 and !std.ascii.isWhitespace(src[start - 1]) and src[start - 1] != '(' and src[start - 1] != '!';
-        const after = end < src.len and !std.ascii.isWhitespace(src[end]);
-        try self.edit(start, end, if (before and after) " " ++ word ++ " " else if (before) " " ++ word else if (after) word ++ " " else word, true);
-    }
-
-    /// Takes a word out with the spaces after it.
-    fn edit_out(self: *Parser, tok: Token) !void {
-        const src = self.lexer.source;
-        const start = self.offset_of(tok);
-        var end = start + tok.slice.len;
-        while (end < src.len and blank(src[end])) end += 1;
-        try self.edit(start, end, "", true);
-    }
-
-    /// A `!` written for `not`. A score's `while` keeps `!` (D-392), so it does not ask.
-    fn old_bang(self: *Parser) !void {
-        const tok = self.current;
-        if (!std.mem.eql(u8, tok.slice, "!")) return;
-        try self.removed(tok, "BeSpoke 2.0 removed '!' in conditions; write 'not'");
-        const at = self.offset_of(tok);
-        try self.edit_word(at, at + 1, "not");
+    /// A `!` written for `not`, in any condition.
+    fn refuse_bang(self: *Parser) !void {
+        if (std.mem.eql(u8, self.current.slice, "!")) return self.wrong_spelling(self.current, "conditions take 'not', not '!'; write 'not'");
     }
 
     /// The comma between two facts.
-    fn old_comma(self: *Parser) !void {
-        const tok = self.current;
-        if (tok.tag != .comma) return;
-        try self.removed(tok, OLD_COMMA);
-        const at = self.offset_of(tok);
-        try self.edit_word(at, at + 1, "and");
+    fn refuse_comma(self: *Parser) !void {
+        if (self.current.tag == .comma) return self.wrong_spelling(self.current, "a comma does not join facts; write 'and'");
     }
 
-    /// Passes the colon of `scene: Name` or `transition to scene: Name`; true when there was one.
-    fn old_scene_colon(self: *Parser, message: []const u8) !bool {
-        const tok = self.current;
-        if (tok.tag != .colon) return false;
-        try self.removed(tok, message);
-        const src = self.lexer.source;
-        const at = self.offset_of(tok);
-        const spaced = at + 1 < src.len and std.ascii.isWhitespace(src[at + 1]);
-        try self.edit(at, at + 1, if (spaced) "" else " ", true);
-        try self.advance();
-        return true;
-    }
-
-    /// `say Scene:`, once the parser stands at the words after the colon, whose end is `colon`.
-    fn old_say_scene(self: *Parser, say: Token, colon: usize) !void {
-        if (!self.upgrading) return;
-        const src = self.lexer.source;
-        const start = self.offset_of(say);
-        const words = self.offset_of(self.current);
-        // The words may start on a later line, where `narrate` does not look for them. A comment
-        // between the two stays, and `upgrade` then reports that the script needs a hand.
-        const gap = std.mem.trim(u8, src[colon..words], " \t\r\n");
-        try self.edit(start, if (gap.len == 0) words else colon, "narrate ", true);
-    }
-
-    /// The bare or parenthesised words of an old `say Scene:`, which `narrate` takes in quotes.
-    fn quote_words(self: *Parser, start: usize, end: usize, text: []const u8) !void {
-        if (!self.upgrading) return;
-        try self.edit(start, end, try std.fmt.allocPrint(self.allocator, "\"{s}\"", .{text}), false);
+    /// The colon of `transition to scene: Name`.
+    fn refuse_scene_colon(self: *Parser) !void {
+        if (self.current.tag == .colon) return self.wrong_spelling(self.current, "'transition to scene' takes no colon; write 'transition to scene Name'");
     }
 
     fn error_at(self: *Parser, tok: Token, comptime fmt: []const u8, args: anytype) error{UnexpectedToken} {
@@ -1468,7 +1380,6 @@ pub const Parser = struct {
             .indent, .dedent, .newline, .eof => {},
             else => {
                 self.last_line = @intCast(self.current.line);
-                self.last_end = self.lexer.pos;
             },
         }
         self.current = try self.lexer.next();
@@ -1616,7 +1527,7 @@ pub const Parser = struct {
                     try self.advance(); // consume 'transition'
                     _ = try self.expect(.kw_to);
                     _ = try self.expect(.kw_scene);
-                    _ = try self.old_scene_colon(OLD_TRANSITION_COLON);
+                    try self.refuse_scene_colon();
                     const target_scene = try self.parse_name();
                     try ast.initial_stmts.append(.{ .transition_scene = .{ .target_scene = target_scene, .mark = try self.transition_mark(), .line = transition_line, .col = transition_col } });
                 },
@@ -1832,44 +1743,7 @@ pub const Parser = struct {
                         .line = handler_line,
                     });
                 },
-                .kw_verb => {
-                    const verb_line: u32 = @intCast(self.current.line);
-                    try self.removed(self.current, "BeSpoke 2.0 removed 'verb' handlers; write 'on cue'");
-                    const verb_at = self.offset_of(self.current);
-                    try self.edit(verb_at, verb_at + self.current.slice.len, "on cue", true);
-                    try self.advance(); // consume 'verb' (P7-02, D-009)
-                    const verb_name = (try self.expect(.identifier)).slice;
-                    _ = try self.expect(.lparen);
-                    var params = std.array_list.Managed([]const u8).init(self.allocator);
-                    while (self.current.tag != .rparen and self.current.tag != .eof) {
-                        try params.append(self.current.slice);
-                        try self.advance();
-                        if (self.current.tag == .comma) try self.advance();
-                    }
-                    if (params.items.len == 0) {
-                        return self.set_error("a cue handler needs an actor parameter", .{});
-                    }
-                    _ = try self.expect(.rparen);
-
-                    var where_patterns = std.array_list.Managed(FactPattern).init(self.allocator);
-                    if (self.current.tag == .kw_where) {
-                        try self.advance();
-                        try self.parse_where_clauses(&where_patterns, true);
-                    }
-
-                    _ = try self.expect(.colon);
-                    _ = try self.expect(.indent);
-                    const body = try self.parse_stmt_list();
-                    _ = try self.expect(.dedent);
-
-                    try ast.cue_handlers.append(.{
-                        .cue_name = verb_name,
-                        .params = try params.toOwnedSlice(),
-                        .where_patterns = try where_patterns.toOwnedSlice(),
-                        .body = body,
-                        .line = verb_line,
-                    });
-                },
+                .kw_verb => return self.wrong_spelling(self.current, "a handler starts with 'on cue'; write 'on cue'"),
                 .kw_when => {
                     try self.advance();
                     var edge: WhenEdge = .rising;
@@ -1881,9 +1755,7 @@ pub const Parser = struct {
                         try self.advance();
                     }
                     if (self.current.tag == .kw_currently) {
-                        try self.removed(self.current, "BeSpoke 2.0 removed 'currently'; write 'when X is Y'");
-                        try self.edit_out(self.current);
-                        try self.advance();
+                        return self.wrong_spelling(self.current, "'when' takes no 'currently'; write 'when X is Y'");
                     }
                     var trigger_patterns = std.array_list.Managed(FactPattern).init(self.allocator);
 
@@ -1921,9 +1793,7 @@ pub const Parser = struct {
                         } else if (self.current.tag == .kw_stops) {
                             try self.advance();
                             if (self.current.tag == .kw_being) {
-                                try self.removed(self.current, "BeSpoke 2.0 removed 'being'; write 'when X stops Y'");
-                                try self.edit_out(self.current);
-                                try self.advance();
+                                return self.wrong_spelling(self.current, "'stops' takes no 'being'; write 'when X stops Y'");
                             }
                             const state_name = try self.state_word(try self.parse_name());
                             edge = .falling;
@@ -1986,9 +1856,8 @@ pub const Parser = struct {
                 .kw_scene => {
                     const scene_line: u32 = @intCast(self.current.line);
                     try self.advance();
-                    const old_heading = try self.old_scene_colon("BeSpoke 2.0 removed 'scene: Name'; write 'scene Name:'");
+                    if (self.current.tag == .colon) return self.wrong_spelling(self.current, "a scene's name comes before its colon; write 'scene Name:'");
                     const name = try self.parse_name();
-                    if (old_heading and self.current.tag != .colon) try self.edit(self.last_end, self.last_end, ":", false);
                     if (self.current.tag == .colon) try self.advance();
                     // `scene Reliquary: "Sunken Reliquary"`: the name players read is part of
                     // the scene's header (D-216), stored as a `name` line would store it.
@@ -3745,11 +3614,8 @@ pub const Parser = struct {
                     var who = speaker;
                     if (self.current.tag != .string_literal) {
                         who = try self.parse_name();
-                        const staged = std.mem.eql(u8, who, STAGE_SPEAKER);
-                        if (staged) try self.removed(at, OLD_SAY_SCENE);
-                        const colon = self.lexer.pos;
+                        if (std.mem.eql(u8, who, STAGE_SPEAKER)) return self.wrong_spelling(at, SAY_SCENE);
                         _ = try self.expect(.colon);
-                        if (staged) try self.old_say_scene(at, colon);
                     } else if (speaker.len == 0) {
                         return self.error_at(at, "dialogue '{s}' has no 'speaker' line, so this 'say' needs one: say <Name>: \"...\"", .{dialogue});
                     }
@@ -5038,11 +4904,14 @@ pub const Parser = struct {
         return .{ .param = param, .target = target, .beats = beats };
     }
 
-    /// `[!]<Fact>` after a jump's or a layer's `while` (D-302, D-303): one fact of one or two
+    /// `[not] <Fact>` after a jump's or a layer's `while` (D-302, D-303): one fact of one or two
     /// named things or a number, never a variable.
     fn parse_music_guard(self: *Parser, name: []const u8, what: []const u8, at: Token) !struct { negated: bool, pattern: FactPattern } {
         const negated = self.current.tag == .kw_not;
-        if (negated) try self.advance();
+        if (negated) {
+            try self.refuse_bang();
+            try self.advance();
+        }
         const pattern = try self.parse_fact_pattern();
         if (pattern.args.len == 0 or pattern.args.len > 2) return self.error_at(at, "score '{s}' {s} guards with a fact of one or two things", .{ name, what });
         for (pattern.args) |arg| {
@@ -7243,7 +7112,7 @@ pub const Parser = struct {
                     try self.advance(); // consume 'transition'
                     _ = try self.expect(.kw_to);
                     _ = try self.expect(.kw_scene);
-                    _ = try self.old_scene_colon(OLD_TRANSITION_COLON);
+                    try self.refuse_scene_colon();
                     const target_scene = try self.parse_name();
                     try list.append(.{ .transition_scene = .{ .target_scene = target_scene, .mark = try self.transition_mark(), .line = transition_line, .col = transition_col } });
                 },
@@ -7336,18 +7205,13 @@ pub const Parser = struct {
                     const say_at = self.current;
                     try self.advance(); // consume 'say' (P7-04, D-009)
                     const speaker = try self.parse_name();
-                    const staged = std.mem.eql(u8, speaker, STAGE_SPEAKER);
-                    if (staged) try self.removed(say_at, OLD_SAY_SCENE);
+                    if (std.mem.eql(u8, speaker, STAGE_SPEAKER)) return self.wrong_spelling(say_at, SAY_SCENE);
                     if (self.current.tag == .kw_to) {
                         try self.advance();
                         _ = try self.parse_name();
                     }
-                    const colon = self.lexer.pos;
                     _ = try self.expect(.colon);
-                    if (staged) try self.old_say_scene(say_at, colon);
-                    const quoted = self.current.tag == .string_literal;
-                    const words_at = self.current;
-                    const text = if (quoted)
+                    const text = if (self.current.tag == .string_literal)
                         (try self.expect(.string_literal)).slice
                     else if (self.current.tag == .lparen) blk: {
                         try self.advance();
@@ -7360,7 +7224,6 @@ pub const Parser = struct {
                         if (self.current.tag == .rparen) try self.advance();
                         break :blk try paren_buf.toOwnedSlice();
                     } else (try self.parse_name());
-                    if (staged and !quoted) try self.quote_words(self.offset_of(words_at), self.last_end, text);
                     try list.append(.{ .say = .{ .speaker = speaker, .text = text, .line = say_line } });
                 },
                 .kw_animate => try list.append(try self.parse_animate_stmt()),
@@ -7397,17 +7260,7 @@ pub const Parser = struct {
                     try list.append(.{ .animate = .{ .target = "Scene", .clip = clip, .is_stop = true, .line = anim_line } });
                 },
                 .kw_resume => {
-                    const resume_at = self.current;
-                    try self.removed(resume_at, "BeSpoke 2.0 removed 'resume'; write 'done'");
-                    try self.advance();
-                    var described = self.last_end;
-                    while (self.current.tag == .identifier) {
-                        const here = self.current.line == resume_at.line;
-                        _ = try self.parse_name();
-                        if (here) described = self.last_end;
-                    }
-                    try self.edit(self.offset_of(resume_at), described, "done", true);
-                    try list.append(.{ .resume_stmt = {} });
+                    return self.wrong_spelling(self.current, "a body ends with 'done'; write 'done'");
                 },
                 .kw_done => {
                     try self.advance();
@@ -7818,7 +7671,7 @@ pub const Parser = struct {
     fn finish_state_stmt(self: *Parser, target: []const u8) !Stmt {
         var is_neg = false;
         if (self.current.tag == .kw_not) {
-            try self.old_bang();
+            try self.refuse_bang();
             is_neg = true;
             try self.advance();
         }
@@ -8071,30 +7924,18 @@ pub const Parser = struct {
     }
 
     fn finish_fact_pattern(self: *Parser, rel_name: []const u8) !FactPattern {
-        const is_bracket = self.current.tag == .lbracket;
-        if (is_bracket) {
-            try self.removed(self.current, "BeSpoke 2.0 removed square brackets around a fact's names; write 'Rel(A, B)'");
-            const open = self.offset_of(self.current);
-            try self.edit(open, open + 1, "(", true);
-            try self.advance();
-        } else {
-            _ = try self.expect(.lparen);
-        }
+        if (self.current.tag == .lbracket) return self.wrong_spelling(self.current, "a fact's names go in parentheses; write 'Rel(A, B)'");
+        _ = try self.expect(.lparen);
         var args = std.array_list.Managed([]const u8).init(self.allocator);
-        const end_tag = if (is_bracket) TokenTag.rbracket else TokenTag.rparen;
         const first = self.current;
         var third: ?Token = null;
-        while (self.current.tag != end_tag and self.current.tag != .eof) {
+        while (self.current.tag != .rparen and self.current.tag != .eof) {
             if (args.items.len == 2) third = self.current;
             try args.append(self.current.slice);
             try self.advance();
             if (self.current.tag == .comma) try self.advance();
         }
-        if (is_bracket and self.current.tag == end_tag) {
-            const close = self.offset_of(self.current);
-            try self.edit(close, close + 1, ")", false);
-        }
-        _ = try self.expect(end_tag);
+        _ = try self.expect(.rparen);
         if (args.items.len == 0) {
             return self.set_error("fact pattern '{s}' expects at least one argument", .{rel_name});
         }
@@ -8106,8 +7947,8 @@ pub const Parser = struct {
         };
     }
 
-    /// The facts after `where` (or `when`), joined by `and` or a comma. A cue or verb handler's
-    /// clause, or a `when` rule's, may be negated with `!` or `not` (D-271) and joined by `or`
+    /// The facts after `where` (or `when`), joined by `and`. A cue handler's
+    /// clause, or a `when` rule's, may be negated with `not` (D-271) and joined by `or`
     /// (P73-11, D-349); a choice's may do neither, since its `if not` and `if A or B` say so.
     /// `or` follows D-335: all `and` or all `or` at one level, parentheses to mix. The result is
     /// a flat list, each pattern tagged with the `or` branch it is in.
@@ -8118,7 +7959,7 @@ pub const Parser = struct {
                 const pat = try self.parse_fact_pattern();
                 try list.append(pat);
                 if (self.current.tag == .kw_and or self.current.tag == .comma) {
-                    try self.old_comma();
+                    try self.refuse_comma();
                     try self.advance();
                 } else if (self.current.tag == .kw_or) {
                     return self.set_error("a choice's 'where' joins facts with 'and' only; write 'if A or B' for either", .{});
@@ -8157,7 +7998,7 @@ pub const Parser = struct {
         }
         var negated = false;
         if (self.current.tag == .kw_not) {
-            try self.old_bang();
+            try self.refuse_bang();
             try self.advance();
             if (self.current.tag == .lparen) return self.set_error("'not' takes one fact here; write 'not Rel(...)', not 'not (...)'", .{});
             negated = true;
@@ -8167,7 +8008,7 @@ pub const Parser = struct {
         return self.single_branch(pat);
     }
 
-    /// Joins terms by `and` / a comma (every branch of one meets every branch of the next) or by
+    /// Joins terms by `and` (every branch of one meets every branch of the next) or by
     /// `or` (the branches follow one another). Mixing the two at one level is refused (D-335).
     fn parse_branch_rest(self: *Parser, first: Branches) !Branches {
         var acc = first;
@@ -8183,7 +8024,7 @@ pub const Parser = struct {
                 if (seen_or) return self.set_error("'and' and 'or' in one condition need parentheses to say which binds first", .{});
                 seen_and = true;
             }
-            try self.old_comma();
+            try self.refuse_comma();
             try self.advance();
             const next = try self.parse_branch_term();
             var out = std.array_list.Managed([]const FactPattern).init(self.allocator);
@@ -8256,7 +8097,7 @@ pub const Parser = struct {
             return inner;
         }
         if (self.current.tag == .kw_not) {
-            try self.old_bang();
+            try self.refuse_bang();
             try self.advance();
             if (self.current.tag == .lparen) {
                 const inner = try self.allocator.create(Expr);
@@ -8309,7 +8150,7 @@ pub const Parser = struct {
                 try self.advance();
                 var is_neg = false;
                 if (self.current.tag == .kw_not) {
-                    try self.old_bang();
+                    try self.refuse_bang();
                     is_neg = true;
                     try self.advance();
                 }

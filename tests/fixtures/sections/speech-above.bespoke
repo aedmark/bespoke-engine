@@ -1,0 +1,8 @@
+speech: above
+
+scene Yard:
+  cast: Hero
+  marks: Gate
+
+routine Greet(Hero):
+  say Hero: "Hello, yard."

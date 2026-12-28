@@ -1,6 +1,6 @@
 # The colon after `transition to scene` is refused.
 # pins: D-392
-# expect error: RemovedSpelling 10:22
+# expect error: WrongSpelling 10:22
 scene Yard:
 cast: Hero
 props: Lamp

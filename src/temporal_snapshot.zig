@@ -22,9 +22,7 @@ const DreamFact = hypervisor_mod.DreamFact;
 const TeleologicalDependency = hypervisor_mod.TeleologicalDependency;
 
 pub const MAGIC = [4]u8{ 'B', 'T', 'S', 'V' };
-/// Version 2 adds the run's seed and, with a live branch, the branch's generator after its
-/// world (P48-14, D-184). Version 1 envelopes load with the default seed and, for a live
-/// branch, dice seeded as a new branch at the primary world's tick would be.
+/// A reader takes only the version it writes (D-393).
 pub const VERSION: u32 = 2;
 
 /// Upper bound for a branch-world snapshot read from disk or a timeline buffer.
@@ -137,7 +135,7 @@ pub const TemporalSnapshot = struct {
         try reader.readSliceAll(&magic);
         if (!std.mem.eql(u8, &magic, &MAGIC)) return Error.InvalidTemporalSnapshot;
         const version = try reader.takeInt(u32, .little);
-        if (version == 0 or version > VERSION) return Error.InvalidTemporalSnapshot;
+        if (version != VERSION) return Error.InvalidTemporalSnapshot;
 
         const active_byte = try reader.takeByte();
         if (active_byte > 1) return Error.InvalidTemporalSnapshot;
@@ -150,10 +148,6 @@ pub const TemporalSnapshot = struct {
             0 => .dormant,
             1 => .active,
             2 => .budget_expired,
-            // Value 3 was the removed D-044 `.collapsed_singularity` spelling for expiry.
-            // Read it as the canonical state so released version-1 envelopes remain readable
-            // under D-106; writers never emit 3 again.
-            3 => .budget_expired,
             4 => .resolved_and_merged,
             else => return Error.InvalidTemporalSnapshot,
         };
@@ -210,15 +204,11 @@ pub const TemporalSnapshot = struct {
             snapshot.branch_world = branch;
             branch_owned = false;
         }
-        if (version >= 2) {
-            snapshot.run_seed = try reader.takeInt(u64, .little);
-            if (snapshot.branch_active) snapshot.branch_dice = dice_mod.Dice.read(reader) catch |err| return switch (err) {
-                error.InvalidDice => Error.InvalidTemporalSnapshot,
-                else => err,
-            };
-        } else if (snapshot.branch_world) |*branch| {
-            snapshot.branch_dice = dice_mod.Dice.init(dice_mod.branch_seed(snapshot.run_seed, branch.current_tick));
-        }
+        snapshot.run_seed = try reader.takeInt(u64, .little);
+        if (snapshot.branch_active) snapshot.branch_dice = dice_mod.Dice.read(reader) catch |err| return switch (err) {
+            error.InvalidDice => Error.InvalidTemporalSnapshot,
+            else => err,
+        };
 
         // An inactive branch has no world of its own to validate against. The caller validates
         // those references against the primary world after restoring it.
@@ -380,14 +370,6 @@ test "P31-04: temporal snapshot preserves a resolved branch without a branch wor
     try testing.expect(decoded.branch_world == null);
     try testing.expectEqual(BranchCollapseState.budget_expired, decoded.collapse_state);
 
-    // D-044's removed `.collapsed_singularity` spelling used wire value 3. Readers retain its
-    // expiry meaning for D-106 compatibility, while canonical writers use value 2.
-    bytes.items[4 + 4 + 1 + 8 + 8] = 3;
-    var legacy_stream: std.Io.Reader = .fixed(bytes.items);
-    var legacy = try TemporalSnapshot.read(testing.allocator, &primary, &legacy_stream);
-    defer legacy.deinit();
-    try testing.expectEqual(BranchCollapseState.budget_expired, legacy.collapse_state);
-
     var restored = TemporalHypervisor.init(testing.allocator, &primary);
     defer restored.deinit();
     try decoded.apply(&restored);
@@ -401,14 +383,17 @@ test "P31-04: temporal snapshot rejects a corrupt branch header" {
     var primary = try World.init(testing.allocator, 1024 * 1024);
     defer primary.deinit();
 
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try bytes.appendSlice(&MAGIC);
-    var lw4 = ListWriter.init(&bytes);
-    try lw4.writer.writeInt(u32, VERSION + 1, .little);
+    // An older version is refused as a newer one is (D-393).
+    for ([_]u32{ VERSION - 1, VERSION + 1 }) |version| {
+        var bytes = std.array_list.Managed(u8).init(testing.allocator);
+        defer bytes.deinit();
+        try bytes.appendSlice(&MAGIC);
+        var lw4 = ListWriter.init(&bytes);
+        try lw4.writer.writeInt(u32, version, .little);
 
-    var stream: std.Io.Reader = .fixed(bytes.items);
-    try testing.expectError(Error.InvalidTemporalSnapshot, TemporalSnapshot.read(testing.allocator, &primary, &stream));
+        var stream: std.Io.Reader = .fixed(bytes.items);
+        try testing.expectError(Error.InvalidTemporalSnapshot, TemporalSnapshot.read(testing.allocator, &primary, &stream));
+    }
 }
 
 test "P48-25: restored branch keeps value_bounds, display_names, and phrase_overrides" {

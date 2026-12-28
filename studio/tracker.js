@@ -314,12 +314,11 @@ function createTracker(desk, screen, hooks) {
 
   function parseGuardText(raw) {
     let s = String(raw || '').trim();
-    if (!s) return { error: 'Enter a fact guard such as Danger(Harbour) or !Calm(Harbour).' };
+    if (!s) return { error: 'Enter a fact guard such as Danger(Harbour) or not Calm(Harbour).' };
     let negated = false;
-    if (s.startsWith('!')) { negated = true; s = s.slice(1).trim(); }
-    else if (/^not\s+/i.test(s)) { negated = true; s = s.slice(3).trim(); }
+    if (/^not\s+/i.test(s)) { negated = true; s = s.slice(3).trim(); }
     const m = /^([A-Z][A-Za-z0-9_]*)\(\s*([^)]+)\s*\)$/.exec(s);
-    if (!m) return { error: 'Guard must look like Relation(Arg) or !Relation(Arg, Arg2).' };
+    if (!m) return { error: 'Guard must look like Relation(Arg) or not Relation(Arg, Arg2).' };
     const args = m[2].split(',').map((a) => a.trim()).filter(Boolean);
     if (args.length < 1 || args.length > 2) return { error: 'Guard takes 1 or 2 arguments.' };
     for (const arg of args) {
@@ -330,7 +329,7 @@ function createTracker(desk, screen, hooks) {
 
   function formatGuard(g) {
     if (!g) return '';
-    return `${g.negated ? '!' : ''}${g.relation}(${(g.args || []).join(', ')})`;
+    return `${g.negated ? 'not ' : ''}${g.relation}(${(g.args || []).join(', ')})`;
   }
 
   function syncIntDraftsFromDoc(d) {

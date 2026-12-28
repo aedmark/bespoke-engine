@@ -3217,7 +3217,7 @@ async function run(pageUrl) {
       setIn('input[aria-label="Jump From"]', 'Turn');
       setIn('select[aria-label="Jump Score"]', 'Outro', 'change');
       setIn('input[aria-label="Jump To"]', 'Done');
-      setIn('input[aria-label="Jump Guard"]', '!Calm(Guide)');
+      setIn('input[aria-label="Jump Guard"]', 'not Calm(Guide)');
       setIn('select[aria-label="Fade Param"]', 'tempo', 'change');
       setIn('input[aria-label="Fade Target"]', '140');
       setIn('input[aria-label="Fade Beats"]', '2');
@@ -3247,7 +3247,7 @@ async function run(pageUrl) {
     await noRequester();
     const trk70Snap = await evaluate(SNAPSHOT);
     const trk70Text = Buffer.from(trk70Snap['main.bespoke'].b64, 'base64').toString('latin1');
-    for (const want of ['!Top', '!Turn', 'while Danger(Guide) fade 4', 'jump Turn to Outro Done while !Calm(Guide)', 'fade tempo to 140 over 2 while Danger(Guide)', 'leave at mark']) {
+    for (const want of ['!Top', '!Turn', 'while Danger(Guide) fade 4', 'jump Turn to Outro Done while not Calm(Guide)', 'fade tempo to 140 over 2 while Danger(Guide)', 'leave at mark']) {
       if (!trk70Text.includes(want)) throw new Error(`P70-02 saved script missing ${want}:\n${trk70Text}`);
     }
     await click('[data-window="tracker"] .g-close');

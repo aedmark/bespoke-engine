@@ -84,19 +84,6 @@ A page made before `bespoke page` holds its own copy of the script and keeps wor
 3. A text game's `src/web.zig` may add the `loaded` function and `.on_load = loaded` from a new project's, so its transcript says when the menu loads a game.
 4. Run `zig build web` and `node web/smoke.js`, then play the page.
 
-### Bringing a 1.x script to 2.0
-
-2.0 keeps one spelling for each form ([the list](script_spec.md#key-grammar-notes)). `bespoke check` stops at the first old one; the command below rewrites them all:
-
-```bash
-bespoke upgrade scripts/main.bespoke --dry-run
-bespoke upgrade scripts/main.bespoke
-```
-
-The first lists the changes. The second makes them, in the script and every file it includes, only when the game still compiles to the same package. Comments, spacing, and line endings stay. Name the main script: a file that only makes sense inside another cannot be checked alone. If the script has another mistake, the command reports it and changes nothing; fix that and run it again.
-
-Then read what the upgrade leaves to you: a game with no `log:` line now clears its message log after ten seconds, so add `log: stays` if the log should always show ([The opening and the ending](#the-opening-and-the-ending) covers the title and ending cards, which every drawn game now has).
-
 ## 2. The model in five terms
 
 | Term | What it is | Written as |

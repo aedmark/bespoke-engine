@@ -112,7 +112,7 @@ wait until Arrived(Ferry) or Docked(Ferry)
 ```
 
 - One condition joins its parts all with `and` or all with `or`. Mixing them needs parentheses: `if A and B or C:` is a compile error that asks for `(A and B) or C` or `A and (B or C)`, so no precedence rule decides a line's meaning unseen.
-- `not (...)` negates a group; `not Fact(...)` and `!Fact(...)` work as before.
+- `not (...)` negates a group, and `not Fact(...)` one fact.
 - Parts are read left to right, and reading stops at the first part that decides the result: in `if Lit(Lamp) and roll 2d6 >= 8:` the dice are not rolled while the lamp is unlit.
 - A comma does not join conditions here; it does only in `when` rules and `where` guards, which also take `or` (P73-11, D-349).
 - `bespoke check` warns that a choice is never offered when its guard is an `and` that requires a relation nothing remembers. A never-remembered relation inside an `or`, under `not (...)`, or negated within an `and` decides nothing alone, so it gives no warning there.
@@ -332,13 +332,13 @@ include "acts/one.bespoke"
 
    A warning about a name ends in "did you mean ...?" when one name of the same kind is within one edit (D-111). A file included by another is checked with the main script; checked on its own, it may warn about relations the main script writes.
 5. **Characters outside quotes (P74-01, D-353):** a character no token starts with is an error, never skipped. Scripts have no arithmetic operators, so `remember Rep(Player, 55 + 5)` is refused with a pointer to write `60` or to change a value with `raise` or `lower` (P74-07); `/` is read only in `scaled by X / N`; text with apostrophes, question marks, or curly quotes belongs inside double quotes. A `?` directly before a name marks a variable (`when Ready(?who):`, D-037) and means the same as the bare name.
-6. **Spellings 2.0 removed (P76-08, D-392):** each form has one spelling. The second ones 1.x also read are errors (`RemovedSpelling`) at the old word, and the message names what to write.
+6. **One spelling for each form (P76-08, D-392):** the ones on the left are errors (`WrongSpelling`) at the wrong word, and the message names what to write.
 
-   | Removed | Write |
+   | Not | Write |
    | --- | --- |
    | `verb Name(...):` as a handler | `on cue Name(...):` |
    | `Rel[A, B]` | `Rel(A, B)` |
-   | `!Rel(A)`, `X is !Y` | `not Rel(A)`, `X is not Y` |
+   | `!Rel(A)`, `X is !Y`, `while !Rel(A)` in a score | `not Rel(A)`, `X is not Y`, `while not Rel(A)` |
    | `scene: Name` | `scene Name:` |
    | `transition to scene: Name` | `transition to scene Name` |
    | `resume ...` | `done` |
@@ -347,7 +347,7 @@ include "acts/one.bespoke"
    | `when X stops being Y:` | `when X stops Y:` |
    | `say Scene: "text"` | `narrate "text"` |
 
-   `bespoke upgrade <main script>` makes these changes in a script and every file it includes ([Bringing a 1.x script to 2.0](AUTHORING.md#bringing-a-1x-script-to-20)). `verb` still opens a line of a `verbset` block, and a score's `while` still takes `!` or `not`.
+   `verb` still opens a line of a `verbset` block, and `!Name` in a score's notes is a music mark.
 6. **Name spelling:** A name in `scene Name:`, `cast:`, `props:`, `marks:`, or `transition to scene` is one or more words joined by single spaces (`scene Charter Yard:`). A name that needs a character a word cannot hold, such as an apostrophe, is written in double quotes and taken whole: `scene "Brine's Boarding House":`, `transition to scene "Brine's Boarding House"` (D-101).
 
 ## Dialogue Choices
@@ -563,12 +563,12 @@ when Warden forgets Alarm:
 
 A mark `!<Name>` in a part's string names a moment in the score (P63-02, D-301). It takes no time, may not sit inside a repeat, and a part names it once; the same mark in several parts must fall at one score time, and fires once there. While a score with marks plays, the world keeps its position: each tick steps one second of music at the score's tempo, and each mark passed fires `MusicAt(<Score>, <Mark>)`, whose handler runs on the next tick. The position is `#` facts of `Music`, so saves and rewinds keep it, and the music jumps to the world's position at a mark when the two have drifted more than a beat apart. A `clock: turns` game steps no music clock, so its marks fire nothing.
 
-A `jump <From> to <To> while <Fact>` line jumps the score from one of its marks to another while the fact holds (P63-03, D-302). The fact names things or a number, and `!` negates it. As the score reaches `From`, the first such jump whose guard holds sends it on from `To`: the notes sounding end and those sounding at `To` start, `From` fires its `MusicAt` cue, and `To` fires none. A jump acts every time its guard holds, so `remember` arms it and `forget` disarms it. In a `clock: turns` game the music takes the same jumps as it reaches its marks.
+A `jump <From> to <To> while <Fact>` line jumps the score from one of its marks to another while the fact holds (P63-03, D-302). The fact names things or a number, and `not` negates it. As the score reaches `From`, the first such jump whose guard holds sends it on from `To`: the notes sounding end and those sounding at `To` start, `From` fires its `MusicAt` cue, and `To` fires none. A jump acts every time its guard holds, so `remember` arms it and `forget` disarms it. In a `clock: turns` game the music takes the same jumps as it reaches its marks.
 
 ```bespoke
 score Watch:
   lead "t120 o4 c1 !Calm e1 !Turn g1 !Gale c1 d1"
-  jump Turn to Calm while !Storm(Harbour)
+  jump Turn to Calm while not Storm(Harbour)
 ```
 
 A score line `leave at mark` makes every change away from the score wait for its next mark (P63-05, D-304): after `play score`, `stop score`, or a scene change asks for other music, the score plays on to the first mark it reaches, and the music asked for starts from its top there. A score without the line changes at once. A jump may also land in another score, `jump <From> to <Score> <Mark> while <Fact>`, which then plays from that mark and becomes the score playing, as if `play score` had named it.
@@ -596,7 +596,7 @@ when Alarm(Harbour):
   fade music transpose to 2 over 0
 ```
 
-A part line ending `while <Fact>` is a layer (P63-04, D-303): it plays in time but is heard only while the fact holds (or, with `!`, does not). It comes in and goes out at the score's next mark after the fact changes, fading over one beat, or over the beats a `fade <beats>` names (0 to 64; `fade 0` cuts). A score with a layer needs a mark. A new score starts with the layers whose facts hold, and a save keeps which are heard.
+A part line ending `while <Fact>` is a layer (P63-04, D-303): it plays in time but is heard only while the fact holds (or, with `not`, does not). It comes in and goes out at the score's next mark after the fact changes, fading over one beat, or over the beats a `fade <beats>` names (0 to 64; `fade 0` cuts). A score with a layer needs a mark. A new score starts with the layers whose facts hold, and a save keeps which are heard.
 
 ```bespoke
 score Watch:
@@ -699,7 +699,7 @@ remember Contains(SteelLocker, SpareFuse)
 
 These idiomatic patterns compose Phase 56 and Phase 57 mechanisms from flat facts and cues with no custom host hooks:
 
-1. **Timed escalating countdowns (`wait N` routines + `AfterAct`):** Use `on cue AfterAct(Hero, Room)` guarded by `!Escalating(Room)` to arm a multi-beat hazard the first time the player acts there, while the routine exits early if a counter-fact resolves it.
+1. **Timed escalating countdowns (`wait N` routines + `AfterAct`):** Use `on cue AfterAct(Hero, Room)` guarded by `not Escalating(Room)` to arm a multi-beat hazard the first time the player acts there, while the routine exits early if a counter-fact resolves it.
 
 ```bespoke
 routine PumpFailure:

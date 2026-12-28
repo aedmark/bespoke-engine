@@ -1,6 +1,6 @@
 # A comma between facts is refused; write `and`.
 # pins: D-392
-# expect error: RemovedSpelling 9:22
+# expect error: WrongSpelling 9:22
 scene Yard:
 cast: Hero
 props: Lamp

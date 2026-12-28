@@ -12,7 +12,7 @@ scene Yard:
 score Theme:
   scene Yard
   lead "t120 c1 !Top c1 !Turn c2 !After c2"
-  jump Turn to Top while !Calm(Harbour)
+  jump Turn to Top while not Calm(Harbour)
 
 transition to scene Yard
 

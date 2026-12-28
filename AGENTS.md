@@ -98,7 +98,7 @@ Engine and language terms (fact, routine, expiry tick, branch world, proof, deck
 | `docs/API.md` | Supported Zig host API contract; unlisted public declarations are internal |
 | `docs/DECISIONS.md` | Append-only architectural and product decisions; open questions |
 | `docs/TESTING.md` | Test strategy, commands, limitations, and environment recipes |
-| `docs/COMPATIBILITY.md` | Released package and save version guarantees and fixture policy |
+| `docs/COMPATIBILITY.md` | File formats: packages, saves, and profiles, and what a reader refuses |
 | `docs/SECURITY.md` | Assets, trust boundaries, secret handling, and reporting |
 | `docs/CONTRIBUTING.md` | Human and agent contribution workflow |
 | `docs/CHANGELOG.md` | User-visible release notes |
@@ -158,4 +158,4 @@ Engine and language terms (fact, routine, expiry tick, branch world, proof, deck
 - Game behaviour belongs in the script: a deck or proof hook doing what a script cannot is a language gap. Propose a general form and let the maintainer choose it, rather than adding a proof-shaped hook (Phase 50, D-213).
 - Pages: after an engine or proof change, follow the [showcase build sequence](docs/TESTING.md#showcase-build). A plain `zig build` leaves the browser modules stale, and `--check` compares pages against those stale modules, so it still passes.
 - New tests: a silent `zig build test-*` run does not show a new test ran. Break it once, see it fail, then restore it. A break that does not compile proves nothing; rewrite it until it builds and fails a test.
-- Compatibility fixtures: `.gitignore` ignores `*.sav`, so a new save fixture needs `git add -f`.
+- No compatibility promise until the engine has outside users (D-393): do not add a reader, alias, or migration for an old version unless the maintainer asks. Raise a format's version number with its layout. Profiles (`BSPF`) stay readable.
