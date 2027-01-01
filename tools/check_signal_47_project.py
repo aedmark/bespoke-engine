@@ -70,6 +70,8 @@ def main() -> int:
     parser.add_argument("--bespoke", type=Path, default=ROOT / "zig-out" / "bin" / "bespoke")
     parser.add_argument("--dir", type=Path, default=ROOT / ".zig-cache" / "tmp" / "signal_47_project", help="where the project is made")
     args = parser.parse_args()
+    if not args.bespoke.exists():
+        raise SystemExit(f"{args.bespoke} is missing; run `zig build` first")
     project = make_project(args.bespoke.resolve(), args.dir.resolve())
 
     # The two builds share the engine's tool and one cache, and the slow part of each is its own.
