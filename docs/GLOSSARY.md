@@ -67,16 +67,16 @@ The words BeSpoke uses, in plain language, and which word to use where. This is 
 | scene | A room or location, with its cast, props, and marks | `scene` | room (fine in the map code) |
 | cast | The characters in a scene | `cast:` | actors (fine in code) |
 | prop | An object in a scene the player can look at or use | `props:`; a hotspot in the map code | hotspot (in user copy) |
-| respond table | A prop's list of answers to verbs, beside its LOOK text: shown as a reply, or said by a named speaker | `respond <Prop>:`, `CompiledProgram.responses`, `RESP` (D-272, D-276) | message table, noun table |
-| region | A named group of rooms that share `Here`, enter and leave at the group's edge, and room hooks | `region <Name>: <Room>, ...`, `CompiledProgram.regions`, `REGN` (D-273) | zone (a Zone is a repository) |
+| respond table | A prop's list of answers to verbs, beside its LOOK text: shown as a reply, or said by a named speaker | `respond <Prop>:`, `CompiledProgram.responses`, `CMND` (D-272, D-276) | message table, noun table |
+| region | A named group of rooms that share `Here`, enter and leave at the group's edge, and room hooks | `region <Name>: <Room>, ...`, `CompiledProgram.regions`, `PLAC` (D-273) | zone (a Zone is a repository) |
 | hands off | A scripted beat during which the player watches and cannot act | `hands off` / `hands on`, `#HandsOff`, `host.input_locked` (D-274) | cutscene lock |
 | game over | The end of play, after which the player chooses RESTART, RESTORE, or UNDO | `game over "text"`, `#GameOver`, `host.Endings` (D-275) | death screen |
 | mover | A motion an actor keeps up on its own: wandering, following, or chasing someone | `wander`, `follow ... after`, `chase ... after`, `stop`, `#Wanders`/`#Follows`/`#Chases`, `Catches` (D-278) | motion, AI |
-| scaler | A room's rule that draws people smaller the farther up the picture they stand | `scale <percent> at <y> to <percent> at <y>`, `image.Scaler`, `SCAL` (D-280) | zoom, perspective |
+| scaler | A room's rule that draws people smaller the farther up the picture they stand | `scale <percent> at <y> to <percent> at <y>`, `image.Scaler`, `ARTB` (D-280) | zoom, perspective |
 | walk area | A shape in a room that marks the floor, so a click anywhere on it walks there | `walk area <x> <y>, ...`, `image.WalkArea`, `WALK`; the walker's `spot` (D-282) | walk box, walkable polygon, navmesh |
-| direction loop | A sprite's animation for one way of walking or standing, picked from where the person heads or faces | `walk up-left:`, `stand left:`, `mirror`, `image.Pose`, `DIRS` (D-281) | 8-way animation |
+| direction loop | A sprite's animation for one way of walking or standing, picked from where the person heads or faces | `walk up-left:`, `stand left:`, `mirror`, `image.Pose`, `ARTB` (D-281) | 8-way animation |
 | facing | The way a person stands facing, kept after a walk and turned by `face` | `Faces(<Actor>, <Direction>)`, `facing.zig` (D-281) | orientation, heading |
-| layer image | A second picture of a scene whose colours mark where people walk behind the scenery, where stepping fires a cue, and where nobody walks | `layers:`, `behind`, `trigger`, `no-go`, `Steps`, `#SteppedIn`, `image.Layer`, `LAYR` (D-279) | priority screen, control map |
+| layer image | A second picture of a scene whose colours mark where people walk behind the scenery, where stepping fires a cue, and where nobody walks | `layers:`, `behind`, `trigger`, `no-go`, `Steps`, `#SteppedIn`, `image.Layer`, `ARTB` (D-279) | priority screen, control map |
 | mark | A named spot in a scene where characters stand and walk to | `marks:`; a waypoint in the map code | waypoint (in user copy) |
 | room block | A scene's layout in art pixels: where each mark and prop stands, the walkways between marks, and the exits to other scenes | `room <Scene>:` (D-199) | layout file, room script |
 | wide room | A room whose backdrop is wider than one screen, up to four; the camera shows 320 art pixels of it | `MAX_ROOM_WIDTH`, `Art.room_width` (D-308) | scrolling room, panorama |

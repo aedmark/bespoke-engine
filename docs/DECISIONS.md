@@ -2130,7 +2130,7 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Consequences.** Nothing to build for 1.0.
 
-## D-172 Packages Are Tagged Sections Marked Required or Optional; 1.0 Reads Its Own Format, and 0.x Packages Are Converted (2026-11-22, status: accepted; answers Q-028 in part, amends D-106)
+## D-172 Packages Are Tagged Sections Marked Required or Optional; 1.0 Reads Its Own Format, and 0.x Packages Are Converted (2026-11-22, status: accepted; answers Q-028 in part, amends D-106; its required and optional flags replaced by D-394)
 
 **Context.** Q-028: `.bspk` versions 16 to 28 were each a fixed-order append, a reader refused any newer version, and 1.0 would have carried every 0.x version in every browser page. Peter Spicer's review (2026-11-22): skipping unknown sections is safe only where a partial reading is still a valid outcome, so some blocks may be an acceptable loss and others required (key art required, a later lip-sync feature optional); shipping the interpreter with the game makes most of this moot, provided a newer interpreter still runs an older game; the real question is whether 1.0 reads pre-1.0 formats or only its own, and whether 1.1 reads 1.0; and a web build, shipped with its game, should carry only the interpreter features that game needs, while standalone downloads carry everything.
 
@@ -2325,7 +2325,7 @@ P43-03 draws every staged frame a second time at 1920x1080 in its own window and
 
 **Consequences.** A game that relies on several rows in one tick can say which runs first by naming. P48-16 builds it.
 
-## D-187 The 1.0 Package Is 'BSP1' Format 1 With Only the Sections It Uses; the 1.0 Save Is 'BSV1' Format 1; Browser Builds Link Only Their Sections' Readers (2026-11-24, status: accepted; P48-17, refines D-172 and D-174)
+## D-187 The 1.0 Package Is 'BSP1' Format 1 With Only the Sections It Uses; the 1.0 Save Is 'BSV1' Format 1; Browser Builds Link Only Their Sections' Readers (2026-11-24, status: accepted; P48-17, refines D-172 and D-174; its package format replaced by D-394)
 
 **Context.** D-172 made 1.0 packages tagged sections, each with a length and a required flag, and D-174 dropped every 0.x package and save. Building it left four choices: how the header names the new format, which sections a package writes, what the 1.0 save is, and whether P48-17 also makes browser builds link only the readers their game's sections need (D-172 point 4).
 
@@ -4450,7 +4450,7 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** refuse only `+ * / %` (rejected: the next stray character would hide the same way); drop the full stop from the proofs instead of accepting it on stage directions (rejected: stage directions are meant to read as sentences, and user scripts may use it); refuse `?` outright (rejected: D-037 and Q-022 document `?item`).
 
-## D-354 `forget` With Any Subject and the Opcode `forget_any` (2026-12-14, status: accepted; P74-02, extends D-172, keeps D-173)
+## D-354 `forget` With Any Subject and the Opcode `forget_any` (2026-12-14, status: accepted, its opcode folded into `forget` by D-394; P74-02, extends D-172, keeps D-173)
 **Context.** `forget Rel(_, X)` checked and forgot nothing: codegen resolved `_` in the subject as an entity named `_`. The object wildcard already worked. Q-042 makes a game's Reset Data a list of `forget` lines over kept relations, which needs the subject wildcard.
 
 **Decision.** `_` as the subject of `forget` means every subject. `forget Rel(_, X)` forgets each `Rel` fact whose object is `X`; `forget Rel(_)` and `forget Rel(_, _)` forget every `Rel` fact. It compiles to a new opcode, `forget_any` (0x6F): operand `has_obj: u8`, 0 or 1 (validated), popping the object when 1 and then the relation; the VM calls `World.forget_any`. 0x67 to 0x6E stay reserved for P74-04 (Q-040).
@@ -4459,7 +4459,7 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** refuse `_` in the subject (rejected: Reset Data needs it); a new value of `forget`'s flag byte (rejected: 1.x readers take any nonzero flag as "has object" and would run the package wrongly instead of refusing it, D-172 point 1); unrolling over every declared entity at compile time (rejected: misses entities interned at run time, such as typed names, and grows with the cast).
 
-## D-355 Far Bytecode: Programs to 1 MiB Through Eight Twin Opcodes (2026-12-15, status: accepted; P74-04, Q-040, amends D-189 points 2 and 3, extends D-172, keeps D-173)
+## D-355 Far Bytecode: Programs to 1 MiB Through Eight Twin Opcodes (2026-12-15, status: accepted, its twin opcodes replaced by D-394, the 1 MiB ceiling kept; P74-04, Q-040, amends D-189 points 2 and 3, extends D-172, keeps D-173)
 **Context.** D-189 capped a program's bytecode at 65,535 bytes and a branch at 32,767, because absolute PC operands and jump offsets are 16 bits. A measured model of T.R.S. compiles to 114,626 bytes, and an inline layout of 74 events already passes the branch limit. Q-040 chose the design on 2026-12-13.
 
 **Decision.**
@@ -5039,6 +5039,24 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 **Revisit when** someone outside this repository ships a game on the engine, or asks to.
 
 **Alternatives:** finish the 2.0 plan as written (work for no reader); drop the version numbers too (an old file would load as garbage).
+
+## D-394 Package Format 2: Whole Sections, and One 32-Bit Form per Opcode (2026-12-31, status: accepted; P76-09, replaces D-172's flags and D-187's format, amends D-189, D-354, and D-355)
+
+**Context.** Format 1 grew for five weeks by adding to it: 62 sections in all, 37 of them carrying what a later version added to an earlier section's subject (a sprite's direction loops in one, its talk loops in another), each marked required or optional so that an older reader could refuse or skip it. The bytecode grew the same way: nine far twins with 32-bit addresses, and four opcodes that only meant "the earlier one, with more". No older reader is kept (D-393), so nothing uses the arrangement.
+
+**Decision.**
+
+1. A package is `BSP1` format 2. It replaces format 1, which is refused by name.
+2. There are 26 sections, and each holds everything about its subject: a sprite with all its loops, a score with its layers, jumps, and fades, a clause with its negation and `or` branch, a relation with its range and whether it is kept. `SCRN` is new and holds what the screen shows; `WALK` holds the floor. `docs/COMPATIBILITY.md` lists them.
+3. A section header is a tag and a length. There is no flags byte: a section a reader does not know is refused (`UnknownSection`), as is one that appears twice.
+4. A package still writes only the sections its program uses, and a browser build still links only their readers (D-187). A section absent means its subject's defaults, so a plain game writes `NAME` and `CODE` alone.
+5. Every address in the bytecode is 32 bits. The far twins, the second compile pass, `JumpOffsetTooLarge`, `FarProgramNeedsEmptyWorld`, and `-Dforce-far` are gone; a long wait condition compiles. The 1 MiB ceiling stays (D-355).
+6. One opcode per action: `forget` takes a flags byte (an object, any subject), `transition_scene` a mark that may be none, `offer_choice` the source index, and `wait_until` any condition. Opcode numbers 0x05, 0x45, 0x55, 0x66 to 0x6F, and 0x74 are retired and refused.
+7. Saves stay `BSV1` version 6 and profiles `BSPF` version 1.
+
+**Consequences.** Every `.bspk` must be rebuilt from its script. A save from an earlier build is refused unless the script declares a `save version`, as for any rebuilt game (D-162), since its bytecode differs. Code grows by two bytes for each jump. Adding to a section's subject now changes that section, so it raises the format number.
+
+**Alternatives:** keep the sections and drop only the flags byte (the reader would still join 37 of them to their subjects); one section for the whole program (a browser build could not leave readers out); keep 16-bit jumps with the far twins (two forms of nine opcodes, and a compile that may run twice, to save a few bytes).
 
 ## Open questions
 

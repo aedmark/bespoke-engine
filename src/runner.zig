@@ -1765,7 +1765,7 @@ test "P48-17: runner names a package format it cannot read" {
     var output: std.Io.Writer = .fixed(&output_buf);
     const config = RunConfig{ .ticks = 0, .is_headless = true, .verbose = false };
     try testing.expectError(error.UnsupportedPackageVersion, run_bytes(testing.allocator, testing.io, "future.bspk", bytes.items, config, &output));
-    try testing.expectEqualStrings("future.bspk: error: unsupported .bspk format 2; this engine reads format 1\n", output.buffered());
+    try testing.expectEqualStrings("future.bspk: error: unsupported .bspk format 3; this engine reads format 2\n", output.buffered());
 }
 
 test "P29-02: the window acts for the first routine's actor and answers scripted dialogue" {

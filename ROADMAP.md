@@ -114,7 +114,7 @@ Better defaults:
 Supporting work:
 - [x] P76-08 One spelling for each form: remove the alternates D-347 lists, each with an error that names the replacement, and a `bespoke` command that rewrites an old script. Done 2026-12-27 (D-392): an error at each, naming what to write. The rewriting command it added was removed with the compatibility promise, and P76-11, its Studio half, was dropped (D-393).
 - [-] P76-11 The Studio offers the rewrite `bespoke upgrade` made. Dropped 2026-12-28 with the compatibility promise (D-393).
-- [ ] P76-09 A new package format that folds the optional and required sections 1.x added into the core ones and retires twin opcodes where one form serves. It replaces the old format outright, with no reader for it (D-393). Profiles (`BSPF`, kept facts) stay readable, so a player keeps what they unlocked.
+- [x] P76-09 A new package format that folds the optional and required sections 1.x added into the core ones and retires twin opcodes where one form serves. It replaces the old format outright, with no reader for it (D-393). Profiles (`BSPF`, kept facts) stay readable, so a player keeps what they unlocked. Done 2026-12-31 (D-394): `BSP1` format 2, 26 sections where there were 62, no flags byte, and one 32-bit form of each opcode.
 
 Ready to release:
 - [ ] P76-10 T.R.S. and Signal 47 run on 2.0 from their own projects, the release hand-test pass is completed with its results recorded, and one person outside the project has made a small game with a 2.0 preview and reported what stopped them.

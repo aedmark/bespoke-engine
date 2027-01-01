@@ -5994,9 +5994,8 @@ test "P74-05: a fact placeholder says a property's number or thing, and ? when i
     try testing.expectEqualStrings("Rep reads 7.", lines[1].text);
 }
 
-test "P74-04: a program past 64 KiB runs in far mode: a long branch, an else, and a wait" {
+test "P74-04: a program past 64 KiB runs: a long branch, an else, and a wait" {
     const compiler = @import("compiler.zig");
-    const bytecode = @import("bytecode.zig");
     var world = try World.init(testing.allocator, 1024 * 1024);
     defer world.deinit();
     var spatial = SpatialSystem.init(testing.allocator);
@@ -6025,9 +6024,7 @@ test "P74-04: a program past 64 KiB runs in far mode: a long branch, an else, an
     var compiled = try compiler.compile_source(testing.allocator, &world, &spatial, source.items);
     defer compiled.deinit();
     const code = compiled.chunk.code.items;
-    try testing.expect(code.len > bytecode.MAX_NEAR_BYTECODE_LEN);
-    try testing.expect(std.mem.indexOfScalar(u8, code, @intFromEnum(bytecode.Opcode.jump_if_false_far)) != null);
-    try testing.expect(std.mem.indexOfScalar(u8, code, @intFromEnum(bytecode.Opcode.wait_until_far)) != null);
+    try testing.expect(code.len > std.math.maxInt(u16));
     const hero = world.lookup_entity("Hero").?;
 
     var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
@@ -9920,7 +9917,7 @@ fn load_packaged(source: []const u8, world: *World, spatial: *SpatialSystem) !Co
     return package.load_package(testing.allocator, &stream, world, spatial);
 }
 
-test "P74-02 to P74-23: every near form Phase 74 added runs from its package" {
+test "P74-02 to P74-23: every opcode Phase 74 added runs from its package" {
     const source = try std.Io.Dir.cwd().readFileAlloc(testing.io, "tests/fixtures/sections/text-and-kept.bespoke", testing.allocator, .limited(64 * 1024));
     defer testing.allocator.free(source);
     var world = try World.init(testing.allocator, 1024 * 1024);
@@ -9929,7 +9926,7 @@ test "P74-02 to P74-23: every near form Phase 74 added runs from its package" {
     defer spatial.deinit();
     var compiled = try load_packaged(source, &world, &spatial);
     defer compiled.deinit();
-    // STAT and KEPT, read back.
+    // Status lines and kept relations, read back.
     try testing.expectEqualStrings("port", compiled.profile_key());
     try testing.expectEqual(@as(usize, 1), compiled.status_lines.items.len);
     try testing.expect(world.is_kept(world.lookup_relation("Unlocked").?));
@@ -9955,7 +9952,7 @@ test "P74-02 to P74-23: every near form Phase 74 added runs from its package" {
             return w.lookup_relation(name).?;
         }
     };
-    // RNGE clamps `raise` (adjust) at 10; forget_any took every Holds(_, S1).
+    // The declared range clamps `raise` (adjust) at 10; `forget Holds(_, S1)` took every Holds(_, S1).
     try testing.expectEqual(@as(?u32, 10), world.get_property(hero, rel.of(&world, "Rep")));
     try testing.expectEqual(@as(?u32, 2), world.get_property(hero, rel.of(&world, "Mask")));
     try testing.expect(!world.has_fact(hero, rel.of(&world, "Holds"), world.lookup_entity("S1").?.to_int()));
@@ -9981,8 +9978,8 @@ test "P74-02 to P74-23: every near form Phase 74 added runs from its package" {
     try testing.expect(world.get_property(hero, rel.of(&world, "Name")) != null);
 }
 
-test "P74-04: a program past 64 KiB runs its far forms from its package" {
-    // The copies carry the program past the reach of the near jumps, waits, and choices.
+test "P74-04: a program past 64 KiB runs its jumps, waits, and choices from its package" {
+    // The copies carry every address after them past 16 bits.
     var source: std.ArrayList(u8) = .empty;
     defer source.deinit(testing.allocator);
     try source.appendSlice(testing.allocator,
@@ -10009,14 +10006,13 @@ test "P74-04: a program past 64 KiB runs its far forms from its package" {
         \\    say Hero: "Walking."
         \\
     );
-    const bytecode = @import("bytecode.zig");
     var world = try World.init(testing.allocator, 1024 * 1024);
     defer world.deinit();
     var spatial = SpatialSystem.init(testing.allocator);
     defer spatial.deinit();
     var compiled = try load_packaged(source.items, &world, &spatial);
     defer compiled.deinit();
-    try testing.expect(compiled.chunk.code.items.len > bytecode.MAX_NEAR_BYTECODE_LEN);
+    try testing.expect(compiled.chunk.code.items.len > std.math.maxInt(u16));
     const hero = world.lookup_entity("Hero").?;
     var vm = try init_vm(testing.allocator, &world, &spatial, &compiled);
     defer vm.deinit();

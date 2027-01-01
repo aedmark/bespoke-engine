@@ -274,8 +274,7 @@ fn read_fiber_state(reader: anytype) !FiberState {
         0 => FiberState{ .ready = {} },
         1 => FiberState{ .waiting_ticks = val },
         2 => blk: {
-            // The cap is the bytecode ceiling (D-355, amending D-189 point 3): a far program's
-            // condition block may sit past 64 KiB. The PC is checked against the loaded chunk
+            // The cap is the bytecode ceiling (D-355). The PC is checked against the loaded chunk
             // in `read_vm_state`.
             if (val > MAX_BYTECODE_LEN) return SaveError.InvalidTemporalState;
             break :blk FiberState{ .waiting_cond = @intCast(val) };
@@ -2824,7 +2823,7 @@ test "read_fiber_state caps waiting_cond at the bytecode ceiling and read_vm_sta
     const testing = std.testing;
 
     // 1. waiting_cond past the 1 MiB ceiling fails read_fiber_state with InvalidTemporalState;
-    // past 64 KiB it is a far program's condition (D-355) and reads.
+    // one past 64 KiB reads.
     var bad_cond: [9]u8 = undefined;
     bad_cond[0] = 2;
     std.mem.writeInt(u64, bad_cond[1..9], @as(u64, MAX_BYTECODE_LEN) + 1, .little);

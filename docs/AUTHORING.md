@@ -838,7 +838,7 @@ on cue Uses(Player, Lamp):
 ```
 
 - `part Flame of Lamp at 0 -14` draws the flame's sprite above the lamp, offset in art pixels from the lamp's bottom centre; a click on the flame acts on the lamp. A prop with both a sprite and an area draws at the area's top-left. [`proofs/scripts/lamplighter/lamplighter.bespoke`](../proofs/scripts/lamplighter/lamplighter.bespoke) lights its lamps this way.
-- Palette colour cycling (`P49-01`, `D-190`): declare a `palette:` and list `cycle "w1" "w2" "w3" every 6` (2 or more quoted palette codes, optional `every N` display frames from `1` to `600`, default `6`) at top level to rotate those colours forward at 60 Hz across all drawn art without touching `World` state. Cycles are stored in an optional `CYCL` package section that 1.0 readers skip cleanly; see [`proofs/scripts/tide_beacon/tide_beacon.bespoke`](../proofs/scripts/tide_beacon/tide_beacon.bespoke) and [`scenarios/sunken_vault/main.bespoke`](../scenarios/sunken_vault/main.bespoke).
+- Palette colour cycling (`P49-01`, `D-190`): declare a `palette:` and list `cycle "w1" "w2" "w3" every 6` (2 or more quoted palette codes, optional `every N` display frames from `1` to `600`, default `6`) at top level to rotate those colours forward at 60 Hz across all drawn art without touching `World` state. Cycles are stored in the `ARTB` section; see [`proofs/scripts/tide_beacon/tide_beacon.bespoke`](../proofs/scripts/tide_beacon/tide_beacon.bespoke) and [`scenarios/sunken_vault/main.bespoke`](../scenarios/sunken_vault/main.bespoke).
 
 ### Scenes in depth
 

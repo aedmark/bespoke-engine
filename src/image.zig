@@ -126,7 +126,7 @@ pub fn validate_name(name: []const u8) Error!void {
 /// side and pixel limits, so `width * height` bytes is a bounded read.
 pub fn validate_size(width: u16, height: u16, frame_width: u16, frame_height: u16) Error!void {
     if (frame_width == 0 or frame_height == 0) return Error.InvalidImageSize;
-    // A frame fits the widest room (D-308); an older reader's 320 refuses a wide backdrop.
+    // A frame fits the widest room (D-308).
     if (frame_width > MAX_ROOM_WIDTH or frame_height > ART_HEIGHT) return Error.InvalidImageSize;
     if (width == 0 or height == 0 or width > MAX_SHEET_SIDE or height > MAX_SHEET_SIDE) return Error.InvalidImageSize;
     if (@as(usize, width) * height > MAX_SHEET_PIXELS) return Error.InvalidImageSize;
@@ -151,9 +151,8 @@ pub fn validate_pixels(pixels: []const Pixel) Error!void {
 /// What a sprite is doing, which picks its animation (P46-03, D-155). A person walking takes the
 /// walk for the direction of the mark it is heading to; one standing takes the stand loop for
 /// the way it faces (P60-04, D-281); one standing while its line shows takes the talk loop for
-/// the way it faces (P62-04, D-298); everything else idles. The first five are the 1.0 loops,
-/// written in the sprite and look sections; the walks and stands after them ride in the `DIRS`
-/// section, and the talk loops in the `TALK` section.
+/// the way it faces (P62-04, D-298); everything else idles. A package writes every loop in this
+/// order (D-394), so a new one is a new format.
 pub const Anim = enum(u8) {
     idle,
     walk_up,
@@ -216,16 +215,8 @@ pub const Anim = enum(u8) {
     }
 };
 pub const ANIM_COUNT = @typeInfo(Anim).@"enum".field_names.len;
-/// The loops a 1.0 sprite or look section holds; later ones are in `DIRS` (D-281).
-pub const LEGACY_ANIM_COUNT: usize = 5;
-/// The end of the loops `DIRS` holds; the talk loops from here on ride in `TALK` (D-298), so a
-/// 1.6 reader, which refuses a `DIRS` mirror bit it does not know, never sees one.
-pub const DIRS_ANIM_END: usize = @backingInt(Anim.talk);
 /// One bit per `Anim`: the loops drawn flipped left to right (D-281).
 pub const MirrorSet = u32;
-/// The mirror bits `DIRS` carries, and the ones `TALK` carries.
-pub const DIRS_MIRRORS: MirrorSet = (@as(MirrorSet, 1) << DIRS_ANIM_END) - 1;
-pub const TALK_MIRRORS: MirrorSet = ((@as(MirrorSet, 1) << ANIM_COUNT) - 1) & ~DIRS_MIRRORS;
 comptime {
     if (ANIM_COUNT > @bitSizeOf(MirrorSet)) @compileError("one mirror bit per loop");
 }
@@ -741,7 +732,7 @@ pub const WalkArea = struct {
         return true;
     }
 
-    /// Whether the area carries a rule a package keeps in its `WKRL` section (D-297).
+    /// Whether a script gave the area a name, a facing, or a scale (D-297).
     pub fn ruled(self: WalkArea) bool {
         return self.name != .none or self.facing != null or self.scale != null;
     }
@@ -1344,8 +1335,6 @@ test "D-298: a talking pose takes its way's talk loop, then the plain talk, then
     try t.expectEqualStrings("talk", Anim.talk.words());
     try t.expectEqualStrings("talk down-left", Anim.talk_down_left.words());
     try t.expectEqual(Anim.talk_up_right, Anim.talking(.up_right));
-    try t.expectEqual(@as(MirrorSet, 0), DIRS_MIRRORS & TALK_MIRRORS);
-    try t.expect(TALK_MIRRORS & bit(.talk) != 0 and DIRS_MIRRORS & bit(.stand_down_right) != 0);
 
     var anims: [ANIM_COUNT][]const Step = @splat(@as([]const Step, &.{}));
     const one = [_]Step{.{ .frame = 1, .duration = 6 }};

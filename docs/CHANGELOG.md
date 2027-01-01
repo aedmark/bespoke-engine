@@ -5,6 +5,9 @@ User-visible changes to the BeSpoke Engine, newest first.
 ## Unreleased
 
 - **One spelling for each form (P76-08, D-392).** The ten second spellings 1.16 warned about are now errors, each naming what to write: `verb` handlers (`on cue`), `Rel[A, B]` (`Rel(A, B)`), `!` in conditions (`not`), `scene: Name` (`scene Name:`), `transition to scene: Name` (no colon), `resume ...` (`done`), a comma between facts (`and`), `when currently` (`when`), `stops being` (`stops`), and `say Scene:` (`narrate`). A score's `while` takes only `not` too. `verb` in a `verbset` and music marks (`!Name`) are unchanged.
+- **A new package format (P76-09, D-394).** Packages are `BSP1` format 2; rebuild a `.bspk` from its script with `bespoke compile`. An older one is refused by name. Scripts and profiles are unchanged.
+- **A long `wait until` condition compiles.** One past 32 KiB of bytecode was refused.
+- **For hosts:** `compile_source` no longer needs an empty world for a large program, and `package.SECTION_REQUIRED`, `Section.flags`, and `image.LEGACY_ANIM_COUNT` are gone.
 - **An engine reads only the packages and saves of its own version (D-393).** Another version is refused by name: rebuild the package from its script, and start the run again. What a player keeps between runs (`.profile`) still loads. Script forms, host API names, and formats may change in any release until the engine has outside users.
 - **Fixed: a `bespoke check` warning recommended `stops being`.** The warning for a `forgets` rule that never runs now says `stops`.
 - **One game menu, in the browser and on the desktop (P76-02, D-384):** P, or the page's Menu button, opens Resume, Save, Load, Restart, Sound, and Help over the waiting game, by key, mouse, or touch. It replaces the browser's "Paused" sign and the desktop's save manager, works in `clock: turns` games and after `game over`, and asks before it saves over a game or restarts.

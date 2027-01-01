@@ -8,7 +8,7 @@ Profiles are the exception. A player's unlocks cannot be rebuilt, so every relea
 
 | File | Magic | Version | Any other version is refused with |
 | --- | --- | ---: | --- |
-| `.bspk` package | `BSP1` | format 1 | `UnsupportedPackageVersion`; `InvalidPackageMagic` for another magic |
+| `.bspk` package | `BSP1` | format 2 | `UnsupportedPackageVersion`; `InvalidPackageMagic` for another magic |
 | `.sav` save | `BSV1` | version 6 | `UnsupportedSaveVersion`; `InvalidSaveMagic` for another magic |
 | `.profile` profile (P74-09, D-361) | `BSPF` | version 1 | `UnsupportedProfileVersion`, `InvalidProfile`, `ProfileKeyMismatch`, `ProfileTooLarge`; a profile refused is left as it is and not written for the session |
 
@@ -16,37 +16,33 @@ The command line turns an unsupported package format into a sentence naming the 
 
 ## Packages are sections
 
-A package is a 16-byte header (magic, format, a CRC32 of the payload, and the payload's length) followed by sections (P48-17, D-172, D-187). Each section is a four-character tag, a flags byte, its length, and its bytes. Bit 0 of the flags marks the section required; no other bit is defined, and a set one is corrupt.
+A package is a 16-byte header (magic, format, a CRC32 of the payload, and the payload's length) followed by sections (P48-17, D-172, D-187). Each section is a four-character tag, its length (u32), and its bytes, and holds everything about its subject (P76-09, D-394). There are 26, read in this order.
 
 | Tag | Holds |
 | --- | --- |
-| `NAME` | entities, and relations with their type and object kind |
-| `PLAC` | marks, walkways, and hotspots |
+| `NAME` | entities; relations, each with its type, object kind, whether it is `kept`, and its declared range; the profile key (D-357, D-360) |
+| `PLAC` | marks, walkways, hotspots, exits (D-199), and regions (D-273) |
 | `CODE` | bytecode, the first statement, routine and cue handler entries, the handler chain (D-160), the save version and fingerprint (D-162), `rewinds reroll` (D-184), and the clock (D-188) |
 | `RULE` | `when` rules, with each rule's `each` flag and owner (D-186) |
-| `DRFT`, `SOCI`, `DUEL`, `DGRD`, `GRID`, `AGND`, `CMND`, `SCOR`, `CAST`, `GURD`, `GOAL`, `SPEL`, `DCSN`, `AXIS`, `REDL`, `DLMA` | one subsystem each: drafts, societies, duels, degradation, grids, agendas, commands and aliases, scores, cast places, cue guards, goals, spellbooks, decisions, axes, red lines, and dilemmas |
+| `GURD` | cue guards |
+| `DRFT` | drafts, with the rule a random one is drawn by (D-329) |
+| `SOCI`, `DGRD`, `GRID`, `AGND`, `GOAL`, `DCSN`, `AXIS`, `REDL`, `DLMA` | one subsystem each: societies, degradation, grids, agendas, goals, decisions, axes, red lines, and dilemmas |
+| `DUEL` | duels, each with its `deal among` and `stumped` lines (D-226) |
+| `CMND` | commands, aliases, and props' `respond` tables (D-272) |
+| `SCOR` | FM and SID instruments, scores, and what moves each score: layers, jumps, fades, and `leave at mark` (D-302 to D-305) |
+| `CAST` | the player and whether it is unseen, cast places, speeds, and the party (D-214, D-215, D-222, D-375) |
+| `SPEL` | spellbooks, and the prop they are worked at (D-231) |
 | `IMGS` | images, as QOI streams (D-182) |
-| `ARTB` | backdrops, sprites, areas, looks, and parts |
+| `ARTB` | backdrops, sprites and looks with every loop, areas, parts, colour cycles, layer images, scalers, shades, second palettes, and the room fade |
+| `WALK` | walk areas with their names, facings, scales, and heights, and walk-to points (D-282, D-295, D-297, D-309) |
 | `TEXT` | display names and phrase overrides (D-179) |
-| `CYCL` | optional (`flags = 0`): palette colour cycles (P49-01, D-190); 1.0 readers skip it and render static QOI art |
-| `EXIT` | required: a script's room-block exits (P47-11, D-199); a reader without it refuses the package by name rather than play a game with its doors shut. Written only when a script declares exits, so every earlier package is unchanged |
-| `SPED` | optional (`flags = 0`): the script's `speed` lines (P50-07, D-215); a reader without it walks everyone at the standard speed. Written only when a script sets a speed |
-| `DBTS` | optional (`flags = 0`): each duel's `deal among` and `stumped` lines (P50-11, D-226); a reader without it deals nothing and uses the shared fallback lines. Written only when a duel has either |
-| `BRCH` | optional (`flags = 0`): the script's `branch` blocks (P50-13, D-235); a reader without it opens no branch. Written only when a script declares one |
-| `SPAT` | optional (`flags = 0`): the spellbook's `at` prop (P50-20, D-231); a reader without it opens no word menu, and typed casts fire with no target. Written only when a spellbook has an `at` line |
-| `PRTY` | optional (`flags = 0`): the script's `party` line (P50-25, D-222); a reader without it plays the starting player alone. Written only when a script names a party |
-| `BTNS` | optional (`flags = 0`): the script's `button` lines (P50-24, D-221); a reader without it shows no buttons. Written only when a script declares one |
-| `PLYR` | optional (`flags = 0`): the script's `player` line (P50-14, D-214); a reader without it skips it and takes the first routine's actor. Written only when a script names its player |
-| `NGRD` | required: which cue guard and `when` rule clauses are negated (P58-05, D-271), as rising (guard, clause) then (rule, clause) pairs; a reader without it refuses the package by name rather than run the guards inverted. Written only when a script negates a fact |
-| `ORGP` | required: which cue guard and `when` rule clauses sit in an `or` branch (P73-11, D-349), as (guard, clause, group) triples then (rule, clause, group) triples for each clause outside group 0; a reader without it refuses the package by name rather than read the branches as one conjunction that almost never holds. Written only when a script uses `or` in a rule or guard |
-| `RNGE` | required: declared ranges on number properties (P74-06, D-357), as a u32 count then per range its relation (u16), minimum, and maximum (i64 each); a reader without it refuses the package by name rather than store values past a range the script relies on. Written only when a script declares a range |
-| `KEPT` | required: the profile key and the kept relations (P74-09, D-360); a reader without it refuses the package by name rather than roll kept facts back on UNDO, rewind, RESTORE, and RESTART. Written only when a script keeps a relation |
-| `RESP` | required: props' `respond` tables (P59-02, D-272), as (entity, cue, text) rows with an empty cue for `otherwise:`; a reader without it refuses the package rather than carry out verbs the script refuses. Written only when a script has a table. |
-| `REGN` | required: `region` lines (P59-03, D-273), as a region entity and its room entities; a reader without it refuses the package rather than never moving `Here(<Region>)` or firing its hooks. Written only when a script declares a region. |
+| `SCRN` | what the screen shows: the speech style, whether the log stays, centred cards, the title, status lines, buttons, and verb sets |
+| `BRCH` | the script's `branch` blocks (D-235) |
+
+A `RULE` or `GURD` clause carries its own negation and `or` branch in one byte (D-271, D-349).
 
 - A package writes only the sections its program uses; `NAME` and `CODE` are always present.
-- A reader refuses a package with an unknown required section (`UnknownRequiredSection`) and skips an unknown optional one.
-- A known section may appear once; its reader must use every byte of it.
+- A reader refuses a section it does not know (`UnknownSection`). A section appears once, and its reader must use every byte of it.
 - A reader refuses a package with an opcode it does not know at load, as `InvalidBytecode`: the loader runs `bytecode.validate` over `CODE` and reports every failure but size by that one name (`src/package.zig`, P74-13). `InvalidOpcode` is the name `validate` and the VM use internally, and no package load reports it.
 - A browser build reads the packages its decks embed when it is built and links only the readers of the sections they hold (`package.sections_in`, `load_package_linked`).
 
@@ -60,7 +56,7 @@ A save holds its metadata and program identity (D-162), the temporal envelope wh
 
 ## Changing a format
 
-Change the version number in the same commit as the bytes: raise `SAVE_VERSION` for a save, or `VERSION` in `src/temporal_snapshot.zig` for the envelope inside it. A package change that a reader could misread raises `PACKAGE_FORMAT`; a new section or opcode does not, since a reader refuses the ones it does not know. The old reader goes; none is kept.
+Change the version number in the same commit as the bytes: raise `SAVE_VERSION` for a save, or `VERSION` in `src/temporal_snapshot.zig` for the envelope inside it. Raise `PACKAGE_FORMAT` when a section's layout or an opcode's meaning changes; a new section or opcode number does not need it, since a reader refuses the ones it does not know. A retired opcode number is not used again within a format. The old reader goes; none is kept.
 
 ## Failures
 

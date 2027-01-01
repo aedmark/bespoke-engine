@@ -40,15 +40,15 @@ const CompiledProgram = codegen_mod.CompiledProgram;
 const CompiledWhenRule = codegen_mod.CompiledWhenRule;
 const WhenEdge = parser_mod.WhenEdge;
 
-/// The package format (P48-17, D-172, D-187): a 16-byte header (`BSP1`, the format
-/// number, a CRC32 of the payload, and the payload's length), then sections. Each section is a
-/// four-character tag, a flags byte whose bit 0 says a reader must understand it, its length,
-/// and its bytes. A reader refuses an unknown required section and skips an unknown optional
-/// one. A reader takes only the format it writes (D-393). A package writes only the sections its program uses, which is also how a browser
-/// build knows which readers to link (`sections_in`). Every section is read through its own
-/// bounded reader and must be consumed exactly.
+/// The package format (P48-17, P76-09, D-394): a 16-byte header (`BSP1`, the format number, a
+/// CRC32 of the payload, and the payload's length), then sections. Each section is a
+/// four-character tag, its length, and its bytes, and holds everything about its subject. A
+/// package writes only the sections its program uses, which is also how a browser build knows
+/// which readers to link (`sections_in`). A reader takes only the format it writes (D-393) and
+/// refuses a section it does not know, reads every section through its own bounded reader, and
+/// requires each to be consumed exactly. Raise the format whenever a section's layout changes.
 pub const PACKAGE_MAGIC = [4]u8{ 'B', 'S', 'P', '1' };
-pub const PACKAGE_FORMAT: u32 = 1;
+pub const PACKAGE_FORMAT: u32 = 2;
 pub const MAX_PACKAGE_PAYLOAD_SIZE: u32 = 64 * 1024 * 1024;
 /// Upper bound on cast entries a package may declare; a larger count is corrupt input.
 const MAX_CAST: u32 = 4096;
@@ -75,208 +75,61 @@ pub const PackageHeader = extern struct {
 /// The parts of a program, in the order a reader takes them: each later one may refer to an
 /// earlier one (an agenda to entities, a guard to a cue handler, a dilemma to axes).
 pub const Section = enum(u8) {
+    /// Every entity and relation, in id order, so later sections name them by number. A
+    /// relation carries its kind, whether the script keeps it (D-360), and its declared range
+    /// (D-357). Ends with the profile key, empty unless a relation is kept.
     names,
+    /// Marks, walkways, hotspots, room exits (D-199), and regions with their rooms (D-273).
     places,
+    /// The bytecode, its entry points, and the program's identity for saves.
     code,
+    /// `when` rules, each clause with its negation (D-271) and `or` branch (D-349).
     rules,
+    /// Cue handlers' `where` guards, with clauses as `rules` has them.
+    guards,
+    /// Musical drafts, and the rule a random one is drawn by (D-329).
     drafts,
     societies,
+    /// Insult duels, each with its deal and its fighters' stumped lines (D-226).
     duels,
     degradations,
     grids,
     agendas,
+    /// Command phrases, aliases, and props' `respond` tables (D-272).
     commands,
+    /// FM and SID instruments (D-257, D-258), the scores, and what moves each one as it plays:
+    /// leaving at a mark, guarded parts, jumps, and fade lines (D-302 to D-305).
     scores,
+    /// The player (D-214) and whether they are drawn (D-375), where people stand, how fast they
+    /// walk (D-215), and the party (D-222).
     cast,
-    guards,
     goals,
+    /// Spellbooks and the prop that opens one (D-231).
     spellbooks,
     decisions,
     axes,
     red_lines,
     dilemmas,
+    /// Image sheets, as QOI streams.
     images,
+    /// What the images are for: backdrops, sprites and looks with every loop (D-281, D-298),
+    /// prop areas, worn parts, colour cycles, layers (D-279), scalers (D-280), and palette
+    /// effects (D-299).
     art,
+    /// Walk areas with their rules and heights (D-282, D-297, D-309), and props' walk-to points
+    /// (D-295), in art pixels.
+    walk,
+    /// Display names and replaced engine sentences.
     text,
-    cycles,
-    /// A script's room-block exits (P47-11, D-199). Required: a reader without it would play
-    /// the game with its doorways shut, so it refuses the package by name instead.
-    exits,
-    /// The script's `player` line (P50-14, D-214). Optional: a reader without it falls back to
-    /// the first routine's actor, as for every script before 1.3.
-    player,
-    /// The script's `speed` lines (P50-07, D-215). Optional: a reader without it walks everyone
-    /// at the standard speed.
-    speeds,
-    /// The script's `button` lines (P50-24, D-221). Optional: a reader without it shows none.
-    buttons,
-    /// The script's `party` line (P50-25, D-222). Optional: a reader without it plays the
-    /// player alone.
-    party,
-    /// Each duel's `deal among` and `stumped` lines (P50-11, D-226), in the duels' order.
-    /// Optional: a reader without it deals nothing and uses the shared fallback lines.
-    duel_bouts,
-    /// The spellbook's `at` prop (P50-20, D-231). Optional: a reader without it opens no word
-    /// menu, and the command bar's casts fire with no target.
-    spell_prop,
-    /// The script's `branch` blocks (P50-13, D-235). Optional: a reader without it opens no
-    /// branch, and `open branch` does nothing.
+    /// What the player's screen shows around the game: how speech and the log appear (D-332,
+    /// D-376, D-379), the title (D-390), status lines (D-368), buttons (D-221, D-373), and verb
+    /// sets (D-319).
+    screen,
+    /// `branch` worlds (D-235).
     branches,
-    /// Script-declared custom FM instruments (P53-04, D-257). Optional: a reader without it
-    /// skips it unless a score references `@(Name)`.
-    fm_patches,
-    /// Script-declared custom SID instruments (P54-04, D-258). Optional: a reader without it
-    /// skips it unless a score references `@(Name)`.
-    sid_patches,
-    /// Which cue guard and `when` rule clauses are negated (`where !Lit(room)`, D-271), as
-    /// (guard, clause) pairs then (rule, clause) pairs. Required: a reader that skipped it
-    /// would run each such handler exactly when its author meant it not to. Written only when
-    /// a script negates a fact, so every other package is unchanged.
-    negated_guards,
-    /// Props' `respond` tables (P59-02, D-272): (entity, cue, text) rows, an empty cue for a
-    /// table's `otherwise:` line. Required: a reader that skipped it would let the engine carry
-    /// out verbs the script refuses. Written only when a script has a table.
-    responses,
-    /// `region` lines (P59-03, D-273): a region entity and its room entities. Required: a
-    /// reader that skipped it would never move `Here(<Region>)` or fire its hooks.
-    regions,
-    /// Scenes' layer images (P60-02, D-279): each scene, its image, and its colour rules.
-    /// Required: a reader that skipped it would fire no `Steps` cue and draw no walk-behind
-    /// depth. Written only when a script names a layer image.
-    layers,
-    /// Scenes' scalers (P60-03, D-280): each scene and its two rows and sizes. Optional: a
-    /// reader that skips it draws people at full size, which changes no fact, so an older
-    /// reader may play the package. Written only when a room has a `scale` line.
-    scalers,
-    /// Sprites' and looks' direction loops (P60-04, D-281): per sprite then per look its mirror
-    /// set and the walk and stand loops after the five 1.0 ones. Required: a reader that skipped
-    /// it would draw a mirrored loop unflipped. Written only when a script declares a diagonal
-    /// walk, a stand loop, or a mirror, so every other package is unchanged.
-    directions,
-    /// Scenes' walk areas (P60-05, D-282): each polygon's scene and corners in art pixels.
-    /// Optional: a reader that skips it walks a ground click to the nearest mark, as before, so
-    /// an older reader may play the package. Written only when a room has a `walk area` line.
-    walk_areas,
-    /// Props' walk-to points (P62-02, D-295): each prop, its point in art pixels, and the way a
-    /// walker that stops there faces (0 for toward the prop, else a direction plus one).
-    /// Optional: a reader that skips it walks to the mark nearest the prop's area, as before, so
-    /// an older reader may play the package. Written only when a room has a `walk to` line.
-    walk_tos,
-    /// Walk areas' rules (P62-03, D-297), one entry per walk area in `WALK`'s order: the
-    /// area's name entity (0 for none), a facing byte (0 for none, else a direction plus one),
-    /// and a flag byte then, when set, its scale as four u16s (far row, far percent, near row,
-    /// near percent). Optional: a reader that skips it keeps every area open, unturned, and
-    /// sized by the room's scaler. Written only when a walk area has a name, facing, or scale.
-    walk_rules,
-    /// Talk loops (P62-04, D-298): the sprite and look counts, then per sprite and then per look
-    /// its talk mirror bits and its nine talk loops (`talk`, then `talk <dir>` in `Direction`
-    /// order), each a step count and (frame, duration) pairs. Optional: a reader that skips it
-    /// shows a speaker's stand loop, as before. Written only when a sprite or look has a talk
-    /// loop.
-    talks,
-    /// Palette effects (P62-05, D-299): the fade's display frames (u16), then the shades (a u16
-    /// count; per shade its name entity, percent byte, and a u16 count of RGB colours), then the
-    /// second palettes (a u16 count; per palette its name entity, `over` as a u16, and a u16
-    /// count of (base RGB, new RGB) pairs). Optional: a reader that skips it cuts between rooms
-    /// and draws the art as painted, while the `Shaded` and `Palette` facts still hold. Written
-    /// only when a script declares a shade, a second palette, or a fade.
-    palette_effects,
-    /// Score jumps (P63-03, D-302): a u32 score count matching `SCOR`, then per score a byte
-    /// count of jumps and per jump its from and to mark indexes, a flag byte (1: negated, 2: a
-    /// two-place fact, 4: into another score), for a jump into another score that score's index
-    /// (u16, P63-05, D-304), the fact's subject entity (u32) and relation (u16), and, for a
-    /// two-place fact, its object (u32). Optional: a reader that skips it plays every score
-    /// straight through, with its marks. Written only when a score has a `jump` line.
-    score_jumps,
-    /// Score layers (P63-04, D-303): a u32 score count matching `SCOR`, then per score a byte
-    /// with one bit per guarded part, and per bit, in part order, a flag byte (1: negated, 2: a
-    /// two-place fact), the fact's subject entity (u32) and relation (u16), for a two-place
-    /// fact its object (u32), and the fade in beats (a byte). Optional: a reader that skips it
-    /// hears every part. Written only when a score has a guarded part.
-    score_layers,
-    /// Scores that leave at a mark (P63-05, D-304): a u32 score count matching `SCOR`, then a
-    /// byte per score, 1 when a change away from it waits for its next mark. Optional: a reader
-    /// that skips it changes scores at once. Written only when a score says `leave at mark`.
-    score_leaves,
-    /// Score fade lines (P63-06, D-305): a u32 score count matching `SCOR`, then per score a
-    /// byte count of lines and per line what it fades (a byte, `mml.FadeParam`), its target
-    /// (i16), its beats (a byte), a flag byte (1: negated, 2: a two-place fact), the fact's
-    /// subject entity (u32) and relation (u16), and for a two-place fact its object (u32).
-    /// Optional: a reader that skips it plays the score unfaded. Written only when a score has a
-    /// `fade` line.
-    score_fades,
-    /// Walk areas' heights (P64-03, D-309): a u16 count matching `WALK`, then per area its
-    /// height in art pixels (i16, negative below the floor). Optional: a reader that skips it
-    /// draws everyone on the floor, which changes no fact. Written only when a walk area has a
-    /// `height`.
-    walk_heights,
-    /// Named verb sets (`verbset <Name>:`, P68-01, D-319): a u8 count, then per verbset its
-    /// entity id (u32), name, u8 verb count, and per verb its cue, label, word, and flags
-    /// (`bit 0 = at_range`). Optional: a reader that skips it keeps the stock 5-verb bar.
-    verbsets,
-    /// Constrained random draft rules (`DRND`, P69-03, D-329): a u32 rule count, then per
-    /// random draft its `DRFT` index (u32), flags byte (`bit 0 = palindrome`), max note byte
-    /// (`0..7`), and required note bitmask byte. Required: written only when random drafts
-    /// exist so older readers refuse randomized packages instead of running placeholders.
-    draft_rules,
-    /// Where `say` lines are shown (`speech:`, P72-03, D-332): one byte, 1 for `click`, 2 for
-    /// `timed`, and 3 for `above` (P72-04, D-352; a reader that does not know 3 refuses it with
-    /// `InvalidSpeech`). Optional: a reader that skips the section shows every line in the
-    /// message log, as before, which changes no fact. Written only when a script declares a
-    /// style other than `log`.
-    speech,
-    /// Which cue guard and `when` rule clauses belong to an `or` branch (`when A(x) or B(x)`,
-    /// P73-11, D-349), as (guard, clause, group) triples then (rule, clause, group) triples for
-    /// each clause outside group 0. Required: a reader that skipped it would read the branches
-    /// as one conjunction, which almost never holds, so the rule would silently never fire.
-    /// Written only when a script uses `or`, so every other package is unchanged.
-    or_groups,
-    /// Declared ranges (P74-06, D-357): a u32 count, then per range its relation (u16) and its
-    /// minimum and maximum (i64 each). Required: a reader that skipped it would store values
-    /// past the range, which the script relies on never seeing. Written only when a script
-    /// declares a range, so every other package is unchanged.
-    ranges,
-    /// Kept relations (P74-09, D-360): the profile key (a u16-length string), then a u32 count
-    /// and each kept relation (u16). Required: a reader that skipped it would roll kept facts
-    /// back on UNDO, rewind, RESTORE, and RESTART. Written only when a script keeps a relation.
-    kept,
-    /// Status lines (P74-19, D-368): a u16 count, then per line its scene (a u16-length string,
-    /// empty for the game's line), a byte (1 for a template, 0 for `status: none`), and the
-    /// template when there is one. Optional: a reader that skips it runs the game without the
-    /// line, which nothing in the simulation reads. Written only when a script declares one.
-    status,
-    /// Buttons that wait while a choice set is open (P74-26, D-373): a byte count, then each
-    /// button's index in `BTNS` (a byte, ascending). Required: a reader that skipped it would
-    /// close a set a routine waits on, stranding the routine. Written only when a button waits.
-    button_waits,
-    /// `player <Name> unseen` (D-375): one byte, 1. Optional: a reader that skips it draws the
-    /// player and walks it to what it clicks, which nothing in the simulation reads. Written
-    /// only for an unseen player, and refused without a `PLYR` player.
-    player_unseen,
-    /// `cards: centred` (P74-30, D-376): one byte, 1. Optional: a reader that skips it puts the
-    /// cards on the stage's bottom edge, which nothing in the simulation reads. Written only for
-    /// a game that centres them.
-    cards_centred,
-    /// The log fades (P74-29, D-379), which every `speech: log` game built since P76-06 says
-    /// unless its script has `log: stays`. A package without it keeps the
-    /// log on screen.
-    log_fades,
-    /// The game's title (P76-07, D-390): a u16-length string, empty for `title: none`. Optional:
-    /// a reader that skips it names the game itself, or has no opening card to name. Written
-    /// only when a script says either.
-    title,
 
     pub fn tag(self: Section) [4]u8 {
         return SECTION_TAGS[@intFromEnum(self)];
-    }
-
-    /// Flags byte written in the section header: `cycles` is optional (`0`) so 1.0 readers
-    /// skip it and draw static QOI art (P49-01, D-190).
-    pub fn flags(self: Section) u8 {
-        return switch (self) {
-            .cycles, .player, .speeds, .buttons, .party, .duel_bouts, .spell_prop, .branches, .fm_patches, .sid_patches, .scalers, .walk_areas, .walk_tos, .walk_rules, .talks, .palette_effects, .score_jumps, .score_layers, .score_leaves, .score_fades, .walk_heights, .verbsets, .speech, .status, .player_unseen, .cards_centred, .log_fades, .title => 0,
-            else => SECTION_REQUIRED,
-        };
     }
 
     pub fn from_tag(t: [4]u8) ?Section {
@@ -289,14 +142,9 @@ pub const Section = enum(u8) {
 pub const MAX_OR_GROUPS: u8 = 8;
 
 pub const SECTION_TAGS = [_][4]u8{
-    "NAME".*, "PLAC".*, "CODE".*, "RULE".*, "DRFT".*, "SOCI".*, "DUEL".*, "DGRD".*,
-    "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GURD".*, "GOAL".*, "SPEL".*,
-    "DCSN".*, "AXIS".*, "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "TEXT".*, "CYCL".*,
-    "EXIT".*, "PLYR".*, "SPED".*, "BTNS".*, "PRTY".*, "DBTS".*, "SPAT".*, "BRCH".*,
-    "FMPT".*, "SDPT".*, "NGRD".*, "RESP".*, "REGN".*, "LAYR".*, "SCAL".*, "DIRS".*,
-    "WALK".*, "WKTO".*, "WKRL".*, "TALK".*, "PEFX".*, "SJMP".*, "SLYR".*, "SLVE".*, "SFAD".*,
-    "WKHT".*, "VRBS".*, "DRND".*, "SPCH".*, "ORGP".*, "RNGE".*, "KEPT".*, "STAT".*,
-    "BTWT".*, "UNSN".*, "CRDS".*, "LOGF".*, "TITL".*,
+    "NAME".*, "PLAC".*, "CODE".*, "RULE".*, "GURD".*, "DRFT".*, "SOCI".*, "DUEL".*, "DGRD".*,
+    "GRID".*, "AGND".*, "CMND".*, "SCOR".*, "CAST".*, "GOAL".*, "SPEL".*, "DCSN".*, "AXIS".*,
+    "REDL".*, "DLMA".*, "IMGS".*, "ARTB".*, "WALK".*, "TEXT".*, "SCRN".*, "BRCH".*,
 };
 
 comptime {
@@ -305,9 +153,7 @@ comptime {
 
 pub const SectionSet = std.EnumSet(Section);
 pub const ALL_SECTIONS = SectionSet.full;
-/// Flags bit 0: a reader that does not know the section must refuse the package.
-pub const SECTION_REQUIRED: u8 = 1;
-const SECTION_HEADER_LEN = 4 + 1 + 4;
+const SECTION_HEADER_LEN = 4 + 4;
 
 /// The sentence for a package of another format.
 pub fn format_unsupported_version(buf: []u8, found: u32) []const u8 {
@@ -326,12 +172,12 @@ pub fn version_from_bytes(bytes: []const u8) ?u32 {
 /// read is a compile error.
 pub fn sections_in(comptime bytes: []const u8) SectionSet {
     @setEvalBranchQuota(100_000);
-    if (bytes.len < @sizeOf(PackageHeader) or !std.mem.eql(u8, bytes[0..4], &PACKAGE_MAGIC)) @compileError("not a 1.0 package");
+    if (bytes.len < @sizeOf(PackageHeader) or !std.mem.eql(u8, bytes[0..4], &PACKAGE_MAGIC)) @compileError("not a package");
     var set = SectionSet.empty;
     var at: usize = @sizeOf(PackageHeader);
     while (at + SECTION_HEADER_LEN <= bytes.len) {
         const t: [4]u8 = bytes[at..][0..4].*;
-        const len = std.mem.readInt(u32, bytes[at + 5 ..][0..4], .little);
+        const len = std.mem.readInt(u32, bytes[at + 4 ..][0..4], .little);
         if (Section.from_tag(t)) |known| set.insert(known);
         at += SECTION_HEADER_LEN + len;
     }
@@ -494,8 +340,15 @@ fn write_duels(world: *const World, writer: anytype, compiled: *const CompiledPr
             try writer.writeInt(u32, tier.opponent.to_int(), .little);
             try writer.writeInt(u32, tier.tier, .little);
         }
+        try writer.writeByte(@intCast(decl.deal.len));
+        for (decl.deal) |who| try writer.writeInt(u32, who.to_int(), .little);
+        try writer.writeByte(@intCast(decl.stumped.len));
+        for (decl.stumped) |st| {
+            try writer.writeInt(u32, st.fighter.to_int(), .little);
+            try writer.writeByte(@intCast(st.lines.len));
+            for (st.lines) |line| try write_text_ref(world, writer, line);
+        }
     }
-
 }
 
 fn write_degradations(world: *const World, writer: anytype, compiled: *const CompiledProgram) !void {
@@ -580,11 +433,19 @@ fn write_commands(world: *const World, writer: anytype, compiled: *const Compile
         try writer.writeByte(@intCast(a.phrases.len));
         for (a.phrases) |phrase| try write_str(writer, phrase);
     }
-
+    try writer.writeInt(u32, @intCast(compiled.responses.items.len), .little);
+    for (compiled.responses.items) |r| {
+        try writer.writeInt(u32, r.entity.to_int(), .little);
+        try write_str(writer, r.cue);
+        try write_str(writer, r.text);
+    }
 }
 
 fn write_scores(world: *const World, writer: anytype, compiled: *const CompiledProgram) !void {
     _ = world;
+    // Instruments first, since a score's text may name one.
+    try write_fm_patches(writer, compiled.fm_patches.items);
+    try write_sid_patches(writer, compiled.sid_patches.items);
     try writer.writeInt(u32, @intCast(compiled.scores.items.len), .little);
     for (compiled.scores.items) |score| {
         try write_str(writer, score.name);
@@ -592,17 +453,69 @@ fn write_scores(world: *const World, writer: anytype, compiled: *const CompiledP
         for (score.scenes) |scene| try write_str(writer, scene);
         for (score.parts) |text| try write_str(writer, text);
     }
-
+    // What moves each score follows them all, since a jump may land on another score's mark.
+    for (compiled.scores.items) |score| {
+        const clock = &score.clock;
+        try writer.writeByte(@intFromBool(clock.leave_at_mark));
+        for (clock.layers) |maybe| {
+            try writer.writeByte(@intFromBool(maybe != null));
+            const layer = maybe orelse continue;
+            try write_condition(writer, .{ .negated = layer.negated, .subject = layer.subject, .relation = layer.relation, .object = layer.object });
+            try writer.writeByte(layer.fade);
+        }
+        try writer.writeByte(@intCast(clock.jumps.len));
+        for (clock.jumps) |j| {
+            try writer.writeAll(&.{ j.from, j.to, @intFromBool(j.score != null) });
+            if (j.score) |k| try writer.writeInt(u16, k, .little);
+            try write_condition(writer, .{ .negated = j.negated, .subject = j.subject, .relation = j.relation, .object = j.object });
+        }
+        try writer.writeByte(@intCast(clock.fades.len));
+        for (clock.fades) |f| {
+            try writer.writeByte(@intFromEnum(f.param));
+            try writer.writeInt(i16, @intCast(f.target), .little);
+            try writer.writeByte(f.beats);
+            try write_condition(writer, .{ .negated = f.negated, .subject = f.subject, .relation = f.relation, .object = f.object });
+        }
+    }
 }
 
-fn write_cast(world: *const World, writer: anytype, compiled: *const CompiledProgram) !void {
-    _ = world;
+/// The fact a score's layer, jump, or fade waits for: `Rel(subject)` or `Rel(subject, object)`,
+/// or its absence.
+const Condition = struct { negated: bool, subject: u32, relation: u16, object: ?u32 };
+
+fn write_condition(writer: anytype, c: Condition) !void {
+    try writer.writeByte(@as(u8, @intFromBool(c.negated)) | (@as(u8, @intFromBool(c.object != null)) << 1));
+    try writer.writeInt(u32, c.subject, .little);
+    try writer.writeInt(u16, c.relation, .little);
+    if (c.object) |o| try writer.writeInt(u32, o, .little);
+}
+
+/// Untrusted input: the fact's thing and relation must exist.
+fn read_condition(world: *const World, reader: anytype) !Condition {
+    const flags = try reader.takeByte();
+    if (flags > 3) return error.InvalidScoreConfig;
+    const subject = try reader.takeInt(u32, .little);
+    const relation = try reader.takeInt(u16, .little);
+    if (world.get_entity_name(EntityId.from_int(subject)) == null or world.get_relation_meta(RelationKind.from_int(relation)) == null) return error.InvalidScoreConfig;
+    return .{ .negated = flags & 1 != 0, .subject = subject, .relation = relation, .object = if (flags & 2 != 0) try reader.takeInt(u32, .little) else null };
+}
+
+fn write_cast(writer: anytype, compiled: *const CompiledProgram) !void {
+    // 0 when the script names no player, whose place the first routine's actor then takes.
+    try writer.writeInt(u32, compiled.player.to_int(), .little);
+    try writer.writeByte(@intFromBool(compiled.player_unseen));
     try writer.writeInt(u32, @intCast(compiled.cast.items.len), .little);
     for (compiled.cast.items) |place| {
         try writer.writeInt(u32, place.actor.to_int(), .little);
         try writer.writeInt(u16, place.mark, .little);
     }
-
+    try writer.writeInt(u16, @intCast(compiled.speeds.items.len), .little);
+    for (compiled.speeds.items) |sd| {
+        try writer.writeInt(u32, sd.actor.to_int(), .little);
+        try writer.writeInt(u16, @intCast(sd.speed), .little);
+    }
+    try writer.writeByte(@intCast(compiled.party.items.len));
+    for (compiled.party.items) |member| try writer.writeInt(u32, member.to_int(), .little);
 }
 
 fn write_guards(world: *const World, writer: anytype, compiled: *const CompiledProgram) !void {
@@ -611,10 +524,8 @@ fn write_guards(world: *const World, writer: anytype, compiled: *const CompiledP
     for (compiled.cue_guards.items) |guard| {
         try writer.writeInt(u32, @intCast(guard.handler_pc), .little);
         for (guard.param_slots) |slot| try writer.writeByte(slot orelse NO_GUARD_SLOT);
-        try writer.writeInt(u16, @intCast(guard.clauses.len), .little);
-        for (guard.clauses) |clause| try write_pattern_clause(writer, clause);
+        try write_clauses(writer, guard.clauses);
     }
-
 }
 
 fn write_goals(world: *const World, writer: anytype, compiled: *const CompiledProgram) !void {
@@ -658,7 +569,7 @@ fn write_spellbooks(world: *const World, writer: anytype, compiled: *const Compi
             for (spell.words) |word| try writer.writeInt(u32, word.to_int(), .little);
         }
     }
-
+    try writer.writeInt(u32, compiled.spell_prop.to_int(), .little);
 }
 
 fn write_decisions(world: *const World, writer: anytype, compiled: *const CompiledProgram) !void {
@@ -790,13 +701,7 @@ fn write_art_looks(writer: anytype, art: image_mod.Art) !void {
     for (art.looks) |look| {
         try write_str(writer, look.name);
         try writer.writeInt(u16, look.image, .little);
-        for (look.animations[0..image_mod.LEGACY_ANIM_COUNT]) |steps| {
-            try writer.writeByte(@intCast(steps.len));
-            for (steps) |step| {
-                try writer.writeInt(u16, step.frame, .little);
-                try writer.writeInt(u16, step.duration, .little);
-            }
-        }
+        try write_loops(writer, look.mirror, look.animations);
     }
     try writer.writeInt(u32, @intCast(art.parts.len), .little);
     for (art.parts) |part| {
@@ -818,16 +723,7 @@ fn read_art_looks(allocator: std.mem.Allocator, world: *const World, reader: any
     for (looks) |*look| {
         look.name = try read_str(allocator, reader);
         look.image = try reader.takeInt(u16, .little);
-        for (look.animations[0..image_mod.LEGACY_ANIM_COUNT]) |*steps| {
-            const count = try reader.takeByte();
-            if (count > image_mod.MAX_STEPS) return error.InvalidImageBinding;
-            const own = try allocator.alloc(image_mod.Step, count);
-            steps.* = own;
-            for (own) |*step| step.* = .{
-                .frame = try reader.takeInt(u16, .little),
-                .duration = try reader.takeInt(u16, .little),
-            };
-        }
+        try read_loops(allocator, reader, &look.mirror, &look.animations);
     }
     const part_count = try reader.takeInt(u32, .little);
     if (part_count > image_mod.MAX_BINDINGS) return error.InvalidImageBinding;
@@ -838,10 +734,6 @@ fn read_art_looks(allocator: std.mem.Allocator, world: *const World, reader: any
         const host = read_entity_ref(world, reader) catch |err| return if (err == error.EndOfStream) err else error.InvalidImageBinding;
         part.* = .{ .entity = entity, .host = host, .dx = try reader.takeInt(i16, .little), .dy = try reader.takeInt(i16, .little) };
     }
-    art.validate() catch |err| return switch (err) {
-        error.InvalidImageBinding => error.InvalidImageBinding,
-        else => err,
-    };
 }
 
 /// Untrusted input: counts are bounded, each name belongs to an entity in the package, and each
@@ -924,14 +816,9 @@ fn read_art_areas(allocator: std.mem.Allocator, world: *const World, reader: any
         for (&v) |*n| n.* = try reader.takeInt(u16, .little);
         a.* = .{ .entity = entity, .x = v[0], .y = v[1], .w = v[2], .h = v[3] };
     }
-    art.validate() catch |err| return switch (err) {
-        error.InvalidImageBinding => error.InvalidImageBinding,
-        else => err,
-    };
 }
 
-/// Version 25: each backdrop's scene and image, then each sprite's entity, image, and its
-/// animations in `image.Anim` order as a step count and (frame, duration) pairs.
+/// Each backdrop's scene and image, then each sprite's entity, image, and loops.
 fn write_art_bindings(writer: anytype, art: image_mod.Art) !void {
     try writer.writeInt(u32, @intCast(art.backdrops.len), .little);
     for (art.backdrops) |b| {
@@ -942,13 +829,7 @@ fn write_art_bindings(writer: anytype, art: image_mod.Art) !void {
     for (art.sprites) |sprite| {
         try writer.writeInt(u32, sprite.entity.to_int(), .little);
         try writer.writeInt(u16, sprite.image, .little);
-        for (sprite.animations[0..image_mod.LEGACY_ANIM_COUNT]) |steps| {
-            try writer.writeByte(@intCast(steps.len));
-            for (steps) |step| {
-                try writer.writeInt(u16, step.frame, .little);
-                try writer.writeInt(u16, step.duration, .little);
-            }
-        }
+        try write_loops(writer, sprite.mirror, sprite.animations);
     }
 }
 
@@ -971,21 +852,8 @@ fn read_art_bindings(allocator: std.mem.Allocator, world: *const World, reader: 
     for (sprites) |*sprite| {
         sprite.entity = read_entity_ref(world, reader) catch |err| return if (err == error.EndOfStream) err else error.InvalidImageBinding;
         sprite.image = try reader.takeInt(u16, .little);
-        for (sprite.animations[0..image_mod.LEGACY_ANIM_COUNT]) |*steps| {
-            const count = try reader.takeByte();
-            if (count > image_mod.MAX_STEPS) return error.InvalidImageBinding;
-            const own = try allocator.alloc(image_mod.Step, count);
-            steps.* = own;
-            for (own) |*step| step.* = .{
-                .frame = try reader.takeInt(u16, .little),
-                .duration = try reader.takeInt(u16, .little),
-            };
-        }
+        try read_loops(allocator, reader, &sprite.mirror, &sprite.animations);
     }
-    art.validate() catch |err| return switch (err) {
-        error.InvalidImageBinding => error.InvalidImageBinding,
-        else => err,
-    };
 }
 
 /// The image count, then each image's name, sheet size, frame size, and QOI stream with its
@@ -1079,162 +947,119 @@ fn read_art_cycles(allocator: std.mem.Allocator, reader: anytype, art: *image_mo
             c.* = .{ .r = rgb[0], .g = rgb[1], .b = rgb[2] };
         }
     }
-    art.validate() catch |err| return switch (err) {
-        error.InvalidImageBinding => error.InvalidImageBinding,
-        else => err,
-    };
 }
 
-/// Whether any sprite or look has a walk or stand loop past the five 1.0 ones, or a mirror
-/// among them (D-281). Talk loops and their mirrors are `TALK`'s (D-298).
-fn uses_directions(art: image_mod.Art) bool {
-    for (art.sprites) |sp| {
-        if (sp.mirror & image_mod.DIRS_MIRRORS != 0) return true;
-        for (sp.animations[image_mod.LEGACY_ANIM_COUNT..image_mod.DIRS_ANIM_END]) |steps| if (steps.len > 0) return true;
-    }
-    for (art.looks) |lk| {
-        if (lk.mirror & image_mod.DIRS_MIRRORS != 0) return true;
-        for (lk.animations[image_mod.LEGACY_ANIM_COUNT..image_mod.DIRS_ANIM_END]) |steps| if (steps.len > 0) return true;
-    }
-    return false;
-}
-
-/// Whether any sprite or look has a talk loop or mirrors one (D-298).
-fn uses_talks(art: image_mod.Art) bool {
-    for (art.sprites) |sp| {
-        if (sp.mirror & image_mod.TALK_MIRRORS != 0) return true;
-        for (sp.animations[image_mod.DIRS_ANIM_END..]) |steps| if (steps.len > 0) return true;
-    }
-    for (art.looks) |lk| {
-        if (lk.mirror & image_mod.TALK_MIRRORS != 0) return true;
-        for (lk.animations[image_mod.DIRS_ANIM_END..]) |steps| if (steps.len > 0) return true;
-    }
-    return false;
-}
-
-fn write_steps(writer: anytype, steps: []const image_mod.Step) !void {
-    try writer.writeByte(@intCast(steps.len));
-    for (steps) |step| {
-        try writer.writeInt(u16, step.frame, .little);
-        try writer.writeInt(u16, step.duration, .little);
-    }
-}
-
-fn read_steps(allocator: std.mem.Allocator, reader: anytype) ![]const image_mod.Step {
-    const count = try reader.takeByte();
-    if (count > image_mod.MAX_STEPS) return error.InvalidImageBinding;
-    const own = try allocator.alloc(image_mod.Step, count);
-    for (own) |*step| step.* = .{
-        .frame = try reader.takeInt(u16, .little),
-        .duration = try reader.takeInt(u16, .little),
-    };
-    return own;
-}
-
-/// Version 1 `DIRS` (D-281): the sprite and look counts, then per sprite and then per look its
-/// mirror set and its loops after the five 1.0 ones, as a step count and (frame, duration)
-/// pairs.
-fn write_art_directions(writer: anytype, art: image_mod.Art) !void {
-    try writer.writeInt(u32, @intCast(art.sprites.len), .little);
-    try writer.writeInt(u32, @intCast(art.looks.len), .little);
-    for (art.sprites) |sp| {
-        try writer.writeInt(u32, sp.mirror & image_mod.DIRS_MIRRORS, .little);
-        for (sp.animations[image_mod.LEGACY_ANIM_COUNT..image_mod.DIRS_ANIM_END]) |steps| try write_steps(writer, steps);
-    }
-    for (art.looks) |lk| {
-        try writer.writeInt(u32, lk.mirror & image_mod.DIRS_MIRRORS, .little);
-        for (lk.animations[image_mod.LEGACY_ANIM_COUNT..image_mod.DIRS_ANIM_END]) |steps| try write_steps(writer, steps);
-    }
-}
-
-/// Untrusted input (D-299): counts are bounded before allocating, each name exists, and
-/// `art.validate()` checks percents, blend times, the fade, and one shade or palette per name.
-/// Reads `SJMP` into the scores' clocks. Untrusted: the score count must match `SCOR`, each
-/// mark index must name a mark of its score, and the fact's thing and relation must exist.
-fn read_score_jumps(allocator: std.mem.Allocator, world: *const World, reader: anytype, scores: []mml.ScoreDecl) !void {
-    if (try reader.takeInt(u32, .little) != scores.len) return error.InvalidScoreConfig;
-    for (scores) |*score| {
-        const n = try reader.takeByte();
-        if (n > mml.MAX_JUMPS or (n > 0 and !score.clock.has_marks())) return error.InvalidScoreConfig;
-        if (n == 0) continue;
-        const jumps = try allocator.alloc(mml.ClockJump, n);
-        errdefer allocator.free(jumps);
-        for (jumps) |*j| {
-            const head = try reader.takeArray(3);
-            if (head[0] >= score.clock.marks.len or head[2] & ~@as(u8, 7) != 0) return error.InvalidScoreConfig;
-            // A jump into another score lands on one of that score's marks (D-304).
-            var into: ?u16 = null;
-            var to_clock = &score.clock;
-            if (head[2] & 4 != 0) {
-                const k = try reader.takeInt(u16, .little);
-                if (k >= scores.len) return error.InvalidScoreConfig;
-                into = k;
-                to_clock = &scores[k].clock;
-            }
-            if (head[1] >= to_clock.marks.len) return error.InvalidScoreConfig;
-            const subject = try reader.takeInt(u32, .little);
-            const relation = try reader.takeInt(u16, .little);
-            if (world.get_entity_name(EntityId.from_int(subject)) == null or world.get_relation_meta(RelationKind.from_int(relation)) == null) return error.InvalidScoreConfig;
-            j.* = .{ .from = head[0], .to = head[1], .score = into, .negated = head[2] & 1 != 0, .subject = subject, .relation = relation };
-            if (head[2] & 2 != 0) j.object = try reader.takeInt(u32, .little);
+/// Which of a sprite's or look's loops are drawn flipped, then every loop in `image.Anim` order
+/// as a step count and (frame, duration) pairs (D-281, D-298).
+fn write_loops(writer: anytype, mirror: image_mod.MirrorSet, animations: [image_mod.ANIM_COUNT][]const image_mod.Step) !void {
+    try writer.writeInt(u32, mirror, .little);
+    for (animations) |steps| {
+        try writer.writeByte(@intCast(steps.len));
+        for (steps) |step| {
+            try writer.writeInt(u16, step.frame, .little);
+            try writer.writeInt(u16, step.duration, .little);
         }
-        score.clock.jumps = jumps;
     }
 }
 
-/// Reads `SFAD` into the scores' clocks (D-305). Untrusted: the score count must match `SCOR`,
-/// a score with fade lines must have marks, each line's what, target, and beats must be in range,
-/// and the fact's thing and relation must exist.
-fn read_score_fades(allocator: std.mem.Allocator, world: *const World, reader: anytype, scores: []mml.ScoreDecl) !void {
-    if (try reader.takeInt(u32, .little) != scores.len) return error.InvalidScoreConfig;
-    for (scores) |*score| {
-        const n = try reader.takeByte();
-        if (n > mml.MAX_FADE_LINES or (n > 0 and !score.clock.has_marks())) return error.InvalidScoreConfig;
-        if (n == 0) continue;
-        const fades = try allocator.alloc(mml.ClockFade, n);
-        errdefer allocator.free(fades);
-        for (fades) |*f| {
-            const which = try reader.takeByte();
-            if (which >= mml.FadeParam.COUNT) return error.InvalidScoreConfig;
-            const param: mml.FadeParam = @enumFromInt(which);
-            const target: i32 = try reader.takeInt(i16, .little);
-            const r = param.range();
-            const beats = try reader.takeByte();
-            const flags = try reader.takeByte();
-            if (target < r.min or target > r.max or beats > mml.MAX_LAYER_FADE or flags & ~@as(u8, 3) != 0) return error.InvalidScoreConfig;
-            const subject = try reader.takeInt(u32, .little);
-            const relation = try reader.takeInt(u16, .little);
-            if (world.get_entity_name(EntityId.from_int(subject)) == null or world.get_relation_meta(RelationKind.from_int(relation)) == null) return error.InvalidScoreConfig;
-            f.* = .{ .param = param, .target = target, .beats = beats, .negated = flags & 1 != 0, .subject = subject, .relation = relation };
-            if (flags & 2 != 0) f.object = try reader.takeInt(u32, .little);
-        }
-        score.clock.fades = fades;
+/// Untrusted input: a mirror bit must name a loop, and `art.validate()` checks every frame. Each
+/// loop is the sprite's as soon as it is allocated, so a failure part way frees it.
+fn read_loops(allocator: std.mem.Allocator, reader: anytype, mirror: *image_mod.MirrorSet, animations: *[image_mod.ANIM_COUNT][]const image_mod.Step) !void {
+    mirror.* = try reader.takeInt(u32, .little);
+    if (mirror.* >> image_mod.ANIM_COUNT != 0) return error.InvalidImageBinding;
+    for (animations) |*steps| {
+        const count = try reader.takeByte();
+        if (count > image_mod.MAX_STEPS) return error.InvalidImageBinding;
+        const own = try allocator.alloc(image_mod.Step, count);
+        steps.* = own;
+        for (own) |*step| step.* = .{
+            .frame = try reader.takeInt(u16, .little),
+            .duration = try reader.takeInt(u16, .little),
+        };
     }
 }
 
-/// Reads `SLYR` into the scores' clocks (D-303). Untrusted: the score count must match `SCOR`,
-/// a score with layers must have marks, the fade is bounded, and the fact's thing and relation
-/// must exist.
-fn read_score_layers(world: *const World, reader: anytype, scores: []mml.ScoreDecl) !void {
-    if (try reader.takeInt(u32, .little) != scores.len) return error.InvalidScoreConfig;
+/// Reads what moves each score as it plays into its clock (D-302 to D-305). Untrusted: a score
+/// with any of it must have marks, a jump names marks that exist in the score it lands in, a
+/// fade's target and beats are in range, and every fact's thing and relation exist.
+fn read_score_changes(allocator: std.mem.Allocator, world: *const World, reader: anytype, scores: []mml.ScoreDecl) !void {
     for (scores) |*score| {
-        const mask = try reader.takeByte();
-        if (mask >> mml.PART_COUNT != 0 or (mask != 0 and !score.clock.has_marks())) return error.InvalidScoreConfig;
-        for (&score.clock.layers, 0..) |*out, i| {
-            if (mask & (@as(u8, 1) << @intCast(i)) == 0) continue;
-            const flags = try reader.takeByte();
-            if (flags & ~@as(u8, 3) != 0) return error.InvalidScoreConfig;
-            const subject = try reader.takeInt(u32, .little);
-            const relation = try reader.takeInt(u16, .little);
-            if (world.get_entity_name(EntityId.from_int(subject)) == null or world.get_relation_meta(RelationKind.from_int(relation)) == null) return error.InvalidScoreConfig;
-            const object: ?u32 = if (flags & 2 != 0) try reader.takeInt(u32, .little) else null;
+        const clock = &score.clock;
+        clock.leave_at_mark = try read_flag_or(reader, error.InvalidScoreConfig);
+        for (&clock.layers) |*out| {
+            if (!try read_flag_or(reader, error.InvalidScoreConfig)) continue;
+            if (!clock.has_marks()) return error.InvalidScoreConfig;
+            const c = try read_condition(world, reader);
             const fade = try reader.takeByte();
             if (fade > mml.MAX_LAYER_FADE) return error.InvalidScoreConfig;
-            out.* = .{ .negated = flags & 1 != 0, .subject = subject, .relation = relation, .object = object, .fade = fade };
+            out.* = .{ .negated = c.negated, .subject = c.subject, .relation = c.relation, .object = c.object, .fade = fade };
+        }
+        const jump_count = try reader.takeByte();
+        if (jump_count > mml.MAX_JUMPS or (jump_count > 0 and !clock.has_marks())) return error.InvalidScoreConfig;
+        if (jump_count > 0) {
+            const jumps = try allocator.alloc(mml.ClockJump, jump_count);
+            errdefer allocator.free(jumps);
+            for (jumps) |*j| {
+                const head = try reader.takeArray(3);
+                if (head[0] >= clock.marks.len or head[2] > 1) return error.InvalidScoreConfig;
+                // A jump into another score lands on one of that score's marks (D-304).
+                var into: ?u16 = null;
+                var to_clock = clock;
+                if (head[2] == 1) {
+                    const k = try reader.takeInt(u16, .little);
+                    if (k >= scores.len) return error.InvalidScoreConfig;
+                    into = k;
+                    to_clock = &scores[k].clock;
+                }
+                if (head[1] >= to_clock.marks.len) return error.InvalidScoreConfig;
+                const c = try read_condition(world, reader);
+                j.* = .{ .from = head[0], .to = head[1], .score = into, .negated = c.negated, .subject = c.subject, .relation = c.relation, .object = c.object };
+            }
+            clock.jumps = jumps;
+        }
+        const fade_count = try reader.takeByte();
+        if (fade_count > mml.MAX_FADE_LINES or (fade_count > 0 and !clock.has_marks())) return error.InvalidScoreConfig;
+        if (fade_count > 0) {
+            const fades = try allocator.alloc(mml.ClockFade, fade_count);
+            errdefer allocator.free(fades);
+            for (fades) |*f| {
+                const which = try reader.takeByte();
+                if (which >= mml.FadeParam.COUNT) return error.InvalidScoreConfig;
+                const param: mml.FadeParam = @enumFromInt(which);
+                const target: i32 = try reader.takeInt(i16, .little);
+                const beats = try reader.takeByte();
+                const r = param.range();
+                if (target < r.min or target > r.max or beats > mml.MAX_LAYER_FADE) return error.InvalidScoreConfig;
+                const c = try read_condition(world, reader);
+                f.* = .{ .param = param, .target = target, .beats = beats, .negated = c.negated, .subject = c.subject, .relation = c.relation, .object = c.object };
+            }
+            clock.fades = fades;
         }
     }
 }
 
+/// Palette effects (D-299): the fade's display frames, then each shade with its colours, then
+/// each second palette with its (base, new) pairs.
+fn write_palette_effects(w: anytype, art: image_mod.Art) !void {
+    try w.writeInt(u16, art.fade, .little);
+    try w.writeInt(u16, @intCast(art.shades.len), .little);
+    for (art.shades) |sh| {
+        try w.writeInt(u32, sh.name.to_int(), .little);
+        try w.writeByte(sh.percent);
+        try w.writeInt(u16, @intCast(sh.colours.len), .little);
+        for (sh.colours) |c| try w.writeAll(&.{ c.r, c.g, c.b });
+    }
+    try w.writeInt(u16, @intCast(art.palettes.len), .little);
+    for (art.palettes) |p| {
+        try w.writeInt(u32, p.name.to_int(), .little);
+        try w.writeInt(u16, p.over, .little);
+        try w.writeInt(u16, @intCast(p.recolours.len), .little);
+        for (p.recolours) |r| try w.writeAll(&.{ r.from.r, r.from.g, r.from.b, r.to.r, r.to.g, r.to.b });
+    }
+}
+
+/// Untrusted input: counts are bounded before allocating, each name exists, and
+/// `art.validate()` checks percents, blend times, the fade, and one shade or palette per name.
 fn read_palette_effects(allocator: std.mem.Allocator, world: *const World, reader: anytype, art: *image_mod.Art) !void {
     art.fade = try reader.takeInt(u16, .little);
     const shade_count = try reader.takeInt(u16, .little);
@@ -1275,78 +1100,143 @@ fn read_palette_effects(allocator: std.mem.Allocator, world: *const World, reade
             r.* = .{ .from = .{ .r = six[0], .g = six[1], .b = six[2] }, .to = .{ .r = six[3], .g = six[4], .b = six[5] } };
         }
     }
+}
+
+/// Rooms' scalers (D-280): each scene, then its two rows and the size in percent at each.
+fn write_scalers(w: anytype, scalers: []const image_mod.Scaler) !void {
+    try w.writeInt(u16, @intCast(scalers.len), .little);
+    for (scalers) |sc| {
+        try w.writeInt(u32, sc.scene.to_int(), .little);
+        try write_scale(w, sc);
+    }
+}
+
+fn read_scalers(allocator: std.mem.Allocator, world: *const World, reader: anytype, art: *image_mod.Art) !void {
+    const count = try reader.takeInt(u16, .little);
+    if (count > image_mod.MAX_BINDINGS) return error.InvalidImageBinding;
+    const scalers = try allocator.alloc(image_mod.Scaler, count);
+    art.scalers = scalers;
+    for (scalers) |*sc| {
+        const scene = EntityId.from_int(try reader.takeInt(u32, .little));
+        if (world.get_entity_name(scene) == null) return error.InvalidImageBinding;
+        sc.* = try read_scale(reader, scene);
+    }
+}
+
+fn write_scale(w: anytype, sc: image_mod.Scaler) !void {
+    for ([_]u16{ sc.far_y, sc.far_pct, sc.near_y, sc.near_pct }) |v| try w.writeInt(u16, v, .little);
+}
+
+fn read_scale(reader: anytype, scene: EntityId) !image_mod.Scaler {
+    var v: [4]u16 = undefined;
+    for (&v) |*x| x.* = try reader.takeInt(u16, .little);
+    return .{ .scene = scene, .far_y = v[0], .far_pct = v[1], .near_y = v[2], .near_pct = v[3] };
+}
+
+/// Everything about a scene's art but the images and the floor. An empty part is a zero count.
+fn write_art_section(w: anytype, a: image_mod.Art) !void {
+    try write_art_bindings(w, a);
+    try w.writeInt(u32, @intCast(a.areas.len), .little);
+    for (a.areas) |area| {
+        try w.writeInt(u32, area.entity.to_int(), .little);
+        for ([_]u16{ area.x, area.y, area.w, area.h }) |v| try w.writeInt(u16, v, .little);
+    }
+    try write_art_looks(w, a);
+    try write_art_cycles(w, a);
+    try write_art_layers(w, a);
+    try write_scalers(w, a.scalers);
+    try write_palette_effects(w, a);
+}
+
+/// Untrusted input: each part bounds its own counts and names, and `art.validate()` checks the
+/// whole set against the images before the program sees it.
+fn read_art_section(allocator: std.mem.Allocator, world: *const World, reader: anytype, art: *image_mod.Art) !void {
+    try read_art_bindings(allocator, world, reader, art);
+    try read_art_areas(allocator, world, reader, art);
+    try read_art_looks(allocator, world, reader, art);
+    try read_art_cycles(allocator, reader, art);
+    try read_art_layers(allocator, world, reader, art);
+    try read_scalers(allocator, world, reader, art);
+    try read_palette_effects(allocator, world, reader, art);
     try art.validate();
 }
 
-/// Version 1 `TALK` (D-298): the sprite and look counts, then per sprite and then per look its
-/// talk mirror bits and its talk loops, as `DIRS` writes its own.
-fn write_art_talks(writer: anytype, art: image_mod.Art) !void {
-    try writer.writeInt(u32, @intCast(art.sprites.len), .little);
-    try writer.writeInt(u32, @intCast(art.looks.len), .little);
-    for (art.sprites) |sp| {
-        try writer.writeInt(u32, sp.mirror & image_mod.TALK_MIRRORS, .little);
-        for (sp.animations[image_mod.DIRS_ANIM_END..]) |steps| try write_steps(writer, steps);
+/// The way a walker ends up facing: 0 for none said, else a direction plus one.
+fn write_facing(w: anytype, facing: ?image_mod.Direction) !void {
+    try w.writeByte(if (facing) |d| @as(u8, @intFromEnum(d)) + 1 else 0);
+}
+
+fn read_facing(reader: anytype) !?image_mod.Direction {
+    const f = try reader.takeByte();
+    if (f > 8) return error.InvalidImageBinding;
+    return if (f == 0) null else @enumFromInt(f - 1);
+}
+
+/// Each walk area whole: its scene and corners, then its name (0 for none), facing, scale when
+/// it has one, and height in art pixels (D-282, D-297, D-309). Then each prop's walk-to point
+/// and the way a walker that stops there faces (D-295).
+fn write_walk(w: anytype, art: image_mod.Art) !void {
+    try w.writeInt(u16, @intCast(art.walk_areas.len), .little);
+    for (art.walk_areas) |wa| {
+        try w.writeInt(u32, wa.scene.to_int(), .little);
+        try w.writeByte(@intCast(wa.points.len));
+        for (wa.points) |p| {
+            try w.writeInt(u16, p.x, .little);
+            try w.writeInt(u16, p.y, .little);
+        }
+        try w.writeInt(u32, wa.name.to_int(), .little);
+        try write_facing(w, wa.facing);
+        try w.writeByte(@intFromBool(wa.scale != null));
+        if (wa.scale) |sc| try write_scale(w, sc);
+        try w.writeInt(i16, wa.height, .little);
     }
-    for (art.looks) |lk| {
-        try writer.writeInt(u32, lk.mirror & image_mod.TALK_MIRRORS, .little);
-        for (lk.animations[image_mod.DIRS_ANIM_END..]) |steps| try write_steps(writer, steps);
+    try w.writeInt(u16, @intCast(art.walk_tos.len), .little);
+    for (art.walk_tos) |wt| {
+        try w.writeInt(u32, wt.entity.to_int(), .little);
+        try w.writeInt(u16, wt.at.x, .little);
+        try w.writeInt(u16, wt.at.y, .little);
+        try write_facing(w, wt.facing);
     }
 }
 
-/// Untrusted input: the counts must match the sprites and looks already read, the mirror bits
-/// name only talk loops, and `art.validate()` checks every frame.
-fn read_art_talks(allocator: std.mem.Allocator, reader: anytype, art: *image_mod.Art) !void {
-    const sprite_count = try reader.takeInt(u32, .little);
-    const look_count = try reader.takeInt(u32, .little);
-    if (sprite_count != art.sprites.len or look_count != art.looks.len) return error.InvalidImageBinding;
-    const sprites: []image_mod.Sprite = @constCast(art.sprites);
-    for (sprites) |*sp| {
-        const mirror = try reader.takeInt(u32, .little);
-        if (mirror & ~image_mod.TALK_MIRRORS != 0) return error.InvalidImageBinding;
-        sp.mirror |= mirror;
-        for (sp.animations[image_mod.DIRS_ANIM_END..]) |*steps| steps.* = try read_steps(allocator, reader);
+/// Untrusted input: counts are bounded before allocating, each name exists, and `art.validate()`
+/// checks corners, scales, heights, and one area or point per name. An area's corners are owned
+/// as soon as they are read, so a failure part way frees them.
+fn read_walk(allocator: std.mem.Allocator, world: *const World, reader: anytype, art: *image_mod.Art) !void {
+    const area_count = try reader.takeInt(u16, .little);
+    if (area_count > image_mod.MAX_BINDINGS) return error.InvalidImageBinding;
+    const areas = try allocator.alloc(image_mod.WalkArea, area_count);
+    for (areas) |*wa| wa.* = .{ .scene = .none, .points = &.{} };
+    art.walk_areas = areas;
+    for (areas) |*wa| {
+        wa.scene = EntityId.from_int(try reader.takeInt(u32, .little));
+        if (world.get_entity_name(wa.scene) == null) return error.InvalidImageBinding;
+        const n = try reader.takeByte();
+        if (n < 3 or n > image_mod.MAX_WALK_POINTS) return error.InvalidImageBinding;
+        const points = try allocator.alloc(image_mod.ArtPoint, n);
+        wa.points = points;
+        for (points) |*p| p.* = .{ .x = try reader.takeInt(u16, .little), .y = try reader.takeInt(u16, .little) };
+        wa.name = EntityId.from_int(try reader.takeInt(u32, .little));
+        if (wa.name != .none and world.get_entity_name(wa.name) == null) return error.InvalidImageBinding;
+        wa.facing = try read_facing(reader);
+        if (try read_flag_or(reader, error.InvalidImageBinding)) wa.scale = try read_scale(reader, wa.scene);
+        wa.height = try reader.takeInt(i16, .little);
     }
-    const looks: []image_mod.Look = @constCast(art.looks);
-    for (looks) |*lk| {
-        const mirror = try reader.takeInt(u32, .little);
-        if (mirror & ~image_mod.TALK_MIRRORS != 0) return error.InvalidImageBinding;
-        lk.mirror |= mirror;
-        for (lk.animations[image_mod.DIRS_ANIM_END..]) |*steps| steps.* = try read_steps(allocator, reader);
+    const to_count = try reader.takeInt(u16, .little);
+    if (to_count > image_mod.MAX_BINDINGS) return error.InvalidImageBinding;
+    const walk_tos = try allocator.alloc(image_mod.WalkTo, to_count);
+    art.walk_tos = walk_tos;
+    for (walk_tos) |*wt| {
+        const entity = EntityId.from_int(try reader.takeInt(u32, .little));
+        if (world.get_entity_name(entity) == null) return error.InvalidImageBinding;
+        const x = try reader.takeInt(u16, .little);
+        const y = try reader.takeInt(u16, .little);
+        wt.* = .{ .entity = entity, .at = .{ .x = x, .y = y }, .facing = try read_facing(reader) };
     }
-    art.validate() catch |err| return switch (err) {
-        error.InvalidImageBinding => error.InvalidImageBinding,
-        else => err,
-    };
+    try art.validate();
 }
 
-/// Untrusted input: the counts must match the sprites and looks already read, a mirror set
-/// names only loops this reader knows, and `art.validate()` checks every frame.
-fn read_art_directions(allocator: std.mem.Allocator, reader: anytype, art: *image_mod.Art) !void {
-    const sprite_count = try reader.takeInt(u32, .little);
-    const look_count = try reader.takeInt(u32, .little);
-    if (sprite_count != art.sprites.len or look_count != art.looks.len) return error.InvalidImageBinding;
-    // `DIRS` carries the walk and stand loops only; talk loops and their mirrors are `TALK`'s
-    // (D-298), which is read after this and adds its bits.
-    const known = image_mod.DIRS_MIRRORS;
-    const sprites: []image_mod.Sprite = @constCast(art.sprites);
-    for (sprites) |*sp| {
-        sp.mirror = try reader.takeInt(u32, .little);
-        if (sp.mirror & ~known != 0) return error.InvalidImageBinding;
-        for (sp.animations[image_mod.LEGACY_ANIM_COUNT..image_mod.DIRS_ANIM_END]) |*steps| steps.* = try read_steps(allocator, reader);
-    }
-    const looks: []image_mod.Look = @constCast(art.looks);
-    for (looks) |*lk| {
-        lk.mirror = try reader.takeInt(u32, .little);
-        if (lk.mirror & ~known != 0) return error.InvalidImageBinding;
-        for (lk.animations[image_mod.LEGACY_ANIM_COUNT..image_mod.DIRS_ANIM_END]) |*steps| steps.* = try read_steps(allocator, reader);
-    }
-    art.validate() catch |err| return switch (err) {
-        error.InvalidImageBinding => error.InvalidImageBinding,
-        else => err,
-    };
-}
-
-/// Version 1 `LAYR` (D-279): per layer its scene and image, then each rule's kind, colour,
+/// Scenes' layer images (D-279): per layer its scene and image, then each rule's kind, colour,
 /// baseline, and prop.
 fn write_art_layers(writer: anytype, art: image_mod.Art) !void {
     try writer.writeInt(u16, @intCast(art.layers.len), .little);
@@ -1366,7 +1256,7 @@ fn write_art_layers(writer: anytype, art: image_mod.Art) !void {
 /// one the reader knows, and `art.validate()` checks images, sizes, rules, and duplicates.
 fn read_art_layers(allocator: std.mem.Allocator, world: *const World, reader: anytype, art: *image_mod.Art) !void {
     const count = try reader.takeInt(u16, .little);
-    if (count == 0 or count > image_mod.MAX_BINDINGS) return error.InvalidImageBinding;
+    if (count > image_mod.MAX_BINDINGS) return error.InvalidImageBinding;
     const layers = try allocator.alloc(image_mod.Layer, count);
     for (layers) |*l| l.* = .{ .scene = .none, .image = 0, .rules = &.{} };
     art.layers = layers;
@@ -1389,7 +1279,6 @@ fn read_art_layers(allocator: std.mem.Allocator, world: *const World, reader: an
             rule.* = .{ .kind = kind, .colour = .{ .r = head[1], .g = head[2], .b = head[3] }, .y = y, .prop = prop };
         }
     }
-    try art.validate();
 }
 
 /// Untrusted input: entities must exist; `dilemma.validate` checks the axis, the axis entity,
@@ -1548,6 +1437,28 @@ fn write_pattern_clause(writer: anytype, clause: PatternClause) !void {
     try writer.writeInt(u16, clause.relation.to_int(), .little);
     try write_pattern_term(writer, clause.subject);
     try write_pattern_term(writer, clause.object);
+    // Bit 0: the fact must be absent (D-271). The rest: which `or` branch it is in (D-349).
+    try writer.writeByte(@as(u8, @intFromBool(clause.negated)) | (clause.group << 1));
+}
+
+fn write_clauses(writer: anytype, clauses: []const PatternClause) !void {
+    try writer.writeInt(u16, @intCast(clauses.len), .little);
+    for (clauses) |clause| try write_pattern_clause(writer, clause);
+}
+
+/// Untrusted input: the branches must read 0, 1, 2 in order, so the matcher can split the list
+/// into runs (D-349).
+fn read_clauses(allocator: std.mem.Allocator, reader: anytype) ![]PatternClause {
+    const count = try reader.takeInt(u16, .little);
+    if (count > MAX_GUARD_CLAUSES) return error.InvalidSection;
+    const clauses = try allocator.alloc(PatternClause, count);
+    errdefer allocator.free(clauses);
+    for (clauses, 0..) |*clause, k| {
+        clause.* = try read_pattern_clause(reader);
+        const last = if (k == 0) 0 else clauses[k - 1].group;
+        if (clause.group != last and (k == 0 or clause.group != last + 1)) return error.InvalidCueGuard;
+    }
+    return clauses;
 }
 
 /// Untrusted input: a variable index must name one of the eight binding slots
@@ -1564,12 +1475,16 @@ fn read_pattern_term(reader: anytype) !PatternTerm {
 }
 
 fn read_pattern_clause(reader: anytype) !PatternClause {
-    const rel_kind = try reader.takeInt(u16, .little);
-    return .{
-        .relation = RelationKind.from_int(rel_kind),
+    var clause = PatternClause{
+        .relation = RelationKind.from_int(try reader.takeInt(u16, .little)),
         .subject = try read_pattern_term(reader),
         .object = try read_pattern_term(reader),
     };
+    const flags = try reader.takeByte();
+    if (flags >> 1 >= MAX_OR_GROUPS) return error.InvalidCueGuard;
+    clause.negated = flags & 1 != 0;
+    clause.group = flags >> 1;
+    return clause;
 }
 
 fn read_entity_ref(world: *const World, reader: anytype) !EntityId {
@@ -2186,7 +2101,7 @@ fn valid_instrument_name(name: []const u8) bool {
 
 fn read_fm_patches(allocator: std.mem.Allocator, reader: anytype, out: *std.array_list.Managed(mml.FmPatchDecl)) !void {
     const count = try reader.takeByte();
-    if (count == 0 or count > mml.MAX_CUSTOM_FM) return error.InvalidScoreConfig;
+    if (count > mml.MAX_CUSTOM_FM) return error.InvalidScoreConfig;
     for (0..count) |_| {
         const name = try read_str(allocator, reader);
         errdefer allocator.free(name);
@@ -2250,7 +2165,7 @@ fn read_sid_patches(
     out: *std.array_list.Managed(mml.SidPatchDecl),
 ) !void {
     const count = try reader.takeByte();
-    if (count == 0 or count > mml.MAX_CUSTOM_SID) return error.InvalidScoreConfig;
+    if (count > mml.MAX_CUSTOM_SID) return error.InvalidScoreConfig;
     for (0..count) |_| {
         const name = try read_str(allocator, reader);
         errdefer allocator.free(name);
@@ -2325,10 +2240,15 @@ fn read_sid_patches(
 }
 
 fn read_flag(reader: anytype) !bool {
+    return read_flag_or(reader, error.InvalidAgendaConfig);
+}
+
+/// A byte that is 0 or 1; any other value is `invalid`, the section's own error.
+fn read_flag_or(reader: anytype, comptime invalid: anytype) !bool {
     return switch (try reader.takeByte()) {
         0 => false,
         1 => true,
-        else => error.InvalidAgendaConfig,
+        else => invalid,
     };
 }
 
@@ -2397,7 +2317,6 @@ pub fn save_package(
         if (try write_section(allocator, which, &bw.writer, compiled, world, spatial)) {
             var pw = ListWriter.init(&payload);
             try pw.writer.writeAll(&which.tag());
-            try pw.writer.writeByte(which.flags());
             try pw.writer.writeInt(u32, @intCast(body.items.len), .little);
             try pw.writer.writeAll(body.items);
         }
@@ -2425,6 +2344,21 @@ fn sorted_map_keys(allocator: std.mem.Allocator, map: anytype) ![][]const u8 {
     return keys;
 }
 
+/// What a relation's flags byte says of it, beside its object kind.
+const RELATION_PROPERTY: u8 = 1;
+/// The script declares it, so an engine module may not write it (D-180).
+const RELATION_CLAIMED: u8 = 2;
+/// `kept` (D-360).
+const RELATION_KEPT: u8 = 4;
+/// `from A to B`: the two bounds follow the byte (D-357).
+const RELATION_RANGED: u8 = 8;
+
+/// The flags byte of `SCRN`.
+const SCREEN_LOG_STAYS: u8 = 1;
+const SCREEN_CARDS_CENTRED: u8 = 2;
+/// The title follows the byte, empty for `title: none` (D-390).
+const SCREEN_TITLED: u8 = 4;
+
 /// Writes one section's bytes and says whether the program uses it; an unused section is not
 /// written at all. Names and code are always written.
 fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anytype, compiled: *const CompiledProgram, world: *const World, spatial: ?*const SpatialSystem) !bool {
@@ -2433,21 +2367,32 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             try w.writeInt(u32, @intCast(world.entity_names.items.len), .little);
             for (world.entity_names.items) |name| try write_str(w, name);
             try w.writeInt(u32, @intCast(world.relation_meta.items.len), .little);
-            for (world.relation_meta.items) |rel| {
+            for (world.relation_meta.items, 1..) |rel, id| {
                 try write_str(w, rel.name);
-                // Low bits: bit 0 is RelationType, bit 1 is `script_owned` (D-180, P48-23).
+                // An axis bounds its own relation, so only a declared range is written (D-357).
+                const bound = world.value_bound(RelationKind.from_int(@intCast(id)));
+                const range = if (bound) |b| (if (b.axis) null else b) else null;
                 // High four bits: ObjectKind (D-178).
                 try w.writeByte(
-                    @as(u8, if (rel.rel_type == .property) 1 else 0) |
-                        (@as(u8, if (rel.script_owned) 2 else 0)) |
+                    @as(u8, if (rel.rel_type == .property) RELATION_PROPERTY else 0) |
+                        @as(u8, if (rel.script_owned) RELATION_CLAIMED else 0) |
+                        @as(u8, if (world.is_kept_name(rel.name)) RELATION_KEPT else 0) |
+                        @as(u8, if (range != null) RELATION_RANGED else 0) |
                         (@as(u8, @intFromEnum(rel.object_kind)) << 4),
                 );
+                if (range) |r| {
+                    try w.writeInt(i64, r.min, .little);
+                    try w.writeInt(i64, r.max, .little);
+                }
             }
+            try write_str(w, if (world.kept_relations.items.len > 0) compiled.profile_key() else "");
             return true;
         },
         .places => {
-            const sp = spatial orelse return false;
-            if (sp.graph.waypoints.items.len == 0 and sp.graph.edges.items.len == 0 and sp.hotspots.items.len == 0) return false;
+            const empty = SpatialSystem.init(allocator);
+            const sp = spatial orelse &empty;
+            if (!used(sp.graph.waypoints.items.len + sp.graph.edges.items.len + sp.hotspots.items.len +
+                compiled.exits.items.len + compiled.regions.items.len)) return false;
             try w.writeInt(u32, @intCast(sp.graph.waypoints.items.len), .little);
             for (sp.graph.waypoints.items) |wp| {
                 try w.writeInt(u32, wp.room.to_int(), .little);
@@ -2470,6 +2415,13 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
                 try w.writeInt(u32, hs.radius, .little);
                 try write_str(w, hs.name);
                 try write_str(w, hs.examine_text);
+            }
+            try write_exits(w, compiled.exits.items);
+            try w.writeInt(u32, @intCast(compiled.regions.items.len), .little);
+            for (compiled.regions.items) |rg| {
+                try w.writeInt(u32, rg.entity.to_int(), .little);
+                try w.writeInt(u16, @intCast(rg.rooms.len), .little);
+                for (rg.rooms) |room| try w.writeInt(u32, room.to_int(), .little);
             }
             return true;
         },
@@ -2514,8 +2466,7 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
                 try w.writeByte(@intFromEnum(r.edge));
                 // `when each` and the variable whose entity runs its body (D-186).
                 try w.writeAll(&.{ @intFromBool(r.each), r.owner_slot orelse NO_OWNER_SLOT });
-                try w.writeInt(u16, @intCast(r.clauses.len), .little);
-                for (r.clauses) |clause| try write_pattern_clause(w, clause);
+                try write_clauses(w, r.clauses);
             }
             return true;
         },
@@ -2525,8 +2476,10 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             for (compiled.drafts.items) |d| {
                 try w.writeInt(u32, d.entity.to_int(), .little);
                 for (d.notes) |n| try w.writeByte(@intFromEnum(n));
-                try w.writeByte(if (d.inverse != null) 1 else 0);
                 try w.writeInt(u32, if (d.inverse) |inv| inv.to_int() else 0, .little);
+                // A random draft's reverse needs no mark: it is the one the draft names.
+                try w.writeByte(@intFromBool(d.kind == .random));
+                if (d.kind == .random) try w.writeAll(&.{ @intFromBool(d.rule.palindrome), @intFromEnum(d.rule.max_note), d.rule.required_mask });
             }
             return true;
         },
@@ -2535,12 +2488,13 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         .degradations => return used(compiled.degradations.items.len) and try done(write_degradations(world, w, compiled)),
         .grids => return used(compiled.grids.items.len) and try done(write_grids(world, w, compiled)),
         .agendas => return used(compiled.agendas.items.len) and try done(write_agendas(world, w, compiled)),
-        .commands => return used(compiled.commands.items.len + compiled.aliases.items.len) and try done(write_commands(world, w, compiled)),
-        .scores => return used(compiled.scores.items.len) and try done(write_scores(world, w, compiled)),
-        .cast => return used(compiled.cast.items.len) and try done(write_cast(world, w, compiled)),
+        .commands => return used(compiled.commands.items.len + compiled.aliases.items.len + compiled.responses.items.len) and try done(write_commands(world, w, compiled)),
+        .scores => return used(compiled.scores.items.len + compiled.fm_patches.items.len + compiled.sid_patches.items.len) and try done(write_scores(world, w, compiled)),
+        .cast => return (compiled.player != .none or used(compiled.cast.items.len + compiled.speeds.items.len + compiled.party.items.len)) and
+            try done(write_cast(w, compiled)),
         .guards => return used(compiled.cue_guards.items.len) and try done(write_guards(world, w, compiled)),
         .goals => return used(compiled.goals.items.len) and try done(write_goals(world, w, compiled)),
-        .spellbooks => return used(compiled.spellbooks.items.len) and try done(write_spellbooks(world, w, compiled)),
+        .spellbooks => return (compiled.spell_prop != .none or used(compiled.spellbooks.items.len)) and try done(write_spellbooks(world, w, compiled)),
         .decisions => return used(compiled.decisions.items.len) and try done(write_decisions(world, w, compiled)),
         .axes => return used(compiled.axes.items.len) and try done(write_axes(w, compiled)),
         .red_lines => return used(compiled.red_lines.items.len) and try done(write_red_lines(world, w, compiled)),
@@ -2548,16 +2502,10 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
         .images => return used(compiled.art.images.len) and try done(write_art(compiled.chunk.allocator, w, compiled.art)),
         .art => {
             const a = compiled.art;
-            if (a.backdrops.len + a.sprites.len + a.areas.len + a.looks.len + a.parts.len == 0) return false;
-            try write_art_bindings(w, a);
-            try w.writeInt(u32, @intCast(a.areas.len), .little);
-            for (a.areas) |area| {
-                try w.writeInt(u32, area.entity.to_int(), .little);
-                for ([_]u16{ area.x, area.y, area.w, area.h }) |v| try w.writeInt(u16, v, .little);
-            }
-            try write_art_looks(w, a);
-            return true;
+            return (a.fade != 0 or used(a.backdrops.len + a.sprites.len + a.areas.len + a.looks.len + a.parts.len + a.cycles.len +
+                a.layers.len + a.scalers.len + a.shades.len + a.palettes.len)) and try done(write_art_section(w, a));
         },
+        .walk => return used(compiled.art.walk_areas.len + compiled.art.walk_tos.len) and try done(write_walk(w, compiled.art)),
         .text => {
             var any = world.display_names.count() > 0;
             for (phrase_mod.ENTRIES) |entry| {
@@ -2567,161 +2515,36 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
             try write_player_text(world, w);
             return true;
         },
-        .cycles => return used(compiled.art.cycles.len) and try done(write_art_cycles(w, compiled.art)),
-        .layers => return used(compiled.art.layers.len) and try done(write_art_layers(w, compiled.art)),
-        .directions => return uses_directions(compiled.art) and try done(write_art_directions(w, compiled.art)),
-        .talks => return uses_talks(compiled.art) and try done(write_art_talks(w, compiled.art)),
-        .score_jumps => {
-            for (compiled.scores.items) |score| {
-                if (score.clock.jumps.len > 0) break;
-            } else return false;
-            try w.writeInt(u32, @intCast(compiled.scores.items.len), .little);
-            for (compiled.scores.items) |score| {
-                try w.writeByte(@intCast(score.clock.jumps.len));
-                for (score.clock.jumps) |j| {
-                    try w.writeAll(&.{ j.from, j.to, @as(u8, if (j.negated) 1 else 0) | @as(u8, if (j.object != null) 2 else 0) | @as(u8, if (j.score != null) 4 else 0) });
-                    if (j.score) |k| try w.writeInt(u16, k, .little);
-                    try w.writeInt(u32, j.subject, .little);
-                    try w.writeInt(u16, j.relation, .little);
-                    if (j.object) |o| try w.writeInt(u32, o, .little);
+        .screen => {
+            const c = compiled;
+            // `log: stays`: an open log fades unless the script says so (D-388).
+            const stays = c.speech == .log and !c.log_fades;
+            if (c.speech == .log and !stays and !c.cards_centred and c.title == null and
+                !used(c.status_lines.items.len + c.buttons.items.len + c.verbsets.items.len)) return false;
+            try w.writeByte(@intFromEnum(c.speech));
+            try w.writeByte(@as(u8, if (stays) SCREEN_LOG_STAYS else 0) | @as(u8, if (c.cards_centred) SCREEN_CARDS_CENTRED else 0) |
+                @as(u8, if (c.title != null) SCREEN_TITLED else 0));
+            if (c.title) |t| try write_str(w, t);
+            try write_status(w, c.status_lines.items);
+            try w.writeByte(@intCast(c.buttons.items.len));
+            for (c.buttons.items) |b| {
+                try write_str(w, b.cue);
+                try write_str(w, b.label);
+                try w.writeByte(b.key);
+                try w.writeByte(@intFromBool(b.waits));
+            }
+            try w.writeByte(@intCast(c.verbsets.items.len));
+            for (c.verbsets.items) |vs| {
+                try w.writeInt(u32, vs.entity.to_int(), .little);
+                try write_str(w, vs.name);
+                try w.writeByte(@intCast(vs.verbs.len));
+                for (vs.verbs) |v| {
+                    for ([_][]const u8{ v.cue, v.label, v.word }) |text| try write_str(w, text);
+                    try w.writeByte(@intFromBool(v.at_range));
                 }
             }
             return true;
         },
-        .score_fades => {
-            for (compiled.scores.items) |score| {
-                if (score.clock.fades.len > 0) break;
-            } else return false;
-            try w.writeInt(u32, @intCast(compiled.scores.items.len), .little);
-            for (compiled.scores.items) |score| {
-                try w.writeByte(@intCast(score.clock.fades.len));
-                for (score.clock.fades) |f| {
-                    try w.writeByte(@intFromEnum(f.param));
-                    try w.writeInt(i16, @intCast(f.target), .little);
-                    try w.writeAll(&.{ f.beats, @as(u8, if (f.negated) 1 else 0) | @as(u8, if (f.object != null) 2 else 0) });
-                    try w.writeInt(u32, f.subject, .little);
-                    try w.writeInt(u16, f.relation, .little);
-                    if (f.object) |o| try w.writeInt(u32, o, .little);
-                }
-            }
-            return true;
-        },
-        .score_leaves => {
-            for (compiled.scores.items) |score| {
-                if (score.clock.leave_at_mark) break;
-            } else return false;
-            try w.writeInt(u32, @intCast(compiled.scores.items.len), .little);
-            for (compiled.scores.items) |score| try w.writeByte(@intFromBool(score.clock.leave_at_mark));
-            return true;
-        },
-        .score_layers => {
-            for (compiled.scores.items) |score| {
-                if (music_clock.has_layers(&score.clock)) break;
-            } else return false;
-            try w.writeInt(u32, @intCast(compiled.scores.items.len), .little);
-            for (compiled.scores.items) |score| {
-                var mask: u8 = 0;
-                for (score.clock.layers, 0..) |l, i| if (l != null) {
-                    mask |= @as(u8, 1) << @intCast(i);
-                };
-                try w.writeByte(mask);
-                for (score.clock.layers) |maybe| if (maybe) |l| {
-                    try w.writeByte(@as(u8, if (l.negated) 1 else 0) | @as(u8, if (l.object != null) 2 else 0));
-                    try w.writeInt(u32, l.subject, .little);
-                    try w.writeInt(u16, l.relation, .little);
-                    if (l.object) |o| try w.writeInt(u32, o, .little);
-                    try w.writeByte(l.fade);
-                };
-            }
-            return true;
-        },
-        .palette_effects => {
-            const art = compiled.art;
-            if (art.shades.len == 0 and art.palettes.len == 0 and art.fade == 0) return false;
-            try w.writeInt(u16, art.fade, .little);
-            try w.writeInt(u16, @intCast(art.shades.len), .little);
-            for (art.shades) |sh| {
-                try w.writeInt(u32, sh.name.to_int(), .little);
-                try w.writeByte(sh.percent);
-                try w.writeInt(u16, @intCast(sh.colours.len), .little);
-                for (sh.colours) |c| try w.writeAll(&.{ c.r, c.g, c.b });
-            }
-            try w.writeInt(u16, @intCast(art.palettes.len), .little);
-            for (art.palettes) |p| {
-                try w.writeInt(u32, p.name.to_int(), .little);
-                try w.writeInt(u16, p.over, .little);
-                try w.writeInt(u16, @intCast(p.recolours.len), .little);
-                for (p.recolours) |r| try w.writeAll(&.{ r.from.r, r.from.g, r.from.b, r.to.r, r.to.g, r.to.b });
-            }
-            return true;
-        },
-        .scalers => {
-            if (compiled.art.scalers.len == 0) return false;
-            try w.writeInt(u16, @intCast(compiled.art.scalers.len), .little);
-            for (compiled.art.scalers) |sc| {
-                try w.writeInt(u32, sc.scene.to_int(), .little);
-                for ([_]u16{ sc.far_y, sc.far_pct, sc.near_y, sc.near_pct }) |v| try w.writeInt(u16, v, .little);
-            }
-            return true;
-        },
-        .walk_areas => {
-            if (compiled.art.walk_areas.len == 0) return false;
-            try w.writeInt(u16, @intCast(compiled.art.walk_areas.len), .little);
-            for (compiled.art.walk_areas) |wa| {
-                try w.writeInt(u32, wa.scene.to_int(), .little);
-                try w.writeByte(@intCast(wa.points.len));
-                for (wa.points) |p| {
-                    try w.writeInt(u16, p.x, .little);
-                    try w.writeInt(u16, p.y, .little);
-                }
-            }
-            return true;
-        },
-        .walk_tos => {
-            if (compiled.art.walk_tos.len == 0) return false;
-            try w.writeInt(u16, @intCast(compiled.art.walk_tos.len), .little);
-            for (compiled.art.walk_tos) |wt| {
-                try w.writeInt(u32, wt.entity.to_int(), .little);
-                try w.writeInt(u16, wt.at.x, .little);
-                try w.writeInt(u16, wt.at.y, .little);
-                try w.writeByte(if (wt.facing) |d| @as(u8, @intFromEnum(d)) + 1 else 0);
-            }
-            return true;
-        },
-        .walk_rules => {
-            const any = for (compiled.art.walk_areas) |wa| {
-                if (wa.ruled()) break true;
-            } else false;
-            if (!any) return false;
-            try w.writeInt(u16, @intCast(compiled.art.walk_areas.len), .little);
-            for (compiled.art.walk_areas) |wa| {
-                try w.writeInt(u32, wa.name.to_int(), .little);
-                try w.writeByte(if (wa.facing) |d| @as(u8, @intFromEnum(d)) + 1 else 0);
-                if (wa.scale) |sc| {
-                    try w.writeByte(1);
-                    for ([_]u16{ sc.far_y, sc.far_pct, sc.near_y, sc.near_pct }) |v| try w.writeInt(u16, v, .little);
-                } else try w.writeByte(0);
-            }
-            return true;
-        },
-        .walk_heights => {
-            const any = for (compiled.art.walk_areas) |wa| {
-                if (wa.height != 0) break true;
-            } else false;
-            if (!any) return false;
-            try w.writeInt(u16, @intCast(compiled.art.walk_areas.len), .little);
-            for (compiled.art.walk_areas) |wa| try w.writeInt(i16, wa.height, .little);
-            return true;
-        },
-        .exits => return used(compiled.exits.items.len) and try done(write_exits(w, compiled.exits.items)),
-        .player => return compiled.player != .none and try done(w.writeInt(u32, compiled.player.to_int(), .little)),
-        .player_unseen => return compiled.player_unseen and try done(w.writeByte(1)),
-        .cards_centred => return compiled.cards_centred and try done(w.writeByte(1)),
-        .log_fades => return compiled.log_fades and try done(w.writeByte(1)),
-        .title => return if (compiled.title) |t| try done(write_str(w, t)) else false,
-        .speech => return compiled.speech != .log and try done(w.writeByte(@intFromEnum(compiled.speech))),
-        .status => return used(compiled.status_lines.items.len) and try done(write_status(w, compiled.status_lines.items)),
-        .spell_prop => return compiled.spell_prop != .none and try done(w.writeInt(u32, compiled.spell_prop.to_int(), .little)),
         .branches => {
             if (compiled.branches.items.len == 0) return false;
             try w.writeByte(@intCast(compiled.branches.items.len));
@@ -2738,180 +2561,6 @@ fn write_section(allocator: std.mem.Allocator, comptime which: Section, w: anyty
                     }
                 }
             }
-            return true;
-        },
-        .speeds => {
-            if (compiled.speeds.items.len == 0) return false;
-            try w.writeInt(u16, @intCast(compiled.speeds.items.len), .little);
-            for (compiled.speeds.items) |sd| {
-                try w.writeInt(u32, sd.actor.to_int(), .little);
-                try w.writeInt(u16, @intCast(sd.speed), .little);
-            }
-            return true;
-        },
-        .duel_bouts => {
-            var any = false;
-            for (compiled.duels.items) |decl| any = any or decl.deal.len + decl.stumped.len > 0;
-            if (!any) return false;
-            try w.writeByte(@intCast(compiled.duels.items.len));
-            for (compiled.duels.items) |decl| {
-                try w.writeByte(@intCast(decl.deal.len));
-                for (decl.deal) |who| try w.writeInt(u32, who.to_int(), .little);
-                try w.writeByte(@intCast(decl.stumped.len));
-                for (decl.stumped) |st| {
-                    try w.writeInt(u32, st.fighter.to_int(), .little);
-                    try w.writeByte(@intCast(st.lines.len));
-                    for (st.lines) |line| try write_text_ref(world, w, line);
-                }
-            }
-            return true;
-        },
-        .party => {
-            if (compiled.party.items.len == 0) return false;
-            try w.writeByte(@intCast(compiled.party.items.len));
-            for (compiled.party.items) |member| try w.writeInt(u32, member.to_int(), .little);
-            return true;
-        },
-        .button_waits => {
-            var count: u8 = 0;
-            for (compiled.buttons.items) |b| count += @intFromBool(b.waits);
-            if (count == 0) return false;
-            try w.writeByte(count);
-            for (compiled.buttons.items, 0..) |b, i| if (b.waits) try w.writeByte(@intCast(i));
-            return true;
-        },
-        .buttons => {
-            if (compiled.buttons.items.len == 0) return false;
-            try w.writeByte(@intCast(compiled.buttons.items.len));
-            for (compiled.buttons.items) |b| {
-                try write_str(w, b.cue);
-                try write_str(w, b.label);
-                try w.writeByte(b.key);
-            }
-            return true;
-        },
-        .verbsets => {
-            if (compiled.verbsets.items.len == 0) return false;
-            try w.writeByte(@intCast(compiled.verbsets.items.len));
-            for (compiled.verbsets.items) |vs| {
-                try w.writeInt(u32, vs.entity.to_int(), .little);
-                try write_str(w, vs.name);
-                try w.writeByte(@intCast(vs.verbs.len));
-                for (vs.verbs) |v| {
-                    try write_str(w, v.cue);
-                    try write_str(w, v.label);
-                    try write_str(w, v.word);
-                    try w.writeByte(if (v.at_range) 1 else 0);
-                }
-            }
-            return true;
-        },
-        .draft_rules => {
-            var rand_count: u32 = 0;
-            for (compiled.drafts.items) |d| {
-                if (d.kind == .random) rand_count += 1;
-            }
-            if (rand_count == 0) return false;
-            try w.writeInt(u32, rand_count, .little);
-            for (compiled.drafts.items, 0..) |d, idx| {
-                if (d.kind != .random) continue;
-                try w.writeInt(u32, @intCast(idx), .little);
-                try w.writeByte(if (d.rule.palindrome) 1 else 0);
-                try w.writeByte(@intFromEnum(d.rule.max_note));
-                try w.writeByte(d.rule.required_mask);
-            }
-            return true;
-        },
-        .fm_patches => return used(compiled.fm_patches.items.len) and try done(write_fm_patches(w, compiled.fm_patches.items)),
-        .sid_patches => return used(compiled.sid_patches.items.len) and try done(write_sid_patches(w, compiled.sid_patches.items)),
-        .regions => {
-            if (compiled.regions.items.len == 0) return false;
-            try w.writeInt(u32, @intCast(compiled.regions.items.len), .little);
-            for (compiled.regions.items) |rg| {
-                try w.writeInt(u32, rg.entity.to_int(), .little);
-                try w.writeInt(u16, @intCast(rg.rooms.len), .little);
-                for (rg.rooms) |room| try w.writeInt(u32, room.to_int(), .little);
-            }
-            return true;
-        },
-        .responses => {
-            if (compiled.responses.items.len == 0) return false;
-            try w.writeInt(u32, @intCast(compiled.responses.items.len), .little);
-            for (compiled.responses.items) |r| {
-                try w.writeInt(u32, r.entity.to_int(), .little);
-                try write_str(w, r.cue);
-                try write_str(w, r.text);
-            }
-            return true;
-        },
-        .kept => {
-            if (world.kept_relations.items.len == 0) return false;
-            try write_str(w, compiled.profile_key());
-            try w.writeInt(u32, @intCast(world.kept_relations.items.len), .little);
-            for (world.kept_relations.items) |name| {
-                const relation = world.lookup_relation(name) orelse return error.InvalidKeptRelation;
-                try w.writeInt(u16, relation.to_int(), .little);
-            }
-            return true;
-        },
-        .ranges => {
-            var count: u32 = 0;
-            for (world.value_bounds.items) |b| if (!b.axis) {
-                count += 1;
-            };
-            if (count == 0) return false;
-            try w.writeInt(u32, count, .little);
-            for (world.value_bounds.items) |b| if (!b.axis) {
-                try w.writeInt(u16, b.relation.to_int(), .little);
-                try w.writeInt(i64, b.min, .little);
-                try w.writeInt(i64, b.max, .little);
-            };
-            return true;
-        },
-        .or_groups => {
-            var guard_rows: u32 = 0;
-            for (compiled.cue_guards.items) |guard| for (guard.clauses) |c| {
-                if (c.group != 0) guard_rows += 1;
-            };
-            var rule_rows: u32 = 0;
-            for (compiled.reactive_rules.items) |rule| for (rule.clauses) |c| {
-                if (c.group != 0) rule_rows += 1;
-            };
-            if (guard_rows + rule_rows == 0) return false;
-            try w.writeInt(u32, guard_rows, .little);
-            for (compiled.cue_guards.items, 0..) |guard, g| for (guard.clauses, 0..) |c, k| if (c.group != 0) {
-                try w.writeInt(u32, @intCast(g), .little);
-                try w.writeInt(u16, @intCast(k), .little);
-                try w.writeByte(c.group);
-            };
-            try w.writeInt(u32, rule_rows, .little);
-            for (compiled.reactive_rules.items, 0..) |rule, r| for (rule.clauses, 0..) |c, k| if (c.group != 0) {
-                try w.writeInt(u32, @intCast(r), .little);
-                try w.writeInt(u16, @intCast(k), .little);
-                try w.writeByte(c.group);
-            };
-            return true;
-        },
-        .negated_guards => {
-            var guard_pairs: u32 = 0;
-            for (compiled.cue_guards.items) |guard| for (guard.clauses) |c| {
-                if (c.negated) guard_pairs += 1;
-            };
-            var rule_pairs: u32 = 0;
-            for (compiled.reactive_rules.items) |rule| for (rule.clauses) |c| {
-                if (c.negated) rule_pairs += 1;
-            };
-            if (guard_pairs + rule_pairs == 0) return false;
-            try w.writeInt(u32, guard_pairs, .little);
-            for (compiled.cue_guards.items, 0..) |guard, g| for (guard.clauses, 0..) |c, k| if (c.negated) {
-                try w.writeInt(u32, @intCast(g), .little);
-                try w.writeInt(u16, @intCast(k), .little);
-            };
-            try w.writeInt(u32, rule_pairs, .little);
-            for (compiled.reactive_rules.items, 0..) |rule, r| for (rule.clauses, 0..) |c, k| if (c.negated) {
-                try w.writeInt(u32, @intCast(r), .little);
-                try w.writeInt(u16, @intCast(k), .little);
-            };
             return true;
         },
     }
@@ -3018,28 +2667,21 @@ const SectionTable = struct {
     }
 };
 
-/// Untrusted input: section lengths stay inside the payload, a known tag appears once, flag
-/// bits other than `SECTION_REQUIRED` are zero, and an unknown section is skipped only when it
-/// is optional.
+/// Untrusted input: section lengths stay inside the payload, every tag is one this reader knows,
+/// and each appears once.
 fn read_section_table(payload: []const u8) !SectionTable {
     var table = SectionTable{};
     var at: usize = 0;
     while (at < payload.len) {
         if (payload.len - at < SECTION_HEADER_LEN) return error.InvalidSection;
         const t: [4]u8 = payload[at..][0..4].*;
-        const flags = payload[at + 4];
-        const len = std.mem.readInt(u32, payload[at + 5 ..][0..4], .little);
+        const len = std.mem.readInt(u32, payload[at + 4 ..][0..4], .little);
         at += SECTION_HEADER_LEN;
-        if (flags & ~SECTION_REQUIRED != 0) return error.InvalidSection;
         if (len > payload.len - at) return error.InvalidSection;
-        const bytes = payload[at .. at + len];
+        const which = Section.from_tag(t) orelse return error.UnknownSection;
+        if (table.get(which) != null) return error.InvalidSection;
+        table.bytes[@intFromEnum(which)] = payload[at .. at + len];
         at += len;
-        const which = Section.from_tag(t) orelse {
-            if (flags & SECTION_REQUIRED != 0) return error.UnknownRequiredSection;
-            continue;
-        };
-        if (table.bytes[@intFromEnum(which)] != null) return error.InvalidSection;
-        table.bytes[@intFromEnum(which)] = bytes;
     }
     if (table.get(.names) == null or table.get(.code) == null) return error.InvalidSection;
     return table;
@@ -3048,6 +2690,161 @@ fn read_section_table(payload: []const u8) !SectionTable {
 /// A section's reader must use every byte of it.
 fn finish(stream: *const std.Io.Reader) !void {
     if (stream.seek != stream.end) return error.InvalidSection;
+}
+
+/// Untrusted: each region and room names an entity the package holds, a region is not one of its
+/// own rooms nor listed twice, and a room appears once per region (D-273).
+fn read_regions(allocator: std.mem.Allocator, world: *const World, reader: anytype, regions: *std.ArrayListUnmanaged(codegen_mod.Region)) !void {
+    const count = try reader.takeInt(u32, .little);
+    if (count > MAX_REGIONS) return error.InvalidRegion;
+    try regions.ensureTotalCapacity(allocator, count);
+    for (0..count) |_| {
+        const entity = EntityId.from_int(try reader.takeInt(u32, .little));
+        if (world.get_entity_name(entity) == null) return error.InvalidRegion;
+        for (regions.items) |prior| if (prior.entity == entity) return error.InvalidRegion;
+        const n = try reader.takeInt(u16, .little);
+        if (n == 0 or n > parser_mod.MAX_REGION_ROOMS) return error.InvalidRegion;
+        const rooms = try allocator.alloc(EntityId, n);
+        errdefer allocator.free(rooms);
+        for (rooms, 0..) |*slot, k| {
+            const room = EntityId.from_int(try reader.takeInt(u32, .little));
+            if (world.get_entity_name(room) == null or room == entity or
+                std.mem.indexOfScalar(EntityId, rooms[0..k], room) != null) return error.InvalidRegion;
+            slot.* = room;
+        }
+        regions.appendAssumeCapacity(.{ .entity = entity, .rooms = rooms });
+    }
+}
+
+/// Untrusted: a random draft's reverse is a fixed one that names it back, and the whole pool can
+/// be drawn with no two alike (D-329).
+fn pair_random_drafts(drafts: []draft_mod.CompiledDraft) !void {
+    var any = false;
+    for (drafts) |d| {
+        if (d.kind != .random) continue;
+        any = true;
+        const reverse = d.inverse orelse continue;
+        for (drafts) |*other| {
+            if (other.entity != reverse) continue;
+            if (other.kind != .fixed or other.inverse != d.entity) return error.InvalidDraftRule;
+            other.kind = .random_reverse;
+            break;
+        } else return error.InvalidDraftRule;
+    }
+    if (any) draft_mod.validate_pool(drafts) catch return error.InvalidDraftRule;
+}
+
+/// A duel's deal and its fighters' stumped lines (D-226), each within a script's limits. The
+/// declaration owns each list as it is allocated, so a failure part way frees it with the duel.
+fn read_duel_bouts(allocator: std.mem.Allocator, world: *const World, reader: anytype, decl: *duel_mod.Declaration) !void {
+    const deal_n = try reader.takeByte();
+    if (deal_n > duel_mod.MAX_DEAL) return error.InvalidDuelConfig;
+    const deal = try allocator.alloc(EntityId, deal_n);
+    decl.deal = deal;
+    for (deal) |*who| {
+        who.* = EntityId.from_int(try reader.takeInt(u32, .little));
+        if (world.get_entity_name(who.*) == null) return error.InvalidDuelConfig;
+    }
+    const stumped_n = try reader.takeByte();
+    if (stumped_n > duel_mod.MAX_DEAL) return error.InvalidDuelConfig;
+    const stumped = try allocator.alloc(duel_mod.Stumped, stumped_n);
+    for (stumped) |*st| st.* = .{ .fighter = .none, .lines = &.{} };
+    decl.stumped = stumped;
+    for (stumped) |*st| {
+        st.fighter = EntityId.from_int(try reader.takeInt(u32, .little));
+        if (world.get_entity_name(st.fighter) == null) return error.InvalidDuelConfig;
+        const line_n = try reader.takeByte();
+        if (line_n == 0 or line_n > duel_mod.MAX_STUMPED_LINES) return error.InvalidDuelConfig;
+        const lines = try allocator.alloc([]const u8, line_n);
+        st.lines = lines;
+        for (lines) |*line| line.* = try read_text_ref(world, reader);
+    }
+}
+
+/// Untrusted: each row names an entity the package holds, a cue in the words a script may write,
+/// and words to say; a cue appears once per entity (D-272).
+fn read_responses(allocator: std.mem.Allocator, world: *const World, reader: anytype, responses: *std.ArrayListUnmanaged(command_mod.Response)) !void {
+    const count = try reader.takeInt(u32, .little);
+    if (count > MAX_RESPONSES) return error.InvalidResponse;
+    try responses.ensureTotalCapacity(allocator, count);
+    for (0..count) |_| {
+        const entity = EntityId.from_int(try reader.takeInt(u32, .little));
+        if (world.get_entity_name(entity) == null) return error.InvalidResponse;
+        const cue = try read_str(allocator, reader);
+        errdefer allocator.free(cue);
+        const text = try read_str(allocator, reader);
+        errdefer allocator.free(text);
+        if (text.len == 0) return error.InvalidResponse;
+        for (cue) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '_') return error.InvalidResponse;
+        for (responses.items) |prior| {
+            if (prior.entity == entity and std.mem.eql(u8, prior.cue, cue)) return error.InvalidResponse;
+        }
+        responses.appendAssumeCapacity(.{ .entity = entity, .cue = cue, .text = text });
+    }
+}
+
+/// Untrusted: as many buttons, labels as long, and keys as a script may write.
+fn read_buttons(allocator: std.mem.Allocator, reader: anytype, buttons: *std.ArrayListUnmanaged(command_mod.ButtonDecl)) !void {
+    const count = try reader.takeByte();
+    if (count > command_mod.MAX_BUTTONS) return error.InvalidButton;
+    try buttons.ensureTotalCapacity(allocator, count);
+    for (0..count) |_| {
+        const cue = try read_str(allocator, reader);
+        errdefer allocator.free(cue);
+        const label = try read_str(allocator, reader);
+        errdefer allocator.free(label);
+        const key = try reader.takeByte();
+        const waits = try read_flag_or(reader, error.InvalidButton);
+        if (cue.len == 0 or label.len == 0 or label.len > command_mod.MAX_BUTTON_LABEL or
+            (key != 0 and !command_mod.ButtonDecl.valid_key(key))) return error.InvalidButton;
+        buttons.appendAssumeCapacity(.{ .cue = cue, .label = label, .key = key, .waits = waits });
+    }
+}
+
+/// Untrusted: each set is named once by an entity the package holds, with verbs as a script may
+/// write them and no cue twice (D-319).
+fn read_verbsets(allocator: std.mem.Allocator, world: *const World, reader: anytype, verbsets: *std.ArrayListUnmanaged(command_mod.VerbSetDecl)) !void {
+    const count = try reader.takeByte();
+    if (count > command_mod.MAX_VERBSETS) return error.InvalidVerbSet;
+    try verbsets.ensureTotalCapacity(allocator, count);
+    for (0..count) |_| {
+        const entity = EntityId.from_int(try reader.takeInt(u32, .little));
+        if (world.get_entity_name(entity) == null) return error.InvalidVerbSet;
+        const name = try read_str(allocator, reader);
+        errdefer allocator.free(name);
+        if (name.len == 0) return error.InvalidVerbSet;
+        for (verbsets.items) |prior| {
+            if (std.mem.eql(u8, prior.name, name)) return error.InvalidVerbSet;
+        }
+        const verb_count = try reader.takeByte();
+        if (verb_count == 0 or verb_count > command_mod.MAX_VERBS_PER_SET) return error.InvalidVerbSet;
+        const verbs = try allocator.alloc(command_mod.VerbDecl, verb_count);
+        var initialized: usize = 0;
+        errdefer {
+            for (verbs[0..initialized]) |*v| v.deinit_owned(allocator);
+            allocator.free(verbs);
+        }
+        for (0..verb_count) |vi| {
+            const cue = try read_str(allocator, reader);
+            errdefer allocator.free(cue);
+            const label = try read_str(allocator, reader);
+            errdefer allocator.free(label);
+            const word = try read_str(allocator, reader);
+            errdefer allocator.free(word);
+            const at_range = try read_flag_or(reader, error.InvalidVerbSet);
+            if (cue.len == 0 or label.len == 0 or label.len > command_mod.MAX_VERB_LABEL or
+                word.len == 0 or word.len > command_mod.MAX_VERB_WORD)
+            {
+                return error.InvalidVerbSet;
+            }
+            for (verbs[0..vi]) |prior| {
+                if (std.mem.eql(u8, prior.cue, cue)) return error.InvalidVerbSet;
+            }
+            verbs[vi] = .{ .cue = cue, .label = label, .word = word, .at_range = at_range };
+            initialized += 1;
+        }
+        verbsets.appendAssumeCapacity(.{ .name = name, .entity = entity, .verbs = verbs });
+    }
 }
 
 /// Loads and validates a binary package stream into a World, SpatialSystem, and CompiledProgram (P15-02, D-018).
@@ -3070,10 +2867,6 @@ pub fn load_package_linked(
     world: *World,
     spatial: ?*SpatialSystem,
 ) !CompiledProgram {
-    // Each section's `comptime linked.contains` check is evaluated at compile time, and the
-    // checks together pass Zig's default 1000 backward branches once there are more than 52
-    // sections (SPCH, D-332). Raising the quota changes no code the reader runs.
-    @setEvalBranchQuota(10_000);
     var raw_header: [16]u8 = undefined;
     const bytes_read = try reader.readSliceShort(&raw_header);
     if (bytes_read < raw_header.len) return error.EndOfStream;
@@ -3098,6 +2891,8 @@ pub fn load_package_linked(
     }
 
     // Names: every entity and relation, so later sections can refer to them by id.
+    var profile_buf: [parser_mod.MAX_PROFILE_KEY]u8 = undefined;
+    var profile_len: u8 = 0;
     {
         var stream: std.Io.Reader = .fixed(table.get(.names).?);
         const pr = &stream;
@@ -3112,18 +2907,35 @@ pub fn load_package_linked(
             const name = try read_str(allocator, pr);
             defer allocator.free(name);
             const flags = try pr.takeByte();
-            const low = flags & 0x0f;
-            if (low & ~@as(u8, 0x03) != 0) return error.InvalidRelationKind;
-            const relation = try world.intern_relation(name, if (low & 0x01 != 0) .property else .set);
-            if (low & 0x02 != 0) world.claim_relation(relation);
+            const relation = try world.intern_relation(name, if (flags & RELATION_PROPERTY != 0) .property else .set);
+            if (flags & RELATION_CLAIMED != 0) world.claim_relation(relation);
             const kind = std.enums.fromInt(world_mod.ObjectKind, flags >> 4) orelse return error.InvalidRelationKind;
             world.declare_object_kind(relation, kind) catch return error.InvalidRelationKind;
+            if (flags & RELATION_KEPT != 0) try world.keep_relation(relation);
+            if (flags & RELATION_RANGED != 0) {
+                const min = try pr.takeInt(i64, .little);
+                const max = try pr.takeInt(i64, .little);
+                world.range_relation(relation, min, max) catch return error.InvalidRangeConfig;
+            }
         }
+        // Untrusted: a key as the compiler allows it, when a relation is kept and only then (D-360).
+        const key_len = try pr.takeInt(u16, .little);
+        if (key_len > parser_mod.MAX_PROFILE_KEY or (key_len > 0) != (world.kept_relations.items.len > 0)) return error.InvalidKeptConfig;
+        try pr.readSliceAll(profile_buf[0..key_len]);
+        for (profile_buf[0..key_len]) |c| if (!(std.ascii.isAlphanumeric(c) or c == '-' or c == '_')) return error.InvalidKeptConfig;
+        profile_len = @intCast(key_len);
         try finish(pr);
     }
 
-    // Places: marks, walkways, and hotspots.
+    // Places: marks, walkways, hotspots, exits, and regions.
     var waypoint_count: usize = 0;
+    var exits: std.ArrayListUnmanaged(spatial_mod.Exit) = .empty;
+    errdefer free_exits(allocator, &exits);
+    var regions: std.ArrayListUnmanaged(codegen_mod.Region) = .empty;
+    errdefer {
+        for (regions.items) |rg| allocator.free(rg.rooms);
+        regions.deinit(allocator);
+    }
     if (comptime linked.contains(.places)) if (table.get(.places)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
         const pr = &stream;
@@ -3165,6 +2977,8 @@ pub fn load_package_linked(
             defer allocator.free(desc);
             if (spatial) |sp| try sp.add_hotspot(EntityId.from_int(ent_int), EntityId.from_int(room_int), .{ .x = x, .y = y }, radius, name, desc);
         }
+        exits = try read_exits(allocator, pr, world, spatial);
+        try read_regions(allocator, world, pr, &regions);
         try finish(pr);
     };
 
@@ -3279,16 +3093,50 @@ pub fn load_package_linked(
                 else => return error.InvalidWhenEdge,
             };
             const each_bytes = try pr.takeArray(2);
-            const clause_count = try pr.takeInt(u16, .little);
-            if (clause_count > MAX_GUARD_CLAUSES) return error.InvalidSection;
-            const clauses = try allocator.alloc(PatternClause, clause_count);
+            const clauses = try read_clauses(allocator, pr);
             var clauses_owned = true;
             errdefer if (clauses_owned) allocator.free(clauses);
-            for (clauses) |*cl| cl.* = try read_pattern_clause(pr);
             var rule = CompiledWhenRule{ .clauses = clauses, .target_entity = EntityId.from_int(tent), .priority = priority, .handler_pc = handler_pc, .edge = edge };
             try read_each(&rule, each_bytes.*);
+            // An arrival, expiry, or stop rule's clauses are never negated, and only a plain
+            // rising rule may branch (D-271, D-349).
+            for (clauses) |cl| {
+                if (edge != .rising and (cl.negated or cl.group != 0)) return error.InvalidCueGuard;
+                if (rule.each and cl.group != 0) return error.InvalidCueGuard;
+            }
             try reactive_rules.append(rule);
             clauses_owned = false;
+        }
+        try finish(pr);
+    };
+
+    // Guards: what a cue handler's `where` asks before it runs.
+    var cue_guards = std.ArrayListUnmanaged(codegen_mod.CueGuard).empty;
+    errdefer {
+        for (cue_guards.items) |guard| allocator.free(guard.clauses);
+        cue_guards.deinit(allocator);
+    }
+    if (comptime linked.contains(.guards)) if (table.get(.guards)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        const pr = &stream;
+        const count = try pr.takeInt(u32, .little);
+        if (count > MAX_CUE_GUARDS) return error.InvalidCueGuard;
+        try cue_guards.ensureTotalCapacity(allocator, count);
+        for (0..count) |_| {
+            const handler_pc = try pr.takeInt(u32, .little);
+            // A guard belongs to a cue handler: the first of its signature or a chained one.
+            if (handler_pc >= code_len) return error.InvalidCueGuard;
+            if (!is_first_handler(&cue_handler_entries, handler_pc) and !is_chained_handler(&cue_handler_chain, handler_pc)) return error.InvalidCueGuard;
+            var guard = codegen_mod.CueGuard{ .handler_pc = handler_pc, .clauses = &.{} };
+            for (&guard.param_slots) |*slot| {
+                const raw = try pr.takeByte();
+                slot.* = if (raw == NO_GUARD_SLOT) null else if (raw < 8) raw else return error.InvalidCueGuard;
+            }
+            const clauses = try read_clauses(allocator, pr);
+            errdefer allocator.free(clauses);
+            if (clauses.len == 0) return error.InvalidCueGuard;
+            guard.clauses = clauses;
+            cue_guards.appendAssumeCapacity(guard);
         }
         try finish(pr);
     };
@@ -3306,53 +3154,24 @@ pub fn load_package_linked(
             const ent_raw = try pr.takeInt(u32, .little);
             var notes: draft_mod.Notes = undefined;
             for (&notes) |*n| n.* = draft_mod.Note.from_int(try pr.takeByte()) orelse return error.InvalidDraftNote;
-            const has_inverse = try pr.takeByte();
             const inv_raw = try pr.takeInt(u32, .little);
-            if (ent_raw == 0 or ent_raw > entity_limit) return error.InvalidDraftEntity;
-            if (has_inverse > 1) return error.InvalidDraftEntity;
-            if (has_inverse == 1 and (inv_raw == 0 or inv_raw > entity_limit)) return error.InvalidDraftEntity;
-            try drafts.append(.{ .entity = EntityId.from_int(ent_raw), .notes = notes, .inverse = if (has_inverse == 1) EntityId.from_int(inv_raw) else null });
-        }
-        try finish(pr);
-    };
-    if (comptime linked.contains(.draft_rules)) if (table.get(.draft_rules)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        const pr = &stream;
-        const rule_count = try pr.takeInt(u32, .little);
-        if (rule_count == 0 or rule_count > drafts.items.len) return error.InvalidDraftRule;
-        for (0..rule_count) |_| {
-            const idx = try pr.takeInt(u32, .little);
-            const r_flags = try pr.takeByte();
-            const max_raw = try pr.takeByte();
-            const req_mask = try pr.takeByte();
-            if (idx >= drafts.items.len) return error.InvalidDraftRule;
-            if ((r_flags & ~@as(u8, 1)) != 0) return error.InvalidDraftRule;
-            const max_note = draft_mod.Note.from_int(max_raw) orelse return error.InvalidDraftRule;
-            const d = &drafts.items[idx];
-            if (d.kind != .fixed) return error.InvalidDraftRule;
-            const is_pal = (r_flags & 1) != 0;
-            if (is_pal and d.inverse != null) return error.InvalidDraftRule;
-            d.kind = .random;
-            d.rule = .{
-                .palindrome = is_pal,
-                .max_note = max_note,
-                .required_mask = req_mask,
-            };
-            if (d.inverse) |inv_ent| {
-                var found_inv = false;
-                for (drafts.items) |*other| {
-                    if (other.entity == inv_ent) {
-                        if (other.kind != .fixed or other.inverse != d.entity) return error.InvalidDraftRule;
-                        other.kind = .random_reverse;
-                        found_inv = true;
-                        break;
-                    }
-                }
-                if (!found_inv) return error.InvalidDraftRule;
+            if (ent_raw == 0 or ent_raw > entity_limit or inv_raw > entity_limit) return error.InvalidDraftEntity;
+            var draft = draft_mod.CompiledDraft{ .entity = EntityId.from_int(ent_raw), .notes = notes, .inverse = if (inv_raw == 0) null else EntityId.from_int(inv_raw) };
+            if (try read_flag_or(pr, error.InvalidDraftRule)) {
+                const rule = try pr.takeArray(3);
+                if (rule[0] > 1) return error.InvalidDraftRule;
+                draft.kind = .random;
+                draft.rule = .{
+                    .palindrome = rule[0] == 1,
+                    .max_note = draft_mod.Note.from_int(rule[1]) orelse return error.InvalidDraftRule,
+                    .required_mask = rule[2],
+                };
+                if (draft.rule.palindrome and draft.inverse != null) return error.InvalidDraftRule;
             }
+            try drafts.append(draft);
         }
         try finish(pr);
-        draft_mod.validate_pool(drafts.items) catch return error.InvalidDraftRule;
+        try pair_random_drafts(drafts.items);
     };
 
     var societies = std.array_list.Managed(society_mod.Declaration).init(allocator);
@@ -3388,38 +3207,7 @@ pub fn load_package_linked(
                 decl.deinit_owned(allocator);
                 return err;
             };
-        }
-        try finish(&stream);
-    };
-    // Each duel's deal and stumped lines (D-226), written only when a script has some.
-    if (comptime linked.contains(.duel_bouts)) if (table.get(.duel_bouts)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        const count = try stream.takeByte();
-        // Untrusted: one entry per duel the package holds, each within a script's limits.
-        if (count != duels.items.len) return error.InvalidDuelConfig;
-        for (duels.items) |*decl| {
-            const deal_n = try stream.takeByte();
-            if (deal_n > duel_mod.MAX_DEAL) return error.InvalidDuelConfig;
-            const deal = try allocator.alloc(EntityId, deal_n);
-            decl.deal = deal;
-            for (deal) |*who| {
-                who.* = EntityId.from_int(try stream.takeInt(u32, .little));
-                if (world.get_entity_name(who.*) == null) return error.InvalidDuelConfig;
-            }
-            const stumped_n = try stream.takeByte();
-            if (stumped_n > duel_mod.MAX_DEAL) return error.InvalidDuelConfig;
-            const stumped = try allocator.alloc(duel_mod.Stumped, stumped_n);
-            for (stumped) |*st| st.* = .{ .fighter = .none, .lines = &.{} };
-            decl.stumped = stumped;
-            for (stumped) |*st| {
-                st.fighter = EntityId.from_int(try stream.takeInt(u32, .little));
-                if (world.get_entity_name(st.fighter) == null) return error.InvalidDuelConfig;
-                const line_n = try stream.takeByte();
-                if (line_n == 0 or line_n > duel_mod.MAX_STUMPED_LINES) return error.InvalidDuelConfig;
-                const lines = try allocator.alloc([]const u8, line_n);
-                st.lines = lines;
-                for (lines) |*line| line.* = try read_text_ref(world, &stream);
-            }
+            try read_duel_bouts(allocator, world, &stream, &duels.items[duels.items.len - 1]);
         }
         try finish(&stream);
     };
@@ -3484,6 +3272,11 @@ pub fn load_package_linked(
         for (commands.items) |*decl| decl.deinit_owned(allocator);
         commands.deinit();
     }
+    var responses: std.ArrayListUnmanaged(command_mod.Response) = .empty;
+    errdefer {
+        for (responses.items) |*r| r.deinit_owned(allocator);
+        responses.deinit(allocator);
+    }
     var aliases = std.array_list.Managed(command_mod.AliasDecl).init(allocator);
     errdefer {
         for (aliases.items) |*decl| decl.deinit_owned(allocator);
@@ -3511,6 +3304,7 @@ pub fn load_package_linked(
                 return err;
             };
         }
+        try read_responses(allocator, world, &stream, &responses);
         try finish(&stream);
     };
     var fm_patches = std.array_list.Managed(mml.FmPatchDecl).init(allocator);
@@ -3518,27 +3312,20 @@ pub fn load_package_linked(
         for (fm_patches.items) |*p| p.deinit_owned(allocator);
         fm_patches.deinit();
     }
-    if (comptime linked.contains(.fm_patches)) if (table.get(.fm_patches)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        try read_fm_patches(allocator, &stream, &fm_patches);
-        try finish(&stream);
-    };
     var sid_patches = std.array_list.Managed(mml.SidPatchDecl).init(allocator);
     errdefer {
         for (sid_patches.items) |*p| p.deinit_owned(allocator);
         sid_patches.deinit();
     }
-    if (comptime linked.contains(.sid_patches)) if (table.get(.sid_patches)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        try read_sid_patches(allocator, &stream, fm_patches.items, &sid_patches);
-        try finish(&stream);
-    };
     var scores = std.array_list.Managed(mml.ScoreDecl).init(allocator);
     errdefer {
         for (scores.items) |*decl| decl.deinit_owned(allocator);
         scores.deinit();
     }
     if (comptime linked.contains(.scores)) if (table.get(.scores)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        try read_fm_patches(allocator, &stream, &fm_patches);
+        try read_sid_patches(allocator, &stream, fm_patches.items, &sid_patches);
         const fm_names = try allocator.alloc([]const u8, fm_patches.items.len);
         defer allocator.free(fm_names);
         for (fm_patches.items, 0..) |decl, i| fm_names[i] = decl.name;
@@ -3546,7 +3333,6 @@ pub fn load_package_linked(
         defer allocator.free(sid_names);
         for (sid_patches.items, 0..) |decl, i| sid_names[i] = decl.name;
         const resolver = mml.InstrumentResolver{ .fm_names = fm_names, .sid_names = sid_names };
-        var stream: std.Io.Reader = .fixed(bytes);
         const count = try stream.takeInt(u32, .little);
         if (count > 256) return error.InvalidScoreConfig;
         for (0..count) |_| {
@@ -3556,37 +3342,25 @@ pub fn load_package_linked(
                 return err;
             };
         }
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.score_jumps)) if (table.get(.score_jumps)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        try read_score_jumps(allocator, world, &stream, scores.items);
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.score_fades)) if (table.get(.score_fades)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        try read_score_fades(allocator, world, &stream, scores.items);
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.score_leaves)) if (table.get(.score_leaves)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        if (try stream.takeInt(u32, .little) != scores.items.len) return error.InvalidScoreConfig;
-        for (scores.items) |*score| {
-            const flag = try stream.takeByte();
-            if (flag > 1 or (flag == 1 and !score.clock.has_marks())) return error.InvalidScoreConfig;
-            score.clock.leave_at_mark = flag == 1;
-        }
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.score_layers)) if (table.get(.score_layers)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        try read_score_layers(world, &stream, scores.items);
+        try read_score_changes(allocator, world, &stream, scores.items);
         try finish(&stream);
     };
     var cast = std.ArrayListUnmanaged(codegen_mod.CastPlace).empty;
     errdefer cast.deinit(allocator);
+    var player: EntityId = .none;
+    var player_unseen = false;
+    var speeds: std.ArrayListUnmanaged(codegen_mod.ActorSpeed) = .empty;
+    errdefer speeds.deinit(allocator);
+    var party: std.ArrayListUnmanaged(EntityId) = .empty;
+    errdefer party.deinit(allocator);
     if (comptime linked.contains(.cast)) if (table.get(.cast)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
+        player = EntityId.from_int(try stream.takeInt(u32, .little));
+        // Untrusted: the player must be an entity the package named, and an unseen player needs
+        // a player.
+        if (player != .none and world.get_entity_name(player) == null) return error.InvalidPlayer;
+        player_unseen = try read_flag_or(&stream, error.InvalidPlayer);
+        if (player_unseen and player == .none) return error.InvalidPlayer;
         const count = try stream.takeInt(u32, .little);
         if (count > MAX_CAST) return error.InvalidCastConfig;
         try cast.ensureTotalCapacity(allocator, count);
@@ -3595,108 +3369,24 @@ pub fn load_package_linked(
             const mark = try read_waypoint(&stream, waypoint_count);
             cast.appendAssumeCapacity(.{ .actor = actor, .mark = mark });
         }
-        try finish(&stream);
-    };
-    var cue_guards = std.ArrayListUnmanaged(codegen_mod.CueGuard).empty;
-    errdefer {
-        for (cue_guards.items) |guard| allocator.free(guard.clauses);
-        cue_guards.deinit(allocator);
-    }
-    if (comptime linked.contains(.guards)) if (table.get(.guards)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        const pr = &stream;
-        const count = try pr.takeInt(u32, .little);
-        if (count > MAX_CUE_GUARDS) return error.InvalidCueGuard;
-        try cue_guards.ensureTotalCapacity(allocator, count);
-        for (0..count) |_| {
-            const handler_pc = try pr.takeInt(u32, .little);
-            // A guard belongs to a cue handler: the first of its signature or a chained one.
-            if (handler_pc >= code_len) return error.InvalidCueGuard;
-            if (!is_first_handler(&cue_handler_entries, handler_pc) and !is_chained_handler(&cue_handler_chain, handler_pc)) return error.InvalidCueGuard;
-            var guard = codegen_mod.CueGuard{ .handler_pc = handler_pc, .clauses = &.{} };
-            for (&guard.param_slots) |*slot| {
-                const raw = try pr.takeByte();
-                slot.* = if (raw == NO_GUARD_SLOT) null else if (raw < 8) raw else return error.InvalidCueGuard;
-            }
-            const clause_count = try pr.takeInt(u16, .little);
-            if (clause_count == 0 or clause_count > MAX_GUARD_CLAUSES) return error.InvalidCueGuard;
-            const clauses = try allocator.alloc(PatternClause, clause_count);
-            errdefer allocator.free(clauses);
-            for (clauses) |*cl| cl.* = try read_pattern_clause(pr);
-            guard.clauses = clauses;
-            cue_guards.appendAssumeCapacity(guard);
+        // One speed per named actor, each in the range a script may write.
+        const speed_count = try stream.takeInt(u16, .little);
+        if (speed_count > world.entity_names.items.len) return error.InvalidSpeed;
+        try speeds.ensureTotalCapacity(allocator, speed_count);
+        for (0..speed_count) |_| {
+            const actor = EntityId.from_int(try stream.takeInt(u32, .little));
+            const speed = try stream.takeInt(u16, .little);
+            if (world.get_entity_name(actor) == null or speed < 1 or speed > parser_speed_cap) return error.InvalidSpeed;
+            speeds.appendAssumeCapacity(.{ .actor = actor, .speed = speed });
         }
-        try finish(pr);
-    };
-    if (comptime linked.contains(.negated_guards)) if (table.get(.negated_guards)) |bytes| {
-        // Untrusted: each pair names a guard (or rule) and a clause the package holds, in
-        // strictly rising order, so a clause is marked at most once; an empty section is
-        // never written (D-271).
-        var stream: std.Io.Reader = .fixed(bytes);
-        var total: u64 = 0;
-        inline for (.{ true, false }) |for_guards| {
-            const count = try stream.takeInt(u32, .little);
-            total += count;
-            var last: ?u64 = null;
-            for (0..count) |_| {
-                const i = try stream.takeInt(u32, .little);
-                const k = try stream.takeInt(u16, .little);
-                const len = if (for_guards) cue_guards.items.len else reactive_rules.items.len;
-                if (i >= len) return error.InvalidCueGuard;
-                const clauses = if (for_guards) cue_guards.items[i].clauses else reactive_rules.items[i].clauses;
-                // An arrival, expiry, or stop rule's one clause is never negated.
-                if (!for_guards and reactive_rules.items[i].edge != .rising) return error.InvalidCueGuard;
-                if (k >= clauses.len) return error.InvalidCueGuard;
-                const key = (@as(u64, i) << 16) | k;
-                if (last) |prev| if (key <= prev) return error.InvalidCueGuard;
-                last = key;
-                @constCast(clauses)[k].negated = true;
-            }
-        }
-        if (total == 0) return error.InvalidCueGuard;
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.or_groups)) if (table.get(.or_groups)) |bytes| {
-        // Untrusted: each triple names a guard (or rule) and a clause the package holds, in
-        // strictly rising order, with a group above 0; an empty section is never written
-        // (D-349). Afterwards every clause list must read as groups 0, 1, 2 in order, so the
-        // matcher can split it into runs, and only a rising rule may have more than one.
-        var stream: std.Io.Reader = .fixed(bytes);
-        var total: u64 = 0;
-        inline for (.{ true, false }) |for_guards| {
-            const count = try stream.takeInt(u32, .little);
-            total += count;
-            var last: ?u64 = null;
-            for (0..count) |_| {
-                const i = try stream.takeInt(u32, .little);
-                const k = try stream.takeInt(u16, .little);
-                const group = try stream.takeByte();
-                const len = if (for_guards) cue_guards.items.len else reactive_rules.items.len;
-                if (i >= len) return error.InvalidCueGuard;
-                const clauses = if (for_guards) cue_guards.items[i].clauses else reactive_rules.items[i].clauses;
-                if (!for_guards and (reactive_rules.items[i].edge != .rising or reactive_rules.items[i].each)) return error.InvalidCueGuard;
-                if (k >= clauses.len or group == 0 or group >= MAX_OR_GROUPS) return error.InvalidCueGuard;
-                const key = (@as(u64, i) << 16) | k;
-                if (last) |prev| if (key <= prev) return error.InvalidCueGuard;
-                last = key;
-                @constCast(clauses)[k].group = group;
-            }
-        }
-        if (total == 0) return error.InvalidCueGuard;
-        inline for (.{ true, false }) |for_guards| {
-            const len = if (for_guards) cue_guards.items.len else reactive_rules.items.len;
-            for (0..len) |i| {
-                const clauses = if (for_guards) cue_guards.items[i].clauses else reactive_rules.items[i].clauses;
-                var expect_group: u8 = 0;
-                for (clauses, 0..) |c, k| {
-                    if (k == 0) {
-                        if (c.group != 0) return error.InvalidCueGuard;
-                    } else if (c.group != clauses[k - 1].group) {
-                        expect_group += 1;
-                        if (c.group != expect_group) return error.InvalidCueGuard;
-                    }
-                }
-            }
+        // None, or two to four named members, each once, as a script may write.
+        const member_count = try stream.takeByte();
+        if (member_count == 1 or member_count > parser_party_cap) return error.InvalidParty;
+        try party.ensureTotalCapacity(allocator, member_count);
+        for (0..member_count) |_| {
+            const member = EntityId.from_int(try stream.takeInt(u32, .little));
+            if (world.get_entity_name(member) == null or std.mem.indexOfScalar(EntityId, party.items, member) != null) return error.InvalidParty;
+            party.appendAssumeCapacity(member);
         }
         try finish(&stream);
     };
@@ -3724,6 +3414,7 @@ pub fn load_package_linked(
         for (spellbooks.items) |*decl| decl.deinit_owned(allocator);
         spellbooks.deinit();
     }
+    var spell_prop: EntityId = .none;
     if (comptime linked.contains(.spellbooks)) if (table.get(.spellbooks)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
         const count = try stream.takeInt(u32, .little);
@@ -3736,6 +3427,9 @@ pub fn load_package_linked(
             };
         }
         spell_mod.validate_all(spellbooks.items) catch return error.InvalidSpellbookConfig;
+        spell_prop = EntityId.from_int(try stream.takeInt(u32, .little));
+        // Untrusted: the prop must be an entity the package named.
+        if (spell_prop != .none and world.get_entity_name(spell_prop) == null) return error.InvalidSpellProp;
         try finish(&stream);
     };
     var decisions = std.array_list.Managed(decision_mod.Declaration).init(allocator);
@@ -3765,46 +3459,6 @@ pub fn load_package_linked(
         if (count > value_mod.MAX_AXES) return error.InvalidAxisConfig;
         for (0..count) |_| try axes.append(try read_axis(world, &stream));
         value_mod.validate_all(world, axes.items) catch return error.InvalidAxisConfig;
-        try finish(&stream);
-    };
-    var profile_buf: [parser_mod.MAX_PROFILE_KEY]u8 = undefined;
-    var profile_len: u8 = 0;
-    if (comptime linked.contains(.kept)) if (table.get(.kept)) |bytes| {
-        // Untrusted: the key as the compiler allows it (D-360), at least one kept relation, each
-        // a relation the package declared, none twice.
-        var stream: std.Io.Reader = .fixed(bytes);
-        const key_len = try stream.takeInt(u16, .little);
-        if (key_len == 0 or key_len > parser_mod.MAX_PROFILE_KEY) return error.InvalidKeptConfig;
-        try stream.readSliceAll(profile_buf[0..key_len]);
-        for (profile_buf[0..key_len]) |c| if (!(std.ascii.isAlphanumeric(c) or c == '-' or c == '_')) return error.InvalidKeptConfig;
-        profile_len = @intCast(key_len);
-        const count = try stream.takeInt(u32, .little);
-        if (count == 0 or count > world.relation_meta.items.len) return error.InvalidKeptConfig;
-        for (0..count) |_| {
-            const rel = try stream.takeInt(u16, .little);
-            if (rel == 0 or rel > world.relation_meta.items.len) return error.InvalidKeptConfig;
-            const relation = world_mod.RelationKind.from_int(rel);
-            if (world.is_kept(relation)) return error.InvalidKeptConfig;
-            try world.keep_relation(relation);
-        }
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.ranges)) if (table.get(.ranges)) |bytes| {
-        // Untrusted: each range names a property the package declared, with bounds
-        // `World.range_relation` accepts, never an axis (read just above); an empty section is
-        // never written (D-357).
-        var stream: std.Io.Reader = .fixed(bytes);
-        const count = try stream.takeInt(u32, .little);
-        if (count == 0) return error.InvalidRangeConfig;
-        for (0..count) |_| {
-            const rel = try stream.takeInt(u16, .little);
-            const min = try stream.takeInt(i64, .little);
-            const max = try stream.takeInt(i64, .little);
-            if (rel == 0 or rel > world.relation_meta.items.len) return error.InvalidRangeConfig;
-            const relation = world_mod.RelationKind.from_int(rel);
-            if (world.axis_bound(relation) != null) return error.InvalidRangeConfig;
-            world.range_relation(relation, min, max) catch return error.InvalidRangeConfig;
-        }
         try finish(&stream);
     };
     var red_lines = std.array_list.Managed(decision_mod.RedLineDeclaration).init(allocator);
@@ -3854,9 +3508,12 @@ pub fn load_package_linked(
     };
     if (comptime linked.contains(.art)) if (table.get(.art)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
-        try read_art_bindings(allocator, world, &stream, &art);
-        try read_art_areas(allocator, world, &stream, &art);
-        try read_art_looks(allocator, world, &stream, &art);
+        try read_art_section(allocator, world, &stream, &art);
+        try finish(&stream);
+    };
+    if (comptime linked.contains(.walk)) if (table.get(.walk)) |bytes| {
+        var stream: std.Io.Reader = .fixed(bytes);
+        try read_walk(allocator, world, &stream, &art);
         try finish(&stream);
     };
     if (comptime linked.contains(.text)) if (table.get(.text)) |bytes| {
@@ -3864,197 +3521,43 @@ pub fn load_package_linked(
         try read_player_text(allocator, world, &stream);
         try finish(&stream);
     };
-    if (comptime linked.contains(.cycles)) if (table.get(.cycles)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        try read_art_cycles(allocator, &stream, &art);
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.layers)) if (table.get(.layers)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        try read_art_layers(allocator, world, &stream, &art);
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.directions)) if (table.get(.directions)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        try read_art_directions(allocator, &stream, &art);
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.talks)) if (table.get(.talks)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        try read_art_talks(allocator, &stream, &art);
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.palette_effects)) if (table.get(.palette_effects)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        try read_palette_effects(allocator, world, &stream, &art);
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.scalers)) if (table.get(.scalers)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        // Untrusted: the count is bounded before allocating, each scene exists, and
-        // `art.validate()` checks rows, sizes, and one scaler per scene (D-280).
-        const count = try stream.takeInt(u16, .little);
-        if (count == 0 or count > image_mod.MAX_BINDINGS) return error.InvalidImageBinding;
-        const scalers = try allocator.alloc(image_mod.Scaler, count);
-        art.scalers = scalers;
-        for (scalers) |*sc| {
-            const scene = EntityId.from_int(try stream.takeInt(u32, .little));
-            if (world.get_entity_name(scene) == null) return error.InvalidImageBinding;
-            var v: [4]u16 = undefined;
-            for (&v) |*x| x.* = try stream.takeInt(u16, .little);
-            sc.* = .{ .scene = scene, .far_y = v[0], .far_pct = v[1], .near_y = v[2], .near_pct = v[3] };
-        }
-        try art.validate();
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.walk_areas)) if (table.get(.walk_areas)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        // Untrusted: counts are bounded before allocating, each scene exists, and
-        // `art.validate()` checks corners and areas per scene (D-282). Each area's corners are
-        // owned as soon as they are read, so a failure part way frees what was read.
-        const count = try stream.takeInt(u16, .little);
-        if (count == 0 or count > image_mod.MAX_BINDINGS) return error.InvalidImageBinding;
-        const areas = try allocator.alloc(image_mod.WalkArea, count);
-        for (areas) |*wa| wa.* = .{ .scene = .none, .points = &.{} };
-        art.walk_areas = areas;
-        for (areas) |*wa| {
-            const scene = EntityId.from_int(try stream.takeInt(u32, .little));
-            if (world.get_entity_name(scene) == null) return error.InvalidImageBinding;
-            const n = try stream.takeByte();
-            if (n < 3 or n > image_mod.MAX_WALK_POINTS) return error.InvalidImageBinding;
-            const points = try allocator.alloc(image_mod.ArtPoint, n);
-            wa.* = .{ .scene = scene, .points = points };
-            for (points) |*p| p.* = .{ .x = try stream.takeInt(u16, .little), .y = try stream.takeInt(u16, .little) };
-        }
-        try art.validate();
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.walk_tos)) if (table.get(.walk_tos)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        // Untrusted: the count is bounded before allocating, each prop exists, the facing byte
-        // names a direction, and `art.validate()` checks points and one line per prop (D-295).
-        const count = try stream.takeInt(u16, .little);
-        if (count == 0 or count > image_mod.MAX_BINDINGS) return error.InvalidImageBinding;
-        const walk_tos = try allocator.alloc(image_mod.WalkTo, count);
-        art.walk_tos = walk_tos;
-        for (walk_tos) |*wt| {
-            const entity = EntityId.from_int(try stream.takeInt(u32, .little));
-            if (world.get_entity_name(entity) == null) return error.InvalidImageBinding;
-            const x = try stream.takeInt(u16, .little);
-            const y = try stream.takeInt(u16, .little);
-            const f = try stream.takeByte();
-            if (f > 8) return error.InvalidImageBinding;
-            wt.* = .{ .entity = entity, .at = .{ .x = x, .y = y }, .facing = if (f == 0) null else @enumFromInt(f - 1) };
-        }
-        try art.validate();
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.walk_rules)) if (table.get(.walk_rules)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        // Untrusted: one entry per walk area already read, each name exists, the facing byte
-        // names a direction, and `art.validate()` checks scales and one area per name (D-297).
-        const count = try stream.takeInt(u16, .little);
-        if (count != art.walk_areas.len) return error.InvalidImageBinding;
-        const areas: []image_mod.WalkArea = @constCast(art.walk_areas);
-        for (areas) |*wa| {
-            const name = EntityId.from_int(try stream.takeInt(u32, .little));
-            if (name != .none and world.get_entity_name(name) == null) return error.InvalidImageBinding;
-            const f = try stream.takeByte();
-            if (f > 8) return error.InvalidImageBinding;
-            wa.name = name;
-            wa.facing = if (f == 0) null else @enumFromInt(f - 1);
-            const has_scale = try stream.takeByte();
-            if (has_scale > 1) return error.InvalidImageBinding;
-            if (has_scale == 1) {
-                var v: [4]u16 = undefined;
-                for (&v) |*x| x.* = try stream.takeInt(u16, .little);
-                wa.scale = .{ .scene = wa.scene, .far_y = v[0], .far_pct = v[1], .near_y = v[2], .near_pct = v[3] };
-            }
-        }
-        try art.validate();
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.walk_heights)) if (table.get(.walk_heights)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        // Untrusted: one height per walk area already read; `art.validate()` checks the range.
-        const count = try stream.takeInt(u16, .little);
-        if (count != art.walk_areas.len) return error.InvalidImageBinding;
-        const areas: []image_mod.WalkArea = @constCast(art.walk_areas);
-        for (areas) |*wa| wa.height = try stream.takeInt(i16, .little);
-        try art.validate();
-        try finish(&stream);
-    };
-    var exits: std.ArrayListUnmanaged(spatial_mod.Exit) = .empty;
-    errdefer free_exits(allocator, &exits);
-    if (comptime linked.contains(.exits)) if (table.get(.exits)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        exits = try read_exits(allocator, &stream, world, spatial);
-        try finish(&stream);
-    };
-    var player: EntityId = .none;
-    if (comptime linked.contains(.player)) if (table.get(.player)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        player = EntityId.from_int(try stream.takeInt(u32, .little));
-        // Untrusted: the player must be an entity the package named.
-        if (world.get_entity_name(player) == null) return error.InvalidPlayer;
-        try finish(&stream);
-    };
-    var player_unseen = false;
-    if (comptime linked.contains(.player_unseen)) if (table.get(.player_unseen)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        // Untrusted: the one byte is 1, and an unseen player needs a player.
-        if (try stream.takeByte() != 1 or player == .none) return error.InvalidPlayer;
-        player_unseen = true;
-        try finish(&stream);
-    };
+    // What the screen shows; without the section, speech goes to a log that fades (D-388).
     var speech: codegen_mod.SpeechMode = .log;
-    if (comptime linked.contains(.speech)) if (table.get(.speech)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        // Untrusted: only the modes this reader knows.
-        speech = std.enums.fromInt(codegen_mod.SpeechMode, try stream.takeByte()) orelse return error.InvalidSpeech;
-        if (speech == .log) return error.InvalidSpeech;
-        try finish(&stream);
-    };
+    var log_fades = true;
     var cards_centred = false;
-    if (comptime linked.contains(.cards_centred)) if (table.get(.cards_centred)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        // Untrusted: the one byte is 1.
-        if (try stream.takeByte() != 1) return error.InvalidSpeech;
-        cards_centred = true;
-        try finish(&stream);
-    };
-    var log_fades = false;
-    if (comptime linked.contains(.log_fades)) if (table.get(.log_fades)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        // Untrusted: the one byte is 1.
-        if (try stream.takeByte() != 1) return error.InvalidSpeech;
-        log_fades = true;
-        try finish(&stream);
-    };
     var title: ?[]const u8 = null;
     errdefer if (title) |t| allocator.free(t);
-    if (comptime linked.contains(.title)) if (table.get(.title)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        const text = try read_str(allocator, &stream);
-        title = text;
-        // Untrusted: a title the compiler would refuse is refused here.
-        const columns = std.unicode.utf8CountCodepoints(text) catch return error.InvalidPlayerText;
-        if (columns > text_limits.TITLE_COLUMNS or std.mem.indexOfScalar(u8, text, '\n') != null) return error.InvalidPlayerText;
-        try finish(&stream);
-    };
     var status_lines: std.ArrayListUnmanaged(status_mod.Line) = .empty;
     errdefer free_status(allocator, &status_lines);
-    if (comptime linked.contains(.status)) if (table.get(.status)) |bytes| {
+    var buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty;
+    errdefer {
+        for (buttons.items) |*b| b.deinit_owned(allocator);
+        buttons.deinit(allocator);
+    }
+    var verbsets: std.ArrayListUnmanaged(command_mod.VerbSetDecl) = .empty;
+    errdefer {
+        for (verbsets.items) |*vs| vs.deinit_owned(allocator);
+        verbsets.deinit(allocator);
+    }
+    if (comptime linked.contains(.screen)) if (table.get(.screen)) |bytes| {
         var stream: std.Io.Reader = .fixed(bytes);
+        speech = std.enums.fromInt(codegen_mod.SpeechMode, try stream.takeByte()) orelse return error.InvalidSpeech;
+        const flags = try stream.takeByte();
+        if (flags & ~(SCREEN_LOG_STAYS | SCREEN_CARDS_CENTRED | SCREEN_TITLED) != 0) return error.InvalidSpeech;
+        // Only a game that speaks in the log has one to keep.
+        if (flags & SCREEN_LOG_STAYS != 0 and speech != .log) return error.InvalidSpeech;
+        log_fades = speech == .log and flags & SCREEN_LOG_STAYS == 0;
+        cards_centred = flags & SCREEN_CARDS_CENTRED != 0;
+        if (flags & SCREEN_TITLED != 0) {
+            const text = try read_str(allocator, &stream);
+            title = text;
+            // Untrusted: a title the compiler would refuse is refused here.
+            const columns = std.unicode.utf8CountCodepoints(text) catch return error.InvalidPlayerText;
+            if (columns > text_limits.TITLE_COLUMNS or std.mem.indexOfScalar(u8, text, '\n') != null) return error.InvalidPlayerText;
+        }
         status_lines = try read_status(allocator, &stream, world);
-        try finish(&stream);
-    };
-    var spell_prop: EntityId = .none;
-    if (comptime linked.contains(.spell_prop)) if (table.get(.spell_prop)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        spell_prop = EntityId.from_int(try stream.takeInt(u32, .little));
-        // Untrusted: the prop must be an entity the package named.
-        if (world.get_entity_name(spell_prop) == null) return error.InvalidSpellProp;
+        try read_buttons(allocator, &stream, &buttons);
+        try read_verbsets(allocator, world, &stream, &verbsets);
         try finish(&stream);
     };
     var branches: std.ArrayListUnmanaged(hypervisor_mod.Branch) = .empty;
@@ -4095,201 +3598,6 @@ pub fn load_package_linked(
         }
         try finish(&stream);
     };
-    var party: std.ArrayListUnmanaged(EntityId) = .empty;
-    errdefer party.deinit(allocator);
-    if (comptime linked.contains(.party)) if (table.get(.party)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        const count = try stream.takeByte();
-        // Untrusted: two to four named members, each once, as a script may write.
-        if (count < 2 or count > parser_party_cap) return error.InvalidParty;
-        try party.ensureTotalCapacity(allocator, count);
-        for (0..count) |_| {
-            const member = EntityId.from_int(try stream.takeInt(u32, .little));
-            if (world.get_entity_name(member) == null or std.mem.indexOfScalar(EntityId, party.items, member) != null) return error.InvalidParty;
-            party.appendAssumeCapacity(member);
-        }
-        try finish(&stream);
-    };
-    var buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty;
-    errdefer {
-        for (buttons.items) |*b| b.deinit_owned(allocator);
-        buttons.deinit(allocator);
-    }
-    if (comptime linked.contains(.buttons)) if (table.get(.buttons)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        const count = try stream.takeByte();
-        // Untrusted: as many buttons, labels as long, and keys as a script may write.
-        if (count == 0 or count > command_mod.MAX_BUTTONS) return error.InvalidButton;
-        try buttons.ensureTotalCapacity(allocator, count);
-        for (0..count) |_| {
-            const cue = try read_str(allocator, &stream);
-            const label = read_str(allocator, &stream) catch |err| {
-                allocator.free(cue);
-                return err;
-            };
-            var decl: command_mod.ButtonDecl = .{ .cue = cue, .label = label, .key = 0 };
-            decl.key = stream.takeByte() catch |err| {
-                decl.deinit_owned(allocator);
-                return err;
-            };
-            if (cue.len == 0 or label.len == 0 or label.len > command_mod.MAX_BUTTON_LABEL or
-                (decl.key != 0 and !command_mod.ButtonDecl.valid_key(decl.key)))
-            {
-                decl.deinit_owned(allocator);
-                return error.InvalidButton;
-            }
-            buttons.appendAssumeCapacity(decl);
-        }
-        try finish(&stream);
-    };
-    if (comptime linked.contains(.button_waits)) if (table.get(.button_waits)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        // Untrusted: at least one index, each a button BTNS declared, ascending so none repeats.
-        const count = try stream.takeByte();
-        if (count == 0 or count > buttons.items.len) return error.InvalidButton;
-        var next: usize = 0;
-        for (0..count) |_| {
-            const index = try stream.takeByte();
-            if (index < next or index >= buttons.items.len) return error.InvalidButton;
-            buttons.items[index].waits = true;
-            next = index + 1;
-        }
-        try finish(&stream);
-    };
-    var verbsets: std.ArrayListUnmanaged(command_mod.VerbSetDecl) = .empty;
-    errdefer {
-        for (verbsets.items) |*vs| vs.deinit_owned(allocator);
-        verbsets.deinit(allocator);
-    }
-    if (comptime linked.contains(.verbsets)) if (table.get(.verbsets)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        const count = try stream.takeByte();
-        if (count == 0 or count > command_mod.MAX_VERBSETS) return error.InvalidVerbSet;
-        try verbsets.ensureTotalCapacity(allocator, count);
-        for (0..count) |_| {
-            const entity = EntityId.from_int(try stream.takeInt(u32, .little));
-            if (world.get_entity_name(entity) == null) return error.InvalidVerbSet;
-            const name = try read_str(allocator, &stream);
-            errdefer allocator.free(name);
-            if (name.len == 0) return error.InvalidVerbSet;
-            for (verbsets.items) |prior| {
-                if (std.mem.eql(u8, prior.name, name)) return error.InvalidVerbSet;
-            }
-            const verb_count = try stream.takeByte();
-            if (verb_count == 0 or verb_count > command_mod.MAX_VERBS_PER_SET) return error.InvalidVerbSet;
-            const verbs = try allocator.alloc(command_mod.VerbDecl, verb_count);
-            var initialized: usize = 0;
-            errdefer {
-                for (verbs[0..initialized]) |*v| v.deinit_owned(allocator);
-                allocator.free(verbs);
-            }
-            for (0..verb_count) |vi| {
-                const cue = try read_str(allocator, &stream);
-                errdefer allocator.free(cue);
-                const label = try read_str(allocator, &stream);
-                errdefer allocator.free(label);
-                const word = try read_str(allocator, &stream);
-                errdefer allocator.free(word);
-                const vflags = try stream.takeByte();
-                if (cue.len == 0 or label.len == 0 or label.len > command_mod.MAX_VERB_LABEL or
-                    word.len == 0 or word.len > command_mod.MAX_VERB_WORD or (vflags & ~@as(u8, 1)) != 0)
-                {
-                    return error.InvalidVerbSet;
-                }
-                for (verbs[0..vi]) |prior| {
-                    if (std.mem.eql(u8, prior.cue, cue)) return error.InvalidVerbSet;
-                }
-                verbs[vi] = .{ .cue = cue, .label = label, .word = word, .at_range = (vflags & 1) != 0 };
-                initialized += 1;
-            }
-            verbsets.appendAssumeCapacity(.{ .name = name, .entity = entity, .verbs = verbs });
-        }
-        try finish(&stream);
-    };
-    var responses: std.ArrayListUnmanaged(command_mod.Response) = .empty;
-    errdefer {
-        for (responses.items) |*r| r.deinit_owned(allocator);
-        responses.deinit(allocator);
-    }
-    if (comptime linked.contains(.responses)) if (table.get(.responses)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        const count = try stream.takeInt(u32, .little);
-        // Untrusted: each row names an entity the package holds, a cue in the words a script
-        // may write, and words to say; a cue appears once per entity, and an empty section is
-        // never written (D-272).
-        if (count == 0 or count > MAX_RESPONSES) return error.InvalidResponse;
-        try responses.ensureTotalCapacity(allocator, count);
-        for (0..count) |_| {
-            const entity = EntityId.from_int(try stream.takeInt(u32, .little));
-            if (world.get_entity_name(entity) == null) return error.InvalidResponse;
-            const cue = try read_str(allocator, &stream);
-            const text = read_str(allocator, &stream) catch |err| {
-                allocator.free(cue);
-                return err;
-            };
-            var row: command_mod.Response = .{ .entity = entity, .cue = cue, .text = text };
-            var valid = text.len > 0;
-            for (cue) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '_') {
-                valid = false;
-            };
-            for (responses.items) |prior| {
-                if (prior.entity == entity and std.mem.eql(u8, prior.cue, cue)) valid = false;
-            }
-            if (!valid) {
-                row.deinit_owned(allocator);
-                return error.InvalidResponse;
-            }
-            responses.appendAssumeCapacity(row);
-        }
-        try finish(&stream);
-    };
-    var regions: std.ArrayListUnmanaged(codegen_mod.Region) = .empty;
-    errdefer {
-        for (regions.items) |rg| allocator.free(rg.rooms);
-        regions.deinit(allocator);
-    }
-    if (comptime linked.contains(.regions)) if (table.get(.regions)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        const count = try stream.takeInt(u32, .little);
-        // Untrusted: each region and room names an entity the package holds, a region is not
-        // one of its own rooms nor listed twice, and a room appears once per region (D-273).
-        if (count == 0 or count > MAX_REGIONS) return error.InvalidRegion;
-        try regions.ensureTotalCapacity(allocator, count);
-        for (0..count) |_| {
-            const entity = EntityId.from_int(try stream.takeInt(u32, .little));
-            if (world.get_entity_name(entity) == null) return error.InvalidRegion;
-            for (regions.items) |prior| if (prior.entity == entity) return error.InvalidRegion;
-            const n = try stream.takeInt(u16, .little);
-            if (n == 0 or n > parser_mod.MAX_REGION_ROOMS) return error.InvalidRegion;
-            const rooms = try allocator.alloc(EntityId, n);
-            errdefer allocator.free(rooms);
-            for (rooms, 0..) |*slot, k| {
-                const room = EntityId.from_int(try stream.takeInt(u32, .little));
-                if (world.get_entity_name(room) == null or room == entity or
-                    std.mem.indexOfScalar(EntityId, rooms[0..k], room) != null) return error.InvalidRegion;
-                slot.* = room;
-            }
-            regions.appendAssumeCapacity(.{ .entity = entity, .rooms = rooms });
-        }
-        try finish(&stream);
-    };
-    var speeds: std.ArrayListUnmanaged(codegen_mod.ActorSpeed) = .empty;
-    errdefer speeds.deinit(allocator);
-    if (comptime linked.contains(.speeds)) if (table.get(.speeds)) |bytes| {
-        var stream: std.Io.Reader = .fixed(bytes);
-        const count = try stream.takeInt(u16, .little);
-        // Untrusted: one speed per named actor, each in the range a script may write.
-        if (count > world.entity_names.items.len) return error.InvalidSpeed;
-        try speeds.ensureTotalCapacity(allocator, count);
-        for (0..count) |_| {
-            const actor = EntityId.from_int(try stream.takeInt(u32, .little));
-            const speed = try stream.takeInt(u16, .little);
-            if (world.get_entity_name(actor) == null or speed < 1 or speed > parser_speed_cap) return error.InvalidSpeed;
-            speeds.appendAssumeCapacity(.{ .actor = actor, .speed = speed });
-        }
-        try finish(&stream);
-    };
-
     // Every walk in a room with a floor routes over it (D-287).
     if (spatial) |sp| try sp.set_floors(&art);
     return CompiledProgram{
@@ -4517,7 +3825,7 @@ fn package_of(allocator: std.mem.Allocator, source: []const u8, out: *std.array_
     try save_package(allocator, &lw.writer, &compiled, &world, &spatial);
 }
 
-test "P74-04: a far program packs past 64 KiB and loads back unchanged" {
+test "P74-04: a program packs past 64 KiB and loads back unchanged" {
     const testing = std.testing;
     var source = std.array_list.Managed(u8).init(testing.allocator);
     defer source.deinit();
@@ -4533,52 +3841,34 @@ test "P74-04: a far program packs past 64 KiB and loads back unchanged" {
     // CODE starts with the bytecode's u32 length and its bytes; the loader keeps them as written.
     const len = std.mem.readInt(u32, code[0..4], .little);
     try testing.expectEqualSlices(u8, code[4..][0..len], loaded.chunk.code.items);
-    try testing.expect(loaded.chunk.count() > bytecode_mod.MAX_NEAR_BYTECODE_LEN);
-    try testing.expect(std.mem.indexOfScalar(u8, loaded.chunk.code.items, @intFromEnum(Opcode.jump_if_false_far)) != null);
+    try testing.expect(loaded.chunk.count() > std.math.maxInt(u16));
 }
 
-test "P74-09: kept relations and the profile key ride in KEPT and are checked on load" {
+test "P74-09, P76-09: kept relations and the profile key ride in NAME and are checked on load" {
     const testing = std.testing;
-    var plain = std.array_list.Managed(u8).init(testing.allocator);
-    defer plain.deinit();
-    try package_of(testing.allocator, "entity Hero\nrelation Seen(who)\n", &plain);
-    try testing.expect(!(try sections_of(plain.items)).contains(.kept));
-
     var pkg = std.array_list.Managed(u8).init(testing.allocator);
     defer pkg.deinit();
     try package_of(testing.allocator, "entity Hero\nprofile \"trs\"\nkept relation Unlocked(who)\nrelation Seen(who)\n", &pkg);
-    try testing.expect((try sections_of(pkg.items)).contains(.kept));
-    try testing.expect(Section.kept.flags() == SECTION_REQUIRED);
     {
-        var world = try World.init(testing.allocator, 1024 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(pkg.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqualStrings("trs", loaded.profile_key());
-        try testing.expect(world.is_kept(world.lookup_relation("Unlocked").?));
-        try testing.expect(!world.is_kept(world.lookup_relation("Seen").?));
+        var g: Opened = undefined;
+        try g.open(pkg.items);
+        defer g.close();
+        try testing.expectEqualStrings("trs", g.program.profile_key());
+        try testing.expect(g.world.is_kept(g.world.lookup_relation("Unlocked").?));
+        try testing.expect(!g.world.is_kept(g.world.lookup_relation("Seen").?));
     }
-    // Untrusted bytes: a key with a dot, a relation id past the table.
-    const kept = section_slice(pkg.items, .kept);
-    kept[2] = '.';
-    reseal_for_test(pkg.items);
-    try testing.expectError(error.InvalidKeptConfig, load_for_test(pkg.items));
-    kept[2] = 't';
-    std.mem.writeInt(u16, kept[9..11], 999, .little);
-    reseal_for_test(pkg.items);
-    try testing.expectError(error.InvalidKeptConfig, load_for_test(pkg.items));
+    // Untrusted bytes: a key with a dot, and a key when nothing is kept.
+    const names = section_slice(pkg.items, .names);
+    try expect_refused(pkg.items, .names, names.len - 3, "trs", ".", error.InvalidKeptConfig);
+    const flags_at = std.mem.lastIndexOf(u8, names, "Unlocked").? + "Unlocked".len;
+    try testing.expect(names[flags_at] & RELATION_KEPT != 0);
+    try expect_refused(pkg.items, .names, flags_at, "", &.{names[flags_at] & ~RELATION_KEPT}, error.InvalidKeptConfig);
+    // A relation kept with no key to keep it under.
+    try expect_spliced_refused(pkg.items, .names, names.len - 5, names.len, &.{ 0, 0 }, error.InvalidKeptConfig);
 }
 
-test "P74-06: a declared range rides in RNGE and is checked on load" {
+test "P74-06, P76-09: a declared range rides in NAME and is checked on load" {
     const testing = std.testing;
-    var plain = std.array_list.Managed(u8).init(testing.allocator);
-    defer plain.deinit();
-    try package_of(testing.allocator, "entity Hero\nproperty Rep(who, value)\nremember Rep(Hero, 5)\n", &plain);
-    try testing.expect(!(try sections_of(plain.items)).contains(.ranges));
-
     var pkg = std.array_list.Managed(u8).init(testing.allocator);
     defer pkg.deinit();
     try package_of(testing.allocator,
@@ -4586,50 +3876,33 @@ test "P74-06: a declared range rides in RNGE and is checked on load" {
         \\axis Mercy between Vengeance and Pity
         \\property Rep(who, value) from 0 to 100
         \\property Temp(who, degrees) from -20 to 20
+        \\property Plain(who, value)
         \\remember Rep(Hero, 5)
         \\
     , &pkg);
-    try testing.expect((try sections_of(pkg.items)).contains(.ranges));
-    try testing.expect(Section.ranges.flags() == SECTION_REQUIRED);
     {
-        var world = try World.init(testing.allocator, 1024 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(pkg.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        const rep = world.value_bound(world.lookup_relation("Rep").?).?;
+        var g: Opened = undefined;
+        try g.open(pkg.items);
+        defer g.close();
+        const rep = g.world.value_bound(g.world.lookup_relation("Rep").?).?;
         try testing.expect(!rep.axis);
         try testing.expectEqual(@as(i64, 100), rep.max);
-        try testing.expect(world.value_bound(world.lookup_relation("Temp").?).?.signed());
-        try testing.expect(world.axis_bound(world.lookup_relation("Mercy").?) != null);
-        const hero = world.lookup_entity("Hero").?;
-        try world.remember(hero, world.lookup_relation("Rep").?, 500, 0);
-        try testing.expectEqual(@as(u32, 100), world.get_property(hero, world.lookup_relation("Rep").?).?);
+        try testing.expect(g.world.value_bound(g.world.lookup_relation("Temp").?).?.signed());
+        try testing.expect(g.world.value_bound(g.world.lookup_relation("Plain").?) == null);
+        try testing.expect(g.world.axis_bound(g.world.lookup_relation("Mercy").?) != null);
+        const hero = g.entity("Hero");
+        try g.world.remember(hero, g.world.lookup_relation("Rep").?, 500, 0);
+        try testing.expectEqual(@as(u32, 100), g.world.get_property(hero, g.world.lookup_relation("Rep").?).?);
     }
     // Untrusted bytes: bounds out of order, or a range laid on an axis, refuse the package.
-    const rnge = section_slice(pkg.items, .ranges);
-    const saved_min = std.mem.readInt(i64, rnge[6..14], .little);
-    std.mem.writeInt(i64, rnge[6..14], 1000, .little);
-    reseal_for_test(pkg.items);
-    try testing.expectError(error.InvalidRangeConfig, load_for_test(pkg.items));
-    std.mem.writeInt(i64, rnge[6..14], saved_min, .little);
-    reseal_for_test(pkg.items);
-    const saved_rel = std.mem.readInt(u16, rnge[4..6], .little);
-    var world = try World.init(testing.allocator, 1024 * 1024);
-    defer world.deinit();
-    {
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(pkg.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        loaded.deinit();
-    }
-    std.mem.writeInt(u16, rnge[4..6], world.lookup_relation("Mercy").?.to_int(), .little);
-    reseal_for_test(pkg.items);
-    try testing.expectError(error.InvalidRangeConfig, load_for_test(pkg.items));
-    std.mem.writeInt(u16, rnge[4..6], saved_rel, .little);
+    const names = section_slice(pkg.items, .names);
+    const rep_at = std.mem.lastIndexOf(u8, names, "Rep").? + "Rep".len;
+    try testing.expect(names[rep_at] & RELATION_RANGED != 0);
+    try expect_refused(pkg.items, .names, rep_at + 1, &.{ 0, 0, 0, 0 }, &.{ 0xe8, 3, 0, 0 }, error.InvalidRangeConfig);
+    const axis_at = std.mem.lastIndexOf(u8, names, "Mercy").? + "Mercy".len;
+    try testing.expect(names[axis_at] & RELATION_RANGED == 0);
+    const ranged = [_]u8{names[axis_at] | RELATION_RANGED} ++ std.mem.toBytes(std.mem.nativeToLittle(i64, 0)) ++ std.mem.toBytes(std.mem.nativeToLittle(i64, 9));
+    try expect_spliced_refused(pkg.items, .names, axis_at, axis_at + 1, &ranged, error.InvalidAxisConfig);
 }
 
 fn load_for_test(bytes: []const u8) !CompiledProgram {
@@ -4653,7 +3926,7 @@ fn sections_of(bytes: []const u8) !SectionSet {
 fn section_slice(bytes: []u8, which: Section) []u8 {
     var at: usize = @sizeOf(PackageHeader);
     while (at + SECTION_HEADER_LEN <= bytes.len) {
-        const len = std.mem.readInt(u32, bytes[at + 5 ..][0..4], .little);
+        const len = std.mem.readInt(u32, bytes[at + 4 ..][0..4], .little);
         if (std.mem.eql(u8, bytes[at..][0..4], &which.tag())) return bytes[at + SECTION_HEADER_LEN ..][0..len];
         at += SECTION_HEADER_LEN + len;
     }
@@ -4665,6 +3938,68 @@ fn reseal_for_test(bytes: []u8) void {
     const header: *align(1) PackageHeader = @ptrCast(bytes[0..@sizeOf(PackageHeader)]);
     header.payload_size = @intCast(bytes.len - @sizeOf(PackageHeader));
     header.crc32 = std.hash.Crc32.hash(bytes[@sizeOf(PackageHeader)..]);
+}
+
+/// A package loaded with the world it names, for tests that read both.
+const Opened = struct {
+    world: World,
+    spatial: SpatialSystem,
+    program: CompiledProgram,
+
+    /// In place: the program points at the world, so neither may move.
+    fn open(self: *Opened, bytes: []const u8) !void {
+        self.world = try World.init(std.testing.allocator, 1024 * 1024);
+        errdefer self.world.deinit();
+        self.spatial = SpatialSystem.init(std.testing.allocator);
+        errdefer self.spatial.deinit();
+        var stream: std.Io.Reader = .fixed(bytes);
+        self.program = try load_package(std.testing.allocator, &stream, &self.world, &self.spatial);
+    }
+
+    fn close(self: *Opened) void {
+        self.program.deinit();
+        self.spatial.deinit();
+        self.world.deinit();
+    }
+
+    fn entity(self: *const Opened, name: []const u8) EntityId {
+        return self.world.lookup_entity(name).?;
+    }
+};
+
+/// `bytes` with `was` at `at` in one section changed to `now` is refused as `err`. Naming what
+/// was there keeps a layout change from moving the test onto another field unseen.
+fn expect_refused(bytes: []const u8, which: Section, at: usize, was: []const u8, now: []const u8, err: anyerror) !void {
+    const bad = try std.testing.allocator.dupe(u8, bytes);
+    defer std.testing.allocator.free(bad);
+    const section = section_slice(bad, which);
+    try std.testing.expectEqualSlices(u8, was, section[at..][0..was.len]);
+    @memcpy(section[at..][0..now.len], now);
+    reseal_for_test(bad);
+    try std.testing.expectError(err, load_for_test(bad));
+}
+
+/// `bytes` with `from..to` of one section replaced by `with`, which may be another length, is
+/// refused as `err`.
+fn expect_spliced_refused(bytes: []u8, which: Section, from: usize, to: usize, with: []const u8, err: anyerror) !void {
+    const section = section_slice(bytes, which);
+    const start = @intFromPtr(section.ptr) - @intFromPtr(bytes.ptr);
+    var bad = std.array_list.Managed(u8).init(std.testing.allocator);
+    defer bad.deinit();
+    try bad.appendSlice(bytes[0 .. start + from]);
+    try bad.appendSlice(with);
+    try bad.appendSlice(bytes[start + to ..]);
+    std.mem.writeInt(u32, bad.items[start - 4 ..][0..4], @intCast(section.len - (to - from) + with.len), .little);
+    reseal_for_test(bad.items);
+    try std.testing.expectError(err, load_for_test(bad.items));
+}
+
+/// Whether `source`'s package holds a section.
+fn writes_section(source: []const u8, which: Section) !bool {
+    var bytes = std.array_list.Managed(u8).init(std.testing.allocator);
+    defer bytes.deinit();
+    try package_of(std.testing.allocator, source, &bytes);
+    return (try sections_of(bytes.items)).contains(which);
 }
 
 /// One script per part of a program, each read from `tests/fixtures/sections/` when the test
@@ -4695,26 +4030,26 @@ const ROUND_TRIPS = [_]struct { file: []const u8, section: Section }{
     .{ .file = "tuning.bespoke", .section = .dilemmas },
     .{ .file = "every-part.bespoke", .section = .code },
     .{ .file = "compare.bespoke", .section = .code },
-    .{ .file = "colour-cycles.bespoke", .section = .cycles },
-    .{ .file = "directions.bespoke", .section = .directions },
-    .{ .file = "exits.bespoke", .section = .exits },
-    .{ .file = "walk-heights.bespoke", .section = .walk_heights },
-    .{ .file = "layers.bespoke", .section = .layers },
-    .{ .file = "negation.bespoke", .section = .negated_guards },
-    .{ .file = "or-groups.bespoke", .section = .or_groups },
-    .{ .file = "palette-effects.bespoke", .section = .palette_effects },
-    .{ .file = "text-and-kept.bespoke", .section = .kept },
-    .{ .file = "respond-regions.bespoke", .section = .responses },
-    .{ .file = "scalers.bespoke", .section = .scalers },
-    .{ .file = "score-changes.bespoke", .section = .score_leaves },
-    .{ .file = "score-fades.bespoke", .section = .score_fades },
-    .{ .file = "score-jumps.bespoke", .section = .score_jumps },
-    .{ .file = "score-layers.bespoke", .section = .score_layers },
-    .{ .file = "speech-above.bespoke", .section = .speech },
-    .{ .file = "talk.bespoke", .section = .talks },
-    .{ .file = "walk-areas.bespoke", .section = .walk_areas },
-    .{ .file = "walk-rules.bespoke", .section = .walk_rules },
-    .{ .file = "walk-tos.bespoke", .section = .walk_tos },
+    .{ .file = "colour-cycles.bespoke", .section = .art },
+    .{ .file = "directions.bespoke", .section = .art },
+    .{ .file = "exits.bespoke", .section = .places },
+    .{ .file = "walk-heights.bespoke", .section = .walk },
+    .{ .file = "layers.bespoke", .section = .art },
+    .{ .file = "negation.bespoke", .section = .guards },
+    .{ .file = "or-groups.bespoke", .section = .guards },
+    .{ .file = "palette-effects.bespoke", .section = .art },
+    .{ .file = "text-and-kept.bespoke", .section = .names },
+    .{ .file = "respond-regions.bespoke", .section = .commands },
+    .{ .file = "scalers.bespoke", .section = .art },
+    .{ .file = "score-changes.bespoke", .section = .scores },
+    .{ .file = "score-fades.bespoke", .section = .scores },
+    .{ .file = "score-jumps.bespoke", .section = .scores },
+    .{ .file = "score-layers.bespoke", .section = .scores },
+    .{ .file = "speech-above.bespoke", .section = .screen },
+    .{ .file = "talk.bespoke", .section = .art },
+    .{ .file = "walk-areas.bespoke", .section = .walk },
+    .{ .file = "walk-rules.bespoke", .section = .walk },
+    .{ .file = "walk-tos.bespoke", .section = .walk },
     .{ .file = "wide-room.bespoke", .section = .images },
 };
 
@@ -4769,10 +4104,8 @@ test "P48-17: a package writes only the sections its program uses" {
     defer bytes.deinit();
     try package_of(testing.allocator, SMALL_SCRIPT, &bytes);
     const sections = try sections_of(bytes.items);
-    // A log fades unless the script says it stays, and a package says so: one without the
-    // section keeps it (P76-06, D-388).
-    try testing.expectEqual(@as(usize, 3), sections.count());
-    try testing.expect(sections.contains(.names) and sections.contains(.code) and sections.contains(.log_fades));
+    try testing.expectEqual(@as(usize, 2), sections.count());
+    try testing.expect(sections.contains(.names) and sections.contains(.code));
     var compiled = try load_for_test(bytes.items);
     defer compiled.deinit();
     try testing.expect(compiled.routine_entries.contains("Idle"));
@@ -4800,37 +4133,23 @@ test "P49-05: a package holds every phrase a raised 'limit commands' allows" {
     try testing.expectEqual(300 + command_mod.DEFAULT_FRAMES.len, frames.len);
 }
 
-test "P48-17: an unknown optional section is skipped and an unknown required one refused" {
+test "P48-17, P76-09: a section this reader does not know, or one written twice, is refused" {
     const testing = std.testing;
     var bytes = std.array_list.Managed(u8).init(testing.allocator);
     defer bytes.deinit();
     try package_of(testing.allocator, SMALL_SCRIPT, &bytes);
-    const Case = struct { tag: [4]u8, flags: u8, err: ?anyerror };
-    const cases = [_]Case{
-        // A section the reader does not know, marked optional: the program loads.
-        .{ .tag = "LIPS".*, .flags = 0, .err = null },
-        .{ .tag = "LIPS".*, .flags = SECTION_REQUIRED, .err = error.UnknownRequiredSection },
-        // A flag bit with no meaning, and a known section twice, are corrupt.
-        .{ .tag = "LIPS".*, .flags = 2, .err = error.InvalidSection },
-        .{ .tag = "CODE".*, .flags = SECTION_REQUIRED, .err = error.InvalidSection },
-    };
-    for (cases) |case| {
+    const Case = struct { tag: [4]u8, err: anyerror };
+    for ([_]Case{
+        .{ .tag = "LIPS".*, .err = error.UnknownSection },
+        .{ .tag = "CODE".*, .err = error.InvalidSection },
+    }) |case| {
         var extended = std.array_list.Managed(u8).init(testing.allocator);
         defer extended.deinit();
         try extended.appendSlice(bytes.items);
         try extended.appendSlice(&case.tag);
-        try extended.append(case.flags);
-        var len: [4]u8 = undefined;
-        std.mem.writeInt(u32, &len, 3, .little);
-        try extended.appendSlice(&len);
-        try extended.appendSlice(&.{ 1, 2, 3 });
+        try extended.appendSlice(&.{ 3, 0, 0, 0, 1, 2, 3 });
         reseal_for_test(extended.items);
-        if (case.err) |err| {
-            try testing.expectError(err, load_for_test(extended.items));
-        } else {
-            var compiled = try load_for_test(extended.items);
-            compiled.deinit();
-        }
+        try testing.expectError(case.err, load_for_test(extended.items));
     }
 }
 
@@ -4844,11 +4163,11 @@ test "P48-17: a package's framing is checked before any section is read" {
     const Case = struct { at: usize, bytes: []const u8, err: anyerror, reseal: bool = false };
     const cases = [_]Case{
         .{ .at = 0, .bytes = "NOPE", .err = error.InvalidPackageMagic },
-        .{ .at = 4, .bytes = &.{ 2, 0, 0, 0 }, .err = error.UnsupportedPackageVersion },
+        .{ .at = 4, .bytes = &.{ PACKAGE_FORMAT + 1, 0, 0, 0 }, .err = error.UnsupportedPackageVersion },
         .{ .at = @sizeOf(PackageHeader) + 2, .bytes = &.{0x5a}, .err = error.ChecksumMismatch },
         .{ .at = 12, .bytes = &.{ 0xff, 0xff, 0xff, 0x7f }, .err = error.PackagePayloadTooLarge },
         // A section longer than what is left of the payload.
-        .{ .at = @sizeOf(PackageHeader) + 5, .bytes = &.{ 0xff, 0xff, 0, 0 }, .err = error.InvalidSection, .reseal = true },
+        .{ .at = @sizeOf(PackageHeader) + 4, .bytes = &.{ 0xff, 0xff, 0, 0 }, .err = error.InvalidSection, .reseal = true },
     };
     for (cases) |case| {
         const bad = try testing.allocator.dupe(u8, bytes.items);
@@ -4986,9 +4305,10 @@ test "P48-23: packages preserve script_owned, reject reserved relation bits, and
     try save_package(testing.allocator, &lw.writer, &loaded, &world, null);
     try testing.expectEqualSlices(u8, section_slice(bytes.items, .code), section_slice(again.items, .code));
 
-    // Reserved low flag bits (bit 2+) in NAME are refused.
+    // An object kind that does not exist is refused: the last relation's byte, before the
+    // empty profile key's length.
     const names = section_slice(bytes.items, .names);
-    names[names.len - 1] |= 0x04;
+    names[names.len - 3] |= 0xf0;
     reseal_for_test(bytes.items);
     try testing.expectError(error.InvalidRelationKind, load_for_test(bytes.items));
 }
@@ -5168,13 +4488,14 @@ test "P48-24: read_str frees buffer on truncated stream and package bounds refus
     }
 }
 
-test "D-199: room exits round-trip in a required EXIT section that a reader without it refuses" {
+test "D-199: room exits round-trip in PLAC" {
     const testing = std.testing;
-    const src =
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator,
         \\scene Yard:
         \\  cast: Hero
-        \\  props: Bucket
-        \\  marks: Gate, Well, Shed
+        \\  marks: Gate, Well
         \\
         \\scene Hall:
         \\  marks: Door, Hearth
@@ -5182,8 +4503,6 @@ test "D-199: room exits round-trip in a required EXIT section that a reader with
         \\room Yard:
         \\  mark Gate at 40 120
         \\  mark Well at 200 132
-        \\  mark Shed at 120 60
-        \\  prop Bucket at 214 128
         \\  walkway Gate to Well
         \\  exit Well to Hall at Door
         \\
@@ -5194,46 +4513,19 @@ test "D-199: room exits round-trip in a required EXIT section that a reader with
         \\routine Stroll(Hero):
         \\  walk Hero to Well
         \\
-    ;
-    var world = try World.init(testing.allocator, 1024 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var compiled = try compile_for_test(testing.allocator, &world, &spatial, src);
-    defer compiled.deinit();
-    var bytes: std.Io.Writer.Allocating = .init(testing.allocator);
-    defer bytes.deinit();
-    try save_package(testing.allocator, &bytes.writer, &compiled, &world, &spatial);
-    const table = try read_section_table(bytes.written()[@sizeOf(PackageHeader)..]);
-    const exit_bytes = table.get(.exits).?;
-    // Required: the flags byte sits just before the section's length.
-    const header_at = @intFromPtr(exit_bytes.ptr) - @intFromPtr(bytes.written().ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("EXIT", bytes.written()[header_at..][0..4]);
-    try testing.expectEqual(SECTION_REQUIRED, bytes.written()[header_at + 4]);
-    {
-        var w2 = try World.init(testing.allocator, 1024 * 1024);
-        defer w2.deinit();
-        var s2 = SpatialSystem.init(testing.allocator);
-        defer s2.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.written());
-        var loaded = try load_package(testing.allocator, &stream, &w2, &s2);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 1), loaded.exits.items.len);
-        try testing.expectEqualStrings("Door", loaded.exits.items[0].to_mark);
-        try testing.expectEqual(compiled.fingerprint, loaded.fingerprint);
-    }
-    {
-        var w3 = try World.init(testing.allocator, 1024 * 1024);
-        defer w3.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.written());
-        const without = comptime ALL_SECTIONS.differenceWith(SectionSet.initOne(.exits));
-        try testing.expectError(error.UnlinkedSection, load_package_linked(without, testing.allocator, &stream, &w3, null));
-    }
+    , &pkg);
+    var g: Opened = undefined;
+    try g.open(pkg.items);
+    defer g.close();
+    try testing.expectEqual(@as(usize, 1), g.program.exits.items.len);
+    try testing.expectEqualStrings("Door", g.program.exits.items[0].to_mark);
 }
 
-test "D-226: a duel's deal and stumped lines ride in an optional DBTS section" {
+test "D-226: a duel's deal and stumped lines round-trip in DUEL" {
     const testing = std.testing;
-    const script =
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator,
         \\scene Dock:
         \\cast: Hero, Rival, Mate
         \\marks: Pier
@@ -5245,189 +4537,138 @@ test "D-226: a duel's deal and stumped lines ride in an optional DBTS section" {
         \\  stumped Rival: "Uh.", "Er."
         \\  fatigue Inquiries calm:
         \\    stage Annoyed 3 10 "annoyed"
-    ;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, script, &bytes);
-    const payload = bytes.items[@sizeOf(PackageHeader)..];
-    const table = try read_section_table(payload);
-    const dbts = table.get(.duel_bouts).?;
-    const header_at = @intFromPtr(dbts.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("DBTS", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
-    var world = try World.init(testing.allocator, 256 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(bytes.items);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-    const decl = loaded.duels.items[0];
+    , &pkg);
+    var g: Opened = undefined;
+    try g.open(pkg.items);
+    defer g.close();
+    const decl = g.program.duels.items[0];
     try testing.expectEqual(@as(usize, 2), decl.deal.len);
-    try testing.expectEqual(world.lookup_entity("Mate").?, decl.deal[1]);
-    try testing.expectEqual(world.lookup_entity("Rival").?, decl.stumped[0].fighter);
+    try testing.expectEqual(g.entity("Mate"), decl.deal[1]);
+    try testing.expectEqual(g.entity("Rival"), decl.stumped[0].fighter);
     try testing.expectEqualStrings("Er.", decl.stumped[0].lines[1]);
 }
 
-test "D-222: a party rides in an optional PRTY section, and a repeated member is refused" {
+test "D-214, D-215, D-222, D-375: the player, speeds, and party ride in CAST and are checked on load" {
     const testing = std.testing;
-    const script =
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator,
         \\scene Yard:
         \\cast: Ossie, Nell, Juno
         \\marks: Gate
         \\party Ossie, Nell, Juno
         \\player Nell
-    ;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, script, &bytes);
-    const payload = bytes.items[@sizeOf(PackageHeader)..];
-    const table = try read_section_table(payload);
-    const prty = table.get(.party).?;
-    const header_at = @intFromPtr(prty.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("PRTY", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+        \\speed Juno 3
+        \\speed Ossie 40
+        \\routine Pace(Ossie):
+        \\  wait 1 ticks
+    , &pkg);
     {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 3), loaded.party.items.len);
-        try testing.expectEqual(world.lookup_entity("Juno").?, loaded.party.items[2]);
-        try testing.expectEqual(world.lookup_entity("Nell").?, loaded.player);
+        var g: Opened = undefined;
+        try g.open(pkg.items);
+        defer g.close();
+        // The player line wins over the first routine's actor, Ossie.
+        try testing.expectEqual(g.entity("Nell"), g.program.player);
+        try testing.expect(!g.program.player_unseen);
+        try testing.expectEqual(@as(usize, 2), g.program.speeds.items.len);
+        try testing.expectEqual(g.entity("Juno"), g.program.speeds.items[0].actor);
+        try testing.expectEqual(@as(u32, 3), g.program.speeds.items[0].speed);
+        try testing.expectEqual(@as(usize, 3), g.program.party.items.len);
+        try testing.expectEqual(g.entity("Juno"), g.program.party.items[2]);
     }
-    {
-        // The second member written as the first again is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(prty.ptr) - @intFromPtr(bytes.items.ptr) + 1;
-        @memcpy(bad[at + 4 ..][0..4], bad[at..][0..4]);
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidParty, load_package(testing.allocator, &stream, &world, &spatial));
-    }
-}
+    // An entity the package never named, and an unseen byte that is neither 0 nor 1.
+    try expect_refused(pkg.items, .cast, 2, &.{ 0, 0 }, &.{ 0xff, 0xff }, error.InvalidPlayer);
+    try expect_refused(pkg.items, .cast, 4, &.{0}, &.{2}, error.InvalidPlayer);
+    // From the end: three members (12) and their count (1), then the last speed (2).
+    const end = section_slice(pkg.items, .cast).len;
+    try expect_refused(pkg.items, .cast, end - 15, &.{ 40, 0 }, &.{ 0xf4, 1 }, error.InvalidSpeed);
+    const members = section_slice(pkg.items, .cast)[end - 12 ..];
+    try expect_refused(pkg.items, .cast, end - 8, "", members[0..4], error.InvalidParty);
+    try expect_refused(pkg.items, .cast, end - 13, &.{3}, &.{1}, error.InvalidParty);
 
-test "D-373: waiting buttons ride in a required BTWT section, written only when a button waits" {
-    const testing = std.testing;
-    var plain = std.array_list.Managed(u8).init(testing.allocator);
-    defer plain.deinit();
-    try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\nbutton Spits: \"Spit\" key P\n", &plain);
-    try testing.expect(!(try sections_of(plain.items)).contains(.button_waits));
-
-    var pkg = std.array_list.Managed(u8).init(testing.allocator);
-    defer pkg.deinit();
-    try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\nbutton Spits: \"Spit\" key P\nbutton Helps: \"Help\" waits\n", &pkg);
-    try testing.expect((try sections_of(pkg.items)).contains(.button_waits));
-    try testing.expect(Section.button_waits.flags() == SECTION_REQUIRED);
-    {
-        var loaded = try load_for_test(pkg.items);
-        defer loaded.deinit();
-        try testing.expect(!loaded.buttons.items[0].waits);
-        try testing.expect(loaded.buttons.items[1].waits);
-    }
-    // An index past the last button is refused.
-    const waits = section_slice(pkg.items, .button_waits);
-    waits[1] = 2;
-    reseal_for_test(pkg.items);
-    try testing.expectError(error.InvalidButton, load_for_test(pkg.items));
-}
-
-test "D-375: an unseen player rides in an optional UNSN section, refused without a player" {
-    const testing = std.testing;
-    var plain = std.array_list.Managed(u8).init(testing.allocator);
-    defer plain.deinit();
-    try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\nplayer Tamsin\n", &plain);
-    try testing.expect(!(try sections_of(plain.items)).contains(.player_unseen));
-
-    var pkg = std.array_list.Managed(u8).init(testing.allocator);
-    defer pkg.deinit();
+    pkg.clearRetainingCapacity();
     try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\nplayer Tamsin unseen\n", &pkg);
-    try testing.expect((try sections_of(pkg.items)).contains(.player_unseen));
-    try testing.expect(Section.player_unseen.flags() == 0);
-    {
-        var loaded = try load_for_test(pkg.items);
-        defer loaded.deinit();
-        try testing.expect(loaded.player_unseen);
-    }
-    // Any byte but 1 is refused.
-    const unseen = section_slice(pkg.items, .player_unseen);
-    unseen[0] = 2;
-    reseal_for_test(pkg.items);
-    try testing.expectError(error.InvalidPlayer, load_for_test(pkg.items));
+    var loaded = try load_for_test(pkg.items);
+    defer loaded.deinit();
+    try testing.expect(loaded.player_unseen);
+    // Unseen needs a player.
+    const who = section_slice(pkg.items, .cast)[0..4];
+    try expect_refused(pkg.items, .cast, 0, who, &.{ 0, 0, 0, 0 }, error.InvalidPlayer);
 }
 
-test "D-376: centred cards ride in an optional CRDS section, written only when a game centres them" {
+test "D-221, D-373: buttons ride in SCRN with their keys and waits, and a bad one is refused" {
     const testing = std.testing;
-    var plain = std.array_list.Managed(u8).init(testing.allocator);
-    defer plain.deinit();
-    try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\ncards: bottom\n", &plain);
-    try testing.expect(!(try sections_of(plain.items)).contains(.cards_centred));
-
     var pkg = std.array_list.Managed(u8).init(testing.allocator);
     defer pkg.deinit();
-    try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\ncards: centred\n", &pkg);
-    try testing.expect((try sections_of(pkg.items)).contains(.cards_centred));
-    try testing.expect(Section.cards_centred.flags() == 0);
+    try package_of(testing.allocator,
+        \\scene Green:
+        \\cast: Tamsin
+        \\marks: Line
+        \\button Spits: "Spit" key p
+        \\button Waves: "Wave" waits
+    , &pkg);
     {
         var loaded = try load_for_test(pkg.items);
         defer loaded.deinit();
-        try testing.expect(loaded.cards_centred);
+        const buttons = loaded.buttons.items;
+        try testing.expectEqual(@as(usize, 2), buttons.len);
+        try testing.expectEqualStrings("Spits", buttons[0].cue);
+        try testing.expectEqualStrings("Spit", buttons[0].label);
+        try testing.expectEqual(@as(u8, 'P'), buttons[0].key);
+        try testing.expectEqual(@as(u8, 0), buttons[1].key);
+        try testing.expect(!buttons[0].waits and buttons[1].waits);
     }
-    const byte = section_slice(pkg.items, .cards_centred);
-    byte[0] = 0;
-    reseal_for_test(pkg.items);
-    try testing.expectError(error.InvalidSpeech, load_for_test(pkg.items));
+    // A key the pages keep for themselves, and a waits byte that is neither 0 nor 1.
+    const at = std.mem.lastIndexOf(u8, section_slice(pkg.items, .screen), "Spit").? + "Spit".len;
+    try expect_refused(pkg.items, .screen, at, "P", "S", error.InvalidButton);
+    try expect_refused(pkg.items, .screen, at + 1, &.{0}, &.{2}, error.InvalidButton);
 }
 
-test "D-379, P76-06: a log fades unless the script says it stays or shows none, in an optional LOGF section" {
+test "D-332, D-376, D-379, D-388: SCRN holds the speech style, the log, and the cards, only when one is not the default" {
     const testing = std.testing;
-    var plain = std.array_list.Managed(u8).init(testing.allocator);
-    defer plain.deinit();
-    // A package without the section keeps its log.
+    const scene = "scene Green:\ncast: Tamsin\nmarks: Line\n";
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    // The defaults write nothing: speech in a log that fades, cards at the bottom.
+    inline for (.{ "", "log: fades\n", "speech: log\n", "cards: bottom\n" }) |line| {
+        pkg.clearRetainingCapacity();
+        try package_of(testing.allocator, scene ++ line, &pkg);
+        try testing.expect(!(try sections_of(pkg.items)).contains(.screen));
+        var loaded = try load_for_test(pkg.items);
+        defer loaded.deinit();
+        try testing.expect(loaded.log_fades and loaded.speech == .log and !loaded.cards_centred);
+    }
+    // A log that stays, and speech that never reaches one.
     inline for (.{ "log: stays\n", "speech: click\n", "speech: click\nlog: stays\n" }) |line| {
-        plain.clearRetainingCapacity();
-        try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\n" ++ line, &plain);
-        try testing.expect(!(try sections_of(plain.items)).contains(.log_fades));
-        var loaded = try load_for_test(plain.items);
+        pkg.clearRetainingCapacity();
+        try package_of(testing.allocator, scene ++ line, &pkg);
+        try testing.expect((try sections_of(pkg.items)).contains(.screen));
+        var loaded = try load_for_test(pkg.items);
         defer loaded.deinit();
         try testing.expect(!loaded.log_fades);
     }
-
-    var pkg = std.array_list.Managed(u8).init(testing.allocator);
-    defer pkg.deinit();
-    inline for (.{ "log: fades\n", "speech: log\n", "" }) |line| {
-        pkg.clearRetainingCapacity();
-        try package_of(testing.allocator, "scene Green:\ncast: Tamsin\nmarks: Line\n" ++ line, &pkg);
-        try testing.expect((try sections_of(pkg.items)).contains(.log_fades));
-    }
-    try testing.expect(Section.log_fades.flags() == 0);
+    // A style this reader does not know, a flag with no meaning, and a log kept by a game that
+    // does not speak in one.
+    pkg.clearRetainingCapacity();
+    try package_of(testing.allocator, scene ++ "speech: timed\ncards: centred\n", &pkg);
     {
         var loaded = try load_for_test(pkg.items);
         defer loaded.deinit();
-        try testing.expect(loaded.log_fades);
+        try testing.expectEqual(codegen_mod.SpeechMode.timed, loaded.speech);
+        try testing.expect(loaded.cards_centred);
     }
-    const byte = section_slice(pkg.items, .log_fades);
-    byte[0] = 0;
-    reseal_for_test(pkg.items);
-    try testing.expectError(error.InvalidSpeech, load_for_test(pkg.items));
+    try expect_refused(pkg.items, .screen, 0, "", &.{9}, error.InvalidSpeech);
+    try expect_refused(pkg.items, .screen, 1, &.{SCREEN_CARDS_CENTRED}, &.{8}, error.InvalidSpeech);
+    try expect_refused(pkg.items, .screen, 1, &.{SCREEN_CARDS_CENTRED}, &.{SCREEN_LOG_STAYS}, error.InvalidSpeech);
 }
 
-test "P76-07: a title rides in an optional TITL section, empty for none, and a bad one is refused" {
+test "P76-07: a title rides in SCRN, empty for none, and a bad one is refused" {
     const testing = std.testing;
     const scene = "scene Green:\ncast: Tamsin\nmarks: Line\n";
     var pkg = std.array_list.Managed(u8).init(testing.allocator);
     defer pkg.deinit();
     // A game that says nothing is named by its host, which must not take it for `none`.
     try package_of(testing.allocator, scene, &pkg);
-    try testing.expect(!(try sections_of(pkg.items)).contains(.title));
     {
         var loaded = try load_for_test(pkg.items);
         defer loaded.deinit();
@@ -5440,175 +4681,65 @@ test "P76-07: a title rides in an optional TITL section, empty for none, and a b
         defer loaded.deinit();
         try testing.expectEqualStrings(case[1], loaded.title.?);
     }
-    try testing.expect(Section.title.flags() == 0);
-    const bytes = section_slice(pkg.items, .title);
-    const last = bytes.len - 1;
-    for ([_]u8{ '\n', 0xff }) |bad| {
-        bytes[last] = bad;
-        reseal_for_test(pkg.items);
-        try testing.expectError(error.InvalidPlayerText, load_for_test(pkg.items));
-    }
+    // Speech, flags, and the length come first.
+    try expect_refused(pkg.items, .screen, 4, "The Green", "\n", error.InvalidPlayerText);
+    try expect_refused(pkg.items, .screen, 4, "The Green", &.{0xff}, error.InvalidPlayerText);
 }
 
-test "D-221: buttons ride in an optional BTNS section, and a bad key is refused" {
+test "P74-19, D-368: status lines ride in SCRN and name scenes the package holds" {
     const testing = std.testing;
-    const script =
-        \\scene Green:
-        \\cast: Tamsin
-        \\marks: Line
-        \\button Spits: "Spit" key p
-        \\button Waves: "Wave"
-    ;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, script, &bytes);
-    const payload = bytes.items[@sizeOf(PackageHeader)..];
-    const table = try read_section_table(payload);
-    const btns = table.get(.buttons).?;
-    const header_at = @intFromPtr(btns.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("BTNS", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator, "status: \"GOLD {Gold(Hero)}\"\nscene Quay:\n  cast: Hero\n  status: none\nscene Pier:\n  status: \"Pier\"\nproperty Gold(who, value)\n", &pkg);
     {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        var loaded = try load_for_test(pkg.items);
         defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 2), loaded.buttons.items.len);
-        try testing.expectEqualStrings("Spits", loaded.buttons.items[0].cue);
-        try testing.expectEqualStrings("Spit", loaded.buttons.items[0].label);
-        try testing.expectEqual(@as(u8, 'P'), loaded.buttons.items[0].key);
-        try testing.expectEqual(@as(u8, 0), loaded.buttons.items[1].key);
+        const lines = loaded.status_lines.items;
+        try testing.expectEqual(@as(usize, 3), lines.len);
+        try testing.expectEqualStrings("GOLD {Gold(Hero)}", status_mod.pick(lines, "Dock").?);
+        try testing.expect(status_mod.pick(lines, "Quay") == null);
+        try testing.expectEqualStrings("Pier", status_mod.pick(lines, "Pier").?);
     }
-    {
-        // A key the pages keep for themselves is refused: the first button's key byte.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(btns.ptr) - @intFromPtr(bytes.items.ptr) + 1 + (2 + "Spits".len) + (2 + "Spit".len);
-        try testing.expectEqual(@as(u8, 'P'), bad[at]);
-        bad[at] = 'S';
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidButton, load_package(testing.allocator, &stream, &world, &spatial));
-    }
+    const at = std.mem.indexOf(u8, section_slice(pkg.items, .screen), "Pier").?;
+    try expect_refused(pkg.items, .screen, at, "Pier", "Peer", error.InvalidStatusLine);
 }
 
-test "D-215: speeds ride in an optional SPED section, and a bad one is refused" {
+test "P68-01, D-319: verbsets ride in SCRN and a bad one is refused" {
     const testing = std.testing;
-    const script =
-        \\scene Base:
-        \\cast: Guard, Maren
-        \\marks: Doorway, Hall
-        \\speed Maren 3
-        \\speed Guard 40
-    ;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, script, &bytes);
-    const payload = bytes.items[@sizeOf(PackageHeader)..];
-    const table = try read_section_table(payload);
-    const sped = table.get(.speeds).?;
-    const header_at = @intFromPtr(sped.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("SPED", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator,
+        \\scene Reef:
+        \\  cast: Hero
+        \\  props: Anchor
+        \\  marks: Bottom
+        \\verbset Drowning:
+        \\  verb Swims: "SWIM" word "Swim to"
+        \\  verb Breathes: "BREATHE" at range
+    , &pkg);
     {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 2), loaded.speeds.items.len);
-        try testing.expectEqual(world.lookup_entity("Maren").?, loaded.speeds.items[0].actor);
-        try testing.expectEqual(@as(u32, 3), loaded.speeds.items[0].speed);
+        var g: Opened = undefined;
+        try g.open(pkg.items);
+        defer g.close();
+        try testing.expectEqual(@as(usize, 1), g.program.verbsets.items.len);
+        const vs = g.program.verbsets.items[0];
+        try testing.expectEqualStrings("Drowning", vs.name);
+        try testing.expectEqual(g.entity("Drowning"), vs.entity);
+        try testing.expectEqual(@as(usize, 2), vs.verbs.len);
+        try testing.expectEqualStrings("Swim to", vs.verbs[0].word);
+        try testing.expect(!vs.verbs[0].at_range);
+        try testing.expect(vs.verbs[1].at_range);
     }
-    {
-        // A speed past the most a script may write is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(sped.ptr) - @intFromPtr(bytes.items.ptr) + 2 + 4;
-        std.mem.writeInt(u16, bad[at..][0..2], 500, .little);
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidSpeed, load_package(testing.allocator, &stream, &world, &spatial));
-    }
+    // The first verb's range byte, which follows its word.
+    const at = std.mem.indexOf(u8, section_slice(pkg.items, .screen), "Swim to").? + "Swim to".len;
+    try expect_refused(pkg.items, .screen, at, &.{0}, &.{2}, error.InvalidVerbSet);
 }
 
-test "D-214: the player rides in an optional PLYR section that older readers skip" {
+test "P49-01: colour cycles round-trip in ARTB and corrupt ones are refused without a leak" {
     const testing = std.testing;
-    const script =
-        \\scene Base:
-        \\cast: Guard, Maren
-        \\marks: Doorway
-        \\player Maren
-        \\routine Pace(Guard):
-        \\  wait 1 ticks
-    ;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, script, &bytes);
-    const payload = bytes.items[@sizeOf(PackageHeader)..];
-    const table = try read_section_table(payload);
-    const plyr = table.get(.player).?;
-    const header_at = @intFromPtr(plyr.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("PLYR", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
-    {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        // The player line wins over the first routine's actor, the Guard.
-        try testing.expectEqual(world.lookup_entity("Maren").?, loaded.player);
-    }
-    {
-        // A reader that does not know PLYR skips it and falls back to the routine's actor.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "PLY9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(EntityId.none, loaded.player);
-    }
-    {
-        // An entity id the package never named is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(plyr.ptr) - @intFromPtr(bytes.items.ptr);
-        std.mem.writeInt(u32, bad[at..][0..4], 0xFFFF, .little);
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidPlayer, load_package(testing.allocator, &stream, &world, &spatial));
-    }
-}
-
-test "P49-01: colour cycles round-trip in optional CYCL section and 1.0 readers skip it cleanly" {
-    const testing = std.testing;
-    const script =
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator,
         \\scene Shore:
         \\  cast: Hero
         \\  marks: Pier
@@ -5627,91 +4758,45 @@ test "P49-01: colour cycles round-trip in optional CYCL section and 1.0 readers 
         \\sprite Hero: Beacon
         \\routine Idle(Hero):
         \\  wait 1 ticks
-    ;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, script, &bytes);
-
-    // 1. Verify CYCL section header has flags == 0 (optional).
-    const payload = bytes.items[@sizeOf(PackageHeader)..];
-    const table = try read_section_table(payload);
-    const cycl_bytes = table.get(.cycles).?;
-    const cycl_header_offset = @intFromPtr(cycl_bytes.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("CYCL", bytes.items[cycl_header_offset..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[cycl_header_offset + 4]);
-
-    // 2. Full round-trip loads both cycles intact.
+    , &pkg);
     {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        var loaded = try load_for_test(pkg.items);
         defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 2), loaded.art.cycles.len);
-        try testing.expectEqual(@as(u16, 8), loaded.art.cycles[0].every);
-        try testing.expectEqual(@as(usize, 3), loaded.art.cycles[0].colours.len);
-        try testing.expectEqual(image_mod.Colour{ .r = 70, .g = 80, .b = 90 }, loaded.art.cycles[0].colours[2]);
-        try testing.expectEqual(@as(u16, image_mod.DEFAULT_CYCLE_INTERVAL), loaded.art.cycles[1].every);
-        try testing.expectEqual(@as(usize, 2), loaded.art.cycles[1].colours.len);
+        const cycles = loaded.art.cycles;
+        try testing.expectEqual(@as(usize, 2), cycles.len);
+        try testing.expectEqual(@as(u16, 8), cycles[0].every);
+        try testing.expectEqual(@as(usize, 3), cycles[0].colours.len);
+        try testing.expectEqual(image_mod.Colour{ .r = 70, .g = 80, .b = 90 }, cycles[0].colours[2]);
+        try testing.expectEqual(@as(u16, image_mod.DEFAULT_CYCLE_INTERVAL), cycles[1].every);
+        try testing.expectEqual(@as(usize, 2), cycles[1].colours.len);
     }
-
-    // 3. A build that omits .cycles refuses it as UnlinkedSection, while a 1.0 reader that does
-    // not know the tag skips it cleanly when flags == 0.
-    {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        const v1_sections = comptime ALL_SECTIONS.differenceWith(SectionSet.initOne(.cycles));
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        try testing.expectError(error.UnlinkedSection, load_package_linked(v1_sections, testing.allocator, &stream, &world, &spatial));
-    }
-    {
-        const unknown_opt = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown_opt);
-        @memcpy(unknown_opt[cycl_header_offset..][0..4], "CYC9");
-        reseal_for_test(unknown_opt);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown_opt);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 0), loaded.art.cycles.len);
-        try testing.expectEqual(@as(usize, 1), loaded.art.images.len);
-    }
-
-    // 4. Corrupt CYCL payloads fail cleanly with zero leaks.
-    const BadCycl = struct { bytes: []const u8, err: anyerror };
-    const corrupt_cases = [_]BadCycl{
-        .{ .bytes = &.{ 65, 0 }, .err = error.InvalidImageBinding }, // count > MAX_CYCLES
-        .{ .bytes = &.{ 1, 0, 8, 0, 1, 0, 1, 2, 3 }, .err = error.InvalidImageBinding }, // len == 1 (< 2)
-        .{ .bytes = &.{ 1, 0, 0, 0, 2, 0, 1, 2, 3, 4, 5, 6 }, .err = error.InvalidImageBinding }, // every == 0
-        .{ .bytes = &.{ 1, 0, 8, 0, 2, 0, 1, 2, 3, 1, 2, 3 }, .err = error.InvalidImageBinding }, // duplicate RGB
-        .{ .bytes = &.{ 1, 0, 8, 0, 2, 0, 1, 2, 3 }, .err = error.EndOfStream }, // truncated
-        .{ .bytes = &.{ 1, 0, 8, 0, 2, 0, 1, 2, 3, 4, 5, 6, 99 }, .err = error.InvalidSection }, // trailing byte
-    };
-    for (corrupt_cases) |bad_cycl| {
-        const prefix = bytes.items[0 .. cycl_header_offset + SECTION_HEADER_LEN];
-        const suffix = bytes.items[cycl_header_offset + SECTION_HEADER_LEN + cycl_bytes.len ..];
-        var bad = std.array_list.Managed(u8).init(testing.allocator);
-        defer bad.deinit();
-        try bad.appendSlice(prefix);
-        try bad.appendSlice(bad_cycl.bytes);
-        try bad.appendSlice(suffix);
-        std.mem.writeInt(u32, bad.items[cycl_header_offset + 5 ..][0..4], @intCast(bad_cycl.bytes.len), .little);
-        std.mem.writeInt(u32, bad.items[@sizeOf(PackageHeader) - 4 ..][0..4], @intCast(bad.items.len - @sizeOf(PackageHeader)), .little);
-        reseal_for_test(bad.items);
-        try testing.expectError(bad_cycl.err, load_for_test(bad.items));
+    // From the end: empty palette effects (6), scalers (2), and layers (2), then the two cycles,
+    // which are a count (2), 4 + 9 bytes, and 4 + 6 bytes.
+    const len = section_slice(pkg.items, .art).len;
+    const at = len - 10 - 25;
+    try testing.expectEqualSlices(u8, &.{ 2, 0, 8, 0, 3, 0, 10, 20, 30 }, section_slice(pkg.items, .art)[at..][0..9]);
+    const Case = struct { bytes: []const u8, err: anyerror };
+    for ([_]Case{
+        .{ .bytes = &.{ 65, 0 }, .err = error.InvalidImageBinding }, // more than MAX_CYCLES
+        .{ .bytes = &.{ 1, 0, 8, 0, 1, 0, 1, 2, 3 }, .err = error.InvalidImageBinding }, // one colour
+        .{ .bytes = &.{ 1, 0, 0, 0, 2, 0, 1, 2, 3, 4, 5, 6 }, .err = error.InvalidImageBinding }, // every 0
+        .{ .bytes = &.{ 1, 0, 8, 0, 2, 0, 1, 2, 3, 1, 2, 3 }, .err = error.InvalidImageBinding }, // a colour twice
+        .{ .bytes = &.{ 1, 0, 8, 0, 2, 0, 1, 2, 3 }, .err = error.EndOfStream },
+    }) |case| {
+        // With the empty tail where the cycle's own bytes are whole, so only the cycle is wrong.
+        var with = std.array_list.Managed(u8).init(testing.allocator);
+        defer with.deinit();
+        try with.appendSlice(case.bytes);
+        if (case.err != error.EndOfStream) try with.appendSlice(&@as([10]u8, @splat(0)));
+        try expect_spliced_refused(pkg.items, .art, at, len, with.items, case.err);
     }
 }
 
-test "P53-04: FMPT optional section round-trips custom FM patches and rejects corrupt payloads" {
+test "P53-04: FM patches round-trip in SCOR and a corrupt payload is refused" {
     const testing = std.testing;
-    const src =
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator,
         \\instrument WarmBrass fm:
         \\  algorithm additive
         \\  feedback 4
@@ -5719,39 +4804,12 @@ test "P53-04: FMPT optional section round-trips custom FM patches and rejects co
         \\  carrier mult 3, detune 6, wave quarter_sine, level 220, attack 30, decay 60, sustain 200, release 70
         \\score Brass:
         \\  lead "@(WarmBrass) o4 l4 c d e"
-    ;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, src, &bytes);
-
-    try testing.expect((try sections_of(bytes.items)).contains(.fm_patches));
-
-    // Verify section flags byte is 0 (optional).
-    var at: usize = @sizeOf(PackageHeader);
-    var fmpt_header_offset: ?usize = null;
-    var fmpt_len: usize = 0;
-    while (at + SECTION_HEADER_LEN <= bytes.items.len) {
-        const len = std.mem.readInt(u32, bytes.items[at + 5 ..][0..4], .little);
-        if (std.mem.eql(u8, bytes.items[at..][0..4], &"FMPT".*)) {
-            try testing.expectEqual(@as(u8, 0), bytes.items[at + 4]);
-            fmpt_header_offset = at;
-            fmpt_len = len;
-            break;
-        }
-        at += SECTION_HEADER_LEN + len;
-    }
-    try testing.expect(fmpt_header_offset != null);
-
-    var world = try World.init(testing.allocator, 1024 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(bytes.items);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-
-    try testing.expectEqual(@as(usize, 1), loaded.fm_patches.items.len);
-    const p = loaded.fm_patches.items[0];
+    , &pkg);
+    var g: Opened = undefined;
+    try g.open(pkg.items);
+    defer g.close();
+    try testing.expectEqual(@as(usize, 1), g.program.fm_patches.items.len);
+    const p = g.program.fm_patches.items[0];
     try testing.expectEqualStrings("WarmBrass", p.name);
     try testing.expectEqual(mml.FmAlgorithm.additive, p.patch.algorithm);
     try testing.expectEqual(@as(u3, 4), p.patch.feedback);
@@ -5771,30 +4829,15 @@ test "P53-04: FMPT optional section round-trips custom FM patches and rejects co
     try testing.expectEqual(@as(u16, 60), p.patch.carrier.decay);
     try testing.expectEqual(@as(u16, 200), p.patch.carrier.sustain);
     try testing.expectEqual(@as(u16, 70), p.patch.carrier.release);
-
-    // Corrupt FMPT count (0) and truncated payload must fail cleanly.
-    const hdr_off = fmpt_header_offset.?;
-    const prefix = bytes.items[0 .. hdr_off + SECTION_HEADER_LEN];
-    const suffix = bytes.items[hdr_off + SECTION_HEADER_LEN + fmpt_len ..];
-    const corrupt_cases = [_]struct { data: []const u8, err: anyerror }{
-        .{ .data = &.{0}, .err = error.InvalidScoreConfig },
-        .{ .data = &.{1}, .err = error.EndOfStream },
-    };
-    for (corrupt_cases) |c| {
-        var bad = std.array_list.Managed(u8).init(testing.allocator);
-        defer bad.deinit();
-        try bad.appendSlice(prefix);
-        try bad.appendSlice(c.data);
-        try bad.appendSlice(suffix);
-        std.mem.writeInt(u32, bad.items[hdr_off + 5 ..][0..4], @intCast(c.data.len), .little);
-        reseal_for_test(bad.items);
-        try testing.expectError(c.err, load_for_test(bad.items));
-    }
+    // One patch promised and none there.
+    try expect_spliced_refused(pkg.items, .scores, 0, section_slice(pkg.items, .scores).len, &.{1}, error.EndOfStream);
 }
 
-test "P54-04: SDPT optional section round-trips custom SID patches and rejects corrupt payloads" {
+test "P54-04: SID patches round-trip in SCOR and a corrupt payload is refused" {
     const testing = std.testing;
-    const src =
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator,
         \\instrument AcidPulse sid:
         \\  wave saw, pulse
         \\  duty 20480
@@ -5805,38 +4848,12 @@ test "P54-04: SDPT optional section round-trips custom SID patches and rejects c
         \\  arp offsets -12 7, samples 735
         \\score Synth:
         \\  lead "@(AcidPulse) o4 l4 c d e"
-    ;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, src, &bytes);
-
-    try testing.expect((try sections_of(bytes.items)).contains(.sid_patches));
-
-    var at: usize = @sizeOf(PackageHeader);
-    var sdpt_header_offset: ?usize = null;
-    var sdpt_len: usize = 0;
-    while (at + SECTION_HEADER_LEN <= bytes.items.len) {
-        const len = std.mem.readInt(u32, bytes.items[at + 5 ..][0..4], .little);
-        if (std.mem.eql(u8, bytes.items[at..][0..4], &"SDPT".*)) {
-            try testing.expectEqual(@as(u8, 0), bytes.items[at + 4]);
-            sdpt_header_offset = at;
-            sdpt_len = len;
-            break;
-        }
-        at += SECTION_HEADER_LEN + len;
-    }
-    try testing.expect(sdpt_header_offset != null);
-
-    var world = try World.init(testing.allocator, 1024 * 1024);
-    defer world.deinit();
-    var spatial = SpatialSystem.init(testing.allocator);
-    defer spatial.deinit();
-    var stream: std.Io.Reader = .fixed(bytes.items);
-    var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-    defer loaded.deinit();
-
-    try testing.expectEqual(@as(usize, 1), loaded.sid_patches.items.len);
-    const p = loaded.sid_patches.items[0];
+    , &pkg);
+    var g: Opened = undefined;
+    try g.open(pkg.items);
+    defer g.close();
+    try testing.expectEqual(@as(usize, 1), g.program.sid_patches.items.len);
+    const p = g.program.sid_patches.items[0];
     try testing.expectEqualStrings("AcidPulse", p.name);
     try testing.expect(p.patch.wave.saw and p.patch.wave.pulse and !p.patch.wave.triangle and !p.patch.wave.noise);
     try testing.expectEqual(@as(u16, 20480), p.patch.duty);
@@ -5856,93 +4873,15 @@ test "P54-04: SDPT optional section round-trips custom SID patches and rejects c
     try testing.expectEqual([3]i8{ 0, -12, 7 }, p.patch.arp_offsets);
     try testing.expectEqual(@as(u8, 3), p.patch.arp_len);
     try testing.expectEqual(@as(u16, 735), p.patch.arp_samples);
-
-    const hdr_off = sdpt_header_offset.?;
-    const prefix = bytes.items[0 .. hdr_off + SECTION_HEADER_LEN];
-    const suffix = bytes.items[hdr_off + SECTION_HEADER_LEN + sdpt_len ..];
-    const corrupt_cases = [_]struct { data: []const u8, err: anyerror }{
-        .{ .data = &.{0}, .err = error.InvalidScoreConfig },
-        .{ .data = &.{1}, .err = error.EndOfStream },
-    };
-    for (corrupt_cases) |c| {
-        var bad = std.array_list.Managed(u8).init(testing.allocator);
-        defer bad.deinit();
-        try bad.appendSlice(prefix);
-        try bad.appendSlice(c.data);
-        try bad.appendSlice(suffix);
-        std.mem.writeInt(u32, bad.items[hdr_off + 5 ..][0..4], @intCast(c.data.len), .little);
-        reseal_for_test(bad.items);
-        try testing.expectError(c.err, load_for_test(bad.items));
-    }
+    // No FM patches, then one SID patch promised and none there.
+    try expect_spliced_refused(pkg.items, .scores, 0, section_slice(pkg.items, .scores).len, &.{ 0, 1 }, error.EndOfStream);
 }
 
-
-test "D-271: negated guard clauses ride in a required NGRD section, written only when used" {
+test "D-271, D-349: a clause carries its own negation and or branch, and a skipped branch is refused" {
     const testing = std.testing;
-    const script =
-        \\scene Hall:
-        \\cast: Hero
-        \\marks: Door
-        \\relation Lit(x)
-        \\relation Answered(x)
-        \\on cue Rings(Hero) where Lit(Hall) and not Answered(Hero):
-        \\  remember Answered(Hero)
-    ;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, script, &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const ngrd = table.get(.negated_guards).?;
-    const header_at = @intFromPtr(ngrd.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("NGRD", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(SECTION_REQUIRED, bytes.items[header_at + 4]);
-    {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        const clauses = loaded.cue_guards.items[0].clauses;
-        try testing.expectEqual(@as(usize, 2), clauses.len);
-        try testing.expect(!clauses[0].negated);
-        try testing.expect(clauses[1].negated);
-    }
-    {
-        // A pair naming a clause the guard does not have is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(ngrd.ptr) - @intFromPtr(bytes.items.ptr) + 4 + 4;
-        std.mem.writeInt(u16, bad[at..][0..2], 9, .little);
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidCueGuard, load_package(testing.allocator, &stream, &world, &spatial));
-    }
-    {
-        // Without a negated fact there is no NGRD section, so the package is as 1.5 wrote it.
-        var plain = std.array_list.Managed(u8).init(testing.allocator);
-        defer plain.deinit();
-        try package_of(testing.allocator,
-            \\scene Hall:
-            \\cast: Hero
-            \\marks: Door
-            \\relation Lit(x)
-            \\on cue Rings(Hero) where Lit(Hall):
-            \\  say Hero: "lit"
-        , &plain);
-        const plain_table = try read_section_table(plain.items[@sizeOf(PackageHeader)..]);
-        try testing.expect(plain_table.get(.negated_guards) == null);
-    }
-}
-
-test "D-349: or branches ride in a required ORGP section, written only when used" {
-    const testing = std.testing;
-    const script =
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator,
         \\scene Hall:
         \\cast: Hero
         \\marks: Door
@@ -5950,132 +4889,66 @@ test "D-349: or branches ride in a required ORGP section, written only when used
         \\relation Lit(x)
         \\relation Hot(x)
         \\relation Seen(x)
-        \\on cue Rings(Hero, thing) where Lit(thing) or Hot(thing):
+        \\on cue Rings(Hero, thing) where Lit(thing) or not Hot(thing):
         \\  remember Seen(thing)
         \\when Lit(Lamp) or (Lit(Torch) and not Hot(Torch)):
         \\  remember Seen(Hall)
-    ;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, script, &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const orgp = table.get(.or_groups).?;
-    const header_at = @intFromPtr(orgp.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("ORGP", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(SECTION_REQUIRED, bytes.items[header_at + 4]);
+        \\when Lamp stops Lit:
+        \\  remember Seen(Lamp)
+    , &pkg);
     {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        var loaded = try load_for_test(pkg.items);
         defer loaded.deinit();
         const guard = loaded.cue_guards.items[0].clauses;
         try testing.expectEqual(@as(usize, 2), guard.len);
-        try testing.expectEqual(@as(u8, 0), guard[0].group);
-        try testing.expectEqual(@as(u8, 1), guard[1].group);
+        try testing.expect(guard[0].group == 0 and !guard[0].negated);
+        try testing.expect(guard[1].group == 1 and guard[1].negated);
         const rule = loaded.reactive_rules.items[0].clauses;
         try testing.expectEqual(@as(usize, 3), rule.len);
         try testing.expectEqual(@as(u8, 0), rule[0].group);
         try testing.expectEqual(@as(u8, 1), rule[1].group);
-        try testing.expectEqual(@as(u8, 1), rule[2].group);
-        try testing.expect(rule[2].negated);
+        try testing.expect(rule[2].group == 1 and rule[2].negated);
     }
-    {
-        // A group number that skips a branch is refused, since the matcher splits by run.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(orgp.ptr) - @intFromPtr(bytes.items.ptr) + 4 + 4 + 2;
-        bad[at] = 5;
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidCueGuard, load_package(testing.allocator, &stream, &world, &spatial));
-    }
-    {
-        // Without `or` there is no ORGP section, so the package is as 1.12 wrote it.
-        var plain = std.array_list.Managed(u8).init(testing.allocator);
-        defer plain.deinit();
-        try package_of(testing.allocator,
-            \\scene Hall:
-            \\cast: Hero
-            \\marks: Door
-            \\relation Lit(x)
-            \\on cue Rings(Hero) where Lit(Hall) and Lit(Hero):
-            \\  say Hero: "lit"
-        , &plain);
-        const plain_table = try read_section_table(plain.items[@sizeOf(PackageHeader)..]);
-        try testing.expect(plain_table.get(.or_groups) == null);
-    }
+    // Each list ends on its last clause's byte: bit 0 negation, the rest the branch. The matcher
+    // splits by run, so a branch may not skip one or start past 0.
+    const guards_end = section_slice(pkg.items, .guards).len;
+    try expect_refused(pkg.items, .guards, guards_end - 1, &.{3}, &.{5 << 1}, error.InvalidCueGuard);
+    try expect_refused(pkg.items, .guards, guards_end - 14, &.{0}, &.{1 << 1}, error.InvalidCueGuard);
+    // A stop rule's clause is never negated.
+    try expect_refused(pkg.items, .rules, section_slice(pkg.items, .rules).len - 1, &.{0}, &.{1}, error.InvalidCueGuard);
 }
 
-test "D-272: respond tables ride in a required RESP section, written only when used" {
+test "D-272: respond tables round-trip in CMND and name entities the package holds" {
     const testing = std.testing;
-    const script =
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator,
         \\respond Door:
         \\  Takes: "It is bolted."
         \\  otherwise: "The door ignores you."
         \\scene Hall:
         \\  cast: Hero
         \\  props: Door
-    ;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, script, &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const resp = table.get(.responses).?;
-    const header_at = @intFromPtr(resp.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("RESP", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(SECTION_REQUIRED, bytes.items[header_at + 4]);
+    , &pkg);
     {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        const door = world.lookup_entity("Door").?;
-        try testing.expectEqual(@as(usize, 2), loaded.responses.items.len);
-        try testing.expectEqualStrings("It is bolted.", command_mod.response_for(loaded.responses.items, "Takes", door, null).?);
-        try testing.expectEqualStrings("The door ignores you.", command_mod.response_for(loaded.responses.items, "Opens", door, null).?);
-        try testing.expect(command_mod.response_for(loaded.responses.items, "LooksAt", door, null) == null);
+        var g: Opened = undefined;
+        try g.open(pkg.items);
+        defer g.close();
+        const door = g.entity("Door");
+        const responses = g.program.responses.items;
+        try testing.expectEqual(@as(usize, 2), responses.len);
+        try testing.expectEqualStrings("It is bolted.", command_mod.response_for(responses, "Takes", door, null).?);
+        try testing.expectEqualStrings("The door ignores you.", command_mod.response_for(responses, "Opens", door, null).?);
+        try testing.expect(command_mod.response_for(responses, "LooksAt", door, null) == null);
     }
-    {
-        // A row naming an entity the package does not hold is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(resp.ptr) - @intFromPtr(bytes.items.ptr) + 4;
-        std.mem.writeInt(u32, bad[at..][0..4], 0xFFFF_0000, .little);
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidResponse, load_package(testing.allocator, &stream, &world, &spatial));
-    }
-    {
-        var plain = std.array_list.Managed(u8).init(testing.allocator);
-        defer plain.deinit();
-        try package_of(testing.allocator,
-            \\scene Hall:
-            \\  cast: Hero
-            \\  props: Door
-        , &plain);
-        const plain_table = try read_section_table(plain.items[@sizeOf(PackageHeader)..]);
-        try testing.expect(plain_table.get(.responses) == null);
-    }
+    // The commands, aliases, and responses counts come first; then the first row's entity.
+    try expect_refused(pkg.items, .commands, 8, &.{ 2, 0, 0, 0 }, &.{ 2, 0, 0, 0, 0, 0, 0xff, 0xff }, error.InvalidResponse);
 }
 
-test "D-273: regions ride in a required REGN section, written only when used" {
+test "D-273: regions round-trip in PLAC, and one that lists itself is refused" {
     const testing = std.testing;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
     try package_of(testing.allocator,
         \\region Deep: Cellar, Vault
         \\scene Cellar:
@@ -6083,40 +4956,21 @@ test "D-273: regions ride in a required REGN section, written only when used" {
         \\  marks: A
         \\scene Vault:
         \\  marks: B
-    , &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const regn = table.get(.regions).?;
-    const header_at = @intFromPtr(regn.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("REGN", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(SECTION_REQUIRED, bytes.items[header_at + 4]);
+    , &pkg);
     {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 1), loaded.regions.items.len);
-        const rg = loaded.regions.items[0];
-        try testing.expectEqual(world.lookup_entity("Deep").?, rg.entity);
-        try testing.expect(rg.holds(world.lookup_entity("Vault").?));
+        var g: Opened = undefined;
+        try g.open(pkg.items);
+        defer g.close();
+        try testing.expectEqual(@as(usize, 1), g.program.regions.items.len);
+        const rg = g.program.regions.items[0];
+        try testing.expectEqual(g.entity("Deep"), rg.entity);
+        try testing.expect(rg.holds(g.entity("Vault")));
     }
-    {
-        // A region listing itself as a room is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(regn.ptr) - @intFromPtr(bytes.items.ptr);
-        const region_id = std.mem.readInt(u32, bad[at + 4 ..][0..4], .little);
-        std.mem.writeInt(u32, bad[at + 4 + 4 + 2 ..][0..4], region_id, .little);
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidRegion, load_package(testing.allocator, &stream, &world, &spatial));
-    }
+    // The section ends with the region, its two rooms' count, and the rooms.
+    const places = section_slice(pkg.items, .places);
+    const at = places.len - 14;
+    try testing.expectEqualSlices(u8, &.{ 2, 0 }, places[at + 4 ..][0..2]);
+    try expect_refused(pkg.items, .places, at + 6, "", places[at..][0..4], error.InvalidRegion);
 }
 
 /// A script whose scene has a 320x180 layer image written as rows: a red puddle around Well and
@@ -6162,64 +5016,47 @@ fn layered_yard_source(allocator: std.mem.Allocator) ![]u8 {
     return src.toOwnedSlice();
 }
 
-test "D-279: layers ride in a required LAYR section, and a no-go colour drops the walkway it crosses" {
+test "D-279: layers round-trip in ARTB, and a no-go colour drops the walkway it crosses" {
     const testing = std.testing;
     const source = try layered_yard_source(testing.allocator);
     defer testing.allocator.free(source);
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, source, &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const layr = table.get(.layers).?;
-    const header_at = @intFromPtr(layr.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("LAYR", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(SECTION_REQUIRED, bytes.items[header_at + 4]);
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator, source, &pkg);
     {
-        var world = try World.init(testing.allocator, 1024 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        const yard = world.lookup_entity("Yard").?;
-        const layer = loaded.art.layer_for(yard).?;
+        var g: Opened = undefined;
+        try g.open(pkg.items);
+        defer g.close();
+        const yard = g.entity("Yard");
+        const layer = g.program.art.layer_for(yard).?;
         try testing.expectEqual(@as(usize, 2), layer.rules.len);
         try testing.expectEqual(image_mod.LayerKind.trigger, layer.rules[0].kind);
-        try testing.expectEqual(world.lookup_entity("Puddle").?, layer.rules[0].prop);
-        try testing.expect(world.lookup_relation("#SteppedIn") != null);
+        try testing.expectEqual(g.entity("Puddle"), layer.rules[0].prop);
+        try testing.expect(g.world.lookup_relation("#SteppedIn") != null);
         // Shed to Barn crosses the wall and is gone; the walkways round by Well remain.
-        const shed = spatial.graph.find_waypoint_in_room(yard, "Shed").?;
-        const well = spatial.graph.find_waypoint_in_room(yard, "Well").?;
-        const barn = spatial.graph.find_waypoint_in_room(yard, "Barn").?;
+        const shed = g.spatial.graph.find_waypoint_in_room(yard, "Shed").?;
+        const well = g.spatial.graph.find_waypoint_in_room(yard, "Well").?;
+        const barn = g.spatial.graph.find_waypoint_in_room(yard, "Barn").?;
         var shed_barn = false;
         var shed_well = false;
-        for (spatial.graph.edges.items) |e| {
+        for (g.spatial.graph.edges.items) |e| {
             if ((e.from == shed and e.to == barn) or (e.from == barn and e.to == shed)) shed_barn = true;
             if ((e.from == shed and e.to == well) or (e.from == well and e.to == shed)) shed_well = true;
         }
         try testing.expect(!shed_barn);
         try testing.expect(shed_well);
     }
-    {
-        // A rule kind the reader does not know is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(layr.ptr) - @intFromPtr(bytes.items.ptr);
-        bad[at + 2 + 4 + 2 + 2] = 9;
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 1024 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
-    }
+    // A rule kind the reader does not know: from the end, empty palette effects (6) and scalers
+    // (2), then two rules of 10 bytes, kind and colour first.
+    const at = section_slice(pkg.items, .art).len - 8 - 20;
+    try expect_refused(pkg.items, .art, at, &.{ @intFromEnum(image_mod.LayerKind.trigger), 200, 40, 40 }, &.{9}, error.InvalidImageBinding);
 }
 
-test "D-281: direction loops ride in a required DIRS section, written only when used" {
+test "D-281, D-298: direction and talk loops round-trip with their sprite in ARTB" {
     const testing = std.testing;
-    const art =
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator,
         \\scene Yard:
         \\  cast: Hero
         \\  marks: Gate
@@ -6228,72 +5065,35 @@ test "D-281: direction loops ride in a required DIRS section, written only when 
         \\  "r" 200 40 40
         \\image HeroSheet frames 1x1:
         \\  "rr"
-        \\
-    ;
-    var plain = std.array_list.Managed(u8).init(testing.allocator);
-    defer plain.deinit();
-    try package_of(testing.allocator, art ++ "sprite Hero: HeroSheet\n  idle: 0\n  walk right: 1\n", &plain);
-    try testing.expect(!(try sections_of(plain.items)).contains(.directions));
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, art ++ "sprite Hero: HeroSheet\n  walk right: 1\n  walk left: mirror walk right\n  stand up-left: 0, 1 for 9\n", &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const dirs = table.get(.directions).?;
-    const header_at = @intFromPtr(dirs.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("DIRS", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(SECTION_REQUIRED, bytes.items[header_at + 4]);
+        \\sprite Hero: HeroSheet
+        \\  walk right: 1
+        \\  walk left: mirror walk right
+        \\  stand up-left: 0, 1 for 9
+        \\  talk right: 1, 0 for 3
+        \\  talk left: mirror talk right
+    , &pkg);
     {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        const sprite = loaded.art.sprite_for(world.lookup_entity("Hero").?).?;
-        try testing.expectEqual(image_mod.bit(.walk_left), sprite.mirror);
+        var g: Opened = undefined;
+        try g.open(pkg.items);
+        defer g.close();
+        const sprite = g.program.art.sprite_for(g.entity("Hero")).?;
+        try testing.expectEqual(image_mod.bit(.walk_left) | image_mod.bit(.talk_left), sprite.mirror);
         try testing.expectEqual(@as(u16, 1), sprite.animations[@intFromEnum(image_mod.Anim.walk_left)][0].frame);
         const stand = sprite.animations[@intFromEnum(image_mod.Anim.stand_up_left)];
         try testing.expectEqual(@as(usize, 2), stand.len);
         try testing.expectEqual(@as(u16, 9), stand[1].duration);
+        try testing.expectEqual(@as(u16, 3), sprite.animations[@intFromEnum(image_mod.Anim.talk_left)][1].duration);
     }
-    {
-        // A mirror bit for a loop this reader does not know is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(dirs.ptr) - @intFromPtr(bytes.items.ptr);
-        std.mem.writeInt(u32, bad[at + 8 ..][0..4], 1 << 31, .little);
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
-    }
-    {
-        // An older reader does not know the tag and, as it is required, refuses the package.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "DIR9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        if (load_package(testing.allocator, &stream, &world, &spatial)) |ok| {
-            var loaded = ok;
-            loaded.deinit();
-            return error.TestUnexpectedResult;
-        } else |_| {}
-    }
+    // A mirror bit for a loop this reader does not know. No backdrops (4), one sprite (4), its
+    // entity (4) and image (2), then the bits.
+    const mirror = std.mem.toBytes(std.mem.nativeToLittle(u32, image_mod.bit(.walk_left) | image_mod.bit(.talk_left)));
+    try expect_refused(pkg.items, .art, 14, &mirror, &.{ 0, 0, 0, 0x80 }, error.InvalidImageBinding);
 }
 
-test "D-299: palette effects ride in an optional PEFX section that an older reader skips" {
+test "D-299: palette effects round-trip in ARTB, and a shade past 100 percent is refused" {
     const testing = std.testing;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
     try package_of(testing.allocator,
         \\scene Yard:
         \\  cast: Hero
@@ -6303,268 +5103,50 @@ test "D-299: palette effects ride in an optional PEFX section that an older read
         \\  "y" 240 220 60
         \\shade Lamps: "y" to 0
         \\fade 12
-    , &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const pefx = table.get(.palette_effects).?;
-    const header_at = @intFromPtr(pefx.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("PEFX", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    , &pkg);
+    try testing.expect(!try writes_section("scene Yard:\n  marks: Gate\npalette:\n  \".\" transparent\n  \"y\" 240 220 60\n", .art));
     {
-        // A package with none writes no PEFX.
-        var plain = std.array_list.Managed(u8).init(testing.allocator);
-        defer plain.deinit();
-        try package_of(testing.allocator, "scene Yard:\n  marks: Gate\npalette:\n  \".\" transparent\n  \"y\" 240 220 60\n", &plain);
-        try testing.expect(!(try sections_of(plain.items)).contains(.palette_effects));
-    }
-    {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
+        var loaded = try load_for_test(pkg.items);
         defer loaded.deinit();
         try testing.expectEqual(@as(u16, 12), loaded.art.fade);
         try testing.expectEqual(@as(u8, 0), loaded.art.shades[0].percent);
     }
-    {
-        // A reader that does not know the tag skips it: rooms cut and the art is as painted.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "PEF9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(u16, 0), loaded.art.fade);
-        try testing.expectEqual(@as(usize, 0), loaded.art.shades.len);
-    }
-    {
-        // A shade darkening past 100 percent is refused: fade (2), count (2), name (4), percent.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(pefx.ptr) - @intFromPtr(bytes.items.ptr);
-        bad[at + 8] = 101;
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
-    }
+    // From the end: no second palettes (2), one colour (3) and its count (2), then the percent.
+    const at = section_slice(pkg.items, .art).len - 8;
+    try expect_refused(pkg.items, .art, at, &.{ 0, 1, 0, 240, 220, 60 }, &.{101}, error.InvalidImageBinding);
 }
 
-test "D-298: talk loops ride in an optional TALK section that an older reader skips, and leave DIRS as it was" {
+test "D-280: scalers round-trip in ARTB, and a size past the limits is refused" {
     const testing = std.testing;
-    const art =
-        \\scene Yard:
-        \\  cast: Hero
-        \\  marks: Gate
-        \\palette:
-        \\  "." transparent
-        \\  "r" 200 40 40
-        \\image HeroSheet frames 1x1:
-        \\  "rr"
-        \\
-    ;
-    {
-        // A sprite with no talk loop writes no TALK.
-        var plain = std.array_list.Managed(u8).init(testing.allocator);
-        defer plain.deinit();
-        try package_of(testing.allocator, art ++ "sprite Hero: HeroSheet\n  idle: 0\n  stand left: 1\n", &plain);
-        try testing.expect(!(try sections_of(plain.items)).contains(.talks));
-    }
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    // Only talk loops, one mirrored: no DIRS, so a 1.6 reader loads the package.
-    try package_of(testing.allocator, art ++ "sprite Hero: HeroSheet\n  idle: 0\n  talk right: 1, 0 for 3\n  talk left: mirror talk right\n", &bytes);
-    try testing.expect(!(try sections_of(bytes.items)).contains(.directions));
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const talks = table.get(.talks).?;
-    const header_at = @intFromPtr(talks.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("TALK", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
-    {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        const sprite = loaded.art.sprite_for(world.lookup_entity("Hero").?).?;
-        try testing.expectEqual(image_mod.bit(.talk_left), sprite.mirror);
-        try testing.expectEqual(@as(u16, 3), sprite.animations[@intFromEnum(image_mod.Anim.talk_left)][1].duration);
-    }
-    {
-        // A reader that does not know the tag skips it: the speaker shows its other loops.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "TAL9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        const sprite = loaded.art.sprite_for(world.lookup_entity("Hero").?).?;
-        try testing.expectEqual(@as(image_mod.MirrorSet, 0), sprite.mirror);
-        try testing.expectEqual(@as(usize, 0), sprite.animations[@intFromEnum(image_mod.Anim.talk_right)].len);
-    }
-    {
-        // A TALK mirror bit for a walk or stand loop is refused: those are DIRS's.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(talks.ptr) - @intFromPtr(bytes.items.ptr);
-        std.mem.writeInt(u32, bad[at + 8 ..][0..4], image_mod.bit(.walk_left), .little);
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
-    }
-}
-
-test "D-309: walk area heights ride in an optional WKHT section that an older reader skips" {
-    const testing = std.testing;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
     try package_of(testing.allocator,
         \\scene Yard:
         \\  cast: Hero
         \\  marks: Gate
         \\room Yard:
         \\  mark Gate at 40 120
-        \\  walk area 10 100, 300 100, 300 170
-        \\  walk area Pond: 10 60, 60 60, 60 100, 10 100 height -12
-    , &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const wkht = table.get(.walk_heights).?;
-    const header_at = @intFromPtr(wkht.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("WKHT", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+        \\  scale 100 at 160 to 50 at 60
+    , &pkg);
     {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(i16, 0), loaded.art.walk_areas[0].height);
-        try testing.expectEqual(@as(i16, -12), loaded.art.walk_areas[1].height);
+        var g: Opened = undefined;
+        try g.open(pkg.items);
+        defer g.close();
+        const sc = g.program.art.scaler_for(g.entity("Yard")).?;
+        try testing.expectEqual(@as(u16, 60), sc.far_y);
+        try testing.expectEqual(@as(u16, 50), sc.far_pct);
+        try testing.expectEqual(@as(u16, 160), sc.near_y);
+        try testing.expectEqual(@as(u16, 100), sc.near_pct);
     }
-    {
-        // A reader that does not know the tag skips it: everyone stands on the floor.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "WKH9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(i16, 0), loaded.art.walk_areas[1].height);
-    }
-    {
-        // A package with no height writes no section.
-        var plain = std.array_list.Managed(u8).init(testing.allocator);
-        defer plain.deinit();
-        try package_of(testing.allocator,
-            \\scene Yard:
-            \\  cast: Hero
-            \\  marks: Gate
-            \\room Yard:
-            \\  mark Gate at 40 120
-            \\  walk area 10 100, 300 100, 300 170
-        , &plain);
-        try testing.expect((try read_section_table(plain.items[@sizeOf(PackageHeader)..])).get(.walk_heights) == null);
-    }
+    // From the end: empty palette effects (6), the near row and size (4), then the far size.
+    const at = section_slice(pkg.items, .art).len - 12;
+    try expect_refused(pkg.items, .art, at, &.{ 50, 0, 160, 0, 100, 0 }, &.{ 9, 0 }, error.InvalidImageBinding);
 }
 
-test "D-297: walk area rules ride in an optional WKRL section that an older reader skips" {
+test "D-282, D-295, D-297, D-309: walk areas with their rules and heights, and walk-to points, ride in WALK" {
     const testing = std.testing;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator,
-        \\scene Yard:
-        \\  cast: Hero
-        \\  marks: Gate
-        \\room Yard:
-        \\  mark Gate at 40 120
-        \\  walk area 10 100, 300 100, 300 170
-        \\  walk area Stairs: 10 60, 60 60, 60 100, 10 100 facing UpRight scale 80 at 100 to 50 at 60
-    , &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const wkrl = table.get(.walk_rules).?;
-    const header_at = @intFromPtr(wkrl.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("WKRL", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
-    {
-        // It loads back into the floor the world walks.
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        const stairs = loaded.art.walk_areas[1];
-        try testing.expectEqual(world.lookup_entity("Stairs").?, stairs.name);
-        try testing.expectEqual(image_mod.Direction.up_right, stairs.facing.?);
-        try testing.expectEqual(@as(u16, 50), stairs.scale.?.percent_at(60));
-        try testing.expectEqual(world.lookup_entity("Stairs").?, spatial.floor_in_room(world.lookup_entity("Yard").?).?.areas[1].name);
-    }
-    {
-        // A reader that does not know the tag skips it: every area is open and plain.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "WKR9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 2), loaded.art.walk_areas.len);
-        try testing.expect(!loaded.art.walk_areas[1].ruled());
-    }
-    {
-        // A facing byte past the eight directions is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(wkrl.ptr) - @intFromPtr(bytes.items.ptr);
-        // Count (2), then the first area's name (4), facing (1), and scale flag (1); then the
-        // second area's name (4) and its facing byte.
-        bad[at + 2 + 6 + 4] = 9;
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
-    }
-}
-
-test "D-295: walk-to points ride in an optional WKTO section that an older reader skips" {
-    const testing = std.testing;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
     try package_of(testing.allocator,
         \\scene Yard:
         \\  cast: Hero
@@ -6574,181 +5156,38 @@ test "D-295: walk-to points ride in an optional WKTO section that an older reade
         \\  mark Gate at 40 120
         \\  prop Well at 60 100
         \\  walk area 10 100, 300 100, 300 170
+        \\  walk area Stairs: 10 60, 60 60, 60 100, 10 100 facing UpRight scale 80 at 100 to 50 at 60 height -12
         \\  walk to Well at 250 120 facing UpLeft
-    , &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const wkto = table.get(.walk_tos).?;
-    const header_at = @intFromPtr(wkto.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("WKTO", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    , &pkg);
     {
-        // It loads back, and the floor's reach ends on the point.
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        const well = world.lookup_entity("Well").?;
-        const w = loaded.art.walk_to_for(well).?;
-        try testing.expectEqual(image_mod.ArtPoint{ .x = 250, .y = 120 }, w.at);
-        try testing.expectEqual(image_mod.Direction.up_left, w.facing.?);
-        try testing.expectEqual(spatial_mod.art_to_world(250, 120), spatial.prop_reach(world.lookup_entity("Yard").?, well).?.spot.?);
+        var g: Opened = undefined;
+        try g.open(pkg.items);
+        defer g.close();
+        const areas = g.program.art.walk_areas;
+        try testing.expectEqual(@as(usize, 2), areas.len);
+        try testing.expect(!areas[0].ruled() and areas[0].height == 0);
+        try testing.expectEqual(g.entity("Stairs"), areas[1].name);
+        try testing.expectEqual(image_mod.Direction.up_right, areas[1].facing.?);
+        try testing.expectEqual(@as(u16, 50), areas[1].scale.?.percent_at(60));
+        try testing.expectEqual(@as(i16, -12), areas[1].height);
+        // They are the floor the world walks, and its reach ends on the walk-to point.
+        try testing.expectEqual(g.entity("Stairs"), g.spatial.floor_in_room(g.entity("Yard")).?.areas[1].name);
+        const well = g.entity("Well");
+        const to = g.program.art.walk_to_for(well).?;
+        try testing.expectEqual(image_mod.ArtPoint{ .x = 250, .y = 120 }, to.at);
+        try testing.expectEqual(image_mod.Direction.up_left, to.facing.?);
+        try testing.expectEqual(spatial_mod.art_to_world(250, 120), g.spatial.prop_reach(g.entity("Yard"), well).?.spot.?);
     }
-    {
-        // A reader that does not know the tag skips it: walks go to the mark nearest the prop.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "WKT9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 0), loaded.art.walk_tos.len);
-    }
-    {
-        // A facing byte past the eight directions is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(wkto.ptr) - @intFromPtr(bytes.items.ptr);
-        bad[at + 2 + 4 + 2 + 2] = 9;
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
-    }
-}
-
-test "D-282: walk areas ride in an optional WALK section that an older reader skips" {
-    const testing = std.testing;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator,
-        \\scene Yard:
-        \\  cast: Hero
-        \\  marks: Gate
-        \\room Yard:
-        \\  mark Gate at 40 120
-        \\  walk area 10 100, 300 100, 300 170
-    , &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const walk = table.get(.walk_areas).?;
-    const header_at = @intFromPtr(walk.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("WALK", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
-    {
-        // A reader that does not know the tag skips it: ground clicks walk to the nearest mark.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "WAL9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 0), loaded.art.walk_areas.len);
-    }
-    {
-        // A polygon of two corners is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(walk.ptr) - @intFromPtr(bytes.items.ptr);
-        bad[at + 2 + 4] = 2;
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
-    }
-    {
-        // A corner off the art is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(walk.ptr) - @intFromPtr(bytes.items.ptr);
-        std.mem.writeInt(u16, bad[at + 2 + 4 + 1 ..][0..2], 400, .little);
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
-    }
-}
-
-test "D-280: scalers ride in an optional SCAL section that an older reader skips" {
-    const testing = std.testing;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator,
-        \\scene Yard:
-        \\  cast: Hero
-        \\  marks: Gate
-        \\room Yard:
-        \\  mark Gate at 40 120
-        \\  scale 100 at 160 to 50 at 60
-    , &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const scal = table.get(.scalers).?;
-    const header_at = @intFromPtr(scal.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("SCAL", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
-    {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        const sc = loaded.art.scaler_for(world.lookup_entity("Yard").?).?;
-        try testing.expectEqual(@as(u16, 60), sc.far_y);
-        try testing.expectEqual(@as(u16, 50), sc.far_pct);
-        try testing.expectEqual(@as(u16, 160), sc.near_y);
-        try testing.expectEqual(@as(u16, 100), sc.near_pct);
-    }
-    {
-        // A reader that does not know the tag skips it and draws people at full size.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "SCA9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 0), loaded.art.scalers.len);
-    }
-    {
-        // A size past the limits is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(scal.ptr) - @intFromPtr(bytes.items.ptr);
-        std.mem.writeInt(u16, bad[at + 2 + 4 + 2 ..][0..2], 9, .little);
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidImageBinding, load_package(testing.allocator, &stream, &world, &spatial));
-    }
+    // The first area: count (2), scene (4), corners. Two corners, and a corner off the art.
+    try expect_refused(pkg.items, .walk, 6, &.{ 3, 10, 0 }, &.{2}, error.InvalidImageBinding);
+    try expect_refused(pkg.items, .walk, 7, &.{ 10, 0 }, &.{ 0x90, 1 }, error.InvalidImageBinding);
+    // From the end: the point's facing (1); its place, entity, and the count (10); the second
+    // area's height (2), scale and flag (9), and facing (1). Neither faces a ninth direction.
+    const len = section_slice(pkg.items, .walk).len;
+    const up_left = @as(u8, @intFromEnum(image_mod.Direction.up_left)) + 1;
+    const up_right = @as(u8, @intFromEnum(image_mod.Direction.up_right)) + 1;
+    try expect_refused(pkg.items, .walk, len - 1, &.{up_left}, &.{9}, error.InvalidImageBinding);
+    try expect_refused(pkg.items, .walk, len - 23, &.{ up_right, 1 }, &.{9}, error.InvalidImageBinding);
 }
 
 test "D-300: a packaged score keeps its marks, so a loaded program's music clock reads them" {
@@ -6781,10 +5220,10 @@ test "D-300: a packaged score keeps its marks, so a loaded program's music clock
     try testing.expect(world.lookup_relation("#ClockAt") != null);
 }
 
-test "D-302: score jumps ride in an optional SJMP section that an older reader skips" {
+test "D-302: score jumps round-trip in SCOR, and one to a mark the score lacks is refused" {
     const testing = std.testing;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
     try package_of(testing.allocator,
         \\scene Yard:
         \\  cast: Hero, Harbour
@@ -6794,68 +5233,27 @@ test "D-302: score jumps ride in an optional SJMP section that an older reader s
         \\  lead "t120 c1 !Top c1 !Turn c1"
         \\  jump Turn to Top while not Safe(Harbour)
         \\  jump Top to Turn while Tide(Harbour, 3)
-    , &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const sjmp = table.get(.score_jumps).?;
-    const header_at = @intFromPtr(sjmp.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("SJMP", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    , &pkg);
     {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 0), loaded.scores.items[0].clock.jumps.len);
-        const jumps = loaded.scores.items[1].clock.jumps;
+        var g: Opened = undefined;
+        try g.open(pkg.items);
+        defer g.close();
+        try testing.expectEqual(@as(usize, 0), g.program.scores.items[0].clock.jumps.len);
+        const jumps = g.program.scores.items[1].clock.jumps;
         try testing.expectEqual(@as(usize, 2), jumps.len);
-        try testing.expectEqual(mml.ClockJump{ .from = 1, .to = 0, .negated = true, .subject = world.lookup_entity("Harbour").?.to_int(), .relation = world.lookup_relation("Safe").?.to_int() }, jumps[0]);
+        try testing.expectEqual(mml.ClockJump{ .from = 1, .to = 0, .negated = true, .subject = g.entity("Harbour").to_int(), .relation = g.world.lookup_relation("Safe").?.to_int() }, jumps[0]);
         try testing.expectEqual(@as(?u32, 3), jumps[1].object);
     }
-    {
-        // A package with none writes no SJMP.
-        var plain = std.array_list.Managed(u8).init(testing.allocator);
-        defer plain.deinit();
-        try package_of(testing.allocator, "score Theme: \"c1 !Top c1\"\n", &plain);
-        try testing.expect(!(try sections_of(plain.items)).contains(.score_jumps));
-    }
-    {
-        // A reader that does not know the tag skips it: the score plays straight through.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "SJM9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 0), loaded.scores.items[1].clock.jumps.len);
-    }
-    {
-        // A jump to a mark the score does not have is refused: count (4), jumps (1), from, to.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(sjmp.ptr) - @intFromPtr(bytes.items.ptr);
-        bad[at + 4 + 1 + 1 + 1] = 9;
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidScoreConfig, load_package(testing.allocator, &stream, &world, &spatial));
-    }
+    // From the end: no fades (1), the second jump (14), then the first: from, to, no score, and
+    // its fact (7).
+    const at = section_slice(pkg.items, .scores).len - 1 - 14 - 10;
+    try expect_refused(pkg.items, .scores, at, &.{ 1, 0, 0, 1 }, &.{ 1, 9 }, error.InvalidScoreConfig);
 }
 
-test "D-303: score layers ride in an optional SLYR section that an older reader skips" {
+test "D-303: score layers round-trip in SCOR, and one on a score without marks is refused" {
     const testing = std.testing;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
     try package_of(testing.allocator,
         \\scene Yard:
         \\  cast: Hero, Harbour
@@ -6865,69 +5263,32 @@ test "D-303: score layers ride in an optional SLYR section that an older reader 
         \\  lead "t120 c1 !Top c1"
         \\  bass "c1 c1" while not Safe(Harbour)
         \\  drums "k1 k1" while Tide(Harbour, 3) fade 0
-    , &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const slyr = table.get(.score_layers).?;
-    const header_at = @intFromPtr(slyr.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("SLYR", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
-    {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expect(!music_clock.has_layers(&loaded.scores.items[0].clock));
-        const layers = loaded.scores.items[1].clock.layers;
-        try testing.expect(layers[0] == null and layers[2] == null);
-        try testing.expectEqual(mml.ClockLayer{ .negated = true, .subject = world.lookup_entity("Harbour").?.to_int(), .relation = world.lookup_relation("Safe").?.to_int() }, layers[1].?);
-        try testing.expectEqual(@as(?u32, 3), layers[3].?.object);
-        try testing.expectEqual(@as(u8, 0), layers[3].?.fade);
-    }
-    {
-        // A package with none writes no SLYR.
-        var plain = std.array_list.Managed(u8).init(testing.allocator);
-        defer plain.deinit();
-        try package_of(testing.allocator, "score Theme: \"c1 !Top c1\"\n", &plain);
-        try testing.expect(!(try sections_of(plain.items)).contains(.score_layers));
-    }
-    {
-        // A reader that does not know the tag skips it: every part is heard.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "SLY9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expect(!music_clock.has_layers(&loaded.scores.items[1].clock));
-    }
-    {
-        // Layers on the score without marks are refused: count (4), Calm's mask.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(slyr.ptr) - @intFromPtr(bytes.items.ptr);
-        bad[at + 4] = 1;
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidScoreConfig, load_package(testing.allocator, &stream, &world, &spatial));
-    }
+    , &pkg);
+    var g: Opened = undefined;
+    try g.open(pkg.items);
+    defer g.close();
+    try testing.expect(!music_clock.has_layers(&g.program.scores.items[0].clock));
+    const layers = g.program.scores.items[1].clock.layers;
+    try testing.expect(layers[0] == null and layers[2] == null);
+    try testing.expectEqual(mml.ClockLayer{ .negated = true, .subject = g.entity("Harbour").to_int(), .relation = g.world.lookup_relation("Safe").?.to_int() }, layers[1].?);
+    try testing.expectEqual(@as(?u32, 3), layers[3].?.object);
+    try testing.expectEqual(@as(u8, 0), layers[3].?.fade);
+    // Each score ends with its leave flag, a flag per part, and two counts. Theme's two layers
+    // add 8 and 12 bytes; Calm's flags come just before it.
+    const plain = 3 + layers.len;
+    const scores = section_slice(pkg.items, .scores);
+    const theme_at = scores.len - (plain + 20);
+    const calm_at = theme_at - plain;
+    // Theme's bass layer, whole and valid, moved onto Calm's first part.
+    const bass = scores[theme_at + 2 ..][0..9];
+    try testing.expectEqualSlices(u8, &.{ 1, 1 }, bass[0..2]);
+    try expect_spliced_refused(pkg.items, .scores, calm_at + 1, calm_at + 2, bass, error.InvalidScoreConfig);
 }
 
-test "D-304: leaving at a mark rides in an optional SLVE section, and a jump into another score in SJMP" {
+test "D-304: leaving at a mark and a jump into another score round-trip in SCOR" {
     const testing = std.testing;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
     try package_of(testing.allocator,
         \\scene Yard:
         \\  cast: Hero, Harbour
@@ -6938,71 +5299,24 @@ test "D-304: leaving at a mark rides in an optional SLVE section, and a jump int
         \\  jump Top to Chase Run while Danger(Harbour)
         \\score Chase:
         \\  lead "c1 !Go c1 !Run c1"
-    , &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const slve = table.get(.score_leaves).?;
-    const header_at = @intFromPtr(slve.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("SLVE", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
-    {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expect(loaded.scores.items[0].clock.leave_at_mark);
-        try testing.expect(!loaded.scores.items[1].clock.leave_at_mark);
-        const j = loaded.scores.items[0].clock.jumps[0];
-        try testing.expectEqual(@as(?u16, 1), j.score);
-        try testing.expectEqual(@as(u8, 1), j.to);
-    }
-    {
-        // A package with none writes no SLVE.
-        var plain = std.array_list.Managed(u8).init(testing.allocator);
-        defer plain.deinit();
-        try package_of(testing.allocator, "score Theme: \"c1 !Top c1\"\n", &plain);
-        try testing.expect(!(try sections_of(plain.items)).contains(.score_leaves));
-    }
-    {
-        // A reader that does not know the tag skips it: the score changes at once.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "SLV9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expect(!loaded.scores.items[0].clock.leave_at_mark);
-    }
-    {
-        // A jump into a score the package does not hold is refused: count (4), jumps (1),
-        // from, to, flags, then the score index.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const sjmp = table.get(.score_jumps).?;
-        const at = @intFromPtr(sjmp.ptr) - @intFromPtr(bytes.items.ptr);
-        try testing.expectEqual(@as(u8, 4), bad[at + 4 + 1 + 2]);
-        bad[at + 4 + 1 + 3] = 7;
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidScoreConfig, load_package(testing.allocator, &stream, &world, &spatial));
-    }
+    , &pkg);
+    var g: Opened = undefined;
+    try g.open(pkg.items);
+    defer g.close();
+    const theme = g.program.scores.items[0].clock;
+    try testing.expect(theme.leave_at_mark and !g.program.scores.items[1].clock.leave_at_mark);
+    try testing.expectEqual(@as(?u16, 1), theme.jumps[0].score);
+    try testing.expectEqual(@as(u8, 1), theme.jumps[0].to);
+    // A score the package does not hold: from the end, Chase's own bytes, Theme's fades count
+    // (1), and the jump's fact (7) and score (2).
+    const at = section_slice(pkg.items, .scores).len - (3 + theme.layers.len) - 10;
+    try expect_refused(pkg.items, .scores, at - 3, &.{ 0, 1, 1, 1, 0 }, &.{ 0, 1, 1, 7 }, error.InvalidScoreConfig);
 }
 
-test "D-305: fade lines ride in an optional SFAD section that an older reader skips" {
+test "D-305: fade lines round-trip in SCOR, and one fading nothing known is refused" {
     const testing = std.testing;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
     try package_of(testing.allocator,
         \\scene Yard:
         \\  cast: Hero, Harbour
@@ -7012,136 +5326,22 @@ test "D-305: fade lines ride in an optional SFAD section that an older reader sk
         \\  lead "t120 c1 !Top c1"
         \\  fade transpose to -5 over 0 while not Safe(Harbour)
         \\  fade bass to 60 while Tide(Harbour, 3)
-    , &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const sfad = table.get(.score_fades).?;
-    const header_at = @intFromPtr(sfad.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("SFAD", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
+    , &pkg);
     {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 0), loaded.scores.items[0].clock.fades.len);
-        const fades = loaded.scores.items[1].clock.fades;
+        var g: Opened = undefined;
+        try g.open(pkg.items);
+        defer g.close();
+        try testing.expectEqual(@as(usize, 0), g.program.scores.items[0].clock.fades.len);
+        const fades = g.program.scores.items[1].clock.fades;
         try testing.expectEqual(@as(usize, 2), fades.len);
-        try testing.expectEqual(mml.ClockFade{ .param = .transpose, .target = -5, .beats = 0, .negated = true, .subject = world.lookup_entity("Harbour").?.to_int(), .relation = world.lookup_relation("Safe").?.to_int() }, fades[0]);
+        try testing.expectEqual(mml.ClockFade{ .param = .transpose, .target = -5, .beats = 0, .negated = true, .subject = g.entity("Harbour").to_int(), .relation = g.world.lookup_relation("Safe").?.to_int() }, fades[0]);
         try testing.expectEqual(mml.FadeParam.bass, fades[1].param);
         try testing.expectEqual(@as(u8, 1), fades[1].beats);
         try testing.expectEqual(@as(?u32, 3), fades[1].object);
     }
-    {
-        // A package with none writes no SFAD.
-        var plain = std.array_list.Managed(u8).init(testing.allocator);
-        defer plain.deinit();
-        try package_of(testing.allocator, "score Theme: \"c1 !Top c1\"\n", &plain);
-        try testing.expect(!(try sections_of(plain.items)).contains(.score_fades));
-    }
-    {
-        // A reader that does not know the tag skips it: the score plays unfaded.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "SFA9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 0), loaded.scores.items[1].clock.fades.len);
-    }
-    {
-        // A line fading a thing that does not exist is refused: count (4), Calm's lines (1),
-        // Theme's lines (1), then the first line's what.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(sfad.ptr) - @intFromPtr(bytes.items.ptr);
-        try testing.expectEqual(@as(u8, @intFromEnum(mml.FadeParam.transpose)), bad[at + 6]);
-        bad[at + 6] = 9;
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidScoreConfig, load_package(testing.allocator, &stream, &world, &spatial));
-    }
-}
-
-test "P68-01 / D-319: verbsets ride in optional VRBS section, unknown readers skip it, and bad VRBS bytes are refused" {
-    const testing = std.testing;
-    const script =
-        \\scene Reef:
-        \\  cast: Hero
-        \\  props: Anchor
-        \\  marks: Bottom
-        \\verbset Drowning:
-        \\  verb Swims: "SWIM" word "Swim to"
-        \\  verb Breathes: "BREATHE" at range
-    ;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, script, &bytes);
-    const payload = bytes.items[@sizeOf(PackageHeader)..];
-    const table = try read_section_table(payload);
-    const vrbs = table.get(.verbsets).?;
-    const header_at = @intFromPtr(vrbs.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("VRBS", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
-
-    {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 1), loaded.verbsets.items.len);
-        const vs = loaded.verbsets.items[0];
-        try testing.expectEqualStrings("Drowning", vs.name);
-        try testing.expectEqual(world.lookup_entity("Drowning").?, vs.entity);
-        try testing.expectEqual(@as(usize, 2), vs.verbs.len);
-        try testing.expectEqualStrings("Swim to", vs.verbs[0].word);
-        try testing.expect(!vs.verbs[0].at_range);
-        try testing.expect(vs.verbs[1].at_range);
-    }
-    {
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "VRB9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 0), loaded.verbsets.items.len);
-    }
-    {
-        // Corrupt the first verb's flags byte: count (1) + entity (4) + name (2+8) + verb_count (1)
-        // + cue (2+5) + label (2+4) + word (2+7) = 38 bytes into VRBS.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = @intFromPtr(vrbs.ptr) - @intFromPtr(bytes.items.ptr) + 38;
-        try testing.expectEqual(@as(u8, 0), bad[at]);
-        bad[at] = 2;
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidVerbSet, load_package(testing.allocator, &stream, &world, &spatial));
-    }
+    // The section ends with the two lines, 11 and 15 bytes.
+    const at = section_slice(pkg.items, .scores).len - 26;
+    try expect_refused(pkg.items, .scores, at, &.{@intFromEnum(mml.FadeParam.transpose)}, &.{9}, error.InvalidScoreConfig);
 }
 
 test "P69-01: 8-note C5 drafts round-trip through DRFT and degree 8 is refused" {
@@ -7189,9 +5389,11 @@ test "P69-01: 8-note C5 drafts round-trip through DRFT and degree 8 is refused" 
     try testing.expectError(error.InvalidDraftNote, load_package(testing.allocator, &bad_stream, &world3, &spatial3));
 }
 
-test "P69-03 / D-329: random draft rules round-trip through required DRND section and invalid rules are refused" {
+test "P69-03, D-329: random draft rules round-trip in DRFT and invalid rules are refused" {
     const testing = std.testing;
-    const source =
+    var pkg = std.array_list.Managed(u8).init(testing.allocator);
+    defer pkg.deinit();
+    try package_of(testing.allocator,
         \\scene Choir:
         \\  cast: Maren
         \\  props: Bell
@@ -7201,171 +5403,32 @@ test "P69-03 / D-329: random draft rules round-trip through required DRND sectio
         \\draft Transcendence random palindrome needs C5
         \\on cue Weave(Maren, Open, Bell):
         \\  say Maren: "Open!"
-    ;
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, source, &bytes);
+    , &pkg);
+    var g: Opened = undefined;
+    try g.open(pkg.items);
+    defer g.close();
+    const drafts = g.program.drafts.items;
+    try testing.expectEqual(@as(usize, 4), drafts.len);
+    try testing.expectEqual(draft_mod.DraftKind.random, drafts[0].kind);
+    try testing.expect(drafts[0].rule.palindrome);
+    try testing.expectEqual(draft_mod.Note.E, drafts[0].rule.max_note);
+    try testing.expectEqual(draft_mod.DraftKind.random, drafts[1].kind);
+    try testing.expectEqual(draft_mod.DraftKind.random_reverse, drafts[2].kind);
+    try testing.expectEqual(draft_mod.Note.C5, drafts[3].rule.max_note);
+    try testing.expect(draft_mod.uses_eighth_note(drafts));
 
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const drnd = table.get(.draft_rules).?;
-    const drnd_header_at = @intFromPtr(drnd.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqual(SECTION_REQUIRED, bytes.items[drnd_header_at + 4]);
-
-    var world2 = try World.init(testing.allocator, 256 * 1024);
-    defer world2.deinit();
-    var spatial2 = SpatialSystem.init(testing.allocator);
-    defer spatial2.deinit();
-    var stream: std.Io.Reader = .fixed(bytes.items);
-    var loaded = try load_package(testing.allocator, &stream, &world2, &spatial2);
-    defer loaded.deinit();
-
-    try testing.expectEqual(@as(usize, 4), loaded.drafts.items.len);
-    try testing.expectEqual(draft_mod.DraftKind.random, loaded.drafts.items[0].kind);
-    try testing.expect(loaded.drafts.items[0].rule.palindrome);
-    try testing.expectEqual(draft_mod.Note.E, loaded.drafts.items[0].rule.max_note);
-    try testing.expectEqual(draft_mod.DraftKind.random, loaded.drafts.items[1].kind);
-    try testing.expectEqual(draft_mod.DraftKind.random_reverse, loaded.drafts.items[2].kind);
-    try testing.expectEqual(draft_mod.Note.C5, loaded.drafts.items[3].rule.max_note);
-    try testing.expect(draft_mod.uses_eighth_note(loaded.drafts.items));
-
-    // Re-saving reproduces byte-for-byte identity.
+    // Saving again writes the same bytes, the reverse's kind included.
     var again = std.array_list.Managed(u8).init(testing.allocator);
     defer again.deinit();
     var lw = ListWriter.init(&again);
-    try save_package(testing.allocator, &lw.writer, &loaded, &world2, &spatial2);
-    try testing.expectEqualSlices(u8, bytes.items, again.items);
+    try save_package(testing.allocator, &lw.writer, &g.program, &g.world, &g.spatial);
+    try testing.expectEqualSlices(u8, pkg.items, again.items);
 
-    // Corrupting max_note past C5 in DRND fails with InvalidDraftRule.
-    const bad = try testing.allocator.dupe(u8, bytes.items);
-    defer testing.allocator.free(bad);
-    // DRND: count(4) + idx(4) + flags(1) + max_note(1)
-    const max_at = @intFromPtr(drnd.ptr) - @intFromPtr(bytes.items.ptr) + 9;
-    bad[max_at] = 9;
-    reseal_for_test(bad);
-
-    var world3 = try World.init(testing.allocator, 256 * 1024);
-    defer world3.deinit();
-    var spatial3 = SpatialSystem.init(testing.allocator);
-    defer spatial3.deinit();
-    var bad_stream: std.Io.Reader = .fixed(bad);
-    try testing.expectError(error.InvalidDraftRule, load_package(testing.allocator, &bad_stream, &world3, &spatial3));
-}
-
-test "D-332: the speech style rides in an optional SPCH section that an older reader skips" {
-    const testing = std.testing;
-    {
-        // The default writes no section.
-        var plain = std.array_list.Managed(u8).init(testing.allocator);
-        defer plain.deinit();
-        try package_of(testing.allocator, "entity Hero\n", &plain);
-        const table = try read_section_table(plain.items[@sizeOf(PackageHeader)..]);
-        try testing.expect(table.get(.speech) == null);
-    }
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, "speech: timed\nentity Hero\n", &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const spch = table.get(.speech).?;
-    const header_at = @intFromPtr(spch.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("SPCH", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
-    {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(codegen_mod.SpeechMode.timed, loaded.speech);
-    }
-    {
-        // A reader that does not know the tag skips it and shows speech in the log.
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "SPC9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(codegen_mod.SpeechMode.log, loaded.speech);
-    }
-    {
-        // A mode byte this reader does not know is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        bad[header_at + SECTION_HEADER_LEN] = 9;
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidSpeech, load_package(testing.allocator, &stream, &world, &spatial));
-    }
-}
-
-test "P74-19 / D-368: status lines ride in an optional STAT section that an older reader skips" {
-    const testing = std.testing;
-    {
-        var plain = std.array_list.Managed(u8).init(testing.allocator);
-        defer plain.deinit();
-        try package_of(testing.allocator, "entity Hero\n", &plain);
-        const table = try read_section_table(plain.items[@sizeOf(PackageHeader)..]);
-        try testing.expect(table.get(.status) == null);
-    }
-    var bytes = std.array_list.Managed(u8).init(testing.allocator);
-    defer bytes.deinit();
-    try package_of(testing.allocator, "status: \"GOLD {Gold(Hero)}\"\nscene Quay:\n  cast: Hero\n  status: none\nscene Pier:\n  status: \"Pier\"\nproperty Gold(who, value)\n", &bytes);
-    const table = try read_section_table(bytes.items[@sizeOf(PackageHeader)..]);
-    const stat = table.get(.status).?;
-    const header_at = @intFromPtr(stat.ptr) - @intFromPtr(bytes.items.ptr) - SECTION_HEADER_LEN;
-    try testing.expectEqualStrings("STAT", bytes.items[header_at..][0..4]);
-    try testing.expectEqual(@as(u8, 0), bytes.items[header_at + 4]);
-    {
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bytes.items);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        const lines = loaded.status_lines.items;
-        try testing.expectEqual(@as(usize, 3), lines.len);
-        try testing.expectEqualStrings("GOLD {Gold(Hero)}", status_mod.pick(lines, "Dock").?);
-        try testing.expect(status_mod.pick(lines, "Quay") == null);
-        try testing.expectEqualStrings("Pier", status_mod.pick(lines, "Pier").?);
-    }
-    {
-        const unknown = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(unknown);
-        @memcpy(unknown[header_at..][0..4], "STA9");
-        reseal_for_test(unknown);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(unknown);
-        var loaded = try load_package(testing.allocator, &stream, &world, &spatial);
-        defer loaded.deinit();
-        try testing.expectEqual(@as(usize, 0), loaded.status_lines.items.len);
-    }
-    {
-        // A scene the package never named is refused.
-        const bad = try testing.allocator.dupe(u8, bytes.items);
-        defer testing.allocator.free(bad);
-        const at = std.mem.indexOf(u8, bad[header_at..], "Pier").? + header_at;
-        @memcpy(bad[at..][0..4], "Peer");
-        reseal_for_test(bad);
-        var world = try World.init(testing.allocator, 256 * 1024);
-        defer world.deinit();
-        var spatial = SpatialSystem.init(testing.allocator);
-        defer spatial.deinit();
-        var stream: std.Io.Reader = .fixed(bad);
-        try testing.expectError(error.InvalidStatusLine, load_package(testing.allocator, &stream, &world, &spatial));
-    }
+    // The first row: the count (4), entity (4), notes (4), reverse (4), random, palindrome,
+    // highest note. A random byte that is neither 0 nor 1, a note past C5, and a palindrome
+    // with a reverse.
+    const top = @intFromEnum(draft_mod.Note.E);
+    try expect_refused(pkg.items, .drafts, 16, &.{ 1, 1, top }, &.{2}, error.InvalidDraftRule);
+    try expect_refused(pkg.items, .drafts, 16, &.{ 1, 1, top }, &.{ 1, 1, 9 }, error.InvalidDraftRule);
+    try expect_refused(pkg.items, .drafts, 20 + 12, &.{ 1, 0 }, &.{ 1, 1 }, error.InvalidDraftRule);
 }

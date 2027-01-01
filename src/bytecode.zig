@@ -10,10 +10,11 @@ pub const Opcode = enum(u8) {
     // --- Control Flow ---
     nop = 0x00,
     halt = 0x01,
-    jump = 0x02, // operand: i16 offset
-    jump_if_false = 0x03, // operand: i16 offset
-    loop = 0x04, // operand: u16 offset
-    call = 0x05, // operand: u16 target pc
+    // Every address in the code is 32 bits (P76-09, D-394), so a branch or a routine reaches
+    // anywhere in `MAX_BYTECODE_LEN` and there is one form of each opcode that holds one.
+    jump = 0x02, // operand: i32 offset
+    jump_if_false = 0x03, // operand: i32 offset
+    loop = 0x04, // operand: u32 offset, backward
     ret = 0x06,
 
     // --- Stack & Constants ---
@@ -51,7 +52,9 @@ pub const Opcode = enum(u8) {
     // --- Relational Database Operations (D-003, D-007) ---
     /// Pops: object_or_val: u32, relation: u16, subject: u32. Operand: ttl_ticks: u32.
     remember = 0x30,
-    /// Pops: [object_or_val: u32 if has_obj], relation: u16, subject: u32. Operand: has_obj: u8.
+    /// Pops: [object_or_val: u32 if `FORGET_OBJECT`], relation: u16, [subject: u32 unless
+    /// `FORGET_ANY_SUBJECT`]. Operand: flags: u8. Without a subject it forgets the relation's
+    /// facts for everyone, `forget Rel(_, X)` or `forget Rel(_)` (P74-02, D-354).
     forget = 0x31,
     /// Query whether a fact exists. Operand: wildcard_mask: u8 (bit 0: subj, bit 1: rel, bit 2: obj).
     /// Pops provided arguments, pushes 1 (true) or 0 (false).
@@ -68,12 +71,10 @@ pub const Opcode = enum(u8) {
     /// Compare a property's value with a number (P73-12, D-350). Pops the provided arguments per
     /// the mask (subject, then relation, always `0x03`). Operands: wildcard_mask: u8, flags: u8
     /// (bits 0 to 1: 0 `>=`, 1 `>`, 2 `<=`, 3 `<`; bit 2: compare as signed, for an axis),
-    /// value: u32. Pushes 1 when the subject has a value and the comparison holds, else 0. A
-    /// reader from 1.12 or earlier refuses the package (`InvalidOpcode`).
+    /// value: u32. Pushes 1 when the subject has a value and the comparison holds, else 0.
     /// Bit 3 (P74-08, D-359): the right side is another property, `Rep(A) >= Mask(B)`. Its
     /// subject and relation are popped first (pushed after the left's), `value` is 0, and bit 4
-    /// says the right value is signed. Either side missing a value makes it 0. A reader from
-    /// 1.13 or earlier refuses the flag (`InvalidOperand` in `validate`).
+    /// says the right value is signed. Either side missing a value makes it 0.
     query_compare = 0x36,
 
     // --- Temporal & Fiber Scheduling (D-004) ---
@@ -81,20 +82,18 @@ pub const Opcode = enum(u8) {
     yield = 0x40,
     /// Pops: duration_ticks: u32. Suspends active fiber until current_tick + duration.
     wait_ticks = 0x41,
-    /// Suspends active fiber until condition block at cond_pc evaluates to non-zero. Operand: cond_pc: u16.
+    /// Suspends active fiber until condition block at cond_pc evaluates to non-zero. Operand: cond_pc: u32.
     wait_until = 0x42,
     /// Pops: destination_wp: u16, entity: u32. Initiates spatial walk and suspends fiber until arrival (P3-02).
     walk_to = 0x43,
     /// Transitions simulation to target scene entity and emits the SceneTransition cue; fibers keep running (P12-01, D-139).
-    /// Operand: target_scene: u32 (EntityId).
+    /// Operands: target_scene: u32, mark: u32 (EntityIds); the mark is where the player arrives
+    /// (P50-14, D-214), or 0 when the script names none.
     transition_scene = 0x44,
-    /// As `transition_scene`, naming the mark the player arrives on (P50-14, D-214).
-    /// Operands: target_scene: u32, mark: u32 (both EntityId).
-    transition_scene_at = 0x45,
 
     // --- Interruption Primitives (D-004) ---
     /// Preempts target entity's active routine, pushing an interrupt frame.
-    /// Pops: target_entity: u32. Operand: handler_pc: u16.
+    /// Pops: target_entity: u32. Operand: handler_pc: u32.
     interrupt = 0x48,
     /// Restores the prior execution frame on the interrupt stack.
     resume_routine = 0x49,
@@ -112,13 +111,11 @@ pub const Opcode = enum(u8) {
     // --- Executable Dialogue Lifecycle (P32-30, D-046) ---
     /// Begins a scripted choice set for the executing fiber. No operand.
     choices_begin = 0x52,
-    /// Appends one offered choice to the open set. Operands: text: u32, body_pc: u16.
+    /// Appends one offered choice to the open set, with its place among the set's choices for
+    /// the inspector. Operands: text: u32, body_pc: u32, source_index: u8 (P27-02, D-058).
     offer_choice = 0x53,
-    /// Ends the set. Operand: end_pc: u16. Suspends the fiber when the set offered any choice.
+    /// Ends the set. Operand: end_pc: u32. Suspends the fiber when the set offered any choice.
     choices_end = 0x54,
-    /// Appends one offered choice and its source-order inspector branch.
-    /// Operands: text: u32, body_pc: u16, source_index: u8 (P27-02, D-058).
-    offer_choice_inspected = 0x55,
     /// Records a pruned source-order branch and the first guard that rejected it.
     /// Operands: text: u32, source_index: u8, failure_text: u32 (P27-02, D-058).
     reject_choice = 0x56,
@@ -170,39 +167,6 @@ pub const Opcode = enum(u8) {
     /// Queues a 4-note literal motif for world audio playback (P69-02, D-328).
     /// Operands: 4 note degree bytes (0..7 = C..C5).
     echo_notes = 0x65,
-    /// `wait until` whose condition block uses jumps: `and` or `or` (P73-01, D-335).
-    /// Operand: cond_pc: u16, as `wait_until`. A reader from 1.11 or earlier refuses it rather than load
-    /// a wait its condition evaluator would never end.
-    wait_until_jumps = 0x66,
-    /// `forget Rel(_, X)` and `forget Rel(_)`: forgets the relation's facts for every subject
-    /// (P74-02, D-354). Pops the object when the operand is 1, then the relation. Operand:
-    /// has_obj: u8, 0 or 1. A new opcode rather than a `forget` flag, because a 1.x `forget` reads
-    /// any nonzero flag as "has object" and would run the package wrongly instead of refusing it.
-    forget_any = 0x6F,
-
-    // --- Far forms (P74-04, D-355) ---
-    // A program past 64 KiB, or with a branch past 32 KiB, compiles whole with these in place of
-    // the near forms: each reads the same operands as its twin with the target widened to 32
-    // bits. Inside a wait-condition block codegen keeps `jump` and `jump_if_false` near, so the
-    // condition evaluator reads no far jump. A program that fits uses none, so its package stays
-    // byte-identical, and a reader from 1.13 or earlier refuses a far package as invalid bytecode.
-    /// As `wait_until`; operand: cond_pc: u32.
-    wait_until_far = 0x67,
-    /// As `wait_until_jumps`; operand: cond_pc: u32.
-    wait_until_jumps_far = 0x68,
-    /// As `interrupt`; operand: handler_pc: u32.
-    interrupt_far = 0x69,
-    /// As `offer_choice_inspected`; operands: text: u32, body_pc: u32, source_index: u8.
-    offer_choice_inspected_far = 0x6A,
-    /// As `choices_end`; operand: end_pc: u32.
-    choices_end_far = 0x6B,
-    /// As `jump`; operand: i32 offset.
-    jump_far = 0x6C,
-    /// As `jump_if_false`; operand: i32 offset.
-    jump_if_false_far = 0x6D,
-    /// As `loop`; operand: u32 offset.
-    loop_far = 0x6E,
-
     /// `raise Rel(S) by A [scaled by X / N]` and `lower ...` (P74-07, D-358). Pops the scale
     /// numerator X, the amount A, the relation, and the subject. Operands: flags: u8 (bit 0
     /// lower, bit 1 A is signed, bit 2 X is signed; the rest zero), divisor N: u32, at least 1.
@@ -221,13 +185,11 @@ pub const Opcode = enum(u8) {
     /// body, then the heading when there is one, and gives the set just begun its prompt.
     /// Emitted only after `choices_begin`, and only for a set that has a prompt.
     choice_prompt = 0x72,
-    /// A choice whose text is filled in at run time (P74-20, D-369). Operands: u16 body pc, u8
+    /// A choice whose text is filled in at run time (P74-20, D-369). Operands: u32 body pc, u8
     /// source index, u8 flags (bit 0: a bound value sits under the text; other bits refused).
     /// Pops the rendered text, then the bound value when flagged, and offers the choice; the
     /// bound value is pushed again when the choice is taken, for its body to read as a local.
     offer_choice_text = 0x73,
-    /// `offer_choice_text` with a u32 body pc (P74-04).
-    offer_choice_text_far = 0x74,
     /// The nth match of `Rel(S, v)` or `Rel(v, ...)` in declaration order (P74-20, D-369).
     /// Operands: u16 relation, u8 flags (bit 0: the variable is the object, else the subject;
     /// bit 1: no fixed argument is pushed; other bits refused). Pops the index, then the fixed
@@ -246,11 +208,12 @@ pub const Opcode = enum(u8) {
 /// The most values one `say` text may name (D-227).
 pub const MAX_TEXT_VALUES: u8 = 8;
 
-/// The most bytecode one package holds (P74-04, D-355, amending D-189 point 2): 1 MiB. A
-/// program up to `MAX_NEAR_BYTECODE_LEN` with every branch inside 32 KiB uses the near forms
-/// alone; a larger one uses the far forms throughout.
+/// The most bytecode one package holds (P74-04, D-355): 1 MiB.
 pub const MAX_BYTECODE_LEN: usize = 1 << 20;
-/// The ceiling of the near forms' 16-bit absolute PCs, and of every package through 1.13 (D-189).
+/// `forget`'s flag bits (P76-09, D-394).
+pub const FORGET_OBJECT: u8 = 1;
+pub const FORGET_ANY_SUBJECT: u8 = 2;
+pub const FORGET_FLAGS: u8 = FORGET_OBJECT | FORGET_ANY_SUBJECT;
 /// `query_compare`'s flag bits past the operator (D-350; P74-08, D-359).
 pub const COMPARE_SIGNED: u8 = 4;
 pub const COMPARE_PROPERTY: u8 = 8;
@@ -263,7 +226,6 @@ pub const ADJUST_AMOUNT_SIGNED: u8 = 2;
 pub const ADJUST_SCALE_SIGNED: u8 = 4;
 pub const ADJUST_FLAGS: u8 = ADJUST_LOWER | ADJUST_AMOUNT_SIGNED | ADJUST_SCALE_SIGNED;
 
-pub const MAX_NEAR_BYTECODE_LEN: usize = std.math.maxInt(u16);
 /// Fixed slot capacity of `EmittedCue.args`.
 pub const MAX_CUE_ARGS: u8 = 4;
 /// `pick_into` flags (P74-21, D-370): the variable is the pattern's object; the pattern has no
@@ -292,13 +254,6 @@ pub fn decode_opcode(byte: u8) ?Opcode {
 fn take_u16(code: []const u8, pc: *usize) ValidationError!u16 {
     if (code.len - pc.* < 2) return error.TruncatedBytecode;
     const val = std.mem.readInt(u16, code[pc.*..][0..2], .little);
-    pc.* += 2;
-    return val;
-}
-
-fn take_i16(code: []const u8, pc: *usize) ValidationError!i16 {
-    if (code.len - pc.* < 2) return error.TruncatedBytecode;
-    const val = std.mem.readInt(i16, code[pc.*..][0..2], .little);
     pc.* += 2;
     return val;
 }
@@ -362,9 +317,9 @@ pub fn validate(code: []const u8) ValidationError!void {
             .pour,
             .ask,
             => {},
-            .push_local, .forget, .query_has => try skip_bytes(code, &pc, 1),
+            .push_local, .query_has => try skip_bytes(code, &pc, 1),
             .push_relation => try skip_bytes(code, &pc, 2),
-            .push_const, .push_entity, .remember, .transition_scene, .choose_path, .start_routine, .watch, .open_branch, .echo_draft => try skip_bytes(code, &pc, 4),
+            .push_const, .push_entity, .remember, .choose_path, .start_routine, .watch, .open_branch, .echo_draft => try skip_bytes(code, &pc, 4),
             .choice_prompt => {
                 if (pc >= code.len) return error.TruncatedBytecode;
                 if (code[pc] & ~@as(u8, 1) != 0) return error.InvalidOperand;
@@ -378,7 +333,7 @@ pub fn validate(code: []const u8) ValidationError!void {
                 pc += draft_mod.DRAFT_LEN;
             },
             .place => try skip_bytes(code, &pc, 12),
-            .transition_scene_at => try skip_bytes(code, &pc, 8),
+            .transition_scene => try skip_bytes(code, &pc, 8),
             .fire_cue => {
                 try skip_bytes(code, &pc, 4);
                 if (pc >= code.len) return error.TruncatedBytecode;
@@ -401,9 +356,9 @@ pub fn validate(code: []const u8) ValidationError!void {
                 if (code[pc - 5] & ~ADJUST_FLAGS != 0) return error.InvalidOperand;
                 if (std.mem.readInt(u32, code[pc - 4 ..][0..4], .little) == 0) return error.InvalidOperand;
             },
-            .forget_any => {
+            .forget => {
                 if (pc >= code.len) return error.TruncatedBytecode;
-                if (code[pc] > 1) return error.InvalidOperand;
+                if (code[pc] & ~FORGET_FLAGS != 0) return error.InvalidOperand;
                 pc += 1;
             },
             .format_text => {
@@ -420,29 +375,15 @@ pub fn validate(code: []const u8) ValidationError!void {
                 if (count > 0 and sides == 0) return error.InvalidOperand;
             },
             .jump, .jump_if_false => {
-                const offset = try take_i16(code, &pc);
-                if (offset == std.math.minInt(i16)) return error.InvalidJumpTarget;
-                const target = @as(isize, @intCast(pc)) + @as(isize, offset);
-                if (target < 0 or target > @as(isize, @intCast(code.len))) return error.InvalidJumpTarget;
-            },
-            .jump_far, .jump_if_false_far => {
                 const offset = try take_i32(code, &pc);
                 const target = @as(i64, @intCast(pc)) + offset;
                 if (target < 0 or target > @as(i64, @intCast(code.len))) return error.InvalidJumpTarget;
             },
             .loop => {
-                const offset = try take_u16(code, &pc);
-                if (offset > pc) return error.InvalidJumpTarget;
-            },
-            .loop_far => {
                 const offset = try take_u32(code, &pc);
                 if (offset > pc) return error.InvalidJumpTarget;
             },
-            .call, .wait_until, .wait_until_jumps, .interrupt => {
-                const target = try take_u16(code, &pc);
-                if (target >= code.len) return error.InvalidJumpTarget;
-            },
-            .wait_until_far, .wait_until_jumps_far, .interrupt_far => {
+            .wait_until, .interrupt => {
                 const target = try take_u32(code, &pc);
                 if (target >= code.len) return error.InvalidJumpTarget;
             },
@@ -453,34 +394,19 @@ pub fn validate(code: []const u8) ValidationError!void {
                 pc += 1;
                 if (arg_count > MAX_CUE_ARGS) return error.InvalidOperand;
             },
-            .offer_choice => {
-                try skip_bytes(code, &pc, 4);
-                const body_pc = try take_u16(code, &pc);
-                if (body_pc > code.len) return error.InvalidJumpTarget;
-            },
             .choices_end => {
-                const end_pc = try take_u16(code, &pc);
-                if (end_pc > code.len) return error.InvalidJumpTarget;
-            },
-            .choices_end_far => {
                 const end_pc = try take_u32(code, &pc);
                 if (end_pc > code.len) return error.InvalidJumpTarget;
             },
-            .offer_choice_inspected => {
-                try skip_bytes(code, &pc, 4);
-                const body_pc = try take_u16(code, &pc);
-                if (body_pc > code.len) return error.InvalidJumpTarget;
-                try skip_bytes(code, &pc, 1);
-            },
-            .offer_choice_inspected_far => {
+            .offer_choice => {
                 try skip_bytes(code, &pc, 4);
                 const body_pc = try take_u32(code, &pc);
                 if (body_pc > code.len) return error.InvalidJumpTarget;
                 try skip_bytes(code, &pc, 1);
             },
             .reject_choice => try skip_bytes(code, &pc, 9),
-            .offer_choice_text, .offer_choice_text_far => {
-                const body_pc: usize = if (op == .offer_choice_text) try take_u16(code, &pc) else try take_u32(code, &pc);
+            .offer_choice_text => {
+                const body_pc = try take_u32(code, &pc);
                 if (body_pc > code.len) return error.InvalidJumpTarget;
                 try skip_bytes(code, &pc, 1);
                 if (pc >= code.len) return error.TruncatedBytecode;
@@ -544,11 +470,6 @@ pub const BytecodeChunk = struct {
         try lw1.writer.writeInt(u16, val, .little);
     }
 
-    pub fn emit_i16(self: *BytecodeChunk, val: i16) !void {
-        var lw2 = ListWriter.init(&self.code);
-        try lw2.writer.writeInt(i16, val, .little);
-    }
-
     pub fn emit_u32(self: *BytecodeChunk, val: u32) !void {
         var lw3 = ListWriter.init(&self.code);
         try lw3.writer.writeInt(u32, val, .little);
@@ -598,11 +519,6 @@ pub const BytecodeChunk = struct {
         try self.emit_u8(0x03);
         try self.emit_u8(op | COMPARE_PROPERTY | (if (left_signed) COMPARE_SIGNED else 0) | (if (right_signed) COMPARE_RIGHT_SIGNED else 0));
         try self.emit_u32(0);
-    }
-
-    pub fn emit_jump(self: *BytecodeChunk, op: Opcode, offset: i16) !void {
-        _ = try self.emit_op(op);
-        try self.emit_i16(offset);
     }
 
     pub fn emit_remember(self: *BytecodeChunk, ttl_ticks: u32) !void {
@@ -672,9 +588,11 @@ pub const BytecodeChunk = struct {
         for (notes) |b| try self.emit_u8(b);
     }
 
-    pub fn emit_transition_scene(self: *BytecodeChunk, scene_id: EntityId) !void {
+    /// `mark` is where the player arrives, or `.none` when the script names none.
+    pub fn emit_transition_scene(self: *BytecodeChunk, scene_id: EntityId, mark: EntityId) !void {
         _ = try self.emit_op(.transition_scene);
         try self.emit_u32(scene_id.to_int());
+        try self.emit_u32(mark.to_int());
     }
 
     /// `place <Thing> at <Scene> <Mark>` (D-235).
@@ -685,25 +603,11 @@ pub const BytecodeChunk = struct {
         try self.emit_u32(mark.to_int());
     }
 
-    pub fn emit_transition_scene_at(self: *BytecodeChunk, scene_id: EntityId, mark: EntityId) !void {
-        _ = try self.emit_op(.transition_scene_at);
-        try self.emit_u32(scene_id.to_int());
-        try self.emit_u32(mark.to_int());
-    }
-
-    /// Returns the opcode pc; the u16 body operand sits at `pc + 5` for patching.
-    pub fn emit_offer_choice(self: *BytecodeChunk, text: EntityId, body_pc: u16) !usize {
+    /// Returns the opcode pc; the u32 body operand sits at `pc + 5` for patching.
+    pub fn emit_offer_choice(self: *BytecodeChunk, text: EntityId, body_pc: u32, source_index: u8) !usize {
         const pc = try self.emit_op(.offer_choice);
         try self.emit_u32(text.to_int());
-        try self.emit_u16(body_pc);
-        return pc;
-    }
-
-    /// Returns the opcode pc; the u16 body operand sits at `pc + 5` for patching.
-    pub fn emit_offer_choice_inspected(self: *BytecodeChunk, text: EntityId, body_pc: u16, source_index: u8) !usize {
-        const pc = try self.emit_op(.offer_choice_inspected);
-        try self.emit_u32(text.to_int());
-        try self.emit_u16(body_pc);
+        try self.emit_u32(body_pc);
         try self.emit_u8(source_index);
         return pc;
     }
@@ -715,12 +619,6 @@ pub const BytecodeChunk = struct {
         try self.emit_u32(failure_text.to_int());
     }
 
-    /// Returns the opcode pc; the u16 end operand sits at `pc + 1` for patching.
-    pub fn emit_choices_end(self: *BytecodeChunk, end_pc: u16) !usize {
-        const pc = try self.emit_op(.choices_end);
-        try self.emit_u16(end_pc);
-        return pc;
-    }
 };
 
 test "bytecode chunk emission and opcode reading" {
@@ -733,7 +631,7 @@ test "bytecode chunk emission and opcode reading" {
     try chunk.emit_push_entity(EntityId.from_int(101));
     try chunk.emit_push_relation(RelationKind.from_int(7));
     try chunk.emit_remember(120);
-    try chunk.emit_transition_scene(EntityId.from_int(202));
+    try chunk.emit_transition_scene(EntityId.from_int(202), EntityId.from_int(203));
     _ = try chunk.emit_op(.halt);
 
     const bytes = chunk.code.items;
@@ -748,10 +646,11 @@ test "bytecode chunk emission and opcode reading" {
 
     // Verify transition_scene opcode and payload
     // remember is at byte 14 (op 0x30, 4 bytes payload -> 14..19)
-    // transition_scene is at byte 19: opcode 0x44, 4 bytes payload 202
+    // transition_scene is at byte 19: opcode 0x44, then the scene and the mark
     try testing.expectEqual(@as(u8, @intFromEnum(Opcode.transition_scene)), bytes[19]);
     const scene_val = std.mem.readInt(u32, bytes[20..24], .little);
     try testing.expectEqual(@as(u32, 202), scene_val);
+    try testing.expectEqual(@as(u32, 203), std.mem.readInt(u32, bytes[24..28], .little));
     try validate(bytes);
 }
 
@@ -772,27 +671,18 @@ test "bytecode validate rejects malformed opcodes, operands, jumps, and oversize
     try testing.expectError(error.TruncatedBytecode, validate(&.{ @intFromEnum(Opcode.push_const), 1, 2 }));
     try testing.expectError(error.InvalidOperand, validate(&.{ @intFromEnum(Opcode.emit_cue), 2, 0, 5 }));
     try testing.expectError(error.InvalidOperand, validate(&.{ @intFromEnum(Opcode.roll_dice), 2, 0 }));
-    try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(Opcode.jump), 0x00, 0x80 })); // minInt(i16)
-    try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(Opcode.jump), 0xF0, 0xFF })); // underflow
-    try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(Opcode.jump), 0x10, 0x00 })); // past end
-    try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(Opcode.loop), 0x10, 0x00 })); // underflow
-    try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(Opcode.wait_until), 0x10, 0x00 }));
-    try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(Opcode.offer_choice), 0, 0, 0, 0, 0x10, 0x00 }));
-    try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(Opcode.choices_end), 0x10, 0x00 }));
-
     const huge = try testing.allocator.alloc(u8, MAX_BYTECODE_LEN + 1);
     defer testing.allocator.free(huge);
     @memset(huge, @intFromEnum(Opcode.nop));
     try testing.expectError(error.BytecodeTooLarge, validate(huge));
 }
 
-test "P74-02: validate reads forget_any's has-object byte and refuses any value past 1" {
+test "P74-02, P76-09: validate reads forget's flags and refuses a bit it does not know" {
     const testing = std.testing;
-    const op = @intFromEnum(Opcode.forget_any);
-    try testing.expectEqual(@as(u8, 0x6F), op);
-    try validate(&.{ op, 0, @intFromEnum(Opcode.ret) });
-    try validate(&.{ op, 1, @intFromEnum(Opcode.ret) });
-    try testing.expectError(error.InvalidOperand, validate(&.{ op, 2, @intFromEnum(Opcode.ret) }));
+    const op = @intFromEnum(Opcode.forget);
+    const ret = @intFromEnum(Opcode.ret);
+    for (0..FORGET_FLAGS + 1) |flags| try validate(&.{ op, @intCast(flags), ret });
+    try testing.expectError(error.InvalidOperand, validate(&.{ op, 4, ret }));
     try testing.expectError(error.TruncatedBytecode, validate(&.{op}));
 }
 
@@ -825,16 +715,13 @@ test "P74-20: offer_choice_text and query_nth validate their operands" {
     const testing = std.testing;
     const ret = @intFromEnum(Opcode.ret);
     const text = @intFromEnum(Opcode.offer_choice_text);
-    const far = @intFromEnum(Opcode.offer_choice_text_far);
     const nth = @intFromEnum(Opcode.query_nth);
     try testing.expectEqual(@as(u8, 0x73), text);
-    try testing.expectEqual(@as(u8, 0x74), far);
     try testing.expectEqual(@as(u8, 0x75), nth);
-    try validate(&.{ text, 5, 0, 0, 1, ret });
-    try testing.expectError(error.InvalidJumpTarget, validate(&.{ text, 7, 0, 0, 1, ret }));
-    try testing.expectError(error.InvalidOperand, validate(&.{ text, 5, 0, 0, 2, ret }));
-    try validate(&.{ far, 7, 0, 0, 0, 0, 0, ret });
-    try testing.expectError(error.TruncatedBytecode, validate(&.{ far, 5, 0, 0, 0, 0 }));
+    try validate(&.{ text, 7, 0, 0, 0, 0, 1, ret });
+    try testing.expectError(error.InvalidJumpTarget, validate(&.{ text, 9, 0, 0, 0, 0, 1, ret }));
+    try testing.expectError(error.InvalidOperand, validate(&.{ text, 7, 0, 0, 0, 0, 2, ret }));
+    try testing.expectError(error.TruncatedBytecode, validate(&.{ text, 5, 0, 0, 0, 0 }));
     try validate(&.{ nth, 1, 0, 3, ret });
     try testing.expectError(error.InvalidOperand, validate(&.{ nth, 1, 0, 4, ret }));
 }
@@ -879,41 +766,42 @@ test "P74-10: ask is 0x71 and takes no operands" {
     try validate(&.{op});
 }
 
-test "P74-04: validate reads the far forms' 32-bit targets and checks each against the code" {
+test "P74-04, P76-09: every address in the code is 32 bits and is checked against it" {
     const testing = std.testing;
     const ret = @intFromEnum(Opcode.ret);
-    // Numbered 0x67 to 0x6E, in the order Q-040 lists them.
-    try testing.expectEqual(@as(u8, 0x67), @intFromEnum(Opcode.wait_until_far));
-    try testing.expectEqual(@as(u8, 0x6E), @intFromEnum(Opcode.loop_far));
-    for ([_]Opcode{ .wait_until_far, .wait_until_jumps_far, .interrupt_far }) |op| {
+    for ([_]Opcode{ .wait_until, .interrupt }) |op| {
         try validate(&.{ @intFromEnum(op), 5, 0, 0, 0, ret });
         try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(op), 6, 0, 0, 0, ret }));
+        try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(op), 5, 0, 1, 0, ret }));
         try testing.expectError(error.TruncatedBytecode, validate(&.{ @intFromEnum(op), 5, 0 }));
     }
-    // choices_end_far may point just past the code, as its near twin may.
-    try validate(&.{ @intFromEnum(Opcode.choices_end_far), 5, 0, 0, 0 });
-    try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(Opcode.choices_end_far), 6, 0, 0, 0 }));
-    const offer = @intFromEnum(Opcode.offer_choice_inspected_far);
+    // choices_end may point just past the code: a choice set can end its routine.
+    const end = @intFromEnum(Opcode.choices_end);
+    try validate(&.{ end, 5, 0, 0, 0 });
+    try testing.expectError(error.InvalidJumpTarget, validate(&.{ end, 6, 0, 0, 0 }));
+    const offer = @intFromEnum(Opcode.offer_choice);
     try validate(&.{ offer, 1, 0, 0, 0, 10, 0, 0, 0, 2 });
     try testing.expectError(error.InvalidJumpTarget, validate(&.{ offer, 1, 0, 0, 0, 11, 0, 0, 0, 2 }));
     try testing.expectError(error.TruncatedBytecode, validate(&.{ offer, 1, 0, 0, 0, 9, 0, 0, 0 }));
     // Relative jumps: forward to the end, backward to the start, and one byte past either.
-    for ([_]Opcode{ .jump_far, .jump_if_false_far }) |op| {
+    for ([_]Opcode{ .jump, .jump_if_false }) |op| {
         try validate(&.{ @intFromEnum(op), 0, 0, 0, 0 });
         try validate(&.{ @intFromEnum(op), 0xFB, 0xFF, 0xFF, 0xFF });
         try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(op), 1, 0, 0, 0 }));
         try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(op), 0xFA, 0xFF, 0xFF, 0xFF }));
+        try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(op), 0, 0, 0, 0x80 }));
     }
-    try validate(&.{ @intFromEnum(Opcode.loop_far), 5, 0, 0, 0 });
-    try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(Opcode.loop_far), 6, 0, 0, 0 }));
+    try validate(&.{ @intFromEnum(Opcode.loop), 5, 0, 0, 0 });
+    try testing.expectError(error.InvalidJumpTarget, validate(&.{ @intFromEnum(Opcode.loop), 6, 0, 0, 0 }));
 }
 
-test "D-335: validate reads wait_until_jumps as wait_until: a u16 operand" {
+test "P76-09: a retired opcode number is refused" {
     const testing = std.testing;
-    const op = @intFromEnum(Opcode.wait_until_jumps);
-    try testing.expectEqual(@as(u8, 0x66), op);
-    try validate(&.{ op, 3, 0, @intFromEnum(Opcode.ret) });
-    try testing.expectError(error.TruncatedBytecode, validate(&.{ op, 3 }));
+    // call, transition_scene_at, offer_choice_inspected, wait_until_jumps, the eight far forms,
+    // forget_any, and offer_choice_text_far (D-394).
+    for ([_]u8{ 0x05, 0x45, 0x55, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x74 }) |number| {
+        try testing.expectEqual(@as(?Opcode, null), decode_opcode(number));
+    }
 }
 
 test "P69-02: validate accepts echo_draft/echo_notes and rejects out-of-range notes or truncated payloads" {

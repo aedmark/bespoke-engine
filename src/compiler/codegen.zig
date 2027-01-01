@@ -70,7 +70,7 @@ pub const CastPlace = struct {
     mark: spatial_mod.WaypointId,
 };
 
-/// `speed <Actor> <N>` (P50-07, D-215), carried in the optional `SPED` package section.
+/// `speed <Actor> <N>` (P50-07, D-215), carried in the `CAST` section.
 pub const ActorSpeed = struct {
     actor: EntityId,
     speed: u32,
@@ -184,34 +184,33 @@ pub const CompiledProgram = struct {
     /// `chunk.allocator`.
     cue_handler_chain: std.AutoHashMapUnmanaged(usize, usize) = .empty,
     /// The script's `player` line (P50-14, D-214), or none: hosts then use the first routine's
-    /// actor. Carried in the optional `PLYR` package section.
+    /// actor. Carried in the `CAST` section.
     player: EntityId = .none,
     /// `player <Name> unseen` (D-375): a first-person game. Hosts never draw the player, never
     /// let a click hit or walk it, and act on what it clicks from where it stands. Carried in
-    /// the optional `UNSN` package section.
+    /// the `CAST` section.
     player_unseen: bool = false,
     /// The spellbook's `at` prop (D-231), or none: USE or TALK on it opens the engine's word
-    /// menu, and casts fire at it. Carried in the optional `SPAT` package section.
+    /// menu, and casts fire at it. Carried in the `SPEL` section.
     spell_prop: EntityId = .none,
-    /// The script's `branch` blocks (P50-13, D-235), in source order. Carried in the optional
-    /// `BRCH` package section.
+    /// The script's `branch` blocks (P50-13, D-235), in source order. Carried in the `BRCH`
+    /// section.
     branches: std.ArrayListUnmanaged(hypervisor_mod.Branch) = .empty,
     /// Walking speeds the script sets; an actor without one walks at the host's standard.
     speeds: std.ArrayListUnmanaged(ActorSpeed) = .empty,
-    /// The script's `button` lines (P50-24, D-221), in source order, carried in the optional
-    /// `BTNS` package section. Strings are owned.
+    /// The script's `button` lines (P50-24, D-221), in source order, carried in the `SCRN`
+    /// section. Strings are owned.
     buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty,
-    /// The script's `verbset` blocks (P68-01, D-319), in source order, carried in the optional
-    /// `VRBS` package section. Strings are owned.
+    /// The script's `verbset` blocks (P68-01, D-319), in source order, carried in the `SCRN`
+    /// section. Strings are owned.
     verbsets: std.ArrayListUnmanaged(command_mod.VerbSetDecl) = .empty,
-    /// The script's `respond` tables (P59-02, D-272), carried in the required `RESP`
-    /// package section. Strings are owned.
+    /// The script's `respond` tables (P59-02, D-272), carried in the `CMND` section.
+    /// Strings are owned.
     responses: std.ArrayListUnmanaged(command_mod.Response) = .empty,
-    /// The script's `region` lines (P59-03, D-273), carried in the required `REGN` package
-    /// section.
+    /// The script's `region` lines (P59-03, D-273), carried in the `PLAC` section.
     regions: std.ArrayListUnmanaged(Region) = .empty,
     /// The script's `party` line (P50-25, D-222): the characters the player switches between,
-    /// in portrait order, carried in the optional `PRTY` package section.
+    /// in portrait order, carried in the `CAST` section.
     party: std.ArrayListUnmanaged(EntityId) = .empty,
     /// The script's `save version N` (P48-08, D-162), 1 when it declares none.
     save_version: u32 = 1,
@@ -223,7 +222,7 @@ pub const CompiledProgram = struct {
     /// part of the fingerprint and a save loads across a change of it.
     speech: SpeechMode = .log,
     /// `cards: centred` (P74-30, D-376): hosts centre dialogue and message cards in the stage
-    /// rather than on its bottom edge. Presentation only, in the optional `CRDS` section.
+    /// rather than on its bottom edge. Presentation only, in the `SCRN` section.
     cards_centred: bool = false,
     /// The message log fades once read, and L hides and shows it (P74-29, D-379): every
     /// `speech: log` game but one that says `log: stays` (P76-06, D-388).
@@ -232,7 +231,7 @@ pub const CompiledProgram = struct {
     /// when the script says neither, so the host names the game itself.
     title: ?[]const u8 = null,
     /// `status:` lines (P74-19, D-368): the game's (empty scene) and each scene's own, in the
-    /// optional `STAT` package section. Presentation only, so not part of the fingerprint.
+    /// `SCRN` section. Presentation only, so not part of the fingerprint.
     /// Strings are owned by `chunk.allocator`.
     status_lines: std.ArrayListUnmanaged(status_mod.Line) = .empty,
     /// `profile "<key>"` (P74-09, D-360): the store kept relations live in; empty when the
@@ -741,15 +740,6 @@ fn compare_symbol(op: parser_mod.CompareOp) []const u8 {
     };
 }
 
-/// True when a condition lowers to jumps: an `and` or `or` anywhere in it (D-335).
-fn needs_jumps(expr: parser_mod.Expr) bool {
-    return switch (expr) {
-        .all_of, .any_of => true,
-        .not_group => |inner| needs_jumps(inner.*),
-        else => false,
-    };
-}
-
 fn required_patterns(parts: []const parser_mod.Expr, out: *[9]parser_mod.FactPattern, n: *usize) void {
     for (parts) |part| {
         if (n.* == out.len) return;
@@ -969,11 +959,6 @@ pub const Codegen = struct {
     number_placeholders: std.ArrayListUnmanaged(NumberPlaceholder) = .empty,
     /// While a cue handler or `when` body compiles: the patterns that bind its variables.
     binding_patterns: []const parser_mod.FactPattern = &.{},
-    /// Far mode (P74-04, D-355): every jump and absolute target takes its far twin. Set by
-    /// `compile_source_with` when the near program overflows, or by `force_far` in tests.
-    far: bool = false,
-    /// True while a wait condition compiles: its jumps stay near in either mode.
-    in_condition: bool = false,
     /// Portrait looks or images named in `remember Portrait(...)` lines (D-330).
     portrait_uses: std.ArrayListUnmanaged([]const u8) = .empty,
     /// Things worth an author's attention that do not stop the compile (P48-10, D-180). Each
@@ -1039,20 +1024,19 @@ pub const Codegen = struct {
     player: EntityId = .none,
     /// Walking speeds the script sets; an actor without one walks at the host's standard.
     speeds: std.ArrayListUnmanaged(ActorSpeed) = .empty,
-    /// The script's `button` lines (P50-24, D-221), in source order, carried in the optional
-    /// `BTNS` package section. Strings are owned.
+    /// The script's `button` lines (P50-24, D-221), in source order, carried in the `SCRN`
+    /// section. Strings are owned.
     buttons: std.ArrayListUnmanaged(command_mod.ButtonDecl) = .empty,
-    /// The script's `verbset` blocks (P68-01, D-319), in source order, carried in the optional
-    /// `VRBS` package section. Strings are owned.
+    /// The script's `verbset` blocks (P68-01, D-319), in source order, carried in the `SCRN`
+    /// section. Strings are owned.
     verbsets: std.ArrayListUnmanaged(command_mod.VerbSetDecl) = .empty,
-    /// The script's `respond` tables (P59-02, D-272), carried in the required `RESP`
-    /// package section. Strings are owned.
+    /// The script's `respond` tables (P59-02, D-272), carried in the `CMND` section.
+    /// Strings are owned.
     responses: std.ArrayListUnmanaged(command_mod.Response) = .empty,
-    /// The script's `region` lines (P59-03, D-273), carried in the required `REGN` package
-    /// section.
+    /// The script's `region` lines (P59-03, D-273), carried in the `PLAC` section.
     regions: std.ArrayListUnmanaged(Region) = .empty,
     /// The script's `party` line (P50-25, D-222): the characters the player switches between,
-    /// in portrait order, carried in the optional `PRTY` package section.
+    /// in portrait order, carried in the `CAST` section.
     party: std.ArrayListUnmanaged(EntityId) = .empty,
     /// The scenes being compiled, so `transition to scene X at Mark` can tell a scene from a
     /// scene and its mark (D-214).
@@ -1810,7 +1794,7 @@ pub const Codegen = struct {
                     }
                     const halt_pc = mut_self.chunk.count();
                     _ = try mut_self.chunk.emit_op(.halt);
-                    try mut_self.patch_jump(guard_pc, halt_pc);
+                    mut_self.patch_jump(guard_pc, halt_pc);
                 }
             }
         }
@@ -2113,9 +2097,7 @@ pub const Codegen = struct {
             }
         }
 
-        // A near program also ends at 64 KiB: past it, `compile_source_with` compiles again in
-        // far mode, whose ceiling is 1 MiB (D-355).
-        if (mut_self.chunk.count() > if (mut_self.far) bytecode_mod.MAX_BYTECODE_LEN else bytecode_mod.MAX_NEAR_BYTECODE_LEN) return error.BytecodeTooLarge;
+        if (mut_self.chunk.count() > bytecode_mod.MAX_BYTECODE_LEN) return error.BytecodeTooLarge;
 
         try mut_self.warn_unwritten_guards(ast);
         try mut_self.warn_branch_traps(ast);
@@ -3374,81 +3356,29 @@ pub const Codegen = struct {
         return .{ .config = config };
     }
 
-fn check_pc_u16(pc: usize) error{BytecodeTooLarge}!u16 {
-    if (pc > bytecode_mod.MAX_NEAR_BYTECODE_LEN) return error.BytecodeTooLarge;
-    return @intCast(pc);
-}
-
-/// The far twin of a near opcode with an absolute or relative target (P74-04, D-355).
-fn far_twin(op: Opcode) Opcode {
-    return switch (op) {
-        .jump => .jump_far,
-        .jump_if_false => .jump_if_false_far,
-        .wait_until => .wait_until_far,
-        .wait_until_jumps => .wait_until_jumps_far,
-        .interrupt => .interrupt_far,
-        .choices_end => .choices_end_far,
-        else => unreachable,
-    };
-}
-
-fn check_jump_i16(from_end: usize, to_pc: usize) error{JumpOffsetTooLarge}!i16 {
-    const diff = @as(isize, @intCast(to_pc)) - @as(isize, @intCast(from_end));
-    if (diff <= std.math.minInt(i16) or diff > std.math.maxInt(i16)) return error.JumpOffsetTooLarge;
-    return @intCast(diff);
-}
-
-fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
-    if (span > std.math.maxInt(u16)) return error.JumpOffsetTooLarge;
-    return @intCast(span);
-}
-
-    /// Emits a forward jump with a zero offset for `patch_jump`: far in a far program, except
-    /// inside a wait condition, whose evaluator reads near jumps only (D-355).
+    /// Emits a forward jump with a zero offset for `patch_jump`.
     fn emit_jump(self: *Codegen, op: Opcode) !usize {
-        if (self.far and !self.in_condition) {
-            const pc = try self.chunk.emit_op(far_twin(op));
-            try self.chunk.emit_u32(0);
-            return pc;
-        }
         const pc = try self.chunk.emit_op(op);
-        try self.chunk.emit_i16(0);
+        try self.chunk.emit_u32(0);
         return pc;
     }
 
-    /// Points the jump `emit_jump` wrote at `pc` to `to_pc`, reading its width from its opcode.
-    /// A near jump that cannot reach fails with `JumpOffsetTooLarge`, which in a near program
-    /// makes `compile_source_with` compile the whole program again in far mode.
-    fn patch_jump(self: *Codegen, pc: usize, to_pc: usize) !void {
-        const code = self.chunk.code.items;
-        const op: Opcode = @enumFromInt(code[pc]);
-        if (op == .jump_far or op == .jump_if_false_far) {
-            const diff: i32 = @intCast(@as(i64, @intCast(to_pc)) - @as(i64, @intCast(pc + 5)));
-            std.mem.writeInt(i32, code[pc + 1 ..][0..4], diff, .little);
-            return;
-        }
-        std.mem.writeInt(i16, code[pc + 1 ..][0..2], try check_jump_i16(pc + 3, to_pc), .little);
+    /// Points the jump `emit_jump` wrote at `pc` to `to_pc`. An offset past 32 bits would need a
+    /// program far past `MAX_BYTECODE_LEN`, which the parser's source limit refuses first.
+    fn patch_jump(self: *Codegen, pc: usize, to_pc: usize) void {
+        const diff: i32 = @intCast(@as(i64, @intCast(to_pc)) - @as(i64, @intCast(pc + 5)));
+        std.mem.writeInt(i32, self.chunk.code.items[pc + 1 ..][0..4], diff, .little);
     }
 
-    /// Emits an opcode with an absolute target: the near form's u16, or the far twin's u32.
+    /// Emits an opcode whose operand is an address in the code.
     fn emit_target(self: *Codegen, op: Opcode, target: usize) !void {
-        if (self.far) {
-            _ = try self.chunk.emit_op(far_twin(op));
-            try self.chunk.emit_u32(@intCast(target));
-        } else {
-            _ = try self.chunk.emit_op(op);
-            try self.chunk.emit_u16(try check_pc_u16(target));
-        }
+        _ = try self.chunk.emit_op(op);
+        try self.chunk.emit_u32(@intCast(target));
     }
 
-    /// Writes an absolute target at `at`, in the width the program's mode emitted.
-    fn patch_target(self: *Codegen, at: usize, target: usize) !void {
-        const code = self.chunk.code.items;
-        if (self.far) {
-            std.mem.writeInt(u32, code[at..][0..4], @intCast(target), .little);
-        } else {
-            std.mem.writeInt(u16, code[at..][0..2], try check_pc_u16(target), .little);
-        }
+    /// Writes an address at `at`, where `emit_target` or an offered choice left room for it.
+    fn patch_target(self: *Codegen, at: usize, target: usize) void {
+        std.mem.writeInt(u32, self.chunk.code.items[at..][0..4], @intCast(target), .little);
     }
 
     /// Emits `PathActive(path)` followed by a forward jump that a path routine patches to its
@@ -3584,8 +3514,8 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                             try self.chunk.emit_push_const(try self.fact_value(fg.relation, fg.args[1]));
                         }
                     }
-                    _ = try self.chunk.emit_op(.forget_any);
-                    try self.chunk.emit_u8(if (has_obj) 1 else 0);
+                    _ = try self.chunk.emit_op(.forget);
+                    try self.chunk.emit_u8(bytecode_mod.FORGET_ANY_SUBJECT | if (has_obj) bytecode_mod.FORGET_OBJECT else 0);
                     return;
                 }
                 const subj = try self.entity_arg(fg.args[0]);
@@ -3604,7 +3534,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                     }
                 }
                 _ = try self.chunk.emit_op(.forget);
-                try self.chunk.emit_u8(if (has_obj) 1 else 0);
+                try self.chunk.emit_u8(if (has_obj) bytecode_mod.FORGET_OBJECT else 0);
             },
             .walk => |w| {
                 const ent = try self.entity_arg(w.entity);
@@ -3693,39 +3623,22 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 const jump_over_pc = try self.emit_jump(.jump);
 
                 const cond_start_pc = self.chunk.count();
-                {
-                    // The condition evaluator reads near jumps only, so `and` and `or` stay
-                    // near here even in a far program (D-355).
-                    const saved = self.in_condition;
-                    self.in_condition = true;
-                    defer self.in_condition = saved;
-                    try self.compile_expr(expr);
-                }
+                try self.compile_expr(expr);
                 _ = try self.chunk.emit_op(.ret);
 
                 // Patch jump over
                 const jump_dest = self.chunk.count();
-                try self.patch_jump(jump_over_pc, jump_dest);
+                self.patch_jump(jump_over_pc, jump_dest);
 
-                // Emit wait_until pointing to cond_start_pc. A condition that lowers to jumps
-                // takes its own opcode, which a reader whose evaluator cannot follow them
-                // refuses instead of waiting forever (D-335).
-                try self.emit_target(if (needs_jumps(expr)) .wait_until_jumps else .wait_until, cond_start_pc);
+                try self.emit_target(.wait_until, cond_start_pc);
             },
             .loop_stmt => |stmts| {
                 const loop_start_pc = self.chunk.count();
                 for (stmts) |s| {
                     try self.compile_stmt(s);
                 }
-                const loop_end_pc = self.chunk.count();
-                if (self.far) {
-                    _ = try self.chunk.emit_op(.loop_far);
-                    try self.chunk.emit_u32(@intCast((loop_end_pc + 5) - loop_start_pc));
-                } else {
-                    const back_offset = try check_loop_u16((loop_end_pc + 3) - loop_start_pc);
-                    _ = try self.chunk.emit_op(.loop);
-                    try self.chunk.emit_u16(back_offset);
-                }
+                // The offset counts back from the pc after the operand.
+                try self.emit_target(.loop, self.chunk.count() + 5 - loop_start_pc);
             },
             .if_stmt => |ifs| {
                 try self.compile_expr(ifs.cond);
@@ -3742,10 +3655,10 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                     jump_end_pc = try self.emit_jump(.jump);
                 }
                 const dest_pc = self.chunk.count();
-                try self.patch_jump(jump_false_pc, dest_pc);
+                self.patch_jump(jump_false_pc, dest_pc);
                 if (jump_end_pc) |jp| {
                     for (ifs.else_body) |s| try self.compile_stmt(s);
-                    try self.patch_jump(jp, self.chunk.count());
+                    self.patch_jump(jp, self.chunk.count());
                 }
             },
             .interrupt_with => |iw| {
@@ -3775,7 +3688,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
 
                 // Patch jump over
                 const dest_pc = self.chunk.count();
-                try self.patch_jump(jump_over_pc, dest_pc);
+                self.patch_jump(jump_over_pc, dest_pc);
 
                 // Emit interrupt opcode
                 try self.emit_entity_arg(iw.entity, target);
@@ -3832,8 +3745,8 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                         self.error_column = ts.col;
                         return error.UnknownMark;
                     }
-                    try self.chunk.emit_transition_scene_at(scene_ent, try self.resolve_entity(m));
-                } else try self.chunk.emit_transition_scene(scene_ent);
+                    try self.chunk.emit_transition_scene(scene_ent, try self.resolve_entity(m));
+                } else try self.chunk.emit_transition_scene(scene_ent, .none);
             },
             .music_fade => |f| {
                 // An order the world's music clock takes on its next step (P63-06, D-305).
@@ -3934,13 +3847,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                         try self.emit_choice_text(choice.text);
                         try offer_pcs.append(.{ .at = try self.emit_offer_text(source_index_u8, false), .choice = source_index });
                     } else {
-                        const offer_pc = if (self.far) far: {
-                            const pc = try self.chunk.emit_op(.offer_choice_inspected_far);
-                            try self.chunk.emit_u32(text_id.to_int());
-                            try self.chunk.emit_u32(0);
-                            try self.chunk.emit_u8(source_index_u8);
-                            break :far pc;
-                        } else try self.chunk.emit_offer_choice_inspected(text_id, 0, source_index_u8);
+                        const offer_pc = try self.chunk.emit_offer_choice(text_id, 0, source_index_u8);
                         try offer_pcs.append(.{ .at = offer_pc + 5, .choice = source_index });
                     }
                     const success_jump = try self.emit_jump(.jump);
@@ -3949,16 +3856,16 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                     defer rejection_exits.deinit();
                     for (failures.items) |failure| {
                         const reject_pc = self.chunk.count();
-                        try self.patch_jump(failure.jump_pc, reject_pc);
+                        self.patch_jump(failure.jump_pc, reject_pc);
                         try self.chunk.emit_reject_choice(text_id, source_index_u8, failure.failure_text);
                         const exit_pc = try self.emit_jump(.jump);
                         try rejection_exits.append(exit_pc);
                     }
 
                     const after_choice = self.chunk.count();
-                    try self.patch_jump(success_jump, after_choice);
+                    self.patch_jump(success_jump, after_choice);
                     for (rejection_exits.items) |exit_pc| {
-                        try self.patch_jump(exit_pc, after_choice);
+                        self.patch_jump(exit_pc, after_choice);
                     }
                 }
 
@@ -3996,10 +3903,10 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 }
 
                 const end_pc = self.chunk.count();
-                try self.patch_target(choices_end_pc + 1, end_pc);
-                for (offer_pcs.items) |ref| try self.patch_target(ref.at, body_pcs.items[ref.choice]);
+                self.patch_target(choices_end_pc + 1, end_pc);
+                for (offer_pcs.items) |ref| self.patch_target(ref.at, body_pcs.items[ref.choice]);
                 for (body_jumps.items) |jump_pc| {
-                    try self.patch_jump(jump_pc, end_pc);
+                    self.patch_jump(jump_pc, end_pc);
                 }
             },
             .resume_stmt => {
@@ -4073,7 +3980,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 try self.chunk.emit_fire_cue(try self.world.intern_entity(ac.cue), @intCast(ac.args.len));
                 try self.chunk.emit_wait_ticks(1);
                 if (skip_pc) |jp| {
-                    try self.patch_jump(jp, self.chunk.count());
+                    self.patch_jump(jp, self.chunk.count());
                 }
             },
             .weave => |wv| {
@@ -4226,9 +4133,8 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 const mask = try self.emit_pattern_args(c.pattern, false);
                 try self.chunk.emit_query_compare(mask, @intFromEnum(c.op), signed, value);
             },
-            // Compound conditions (P73-01, D-335) lower to jumps over opcodes every 1.x engine
-            // reads, so a package that uses them loads in an older 1.x engine. Parts run left
-            // to right; the first that decides the result skips the rest and pushes it.
+            // Compound conditions (P73-01, D-335) lower to jumps. Parts run left to right; the
+            // first that decides the result skips the rest and pushes it.
             .all_of, .any_of => |parts| {
                 const any = expr == .any_of;
                 var exits = std.array_list.Managed(usize).init(self.allocator);
@@ -4243,10 +4149,10 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 const done_pc = try self.emit_jump(.jump);
                 const decided_pc = self.chunk.count();
                 for (exits.items) |pc| {
-                    try self.patch_jump(pc, decided_pc);
+                    self.patch_jump(pc, decided_pc);
                 }
                 try self.chunk.emit_push_const(@intFromBool(any));
-                try self.patch_jump(done_pc, self.chunk.count());
+                self.patch_jump(done_pc, self.chunk.count());
             },
             .not_group => |inner| {
                 try self.compile_expr(inner.*);
@@ -4343,8 +4249,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
     /// into the line, and with none, the `else:` row's, or nothing. Each written line goes on
     /// through this function, so a row may name values or another block. A line naming no
     /// block is a plain line or a D-227 template. Choosing in code keeps the text out of the
-    /// value slots, whose display-name reading and length would change the words, and needs no
-    /// new opcode, so an older 1.x engine runs the program.
+    /// value slots, whose display-name reading and length would change the words.
     /// The errors a function can return, so `emit_line`, which calls itself, names a concrete
     /// set: an `anyerror` would widen `compile`'s, which the P40-01 message test reads.
     fn ErrorsOf(comptime f: anytype) type {
@@ -4376,7 +4281,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
                 const skip = try self.emit_jump(.jump_if_false);
                 try self.emit_line(line, leaves);
                 try ends.append(try self.emit_jump(.jump));
-                try self.patch_jump(skip, self.chunk.count());
+                self.patch_jump(skip, self.chunk.count());
             }
             if (!has_else) {
                 const line = try std.mem.concat(self.allocator, u8, &.{ text[0..open], text[close + 1 ..] });
@@ -4385,7 +4290,7 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             }
             const end = self.chunk.count();
             for (ends.items) |pc| {
-                try self.patch_jump(pc, end);
+                self.patch_jump(pc, end);
             }
             return;
         }
@@ -4548,9 +4453,9 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         }
         const done = try self.emit_jump(.jump);
         const pop_pc = self.chunk.count();
-        for (exhausted.items) |pc| try self.patch_jump(pc, pop_pc);
+        for (exhausted.items) |pc| self.patch_jump(pc, pop_pc);
         _ = try self.chunk.emit_op(.pop);
-        try self.patch_jump(done, self.chunk.count());
+        self.patch_jump(done, self.chunk.count());
     }
 
     /// `pick v where Rel(...) [weighted by W(v)] into Rel(S)` (P74-21, D-370): pushes the
@@ -4632,12 +4537,11 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
         try self.emit_line(text, &leaves);
     }
 
-    /// Emits `offer_choice_text` (or its far twin) with a body pc to patch; returns where the
+    /// Emits `offer_choice_text` with a body pc to patch; returns where the
     /// body pc sits.
     fn emit_offer_text(self: *Codegen, source_index: u8, bound: bool) !usize {
-        const op: Opcode = if (self.far) .offer_choice_text_far else .offer_choice_text;
-        const at = (try self.chunk.emit_op(op)) + 1;
-        if (self.far) try self.chunk.emit_u32(0) else try self.chunk.emit_u16(0);
+        const at = (try self.chunk.emit_op(.offer_choice_text)) + 1;
+        try self.chunk.emit_u32(0);
         try self.chunk.emit_u8(source_index);
         try self.chunk.emit_u8(@intFromBool(bound));
         return at;
@@ -4888,9 +4792,9 @@ fn check_loop_u16(span: usize) error{JumpOffsetTooLarge}!u16 {
             try self.number_placeholders.append(self.allocator, .{ .relation = pat.relation, .bit = 0, .context = inner, .kinds_at = self.chunk.count() - 1, .fact = true });
         }
         const done = try self.emit_jump(.jump);
-        try self.patch_jump(missing, self.chunk.count());
+        self.patch_jump(missing, self.chunk.count());
         try self.chunk.emit_push_entity(try self.world.intern_entity("?"));
-        try self.patch_jump(done, self.chunk.count());
+        self.patch_jump(done, self.chunk.count());
     }
 
     /// The relation whose object position binds `name` in the patterns of the body being
@@ -7884,7 +7788,7 @@ test "P67-02 / D-325: when each falling and expiry edges preserve rows across pa
 /// A stand loop or a talk loop with a direction needs the way a person faces; a plain `talk`
 /// plays whichever way, so it keeps no `Faces` (D-281, D-298).
 fn has_stand_loop(animations: [image_mod.ANIM_COUNT][]const image_mod.Step) bool {
-    for (animations[@intFromEnum(image_mod.Anim.stand_up)..image_mod.DIRS_ANIM_END]) |steps| if (steps.len > 0) return true;
+    for (animations[@intFromEnum(image_mod.Anim.stand_up)..@intFromEnum(image_mod.Anim.talk)]) |steps| if (steps.len > 0) return true;
     for (animations[@intFromEnum(image_mod.Anim.talk_up)..]) |steps| if (steps.len > 0) return true;
     return false;
 }

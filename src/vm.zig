@@ -260,13 +260,6 @@ fn read_u16(code: []const u8, pc: *usize) error{TruncatedBytecode}!u16 {
     return val;
 }
 
-fn read_i16(code: []const u8, pc: *usize) error{TruncatedBytecode}!i16 {
-    if (code.len - pc.* < 2) return error.TruncatedBytecode;
-    const val = std.mem.readInt(i16, code[pc.*..][0..2], .little);
-    pc.* += 2;
-    return val;
-}
-
 fn read_u32(code: []const u8, pc: *usize) error{TruncatedBytecode}!u32 {
     if (code.len - pc.* < 4) return error.TruncatedBytecode;
     const val = std.mem.readInt(u32, code[pc.*..][0..4], .little);
@@ -281,17 +274,9 @@ fn read_i32(code: []const u8, pc: *usize) error{TruncatedBytecode}!i32 {
     return val;
 }
 
-/// A far jump's target (P74-04): the same bounds as `apply_jump`, with an i32 offset.
-fn apply_far_jump(pc: *usize, code_len: usize, offset: i32) error{InvalidJumpTarget}!void {
+fn apply_jump(pc: *usize, code_len: usize, offset: i32) error{InvalidJumpTarget}!void {
     const target = @as(i64, @intCast(pc.*)) + offset;
     if (target < 0 or target > @as(i64, @intCast(code_len))) return error.InvalidJumpTarget;
-    pc.* = @intCast(target);
-}
-
-fn apply_jump(pc: *usize, code_len: usize, offset: i16) error{InvalidJumpTarget}!void {
-    if (offset == std.math.minInt(i16)) return error.InvalidJumpTarget;
-    const target = @as(isize, @intCast(pc.*)) + @as(isize, offset);
-    if (target < 0 or target > @as(isize, @intCast(code_len))) return error.InvalidJumpTarget;
     pc.* = @intCast(target);
 }
 
@@ -1837,11 +1822,11 @@ pub const VM = struct {
                 },
                 // `and` and `or` (D-335) lower to these, as on the fiber.
                 .jump => {
-                    const offset = try read_i16(code, &pc);
+                    const offset = try read_i32(code, &pc);
                     try apply_jump(&pc, code.len, offset);
                 },
                 .jump_if_false => {
-                    const offset = try read_i16(code, &pc);
+                    const offset = try read_i32(code, &pc);
                     if (try cond_pop(&temp_stack, &temp_sp) == 0) try apply_jump(&pc, code.len, offset);
                 },
                 // `wait until roll 2d6 >= 8` (D-335): through 1.11 these fell to the catch-all
@@ -1930,35 +1915,21 @@ pub const VM = struct {
 
                 // --- Control Flow ---
                 .jump => {
-                    const offset = try read_i16(code, &f.pc);
+                    const offset = try read_i32(code, &f.pc);
                     try apply_jump(&f.pc, code.len, offset);
                 },
                 .jump_if_false => {
-                    const offset = try read_i16(code, &f.pc);
+                    const offset = try read_i32(code, &f.pc);
                     const condition = try f.pop();
                     if (condition == 0) {
                         try apply_jump(&f.pc, code.len, offset);
                     }
                 },
                 .loop => {
-                    const offset = try read_u16(code, &f.pc);
-                    if (offset > f.pc) return error.InvalidJumpTarget;
-                    f.pc -= offset;
-                },
-                .jump_far => {
-                    const offset = try read_i32(code, &f.pc);
-                    try apply_far_jump(&f.pc, code.len, offset);
-                },
-                .jump_if_false_far => {
-                    const offset = try read_i32(code, &f.pc);
-                    if (try f.pop() == 0) try apply_far_jump(&f.pc, code.len, offset);
-                },
-                .loop_far => {
                     const offset = try read_u32(code, &f.pc);
                     if (offset > f.pc) return error.InvalidJumpTarget;
                     f.pc -= offset;
                 },
-
                 // --- Arithmetic, Logic & Comparisons ---
                 .add => {
                     const b = try f.pop();
@@ -2045,22 +2016,15 @@ pub const VM = struct {
                     );
                 },
                 .forget => {
-                    const has_obj = (try read_u8(code, &f.pc)) != 0;
-                    const obj: ?u32 = if (has_obj) try f.pop() else null;
-                    const rel = try to_u16_operand(try f.pop());
-                    const subj = try f.pop();
-
-                    _ = self.world.forget(
-                        EntityId.from_int(subj),
-                        RelationKind.from_int(rel),
-                        obj,
-                    );
-                },
-                .forget_any => {
-                    const has_obj = (try read_u8(code, &f.pc)) != 0;
-                    const obj: ?u32 = if (has_obj) try f.pop() else null;
-                    const rel = try to_u16_operand(try f.pop());
-                    _ = self.world.forget_any(RelationKind.from_int(rel), obj);
+                    const flags = try read_u8(code, &f.pc);
+                    if (flags & ~bytecode_mod.FORGET_FLAGS != 0) return error.InvalidOperand;
+                    const obj: ?u32 = if (flags & bytecode_mod.FORGET_OBJECT != 0) try f.pop() else null;
+                    const rel = RelationKind.from_int(try to_u16_operand(try f.pop()));
+                    if (flags & bytecode_mod.FORGET_ANY_SUBJECT != 0) {
+                        _ = self.world.forget_any(rel, obj);
+                    } else {
+                        _ = self.world.forget(EntityId.from_int(try f.pop()), rel, obj);
+                    }
                 },
                 .adjust => {
                     const flags = try read_u8(code, &f.pc);
@@ -2128,8 +2092,8 @@ pub const VM = struct {
                     f.state = .{ .waiting_ticks = self.world.current_tick + duration };
                     return;
                 },
-                .wait_until, .wait_until_jumps, .wait_until_far, .wait_until_jumps_far => {
-                    const cond_pc: u32 = if (op == .wait_until or op == .wait_until_jumps) try read_u16(code, &f.pc) else try read_u32(code, &f.pc);
+                .wait_until => {
+                    const cond_pc = try read_u32(code, &f.pc);
                     if (cond_pc >= code.len) return error.InvalidJumpTarget;
                     f.state = .{ .waiting_cond = cond_pc };
                     return;
@@ -2202,22 +2166,16 @@ pub const VM = struct {
                     try f.push(@intFromBool(ok));
                 },
                 .transition_scene => {
-                    const target_scene_val = try read_u32(code, &f.pc);
-                    try self.transition_to_scene(EntityId.from_int(target_scene_val));
-                    self.script_transition = EntityId.from_int(target_scene_val);
-                    self.script_transition_mark = null;
-                },
-                .transition_scene_at => {
-                    const target_scene_val = try read_u32(code, &f.pc);
-                    const mark_val = try read_u32(code, &f.pc);
-                    try self.transition_to_scene(EntityId.from_int(target_scene_val));
-                    self.script_transition = EntityId.from_int(target_scene_val);
-                    self.script_transition_mark = EntityId.from_int(mark_val);
+                    const scene = EntityId.from_int(try read_u32(code, &f.pc));
+                    const mark = EntityId.from_int(try read_u32(code, &f.pc));
+                    try self.transition_to_scene(scene);
+                    self.script_transition = scene;
+                    self.script_transition_mark = if (mark == .none) null else mark;
                 },
 
                 // --- Preemption & Interruption (P2-04, D-004) ---
-                .interrupt, .interrupt_far => {
-                    const handler_pc: u32 = if (op == .interrupt) try read_u16(code, &f.pc) else try read_u32(code, &f.pc);
+                .interrupt => {
+                    const handler_pc = try read_u32(code, &f.pc);
                     if (handler_pc >= code.len) return error.InvalidJumpTarget;
                     const target_raw = try f.pop();
                     _ = try self.interrupt_entity(EntityId.from_int(target_raw), handler_pc);
@@ -2366,13 +2324,7 @@ pub const VM = struct {
                 },
                 .offer_choice => {
                     const text_raw = try read_u32(code, &f.pc);
-                    const body_pc = try read_u16(code, &f.pc);
-                    if (body_pc > code.len) return error.InvalidJumpTarget;
-                    try dialogue_mod.offer(self.world, f.owner, EntityId.from_int(text_raw), body_pc);
-                },
-                .offer_choice_inspected, .offer_choice_inspected_far => {
-                    const text_raw = try read_u32(code, &f.pc);
-                    const body_pc: u32 = if (op == .offer_choice_inspected) try read_u16(code, &f.pc) else try read_u32(code, &f.pc);
+                    const body_pc = try read_u32(code, &f.pc);
                     if (body_pc > code.len) return error.InvalidJumpTarget;
                     const source_index = try read_u8(code, &f.pc);
                     try dialogue_mod.offer_inspected(self.world, f.owner, EntityId.from_int(text_raw), body_pc, source_index);
@@ -2406,8 +2358,8 @@ pub const VM = struct {
                     f.state = .{ .waiting_dialogue = {} };
                     return;
                 },
-                .offer_choice_text, .offer_choice_text_far => {
-                    const body_pc: u32 = if (op == .offer_choice_text) try read_u16(code, &f.pc) else try read_u32(code, &f.pc);
+                .offer_choice_text => {
+                    const body_pc = try read_u32(code, &f.pc);
                     if (body_pc > code.len) return error.InvalidJumpTarget;
                     const source_index = try read_u8(code, &f.pc);
                     const flags = try read_u8(code, &f.pc);
@@ -2461,8 +2413,8 @@ pub const VM = struct {
                     const heading: ?EntityId = if (flags & 1 != 0) try self.said_text(EntityId.from_int(try f.pop())) else null;
                     try dialogue_mod.set_prompt(self.world, f.owner, heading, body);
                 },
-                .choices_end, .choices_end_far => {
-                    const end_pc: u32 = if (op == .choices_end) try read_u16(code, &f.pc) else try read_u32(code, &f.pc);
+                .choices_end => {
+                    const end_pc = try read_u32(code, &f.pc);
                     if (end_pc > code.len) return error.InvalidJumpTarget;
                     const count = try dialogue_mod.finish(self.world, f.owner, end_pc);
                     f.pc = end_pc;
@@ -3123,7 +3075,7 @@ test "P12-01: vm executes scene transition without pausing fibers and preserves 
     _ = try chunk.emit_op(.halt);
 
     const hero_pc = chunk.count();
-    try chunk.emit_transition_scene(cellar);
+    try chunk.emit_transition_scene(cellar, .none);
     try chunk.emit_wait_ticks(10);
     _ = try chunk.emit_op(.halt);
 
@@ -3580,9 +3532,9 @@ test "D-335: a wait-until condition with an opcode its evaluator lacks is an err
     defer world.deinit();
     var chunk = BytecodeChunk.init(testing.allocator);
     defer chunk.deinit();
-    // 0: wait_until 4; 3: halt; 4: pour (not a condition opcode); 5: ret.
+    // 0: wait_until 6; 5: halt; 6: pour (not a condition opcode); 7: ret.
     _ = try chunk.emit_op(.wait_until);
-    try chunk.emit_u16(4);
+    try chunk.emit_u32(6);
     _ = try chunk.emit_op(.halt);
     _ = try chunk.emit_op(.pour);
     _ = try chunk.emit_op(.ret);
@@ -3757,11 +3709,11 @@ test "VM bounds checks reject invalid opcodes, truncated operands, bad jumps, co
     try testing.expectError(error.TruncatedBytecode, run_bytes(&world, &.{ @intFromEnum(Opcode.push_const), 1, 2 }));
     try testing.expectError(error.InvalidOperand, run_bytes(&world, &.{ @intFromEnum(Opcode.emit_cue), 2, 0, 5 }));
 
-    // Jump minInt(i16), jump underflow, jump past end, and loop underflow.
-    try testing.expectError(error.InvalidJumpTarget, run_bytes(&world, &.{ @intFromEnum(Opcode.jump), 0x00, 0x80 }));
-    try testing.expectError(error.InvalidJumpTarget, run_bytes(&world, &.{ @intFromEnum(Opcode.jump), 0xF0, 0xFF }));
-    try testing.expectError(error.InvalidJumpTarget, run_bytes(&world, &.{ @intFromEnum(Opcode.jump), 0x10, 0x00 }));
-    try testing.expectError(error.InvalidJumpTarget, run_bytes(&world, &.{ @intFromEnum(Opcode.loop), 0x10, 0x00 }));
+    // Jump minInt(i32), jump underflow, jump past end, and loop underflow.
+    try testing.expectError(error.InvalidJumpTarget, run_bytes(&world, &.{ @intFromEnum(Opcode.jump), 0, 0, 0, 0x80 }));
+    try testing.expectError(error.InvalidJumpTarget, run_bytes(&world, &.{ @intFromEnum(Opcode.jump), 0xF0, 0xFF, 0xFF, 0xFF }));
+    try testing.expectError(error.InvalidJumpTarget, run_bytes(&world, &.{ @intFromEnum(Opcode.jump), 0x10, 0, 0, 0 }));
+    try testing.expectError(error.InvalidJumpTarget, run_bytes(&world, &.{ @intFromEnum(Opcode.loop), 0x10, 0, 0, 0 }));
 
     // Stack relation/waypoint ID > 65535.
     try testing.expectError(error.InvalidOperand, run_bytes(&world, &.{
