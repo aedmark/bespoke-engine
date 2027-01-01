@@ -49,6 +49,8 @@ jobs:
           cache-key: template
       - name: Test generated project
         run: zig build test-template
+      - name: Run Signal 47 from a project of its own (P76-10)
+        run: python3 tools/check_signal_47_project.py
 
   release:
     runs-on: ubuntu-24.04

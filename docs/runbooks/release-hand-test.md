@@ -73,6 +73,20 @@ zig build && zig-out/bin/bespoke run scenarios/signal_47/main.bespoke
 - [ ] With no menu or console open, press Space, N, and R. The clock neither pauses, steps, nor rewinds.
 - [ ] Open the console with `` ` ``, type `open trap` and press Enter. The P in the words does not open the menu.
 
+### 2.0b T.R.S. on the same engine (about ten minutes, P76-10)
+
+From `../trs_bespoke/`, which has to build and play on the candidate without the engine repository's help:
+
+```bash
+zig build test && zig build run
+```
+
+- [ ] The window opens on a card reading "T.R.S.: Trauma Response Simulator". Start, pick a face, and give a name.
+- [ ] Turn on the computer and play a session to its ending. The questions sit in the middle of the room, and the Case File is filed.
+- [ ] With a question open, press P, save, resume, answer, and load. The same question is back, with the stats it had.
+- [ ] Quit and run it again. Continue loads the save, and the face, the name, and the Case Files are kept.
+- [ ] `zig build web`, pack the page as the README says, and play a session on a phone by touch: the questions, the verbs, and typing LOOK AT ME all work from the panel under the picture.
+
 ### 2.1 Controls every proof shares
 
 | Key | Action |

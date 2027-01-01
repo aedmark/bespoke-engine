@@ -52,7 +52,7 @@ A profile holds a game's kept facts by name (D-360, D-361). A later version may 
 
 ## Saves
 
-A save holds its metadata and program identity (D-162), the temporal envelope when a branch is involved, the world, the walking agents, and the VM: fibers with their local bases, routine entries, and hyper-temporal flags (D-225, D-236), rule edges, the run's dice (D-168), and each `when each` rule's rows (D-186). A save is tied to the build that wrote it: a different build refuses it unless both declare the same `save version`, and then its facts load by name and its routines restart (D-162). That is how a game's author keeps saves across an update of the game built with the same engine.
+A save holds its metadata and program identity (D-162), the temporal envelope when a branch is involved, the world, the walking agents, and the VM: fibers with their local bases, routine entries, and hyper-temporal flags (D-225, D-236), rule edges, the run's dice (D-168), and each `when each` rule's rows (D-186). A save is tied to the build that wrote it: a different build refuses it unless both have the same `save version` (1 when the script does not say), and then its facts load by name and its routines restart (D-162). That is how a game's author keeps saves across an update of the game built with the same engine.
 
 ## Changing a format
 

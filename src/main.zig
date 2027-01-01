@@ -111,6 +111,12 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h") or std.mem.eql(u8, arg, "help")) {
             subcommand = .help;
         } else if (!std.mem.startsWith(u8, arg, "-") and target_file == null) {
+            // `bespoke game.bspk` runs the file; a bare word that names no file was meant as a command.
+            if (std.mem.indexOfAny(u8, arg, "./\\") == null) std.Io.Dir.cwd().access(io, arg, .{}) catch {
+                try stdout.print("error: unknown command '{s}'\n\n", .{arg});
+                try stdout.writeAll(usage);
+                std.process.exit(1);
+            };
             subcommand = .run;
             target_file = arg;
         } else {
@@ -202,7 +208,7 @@ pub fn main(init: std.process.Init) !void {
             else
                 "";
             defer if (input_file != null) allocator.free(input);
-            try bespoke.runner.run_file_with_presenter(build_options.desktop, allocator, io, path, .{
+            bespoke.runner.run_file_with_presenter(build_options.desktop, allocator, io, path, .{
                 .ticks = ticks,
                 .is_headless = headless,
                 .no_audio = no_audio,
@@ -213,7 +219,11 @@ pub fn main(init: std.process.Init) !void {
                 .seed = seed,
                 .root = project_root,
                 .profile = profile_file,
-            }, stdout);
+            }, stdout) catch |err| switch (err) {
+                // The runner has said why.
+                error.Refused => std.process.exit(1),
+                else => return err,
+            };
         },
     }
 }

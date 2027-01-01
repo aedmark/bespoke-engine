@@ -35,6 +35,8 @@ Pass `--template text` (`bespoke init <name> --template text`) for a turn-based 
 No project-wide license is generated. Choose a license for your own contributions and keep
 `LICENSE-BeSpoke` with distributions that include the engine or substantial portions of it (D-120).
 
+To bring a game written as loose files into a project, put its scripts in `scripts/` and its art in `art/`, and give each include its folder: `include "rooms.bespoke"` becomes `include "scripts/rooms.bespoke"`, since a project's paths start at its own folder. The error for a path that misses names the one to write. Then replace the starter's tests, which check the starter's story, with your own.
+
 The loop while writing is: edit the script, `bespoke check` it for syntax and compiler validation, run it headless to read what happens, then add a test for anything the story depends on.
 
 ```bash
@@ -922,7 +924,7 @@ Sound opens a music and an effects volume (D-385). They scale the levels your sc
 
 ### Saves across updates
 
-Every save records which build of the game wrote it (P48-08, D-162). A player's save loads into the same build; a later build refuses it, and the window says the slot is from another version. Declare `save version N` at the top of the script. When a patch fixes something without changing what saved facts mean, keep the number: the new build loads older saves, keeping their facts (matched by name) and restarting every routine from its beginning, and a `when` rule whose condition already holds does not fire again. Write routines so they can pick up from the facts. Raise the number when old saves should no longer load. Each relation holds either entities or numbers in its second slot, never both.
+Every save records which build of the game wrote it and the script's `save version`, which is 1 when the script has no such line (P48-08, D-162). A save loads into the build that wrote it, and into any later build with the same save version; another is refused, and the window says the slot is from another version. Write `save version N` at the top of the script to change the number. When a patch fixes something without changing what saved facts mean, keep it: the new build loads older saves, keeping their facts (matched by name) and restarting every routine from its beginning, and a `when` rule whose condition already holds does not fire again. Write routines so they can pick up from the facts. Raise the number when old saves should no longer load. Each relation holds either entities or numbers in its second slot, never both.
 
 ## 7. Test the story
 
@@ -965,7 +967,7 @@ Functions that touch files or the clock take `io`, the `std.Io` that `main` rece
 | `bespoke.compile_source(allocator, &world, &spatial, source)` | Compiles a script into a `CompiledProgram`, interning its entities and marks |
 | `bespoke.compiler.check_source(allocator, source)` | Syntax and semantic check; `.diagnostic()` gives line, column, and message |
 | `bespoke.package.load_package(allocator, reader, &world, &spatial)` | Loads a `.bspk` package written by `bespoke compile` |
-| `bespoke.runner.run_file(allocator, io, path, config, writer)` | The stock runner: window, or headless with `config.is_headless` |
+| `bespoke.runner.run_file(allocator, io, path, config, writer)` | The stock runner: window, or headless with `config.is_headless`. It returns `error.Refused` when the script cannot run and the writer already says why; exit then without printing more |
 | `host.init_vm(allocator, &world, &spatial, &compiled)` | Constructs and binds a VM without exposing compiled bytecode or rule tables |
 | `host.initialize_subsystems(&world, &compiled)` | Seeds declared grids, agendas, and containers; safe to repeat |
 | `host.start_script(&world, &spatial, &vm, &compiled)` | Starts a script as every stock host does: top-level statements, the cast, every routine; returns the player |

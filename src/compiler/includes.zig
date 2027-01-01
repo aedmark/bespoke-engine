@@ -136,6 +136,10 @@ const Builder = struct {
             const source_files = self.files orelse return self.fail(file, line_no, 9, "include \"{s}\" reads a file, which only a compile from the command line can do", .{path});
             const bytes = source_files.read(source_files.context, self.arena, path) catch |err| return switch (err) {
                 error.OutOfMemory => Error.OutOfMemory,
+                error.FileNotFound => if (source_files.from_scripts(self.arena, path)) |found|
+                    self.fail(file, line_no, 9, "include cannot read \"{s}\"; paths start at the project's folder, so write \"{s}\"", .{ path, found })
+                else
+                    self.fail(file, line_no, 9, "include cannot read \"{s}\" (FileNotFound)", .{path}),
                 else => self.fail(file, line_no, 9, "include cannot read \"{s}\" ({s})", .{ path, @errorName(err) }),
             };
             if (bytes.len > MAX_EXPANDED or self.raw_bytes > MAX_EXPANDED - bytes.len) {
@@ -229,13 +233,14 @@ test "P48-15: an include that is indented, unreadable, outside the folder, or br
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    var mem = MemFiles{ .names = &.{"inner.bespoke"}, .bodies = &.{"entity Inner\ninclude \"gone.bespoke\"\n"} };
+    var mem = MemFiles{ .names = &.{ "inner.bespoke", "scripts/cast.bespoke" }, .bodies = &.{ "entity Inner\ninclude \"gone.bespoke\"\n", "entity Cast\n" } };
     const Case = struct { source: []const u8, files: bool, file: []const u8, line: u32, column: u32, message: []const u8 };
     const cases = [_]Case{
         .{ .source = "routine R(A):\n  include \"inner.bespoke\"\n", .files = true, .file = "", .line = 2, .column = 3, .message = "an include goes at the top level, at the start of its line, not inside a block" },
         .{ .source = "include inner.bespoke\n", .files = true, .file = "", .line = 1, .column = 1, .message = "include needs one quoted path, such as include \"acts/one.bespoke\"" },
         .{ .source = "include \"../secret.bespoke\"\n", .files = true, .file = "", .line = 1, .column = 9, .message = "include cannot read \"../secret.bespoke\" (PathOutsideScriptFolder)" },
         .{ .source = "entity X\ninclude \"inner.bespoke\"\n", .files = true, .file = "inner.bespoke", .line = 2, .column = 9, .message = "include cannot read \"gone.bespoke\" (FileNotFound)" },
+        .{ .source = "include \"cast.bespoke\"\n", .files = true, .file = "", .line = 1, .column = 9, .message = "include cannot read \"cast.bespoke\"; paths start at the project's folder, so write \"scripts/cast.bespoke\"" },
         .{ .source = "include \"inner.bespoke\"\n", .files = false, .file = "", .line = 1, .column = 9, .message = "include \"inner.bespoke\" reads a file, which only a compile from the command line can do" },
     };
     for (cases) |case| {

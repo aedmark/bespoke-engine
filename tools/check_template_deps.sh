@@ -27,6 +27,11 @@ echo "ok  an edit to an included script rebuilds the package ($wasm changed)"
 # The test step reads scripts at run time, so it must rerun when one breaks (jam F2, D-351):
 # a junk line in the included script has to fail `zig build test`, not hit a cached pass.
 "$zig" build test
+# Nor may an unchanged project repeat a cached pass: a test may read a file Zig never saw (D-395).
+if "$zig" build test --summary all 2>&1 | grep -q "run test cached"; then
+  echo "FAIL zig build test repeated a cached pass instead of running" >&2
+  exit 1
+fi
 printf 'this line is not a statement\n' >> scripts/extra.bespoke
 if "$zig" build test >/dev/null 2>&1; then
   echo "FAIL a broken script still passed zig build test (cached run)" >&2

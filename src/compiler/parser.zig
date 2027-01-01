@@ -45,6 +45,19 @@ const art_import = @import("../art_import.zig");
 pub const FileSource = struct {
     context: *anyopaque,
     read: *const fn (context: *anyopaque, allocator: std.mem.Allocator, path: []const u8) anyerror![]const u8,
+
+    /// The path that would have worked, for a file named as if paths started beside the script: in
+    /// a project they start at its folder, one above `scripts/` (D-256). Null when it is not there
+    /// either.
+    pub fn from_scripts(self: FileSource, allocator: std.mem.Allocator, path: []const u8) ?[]const u8 {
+        const full = std.mem.concat(allocator, u8, &.{ "scripts/", path }) catch return null;
+        const bytes = self.read(self.context, allocator, full) catch {
+            allocator.free(full);
+            return null;
+        };
+        allocator.free(bytes);
+        return full;
+    }
 };
 const diagnostic_mod = @import("diagnostic.zig");
 const Suggestions = diagnostic_mod.Suggestions;
@@ -6073,8 +6086,13 @@ pub const Parser = struct {
         // freestanding builds unless the build's root opts in, as only the Studio does (D-193).
         const no_files = comptime !reads_image_files(@import("builtin").os.tag, root_reads_image_files());
         const files = (if (no_files) null else self.files) orelse return self.error_at(file_tok, "image '{s}' reads \"{s}\", which only a compile from the command line can do; 'bespoke import' writes its rows into the script instead", .{ src.name, path });
-        const bytes = files.read(files.context, self.allocator, path) catch |err|
+        const bytes = files.read(files.context, self.allocator, path) catch |err| {
+            if (err == error.FileNotFound) if (files.from_scripts(self.allocator, path)) |found| {
+                defer self.allocator.free(found);
+                return self.error_at(file_tok, "image '{s}' cannot read \"{s}\"; paths start at the project's folder, so write \"{s}\"", .{ src.name, path, found });
+            };
             return self.error_at(file_tok, "image '{s}' cannot read \"{s}\" ({s})", .{ src.name, path, @errorName(err) });
+        };
         const rgba = png_mod.decode(self.allocator, bytes) catch |err| {
             const why: []const u8 = switch (err) {
                 error.PngSignature => "it is not a PNG",

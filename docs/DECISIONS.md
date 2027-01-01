@@ -5058,6 +5058,20 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** keep the sections and drop only the flags byte (the reader would still join 37 of them to their subjects); one section for the whole program (a browser build could not leave readers out); keep 16-bit jumps with the far twins (two forms of nine opcodes, and a compile that may run twice, to save a few bytes).
 
+## D-395 The 2.0 Games Run from Their Own Projects (2027-01-01, status: accepted; P76-10, corrects a consequence of D-394)
+
+**Context.** P76-10 asks that T.R.S. and Signal 47 run on 2.0 from their own projects. T.R.S. has one (`../trs_bespoke/`). Signal 47 lives in this repository, where its tests and page use the engine's own build, so nothing showed that it works the way a made game does, with the engine as a dependency. Moving both over as an author would is also the nearest thing to an outside tester the repository can supply.
+
+**Decision.**
+
+1. Signal 47 stays in `scenarios/`, where the Studio, the showcase, and the engine's tests use it. `tools/check_signal_47_project.py` makes a project with `bespoke init`, moves the game in, and runs its tests, browser build, and bundled executable; CI runs it after the template check. A second copy in a repository of its own would drift.
+2. What stopped the move is fixed in the engine rather than in the games. A path that misses names the one to write when the file is under `scripts/`. `bespoke run` and a generated host print the script's error and nothing after it: `run_file` and `run_bytes` return `error.Refused` once they have said why. A bare word that is neither a command nor a file is an unknown command.
+3. A generated project's tests run every time. They may read files Zig does not see, and a cached pass after an edit to one is a false one; the cost is the seconds the tests take.
+
+**Consequences.** D-394 says a save from an earlier build is refused unless the script declares a `save version`. An absent line means version 1 (D-162), so a game that never declared one keeps its saves across builds: facts by name, routines restarted. A T.R.S. 1.1.0 save loads on 2.0 that way. Its opening routine now takes a session under way back to its question, as any game whose saves outlive a build must.
+
+**Alternatives:** Signal 47 in a sibling repository (a second copy to keep true); an include that also looks beside the script (two meanings for one path, D-256); listing every file the tests read as a build input (the author must remember to).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

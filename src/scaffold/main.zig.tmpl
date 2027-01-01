@@ -33,9 +33,13 @@ pub fn main(init: std.process.Init) !void {
     }
     var stdout_writer = std.Io.File.stdout().writer(io, &.{});
     const stdout = &stdout_writer.interface;
-    if (game_options.bundled) {
-        try bespoke.runner.run_bytes(allocator, io, "{{name}}", @embedFile("game_package"), config, stdout);
-    } else {
-        try bespoke.runner.run_file(allocator, io, SCRIPT_PATH, config, stdout);
-    }
+    const result = if (game_options.bundled)
+        bespoke.runner.run_bytes(allocator, io, "{{name}}", @embedFile("game_package"), config, stdout)
+    else
+        bespoke.runner.run_file(allocator, io, SCRIPT_PATH, config, stdout);
+    result catch |err| switch (err) {
+        // The runner has printed what is wrong with the script.
+        error.Refused => std.process.exit(1),
+        else => return err,
+    };
 }

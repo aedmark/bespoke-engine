@@ -121,6 +121,7 @@ Engine and language terms (fact, routine, expiry tick, branch world, proof, deck
 | `tools/check_docs.py` | Documentation consistency checks |
 | `tools/manual.py` | 3x manual and developer guide build/lint/review tool |
 | `tools/check_third_party.py` | Third-party name lint with `tools/third_party_terms.json` and a shrink-only baseline (P35-01, D-075) |
+| `tools/check_signal_47_project.py` | Runs Signal 47 from a project made by `bespoke init`, as a made game runs (P76-10, D-395) |
 | `tools/deploy_site.py` | Showcase export to `dist/site/` for hand upload (D-074) |
 | `tools/capture_shots.js`, `site/shots/` | The homepage's game screenshots, taken in headless Chrome and committed; each opens its game in a new tab (P58-03) |
 | `tools/build_examples.py`, `studio/examples.json` | The demo games the Studio opens as examples, and the backdrop snapshots (P50-02, P50-03, D-213) |

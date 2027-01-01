@@ -117,7 +117,7 @@ Supporting work:
 - [x] P76-09 A new package format that folds the optional and required sections 1.x added into the core ones and retires twin opcodes where one form serves. It replaces the old format outright, with no reader for it (D-393). Profiles (`BSPF`, kept facts) stay readable, so a player keeps what they unlocked. Done 2026-12-31 (D-394): `BSP1` format 2, 26 sections where there were 62, no flags byte, and one 32-bit form of each opcode.
 
 Ready to release:
-- [ ] P76-10 T.R.S. and Signal 47 run on 2.0 from their own projects, the release hand-test pass is completed with its results recorded, and one person outside the project has made a small game with a 2.0 preview and reported what stopped them.
+- [~] P76-10 T.R.S. and Signal 47 run on 2.0 from their own projects, the release hand-test pass is completed with its results recorded, and one person outside the project has made a small game with a 2.0 preview and reported what stopped them. Begun 2027-01-01 (D-395): both games run from their own projects, and CI runs Signal 47 from one (`tools/check_signal_47_project.py`). The hand-test pass and the outside tester remain.
 
 Not in 2.0: a rewrite, 3D, and the script-triggered rewind (P75-01) unless a game needs it.
 

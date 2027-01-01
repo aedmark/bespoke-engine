@@ -615,6 +615,8 @@ pub fn run_file(
     try run_file_with_presenter(true, allocator, io, path, config, stdout);
 }
 
+/// Returns `error.Refused` when the script or package cannot run and `stdout` already says why,
+/// so a host exits without an error name or a stack trace under the message.
 /// The static CLI instantiates only the headless path, so it needs no SDL import or linkage.
 pub fn run_file_with_presenter(
     comptime desktop: bool,
@@ -625,7 +627,12 @@ pub fn run_file_with_presenter(
     stdout: anytype,
 ) !void {
     const max_size: usize = 32 * 1024 * 1024;
-    const data = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(max_size));
+    const data = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(max_size)) catch |err| {
+        if (err == error.OutOfMemory) return err;
+        try write_diagnostic_text(stdout, path);
+        try stdout.print(": error: {s} ({s})\n", .{ if (err == error.FileNotFound) "cannot open file" else "failed to read file", @errorName(err) });
+        return error.Refused;
+    };
     defer allocator.free(data);
     var files = ScriptFiles.for_script_or_root(io, path, config.root);
     try run_bytes_with_presenter(desktop, allocator, io, path, data, config, files.source(), files.dir, stdout);
@@ -670,12 +677,13 @@ fn run_bytes_with_presenter(
         if (config.verbose) try stdout.print("[Runner] Loading precompiled binary package '{s}'...\n", .{path});
         var stream: std.Io.Reader = .fixed(data);
         compiled = bespoke.load_package(allocator, &stream, &world, &spatial) catch |err| {
+            if (err == error.OutOfMemory) return err;
             if (err == error.UnsupportedPackageVersion) {
                 var message_buf: [128]u8 = undefined;
                 const found = bespoke.package.version_from_bytes(data) orelse 0;
                 try stdout.print("{s}: error: {s}\n", .{ path, bespoke.package.format_unsupported_version(&message_buf, found) });
-            }
-            return err;
+            } else try stdout.print("{s}: error: cannot load this package ({s}); compile it again from its script\n", .{ path, @errorName(err) });
+            return error.Refused;
         };
     } else {
         if (config.verbose) try stdout.print("[Runner] Compiling narrative script '{s}'...\n", .{path});
@@ -686,7 +694,7 @@ fn run_bytes_with_presenter(
             } else {
                 try stdout.print("{s}: error: compilation failed ({s})\n", .{ path, @errorName(err) });
             }
-            return err;
+            return if (err == error.OutOfMemory) err else error.Refused;
         };
     }
     defer compiled.deinit();
@@ -1764,8 +1772,21 @@ test "P48-17: runner names a package format it cannot read" {
     var output_buf: [256]u8 = undefined;
     var output: std.Io.Writer = .fixed(&output_buf);
     const config = RunConfig{ .ticks = 0, .is_headless = true, .verbose = false };
-    try testing.expectError(error.UnsupportedPackageVersion, run_bytes(testing.allocator, testing.io, "future.bspk", bytes.items, config, &output));
+    try testing.expectError(error.Refused, run_bytes(testing.allocator, testing.io, "future.bspk", bytes.items, config, &output));
     try testing.expectEqualStrings("future.bspk: error: unsupported .bspk format 3; this engine reads format 2\n", output.buffered());
+
+    // Any other package it cannot load says so too, and so does a file that is not there.
+    std.mem.writeInt(u32, bytes.items[4..8], bespoke.package.PACKAGE_FORMAT, .little);
+    bytes.items[bytes.items.len - 1] ^= 0xff;
+    output = .fixed(&output_buf);
+    try testing.expectError(error.Refused, run_bytes(testing.allocator, testing.io, "torn.bspk", bytes.items, config, &output));
+    try testing.expect(std.mem.startsWith(u8, output.buffered(), "torn.bspk: error: cannot load this package ("));
+    output = .fixed(&output_buf);
+    try testing.expectError(error.Refused, run_file(testing.allocator, testing.io, "no/such.bespoke", config, &output));
+    try testing.expectEqualStrings("no/such.bespoke: error: cannot open file (FileNotFound)\n", output.buffered());
+    output = .fixed(&output_buf);
+    try testing.expectError(error.Refused, run_bytes(testing.allocator, testing.io, "slip.bespoke", "entity Hero\nroutine Go(Hero):\n  wiat 1\n", config, &output));
+    try testing.expect(std.mem.startsWith(u8, output.buffered(), "slip.bespoke:3:3: error: unexpected statement 'wiat 1'\n"));
 }
 
 test "P29-02: the window acts for the first routine's actor and answers scripted dialogue" {
@@ -2256,6 +2277,14 @@ test "D-256: project scripts/ resolves art and includes from the project root, s
     defer err_out.deinit();
     try testing.expect(!try check_file_with(testing.allocator, testing.io, escape_main, &err_out.writer, .{ .root = proj_root }));
     try testing.expect(std.mem.indexOf(u8, err_out.written(), "PathOutsideScriptFolder") != null);
+
+    // Art named as if paths started beside the script: the error gives the path to write (D-395).
+    try tmp.dir.createDirPath(testing.io, "proj/scripts/art");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proj/scripts/art/lamp.png", .data = png_bytes });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "proj/scripts/escape.bespoke", .data = "image Lamp from \"art/lamp.png\"\n" });
+    err_out.clearRetainingCapacity();
+    try testing.expect(!try check_file(testing.allocator, testing.io, escape_main, &err_out.writer));
+    try testing.expect(std.mem.indexOf(u8, err_out.written(), "image 'Lamp' cannot read \"art/lamp.png\"; paths start at the project's folder, so write \"scripts/art/lamp.png\"\n") != null);
 
     // Errors in an included file report the path joined with project root.
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "proj/scripts/extra.bespoke", .data = "scene Room:\n  marks:\n" });
