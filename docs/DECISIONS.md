@@ -5072,6 +5072,22 @@ A rewrite tool (not committed) changed the shipped scripts only where the change
 
 **Alternatives:** Signal 47 in a sibling repository (a second copy to keep true); an include that also looks beside the script (two meanings for one path, D-256); listing every file the tests read as a build input (the author must remember to).
 
+## D-396 The 2.0 Preview Is One Zip, Made from a Pushed Commit and Stamped (2027-01-02, status: accepted; P76-10, corrects D-333)
+
+**Context.** P76-10 asks that one person outside the project make a small game with a 2.0 preview and report what stopped them. The release downloads are not enough to start from: the Linux archives lack the source `bespoke init` needs, and the Studio, the only way to work on Windows or macOS, is in none of them. Making a game from the first draft as a tester would found one fault: the Studio's exported stage page ran on the Play window's deck, so a player saw the developer's status line and timeline that D-333 took from games.
+
+**Decision.**
+
+1. `tools/package_preview.py` writes one zip: a start page, a report form, `studio.html`, the two Linux commands, and the engine source a project, the tutorial, and `zig build` read. The repository's own paperwork stays out. A zip opens on every system and keeps the commands runnable.
+2. It packs a commit on `origin/main`, never the working tree, because the start page links to the guides on GitHub at that commit and a made project's CI fetches it.
+3. The version, `2.0.0-preview.N`, is stamped into the copy. The repository keeps its released number, so no document claims a release that has not happened. A number is used once.
+4. The start page offers three ways to work and one idea for a game, and does not teach: what the guides fail to explain is what the tester is there to find.
+5. An exported stage page has a deck of its own in `studio/play.zig`, without the developer HUD. F8 still shows it.
+
+**Consequences.** `studio_smoke.js` checks the exported page for the developer's status line. The preview is not a GitHub release and is handed over by the maintainer. `docs/runbooks/outside-tester.md` holds the procedure and what to record.
+
+**Alternatives:** a GitHub pre-release with a `v2.0.0-preview.1` tag (public, and it invites more than the one tester asked for; the zip can become one later); raising the version on `main` (every document and the starter's CI pin would name a build nobody can fetch); sending only the Studio (leaves the command and `bespoke init` untried).
+
 ## Open questions
 
 Questions requiring maintainer or stakeholder input. This is their one home: HANDOFF and the roadmap refer to them by ID. Numbers are permanent; an answered question stays, with the answer and its date.

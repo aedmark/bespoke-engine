@@ -3315,7 +3315,29 @@ async function run(pageUrl) {
         for (let i = 0; i < d.length; i += 4 * 97) seen.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
         return seen.size >= 8 ? seen.size : null;
       })()`));
-      console.log(`ok  export: The Sunken Vault as "${title}" (${room}), text ${exported.text.bytes} and stage ${exported.stage.bytes} bytes (budget ${budget}), license kept, project unchanged; from disk "look" took turn ${before} to ${after}, the stage page draws ${colours} colours`);
+      // A player's page opens without the developer HUD (D-333, D-396); F8 still brings it, which
+      // also shows that the count below sees the status line's green when it is there.
+      const statusLine = `(() => {
+        const c = document.querySelector('canvas');
+        const d = c.getContext('2d').getImageData(0, 0, c.width, 48).data;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i] === 34 && d[i + 1] === 197 && d[i + 2] === 94) n += 1;
+        return n;
+      })()`;
+      // The title card dims the bars, so count once play has begun: the page shows Menu then.
+      const playing = () => evaluate("[...document.querySelectorAll('button')].some((b) => b.offsetParent && b.textContent.startsWith('Menu'))");
+      await waitFor('play on the exported stage page', async () => {
+        if (await playing()) return true;
+        await key('Enter', 'Enter', 13);
+        await new Promise((r) => setTimeout(r, 300));
+        return playing();
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      const bars = await evaluate(statusLine);
+      if (bars) throw new Error(`the exported stage page shows a player the developer HUD (${bars} status line pixels)`);
+      await key('F8', 'F8', 119);
+      await waitFor('the developer HUD on F8', async () => (await evaluate(statusLine)) > 500);
+      console.log(`ok  export: The Sunken Vault as "${title}" (${room}), text ${exported.text.bytes} and stage ${exported.stage.bytes} bytes (budget ${budget}), license kept, project unchanged; from disk "look" took turn ${before} to ${after}, the stage page draws ${colours} colours with no developer HUD until F8`);
     } finally {
       fs.rmSync(exportDir, { recursive: true, force: true });
     }

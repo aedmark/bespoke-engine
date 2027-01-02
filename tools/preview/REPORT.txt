@@ -1,0 +1,62 @@
+BeSpoke {{version}} (built from {{short}}): what stopped me
+============================================================
+
+Short answers are fine. Skip anything that does not apply.
+Write down each snag when it happens; the small ones are easy to forget.
+
+
+ABOUT YOU
+
+Computer and browser (for example: Windows 11, Chrome):
+
+Have you made a game, or written code, before?
+
+How did you work? (Studio in the browser / own editor on Linux / full project)
+
+About how long did you spend?
+
+
+YOUR GAME
+
+What did you set out to make?
+
+What did you end up with? (finished / playable but unfinished / never got it running)
+
+
+WHERE I GOT STUCK
+
+Copy this block for each snag, big or small.
+
+  1. I was trying to:
+     I did this:
+     This happened (paste any error message exactly):
+     I expected:
+     I got past it by (or: I gave up / I asked someone):
+     Minutes lost:
+
+  2. I was trying to:
+     I did this:
+     This happened:
+     I expected:
+     I got past it by:
+     Minutes lost:
+
+
+LOOKING BACK
+
+The one thing that cost you the most:
+
+Something you looked for in the guides and did not find:
+
+Something that worked better than you expected:
+
+Would you use this for another game? Why, or why not?
+
+
+MAY WE SHARE THIS?
+
+The project keeps its notes in public. What we learn goes there; your name does not.
+
+May we quote your words there, without your name? (yes / no)
+
+May we show your game? (yes / no)

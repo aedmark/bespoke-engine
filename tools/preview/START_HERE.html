@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BeSpoke {{version}}: start here</title>
+<style>
+  :root { color-scheme: light dark; --page: #f6f2e8; --ink: #22252b; --soft: #5b606b; --rule: #d6cfbe; --link: #1d4f91; --code: #ebe5d6; }
+  @media (prefers-color-scheme: dark) { :root { --page: #16191f; --ink: #e8e4da; --soft: #a3a8b3; --rule: #353a45; --link: #8fbcff; --code: #232833; } }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 1.05rem/1.6 Georgia, "Times New Roman", serif; }
+  main { max-width: 42rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  h1, h2, h3 { font-family: system-ui, sans-serif; line-height: 1.25; }
+  h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
+  h2 { font-size: 1.3rem; margin: 2.5rem 0 .5rem; padding-top: 1.25rem; border-top: 1px solid var(--rule); }
+  h3 { font-size: 1.05rem; margin: 1.5rem 0 .25rem; }
+  .build { color: var(--soft); font: .9rem system-ui, sans-serif; margin: 0 0 1.5rem; }
+  a { color: var(--link); }
+  li { margin: .35rem 0; }
+  code, pre { font-family: ui-monospace, Consolas, monospace; font-size: .9rem; background: var(--code); }
+  code { padding: .1em .3em; border-radius: 3px; }
+  pre { padding: .75rem 1rem; overflow-x: auto; border-radius: 4px; }
+  pre code { padding: 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Make a small game with BeSpoke</h1>
+<p class="build">Preview {{version}}, built from {{short}}</p>
+
+<p>BeSpoke is a small engine and scripting language for story-driven games: point-and-click rooms, typed adventures, people who remember what you did. Version 2.0 is nearly ready. Before it goes out, somebody who did not build it needs to make something with it.</p>
+
+<p>That is you. Make a small game, and write down every place you got stuck. <strong>The places you got stuck are what we need.</strong> An unfinished game with a good list of them is a success.</p>
+
+<ul>
+  <li>Give it an hour or two, and stop when you have had enough.</li>
+  <li>Keep <a href="REPORT.txt">REPORT.txt</a> open while you work, and note each snag as it happens.</li>
+  <li>Try to get past a snag with the guides first. If you have to ask someone, write that down too.</li>
+</ul>
+
+<h2>Pick a way to work</h2>
+
+<h3>In the browser, on any computer</h3>
+<p>Nothing to install. Open <a href="studio.html">studio.html</a> in a desktop browser. Chrome or Edge is best, because they can save straight into a folder; other browsers save by downloading files.</p>
+<ol>
+  <li>Press <b>New project</b>, choose <b>Stage</b> (drawn, played with the mouse) or <b>Text</b> (typed commands), and pick an empty folder.</li>
+  <li>Press <b>Edit main.bespoke</b> to change the script, then <b>Apply</b>.</li>
+  <li>Press <b>Play</b> to play it. The bars at the top of that window are for you; your players do not see them.</li>
+  <li>To share the game, choose <b>Export page</b> from the Project menu (hold the right mouse button, or press Ctrl+E). You get one HTML file that plays in any browser.</li>
+</ol>
+<p><b>Open example</b> holds finished games you can take apart. The Studio runs on your computer and sends nothing anywhere.</p>
+
+<h3>With your own editor, on Linux</h3>
+<p>Write a script in any text editor, and check and play it from a terminal opened in this folder:</p>
+<pre><code>./linux/bespoke check my_game.bespoke
+./linux/bespoke run my_game.bespoke</code></pre>
+<p>{{needs}} SDL2 is <code>libsdl2-2.0-0</code> on Debian and Ubuntu. If the terminal says "permission denied", run <code>chmod +x linux/*</code> once. On an older system, or with no screen, <code>./linux/bespoke-headless</code> plays the story as printed lines.</p>
+
+<h3>As a full project, if you write code</h3>
+<p>This gives you tests, a desktop program, and a web page built by your own machine. It needs <a href="https://ziglang.org/download/">Zig 0.17.1</a> and the SDL2 development files (<code>libsdl2-dev</code> on Debian and Ubuntu).</p>
+<pre><code>./linux/bespoke init my_game --engine engine
+cd my_game
+zig build test
+zig build run</code></pre>
+<p>Keep the new project beside the <code>engine</code> folder; it builds against it.</p>
+
+<h2>If you need an idea</h2>
+<p>Two rooms, one person to talk to, one thing to find, and an ending. For example: the last ferry is leaving, the pilot wants a ticket, and there is one somewhere in the shed.</p>
+
+<h2>The guides</h2>
+<ul>
+  <li><a href="https://github.com/aedmark/bespoke-engine/blob/{{commit}}/docs/AUTHORING.md">The authoring guide</a> teaches the language in order. Start at section 2 if you use the Studio. Its "Find a feature by task" part answers "how do I...".</li>
+  <li><a href="https://github.com/aedmark/bespoke-engine/blob/{{commit}}/docs/script_spec.md">The script reference</a> lists every form the language has.</li>
+  <li><a href="https://github.com/aedmark/bespoke-engine/blob/{{commit}}/docs/GLOSSARY.md">The glossary</a> explains the words.</li>
+  <li><a href="https://github.com/aedmark/bespoke-engine/blob/{{commit}}/docs/FIRST_GAME.md">The first-game tutorial</a> goes with the full project.</li>
+</ul>
+<p>The same files are in <code>engine/docs</code> if you are offline.</p>
+
+<h2>Good to know</h2>
+<ul>
+  <li>This is a preview. A game you make with it may need small changes for the finished 2.0, and saved games may not carry over.</li>
+  <li>The Linux commands need a 64-bit Intel or AMD computer. There are none for Windows or macOS in this preview; the Studio works on both.</li>
+  <li>Your game is yours. The engine is under the MIT license in <a href="LICENSE">LICENSE</a>; keep that notice with a game you hand out. An exported page already holds it.</li>
+</ul>
+
+<h2>When you are done</h2>
+<p>Fill in <a href="REPORT.txt">REPORT.txt</a> and send it back to the person who gave you this, with your game if you are happy to share it. Thank you.</p>
+</main>
+</body>
+</html>

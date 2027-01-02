@@ -107,6 +107,7 @@ Engine and language terms (fact, routine, expiry tick, branch world, proof, deck
 | `docs/GLOSSARY.md` | Engine and language terms in plain language, and which word to use in user-facing copy |
 | `docs/SEPARATION.md` | Engine / proof separation method, rubric, and audit findings |
 | `docs/runbooks/release-hand-test.md` | Release hand-test pass with a results table (P34-07) |
+| `docs/runbooks/outside-tester.md` | Handing a 2.0 preview to someone outside the project, and what to record (P76-10) |
 | `docs/runbooks/studio-hand-test.md` | BeSpoke Studio hand-test pass, by mouse and touch, with a results table |
 | `docs/archive/` | Historical material no longer current |
 | `scheme/` | 3x manual schemas and source definitions |
@@ -122,6 +123,7 @@ Engine and language terms (fact, routine, expiry tick, branch world, proof, deck
 | `tools/manual.py` | 3x manual and developer guide build/lint/review tool |
 | `tools/check_third_party.py` | Third-party name lint with `tools/third_party_terms.json` and a shrink-only baseline (P35-01, D-075) |
 | `tools/check_signal_47_project.py` | Runs Signal 47 from a project made by `bespoke init`, as a made game runs (P76-10, D-395) |
+| `tools/package_preview.py`, `tools/preview/` | The 2.0 preview zip for a tester outside the project, and its start page and report form (P76-10, D-396) |
 | `tools/deploy_site.py` | Showcase export to `dist/site/` for hand upload (D-074) |
 | `tools/capture_shots.js`, `site/shots/` | The homepage's game screenshots, taken in headless Chrome and committed; each opens its game in a new tab (P58-03) |
 | `tools/build_examples.py`, `studio/examples.json` | The demo games the Studio opens as examples, and the backdrop snapshots (P50-02, P50-03, D-213) |

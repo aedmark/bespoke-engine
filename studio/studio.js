@@ -1003,14 +1003,14 @@
   // One page from init's shell (D-207): `{{name}}` filled as init fills it, the loader swapped
   // as tools/pack_game_page.py swaps it, and its license template added the same way. The new
   // loader instantiates the inlined play module, hands it the package, and resolves the
-  // `{ instance }` the shell expects; for the text shell its `wasm_init` names the play
-  // module's text deck, which no number key reaches.
+  // `{ instance }` the shell expects; its `wasm_init` names the play module's text or
+  // stage page deck, which no number key reaches.
   function pageFor(kind, name, pkg, play) {
     const shell = STUDIO_BUILD.shells[kind].split('{{name}}').join(name);
     const loader = STUDIO_BUILD.shellLoader.split('{{name}}').join(name);
     const at = shell.indexOf(loader);
     if (at < 0 || shell.indexOf(loader, at + 1) >= 0) throw new Error(`the ${kind} shell does not hold one loader`);
-    const deck = kind === 'text' ? 1 : 0;
+    const deck = kind === 'text' ? 1 : 2; // Deck 0 is the Play window's, with the developer HUD.
     const bytes = (b) => `Uint8Array.from(atob('${b}'), c => c.charCodeAt(0))`;
     // The exported page inlines the play module as plain base64, inflated here (D-224).
     const swapped = `WebAssembly.instantiate(${bytes(toB64(play))}, {}).then(({ instance }) => { `

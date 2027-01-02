@@ -421,10 +421,12 @@ fn loaded_text(rt: *wasm.WasmRuntime, reply: []const u8) anyerror!void {
 
 comptime {
     wasm.export_runtime(&[_]wasm.Deck{
-        // Deck 0, the Play window and the stage page: the command bar as `bespoke init` games
-        // have it (D-057), so a typed game plays here too.
+        // Deck 0, the Play window: the command bar as `bespoke init` games have it (D-057), so a
+        // typed game plays here too, under the author's developer HUD (D-333).
         .{ .title = "STUDIO PLAY", .load = load, .command_bar = true, .dev_hud = true },
         // Deck 1, the text page (D-207).
         .{ .title = "STUDIO TEXT", .load = load_text, .after_tick = after_text_tick, .on_typed = typed_text, .on_load = loaded_text, .stage_chrome = false, .keyed = false },
+        // Deck 2, the exported stage page: a player's, so it opens without the developer HUD (D-396).
+        .{ .title = "STUDIO STAGE", .load = load, .command_bar = true, .keyed = false },
     });
 }
